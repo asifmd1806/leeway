@@ -19,6 +19,7 @@ pub mod context;
 pub mod eval;
 pub mod hooks;
 pub mod item;
+pub mod manifest;
 pub mod meter;
 pub mod plugin;
 pub mod provider;

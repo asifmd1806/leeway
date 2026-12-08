@@ -1,6 +1,7 @@
 //! `leeway`: an agent harness that leaves the decisions to the model.
 
 use clap::{Parser, Subcommand};
+use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
 use leeway_core::session::Session;
 use leeway_core::{Agent, Config, Event, RunStatus};
@@ -46,7 +47,7 @@ struct Cli {
     max_turns: Option<u64>,
     #[arg(long, value_name = "USD")]
     max_cost: Option<f64>,
-    /// Enable a compiled-in plugin (repeatable). `leeway plugins` lists them.
+    /// Enable a plugin, compiled in or from a plugin folder (repeatable). `leeway plugins` lists them.
     #[arg(long = "plugin", value_name = "NAME")]
     plugins: Vec<String>,
     /// Leave out AGENTS.md and project skills of the working directory.
@@ -67,7 +68,7 @@ enum Cmd {
     },
     /// The skills a session started here is told about.
     Skills,
-    /// Compiled-in plugins.
+    /// Plugins: compiled in, and plugin folders.
     Plugins,
     /// Registered providers and their default models.
     Providers,
@@ -125,30 +126,53 @@ fn absolute(p: &Path) -> PathBuf {
     }
 }
 
-/// Registry with the core parts, the built-in providers and the enabled plugins.
+fn enabled_plugins(config: &Config, extra: &[String]) -> Vec<String> {
+    let mut wanted: Vec<String> = config.plugins.clone();
+    for e in extra {
+        if !wanted.contains(e) {
+            wanted.push(e.clone());
+        }
+    }
+    wanted
+}
+
+/// Registry with the core parts, the built-in providers and the enabled plugins: compiled-in ones first, then
+/// plugin folders (`~/.leeway/plugins/NAME`).
 fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Registry> {
     let mut r = Registry::core(config, cwd);
     r.install(&leeway_providers::BuiltinProviders, config)?;
-    let mut wanted: Vec<String> = config.plugins.clone();
-    wanted.extend(extra.iter().cloned());
-    wanted.dedup();
     let cat = catalog();
-    for name in wanted {
-        let p = cat
-            .iter()
-            .find(|p| p.name() == name)
-            .ok_or_else(|| anyhow::anyhow!("unknown plugin {name:?}; `leeway plugins` lists them"))?;
-        r.install(p.as_ref(), config)?;
+    for name in enabled_plugins(config, extra) {
+        if let Some(p) = cat.iter().find(|p| p.name() == name) {
+            r.install(p.as_ref(), config)?;
+            continue;
+        }
+        let p = DirPlugin::find(&name, cwd, config.load_project_files)
+            .ok_or_else(|| anyhow::anyhow!("unknown plugin {name:?}; `leeway plugins` lists them"))??;
+        r.install(&p, config)?;
     }
     Ok(r)
 }
 
+/// The MCP servers to start: `mcp_servers`, then those of enabled plugin folders (a name in `mcp_servers` wins).
+fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Value> {
+    let mut all = config.mcp_servers.clone();
+    for name in enabled_plugins(config, extra) {
+        if let Some(Ok(p)) = DirPlugin::find(&name, cwd, config.load_project_files) {
+            for (k, v) in p.mcp_servers() {
+                all.entry(k).or_insert(v);
+            }
+        }
+    }
+    all
+}
+
 /// Start the MCP servers in `mcp_servers` and add their tools. A server that fails is reported, not fatal.
-fn add_mcp(reg: &mut Registry, config: &Config, workdir: &Path, quiet: bool) -> Vec<Arc<leeway_mcp::Client>> {
-    if config.mcp_servers.is_empty() {
+fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, quiet: bool) -> Vec<Arc<leeway_mcp::Client>> {
+    if servers.is_empty() {
         return vec![];
     }
-    let c = leeway_mcp::connect(&config.mcp_servers, workdir);
+    let c = leeway_mcp::connect(servers, workdir);
     for f in &c.failures {
         if !quiet {
             eprintln!("leeway: MCP server {}: {}", f.server, f.error);
@@ -230,9 +254,25 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             return Ok(0);
         }
         Some(Cmd::Plugins) => {
+            let cfg = new_config(&cli)?;
+            let on = enabled_plugins(&cfg, &cli.plugins);
+            let mark = |n: &str| if on.iter().any(|x| x == n) { "on " } else { "   " };
+            println!("Compiled in:");
             for p in catalog() {
-                println!("{:<12} {}", p.name(), p.description());
+                println!("  {}{:<16} {}", mark(p.name()), p.name(), p.description());
             }
+            println!("Folders ({}):", leeway_core::manifest::plugin_roots(&cwd, cfg.load_project_files).iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(", "));
+            let found = DirPlugin::list(&cwd, cfg.load_project_files);
+            if found.is_empty() {
+                println!("  none; a plugin is a folder with a plugin.json");
+            }
+            for p in found {
+                match p {
+                    Ok(p) => println!("  {}{:<16} {}  ({})", mark(&p.name), p.name, p.description, p.dir.display()),
+                    Err(e) => println!("  unreadable: {e}"),
+                }
+            }
+            println!("Turn one on with \"plugins\": [NAME] in config.json, or --plugin NAME.");
             return Ok(0);
         }
         Some(Cmd::Providers) => {
@@ -246,11 +286,12 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         Some(Cmd::Mcp) => {
             let cfg = new_config(&cli)?;
-            if cfg.mcp_servers.is_empty() {
+            let servers = mcp_servers(&cfg, &cwd, &cli.plugins);
+            if servers.is_empty() {
                 println!("No MCP servers. Add them under \"mcp_servers\" in {}.", leeway_core::config::home().join("config.json").display());
                 return Ok(0);
             }
-            let c = leeway_mcp::connect(&cfg.mcp_servers, &cwd);
+            let c = leeway_mcp::connect(&servers, &cwd);
             for client in &c.clients {
                 let tools: Vec<String> = c
                     .tools
@@ -298,7 +339,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     };
     let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
     let mut reg = registry(&config, &workdir, &cli.plugins)?;
-    let _mcp = add_mcp(&mut reg, &config, &workdir, cli.json);
+    let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, cli.json);
     let mut agent = Agent::new(config, session, reg)?;
     let cancel = agent.cancel_handle();
     let _ = ctrlc::set_handler(move || {
@@ -519,5 +560,25 @@ mod tests {
         assert_eq!(r.provider_names(), vec!["anthropic", "openai-chat", "openai-responses"]);
         assert!(r.tools().iter().any(|t| t.spec().name == "clock"));
         assert!(registry(&cfg, Path::new("."), &["nope".into()]).is_err());
+    }
+
+    #[test]
+    fn plugin_folders_add_tools_and_servers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().join(".leeway/plugins/tix");
+        std::fs::create_dir_all(&d).unwrap();
+        let manifest = json!({"tools": [{"name": "tix_list", "command": "echo none"}],
+                              "mcp_servers": {"tix": {"command": "./srv"}, "mine": {"command": "other"}}});
+        std::fs::write(d.join("plugin.json"), manifest.to_string()).unwrap();
+        let mut cfg = Config { load_project_files: true, ..Default::default() };
+        cfg.mcp_servers.insert("mine".into(), json!({"command": "own"}));
+        let r = registry(&cfg, tmp.path(), &["tix".into()]).unwrap();
+        assert!(r.tools().iter().any(|t| t.spec().name == "tix_list"));
+        let servers = mcp_servers(&cfg, tmp.path(), &["tix".into()]);
+        assert_eq!(servers["mine"]["command"], "own");
+        assert!(servers["tix"]["command"].as_str().unwrap().ends_with("tix/srv"));
+        // Not enabled: nothing from the folder.
+        assert!(!registry(&cfg, tmp.path(), &[]).unwrap().tools().iter().any(|t| t.spec().name == "tix_list"));
+        assert_eq!(mcp_servers(&cfg, tmp.path(), &[]).len(), 1);
     }
 }

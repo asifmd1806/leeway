@@ -5,6 +5,7 @@ use crate::util::{now, truncate_middle};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
@@ -41,6 +42,7 @@ fn current_user() -> String {
         }
     }
     // SAFETY: getpwuid returns null or a pointer to static storage; the name is copied out before any other call.
+    #[cfg(unix)]
     unsafe {
         let pw = libc::getpwuid(libc::getuid());
         if !pw.is_null() && !(*pw).pw_name.is_null() {
@@ -116,6 +118,7 @@ impl Tool for BashTool {
         let mut command = Command::new(&shell);
         // SAFETY: setsid(2) is async-signal-safe; the child gets its own session and process group, with no
         // controlling terminal, and kill_group signals that group.
+        #[cfg(unix)]
         unsafe {
             command.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
         }
@@ -188,11 +191,22 @@ impl Tool for BashTool {
     }
 }
 
+#[cfg(unix)]
 fn kill_group(pid: i32) {
     // SAFETY: kill(2) with a negative pid signals the process group the child leads; it has no memory effects.
     unsafe {
         libc::kill(-pid, libc::SIGKILL);
     }
+}
+
+/// Windows has no process groups to signal; taskkill /T ends the shell and every process it started.
+#[cfg(windows)]
+fn kill_group(pid: i32) {
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 fn which(name: &str) -> Option<String> {

@@ -109,7 +109,10 @@ jobs:
             args: --bundles deb,appimage
             bundle_dir: target/release/bundle
           - name: macos-universal
-            runner: macos-latest
+            # An Intel runner, which builds the same universal (Apple silicon + Intel) app. The first run's job on
+            # macos-latest (Apple silicon) was never picked up because GitHub had no free runners of that kind.
+            # Switch back to macos-latest once that queue is reliable.
+            runner: macos-15-intel
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             args: --target universal-apple-darwin --bundles app,dmg
             bundle_dir: target/universal-apple-darwin/release/bundle

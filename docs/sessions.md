@@ -1,8 +1,9 @@
 # Sessions
 
 Every session is a directory under `~/.leeway/sessions/<id>/` (or `$LEEWAY_HOME/sessions/`). Everything a run needs
-or produces is in it, so a session can be resumed, inspected or edited with ordinary tools. The CLI and the desktop
-app use the same directories, so either can resume a session the other started.
+or produces is in it, so a session can be resumed, inspected or edited with ordinary tools. The CLI, the desktop
+app, the web app and editors using `leeway acp` use the same directories, so any of them can resume a session
+another started.
 
 Session ids look like `20261208-082233-4f9a1c`: the UTC date and time the session started, then a random suffix.
 Any unique prefix works with `--resume`.
@@ -20,6 +21,8 @@ log/outputs/         the full output of every tool call
 log/result.md        how the last headless run ended: status, summary and evaluations
 .state/meta.json     the session's id, directory, status, title and meter
 .state/transcript.last_good.json   the last transcript the API accepted
+.state/checkpoints/  one checkpoint per message you sent, for undo
+.state/snapshots.git a private git store of the working directory's files, for undo
 ```
 
 ## The editable transcript
@@ -58,6 +61,19 @@ After every turn Leeway adds a note like this, so the model can see what it is s
 
 The context window part appears when `context_window` is set, and the cost when the model's price is known (see
 [Providers](providers.md#cost)). Turn it off with `"status_line": false`. In the CLI, `/status` prints the same line.
+
+## Undo
+
+Before each message you send, the session saves a checkpoint: the transcript as it was, and a snapshot of the
+working directory's files. `/undo` in the CLI, or Undo in the desktop and web apps, goes back to the checkpoint
+before your last message: the message and everything the agent did after it leave the transcript, and the files are
+put back as they were. Undo again to go further back. Checkpoints survive resuming, so you can undo in a later
+session too.
+
+The file snapshots live in `.state/snapshots.git`, a git store of the session's own; your project's `.git` is never
+touched, and files your project ignores are neither saved nor restored. Snapshots need `git`, and are skipped when
+the working directory is your home directory or the filesystem root; then undo still restores the transcript and
+says why the files were left alone. Set `"undo_files": false` to turn snapshots off.
 
 ## Resuming
 

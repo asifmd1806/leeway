@@ -1,10 +1,56 @@
 # Extending Leeway
 
-On this page: [the traits](#the-traits) · [a plugin](#a-plugin) · [embedding Leeway](#embedding-leeway) ·
+On this page: [plugin folders](#plugin-folders) · [MCP servers](#mcp-servers) · [the traits](#the-traits) ·
+[a plugin](#a-plugin) · [embedding Leeway](#embedding-leeway) ·
 [tool](#tool) · [provider](#provider) · [hook](#hook) · [skill source](#skill-source) ·
 [context manager](#context-manager) · [environment and evaluator](#environment-and-evaluator) · [testing](#testing)
 
 For how these parts fit together at run time, see [Architecture](architecture.md).
+
+There are three ways to add to Leeway. A plugin folder or an MCP server needs no Rust and no rebuild; a compiled-in
+plugin can use every extension trait.
+
+## Plugin folders
+
+A folder with a `plugin.json` is a plugin, loaded when a session starts. Put it in `~/.leeway/plugins/NAME/`, or in
+the repository's `.leeway/plugins/NAME/` (searched after yours when `load_project_files` is on, so a project can't
+replace a plugin you installed). It runs only once enabled by name: `"plugins": ["NAME"]` in `config.json`, or
+`--plugin NAME`. `leeway plugins` lists the folders it finds.
+
+```json
+{
+  "name": "tickets",
+  "description": "Search and open tickets",
+  "tools": [{
+    "name": "ticket_search",
+    "description": "Search tickets by text.",
+    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    "command": ["./search.sh"],
+    "timeout_s": 60
+  }],
+  "skills": "skills",
+  "hooks": {"post_turn": ["./notify.sh"]},
+  "mcp_servers": {"tickets": {"command": "./server", "args": ["--stdio"]}}
+}
+```
+
+- **Tools:** a command tool gets the model's arguments as one JSON object on stdin (and in `LEEWAY_TOOL_ARGS`), runs
+  in the session's working directory with `LEEWAY_PLUGIN_DIR` set, and its stdout and stderr go back to the model. A
+  non-zero exit marks the call as failed. `command` is a list (program and arguments, run directly) or a string (run
+  by the shell).
+- **Skills:** a folder of skills inside the plugin (default `skills`, when it exists).
+- **Hooks:** the same events and format as [command hooks](configuration.md#command-hooks).
+- **MCP servers:** the same format as `mcp_servers` in `config.json`; a server with the same name in `config.json`
+  wins.
+
+A path that starts with `./` means a file in the plugin's folder, in commands, hooks and MCP servers alike.
+
+## MCP servers
+
+Any [Model Context Protocol](https://modelcontextprotocol.io) server can add tools: list it under `mcp_servers` in
+`config.json` (see [Configuration](configuration.md#mcp-servers)) or in a plugin folder. Its tools reach the model as
+`SERVER__TOOL`. Local servers run over stdio and remote ones over Streamable HTTP. The client is the `leeway-mcp`
+crate; a program that embeds Leeway can call `leeway_mcp::connect` and add the tools to its registry.
 
 ## The traits
 
@@ -49,9 +95,10 @@ impl Plugin for MyPlugin {
 }
 ```
 
-To ship it in the `leeway` binary, add the crate as a dependency of `leeway-cli` and add it to `catalog()` in
-`crates/leeway-cli/src/main.rs`. Users enable it with `--plugin mine` or `"plugins": ["mine"]`. The desktop app has
-its own `catalog()` in `apps/desktop/src/main.rs`; add the plugin there too to offer it in the app's Settings.
+To ship it in the `leeway` binary (the CLI, `leeway serve` and `leeway acp`), add the crate as a dependency of
+`leeway-cli` and add it to `catalog()` in `crates/leeway-cli/src/main.rs`. Users enable it with `--plugin mine` or
+`"plugins": ["mine"]`. The desktop app has its own `catalog()` in `apps/desktop/src/main.rs`; add the plugin there
+too to offer it in the app's Settings.
 
 `plugins/leeway-plugin-example` is a complete plugin that uses every extension point: a `clock` tool and, when set
 under `"example"` in `config.json`, an audit-log hook, an extra skills directory, a setup command and a check

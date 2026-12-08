@@ -6,14 +6,14 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 
 - [Getting started](getting-started.md): install, build, first run, resuming a session
 - [CLI reference](cli.md): every flag and subcommand, interactive commands, JSON output, exit codes
-- [Providers](providers.md): built-in providers, API keys, gateways and local models, proxies, cost
-- [Configuration](configuration.md): `config.json` keys, the shell environment, command hooks, `AGENTS.md` and skills
-- [Sessions](sessions.md): the session directory, the editable transcript, the meter, results
-- [Desktop app](desktop.md): building and running the Tauri app on Linux, macOS and Windows
+- [Providers](providers.md): built-in providers, API keys, ChatGPT and cloud sign-in, gateways and local models, cost
+- [Configuration](configuration.md): `config.json` keys, MCP servers, compaction, the shell environment, hooks, skills
+- [Sessions](sessions.md): the session directory, the editable transcript, undo, the meter, results
+- [Desktop and web apps](desktop.md): the Tauri app on Linux, macOS and Windows, and `leeway serve`
 - [Security](security.md): what Leeway does and does not protect against
 
 **Building on Leeway**
 
-- [Extending](extending.md): plugins and every extension trait, with examples
+- [Extending](extending.md): plugin folders, MCP servers, and every extension trait, with examples
 - [Architecture](architecture.md): crates, the agent loop and the registry
 - [Development](development.md): building, testing, and automatic builds and releases

@@ -4,15 +4,21 @@ An agent harness, in Rust, that leaves the decisions to the model.
 
 Leeway gives a model one tool (`bash`), a short prompt that describes its situation instead of prescribing a
 workflow, and a transcript it is allowed to edit. After every turn it adds one status line with the turn count,
-context size, tokens and cost, so the model can see what it is spending. There is no automatic compaction: when the
-context gets long, the model decides what to drop by editing its own transcript.
+context size, tokens and cost, so the model can see what it is spending. By default there is no automatic
+compaction: when the context gets long, the model decides what to drop by editing its own transcript. Compaction is
+there if you turn it on.
 
 Everything else is an extension point. Tools, providers, hooks, skill sources, context managers, environments and
-evaluators are Rust traits, and a plugin can register any of them.
+evaluators are Rust traits, and a plugin can register any of them. Plugin folders and MCP servers add tools at run
+time, with no rebuild.
 
-- **CLI:** `leeway`, interactive or headless (`-p`), with JSON output for scripts.
-- **Desktop app:** a Tauri window over the same agent and the same sessions.
-- **Providers:** OpenAI Responses, any Chat Completions API (OpenRouter, Ollama and others) and Anthropic Messages.
+- **Terminal:** `leeway`, a full-screen view with streaming replies, or headless (`-p`) with JSON output for scripts.
+- **Desktop and web apps:** a Tauri window, or the same window in your browser with `leeway serve`.
+- **Editors:** `leeway acp` speaks the Agent Client Protocol.
+- **Providers:** OpenAI Responses, any Chat Completions API (OpenRouter, Ollama and others), Anthropic Messages,
+  Amazon Bedrock, Google Vertex AI and Azure OpenAI, signed in with your cloud account, and your ChatGPT plan through
+  `leeway login`.
+- **Undo:** take back a message and the file changes the agent made after it.
 - **Sessions on disk:** every session is a plain directory you can read, edit and resume.
 
 ## Quick start
@@ -26,8 +32,9 @@ target/release/leeway                  # interactive
 target/release/leeway -p "Find the slowest test in this repo and explain why"   # headless
 ```
 
-To use Claude instead, set `ANTHROPIC_API_KEY` and add `--provider anthropic`. The desktop app is built on its own:
-see [Desktop app](docs/desktop.md).
+To use Claude instead, set `ANTHROPIC_API_KEY` and add `--provider anthropic`. To use your ChatGPT plan, run
+`leeway login` and add `--provider chatgpt`. `leeway serve` opens the web app; the desktop app is built on its own:
+see [Desktop and web apps](docs/desktop.md).
 
 ## Documentation
 
@@ -35,11 +42,11 @@ see [Desktop app](docs/desktop.md).
 |------|----------------|
 | [Getting started](docs/getting-started.md) | Install, build, first run, resuming a session |
 | [CLI reference](docs/cli.md) | Every flag and subcommand, interactive commands, JSON output, exit codes |
-| [Providers](docs/providers.md) | Built-in providers, API keys, gateways such as OpenRouter and Ollama, proxies |
-| [Configuration](docs/configuration.md) | `config.json` keys, the shell environment, command hooks, `AGENTS.md` and skills |
-| [Sessions](docs/sessions.md) | What a session directory holds, the editable transcript, logs and results |
-| [Desktop app](docs/desktop.md) | Building and running the Tauri app on Linux, macOS and Windows, settings and keys |
-| [Extending](docs/extending.md) | Plugins and every extension trait, with examples |
+| [Providers](docs/providers.md) | Built-in providers, API keys, ChatGPT and cloud sign-in, gateways such as OpenRouter and Ollama |
+| [Configuration](docs/configuration.md) | `config.json` keys, MCP servers, compaction, the shell environment, hooks, skills |
+| [Sessions](docs/sessions.md) | What a session directory holds, the editable transcript, undo, logs and results |
+| [Desktop and web apps](docs/desktop.md) | The Tauri app on Linux, macOS and Windows, `leeway serve`, settings and keys |
+| [Extending](docs/extending.md) | Plugin folders, MCP servers, and every extension trait, with examples |
 | [Architecture](docs/architecture.md) | Crates, the agent loop, the registry and how the parts fit |
 | [Development](docs/development.md) | Building, testing, and automatic builds and releases |
 | [Security](docs/security.md) | What Leeway does and does not protect against |
@@ -47,8 +54,10 @@ see [Desktop app](docs/desktop.md).
 ## Repository layout
 
 ```
-crates/leeway-core        the agent loop, sessions, config and every extension trait
-crates/leeway-providers   OpenAI Responses, Chat Completions and Anthropic Messages
+crates/leeway-core        the agent loop, sessions, config, undo, plugin folders and every extension trait
+crates/leeway-providers   OpenAI, Anthropic, ChatGPT sign-in, Bedrock, Vertex AI and Azure OpenAI
+crates/leeway-mcp         the MCP client
+crates/leeway-app         the backend of the desktop and web apps, and the local web server
 crates/leeway-cli         the `leeway` binary
 plugins/                  leeway-plugin-example, which uses every extension point
 apps/desktop              the Tauri desktop app (leeway-desktop)

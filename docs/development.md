@@ -35,9 +35,13 @@ functions with their own unit tests.
 | Command hooks | `crates/leeway-core/src/hooks.rs` |
 | Skills and `AGENTS.md` discovery | `crates/leeway-core/src/skills.rs`, `agent.rs` |
 | Prices and the meter line | `crates/leeway-core/src/meter.rs` |
-| A provider's wire format | `crates/leeway-providers/src/{responses,chat,anthropic}.rs` |
-| CLI flags and output | `crates/leeway-cli/src/main.rs` |
-| The desktop app | `apps/desktop` (see [Desktop app](desktop.md#how-its-built)) |
+| A provider's wire format | `crates/leeway-providers/src/{responses,chat,anthropic,bedrock,vertex,azure,chatgpt}.rs` |
+| Cloud sign-in | `crates/leeway-providers/src/cloud.rs` |
+| Undo and compaction | `crates/leeway-core/src/{undo,compaction}.rs` |
+| Plugin folders | `crates/leeway-core/src/manifest.rs` |
+| MCP client | `crates/leeway-mcp` |
+| CLI flags and output | `crates/leeway-cli/src/main.rs`, the full-screen view in `tui.rs`, ACP in `acp.rs` |
+| The desktop and web apps | `crates/leeway-app` and `apps/desktop` (see [Desktop and web apps](desktop.md#how-its-built)) |
 
 When you add a setting, flag or command, update [Configuration](configuration.md) or the
 [CLI reference](cli.md) in the same change.

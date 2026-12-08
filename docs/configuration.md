@@ -9,11 +9,11 @@ Settings are layered, and each layer overrides the one before it, key by key:
 3. the session's `config.json`, when you resume a session (it records the settings the session started with);
 4. command-line flags (see [CLI reference](cli.md#options)).
 
-`leeway config` prints the settings a new session in the current directory would get. The desktop app adds its own
-layer from the Settings panel, in place of flags (see [Desktop app](desktop.md#settings-and-keys)).
+`leeway config` prints the settings a new session in the current directory would get. The desktop and web apps add
+their own layer from the Settings panel, in place of flags (see [Desktop and web apps](desktop.md#settings-and-keys)).
 
 Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It holds `config.json`, `AGENTS.md`,
-`skills/`, `sessions/` and the desktop app's files.
+`skills/`, `plugins/`, `sessions/`, `auth/` (account sign-ins) and the desktop app's files.
 
 ## Example
 
@@ -31,6 +31,9 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
   "hooks": {
     "pre_tool":  [{"command": "~/.leeway/hooks/check.sh", "timeout_s": 10}],
     "post_turn": ["~/.leeway/hooks/notify.sh"]
+  },
+  "mcp_servers": {
+    "github": {"command": "github-mcp-server", "args": ["stdio"], "env": {"GITHUB_TOKEN": "..."}}
   }
 }
 ```
@@ -60,11 +63,49 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `request_max_retries` | `4` | Retries for 408, 409, 429, 5xx and network errors. |
 | `request_timeout_s` | `600` | Seconds before a request to the model times out. |
 | `hooks` | none | Shell commands run on session and tool events; see below. |
-| `plugins` | `[]` | Compiled-in plugins to enable, by name. |
-| `load_project_files` | `true` | Read the project's `AGENTS.md` and skills. `--no-project-files` sets it to `false`. |
+| `plugins` | `[]` | Plugins to enable, by name: compiled in, or [plugin folders](extending.md#plugin-folders). |
+| `load_project_files` | `true` | Read the project's `AGENTS.md`, skills and plugin folders. `--no-project-files` sets it to `false`. |
+| `stream` | `true` | Show replies as they arrive. |
+| `undo_files` | `true` | Snapshot the working directory before every message, so undo restores files too (needs `git`). |
+| `compaction` | none (off) | Automatic compaction; see below. |
+| `mcp_servers` | none | MCP servers whose tools the model gets; see below. |
+| `bedrock`, `vertex`, `azure` | none | Settings for the cloud providers; see [Providers](providers.md#cloud-providers). |
 
 Any other key is kept and passed to plugins: a plugin reads its own settings under its name, such as `"example"`
 above.
+
+## MCP servers
+
+Each server in `mcp_servers` is started (a local program, over stdio) or reached (a URL, over Streamable HTTP) when
+a session starts, and every tool it lists becomes a tool the model can call, named `SERVER__TOOL`:
+
+```json
+{"mcp_servers": {
+    "files": {"command": "my-mcp-server", "args": ["--root", "."], "env": {"TOKEN": "..."}},
+    "docs":  {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ..."}},
+    "off":   {"command": "x", "enabled": false}
+}}
+```
+
+Optional per server: `cwd`, `startup_timeout_s` (default 30), `tool_timeout_s` (default 600), `tools` (only these
+tool names) and `enabled`. A server that fails to start is reported and the session goes on without it.
+`leeway mcp` starts each server and lists its tools, to check a setup. Plugin folders can bring their own servers,
+and editors using `leeway acp` can pass theirs.
+
+## Compaction
+
+By default there is none: the model sees the meter and manages its context by editing its own transcript. To have
+Leeway summarize instead, turn compaction on:
+
+```json
+{"context_window": 200000, "compaction": {"ratio": 0.8, "keep_recent_chars": 40000}}
+```
+
+When the last request's context reaches `threshold_tokens`, or `ratio` (default 0.8) of `context_window` if that is
+not set, the older part of the transcript is replaced with a summary written by the same model, and about
+`keep_recent_chars` (default 40,000) characters at the end stay as they were. `prompt` replaces the instructions for
+the summary. `/compact` in the CLI, and Compact in the desktop and web apps, run it once on demand whether or not
+it is on.
 
 ## The shell environment
 

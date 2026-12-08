@@ -5,7 +5,7 @@ leeway [OPTIONS] [COMMAND]
 ```
 
 With no command, `leeway` starts or resumes a session: interactive by default, headless with `-p`. The commands
-below print information and exit.
+below print information, sign in, or start a server.
 
 ## Options
 
@@ -16,15 +16,16 @@ below print information and exit.
 | `-c`, `--continue` | Continue the most recent session started in this directory. |
 | `--resume <SESSION>` | Resume a session by id. A unique prefix of the id is enough. |
 | `--model <MODEL>` | Model name sent to the API. |
-| `--provider <PROVIDER>` | `openai-responses`, `openai-chat`, `anthropic`, or one a plugin adds. Without `--model`, the provider's default model is used. |
+| `--provider <PROVIDER>` | `openai-responses`, `openai-chat`, `anthropic`, `chatgpt`, `bedrock`, `vertex`, `azure-openai`, or one a plugin adds. Without `--model`, the provider's default model is used. See [Providers](providers.md). |
 | `--api-base <API_BASE>` | API base URL, for example `https://openrouter.ai/api/v1` with `--provider openai-chat`. |
 | `--api-key-env <API_KEY_ENV>` | Environment variable that holds the API key. |
 | `--effort <EFFORT>` | Reasoning effort: `low`, `medium` or `high`. |
 | `-C`, `--workdir <WORKDIR>` | Working directory for commands. Default: the current directory. |
 | `--max-turns <MAX_TURNS>` | Stop after this many loop iterations per run or message. |
 | `--max-cost <USD>` | Stop when the accumulated cost exceeds this many US dollars. |
-| `--plugin <NAME>` | Enable a compiled-in plugin. Repeatable. `leeway plugins` lists them. |
-| `--no-project-files` | Leave out the project's `AGENTS.md` and project skills. |
+| `--plugin <NAME>` | Enable a plugin, compiled in or from a plugin folder. Repeatable. `leeway plugins` lists them. |
+| `--no-project-files` | Leave out the project's `AGENTS.md`, project skills and project plugin folders. |
+| `--plain` | Use the line-by-line display instead of the full-screen one. |
 | `-h`, `--help` | Print help. |
 | `-V`, `--version` | Print the version. |
 
@@ -50,9 +51,14 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 |---------|----------------|
 | `leeway sessions [--all] [--limit N]` | Sessions started in this directory, newest first: id, status, turns, cost and title. `--all` lists every directory's sessions and shows each one's directory. `--limit` defaults to 30. |
 | `leeway skills` | The skills a session started here would be told about, or, if there are none, the directories searched. |
-| `leeway plugins` | The plugins compiled into this binary. |
+| `leeway plugins` | The plugins compiled into this binary and the plugin folders found, each marked when it is on. |
 | `leeway providers` | The registered providers and their default models. |
+| `leeway mcp` | Starts each MCP server in `mcp_servers` (and in enabled plugin folders) and lists its tools, or why it failed. |
 | `leeway config` | The settings a new session here would get, as JSON, after `config.json` and flags are applied. |
+| `leeway login [SERVICE]` | Signs in with a ChatGPT account (the default service). `--status` shows who is signed in, `--new` adds another account, `--account EMAIL` signs one back in, `--no-browser` prints the address. For `aws`, `gcloud`, `azure`, `anthropic`, `google` or `copilot` it explains how that service signs in, or why Leeway doesn't offer it. See [Providers](providers.md#signing-in-with-an-account). |
+| `leeway logout` | Signs out of ChatGPT: revokes the sign-in and forgets its tokens. |
+| `leeway serve [--port N] [--no-browser]` | Starts the [web app](desktop.md#web-app) on `127.0.0.1` and opens it in your browser. |
+| `leeway acp [--allow-all]` | Serves the Agent Client Protocol on stdin and stdout, for editors that run Leeway as their agent (see [below](#editors-acp)). |
 
 `skills`, `providers` and `config` apply the flags you pass, so `leeway --provider anthropic config` shows the
 settings with that provider and its default model, and `leeway --plugin example skills` includes the skills the
@@ -60,20 +66,36 @@ example plugin adds.
 
 ## Interactive mode
 
-`leeway` with no `-p` prints the model, provider, session id and working directory, then waits for a message.
+In a terminal, `leeway` with no `-p` opens a full-screen view: the conversation above, with replies appearing as
+they stream, tool calls as one line each with the first lines of their output, and the meter and an input box
+below. With `--plain`, `LEEWAY_PLAIN=1`, or when stdin or stdout is not a terminal, it uses the line-by-line display
+instead: replies on stdout, each tool call on stderr as a `•` line followed by up to six lines of its output. Either
+way, the full output of every command is kept in the session's `log/outputs/`.
 
 | Input | What it does |
 |-------|--------------|
 | a message | Sent to the model; the loop runs until the model replies without calling a tool. |
 | `/status` | The meter: turn, context size, tokens, cost and elapsed time. |
 | `/context` | The path of the session's editable `transcript.json`. |
+| `/undo` | Take back your last message and everything after it, and restore the files the agent changed since (see [Sessions](sessions.md#undo)). Repeat to go further back. |
+| `/compact` | Replace the older part of the conversation with a summary now (see [Configuration](configuration.md#compaction)). |
+| `/clear` | Full-screen view only: clear the screen. The conversation is kept. |
 | `/help` | The list of commands. |
 | `/exit`, `/quit`, Ctrl-D | Quit. |
-| Ctrl-C | Stop the current turn. Press it again to quit. |
 
-The model's replies are printed on stdout. Each tool call is shown on stderr as a `•` line with the command's
-description (or the command), followed by up to six lines of its output; the full output is kept in the session's
-`log/outputs/`.
+Keys in the full-screen view:
+
+| Key | What it does |
+|-----|--------------|
+| Enter | Send. |
+| Ctrl-J, Shift-Enter, Alt-Enter | New line. |
+| Esc | Stop the current turn. |
+| Ctrl-C | Stop the current turn; otherwise clear the input, or quit when it is empty. |
+| Up, Down | Recall earlier messages. |
+| PageUp, PageDown | Scroll the conversation. |
+| Ctrl-A, Ctrl-E, Ctrl-U | Start of line, end of line, clear the input. |
+
+In the line-by-line display, Ctrl-C stops the current turn and a second press quits.
 
 ## Headless mode
 
@@ -102,6 +124,17 @@ With `-p --json`, stdout carries one JSON object per line:
 | `transcript_edit` | `when`, `before`, `after` (item counts before and after the model edited its transcript) |
 | `finish` | `status`, `summary`, `session` (the last line) |
 
+## Editors (ACP)
+
+`leeway acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com) (version 1) on stdin and stdout, so
+an editor that supports ACP can run Leeway as its agent. Point the editor at the `leeway` binary with the argument
+`acp`. Sessions are the same as the CLI's, so one started in the editor can be resumed with `leeway --resume`.
+
+The editor can start, load (the transcript is replayed), prompt (text, images and resources) and cancel sessions,
+and pass its own MCP servers. Each tool call is reported as it starts and ends, and, unless you pass `--allow-all`,
+the editor is asked for permission first. Flags such as `--provider`, `--model` and `--plugin` apply to every
+session.
+
 ## Statuses and exit codes
 
 A run ends with one of these statuses, shown in headless output and in `leeway sessions`:
@@ -125,7 +158,9 @@ plugin, a session that can't be found, an unreadable `config.json`), and `130` w
 | Variable | Use |
 |----------|-----|
 | `LEEWAY_HOME` | Leeway's directory. Default: `~/.leeway`. |
+| `LEEWAY_PLAIN` | Set to use the line-by-line display. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Default key variables (see [Providers](providers.md)). |
+| `AWS_*`, `GOOGLE_*`, `AZURE_*` | Cloud sign-in and settings for `bedrock`, `vertex` and `azure-openai` (see [Providers](providers.md#cloud-providers)). |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | Proxy for API requests. |
 
 Commands the model runs get `LEEWAY_SESSION`, the path of the session directory.

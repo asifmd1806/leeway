@@ -1,25 +1,49 @@
-# Desktop app
+# Desktop and web apps
 
-`apps/desktop` is a [Tauri 2](https://tauri.app) app that runs the same agent in a window. It links `leeway-core`
-and `leeway-providers` directly, and its sessions are ordinary sessions under `~/.leeway/sessions/`, so the CLI can
-resume a session started in the app (`leeway --resume <id>`) and the other way round.
+`apps/desktop` is a [Tauri 2](https://tauri.app) app that runs the same agent in a window. `leeway serve` shows the
+same window in your browser. Both run the backend in `crates/leeway-app`, and their sessions are ordinary sessions
+under `~/.leeway/sessions/`, so the CLI can resume a session started in either (`leeway --resume <id>`) and the
+other way round.
 
-The window is plain HTML, CSS and JavaScript in `apps/desktop/ui`, built into the binary. No Node.js is needed.
+The window is plain HTML, CSS and JavaScript in `apps/desktop/ui`, built into both binaries. No Node.js is needed.
 
 ## What it does
 
-- **Chat:** one view per session. Each tool call is shown as a card with the command, then its output when it
-  finishes, and the meter line (turn, context, tokens, cost, time) updates after every model turn.
+- **Chat:** one view per session. Replies appear as they stream. Each tool call is shown as a card with the
+  command, then its output when it finishes, and the meter line (turn, context, tokens, cost, time) updates after
+  every model turn.
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
-  compiled-in plugins.
+  plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
+  place of a key.
 - **Stop:** interrupts the current turn, the way Ctrl-C does in the CLI.
+- **Undo and Compact:** take back the last message and the file changes after it, or summarize the older part of
+  the conversation now. Typing `/undo` or `/compact` does the same. See [Sessions](sessions.md#undo).
 - **Approval:** an optional "Ask before each tool call runs" switch holds every tool call until you press Allow or
   Decline.
 
-Output arrives turn by turn: each reply, tool call and tool result appears as soon as the loop produces it. The
-providers don't stream tokens yet, so a reply appears whole.
+MCP servers in `config.json` and plugin folders work as they do in the CLI.
+
+## Web app
+
+```sh
+leeway serve                     # opens http://127.0.0.1:PORT/#token=... in your browser
+leeway serve --port 4870 --no-browser
+```
+
+The web app is the same window, served by the `leeway` binary, so it needs no webview or installer: useful on Linux
+without WebKitGTK, over SSH with a forwarded port, or to keep a session open in a browser tab. It shares settings,
+saved keys and sessions with the desktop app.
+
+The server listens on `127.0.0.1` only. The address it prints carries a random key, which the page keeps for the
+tab and takes out of the address bar; every request must carry it, and requests whose `Host` or `Origin` is another
+site are refused, so other web pages open in the same browser can't drive the agent. Anyone who has the address can,
+so keep it to yourself. To reach it from another computer, forward the port over SSH
+(`ssh -L 4870:127.0.0.1:4870 host`, then `leeway serve --port 4870` on the host) rather than exposing it.
+
+Two things differ from the desktop app: the folder button asks for a path instead of showing a picker, and "Sign in
+with ChatGPT" opens the browser on the computer running `leeway serve`.
 
 ## Build and run
 
@@ -118,14 +142,17 @@ read them. A key already set in the environment works too, and the Settings pane
 
 | File | Role |
 |------|------|
-| `src/main.rs` | Tauri commands the window calls (sessions, settings, send, stop, approval) and the plugin `catalog()` |
-| `src/worker.rs` | One thread per open session that owns the `Agent` and sends its events to the window |
-| `src/history.rs` | Turns a saved transcript into chat entries when a session is resumed |
-| `src/settings.rs` | `desktop.json` and `desktop-keys.json` |
-| `src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
-| `ui/` | The window: `index.html`, `style.css`, `app.js` |
-| `tauri.conf.json` | Window, security policy and bundle settings |
+| `crates/leeway-app/src/backend.rs` | The commands the window calls (sessions, settings, send, stop, undo, compact, approval, ChatGPT sign-in) |
+| `crates/leeway-app/src/worker.rs` | One thread per open session that owns the `Agent` and sends its events to the window |
+| `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed |
+| `crates/leeway-app/src/settings.rs` | `desktop.json` and `desktop-keys.json` |
+| `crates/leeway-app/src/web.rs` | The local web server behind `leeway serve` |
+| `apps/desktop/src/main.rs` | Tauri commands that call the backend, and the plugin `catalog()` |
+| `apps/desktop/src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
+| `apps/desktop/ui/` | The window: `index.html`, `style.css`, `app.js`. It calls Tauri in the app and the server in a browser. |
+| `apps/desktop/tauri.conf.json` | Window, security policy and bundle settings |
 
-The app registers its own `Hook` (the same extension point plugins use) to report the meter and to hold tool calls
-for approval. To offer another compiled-in plugin in the app, add it to `catalog()` in `apps/desktop/src/main.rs`
-and as a dependency in `apps/desktop/Cargo.toml`, as for the CLI. See [Extending](extending.md).
+The backend registers its own `Hook` (the same extension point plugins use) to report the meter and to hold tool
+calls for approval. To offer another compiled-in plugin in the desktop app, add it to `catalog()` in
+`apps/desktop/src/main.rs` and as a dependency in `apps/desktop/Cargo.toml`; the web app uses the CLI's catalog. A
+plugin folder needs no rebuild. See [Extending](extending.md).

@@ -16,18 +16,30 @@ repository's `AGENTS.md`, skills and file contents all reach the model, and any 
 - **Block commands with a hook.** A `pre_tool` [command hook](configuration.md#command-hooks) sees every tool call
   before it runs and can block it, with a reason the model is shown. A plugin can do the same in Rust with a
   [`Hook`](extending.md#hook).
-- **Approve each call in the desktop app.** Turn on "Ask before each tool call runs" in the
-  [desktop app](desktop.md) to allow or decline every call yourself.
+- **Approve each call.** Turn on "Ask before each tool call runs" in the [desktop or web app](desktop.md), or run
+  `leeway acp` without `--allow-all` so the editor asks, to allow or decline every call yourself.
+- **Undo.** `/undo` (or Undo in the apps) restores the files the agent changed since your last message, from the
+  session's own snapshots (see [Sessions](sessions.md#undo)). It is a convenience, not a backup: files your project
+  ignores, and anything outside the working directory, are not covered.
 - **Keep keys out of commands.** By default commands inherit Leeway's environment, including exported API keys.
   `shell_environment_policy` can drop them: see [The shell environment](configuration.md#the-shell-environment).
   The desktop app hands keys to the providers in memory, so commands it runs never see them. This keeps keys out of
   the model's view by accident; it does not stop a determined command from reading files your user can read.
 - **Cap the spend.** `max_cost_usd` and `max_turns` stop a run that goes on too long.
-- **Leave out project files.** `--no-project-files` keeps a repository's `AGENTS.md` and skills out of the context.
+- **Leave out project files.** `--no-project-files` keeps a repository's `AGENTS.md`, skills and plugin folders out.
+  Plugin folders and MCP servers run programs; enable only those you trust.
 - **Review afterwards.** `log/journal.jsonl` records every model call and tool call, and `log/outputs/` keeps every
   command's full output (see [Sessions](sessions.md)).
 
 ## Where keys are kept
 
-The CLI reads keys only from environment variables. The desktop app saves keys you enter in
-`~/.leeway/desktop-keys.json`, readable only by your user; it does not use the system keychain.
+The CLI reads keys only from environment variables. The desktop and web apps save keys you enter in
+`~/.leeway/desktop-keys.json`, readable only by your user; they do not use the system keychain. A ChatGPT sign-in is
+kept in `~/.leeway/auth/chatgpt.json`, also readable only by your user; `leeway logout` revokes it. The cloud
+providers keep nothing: they ask the cloud's own tools for short-lived credentials.
+
+## The web app
+
+`leeway serve` listens on `127.0.0.1` only and needs the random key in the address it prints for every request; it
+refuses requests whose `Host` or `Origin` names another site. Anyone with the address can run commands as you, so
+don't share it, and forward the port over SSH rather than exposing it to a network.

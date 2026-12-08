@@ -62,13 +62,20 @@ impl Session {
         crate::config::home().join("sessions")
     }
 
-    /// Make a new session directory under `root` for work in `cwd`, with the given settings and the default prompt.
+    /// Make a new session directory under `root` for work in `cwd`, with the given settings and the default prompt,
+    /// for a headless run.
     pub fn create(root: &Path, cwd: &Path, config: &crate::Config) -> anyhow::Result<Session> {
+        Self::create_with(root, cwd, config, false)
+    }
+
+    /// Like [`Session::create`]; an interactive session's prompt ends with [`crate::INTERACTIVE_NOTE`].
+    pub fn create_with(root: &Path, cwd: &Path, config: &crate::Config, interactive: bool) -> anyhow::Result<Session> {
         let id = crate::util::new_session_id();
         let s = Session { dir: root.join(&id) };
         std::fs::create_dir_all(s.outputs_dir())?;
         std::fs::create_dir_all(s.state_dir())?;
-        std::fs::write(s.prompt_path(), crate::DEFAULT_PROMPT)?;
+        let note = if interactive { crate::INTERACTIVE_NOTE } else { "" };
+        std::fs::write(s.prompt_path(), format!("{}{note}", crate::DEFAULT_PROMPT))?;
         std::fs::write(s.config_path(), serde_json::to_string_pretty(config)?)?;
         let meta = Meta { session_id: id, cwd: cwd.to_path_buf(), ..Meta::default() };
         s.save_meta(&meta)?;
@@ -178,6 +185,21 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interactive_sessions_get_the_note() {
+        let root = tempfile::tempdir().unwrap();
+        let cfg = crate::Config::default();
+        let headless = Session::create(root.path(), root.path(), &cfg).unwrap();
+        assert_eq!(std::fs::read_to_string(headless.prompt_path()).unwrap(), crate::DEFAULT_PROMPT);
+        let live = Session::create_with(root.path(), root.path(), &cfg, true).unwrap();
+        let prompt = std::fs::read_to_string(live.prompt_path()).unwrap();
+        assert!(prompt.starts_with(crate::DEFAULT_PROMPT));
+        assert!(prompt.ends_with(
+            "\nThis is an interactive session with a person. A reply without a tool call ends your turn and is shown \
+             to them; their next message continues the session.\n"
+        ));
+    }
 
     #[test]
     fn create_list_find() {

@@ -10,7 +10,8 @@ Any unique prefix works with `--resume`.
 ## What's in the directory
 
 ```
-prompt.md            the system prompt; edit it to change the prompt the next time the session is opened
+prompt.md            the system prompt (interactive sessions end it with a line saying so); edit it to change the
+                     prompt the next time the session is opened
 config.json          the settings the session was started with
 task.md              the first task or message
 transcript.json      the conversation; the model may edit it, and edits are picked up before the next call

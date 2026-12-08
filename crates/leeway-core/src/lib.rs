@@ -35,8 +35,16 @@ pub use plugin::{Plugin, Registry};
 pub use provider::{Provider, ProviderError, Request, Response, Usage};
 pub use tool::{Tool, ToolContext, ToolSpec};
 
-/// The default system prompt. `{transcript_path}` and `{tool_names}` are filled in when a session starts.
+/// The default system prompt. `{transcript_path}` and `{image_part}` are filled in when a session starts
+/// (`{tool_names}` too, for prompts that use it).
 pub const DEFAULT_PROMPT: &str = include_str!("prompt.md");
+
+/// What fills `{image_part}` in the prompt: how an image is written in Leeway's transcript format.
+pub const IMAGE_PART: &str = r#"a part {"type": "image", "path": "/absolute/path.png"} of a user item"#;
+
+/// Appended to the system prompt of interactive sessions only; headless runs use the prompt unchanged.
+pub const INTERACTIVE_NOTE: &str = "\nThis is an interactive session with a person. A reply without a tool call ends \
+your turn and is shown to them; their next message continues the session.\n";
 
 /// Version of this crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -47,8 +47,8 @@ environments and evaluators. It is built in three steps:
 2. `registry.install(&leeway_providers::BuiltinProviders, &config)` adds the three providers.
 3. Each enabled plugin's `register` adds what it provides. A plugin reads its own settings from `config`.
 
-The agent reads everything from the registry, so the prompt's tool list, the hooks that run and the skills the model
-is told about all follow what was registered.
+The agent reads everything from the registry, so the tools the model is offered, the hooks that run and the skills
+the model is told about all follow what was registered.
 
 ## The loop
 

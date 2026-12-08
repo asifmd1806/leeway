@@ -203,7 +203,7 @@ mod tests {
         // the evaluator passed, and result.md says so
         let result = std::fs::read_to_string(session.result_path()).unwrap();
         assert!(result.contains("check-command: score 1.00, passed"), "{result}");
-        // the prompt names both tools
-        assert!(agent.prompt().contains("Tools: bash, clock."));
+        // the default prompt names bash only, word for word; the clock tool reaches the model in the tool list
+        assert!(agent.prompt().contains("Tool: bash."));
     }
 }

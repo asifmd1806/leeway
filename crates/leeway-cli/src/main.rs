@@ -248,7 +248,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         None => {
             let cfg = new_config(&cli)?;
-            let s = Session::create(&root, &cwd, &cfg)?;
+            let s = Session::create_with(&root, &cwd, &cfg, cli.task.is_none())?;
             (s, cfg)
         }
     };

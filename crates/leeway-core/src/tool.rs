@@ -35,19 +35,45 @@ pub trait Tool: Send + Sync {
 
 /// Why a tool call cannot run as given (arguments not an object, a required field missing), or None.
 pub fn invalid_arguments(spec: &ToolSpec, args: &Value) -> Option<String> {
+    let name = &spec.name;
     let Some(obj) = args.as_object() else {
-        return Some(format!("{}: arguments must be a JSON object; the call was not run", spec.name));
+        return Some(format!("{name}: arguments must be a JSON object; nothing was run"));
     };
-    let required = spec.parameters.get("required").and_then(Value::as_array).cloned().unwrap_or_default();
-    let missing: Vec<String> = required
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|k| !obj.get(*k).is_some_and(|v| !v.is_null()))
-        .map(str::to_string)
-        .collect();
-    if missing.is_empty() {
-        None
+    // bash needs only `command`, as a string; its other fields are optional. Other tools: the schema's `required`.
+    let bash = name == "bash";
+    let required: Vec<String> = if bash {
+        vec!["command".into()]
     } else {
-        Some(format!("{}: missing required argument(s) {}; the call was not run", spec.name, missing.join(", ")))
+        let list = spec.parameters.get("required").and_then(Value::as_array).cloned().unwrap_or_default();
+        list.iter().filter_map(Value::as_str).map(str::to_string).collect()
+    };
+    let missing: Vec<String> = required
+        .into_iter()
+        .filter(|k| match obj.get(k) {
+            Some(Value::String(_)) => false,
+            Some(Value::Null) | None => true,
+            Some(_) => bash,
+        })
+        .collect();
+    if !missing.is_empty() {
+        let received: String = args.to_string().chars().take(500).collect();
+        return Some(format!(
+            "{name}: missing or invalid argument(s) {}; nothing was run. Received: {received}",
+            missing.join(", ")
+        ));
     }
+    if bash {
+        let ok = match obj.get("timeout_s") {
+            None | Some(Value::Null) | Some(Value::Number(_)) => true,
+            Some(Value::String(s)) => {
+                let t = s.trim();
+                !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
+            }
+            Some(_) => false,
+        };
+        if !ok {
+            return Some("bash: timeout_s must be a number of seconds; nothing was run".into());
+        }
+    }
+    None
 }

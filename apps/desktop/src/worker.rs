@@ -187,7 +187,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         if agent.is_none() {
             let Some((config, workdir)) = pending.as_ref() else { break };
             let made = (|| {
-                let session = Session::create(&Session::root(), workdir, config)?;
+                let session = Session::create_with(&Session::root(), workdir, config, true)?;
                 let registry = make_registry(config, workdir)?;
                 Agent::new(config.clone(), session, registry)
             })();

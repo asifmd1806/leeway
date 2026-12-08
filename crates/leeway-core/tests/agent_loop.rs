@@ -58,7 +58,9 @@ fn runs_bash_then_finishes_with_meter_and_files() {
     // the prompt names the transcript path and the tool
     let system = p.last_system.lock().unwrap().clone();
     assert!(system.contains(&s.transcript_path().display().to_string()));
-    assert!(system.contains("Tools: bash."));
+    assert!(system.contains("Tool: bash."));
+    assert!(system.contains(r#"To view an image, add it as a part {"type": "image", "path": "/absolute/path.png"} of a user item to "#));
+    assert!(!system.contains("{image_part}"));
     // files on disk
     assert!(std::fs::read_to_string(s.result_path()).unwrap().starts_with("# done\n\nWrote out.txt."));
     let meta = s.load_meta().unwrap();
@@ -189,19 +191,25 @@ fn bad_calls_get_explanations() {
     let f = fixture();
     let (mut a, p, _s) = agent(&f, json!({"status_line": false}), vec![
         call("c1", "nope", json!({})),
-        call("c2", "bash", json!({"command": "ls"})),
+        call("c2", "bash", json!({"description": "List files"})),
         Ok(leeway_core::Response {
             items: vec![Item::ToolCall { call_id: "c3".into(), name: "bash".into(), arguments: "{not json".into() }],
             ..Default::default()
         }),
+        call("c4", "bash", json!({"command": "true", "timeout_s": "soon", "description": "x"})),
+        call("c5", "bash", json!({"command": "echo no description"})),
         reply("ok"),
     ]);
     a.run("x").unwrap();
     let last = p.requests().pop().unwrap();
     let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(output.clone()), _ => None }).collect();
     assert_eq!(results[0], "unknown tool nope");
-    assert!(results[1].contains("missing required argument(s) description"));
-    assert!(results[2].contains("arguments are not valid JSON"));
+    assert_eq!(results[1], r#"bash: missing or invalid argument(s) command; nothing was run. Received: {"description":"List files"}"#);
+    assert!(results[2].starts_with("bash: arguments are not valid JSON ("), "{}", results[2]);
+    assert!(!results[2].contains("was not run"));
+    assert_eq!(results[3], "bash: timeout_s must be a number of seconds; nothing was run");
+    // the description is asked for, but a call without one still runs
+    assert!(results[4].starts_with("no description\n[exit 0, "), "{}", results[4]);
 }
 
 #[test]

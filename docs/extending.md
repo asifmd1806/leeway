@@ -106,10 +106,12 @@ impl Tool for MyTool {
 }
 ```
 
-`Err` is shown to the model as a failed call. Arguments are checked against `required` before `call`. Long-running
+`Err` is shown to the model as a failed call. Arguments are checked against `required` before `call` (for bash, only
+`command` is checked; its `description` is asked for but optional). Long-running
 tools should poll `ctx.cancel` and return when it is set. Output longer than `tool_output_max_chars` is truncated in
 the middle, and the full text is kept under `log/outputs/`. Registering a tool with an existing name replaces it, and
-`Registry::remove_tool` removes one; the prompt's tool list follows the registry.
+`Registry::remove_tool` removes one; the tools offered to the model follow the registry. The default prompt names
+only bash (`Tool: bash.`). To name every registered tool, put `{tool_names}` in a session's prompt.md.
 
 ## Provider
 

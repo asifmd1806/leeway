@@ -114,6 +114,7 @@ impl Agent {
         let tool_names: Vec<String> = registry.tools().iter().map(|t| t.spec().name).collect();
         let prompt = raw_prompt
             .replace("{transcript_path}", &session.transcript_path().display().to_string())
+            .replace("{image_part}", crate::IMAGE_PART)
             .replace("{tool_names}", &tool_names.join(", "));
         let elapsed_base = meta.meter.elapsed_s;
         let mut agent = Agent {
@@ -686,7 +687,7 @@ impl Agent {
         self.meta.meter.tool_calls += 1;
         let args: Value = match serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments }) {
             Ok(v) => v,
-            Err(e) => return format!("{name}: arguments are not valid JSON ({e}); the call was not run"),
+            Err(e) => return format!("{name}: arguments are not valid JSON ({e})"),
         };
         self.session.journal("tool_call", json!({"tool": name, "args": args}));
         let Some(tool) = self.registry.tools().iter().find(|t| t.spec().name == name).cloned() else {

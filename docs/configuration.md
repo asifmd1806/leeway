@@ -90,7 +90,7 @@ a session starts, and every tool it lists becomes a tool the model can call, nam
 Optional per server: `cwd`, `startup_timeout_s` (default 30), `tool_timeout_s` (default 600), `tools` (only these
 tool names) and `enabled`. A server that fails to start is reported and the session goes on without it.
 `leeway mcp` starts each server and lists its tools, to check a setup. Plugin folders can bring their own servers,
-and editors using `leeway acp` can pass theirs.
+and editors using `leeway acp` can pass theirs (stdio and HTTP).
 
 ## Compaction
 

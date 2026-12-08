@@ -14,12 +14,14 @@ use crate::util::now;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Result text for a tool call whose process stopped before it returned.
 pub const NO_RESULT: &str = "[harness] this tool call has no result: the agent process stopped before it returned";
 const INTERRUPTED: &str = "[interrupted by the user before this finished]";
+/// How the note that reports a compaction starts, so a display can tell it apart from other notes.
+pub const COMPACTED_NOTE: &str = "[harness] the earlier conversation was compacted";
 
 /// How a run or turn ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +85,8 @@ pub struct Agent {
     saved_len: usize,
     edited_pending: bool,
     cancel: Arc<AtomicBool>,
+    /// Messages the person sent while a turn was running, added before the next model call.
+    steer: Arc<Mutex<Vec<String>>>,
     observer: Option<Observer>,
     pricing: Option<Pricing>,
     workdir: PathBuf,
@@ -146,6 +150,7 @@ impl Agent {
             saved_len: 0,
             edited_pending: false,
             cancel: Arc::new(AtomicBool::new(false)),
+            steer: Arc::new(Mutex::new(Vec::new())),
             observer: None,
             pricing,
             workdir,
@@ -179,6 +184,35 @@ impl Agent {
     /// Set to stop the current turn: running tools are killed and the turn ends after the current model call.
     pub fn cancel_handle(&self) -> Arc<AtomicBool> {
         self.cancel.clone()
+    }
+
+    /// Push a message here while a turn runs and it is added to the transcript before the next model call, so the
+    /// person can redirect the work without stopping it. Messages still queued when the turn ends wait for the next.
+    pub fn steer_handle(&self) -> Arc<Mutex<Vec<String>>> {
+        self.steer.clone()
+    }
+
+    /// Tell the model something with the next call (as a harness note).
+    pub fn add_note(&mut self, text: impl Into<String>) {
+        self.notes.push(text.into());
+    }
+
+    /// Switch to another provider, model or other setting mid-session. The new settings are saved as the session's
+    /// own, so a resumed session keeps them.
+    pub fn reconfigure(&mut self, mut config: Config, provider: Box<dyn Provider>) -> anyhow::Result<()> {
+        config.workdir = Some(self.workdir.clone());
+        std::fs::write(self.session.config_path(), serde_json::to_string_pretty(&config)?)?;
+        self.session.journal(
+            "reconfigure",
+            json!({"model": config.model, "provider": provider.name(), "reasoning_effort": config.reasoning_effort}),
+        );
+        self.pricing = config.pricing_per_token.clone().or_else(|| meter::builtin_pricing(&config.model));
+        if self.pricing.is_none() {
+            self.meta.meter.cost_known = false;
+        }
+        self.config = config;
+        self.provider = provider;
+        Ok(())
     }
 
     pub fn workdir(&self) -> &Path {
@@ -491,7 +525,7 @@ impl Agent {
         self.meta.meter.last_context_tokens = 0;
         self.session.journal("compaction", json!({"items_before": c.before, "items_after": c.after}));
         let text = format!(
-            "[harness] the earlier conversation was compacted into a summary ({} -> {} items).",
+            "{COMPACTED_NOTE} into a summary ({} -> {} items).",
             c.before, c.after
         );
         self.observe(Event::Note { text });
@@ -567,6 +601,7 @@ impl Agent {
             if self.cancel.load(Ordering::SeqCst) {
                 return self.interrupted();
             }
+            self.take_steering();
             self.load_transcript_if_edited("before the call");
             self.flush_notes();
             self.maybe_compact();
@@ -679,6 +714,27 @@ impl Agent {
             if calls.is_empty() && resp.incomplete.is_none() {
                 return Ok((if interactive { RunStatus::Replied } else { RunStatus::Done }, reply));
             }
+        }
+    }
+
+    /// Add messages sent while the turn ran (see [`Agent::steer_handle`]).
+    fn take_steering(&mut self) {
+        let queued: Vec<String> = match self.steer.lock() {
+            Ok(mut q) => q.drain(..).collect(),
+            Err(_) => return,
+        };
+        if queued.is_empty() || !item::open_calls(&self.items).is_empty() {
+            if !queued.is_empty() {
+                if let Ok(mut q) = self.steer.lock() {
+                    q.splice(0..0, queued);
+                }
+            }
+            return;
+        }
+        self.flush_notes();
+        for text in queued {
+            self.session.journal("steer", json!({"text": text}));
+            self.items.push(Item::user_text(text));
         }
     }
 

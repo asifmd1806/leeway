@@ -17,7 +17,8 @@ repository's `AGENTS.md`, skills and file contents all reach the model, and any 
   before it runs and can block it, with a reason the model is shown. A plugin can do the same in Rust with a
   [`Hook`](extending.md#hook).
 - **Approve each call.** Turn on "Ask before each tool call runs" in the [desktop or web app](desktop.md), or run
-  `leeway acp` without `--allow-all` so the editor asks, to allow or decline every call yourself.
+  `leeway acp` without `--allow-all` (or pick the "Ask" mode in the editor) so the editor asks, to allow or decline
+  every call yourself.
 - **Undo.** `/undo` (or Undo in the apps) restores the files the agent changed since your last message, from the
   session's own snapshots (see [Sessions](sessions.md#undo)). It is a convenience, not a backup: files your project
   ignores, and anything outside the working directory, are not covered.

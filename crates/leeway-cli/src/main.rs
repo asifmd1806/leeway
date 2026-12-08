@@ -84,6 +84,9 @@ enum Cmd {
         /// Run tool calls without asking the editor first.
         #[arg(long)]
         allow_all: bool,
+        /// Sign in with a ChatGPT account and exit (what an editor's "sign in" runs in a terminal).
+        #[arg(long)]
+        login: bool,
     },
     /// The MCP servers in mcp_servers: start each and list its tools.
     Mcp,
@@ -352,12 +355,16 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             }
             return Ok(0);
         }
-        Some(Cmd::Acp { allow_all }) => {
+        Some(Cmd::Acp { allow_all, login }) => {
+            if *login {
+                return Ok(login::login("chatgpt", false, None, false));
+            }
             let setup = acp::Setup {
                 config: new_config(&cli)?,
+                flags: flag_layer(&cli),
                 plugins: cli.plugins.clone(),
                 root: root.clone(),
-                ask: !allow_all,
+                ask: !*allow_all,
                 provider: None,
             };
             let stdin = std::io::stdin();

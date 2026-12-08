@@ -10,13 +10,58 @@
 //! ```
 //!
 //! Optional per server: `cwd`, `startup_timeout_s` (default 30), `tool_timeout_s` (default 600), `tools` (only
-//! these tool names), `enabled`.
+//! these tool names), `enabled`, `mode` (`tools`, `code` or `both`; see [`code`]), and for a URL `auth` (`oauth`,
+//! the default when no `Authorization` header is set, or `none`), `oauth` (`client_id`, `client_secret`, `scope`,
+//! `redirect_port`) and `bearer_token_env_var`; see [`auth`]. `${NAME}` in `headers`, `env` and `oauth` values is
+//! replaced with the environment variable NAME.
 
+pub mod auth;
 pub mod client;
+pub mod code;
 pub mod tool;
 
 pub use client::{Client, ServerSpec};
+pub use code::CodeMode;
 pub use tool::McpTool;
+
+/// How a server's tools reach the model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Each tool is a tool the model calls directly.
+    Tools,
+    /// Tools are called from bash with the `mcp` command, or over local HTTP; their schemas stay out of the context.
+    Code,
+    /// Both.
+    Both,
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "tools" | "" => Some(Mode::Tools),
+            "code" => Some(Mode::Code),
+            "both" => Some(Mode::Both),
+            _ => None,
+        }
+    }
+}
+
+fn auth_override() -> &'static std::sync::RwLock<Option<std::path::PathBuf>> {
+    static P: std::sync::OnceLock<std::sync::RwLock<Option<std::path::PathBuf>>> = std::sync::OnceLock::new();
+    P.get_or_init(|| std::sync::RwLock::new(None))
+}
+
+/// Where MCP sign-ins are kept: `~/.leeway/auth/mcp.json`, unless [`set_auth_path`] changed it.
+pub fn auth_path() -> std::path::PathBuf {
+    auth_override().read().ok().and_then(|p| p.clone()).unwrap_or_else(auth::default_path)
+}
+
+/// Keep MCP sign-ins somewhere else (for embedders and tests).
+pub fn set_auth_path(path: Option<std::path::PathBuf>) {
+    if let Ok(mut p) = auth_override().write() {
+        *p = path;
+    }
+}
 
 use leeway_core::config::Config;
 use leeway_core::plugin::{Plugin, Registry};
@@ -39,6 +84,36 @@ pub struct Connected {
     pub tools: Vec<Arc<McpTool>>,
     pub clients: Vec<Arc<Client>>,
     pub failures: Vec<Failure>,
+}
+
+impl Connected {
+    /// Add the servers' tools to `r` by each server's `mode`, else `default_mode` (the `mcp_mode` setting): as tools,
+    /// through code mode (the `mcp` command, added as an environment that also describes it to the model), or both.
+    pub fn register(&self, r: &mut Registry, default_mode: &str) -> anyhow::Result<()> {
+        let default = Mode::parse(default_mode)
+            .ok_or_else(|| anyhow::anyhow!("mcp_mode must be \"tools\", \"code\" or \"both\", not {default_mode:?}"))?;
+        let mut code = vec![];
+        for t in &self.tools {
+            let m = t.mode.unwrap_or(default);
+            if m != Mode::Code {
+                r.add_tool(t.clone());
+            }
+            if m != Mode::Tools {
+                code.push((t.clone(), m == Mode::Both));
+            }
+        }
+        if !code.is_empty() {
+            let servers = self
+                .clients
+                .iter()
+                .map(|c| code::ServerInfo { name: c.name.clone(), instructions: c.instructions().map(str::to_string) })
+                .collect();
+            let cm =
+                CodeMode::start(code, servers).map_err(|e| anyhow::anyhow!("MCP code mode could not start: {e}"))?;
+            r.add_environment(Arc::new(cm));
+        }
+        Ok(())
+    }
 }
 
 /// Start or reach every enabled server in `servers` (the `mcp_servers` setting) and list their tools. A server that
@@ -120,9 +195,7 @@ impl Plugin for McpPlugin {
             .clone()
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let c = connect(&config.mcp_servers, &cwd);
-        for t in c.tools {
-            r.add_tool(t);
-        }
+        c.register(r, &config.mcp_mode)?;
         if let Ok(mut f) = self.failures.lock() {
             f.extend(c.failures);
         }

@@ -69,6 +69,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `undo_files` | `true` | Snapshot the working directory before every message, so undo restores files too (needs `git`). |
 | `compaction` | none (off) | Automatic compaction; see below. |
 | `mcp_servers` | none | MCP servers whose tools the model gets; see below. |
+| `mcp_mode` | `"tools"` | How MCP tools reach the model: `tools`, `code` (the `mcp` command in bash) or `both`; see below. |
 | `bedrock`, `vertex`, `azure` | none | Settings for the cloud providers; see [Providers](providers.md#cloud-providers). |
 
 Any other key is kept and passed to plugins: a plugin reads its own settings under its name, such as `"example"`
@@ -81,16 +82,79 @@ a session starts, and every tool it lists becomes a tool the model can call, nam
 
 ```json
 {"mcp_servers": {
-    "files": {"command": "my-mcp-server", "args": ["--root", "."], "env": {"TOKEN": "..."}},
-    "docs":  {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ..."}},
-    "off":   {"command": "x", "enabled": false}
+    "files":  {"command": "my-mcp-server", "args": ["--root", "."], "env": {"TOKEN": "${FILES_TOKEN}"}},
+    "linear": {"url": "https://mcp.linear.app/mcp"},
+    "docs":   {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${DOCS_TOKEN}"}},
+    "off":    {"command": "x", "enabled": false}
 }}
 ```
 
 Optional per server: `cwd`, `startup_timeout_s` (default 30), `tool_timeout_s` (default 600), `tools` (only these
-tool names) and `enabled`. A server that fails to start is reported and the session goes on without it.
-`leeway mcp` starts each server and lists its tools, to check a setup. Plugin folders can bring their own servers,
-and editors using `leeway acp` can pass theirs.
+tool names), `mode` (see below) and `enabled`. A server that fails to start is reported and the session goes on
+without it. `leeway mcp` starts each server and lists its tools, its mode and whether it is signed in, to check a
+setup. Plugin folders can bring their own servers, and editors using `leeway acp` can pass theirs.
+
+`${NAME}` in `env`, `headers` and `oauth` values is replaced with the environment variable NAME when the session
+starts, so secrets can stay out of `config.json` (`$${` is a literal `${`). An unset variable stops that server
+with an error that names it.
+
+### Signing in to remote servers
+
+A remote server either takes credentials you give it, or a sign-in:
+
+- **Credentials you give it.** An `Authorization` header in `headers`, or `"bearer_token_env_var": "NAME"`, which
+  sends `Authorization: Bearer` with the value of the environment variable NAME. Leeway sends these as they are.
+- **A sign-in.** Any other remote server is signed in to with the MCP authorization flow (OAuth 2.1): run
+  `leeway mcp login NAME`, or press Sign in next to it under MCP servers in the desktop or web app's Settings.
+  Your browser opens on the server's own sign-in page; nothing is asked for in Leeway itself.
+
+What Leeway does for a sign-in, following the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization):
+it reads the server's protected resource metadata (from the `WWW-Authenticate` challenge, or the well-known
+addresses), then its authorization server's metadata (OAuth or OpenID Connect discovery) and checks its issuer. It
+registers itself as a client (dynamic client registration) unless you give a `client_id`, then signs in with the
+authorization code flow and PKCE (S256; a server that does not offer S256 is refused), naming the server in the
+`resource` parameter and checking `state` and the `iss` it sends back. For older servers that publish no metadata,
+it falls back to `/authorize`, `/token` and `/register` at the server's own address. The redirect goes to
+`http://127.0.0.1:PORT/auth/callback` on this computer.
+
+Sign-ins are kept in `~/.leeway/auth/mcp.json`, readable only by you, keyed by the server's URL. Leeway sends the
+access token only to that server, renews it with the refresh token before it runs out or when the server rejects
+it, and, if the server answers `403 insufficient_scope`, asks for the wider scope at the next sign-in.
+`leeway mcp logout NAME` (or Sign out in the app) revokes the tokens where the server supports revocation and
+forgets them.
+
+`oauth` sets the sign-in by hand, for servers that need it; every field is optional:
+
+```json
+{"mcp_servers": {"corp": {"url": "https://mcp.corp.example/mcp",
+    "oauth": {"client_id": "leeway", "client_secret": "${CORP_SECRET}", "scope": "read write", "redirect_port": 8765}}}}
+```
+
+`redirect_port` is for a client registered in advance with a fixed redirect address. `"auth": "none"` turns
+sign-in off for a server that needs none; `"auth": "oauth"` uses it even with headers set.
+
+### Code mode
+
+With many tools, their descriptions take up much of the model's context, and each call's whole result comes back
+into it. In code mode the model calls MCP tools from bash instead, with the `mcp` command, and can write one script
+that makes several calls and prints only what it needs:
+
+```
+mcp servers                        the servers and their tool counts
+mcp tools [SERVER]                 tool names and one-line descriptions
+mcp schema SERVER TOOL             a tool's description and input schema
+mcp call SERVER TOOL ['JSON'|-]    call a tool with a JSON object of arguments (- reads stdin)
+```
+
+`mcp call` prints the tool's text result and exits with status 1 when the tool reports an error, 2 for other
+errors (with the message on stderr) and 3 when Leeway can't be reached; `--json` prints the whole result instead.
+The model is told which servers there are, with a line from each server's own instructions, and how to use the
+command. A program can call the same thing over HTTP: `POST $LEEWAY_MCP_URL/v1/call?server=SERVER&tool=TOOL` with
+the header `Authorization: Bearer $LEEWAY_MCP_TOKEN` and the arguments as the JSON body.
+
+Set `"mcp_mode": "code"` for every server, or `"mode": "code"` on one server. `"both"` offers a server's tools as
+tools and in code mode. The `mcp` command needs `curl`. Calls made this way go through the bash tool, so hooks and
+the desktop app's approval prompt see the bash command, not each MCP call.
 
 ## Compaction
 

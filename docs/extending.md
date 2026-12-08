@@ -49,8 +49,15 @@ A path that starts with `./` means a file in the plugin's folder, in commands, h
 
 Any [Model Context Protocol](https://modelcontextprotocol.io) server can add tools: list it under `mcp_servers` in
 `config.json` (see [Configuration](configuration.md#mcp-servers)) or in a plugin folder. Its tools reach the model as
-`SERVER__TOOL`. Local servers run over stdio and remote ones over Streamable HTTP. The client is the `leeway-mcp`
-crate; a program that embeds Leeway can call `leeway_mcp::connect` and add the tools to its registry.
+`SERVER__TOOL`, or through the `mcp` command in bash in [code mode](configuration.md#code-mode). Local servers run
+over stdio and remote ones over Streamable HTTP, signed in with the MCP authorization flow where the server asks for
+it (see [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)). The client is the
+`leeway-mcp` crate; a program that embeds Leeway can call `leeway_mcp::connect` and then `Connected::register` to
+add the tools to its registry by each server's mode.
+
+Code mode is an `Environment` (see [the traits](#the-traits)): it describes the `mcp` command in the first message,
+and its `tool_env()` adds `LEEWAY_MCP_URL`, `LEEWAY_MCP_TOKEN` and the folder holding `mcp` to the environment of
+every command the bash tool and command tools run. Another environment can hand commands variables the same way.
 
 ## The traits
 

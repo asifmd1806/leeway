@@ -847,12 +847,17 @@ impl Agent {
         }
         let t0 = now();
         let result = {
+            let mut env = crate::tool::ToolEnv::default();
+            for e in self.registry.environments() {
+                env.extend(e.tool_env());
+            }
             let ctx = ToolContext {
                 workdir: &self.workdir,
                 session_dir: &self.session.dir,
                 output_path: output_path.clone(),
                 config: &self.config,
                 cancel: self.cancel.clone(),
+                env,
             };
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.call(&args, &ctx)))
                 .unwrap_or_else(|_| Err(format!("{name}: the tool call failed (the tool panicked)")))

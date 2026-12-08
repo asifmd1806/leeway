@@ -36,6 +36,10 @@ pub trait Environment: Send + Sync {
     fn describe(&self) -> Option<String> {
         None
     }
+    /// Variables and PATH entries for the programs tools start (bash, plugin-folder tools).
+    fn tool_env(&self) -> crate::tool::ToolEnv {
+        crate::tool::ToolEnv::default()
+    }
 }
 
 pub trait Evaluator: Send + Sync {

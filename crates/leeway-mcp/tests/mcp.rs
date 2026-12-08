@@ -126,6 +126,7 @@ impl Ctx {
             output_path: self.dir.path().join("out.txt"),
             config: &self.config,
             cancel: self.cancel.clone(),
+            env: Default::default(),
         }
     }
 }
@@ -319,4 +320,128 @@ fn plugin_registers_tools_from_config() {
     r.install(&p, &config).unwrap();
     assert!(p.failures().is_empty());
     assert!(r.tools().iter().any(|t| t.spec().name == "fake__echo"));
+}
+
+/// Run `command` with the bash tool, with the environment code mode gives.
+fn bash_with(env: leeway_core::tool::ToolEnv, command: &str) -> Result<String, String> {
+    let ctx = Ctx::new();
+    let mut c = ctx.get();
+    c.env = env;
+    leeway_core::bash::BashTool::default().call(&json!({"command": command, "description": "x"}), &c)
+}
+
+#[test]
+fn code_mode_offers_the_mcp_command_instead_of_tools() {
+    let c = leeway_mcp::connect(&stdio_servers(json!({"tools": ["echo", "fail"]})), &std::env::temp_dir());
+    assert!(c.failures.is_empty(), "{:?}", c.failures);
+    let mut r = leeway_core::plugin::Registry::default();
+    c.register(&mut r, "code").unwrap();
+    assert!(r.tools().is_empty(), "code mode adds no tools");
+    let env = &r.environments()[0];
+    let about = env.describe().unwrap();
+    assert!(about.contains("- fake (2 tools): Use echo to repeat."), "{about}");
+    assert!(about.contains("mcp call SERVER TOOL"), "{about}");
+    let te = env.tool_env();
+    let url = te.vars.iter().find(|(k, _)| k == "LEEWAY_MCP_URL").unwrap().1.clone();
+    let token = te.vars.iter().find(|(k, _)| k == "LEEWAY_MCP_TOKEN").unwrap().1.clone();
+
+    let out = bash_with(te.clone(), "mcp tools; mcp schema fake echo").unwrap();
+    assert!(out.contains("fake echo: Repeat the text."), "{out}");
+    assert!(out.contains("fake fail"), "{out}");
+    assert!(out.contains("\"required\": [\n    \"text\"\n  ]"), "{out}");
+
+    let out = bash_with(
+        te.clone(),
+        r#"mcp call fake echo '{"text": "hi there"}'; echo '{"text": "piped"}' | mcp call fake echo -"#,
+    )
+    .unwrap();
+    assert!(out.starts_with("echo: hi there\necho: piped\n"), "{out}");
+
+    // A tool error exits 1 and prints the text; bad arguments and unknown tools exit 2 with a message.
+    let out = bash_with(te.clone(), "mcp call fake fail; echo \"status $?\"").unwrap();
+    assert!(out.contains("it broke\nstatus 1"), "{out}");
+    let out =
+        bash_with(te.clone(), "mcp call fake echo '{}'; echo \"status $?\"; mcp call fake nope; echo \"status $?\"")
+            .unwrap();
+    assert!(out.contains("missing or invalid argument(s) text"), "{out}");
+    assert!(out.contains("fake has no tool \\\"nope\\\"") || out.contains("fake has no tool \"nope\""), "{out}");
+    assert_eq!(out.matches("status 2").count(), 2, "{out}");
+
+    // JSON over HTTP, as a script would call it; a wrong key, a browser and another host name are refused.
+    let out = bash_with(
+        te.clone(),
+        r#"curl -s -H "Authorization: Bearer $LEEWAY_MCP_TOKEN" --data '{"text": "j"}' "$LEEWAY_MCP_URL/v1/call?server=fake&tool=echo""#,
+    )
+    .unwrap();
+    let body: Vec<&str> = out.lines().take_while(|l| !l.starts_with("[exit")).collect();
+    let v: Value = serde_json::from_str(body.join("\n").trim()).unwrap();
+    assert_eq!(v["text"], "echo: j");
+    assert_eq!(v["isError"], false);
+    let status = |extra: &str| -> String {
+        let cmd = format!("curl -s -o /dev/null -w '%{{http_code}}' {extra} '{url}/v1/tools'");
+        bash_with(Default::default(), &cmd).unwrap().lines().next().unwrap().to_string()
+    };
+    assert_eq!(status(&format!("-H 'Authorization: Bearer {token}'")), "200");
+    assert_eq!(status("-H 'Authorization: Bearer wrong'"), "401");
+    assert_eq!(status(&format!("-H 'Authorization: Bearer {token}' -H 'Origin: https://evil.example'")), "403");
+    assert_eq!(status(&format!("-H 'Authorization: Bearer {token}' -H 'Host: evil.example'")), "403");
+
+    // Dropping the registry stops the endpoint and removes the command.
+    let bin = te.path[0].clone();
+    drop(r);
+    assert!(!bin.exists());
+}
+
+#[test]
+fn both_mode_and_per_server_mode() {
+    let c = leeway_mcp::connect(&stdio_servers(json!({"tools": ["echo"], "mode": "both"})), &std::env::temp_dir());
+    let mut r = leeway_core::plugin::Registry::default();
+    c.register(&mut r, "tools").unwrap();
+    assert_eq!(r.tools().len(), 1);
+    assert!(r.environments()[0].describe().unwrap().contains("also offered as tools"));
+
+    let c = leeway_mcp::connect(&stdio_servers(json!({"tools": ["echo"], "mode": "tools"})), &std::env::temp_dir());
+    let mut r = leeway_core::plugin::Registry::default();
+    c.register(&mut r, "code").unwrap();
+    assert_eq!(r.tools().len(), 1);
+    assert!(r.environments().is_empty());
+    assert!(c.register(&mut leeway_core::plugin::Registry::default(), "sometimes").is_err());
+
+    let bad = leeway_mcp::ServerSpec::parse("x", &json!({"command": "y", "mode": "maybe"}));
+    assert!(bad.unwrap_err().to_string().contains("\"mode\" must be"));
+}
+
+#[test]
+fn credentials_can_come_from_the_environment() {
+    use leeway_mcp::client::Transport;
+    std::env::set_var("LEEWAY_TEST_MCP_TOKEN", "s3cret");
+    let spec = leeway_mcp::ServerSpec::parse(
+        "w",
+        &json!({"url": "https://x.example/mcp", "headers": {"X-Key": "k-${LEEWAY_TEST_MCP_TOKEN}", "X-Lit": "$${HOME}"}}),
+    )
+    .unwrap()
+    .unwrap();
+    let Transport::Http { headers, oauth, .. } = &spec.transport else { panic!() };
+    assert!(headers.contains(&("X-Key".into(), "k-s3cret".into())));
+    assert!(headers.contains(&("X-Lit".into(), "${HOME}".into())));
+    assert!(oauth.is_some(), "no Authorization header: sign-in is used when the server asks");
+
+    let spec = leeway_mcp::ServerSpec::parse(
+        "w",
+        &json!({"url": "https://x.example/mcp", "bearer_token_env_var": "LEEWAY_TEST_MCP_TOKEN"}),
+    )
+    .unwrap()
+    .unwrap();
+    let Transport::Http { headers, oauth, .. } = &spec.transport else { panic!() };
+    assert!(headers.contains(&("Authorization".into(), "Bearer s3cret".into())));
+    assert!(oauth.is_none());
+
+    let e = leeway_mcp::ServerSpec::parse(
+        "w",
+        &json!({"url": "https://x.example", "headers": {"A": "${LEEWAY_TEST_UNSET_VAR}"}}),
+    );
+    assert!(e.unwrap_err().to_string().contains("LEEWAY_TEST_UNSET_VAR is not set"));
+    let none =
+        leeway_mcp::ServerSpec::parse("w", &json!({"url": "https://x.example", "auth": "none"})).unwrap().unwrap();
+    assert!(matches!(none.transport, Transport::Http { oauth: None, .. }));
 }

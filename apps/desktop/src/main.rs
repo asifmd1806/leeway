@@ -6,7 +6,7 @@
 
 mod shellpath;
 
-use leeway_app::backend::{AccountInfo, AppInfo, Opened, SessionRow};
+use leeway_app::backend::{AccountInfo, AppInfo, McpServerInfo, Opened, SessionRow};
 use leeway_app::settings::DesktopSettings;
 use leeway_app::{Backend, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
@@ -98,6 +98,17 @@ async fn chatgpt_logout(backend: State<'_, Backend>) -> Res<AccountInfo> {
     backend.chatgpt_logout()
 }
 
+/// Sign in to an MCP server in the browser; an `mcp_account` event says how it ended.
+#[tauri::command]
+async fn mcp_login(backend: State<'_, Backend>, server: String) -> Res<Option<String>> {
+    backend.mcp_login(&server)
+}
+
+#[tauri::command]
+async fn mcp_logout(backend: State<'_, Backend>, server: String) -> Res<Vec<McpServerInfo>> {
+    backend.mcp_logout(&server)
+}
+
 #[tauri::command]
 async fn pick_folder(app: AppHandle, start: Option<String>) -> Res<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
@@ -143,6 +154,8 @@ fn main() {
             answer_approval,
             chatgpt_login,
             chatgpt_logout,
+            mcp_login,
+            mcp_logout,
             pick_folder
         ])
         .run(tauri::generate_context!())

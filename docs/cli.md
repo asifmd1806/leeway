@@ -53,7 +53,9 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway skills` | The skills a session started here would be told about, or, if there are none, the directories searched. |
 | `leeway plugins` | The plugins compiled into this binary and the plugin folders found, each marked when it is on. |
 | `leeway providers` | The registered providers and their default models. |
-| `leeway mcp` | Starts each MCP server in `mcp_servers` (and in enabled plugin folders) and lists its tools, or why it failed. |
+| `leeway mcp` | Starts each MCP server in `mcp_servers` (and in enabled plugin folders) and lists its tools, its mode and whether it is signed in, or why it failed. |
+| `leeway mcp login NAME [--no-browser]` | Signs in to the remote MCP server NAME in your browser, with the MCP authorization flow. `--no-browser` prints the address. See [Signing in to remote servers](configuration.md#signing-in-to-remote-servers). |
+| `leeway mcp logout NAME` | Signs out of the MCP server NAME: revokes its tokens where the server supports it and forgets them. |
 | `leeway config` | The settings a new session here would get, as JSON, after `config.json` and flags are applied. |
 | `leeway login [SERVICE]` | Signs in with a ChatGPT account (the default service). `--status` shows who is signed in, `--new` adds another account, `--account EMAIL` signs one back in, `--no-browser` prints the address. For `aws`, `gcloud`, `azure`, `anthropic`, `google` or `copilot` it explains how that service signs in, or why Leeway doesn't offer it. See [Providers](providers.md#signing-in-with-an-account). |
 | `leeway logout` | Signs out of ChatGPT: revokes the sign-in and forgets its tokens. |

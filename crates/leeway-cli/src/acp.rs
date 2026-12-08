@@ -278,7 +278,7 @@ impl Server {
         for (k, v) in servers {
             all.insert(k, v);
         }
-        let mcp = crate::add_mcp(&mut reg, &all, &workdir, false);
+        let mcp = crate::add_mcp(&mut reg, &all, &workdir, &config.mcp_mode, false);
         let current = Arc::new(Mutex::new(Current::default()));
         let mut agent = match &self.setup.provider {
             Some(make) => Agent::with_provider(config, session, reg, make())?,

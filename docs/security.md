@@ -35,8 +35,19 @@ repository's `AGENTS.md`, skills and file contents all reach the model, and any 
 
 The CLI reads keys only from environment variables. The desktop and web apps save keys you enter in
 `~/.leeway/desktop-keys.json`, readable only by your user; they do not use the system keychain. A ChatGPT sign-in is
-kept in `~/.leeway/auth/chatgpt.json`, also readable only by your user; `leeway logout` revokes it. The cloud
-providers keep nothing: they ask the cloud's own tools for short-lived credentials.
+kept in `~/.leeway/auth/chatgpt.json`, also readable only by your user; `leeway logout` revokes it. MCP server
+sign-ins are kept in `~/.leeway/auth/mcp.json`, readable only by your user, and each token is sent only to the
+server it was issued for; `leeway mcp logout NAME` revokes one. `${NAME}` in an MCP server's `headers`, `env` and
+`oauth` lets those secrets stay in environment variables rather than `config.json`. The cloud providers keep
+nothing: they ask the cloud's own tools for short-lived credentials.
+
+## MCP code mode
+
+In [code mode](configuration.md#code-mode), each session serves its MCP tools on `127.0.0.1` at a random port, for
+the `mcp` command. Every request needs the session's random key (`LEEWAY_MCP_TOKEN`, handed only to the commands the
+session runs); requests from a browser page, or naming another host, are refused. Any program the session runs can
+call every MCP tool the session has, and a hook or the approval prompt sees the bash command, not each MCP call. The
+endpoint and the `mcp` script's folder go away when the session ends.
 
 ## The web app
 

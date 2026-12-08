@@ -1,0 +1,559 @@
+//! A JSON-RPC connection to one MCP server, over stdio or Streamable HTTP.
+
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How to reach one server, from the `mcp_servers` setting.
+#[derive(Clone, Debug)]
+pub struct ServerSpec {
+    pub name: String,
+    pub transport: Transport,
+    pub startup_timeout_s: u64,
+    pub tool_timeout_s: u64,
+    /// Only these tools are offered (None: all).
+    pub tools: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Transport {
+    Stdio {
+        command: String,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
+        cwd: Option<PathBuf>,
+    },
+    Http {
+        url: String,
+        headers: Vec<(String, String)>,
+    },
+}
+
+fn strings(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect()
+}
+
+fn pairs(v: Option<&Value>) -> Vec<(String, String)> {
+    v.and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| {
+            (
+                k.clone(),
+                v.as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| v.to_string()),
+            )
+        })
+        .collect()
+}
+
+impl ServerSpec {
+    /// Read one entry. `Ok(None)`: the server is turned off with `"enabled": false`.
+    pub fn parse(name: &str, v: &Value) -> anyhow::Result<Option<ServerSpec>> {
+        if !v.is_object() {
+            anyhow::bail!("must be an object with \"command\" or \"url\"");
+        }
+        if v.get("enabled").and_then(Value::as_bool) == Some(false) {
+            return Ok(None);
+        }
+        let transport = if let Some(url) = v.get("url").and_then(Value::as_str) {
+            Transport::Http {
+                url: url.to_string(),
+                headers: pairs(v.get("headers")),
+            }
+        } else if let Some(cmd) = v.get("command").and_then(Value::as_str) {
+            Transport::Stdio {
+                command: cmd.to_string(),
+                args: strings(v.get("args")),
+                env: pairs(v.get("env")),
+                cwd: v.get("cwd").and_then(Value::as_str).map(PathBuf::from),
+            }
+        } else {
+            anyhow::bail!("needs \"command\" (a program that speaks MCP on stdio) or \"url\" (a Streamable HTTP endpoint)");
+        };
+        let n = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
+        Ok(Some(ServerSpec {
+            name: name.to_string(),
+            transport,
+            startup_timeout_s: n("startup_timeout_s", 30),
+            tool_timeout_s: n("tool_timeout_s", 600),
+            tools: v.get("tools").map(|t| strings(Some(t))),
+        }))
+    }
+}
+
+type Answer = Result<Value, String>;
+type Pending = Arc<Mutex<HashMap<u64, Sender<Answer>>>>;
+
+#[derive(Clone)]
+struct HttpTarget {
+    url: String,
+    headers: Vec<(String, String)>,
+    session: Option<String>,
+    protocol: Option<String>,
+}
+
+enum Conn {
+    Stdio {
+        child: Mutex<Child>,
+        stdin: Arc<Mutex<ChildStdin>>,
+        pending: Pending,
+        stderr: Arc<Mutex<String>>,
+    },
+    Http {
+        target: Mutex<HttpTarget>,
+    },
+}
+
+/// A started, initialized MCP server.
+pub struct Client {
+    pub name: String,
+    conn: Conn,
+    next_id: AtomicU64,
+    closed: Arc<AtomicBool>,
+    /// What the server said about itself in `initialize` (`serverInfo`, `instructions`...).
+    pub server_info: Value,
+}
+
+/// Why a request got no result.
+#[derive(Debug)]
+pub enum CallError {
+    Timeout,
+    Cancelled,
+    Failed(String),
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CallError::Timeout => write!(f, "the server did not answer in time"),
+            CallError::Cancelled => write!(f, "interrupted"),
+            CallError::Failed(s) => write!(f, "{s}"),
+        }
+    }
+}
+
+impl std::error::Error for CallError {}
+
+fn rpc_error(e: &Value) -> String {
+    let msg = e.get("message").and_then(Value::as_str).unwrap_or("error");
+    match e.get("code") {
+        Some(c) => format!("{msg} (code {c})"),
+        None => msg.to_string(),
+    }
+}
+
+fn answer_of(m: &Value) -> Answer {
+    match m.get("error") {
+        Some(e) => Err(rpc_error(e)),
+        None => Ok(m.get("result").cloned().unwrap_or(Value::Null)),
+    }
+}
+
+fn write_line(stdin: &Mutex<ChildStdin>, msg: &Value) -> std::io::Result<()> {
+    let mut w = stdin
+        .lock()
+        .map_err(|_| std::io::Error::other("stdin lock poisoned"))?;
+    let mut line = serde_json::to_vec(msg)?;
+    line.push(b'\n');
+    w.write_all(&line)?;
+    w.flush()
+}
+
+/// Read the server's stdout: route answers to their waiters, answer `ping`, refuse other server requests.
+fn read_stdout(
+    stdout: std::process::ChildStdout,
+    stdin: Arc<Mutex<ChildStdin>>,
+    pending: Pending,
+    closed: Arc<AtomicBool>,
+) {
+    for line in BufReader::new(stdout).lines() {
+        let Ok(line) = line else { break };
+        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else {
+            continue;
+        };
+        let msgs = match v {
+            Value::Array(list) => list,
+            v => vec![v],
+        };
+        for m in msgs {
+            let id = m.get("id").cloned();
+            match (id, m.get("method").and_then(Value::as_str)) {
+                (Some(id), None) => {
+                    let Some(id) = id.as_u64() else { continue };
+                    if let Some(tx) = pending.lock().ok().and_then(|mut p| p.remove(&id)) {
+                        let _ = tx.send(answer_of(&m));
+                    }
+                }
+                (Some(id), Some(method)) => {
+                    let reply = if method == "ping" {
+                        json!({"jsonrpc": "2.0", "id": id, "result": {}})
+                    } else {
+                        json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": format!("{method} is not supported by this client")}})
+                    };
+                    let _ = write_line(&stdin, &reply);
+                }
+                _ => {} // notifications (progress, logs, list changes) are not used
+            }
+        }
+    }
+    closed.store(true, Ordering::SeqCst);
+    if let Ok(mut p) = pending.lock() {
+        p.clear(); // dropping the senders wakes every waiter
+    }
+}
+
+/// POST one JSON-RPC message over Streamable HTTP. Returns the answer to request `id` (Null for a notification) and
+/// the session id the server gave, if any.
+fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<String>) {
+    let agent = leeway_providers::http::agent_for(&t.url, None, Some(600));
+    let mut req = agent
+        .post(&t.url)
+        .set("Content-Type", "application/json")
+        .set("Accept", "application/json, text/event-stream");
+    for (k, v) in &t.headers {
+        req = req.set(k, v);
+    }
+    if let Some(s) = &t.session {
+        req = req.set("Mcp-Session-Id", s);
+    }
+    if let Some(p) = &t.protocol {
+        req = req.set("MCP-Protocol-Version", p);
+    }
+    let resp = match req.send_json(msg.clone()) {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, r)) => {
+            let body: String = r
+                .into_string()
+                .unwrap_or_default()
+                .chars()
+                .take(800)
+                .collect();
+            return (Err(format!("HTTP {code}: {body}")), None);
+        }
+        Err(e) => return (Err(e.to_string()), None),
+    };
+    let session = resp.header("mcp-session-id").map(str::to_string);
+    let Some(id) = id else {
+        return (Ok(Value::Null), session);
+    };
+    let pick = |v: &Value| -> Option<Answer> {
+        let list = match v {
+            Value::Array(l) => l.clone(),
+            v => vec![v.clone()],
+        };
+        list.iter()
+            .find(|m| m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none())
+            .map(answer_of)
+    };
+    let ctype = resp
+        .header("content-type")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ctype.starts_with("text/event-stream") {
+        let mut parser = leeway_providers::sse::Parser::default();
+        let mut reader = BufReader::new(resp.into_reader());
+        loop {
+            let mut buf = Vec::new();
+            let n = match reader.read_until(b'\n', &mut buf) {
+                Ok(n) => n,
+                Err(e) => return (Err(e.to_string()), session),
+            };
+            let ev = if n == 0 {
+                parser.flush()
+            } else {
+                parser.line(&buf)
+            };
+            if let Some(r) = ev
+                .and_then(|ev| serde_json::from_str::<Value>(&ev.data).ok())
+                .and_then(|v| pick(&v))
+            {
+                return (r, session);
+            }
+            if n == 0 {
+                return (
+                    Err("the server closed the stream without an answer".into()),
+                    session,
+                );
+            }
+        }
+    }
+    let r = match resp.into_json::<Value>() {
+        Ok(v) => pick(&v).unwrap_or_else(|| Err("the answer did not match the request".into())),
+        Err(e) => Err(format!("unreadable answer: {e}")),
+    };
+    (r, session)
+}
+
+impl Client {
+    /// Start (or reach) the server and complete the MCP handshake.
+    pub fn start(spec: &ServerSpec, cwd: &Path) -> anyhow::Result<Client> {
+        let closed = Arc::new(AtomicBool::new(false));
+        let conn = match &spec.transport {
+            Transport::Stdio {
+                command,
+                args,
+                env,
+                cwd: own,
+            } => {
+                let dir = match own {
+                    Some(d) if d.is_absolute() => d.clone(),
+                    Some(d) => cwd.join(d),
+                    None => cwd.to_path_buf(),
+                };
+                let mut cmd = Command::new(command);
+                cmd.args(args)
+                    .envs(env.iter().map(|(k, v)| (k, v)))
+                    .current_dir(&dir);
+                cmd.stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::CommandExt;
+                    cmd.process_group(0); // a Ctrl-C in the terminal reaches leeway, not the server
+                }
+                let mut child = cmd
+                    .spawn()
+                    .map_err(|e| anyhow::anyhow!("could not start {command}: {e}"))?;
+                let stdin = Arc::new(Mutex::new(child.stdin.take().expect("piped stdin")));
+                let stdout = child.stdout.take().expect("piped stdout");
+                let stderr_pipe = child.stderr.take().expect("piped stderr");
+                let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
+                let stderr = Arc::new(Mutex::new(String::new()));
+                {
+                    let stderr = stderr.clone();
+                    std::thread::spawn(move || {
+                        for line in BufReader::new(stderr_pipe).lines().map_while(Result::ok) {
+                            if let Ok(mut s) = stderr.lock() {
+                                if s.len() < 8000 {
+                                    s.push_str(&line);
+                                    s.push('\n');
+                                }
+                            }
+                        }
+                    });
+                }
+                {
+                    let (stdin, pending, closed) = (stdin.clone(), pending.clone(), closed.clone());
+                    std::thread::spawn(move || read_stdout(stdout, stdin, pending, closed));
+                }
+                Conn::Stdio {
+                    child: Mutex::new(child),
+                    stdin,
+                    pending,
+                    stderr,
+                }
+            }
+            Transport::Http { url, headers } => Conn::Http {
+                target: Mutex::new(HttpTarget {
+                    url: url.clone(),
+                    headers: headers.clone(),
+                    session: None,
+                    protocol: None,
+                }),
+            },
+        };
+        let mut c = Client {
+            name: spec.name.clone(),
+            conn,
+            next_id: AtomicU64::new(1),
+            closed,
+            server_info: Value::Null,
+        };
+        let params = json!({
+            "protocolVersion": crate::PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": {"name": "leeway", "version": leeway_core::VERSION},
+        });
+        let init = c
+            .request(
+                "initialize",
+                params,
+                Duration::from_secs(spec.startup_timeout_s),
+                None,
+            )
+            .map_err(|e| anyhow::anyhow!("initialize failed: {e}{}", c.stderr_tail()))?;
+        if let Conn::Http { target } = &c.conn {
+            let v = init
+                .get("protocolVersion")
+                .and_then(Value::as_str)
+                .unwrap_or(crate::PROTOCOL_VERSION);
+            target.lock().expect("lock").protocol = Some(v.to_string());
+        }
+        c.server_info = init;
+        c.notify("notifications/initialized", json!({}))?;
+        Ok(c)
+    }
+
+    fn stderr_tail(&self) -> String {
+        let Conn::Stdio { stderr, .. } = &self.conn else {
+            return String::new();
+        };
+        let s = stderr.lock().map(|s| s.clone()).unwrap_or_default();
+        if s.trim().is_empty() {
+            String::new()
+        } else {
+            format!("\nserver stderr:\n{}", s.trim())
+        }
+    }
+
+    /// Instructions the server gave for using it, if any.
+    pub fn instructions(&self) -> Option<&str> {
+        self.server_info
+            .get("instructions")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    /// Send a notification (no answer expected).
+    pub fn notify(&self, method: &str, params: Value) -> anyhow::Result<()> {
+        let msg = json!({"jsonrpc": "2.0", "method": method, "params": params});
+        match &self.conn {
+            Conn::Stdio { stdin, .. } => Ok(write_line(stdin, &msg)?),
+            Conn::Http { target } => {
+                let t = target.lock().expect("lock").clone();
+                http_post(&t, &msg, None)
+                    .0
+                    .map(|_| ())
+                    .map_err(|e| anyhow::anyhow!(e))
+            }
+        }
+    }
+
+    /// Send a request and wait for its answer. When `cancel` is set the wait ends and the server is told.
+    pub fn request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Value, CallError> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(CallError::Failed(format!(
+                "the server has stopped{}",
+                self.stderr_tail()
+            )));
+        }
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let (tx, rx) = mpsc::channel();
+        match &self.conn {
+            Conn::Stdio { stdin, pending, .. } => {
+                pending.lock().expect("lock").insert(id, tx);
+                if let Err(e) = write_line(stdin, &msg) {
+                    pending.lock().expect("lock").remove(&id);
+                    return Err(CallError::Failed(format!(
+                        "could not write to the server: {e}{}",
+                        self.stderr_tail()
+                    )));
+                }
+                let r = self.wait(&rx, id, timeout, cancel);
+                pending.lock().expect("lock").remove(&id);
+                r
+            }
+            Conn::Http { target } => {
+                // The POST runs on its own thread, so an interruption or a timeout is noticed while it waits.
+                let t = target.lock().expect("lock").clone();
+                let (stx, srx) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let (r, session) = http_post(&t, &msg, Some(id));
+                    let _ = stx.send(session);
+                    let _ = tx.send(r);
+                });
+                let r = self.wait(&rx, id, timeout, cancel);
+                if let Ok(Some(s)) = srx.try_recv() {
+                    target.lock().expect("lock").session = Some(s);
+                }
+                r
+            }
+        }
+    }
+
+    fn wait(
+        &self,
+        rx: &Receiver<Answer>,
+        id: u64,
+        timeout: Duration,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Value, CallError> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+                let _ = self.notify(
+                    "notifications/cancelled",
+                    json!({"requestId": id, "reason": "interrupted"}),
+                );
+                return Err(CallError::Cancelled);
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let _ = self.notify(
+                    "notifications/cancelled",
+                    json!({"requestId": id, "reason": "timed out"}),
+                );
+                return Err(CallError::Timeout);
+            }
+            match rx.recv_timeout(left.min(Duration::from_millis(100))) {
+                Ok(Ok(v)) => return Ok(v),
+                Ok(Err(e)) => return Err(CallError::Failed(e)),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(CallError::Failed(format!(
+                        "the server has stopped{}",
+                        self.stderr_tail()
+                    )))
+                }
+            }
+        }
+    }
+
+    /// Every tool the server lists, following pagination.
+    pub fn list_tools(&self, timeout: Duration) -> Result<Vec<Value>, CallError> {
+        let mut out = vec![];
+        let mut cursor: Option<String> = None;
+        for _ in 0..100 {
+            let params = match &cursor {
+                Some(c) => json!({"cursor": c}),
+                None => json!({}),
+            };
+            let r = self.request("tools/list", params, timeout, None)?;
+            out.extend(
+                r.get("tools")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            cursor = r
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        if let Conn::Stdio { child, .. } = &self.conn {
+            if let Ok(mut c) = child.lock() {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+        }
+    }
+}

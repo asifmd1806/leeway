@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 #[derive(Parser, Debug)]
 #[command(name = "leeway", version, about = "An agent harness that leaves the decisions to the model")]
@@ -70,6 +71,8 @@ enum Cmd {
     Plugins,
     /// Registered providers and their default models.
     Providers,
+    /// The MCP servers in mcp_servers: start each and list its tools.
+    Mcp,
     /// The settings a new session here would get.
     Config,
 }
@@ -138,6 +141,23 @@ fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Reg
         r.install(p.as_ref(), config)?;
     }
     Ok(r)
+}
+
+/// Start the MCP servers in `mcp_servers` and add their tools. A server that fails is reported, not fatal.
+fn add_mcp(reg: &mut Registry, config: &Config, workdir: &Path, quiet: bool) -> Vec<Arc<leeway_mcp::Client>> {
+    if config.mcp_servers.is_empty() {
+        return vec![];
+    }
+    let c = leeway_mcp::connect(&config.mcp_servers, workdir);
+    for f in &c.failures {
+        if !quiet {
+            eprintln!("leeway: MCP server {}: {}", f.server, f.error);
+        }
+    }
+    for t in c.tools {
+        reg.add_tool(t);
+    }
+    c.clients
 }
 
 /// Settings for a new session: the person's config.json, then flags. Picking a provider without a model picks that
@@ -224,6 +244,30 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             }
             return Ok(0);
         }
+        Some(Cmd::Mcp) => {
+            let cfg = new_config(&cli)?;
+            if cfg.mcp_servers.is_empty() {
+                println!("No MCP servers. Add them under \"mcp_servers\" in {}.", leeway_core::config::home().join("config.json").display());
+                return Ok(0);
+            }
+            let c = leeway_mcp::connect(&cfg.mcp_servers, &cwd);
+            for client in &c.clients {
+                let tools: Vec<String> = c
+                    .tools
+                    .iter()
+                    .filter(|t| t.server() == client.name)
+                    .map(|t| leeway_core::tool::Tool::spec(t.as_ref()).name)
+                    .collect();
+                println!("{}: {} tool(s)", client.name, tools.len());
+                for t in tools {
+                    println!("  {t}");
+                }
+            }
+            for f in &c.failures {
+                println!("{}: failed: {}", f.server, f.error);
+            }
+            return Ok(if c.failures.is_empty() { 0 } else { 1 });
+        }
         Some(Cmd::Config) => {
             println!("{}", serde_json::to_string_pretty(&new_config(&cli)?)?);
             return Ok(0);
@@ -253,7 +297,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         }
     };
     let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
-    let reg = registry(&config, &workdir, &cli.plugins)?;
+    let mut reg = registry(&config, &workdir, &cli.plugins)?;
+    let _mcp = add_mcp(&mut reg, &config, &workdir, cli.json);
     let mut agent = Agent::new(config, session, reg)?;
     let cancel = agent.cancel_handle();
     let _ = ctrlc::set_handler(move || {

@@ -17,6 +17,7 @@ ctrlc.workspace = true
 leeway-core.workspace = true
 leeway-providers.workspace = true
 leeway-plugin-example.workspace = true
+leeway-mcp.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

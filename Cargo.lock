@@ -1853,6 +1853,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "leeway-core",
+ "leeway-mcp",
  "leeway-plugin-example",
  "leeway-providers",
  "serde_json",
@@ -1885,6 +1886,19 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
+]
+
+[[package]]
+name = "leeway-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "leeway-core",
+ "leeway-providers",
+ "serde_json",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]

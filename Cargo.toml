@@ -4,6 +4,7 @@ members = [
     "crates/leeway-core",
     "crates/leeway-providers",
     "crates/leeway-cli",
+    "crates/leeway-mcp",
     "plugins/leeway-plugin-example",
     "apps/desktop",
 ]
@@ -13,6 +14,7 @@ default-members = [
     "crates/leeway-core",
     "crates/leeway-providers",
     "crates/leeway-cli",
+    "crates/leeway-mcp",
     "plugins/leeway-plugin-example",
 ]
 
@@ -34,4 +36,5 @@ tempfile = "3"
 ctrlc = "3"
 leeway-core = { path = "crates/leeway-core" }
 leeway-providers = { path = "crates/leeway-providers" }
+leeway-mcp = { path = "crates/leeway-mcp" }
 leeway-plugin-example = { path = "plugins/leeway-plugin-example" }

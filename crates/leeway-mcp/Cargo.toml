@@ -1,0 +1,17 @@
+[package]
+name = "leeway-mcp"
+description = "Model Context Protocol client for the Leeway agent harness: MCP server tools become Leeway tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+ureq.workspace = true
+leeway-core.workspace = true
+leeway-providers.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

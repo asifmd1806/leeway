@@ -41,7 +41,7 @@ see [Desktop app](docs/desktop.md).
 | [Desktop app](docs/desktop.md) | Building and running the Tauri app on Linux, macOS and Windows, settings and keys |
 | [Extending](docs/extending.md) | Plugins and every extension trait, with examples |
 | [Architecture](docs/architecture.md) | Crates, the agent loop, the registry and how the parts fit |
-| [Development](docs/development.md) | Building, testing and the macOS build workflow |
+| [Development](docs/development.md) | Building, testing, and automatic builds and releases |
 | [Security](docs/security.md) | What Leeway does and does not protect against |
 
 ## Repository layout

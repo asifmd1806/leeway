@@ -81,9 +81,8 @@ The universal build runs on Apple silicon and Intel Macs. For one architecture o
 
 ### On GitHub
 
-`.github/workflows/desktop-macos.yml` builds the same universal `.dmg` on a macOS runner. It runs when you start it
-from the Actions tab, when you push a `v*` tag, and on pull requests that change the app, the crates, the plugins or
-the workflow. Download the `Leeway-macos-universal` artifact from the run. See [Development](development.md#macos-build-workflow).
+Every push to `main` that changes the app or the crates builds installers for Linux, macOS (universal `.dmg`) and
+Windows and publishes them as a GitHub Release. See [Builds and releases](development.md#builds-and-releases).
 
 ### First launch
 

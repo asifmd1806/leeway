@@ -42,20 +42,51 @@ functions with their own unit tests.
 When you add a setting, flag or command, update [Configuration](configuration.md) or the
 [CLI reference](cli.md) in the same change.
 
-## macOS build workflow
+## Builds and releases
 
-`.github/workflows/desktop-macos.yml` builds the desktop app on a `macos-latest` runner. It runs:
+`.github/workflows/desktop-release.yml` builds the desktop app and publishes a GitHub Release with the installers.
 
-- when started by hand from the repository's Actions tab;
-- on a pushed tag that starts with `v`, such as `v0.1.0`;
-- on pull requests that change `apps/desktop`, `crates`, `plugins`, `Cargo.toml`, `Cargo.lock` or the workflow.
+**When it runs**
 
-It runs the tests, builds a universal (Apple silicon and Intel) `Leeway.app` and `.dmg` with ad-hoc signing,
-checks that the binary holds both architectures, and uploads the `.dmg` as the `Leeway-macos-universal` artifact.
-For Developer ID signing and notarization, add the Apple secrets listed at the top of the workflow file and pass
-them to the Build step.
+- On every push to `main` that changes `apps/desktop`, `crates`, `plugins`, `Cargo.toml`, `Cargo.lock` or the
+  workflow file. Changes to the docs or the README alone don't start it. The list of paths is under `on.push.paths`
+  at the top of the workflow file; edit it there.
+- By hand, from the repository's Actions tab ("Run workflow"). Run on `main`, it builds and releases; run on another
+  branch, it only builds, and the installers are attached to the run as artifacts.
 
-## Releases
+If several pushes land while a run is going, the newest one runs next and the ones in between are skipped.
+
+**What it does**
+
+1. Runs the tests (`cargo test` and `cargo test -p leeway-desktop`) on Linux.
+2. Builds the installers on three runners at once:
+   - Linux (Ubuntu 22.04): `.deb` and AppImage;
+   - macOS: one universal (Apple silicon and Intel) `.dmg`, checked to hold both architectures;
+   - Windows: `.msi` and a setup `.exe` (NSIS).
+3. Publishes a release named `Leeway <version>` with every installer attached and notes generated from the commits
+   since the last release. Releases are on the repository's Releases page.
+
+**Versions**
+
+Each release is `vMAJOR.MINOR.N`. `MAJOR` and `MINOR` come from `version` in `apps/desktop/tauri.conf.json`, and `N`
+is the workflow's run number, so every release gets a new, higher version, and the installers inside carry it too
+(for example `Leeway_0.1.12_amd64.deb`). The patch number in `tauri.conf.json` is ignored. For a bigger step, bump
+`MAJOR` or `MINOR` in `tauri.conf.json` and in `[workspace.package]` in the root `Cargo.toml`, keeping the two the
+same.
+
+A release is never overwritten. If the tag already exists, for example when you re-run a run that finished, the
+workflow stops with an error and leaves the release alone; start a new run instead. Re-running a run that failed
+before it released is fine.
+
+**Signing**
+
+The workflow uses only the built-in `GITHUB_TOKEN`. The macOS app is ad-hoc signed and not notarized (see
+[First launch](desktop.md#first-launch)), and the Windows installers are unsigned, so Windows SmartScreen may warn.
+For Developer ID signing and notarization, add the Apple secrets listed at the top of the workflow file as
+repository secrets and pass them to the "Build installers" step.
+
+## Version numbers
 
 The version is set once, in `[workspace.package]` in the root `Cargo.toml`, and in `apps/desktop/tauri.conf.json`
-for the app's installers. Keep the two the same.
+for the app's installers. Keep the two the same. Release builds take only `MAJOR.MINOR` from it (see
+[Versions](#builds-and-releases) above).

@@ -1,0 +1,212 @@
+# Builds the Leeway desktop app for Linux, macOS and Windows and publishes a GitHub Release with the installers.
+#
+# When it runs
+#   - On every push to main that changes one of the paths listed under `on.push.paths` below. Edit that list to
+#     change what counts as an app change. Docs and README changes don't trigger it.
+#   - By hand from the Actions tab ("Run workflow"). Run on main, it builds and releases; run on any other branch,
+#     it builds only, and the installers are attached to the run as artifacts.
+#
+# Versioning
+#   Each release is vMAJOR.MINOR.N: MAJOR and MINOR come from "version" in apps/desktop/tauri.conf.json, and N is
+#   this workflow's run number, so every release gets a new, higher version. The installers carry the same version.
+#   Bump MAJOR or MINOR in tauri.conf.json (and in [workspace.package] in Cargo.toml) for a bigger step.
+#   A release is never overwritten: if the tag already exists, for example when a finished run is re-run, the
+#   workflow stops with an error and leaves the existing release alone.
+#
+# Signing
+#   Only GITHUB_TOKEN is used. The macOS app is ad-hoc signed and not notarized, and the Windows installers are
+#   unsigned. To sign and notarize the macOS build, add the Apple secrets Tauri reads (APPLE_CERTIFICATE,
+#   APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID) as repository
+#   secrets and pass them as env to the "Build installers" step.
+name: Desktop app build and release
+
+on:
+  push:
+    branches: [main]
+    # The app's paths: a push to main that touches any of these builds and releases the app.
+    paths:
+      - "apps/desktop/**"
+      - "crates/**"
+      - "plugins/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/desktop-release.yml"
+  workflow_dispatch:
+
+# One run at a time per branch. A push that lands while a run is going waits; if several wait, only the newest runs.
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Work out the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(jq -r .version apps/desktop/tauri.conf.json)
+          major=$(echo "$base" | cut -d. -f1)
+          minor=$(echo "$base" | cut -d. -f2)
+          version="${major}.${minor}.${GITHUB_RUN_NUMBER}"
+          tag="v${version}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Version ${version} (from ${base} in tauri.conf.json and run ${GITHUB_RUN_NUMBER})"
+          # Stop before building if this version was already released from main.
+          if [ "$GITHUB_REF" = "refs/heads/main" ] \
+             && gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --silent 2>/dev/null; then
+            echo "::error::Tag ${tag} already exists. Releases are never overwritten; start a new run instead."
+            exit 1
+          fi
+
+  test:
+    name: Tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: System packages for the app's webview
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+      - name: Test the library, providers, CLI and plugins
+        run: cargo test
+      - name: Test the desktop app
+        run: cargo test -p leeway-desktop
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: [version, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            runner: ubuntu-22.04
+            rust_targets: ""
+            args: --bundles deb,appimage
+            bundle_dir: target/release/bundle
+          - name: macos-universal
+            runner: macos-latest
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin --bundles app,dmg
+            bundle_dir: target/universal-apple-darwin/release/bundle
+          - name: windows
+            runner: windows-latest
+            rust_targets: ""
+            args: --bundles msi,nsis
+            bundle_dir: target/release/bundle
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: System packages for the app's webview
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: build-${{ matrix.name }}
+
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Build installers
+        working-directory: apps/desktop
+        run: cargo tauri build ${{ matrix.args }} --config "{\"version\":\"${VERSION}\"}"
+
+      - name: Check the macOS binary holds both architectures
+        if: runner.os == 'macOS'
+        run: |
+          app="${{ matrix.bundle_dir }}/macos/Leeway.app"
+          lipo -info "$app/Contents/MacOS/leeway-desktop"
+          lipo "$app/Contents/MacOS/leeway-desktop" -verify_arch arm64 x86_64
+          codesign --verify --verbose "$app"
+
+      - name: Collect the installers
+        run: |
+          mkdir -p dist
+          dir="${{ matrix.bundle_dir }}"
+          find "$dir" -maxdepth 2 -type f \
+            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msi' -o -name '*-setup.exe' \) \
+            -exec cp {} dist/ \;
+          ls -l dist
+          if [ -z "$(ls -A dist)" ]; then echo "::error::No installers found under $dir"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leeway-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: [version, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: leeway-*
+          merge-multiple: true
+
+      - name: Create the release
+        run: |
+          ls -l dist
+          # Never overwrite: stop if the tag or a release for it exists already.
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --silent 2>/dev/null \
+             || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::${TAG} already exists. Leaving the existing release alone."
+            exit 1
+          fi
+          cat > notes.md <<NOTES
+          Installers for Linux (.deb, AppImage), macOS (universal .dmg) and Windows (.msi, setup .exe), built from ${GITHUB_SHA::7}.
+
+          The macOS app is ad-hoc signed and not notarized, so macOS asks before the first launch (see docs/desktop.md). The Windows installers are unsigned, so SmartScreen may warn before they run.
+          NOTES
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Leeway ${VERSION}" \
+            --notes-file notes.md \
+            --generate-notes \
+            --latest

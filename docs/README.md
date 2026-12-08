@@ -16,4 +16,4 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 
 - [Extending](extending.md): plugins and every extension trait, with examples
 - [Architecture](architecture.md): crates, the agent loop and the registry
-- [Development](development.md): building, testing and the macOS build workflow
+- [Development](development.md): building, testing, and automatic builds and releases

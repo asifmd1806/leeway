@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn registry_has_the_cli_providers() {
         let r = base_registry(&Config::default(), Path::new(".")).unwrap();
-        assert_eq!(r.provider_names(), vec!["anthropic", "openai-chat", "openai-responses"]);
+        assert_eq!(r.provider_names(), vec!["anthropic", "azure-openai", "bedrock", "openai-chat", "openai-responses", "vertex"]);
         let mut c = Config { plugins: vec!["example".into()], ..Default::default() };
         assert!(base_registry(&c, Path::new(".")).unwrap().tools().iter().any(|t| t.spec().name == "clock"));
         c.plugins = vec!["nope".into()];

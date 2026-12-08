@@ -30,7 +30,7 @@ struct Cli {
     resume: Option<String>,
     #[arg(long)]
     model: Option<String>,
-    /// openai-responses | openai-chat | anthropic | one a plugin adds
+    /// openai-responses | openai-chat | anthropic | bedrock | vertex | azure-openai | one a plugin adds
     #[arg(long)]
     provider: Option<String>,
     /// API base URL, e.g. https://openrouter.ai/api/v1 with --provider openai-chat.
@@ -577,7 +577,7 @@ mod tests {
     fn registry_has_providers_and_plugins() {
         let cfg = Config::default();
         let r = registry(&cfg, Path::new("."), &["example".into()]).unwrap();
-        assert_eq!(r.provider_names(), vec!["anthropic", "openai-chat", "openai-responses"]);
+        assert_eq!(r.provider_names(), vec!["anthropic", "azure-openai", "bedrock", "openai-chat", "openai-responses", "vertex"]);
         assert!(r.tools().iter().any(|t| t.spec().name == "clock"));
         assert!(registry(&cfg, Path::new("."), &["nope".into()]).is_err());
     }

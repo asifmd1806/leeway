@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 pub struct Config {
     /// Model name sent to the API.
     pub model: String,
-    /// Provider name, as registered: `openai-responses`, `openai-chat`, `anthropic`, or one a plugin adds.
+    /// Provider name, as registered: `openai-responses`, `openai-chat`, `anthropic`, `bedrock`, `vertex`,
+    /// `azure-openai`, or one a plugin adds.
     pub provider: String,
     /// API base URL including the version; None = the provider's default.
     pub api_base: Option<String>,

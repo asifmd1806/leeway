@@ -1916,7 +1916,9 @@ name = "leeway-providers"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "leeway-core",
+ "ring",
  "serde_json",
  "ureq",
 ]

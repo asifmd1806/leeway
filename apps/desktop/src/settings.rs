@@ -103,6 +103,8 @@ pub fn key_env(provider: &str, api_key_env: Option<&str>) -> String {
     }
     match provider {
         "anthropic" => "ANTHROPIC_API_KEY".into(),
+        "bedrock" => "AWS_BEARER_TOKEN_BEDROCK".into(),
+        "azure-openai" => "AZURE_OPENAI_API_KEY".into(),
         _ => "OPENAI_API_KEY".into(),
     }
 }

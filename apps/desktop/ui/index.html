@@ -7,108 +7,194 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Icons, drawn in currentColor so they follow the theme. -->
+  <svg width="0" height="0" class="sprite" aria-hidden="true">
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.5 1.5h4.9A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7 3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-contrast" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.5v1.5M8 13v1.5M14.5 8H13M3 8H1.5M12.6 3.4l-1 1M4.4 11.6l-1 1M12.6 12.6l-1-1M4.4 4.4l-1-1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13 9.6A5.5 5.5 0 0 1 6.4 3a5.5 5.5 0 1 0 6.6 6.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.5 4 3 6.5 5.5 9M3.5 6.5h6a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-compact" viewBox="0 0 16 16"><path d="M3 3.5h10M3 12.5h10M8 5.5v5M6 8.5l2 2 2-2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3.5M4 7.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5V3a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v5.5a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
+
   <aside id="sidebar">
-    <div class="brand">Leeway <span id="version" class="muted"></span></div>
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <span class="name">Leeway</span>
+      <span id="version" class="version"></span>
+    </div>
+
+    <button id="new-session" class="primary wide"><svg class="ic"><use href="#i-plus"/></svg>New session</button>
 
     <section class="folder">
-      <label class="caption">Working folder</label>
-      <div class="row">
+      <label class="caption" for="workdir">Working folder</label>
+      <div class="field-row">
         <input id="workdir" type="text" placeholder="/path/to/project" spellcheck="false">
-        <button id="pick" title="Choose a folder">…</button>
+        <button id="pick" class="icon" title="Choose a folder" aria-label="Choose a folder"><svg class="ic"><use href="#i-folder"/></svg></button>
       </div>
-      <button id="new-session" class="primary wide">New session</button>
     </section>
 
     <section class="sessions">
-      <div class="row between">
-        <label class="caption">Sessions</label>
-        <label class="toggle"><input id="all-sessions" type="checkbox"> all folders</label>
+      <div class="sessions-head">
+        <span class="caption">Sessions</span>
+        <label class="toggle"><input id="all-sessions" type="checkbox"> All folders</label>
       </div>
       <ul id="session-list"></ul>
     </section>
 
-    <button id="open-settings" class="wide">Settings</button>
+    <footer class="side-foot">
+      <button id="open-settings" class="ghost" title="Settings (Ctrl+,)"><svg class="ic"><use href="#i-gear"/></svg>Settings</button>
+      <button id="theme-toggle" class="icon ghost" title="Theme: follow the system" aria-label="Change theme"><svg class="ic"><use href="#i-contrast"/></svg></button>
+    </footer>
   </aside>
 
   <main>
     <header id="session-head">
-      <div>
+      <div class="head-text">
         <div id="title">No session open</div>
-        <div id="subtitle" class="muted">Pick a folder and start a new session, or open one from the list.</div>
+        <div id="subtitle">Pick a folder and start a new session, or open one from the list.</div>
       </div>
       <div id="model-badge" class="badge hidden"></div>
     </header>
 
-    <div id="chat" aria-live="polite"></div>
-
-    <div id="meter" class="meter muted"></div>
-
-    <form id="composer">
-      <textarea id="input" rows="3" placeholder="Message the agent. Enter sends, Shift+Enter adds a line." disabled></textarea>
-      <div class="actions">
-        <button id="undo" type="button" title="Take back the last message and the file changes after it (/undo)" disabled>Undo</button>
-        <button id="compact" type="button" title="Summarize the older part of the conversation now (/compact)" disabled>Compact</button>
-        <span class="spacer"></span>
-        <button id="stop" type="button" class="danger hidden">Stop</button>
-        <button id="send" type="submit" class="primary" disabled>Send</button>
+    <div id="chat" aria-live="polite">
+      <div class="empty">
+        <div class="mark big" aria-hidden="true"></div>
+        <h1>Leeway</h1>
+        <p>Choose a working folder on the left and start a new session, or open an earlier one.</p>
       </div>
-    </form>
+    </div>
+
+    <footer id="dock">
+      <form id="composer">
+        <textarea id="input" rows="1" placeholder="Message the agent" disabled></textarea>
+        <div class="bar">
+          <button id="undo" type="button" class="ghost small-btn" title="Take back the last message and the file changes after it (/undo)" disabled><svg class="ic"><use href="#i-undo"/></svg>Undo</button>
+          <button id="compact" type="button" class="ghost small-btn" title="Summarize the older part of the conversation now (/compact)" disabled><svg class="ic"><use href="#i-compact"/></svg>Compact</button>
+          <span class="spacer"></span>
+          <span class="hint">Enter to send, Shift+Enter for a new line</span>
+          <button id="stop" type="button" class="round hidden" title="Stop this turn" aria-label="Stop"><svg class="ic"><use href="#i-stop"/></svg></button>
+          <button id="send" type="submit" class="round primary" title="Send" aria-label="Send" disabled><svg class="ic"><use href="#i-send"/></svg></button>
+        </div>
+      </form>
+      <div id="meter" class="meter"></div>
+    </footer>
   </main>
 
   <dialog id="settings">
     <form id="settings-form" method="dialog">
-      <h2>Settings</h2>
-      <p class="muted small">These apply to new sessions, on top of <code id="config-path"></code>. A resumed session keeps the settings it was started with.</p>
+      <header class="dlg-head">
+        <h2>Settings</h2>
+        <button value="cancel" class="icon ghost close" formnovalidate aria-label="Close">✕</button>
+      </header>
 
-      <div class="grid">
-        <label>Provider
-          <select id="s-provider"></select>
-        </label>
-        <label>Model
-          <input id="s-model" type="text" spellcheck="false">
-        </label>
-        <div id="s-account" class="span2 account hidden">
-          <span id="s-account-status" class="muted small"></span>
-          <span class="spacer"></span>
-          <button id="s-signin" type="button" class="primary">Sign in with ChatGPT</button>
-          <button id="s-signout" type="button" class="danger">Sign out</button>
-        </div>
-        <label id="s-key-row" class="span2">API key <span id="s-key-status" class="muted small"></span>
-          <input id="s-key" type="password" autocomplete="off" placeholder="Leave empty to keep the current key">
-        </label>
-        <label>API base URL
-          <input id="s-api-base" type="text" placeholder="provider default" spellcheck="false">
-        </label>
-        <label>Key variable
-          <input id="s-key-env" type="text" placeholder="provider default" spellcheck="false">
-        </label>
-        <label>Reasoning effort
-          <select id="s-effort">
-            <option value="">config default</option>
-            <option value="low">low</option>
-            <option value="medium">medium</option>
-            <option value="high">high</option>
-          </select>
-        </label>
-        <label>Stop at cost (USD)
-          <input id="s-max-cost" type="number" min="0" step="0.5" placeholder="no limit">
-        </label>
+      <div class="dlg-body">
+        <nav class="tabs" role="tablist">
+          <button type="button" role="tab" data-pane="model" class="tab active">Model</button>
+          <button type="button" role="tab" data-pane="appearance" class="tab">Appearance</button>
+          <button type="button" role="tab" data-pane="tools" class="tab">Tools &amp; plugins</button>
+        </nav>
+
+        <section class="pane" data-pane="model">
+          <p class="help">These apply to new sessions, on top of <code id="config-path"></code>. A resumed session keeps the settings it was started with.</p>
+          <div class="grid">
+            <label>Provider
+              <select id="s-provider"></select>
+            </label>
+            <label>Model
+              <input id="s-model" type="text" spellcheck="false">
+            </label>
+            <div id="s-account" class="span2 account hidden">
+              <span id="s-account-status" class="help"></span>
+              <span class="spacer"></span>
+              <button id="s-signin" type="button" class="primary">Sign in with ChatGPT</button>
+              <button id="s-signout" type="button" class="danger">Sign out</button>
+            </div>
+            <label id="s-key-row" class="span2">API key <span id="s-key-status" class="help"></span>
+              <input id="s-key" type="password" autocomplete="off" placeholder="Leave empty to keep the current key">
+            </label>
+            <label>API base URL
+              <input id="s-api-base" type="text" placeholder="provider default" spellcheck="false">
+            </label>
+            <label>Key variable
+              <input id="s-key-env" type="text" placeholder="provider default" spellcheck="false">
+            </label>
+            <label>Reasoning effort
+              <select id="s-effort">
+                <option value="">config default</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+              </select>
+            </label>
+            <label>Stop at cost (USD)
+              <input id="s-max-cost" type="number" min="0" step="0.5" placeholder="no limit">
+            </label>
+          </div>
+          <button id="s-clear-key" type="button" class="danger link-btn">Remove saved key</button>
+        </section>
+
+        <section class="pane hidden" data-pane="appearance">
+          <div class="setting">
+            <span class="label">Theme</span>
+            <div class="segmented" role="radiogroup" aria-label="Theme">
+              <label><input type="radio" name="a-theme" value="system"><span>System</span></label>
+              <label><input type="radio" name="a-theme" value="light"><span>Light</span></label>
+              <label><input type="radio" name="a-theme" value="dark"><span>Dark</span></label>
+            </div>
+          </div>
+
+          <div class="setting">
+            <label class="label" for="a-chat-font">Chat font</label>
+            <div class="font-pick">
+              <select id="a-chat-font"></select>
+              <select id="a-chat-size" aria-label="Chat text size"></select>
+            </div>
+            <input id="a-chat-custom" class="hidden" type="text" spellcheck="false" placeholder="Name of a font installed on this computer">
+          </div>
+
+          <div class="setting">
+            <label class="label" for="a-code-font">Code font</label>
+            <div class="font-pick">
+              <select id="a-code-font"></select>
+              <select id="a-code-size" aria-label="Code text size"></select>
+            </div>
+            <input id="a-code-custom" class="hidden" type="text" spellcheck="false" placeholder="Name of a font installed on this computer">
+          </div>
+
+          <div class="preview" aria-label="Preview">
+            <div class="prose">
+              <p><strong>Preview.</strong> The agent reads <code>src/main.rs</code>, runs the tests and explains what it changed, in sentences you can read without squinting.</p>
+            </div>
+            <div class="code"><div class="code-head"><span class="lang">rust</span></div><pre><code><span class="tok-k">fn</span> main() {
+    <span class="tok-c">// Ask the model, run its tools, repeat.</span>
+    <span class="tok-k">let</span> answer = agent.run(<span class="tok-s">"fix the failing test"</span>)?;
+}</code></pre></div>
+          </div>
+          <p class="help">Changes show straight away. Save keeps them; Cancel puts the old look back.</p>
+        </section>
+
+        <section class="pane hidden" data-pane="tools">
+          <label class="check"><input id="s-approve" type="checkbox"> Ask before each tool call runs</label>
+          <p class="help">Commands run with your permissions in the working folder. There is no sandbox.</p>
+          <fieldset id="s-plugins">
+            <legend>Plugins</legend>
+          </fieldset>
+        </section>
       </div>
 
-      <label class="check"><input id="s-approve" type="checkbox"> Ask before each tool call runs</label>
-      <p class="muted small">Commands run with your permissions in the working folder. There is no sandbox.</p>
-
-      <fieldset id="s-plugins">
-        <legend>Plugins</legend>
-      </fieldset>
-
       <p id="s-error" class="error hidden"></p>
-      <div class="actions">
-        <button id="s-clear-key" type="button" class="danger">Remove saved key</button>
+      <footer class="dlg-foot">
         <span class="spacer"></span>
         <button value="cancel" formnovalidate>Cancel</button>
         <button id="s-save" type="button" class="primary">Save</button>
-      </div>
+      </footer>
     </form>
   </dialog>
 

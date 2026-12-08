@@ -8,3 +8,8 @@ The original copyright and permission notice is reproduced in LICENSE, as that
 license requires.
 
 Rust port and new code: also released under the MIT License.
+
+Fonts bundled with the desktop and web apps (apps/desktop/ui/fonts) are released under the SIL Open Font
+License 1.1; each font's license is next to it:
+  Inter (The Inter Project Authors), IBM Plex Sans and IBM Plex Mono (IBM Corp.),
+  Source Serif 4 (Adobe), JetBrains Mono (The JetBrains Mono Project Authors).

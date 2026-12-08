@@ -26,6 +26,61 @@ pub struct DesktopSettings {
     pub approve_tools: bool,
     /// The folder the last session was started in.
     pub last_workdir: Option<PathBuf>,
+    /// How the window looks. Only the window reads it; sessions ignore it.
+    pub appearance: Appearance,
+}
+
+/// The window's look: theme, and the fonts and sizes for chat text and code.
+///
+/// A font is either the id of one of the window's own choices (`system`, `inter`, `jetbrains-mono`...) or the
+/// family name of a font installed on the computer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    /// `system` (follow the computer), `light` or `dark`.
+    pub theme: String,
+    pub chat_font: String,
+    /// Chat text size in CSS pixels.
+    pub chat_size: u32,
+    pub code_font: String,
+    /// Code size in CSS pixels.
+    pub code_size: u32,
+}
+
+impl Default for Appearance {
+    fn default() -> Appearance {
+        Appearance {
+            theme: "system".into(),
+            chat_font: "inter".into(),
+            chat_size: 15,
+            code_font: "jetbrains-mono".into(),
+            code_size: 13,
+        }
+    }
+}
+
+/// A font id or family name, kept to characters that can't break out of a CSS font list.
+fn clean_font(v: &str, fallback: &str) -> String {
+    let s: String = v
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+        .take(64)
+        .collect();
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.is_empty() { fallback.to_string() } else { s }
+}
+
+impl Appearance {
+    pub fn normalized(self) -> Appearance {
+        let d = Appearance::default();
+        Appearance {
+            theme: if matches!(self.theme.as_str(), "system" | "light" | "dark") { self.theme } else { d.theme },
+            chat_font: clean_font(&self.chat_font, &d.chat_font),
+            chat_size: self.chat_size.clamp(12, 22),
+            code_font: clean_font(&self.code_font, &d.code_font),
+            code_size: self.code_size.clamp(11, 20),
+        }
+    }
 }
 
 fn blank_to_none(v: &mut Option<String>) {
@@ -65,6 +120,7 @@ impl DesktopSettings {
         self.plugins.retain(|p| !p.trim().is_empty());
         self.plugins.sort();
         self.plugins.dedup();
+        self.appearance = self.appearance.normalized();
         self
     }
 
@@ -203,6 +259,26 @@ mod tests {
         .normalized();
         assert_eq!(s.layer(), json!({"provider": "anthropic"}));
         assert_eq!(s.plugins, vec!["example"]);
+    }
+
+    #[test]
+    fn appearance_is_cleaned() {
+        let a = Appearance {
+            theme: "neon".into(),
+            chat_font: "  Iosevka\"; } body { x: \"  Term ".into(),
+            chat_size: 99,
+            code_font: "".into(),
+            code_size: 2,
+        }
+        .normalized();
+        assert_eq!(a.theme, "system");
+        assert_eq!(a.chat_font, "Iosevka body x Term");
+        assert_eq!(a.chat_size, 22);
+        assert_eq!(a.code_font, "jetbrains-mono");
+        assert_eq!(a.code_size, 11);
+        // Older desktop.json files have no appearance and get the defaults.
+        let s: DesktopSettings = serde_json::from_str(r#"{"provider":"openai"}"#).unwrap();
+        assert_eq!(s.appearance, Appearance::default());
     }
 
     #[test]

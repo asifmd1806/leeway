@@ -6,12 +6,15 @@ under `~/.leeway/sessions/`, so the CLI can resume a session started in either (
 other way round.
 
 The window is plain HTML, CSS and JavaScript in `apps/desktop/ui`, built into both binaries. No Node.js is needed.
+It has one monochrome look, in light and dark, built for long reading: a real type scale, lines kept to a comfortable
+length, and code in its own font.
 
 ## What it does
 
-- **Chat:** one view per session. Replies appear as they stream. Each tool call is shown as a card with the
-  command, then its output when it finishes, and the meter line (turn, context, tokens, cost, time) updates after
-  every model turn.
+- **Chat:** one view per session. Replies appear as they stream, with Markdown shown as headings, lists, tables,
+  quotes and code blocks (each with a Copy button and quiet, monochrome highlighting). Links are shown but not
+  followed: clicking one copies its address. Each tool call is a card that opens to show the command and its
+  output, and the meter line (turn, context, tokens, cost, time) updates after every model turn.
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
@@ -22,6 +25,23 @@ The window is plain HTML, CSS and JavaScript in `apps/desktop/ui`, built into bo
   the conversation now. Typing `/undo` or `/compact` does the same. See [Sessions](sessions.md#undo).
 - **Approval:** an optional "Ask before each tool call runs" switch holds every tool call until you press Allow or
   Decline.
+- **Appearance:** theme, chat font and code font, with their sizes. See [Appearance](#appearance).
+
+## Appearance
+
+Settings (Ctrl+, or Cmd+,) has three sections: Model, Appearance, and Tools & plugins. Appearance has:
+
+- **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button at the bottom of the
+  sidebar steps through the three.
+- **Chat font and size:** for messages and the box you type in. Inter (the default), IBM Plex Sans, Source Serif,
+  the system's sans-serif or serif, or any font installed on the computer, by name. Sizes 13 to 22 px (15 by default).
+- **Code font and size:** for code blocks, commands and tool output. JetBrains Mono (the default), IBM Plex Mono,
+  the system's monospace, or any installed font, by name. Sizes 11 to 20 px (13 by default).
+
+Changes show as you make them, with a preview in the panel. Save keeps them; Cancel puts the old look back. The
+choices are kept in `desktop.json` with the other settings, so the desktop app and `leeway serve` look the same. The
+bundled fonts ship inside both binaries (about 400 KB, Latin characters), so they look the same on every system and
+need no network; text in other scripts falls back to the system's fonts.
 
 MCP servers in `config.json` and plugin folders work as they do in the CLI.
 
@@ -130,7 +150,7 @@ startup, so the agent's bash finds Homebrew and other tools the way your termina
 
 ## Settings and keys
 
-Settings made in the app are kept in `~/.leeway/desktop.json` and apply to new sessions, on top of
+Settings made in the app are kept in `~/.leeway/desktop.json`. The model settings apply to new sessions, on top of
 `~/.leeway/config.json`, the way flags do in the CLI. A resumed session keeps the settings it was started with.
 
 An API key entered in the app is saved in `~/.leeway/desktop-keys.json`, readable only by your user, under the name
@@ -150,7 +170,13 @@ read them. A key already set in the environment works too, and the Settings pane
 | `apps/desktop/src/main.rs` | Tauri commands that call the backend, and the plugin `catalog()` |
 | `apps/desktop/src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
 | `apps/desktop/ui/` | The window: `index.html`, `style.css`, `app.js`. It calls Tauri in the app and the server in a browser. |
+| `apps/desktop/ui/fonts/` | The bundled fonts, each with its SIL Open Font License |
 | `apps/desktop/tauri.conf.json` | Window, security policy and bundle settings |
+
+The look lives in `style.css` as CSS variables: colours (`--bg`, `--surface`, `--text`, `--text-2`, `--text-3`,
+`--border`...) for each theme, and `--font-chat`, `--font-code`, `--size-chat` and `--size-code`, which `app.js` sets
+from the Appearance settings. A new theme is another block of colour variables. The Settings panel's sections are
+tabs in `index.html`, so a new section is a tab and a pane.
 
 The backend registers its own `Hook` (the same extension point plugins use) to report the meter and to hold tool
 calls for approval. To offer another compiled-in plugin in the desktop app, add it to `catalog()` in

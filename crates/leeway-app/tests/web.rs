@@ -79,6 +79,20 @@ fn serve_a_session_over_http() {
     assert_eq!(info["effective"]["provider"], "scripted");
     assert_eq!(info["plugins"][0]["name"], "none");
 
+    // The window's own fonts are served without the token; anything else under /fonts/ is not.
+    let mut raw = Vec::new();
+    request(addr, "GET", "/fonts/inter-latin-wght-normal.woff2", &[("Host", &host)], "").read_to_end(&mut raw).unwrap();
+    assert!(raw.starts_with(b"HTTP/1.1 200"));
+    assert!(raw.windows(10).any(|w| w == b"font/woff2"));
+    assert_eq!(fetch(addr, "GET", "/fonts/../style.css", &[("Host", &host)], "").0, 404);
+
+    // Appearance is saved with the settings, cleaned.
+    let save = json!({"settings": {"appearance": {"theme": "dark", "chat_font": "inter", "chat_size": 16, "code_font": "My Mono;}", "code_size": 14}}});
+    let (st, saved) = fetch(addr, "POST", "/api/save_settings", &ok, &save.to_string());
+    assert_eq!(st, 200, "{saved}");
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["settings"]["appearance"], json!({"theme": "dark", "chat_font": "inter", "chat_size": 16, "code_font": "My Mono", "code_size": 14}));
+
     let (st, e) = fetch(addr, "POST", "/api/nope", &ok, "{}");
     assert_eq!(st, 400);
     assert!(e.contains("unknown command"));

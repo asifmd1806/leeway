@@ -5,6 +5,83 @@
 
 const WEB = !window.__TAURI__;
 
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+// ---- appearance ----------------------------------------------------------------------------------------------------
+// Theme, fonts and sizes, saved with the settings (desktop.json) and applied through CSS variables. A copy is kept in
+// localStorage so the window opens in the right look before the settings arrive.
+
+const UI_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif';
+const UI_SERIF = 'Charter, "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif';
+const UI_MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, "Cascadia Mono", "Liberation Mono", monospace';
+const FONTS = {
+  chat: [
+    { id: "inter", label: "Inter", stack: `"Leeway Inter", ${UI_SANS}` },
+    { id: "plex-sans", label: "IBM Plex Sans", stack: `"Leeway Plex Sans", ${UI_SANS}` },
+    { id: "source-serif", label: "Source Serif", stack: `"Leeway Source Serif", ${UI_SERIF}` },
+    { id: "system", label: "System sans-serif", stack: UI_SANS },
+    { id: "system-serif", label: "System serif", stack: UI_SERIF },
+  ],
+  code: [
+    { id: "jetbrains-mono", label: "JetBrains Mono", stack: `"Leeway JetBrains Mono", ${UI_MONO}` },
+    { id: "plex-mono", label: "IBM Plex Mono", stack: `"Leeway Plex Mono", ${UI_MONO}` },
+    { id: "system", label: "System monospace", stack: UI_MONO },
+  ],
+};
+const SIZES = { chat: [13, 14, 15, 16, 17, 18, 20, 22], code: [11, 12, 13, 14, 15, 16, 18, 20] };
+const DEFAULT_LOOK = { theme: "system", chat_font: "inter", chat_size: 15, code_font: "jetbrains-mono", code_size: 13 };
+const OTHER = "__other__";
+
+// A font id, or the family name of an installed font (cleaned by the backend too).
+function cleanFontName(v) {
+  return String(v || "").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 64);
+}
+
+function fontStack(kind, value) {
+  const known = FONTS[kind].find((f) => f.id === value);
+  if (known) return known.stack;
+  const name = cleanFontName(value);
+  const fallback = kind === "code" ? UI_MONO : UI_SANS;
+  return name ? `"${name}", ${fallback}` : fallback;
+}
+
+function applyAppearance(look) {
+  const a = { ...DEFAULT_LOOK, ...(look || {}) };
+  const root = document.documentElement;
+  if (a.theme === "light" || a.theme === "dark") root.dataset.theme = a.theme;
+  else delete root.dataset.theme;
+  root.style.setProperty("--font-chat", fontStack("chat", a.chat_font));
+  root.style.setProperty("--font-code", fontStack("code", a.code_font));
+  root.style.setProperty("--size-chat", `${a.chat_size}px`);
+  root.style.setProperty("--size-code", `${a.code_size}px`);
+  const t = $("theme-toggle");
+  if (t) {
+    const words = { system: "follow the system", light: "light", dark: "dark" };
+    const icon = { system: "#i-contrast", light: "#i-sun", dark: "#i-moon" };
+    t.title = `Theme: ${words[a.theme] || words.system} (click to change)`;
+    t.querySelector("use").setAttribute("href", icon[a.theme] || icon.system);
+  }
+  try {
+    localStorage.setItem("leeway-appearance", JSON.stringify(a));
+  } catch (_) {
+    // storage can be off; the settings still carry the look
+  }
+}
+
+try {
+  applyAppearance(JSON.parse(localStorage.getItem("leeway-appearance") || "null"));
+} catch (_) {
+  applyAppearance(null);
+}
+
+// ---- transport -----------------------------------------------------------------------------------------------------
+
 // The web app's key: from the address (after #token=), then kept for this tab only and taken out of the address bar.
 function webToken() {
   const m = /[#&]token=([0-9a-f]+)/.exec(location.hash);
@@ -72,14 +149,6 @@ function webTransport(token) {
   };
 }
 
-const $ = (id) => document.getElementById(id);
-const el = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
-
 const state = {
   info: null,
   worker: 0,        // id of the open session's thread; events from older ones are ignored
@@ -90,6 +159,8 @@ const state = {
   approvalCard: null,
   live: null,       // the assistant message being streamed
   liveText: "",
+  liveFrame: 0,
+  savedLook: null,  // the look to go back to when Settings is cancelled
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -129,15 +200,338 @@ function ago(ts) {
   return new Date(ts * 1000).toLocaleDateString();
 }
 
-// Text with ``` fences shown as code blocks. Built with DOM nodes only, so nothing the model writes becomes markup.
-function richText(text) {
+function svgIcon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "ic");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", `#i-${name}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (_) {
+    const t = el("textarea");
+    t.value = text;
+    t.style.position = "fixed";
+    t.style.opacity = "0";
+    document.body.appendChild(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+}
+
+// ---- text rendering ------------------------------------------------------------------------------------------------
+// Built with DOM nodes and textContent only, so nothing the model or a tool writes becomes markup.
+
+// Monochrome highlighting: keywords bold, comments italic grey, strings and numbers a step lighter.
+const KEYWORDS = new Set((
+  "abstract and as async await break case catch class const continue def default defer del delete do elif else enum " +
+  "except export extends false final finally fn for from func function go if impl import in instanceof interface is " +
+  "lambda let loop match mod module mut new nil none None not null or package pass private protected pub public raise " +
+  "ref return self Self static struct super switch then this throw throws trait true True False try type typeof unsafe " +
+  "use var void where while with yield"
+).split(" "));
+const HASH_COMMENTS = new Set(["py", "python", "sh", "bash", "zsh", "fish", "shell", "console", "rb", "ruby", "yaml", "yml",
+  "toml", "r", "perl", "pl", "make", "makefile", "dockerfile", "conf", "ini", "nix", "ps1", "powershell", "elixir", "ex", "exs"]);
+const SLASH_COMMENTS = new Set(["js", "javascript", "mjs", "cjs", "ts", "typescript", "jsx", "tsx", "rs", "rust", "go", "c", "h",
+  "cpp", "c++", "cc", "hpp", "java", "kt", "kotlin", "swift", "cs", "csharp", "scala", "dart", "php", "jsonc", "json5",
+  "css", "scss", "less", "zig", "sol", "solidity", "groovy", "proto", "glsl", "wgsl"]);
+const DASH_COMMENTS = new Set(["sql", "lua", "hs", "haskell", "elm"]);
+const MARKUP = new Set(["html", "xml", "svg", "vue"]);
+const DQ = String.raw`"(?:\\.|[^"\\\n])*"`;
+const SQ = String.raw`'(?:\\.|[^'\\\n])*'`;
+const BQ = String.raw`\x60(?:\\.|[^\x60\\])*\x60`;
+const TRIPLE = String.raw`"""[\s\S]*?"""|'{3}[\s\S]*?'{3}`;
+const NUMBER = String.raw`\b0x[0-9a-fA-F_]+\b|\b\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?\b`;
+
+function highlight(code, lang) {
   const frag = document.createDocumentFragment();
-  const parts = String(text).split(/```[^\n]*\n?/);
-  parts.forEach((p, i) => {
-    if (!p) return;
-    if (i % 2 === 1) frag.appendChild(el("pre", null, p.replace(/\n$/, "")));
-    else frag.appendChild(document.createTextNode(p));
+  const l = (lang || "").toLowerCase();
+  if (l === "diff" || l === "patch") {
+    code.split("\n").forEach((line, i) => {
+      if (i) frag.append("\n");
+      const cls = /^(\+\+\+|---)/.test(line) ? "tok-k" : line.startsWith("+") ? "tok-add"
+        : line.startsWith("-") ? "tok-del" : line.startsWith("@@") ? "tok-hunk" : null;
+      frag.append(cls ? el("span", cls, line) : line);
+    });
+    return frag;
+  }
+  const comments = [];
+  if (HASH_COMMENTS.has(l)) comments.push(String.raw`#[^\n]*`);
+  if (SLASH_COMMENTS.has(l)) comments.push(String.raw`\/\/[^\n]*`, String.raw`\/\*[\s\S]*?\*\/`);
+  if (DASH_COMMENTS.has(l)) comments.push(String.raw`--[^\n]*`);
+  if (MARKUP.has(l)) comments.push(String.raw`<!--[\s\S]*?-->`);
+  if (!comments.length && l !== "json") {
+    frag.append(code);
+    return frag;
+  }
+  const python = l === "py" || l === "python";
+  const strings = [python ? TRIPLE : null, DQ, SQ, python || l === "json" ? null : BQ].filter(Boolean).join("|");
+  const re = new RegExp(`(${comments.join("|") || "(?!)"})|(${strings})|(${NUMBER})|([A-Za-z_]\\w*)`, "g");
+  let last = 0;
+  let m;
+  while ((m = re.exec(code))) {
+    if (m.index > last) frag.append(code.slice(last, m.index));
+    if (m[1]) frag.append(el("span", "tok-c", m[1]));
+    else if (m[2]) frag.append(el("span", "tok-s", m[2]));
+    else if (m[3]) frag.append(el("span", "tok-n", m[3]));
+    else if (m[4] && KEYWORDS.has(m[4])) frag.append(el("span", "tok-k", m[4]));
+    else frag.append(m[0]);
+    last = re.lastIndex;
+  }
+  if (last < code.length) frag.append(code.slice(last));
+  return frag;
+}
+
+function codeBlock(code, lang) {
+  const wrap = el("div", "code");
+  const head = el("div", "code-head");
+  head.appendChild(el("span", "lang", lang || "text"));
+  const btn = el("button", "ghost");
+  btn.type = "button";
+  const label = el("span", null, "Copy");
+  btn.append(svgIcon("copy"), label);
+  btn.addEventListener("click", async () => {
+    await copyText(code);
+    label.textContent = "Copied";
+    setTimeout(() => (label.textContent = "Copy"), 1500);
   });
+  head.appendChild(btn);
+  const pre = el("pre");
+  const c = el("code");
+  c.appendChild(highlight(code, lang));
+  pre.appendChild(c);
+  wrap.append(head, pre);
+  return wrap;
+}
+
+// Links are shown, not followed: a click copies the address, so text from the model can't move the window.
+function linkNode(text, href) {
+  if (!/^(https?:|mailto:)/i.test(href)) return document.createTextNode(text);
+  const a = el("a", "link", text);
+  a.title = `${href}\n(click to copy the address)`;
+  a.tabIndex = 0;
+  a.addEventListener("click", async (e) => {
+    e.preventDefault();
+    await copyText(href);
+    toast("Link address copied.");
+  });
+  return a;
+}
+
+const INLINE = new RegExp([
+  String.raw`(\x60+)([^\x60]|[\s\S]*?[^\x60])\1(?!\x60)`,              // 1, 2: code
+  String.raw`\*\*(?=\S)([\s\S]+?)\*\*`,                               // 3: bold
+  String.raw`__(?=\S)([\s\S]+?)__(?!\w)`,                             // 4: bold
+  String.raw`~~(?=\S)([\s\S]+?)~~`,                                   // 5: struck out
+  String.raw`\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)`,             // 6, 7: link
+  String.raw`\*(?=[^\s*])([^*\n]+?)\*(?![\w*])`,                      // 8: italic
+  String.raw`_(?=[^\s_])([^_\n]+?)_(?![\w_])`,                        // 9: italic
+  String.raw`(https?:\/\/[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"])`,       // 10: bare address
+].join("|"), "g");
+
+function inline(text) {
+  const frag = document.createDocumentFragment();
+  const re = new RegExp(INLINE.source, "g");
+  const wrapIn = (tag, inner) => {
+    const n = el(tag);
+    n.appendChild(inline(inner));
+    return n;
+  };
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    // `_` and `*` inside a word (snake_case, 2*3) are not emphasis. (No lookbehind: older macOS WebKit lacks it.)
+    const prev = text[m.index - 1] || "";
+    if ((m[4] !== undefined || m[9] !== undefined) && /\w/.test(prev) || (m[8] !== undefined && /[\w*]/.test(prev))) {
+      re.lastIndex = m.index + 1;
+      continue;
+    }
+    if (m.index > last) frag.append(text.slice(last, m.index));
+    if (m[1]) frag.append(el("code", null, /^ .+ $/.test(m[2]) ? m[2].slice(1, -1) : m[2]));
+    else if (m[3] !== undefined) frag.append(wrapIn("strong", m[3]));
+    else if (m[4] !== undefined) frag.append(wrapIn("strong", m[4]));
+    else if (m[5] !== undefined) frag.append(wrapIn("del", m[5]));
+    else if (m[6] !== undefined) frag.append(linkNode(m[6], m[7]));
+    else if (m[8] !== undefined) frag.append(wrapIn("em", m[8]));
+    else if (m[9] !== undefined) frag.append(wrapIn("em", m[9]));
+    else if (m[10] !== undefined) frag.append(linkNode(m[10], m[10]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) frag.append(text.slice(last));
+  return frag;
+}
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/;
+const HEADING = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
+const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const QUOTE = /^ {0,3}>/;
+const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const blank = (l) => l === undefined || /^\s*$/.test(l);
+const leading = (l) => /^\s*/.exec(l)[0].length;
+
+function startsBlock(line, next) {
+  return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || ITEM.test(line) ||
+    (line.includes("|") && next !== undefined && TABLE_SEP.test(next));
+}
+
+function cells(row) {
+  const out = [""];
+  const s = row.trim().replace(/^\|/, "").replace(/\|$/, "");
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\\" && s[i + 1] === "|") out[out.length - 1] += s[++i];
+    else if (s[i] === "|") out.push("");
+    else out[out.length - 1] += s[i];
+  }
+  return out.map((c) => c.trim());
+}
+
+function parseList(lines, i) {
+  const first = ITEM.exec(lines[i]);
+  const indent = first[1].length;
+  const ordered = /\d/.test(first[2]);
+  const list = el(ordered ? "ol" : "ul");
+  if (ordered && parseInt(first[2], 10) !== 1) list.start = parseInt(first[2], 10);
+  while (i < lines.length) {
+    const m = ITEM.exec(lines[i]);
+    if (!m || m[1].length !== indent) break;
+    const inner = m[1].length + m[2].length + 1;
+    const body = [m[3]];
+    i++;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (blank(line)) {
+        // A blank line ends the item unless what follows is indented under it.
+        let j = i;
+        while (j < lines.length && blank(lines[j])) j++;
+        if (j < lines.length && leading(lines[j]) >= inner) {
+          body.push("");
+          i++;
+          continue;
+        }
+        break;
+      }
+      const lead = leading(line);
+      if (lead >= inner || (lead > indent && ITEM.test(line))) {
+        body.push(line.slice(Math.min(lead, inner)));
+        i++;
+      } else if (!startsBlock(line, lines[i + 1])) {
+        body.push(line.trim()); // the item's text, carried on without indent
+        i++;
+      } else break;
+    }
+    const li = el("li");
+    li.appendChild(renderMarkdown(body.join("\n")));
+    // A tight item (no blank line in it) shows its text without paragraph spacing.
+    if (!body.includes("") && li.firstChild?.tagName === "P") li.firstChild.replaceWith(...li.firstChild.childNodes);
+    list.appendChild(li);
+    // Blank lines between items of the same list.
+    let j = i;
+    while (j < lines.length && blank(lines[j])) j++;
+    const nextItem = ITEM.exec(lines[j] || "");
+    if (j > i && nextItem && nextItem[1].length === indent) i = j;
+  }
+  return [list, i];
+}
+
+function renderMarkdown(src) {
+  const frag = document.createDocumentFragment();
+  const lines = String(src).replace(/\r\n?/g, "\n").split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    let m;
+    if (blank(line)) {
+      i++;
+    } else if ((m = FENCE.exec(line))) {
+      const fence = m[1];
+      const close = new RegExp(`^ {0,3}\\${fence[0]}{${fence.length},}\\s*$`);
+      const body = [];
+      i++;
+      while (i < lines.length && !close.test(lines[i])) body.push(lines[i++]);
+      i++;
+      frag.appendChild(codeBlock(body.join("\n"), m[2]));
+    } else if ((m = HEADING.exec(line))) {
+      const h = el(`h${m[1].length}`);
+      h.appendChild(inline(m[2]));
+      frag.appendChild(h);
+      i++;
+    } else if (RULE.test(line)) {
+      frag.appendChild(el("hr"));
+      i++;
+    } else if (QUOTE.test(line)) {
+      const inner = [];
+      while (i < lines.length && !blank(lines[i]) && (QUOTE.test(lines[i]) || !startsBlock(lines[i], lines[i + 1]))) {
+        inner.push(lines[i++].replace(/^ {0,3}> ?/, ""));
+      }
+      const q = el("blockquote");
+      q.appendChild(renderMarkdown(inner.join("\n")));
+      frag.appendChild(q);
+    } else if (ITEM.test(line)) {
+      const [list, next] = parseList(lines, i);
+      frag.appendChild(list);
+      i = next;
+    } else if (line.includes("|") && TABLE_SEP.test(lines[i + 1] || "")) {
+      frag.appendChild(table(lines, i));
+      i += 2;
+      while (i < lines.length && !blank(lines[i]) && lines[i].includes("|")) i++;
+    } else {
+      const p = el("p");
+      let first = true;
+      while (i < lines.length && !blank(lines[i]) && (first || !startsBlock(lines[i], lines[i + 1]))) {
+        if (!first) p.appendChild(el("br"));
+        p.appendChild(inline(lines[i].trim()));
+        first = false;
+        i++;
+      }
+      frag.appendChild(p);
+    }
+  }
+  return frag;
+}
+
+function table(lines, i) {
+  const align = cells(lines[i + 1]).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : ""));
+  const row = (text, tag) => {
+    const tr = el("tr");
+    cells(text).forEach((c, k) => {
+      const td = el(tag);
+      if (align[k]) td.style.textAlign = align[k];
+      td.appendChild(inline(c));
+      tr.appendChild(td);
+    });
+    return tr;
+  };
+  const thead = el("thead");
+  thead.appendChild(row(lines[i], "th"));
+  const tbody = el("tbody");
+  for (let j = i + 2; j < lines.length && !blank(lines[j]) && lines[j].includes("|"); j++) tbody.appendChild(row(lines[j], "td"));
+  const t = el("table");
+  t.append(thead, tbody);
+  const wrap = el("div", "table-wrap");
+  wrap.appendChild(t);
+  return wrap;
+}
+
+// What you typed: kept as written, with ``` fences shown as code blocks.
+function plainText(text) {
+  const frag = document.createDocumentFragment();
+  const re = /```([^\n`]*)\n([\s\S]*?)(?:\n```|$)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) frag.append(text.slice(last, m.index).replace(/\n$/, ""));
+    frag.appendChild(codeBlock(m[2], m[1].trim()));
+    last = re.lastIndex;
+    if (text[last] === "\n") last++;
+  }
+  if (last < text.length) frag.append(text.slice(last));
   return frag;
 }
 
@@ -148,7 +542,8 @@ function addMessage(kind, text, who) {
   const m = el("div", `msg ${kind}`);
   if (who) m.appendChild(el("div", "who", who));
   const body = el("div", "body");
-  if (kind === "assistant" || kind === "user") body.appendChild(richText(text));
+  if (kind === "assistant") body.appendChild(renderMarkdown(text));
+  else if (kind === "user") body.appendChild(plainText(text));
   else body.textContent = text;
   m.appendChild(body);
   $("chat").appendChild(m);
@@ -161,9 +556,9 @@ function describeArgs(name, args) {
     if (typeof args.description === "string" && args.description) return args.description;
     if (typeof args.command === "string") return args.command;
     const s = JSON.stringify(args);
-    return s === "{}" ? name : s;
+    return s === "{}" ? "" : s;
   }
-  return String(args ?? name);
+  return String(args ?? "");
 }
 
 function addTool(name, args, output, ok) {
@@ -171,13 +566,16 @@ function addTool(name, args, output, ok) {
   const wrap = el("div", "msg");
   const d = el("details", "tool");
   const sum = el("summary");
+  const chev = svgIcon("chevron");
+  chev.setAttribute("class", "ic chev");
+  sum.appendChild(chev);
   sum.appendChild(el("span", "name", name));
   sum.appendChild(el("span", "what", describeArgs(name, args)));
-  const st = el("span", "state", output === undefined ? "running" : "");
+  const st = el("span", output === undefined ? "state running" : "state", output === undefined ? "running" : "");
   sum.appendChild(st);
   d.appendChild(sum);
   if (args && typeof args === "object" && typeof args.command === "string") {
-    d.appendChild(el("pre", null, "$ " + args.command));
+    d.appendChild(el("pre", "cmd", "$ " + args.command));
   }
   const out = el("pre", output === undefined ? "hidden" : "", output ?? "");
   d.appendChild(out);
@@ -194,12 +592,14 @@ function finishTool(card, ok, output) {
   card.out.classList.remove("hidden");
   const lines = (output || "").split("\n").length;
   card.state.textContent = ok ? `${lines} line${lines === 1 ? "" : "s"}` : "failed";
+  card.state.classList.remove("running");
   card.state.classList.toggle("fail", !ok);
+  card.details.classList.toggle("failed", !ok);
 }
 
 function showThinking(turn) {
   hideThinking();
-  state.thinking = el("div", "msg thinking", `Turn ${turn}: waiting for the model`);
+  state.thinking = el("div", "msg thinking", turn === "…" ? "Waiting for the model" : `Turn ${turn}, waiting for the model`);
   $("chat").appendChild(state.thinking);
   if (nearBottom()) scrollDown();
 }
@@ -229,13 +629,14 @@ function setBusy(b) {
   $("undo").disabled = b || !state.worker;
   $("compact").disabled = b || !state.worker;
   $("stop").classList.toggle("hidden", !b);
+  $("send").classList.toggle("hidden", b);
   $("new-session").disabled = false;
   if (!b) hideThinking();
 }
 
 // ---- events from the session thread --------------------------------------------------------------------------------
 
-// Streamed text, shown as it arrives; the final `assistant` event replaces it with the whole reply.
+// Streamed text, shown as it arrives (re-rendered once per frame); the final `assistant` event replaces it.
 function streamDelta(text) {
   hideThinking();
   if (!state.live) {
@@ -243,17 +644,27 @@ function streamDelta(text) {
     state.live.classList.add("streaming");
     state.liveText = "";
   }
-  const stick = nearBottom();
   state.liveText += text;
-  state.live.querySelector(".body").textContent = state.liveText;
-  if (stick) scrollDown();
+  if (!state.liveFrame) {
+    state.liveFrame = requestAnimationFrame(() => {
+      state.liveFrame = 0;
+      if (!state.live) return;
+      const stick = nearBottom();
+      state.live.querySelector(".body").replaceChildren(renderMarkdown(state.liveText));
+      if (stick) scrollDown();
+    });
+  }
 }
 
 function endStream() {
+  if (state.liveFrame) cancelAnimationFrame(state.liveFrame);
+  state.liveFrame = 0;
   if (state.live) state.live.classList.remove("streaming");
   state.live = null;
   state.liveText = "";
 }
+
+const meterText = (line) => (line || "").replace(/^\[harness\] /, "");
 
 function onEvent(ev) {
   if (ev.kind === "account") {
@@ -271,15 +682,17 @@ function onEvent(ev) {
       break;
     case "delta":
       if (ev.reasoning) {
-        if (state.thinking) state.thinking.textContent = "Thinking…";
+        if (state.thinking) state.thinking.textContent = "Thinking";
       } else streamDelta(ev.text);
       break;
     case "assistant":
       hideThinking();
       if (state.live) {
-        const body = state.live.querySelector(".body");
-        body.replaceChildren(richText(ev.text));
+        const stick = nearBottom();
+        const live = state.live;
         endStream();
+        live.querySelector(".body").replaceChildren(renderMarkdown(ev.text));
+        if (stick) scrollDown();
       } else addMessage("assistant", ev.text, "Agent");
       break;
     case "tool_start":
@@ -311,28 +724,28 @@ function onEvent(ev) {
       addMessage("note", `The agent edited its own context: ${ev.before} → ${ev.after} items.`);
       break;
     case "meter":
-      $("meter").textContent = ev.line.replace(/^\[harness\] /, "");
+      $("meter").textContent = meterText(ev.line);
       break;
     case "session":
       state.sessionId = ev.id;
       $("title").textContent = ev.title || ev.id;
-      $("subtitle").textContent = `${ev.id}  ·  ${$("subtitle").dataset.workdir || ""}`;
+      $("subtitle").textContent = `${$("subtitle").dataset.workdir || ""}  ·  ${ev.id}`;
       refreshSessions();
       break;
     case "history":
       endStream();
       renderHistory(ev.entries);
-      $("meter").textContent = ev.meter.replace(/^\[harness\] /, "");
+      $("meter").textContent = meterText(ev.meter);
       break;
     case "idle":
       setBusy(false);
-      if (ev.meter) $("meter").textContent = ev.meter.replace(/^\[harness\] /, "");
+      if (ev.meter) $("meter").textContent = meterText(ev.meter);
       refreshSessions();
       break;
     case "turn_end":
       endStream();
       setBusy(false);
-      $("meter").textContent = ev.meter.replace(/^\[harness\] /, "");
+      $("meter").textContent = meterText(ev.meter);
       if (!ev.ok) {
         const what = ev.status === "interrupted" ? "Stopped." : `${ev.status}: ${ev.summary}`;
         addMessage(ev.status === "interrupted" ? "note" : "error", what);
@@ -352,14 +765,16 @@ function showApproval(ev) {
   const card = state.openTool || (state.openTool = addTool(ev.tool, ev.args));
   card.details.open = true;
   card.state.textContent = "waiting for you";
+  card.state.classList.remove("running");
   const row = el("div", "approval");
-  row.appendChild(el("span", null, "Run this?"));
+  row.appendChild(el("span", "q", "Run this?"));
   row.appendChild(el("span", "spacer"));
-  const deny = el("button", "danger", "Decline");
+  const deny = el("button", null, "Decline");
   const allow = el("button", "primary", "Allow");
   const answer = async (yes) => {
     allow.disabled = deny.disabled = true;
     card.state.textContent = yes ? "running" : "declined";
+    card.state.classList.toggle("running", yes);
     row.remove();
     await call("answer_approval", { worker: state.worker, allow: yes });
   };
@@ -381,7 +796,7 @@ async function refreshSessions() {
   const list = $("session-list");
   list.replaceChildren();
   if (!rows.length) {
-    list.appendChild(el("li", "muted", all ? "No sessions yet." : "No sessions in this folder."));
+    list.appendChild(el("li", "empty-row", all ? "No sessions yet." : "No sessions in this folder."));
     return;
   }
   for (const r of rows) {
@@ -403,12 +818,14 @@ function showOpened(o) {
   state.openTool = null;
   state.approvalCard = null;
   $("title").textContent = o.title || (o.session_id ? o.session_id : "New session");
-  $("subtitle").dataset.workdir = o.workdir;
-  $("subtitle").textContent = o.session_id ? `${o.session_id}  ·  ${o.workdir}` : o.workdir;
+  const sub = $("subtitle");
+  sub.dataset.workdir = o.workdir;
+  sub.classList.add("path");
+  sub.textContent = o.session_id ? `${o.workdir}  ·  ${o.session_id}` : o.workdir;
   const badge = $("model-badge");
   badge.textContent = `${o.model} · ${o.provider}`;
   badge.classList.remove("hidden");
-  $("meter").textContent = (o.meter || "").replace(/^\[harness\] /, "");
+  $("meter").textContent = meterText(o.meter);
   renderHistory(o.history || []);
   if (!o.session_id) {
     addMessage("note", "New session. The agent works in this folder with bash, under your user. The session is saved when you send the first message.");
@@ -444,15 +861,20 @@ async function runCommand(cmd) {
   }
 }
 
+function fitInput() {
+  const t = $("input");
+  t.style.height = "auto";
+  t.style.height = `${Math.min(t.scrollHeight, window.innerHeight * 0.4)}px`;
+}
+
 async function send() {
   const text = $("input").value.trim();
   if (!text || state.busy || !state.worker) return;
-  if (text === "/undo" || text === "/compact") {
-    $("input").value = "";
-    return runCommand(text.slice(1));
-  }
-  addMessage("user", text, "You");
   $("input").value = "";
+  fitInput();
+  if (text === "/undo" || text === "/compact") return runCommand(text.slice(1));
+  addMessage("user", text, "You");
+  scrollDown();
   setBusy(true);
   showThinking("…");
   try {
@@ -500,6 +922,58 @@ function updateKeyStatus() {
   $("s-model").placeholder = p?.default_model ? `default: ${p.default_model}` : "model name";
 }
 
+function showPane(name) {
+  document.querySelectorAll("#settings .tab").forEach((t) => t.classList.toggle("active", t.dataset.pane === name));
+  document.querySelectorAll("#settings .pane").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== name));
+}
+
+// One font picker: the window's own fonts, then "Other installed font…" with a name field.
+function fillFontPicker(kind, value, size) {
+  const sel = $(`a-${kind}-font`);
+  sel.replaceChildren();
+  for (const f of FONTS[kind]) sel.appendChild(new Option(f.label, f.id));
+  sel.appendChild(new Option("Other installed font…", OTHER));
+  const custom = $(`a-${kind}-custom`);
+  const known = FONTS[kind].some((f) => f.id === value);
+  sel.value = known ? value : OTHER;
+  custom.value = known ? "" : value;
+  custom.classList.toggle("hidden", known);
+  const sizes = $(`a-${kind}-size`);
+  sizes.replaceChildren();
+  for (const n of SIZES[kind]) sizes.appendChild(new Option(`${n} px`, String(n)));
+  if (!SIZES[kind].includes(size)) sizes.appendChild(new Option(`${size} px`, String(size)));
+  sizes.value = String(size);
+}
+
+function fillAppearance(look) {
+  const a = { ...DEFAULT_LOOK, ...(look || {}) };
+  document.querySelectorAll('input[name="a-theme"]').forEach((r) => (r.checked = r.value === a.theme));
+  fillFontPicker("chat", a.chat_font, a.chat_size);
+  fillFontPicker("code", a.code_font, a.code_size);
+}
+
+function readAppearance() {
+  const font = (kind) => {
+    const v = $(`a-${kind}-font`).value;
+    return v === OTHER ? cleanFontName($(`a-${kind}-custom`).value) || DEFAULT_LOOK[`${kind}_font`] : v;
+  };
+  return {
+    theme: document.querySelector('input[name="a-theme"]:checked')?.value || "system",
+    chat_font: font("chat"),
+    chat_size: parseInt($("a-chat-size").value, 10) || DEFAULT_LOOK.chat_size,
+    code_font: font("code"),
+    code_size: parseInt($("a-code-size").value, 10) || DEFAULT_LOOK.code_size,
+  };
+}
+
+function previewAppearance() {
+  for (const kind of ["chat", "code"]) {
+    const other = $(`a-${kind}-font`).value === OTHER;
+    $(`a-${kind}-custom`).classList.toggle("hidden", !other);
+  }
+  applyAppearance(readAppearance());
+}
+
 function fillSettings() {
   const info = state.info;
   const s = info.settings;
@@ -524,16 +998,19 @@ function fillSettings() {
     cb.type = "checkbox";
     cb.value = p.name;
     cb.checked = (s.plugins || []).includes(p.name);
-    l.append(cb, el("strong", null, p.name), el("span", "muted small", p.description));
+    l.append(cb, el("strong", null, p.name), el("span", "help", p.description));
     fs.appendChild(l);
   }
+  fillAppearance(s.appearance);
   $("s-error").classList.add("hidden");
   updateKeyStatus();
 }
 
+// Starts from the saved settings, so fields this window doesn't show are kept.
 function readSettings() {
   const cost = parseFloat($("s-max-cost").value);
   return {
+    ...(state.info?.settings || {}),
     provider: $("s-provider").value || null,
     model: $("s-model").value.trim() || null,
     api_base: $("s-api-base").value.trim() || null,
@@ -542,7 +1019,7 @@ function readSettings() {
     max_cost_usd: Number.isFinite(cost) && cost > 0 ? cost : null,
     plugins: [...$("s-plugins").querySelectorAll("input:checked")].map((c) => c.value),
     approve_tools: $("s-approve").checked,
-    last_workdir: state.info?.settings?.last_workdir ?? null,
+    appearance: readAppearance(),
   };
 }
 
@@ -571,6 +1048,8 @@ async function signOut() {
 async function saveSettings(keys) {
   try {
     state.info = await invoke("save_settings", { settings: readSettings(), keys });
+    state.savedLook = state.info.settings.appearance;
+    applyAppearance(state.savedLook);
     $("settings").close();
     toast("Settings saved. New sessions use them.");
   } catch (e) {
@@ -579,11 +1058,34 @@ async function saveSettings(keys) {
   }
 }
 
+async function openSettings(pane) {
+  state.info = await call("get_app_info");
+  state.savedLook = state.info.settings.appearance;
+  fillSettings();
+  showPane(pane || "model");
+  $("settings").showModal();
+}
+
+// The sidebar button: System, Light, Dark in turn, saved straight away.
+async function cycleTheme() {
+  if (!state.info) return;
+  const order = ["system", "light", "dark"];
+  const look = { ...DEFAULT_LOOK, ...(state.info.settings.appearance || {}) };
+  look.theme = order[(order.indexOf(look.theme) + 1) % order.length];
+  applyAppearance(look);
+  try {
+    state.info = await invoke("save_settings", { settings: { ...state.info.settings, appearance: look }, keys: {} });
+  } catch (e) {
+    toast(`Couldn't save the theme: ${e}`, 6000);
+  }
+}
+
 // ---- wiring --------------------------------------------------------------------------------------------------------
 
 async function init() {
   await listen("leeway://event", (e) => onEvent(e.payload));
   state.info = await call("get_app_info");
+  applyAppearance(state.info.settings.appearance);
   $("version").textContent = `v${state.info.version}`;
   if (state.info.settings.last_workdir) $("workdir").value = state.info.settings.last_workdir;
   refreshSessions();
@@ -602,6 +1104,7 @@ async function init() {
     e.preventDefault();
     send();
   });
+  $("input").addEventListener("input", fitInput);
   $("input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -613,13 +1116,22 @@ async function init() {
   $("compact").addEventListener("click", () => runCommand("compact"));
   $("s-signin").addEventListener("click", signIn);
   $("s-signout").addEventListener("click", signOut);
+  $("theme-toggle").addEventListener("click", cycleTheme);
   if (WEB) document.title = "Leeway (web)";
 
-  $("open-settings").addEventListener("click", async () => {
-    state.info = await call("get_app_info");
-    fillSettings();
-    $("settings").showModal();
+  $("open-settings").addEventListener("click", () => openSettings());
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "," && !$("settings").open) {
+      e.preventDefault();
+      openSettings();
+    }
   });
+  document.querySelectorAll("#settings .tab").forEach((t) => t.addEventListener("click", () => showPane(t.dataset.pane)));
+  document.querySelectorAll('input[name="a-theme"]').forEach((r) => r.addEventListener("change", previewAppearance));
+  for (const id of ["a-chat-font", "a-chat-size", "a-code-font", "a-code-size"]) $(id).addEventListener("change", previewAppearance);
+  for (const id of ["a-chat-custom", "a-code-custom"]) $(id).addEventListener("input", previewAppearance);
+  // Closing without saving puts the saved look back.
+  $("settings").addEventListener("close", () => applyAppearance(state.info?.settings?.appearance ?? state.savedLook));
   $("s-provider").addEventListener("change", updateKeyStatus);
   $("s-key-env").addEventListener("input", updateKeyStatus);
   $("s-save").addEventListener("click", () => {

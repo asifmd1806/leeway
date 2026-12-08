@@ -20,6 +20,24 @@ const INDEX: &str = include_str!("../../../apps/desktop/ui/index.html");
 const APP_JS: &str = include_str!("../../../apps/desktop/ui/app.js");
 const STYLE: &str = include_str!("../../../apps/desktop/ui/style.css");
 
+/// The fonts the window offers, served from the binary like the page itself.
+macro_rules! fonts {
+    ($($name:literal),* $(,)?) => {
+        &[$(($name, include_bytes!(concat!("../../../apps/desktop/ui/fonts/", $name)) as &[u8])),*]
+    };
+}
+const FONTS: &[(&str, &[u8])] = fonts![
+    "inter-latin-wght-normal.woff2",
+    "inter-latin-wght-italic.woff2",
+    "ibm-plex-sans-latin-wght-normal.woff2",
+    "ibm-plex-sans-latin-wght-italic.woff2",
+    "source-serif-4-latin-wght-normal.woff2",
+    "source-serif-4-latin-wght-italic.woff2",
+    "jetbrains-mono-latin-wght-normal.woff2",
+    "ibm-plex-mono-latin-400-normal.woff2",
+    "ibm-plex-mono-latin-600-normal.woff2",
+];
+
 /// The largest request body accepted.
 const MAX_BODY: usize = 4 << 20;
 
@@ -125,6 +143,10 @@ impl Server {
             ("GET", "/") | ("GET", "/index.html") => respond(&mut out, 200, "text/html; charset=utf-8", INDEX.as_bytes()),
             ("GET", "/app.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", APP_JS.as_bytes()),
             ("GET", "/style.css") => respond(&mut out, 200, "text/css; charset=utf-8", STYLE.as_bytes()),
+            ("GET", p) if p.starts_with("/fonts/") => match FONTS.iter().find(|(n, _)| p["/fonts/".len()..] == **n) {
+                Some((_, bytes)) => respond(&mut out, 200, "font/woff2", bytes),
+                None => respond(&mut out, 404, "text/plain", b"not found"),
+            },
             ("POST", p) if p.starts_with("/api/") => {
                 if !req.header("x-leeway-token").is_some_and(|t| same(t, &self.token)) {
                     return respond(&mut out, 401, "application/json", br#"{"error":"missing or wrong token; open the address leeway serve printed"}"#);

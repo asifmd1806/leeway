@@ -2,7 +2,8 @@
 
 use crate::http;
 use leeway_core::item::{Item, Part};
-use leeway_core::provider::{Provider, ProviderError, Request, Response, Usage};
+use crate::sse::{self, Flow};
+use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 use leeway_core::Config;
 use serde_json::{json, Value};
 
@@ -139,6 +140,107 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     Ok(Response { items, usage, incomplete })
 }
 
+/// Gathers streamed Chat Completions chunks into the shape of a whole response.
+#[derive(Default)]
+pub struct ChunkAccumulator {
+    content: String,
+    calls: Vec<(String, String, String)>,
+    finish: Option<String>,
+    usage: Value,
+}
+
+impl ChunkAccumulator {
+    /// Take one chunk, reporting its text.
+    pub fn add(&mut self, chunk: &Value, sink: &mut StreamSink<'_>) {
+        if let Some(u) = chunk.get("usage").filter(|u| u.is_object()) {
+            self.usage = u.clone();
+        }
+        let Some(choice) = chunk.get("choices").and_then(|c| c.get(0)) else { return };
+        if let Some(f) = choice.get("finish_reason").and_then(Value::as_str) {
+            self.finish = Some(f.to_string());
+        }
+        let d = &choice["delta"];
+        if let Some(t) = d.get("content").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            self.content.push_str(t);
+            sink.emit(Delta::Text(t.into()));
+        }
+        for key in ["reasoning_content", "reasoning"] {
+            if let Some(t) = d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                sink.emit(Delta::Reasoning(t.into()));
+            }
+        }
+        for tc in d.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+            let idx = tc.get("index").and_then(Value::as_u64).unwrap_or(self.calls.len() as u64) as usize;
+            while self.calls.len() <= idx {
+                self.calls.push(Default::default());
+            }
+            let slot = &mut self.calls[idx];
+            if let Some(id) = tc.get("id").and_then(Value::as_str) {
+                slot.0 = id.to_string();
+            }
+            if let Some(n) = tc["function"].get("name").and_then(Value::as_str) {
+                slot.1.push_str(n);
+            }
+            if let Some(a) = tc["function"].get("arguments").and_then(Value::as_str) {
+                slot.2.push_str(a);
+            }
+        }
+    }
+
+    /// The whole response, as the non-streaming API would have sent it.
+    pub fn finish(self) -> Value {
+        let calls: Vec<Value> = self
+            .calls
+            .into_iter()
+            .filter(|c| !c.1.is_empty())
+            .enumerate()
+            .map(|(i, (id, name, args))| {
+                let id = if id.is_empty() { format!("call_{i}") } else { id };
+                json!({"id": id, "type": "function", "function": {"name": name, "arguments": args}})
+            })
+            .collect();
+        let mut msg = json!({"role": "assistant", "content": self.content});
+        if !calls.is_empty() {
+            msg["tool_calls"] = Value::Array(calls);
+        }
+        json!({"choices": [{"message": msg, "finish_reason": self.finish}], "usage": self.usage})
+    }
+}
+
+/// Read a Chat Completions stream into the final response.
+pub fn read_stream(
+    url: &str,
+    headers: &[(&str, String)],
+    body: &Value,
+    timeout_s: u64,
+    sink: &mut StreamSink<'_>,
+) -> Result<Response, ProviderError> {
+    let mut acc = ChunkAccumulator::default();
+    let mut seen = false;
+    let finished = sse::post_stream(url, headers, body, timeout_s, sink, |ev, sink| {
+        if ev.data.trim() == "[DONE]" {
+            return Ok(Flow::Done);
+        }
+        let v = sse::json(ev)?;
+        if let Some(e) = v.get("error") {
+            return Err(sse::stream_error(
+                e.get("code").or_else(|| e.get("type")).and_then(Value::as_str).unwrap_or("server_error"),
+                e.get("message").and_then(Value::as_str).unwrap_or("stream error"),
+            ));
+        }
+        seen = true;
+        acc.add(&v, sink);
+        Ok(Flow::Continue)
+    })?;
+    if !finished && acc.finish.is_none() {
+        return Err(ProviderError::Network("the stream ended before the response was complete".into()));
+    }
+    if !seen {
+        return Err(ProviderError::Network("the stream sent no data".into()));
+    }
+    parse_response(&acc.finish())
+}
+
 impl Provider for Chat {
     fn name(&self) -> &str {
         NAME
@@ -152,6 +254,17 @@ impl Provider for Chat {
         let url = format!("{}/chat/completions", self.base);
         let v = http::post_json(&url, &headers, &request_body(req), req.config.request_timeout_s)?;
         parse_response(&v)
+    }
+
+    fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
+        let mut headers = vec![];
+        if let Some(k) = http::api_key(&self.key_env) {
+            headers.push(("Authorization", format!("Bearer {k}")));
+        }
+        let mut body = request_body(req);
+        body["stream"] = json!(true);
+        body["stream_options"] = json!({"include_usage": true});
+        read_stream(&format!("{}/chat/completions", self.base), &headers, &body, req.config.request_timeout_s, sink)
     }
 }
 

@@ -13,6 +13,7 @@
 
 pub mod agent;
 pub mod bash;
+pub mod compaction;
 pub mod config;
 pub mod context;
 pub mod eval;
@@ -26,13 +27,14 @@ pub mod shellenv;
 pub mod skills;
 pub mod testing;
 pub mod tool;
+pub mod undo;
 pub mod util;
 
 pub use agent::{Agent, Event, RunStatus};
 pub use config::Config;
 pub use item::{Item, Part};
 pub use plugin::{Plugin, Registry};
-pub use provider::{Provider, ProviderError, Request, Response, Usage};
+pub use provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 pub use tool::{Tool, ToolContext, ToolSpec};
 
 /// The default system prompt. `{transcript_path}` and `{image_part}` are filled in when a session starts

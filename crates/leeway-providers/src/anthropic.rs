@@ -2,7 +2,8 @@
 
 use crate::http;
 use leeway_core::item::{Item, Part};
-use leeway_core::provider::{Provider, ProviderError, Request, Response, Usage};
+use crate::sse::{self, Flow};
+use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 use leeway_core::Config;
 use serde_json::{json, Value};
 
@@ -142,6 +143,124 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     Ok(Response { items, usage, incomplete })
 }
 
+/// Gathers a Messages event stream into the shape of a whole message.
+#[derive(Default)]
+pub struct MessageAccumulator {
+    blocks: Vec<Value>,
+    partial_json: Vec<String>,
+    usage: Value,
+    stop_reason: Option<String>,
+    pub stopped: bool,
+}
+
+impl MessageAccumulator {
+    /// Take one event's data, reporting text. Errors come from `error` events.
+    pub fn add(&mut self, v: &Value, sink: &mut StreamSink<'_>) -> Result<(), ProviderError> {
+        match v.get("type").and_then(Value::as_str).unwrap_or("") {
+            "message_start" => {
+                self.usage = v["message"]["usage"].clone();
+            }
+            "content_block_start" => {
+                let i = v["index"].as_u64().unwrap_or(self.blocks.len() as u64) as usize;
+                while self.blocks.len() <= i {
+                    self.blocks.push(Value::Null);
+                    self.partial_json.push(String::new());
+                }
+                self.blocks[i] = v["content_block"].clone();
+                if let Some(t) = self.blocks[i].get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                    sink.emit(Delta::Text(t.into()));
+                }
+            }
+            "content_block_delta" => {
+                let i = v["index"].as_u64().unwrap_or(0) as usize;
+                let Some(b) = self.blocks.get_mut(i) else { return Ok(()) };
+                let d = &v["delta"];
+                match d.get("type").and_then(Value::as_str).unwrap_or("") {
+                    "text_delta" => {
+                        let t = d["text"].as_str().unwrap_or_default();
+                        let cur = b["text"].as_str().unwrap_or_default().to_string();
+                        b["text"] = json!(cur + t);
+                        sink.emit(Delta::Text(t.into()));
+                    }
+                    "thinking_delta" => {
+                        let t = d["thinking"].as_str().unwrap_or_default();
+                        let cur = b["thinking"].as_str().unwrap_or_default().to_string();
+                        b["thinking"] = json!(cur + t);
+                        sink.emit(Delta::Reasoning(t.into()));
+                    }
+                    "signature_delta" => {
+                        let cur = b["signature"].as_str().unwrap_or_default().to_string();
+                        b["signature"] = json!(cur + d["signature"].as_str().unwrap_or_default());
+                    }
+                    "input_json_delta" => self.partial_json[i].push_str(d["partial_json"].as_str().unwrap_or_default()),
+                    _ => {}
+                }
+            }
+            "content_block_stop" => {
+                let i = v["index"].as_u64().unwrap_or(0) as usize;
+                if let (Some(b), Some(p)) = (self.blocks.get_mut(i), self.partial_json.get(i)) {
+                    if b["type"] == "tool_use" && !p.trim().is_empty() {
+                        b["input"] = serde_json::from_str(p).unwrap_or_else(|_| json!({}));
+                    }
+                }
+            }
+            "message_delta" => {
+                if let Some(r) = v["delta"].get("stop_reason").and_then(Value::as_str) {
+                    self.stop_reason = Some(r.to_string());
+                }
+                if let Some(u) = v.get("usage").and_then(Value::as_object) {
+                    if !self.usage.is_object() {
+                        self.usage = json!({});
+                    }
+                    for (k, val) in u {
+                        if !val.is_null() {
+                            self.usage[k] = val.clone();
+                        }
+                    }
+                }
+            }
+            "message_stop" => self.stopped = true,
+            "error" => {
+                let e = &v["error"];
+                return Err(sse::stream_error(
+                    e.get("type").and_then(Value::as_str).unwrap_or("api_error"),
+                    e.get("message").and_then(Value::as_str).unwrap_or("stream error"),
+                ));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The whole message, as the non-streaming API would have sent it.
+    pub fn finish(self) -> Value {
+        let content: Vec<Value> = self.blocks.into_iter().filter(|b| !b.is_null()).collect();
+        json!({"content": content, "stop_reason": self.stop_reason, "usage": self.usage})
+    }
+}
+
+/// Read a Messages stream into the final response.
+pub fn read_stream(
+    url: &str,
+    headers: &[(&str, String)],
+    body: &Value,
+    timeout_s: u64,
+    sink: &mut StreamSink<'_>,
+) -> Result<Response, ProviderError> {
+    let mut acc = MessageAccumulator::default();
+    sse::post_stream(url, headers, body, timeout_s, sink, |ev, sink| {
+        if ev.data.trim().is_empty() {
+            return Ok(Flow::Continue);
+        }
+        acc.add(&sse::json(ev)?, sink)?;
+        Ok(if acc.stopped { Flow::Done } else { Flow::Continue })
+    })?;
+    if !acc.stopped {
+        return Err(ProviderError::Network("the stream ended before the message was complete".into()));
+    }
+    parse_response(&acc.finish())
+}
+
 impl Provider for Anthropic {
     fn name(&self) -> &str {
         NAME
@@ -153,6 +272,15 @@ impl Provider for Anthropic {
         let headers = vec![("x-api-key", key), ("anthropic-version", "2023-06-01".to_string())];
         let v = http::post_json(&format!("{}/messages", self.base), &headers, &request_body(req), req.config.request_timeout_s)?;
         parse_response(&v)
+    }
+
+    fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
+        let key = http::api_key(&self.key_env)
+            .ok_or_else(|| ProviderError::Other(format!("no API key: set {}", self.key_env)))?;
+        let headers = vec![("x-api-key", key), ("anthropic-version", "2023-06-01".to_string())];
+        let mut body = request_body(req);
+        body["stream"] = json!(true);
+        read_stream(&format!("{}/messages", self.base), &headers, &body, req.config.request_timeout_s, sink)
     }
 }
 

@@ -2,7 +2,8 @@
 
 use crate::http;
 use leeway_core::item::{Item, Part};
-use leeway_core::provider::{Provider, ProviderError, Request, Response, Usage};
+use crate::sse::{self, Flow};
+use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 use leeway_core::Config;
 use serde_json::{json, Value};
 
@@ -132,6 +133,62 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     Ok(Response { items, usage, incomplete })
 }
 
+/// Read a Responses event stream into the final response, reporting text as it arrives.
+pub fn read_stream(
+    url: &str,
+    headers: &[(&str, String)],
+    body: &Value,
+    timeout_s: u64,
+    sink: &mut StreamSink<'_>,
+) -> Result<Response, ProviderError> {
+    let mut done: Option<Response> = None;
+    let finished = sse::post_stream(url, headers, body, timeout_s, sink, |ev, sink| {
+        if ev.data.trim() == "[DONE]" {
+            return Ok(Flow::Done);
+        }
+        let v = sse::json(ev)?;
+        let kind = v.get("type").and_then(Value::as_str).unwrap_or(ev.event.as_str());
+        match kind {
+            "response.output_text.delta" => {
+                if let Some(d) = v.get("delta").and_then(Value::as_str) {
+                    sink.emit(Delta::Text(d.into()));
+                }
+            }
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
+                if let Some(d) = v.get("delta").and_then(Value::as_str) {
+                    sink.emit(Delta::Reasoning(d.into()));
+                }
+            }
+            "response.reasoning_summary_part.done" => sink.emit(Delta::Reasoning("\n".into())),
+            "response.completed" | "response.incomplete" | "response.done" => {
+                done = Some(parse_response(&v["response"])?);
+                return Ok(Flow::Done);
+            }
+            "response.failed" => {
+                let e = &v["response"]["error"];
+                return Err(sse::stream_error(
+                    e.get("code").and_then(Value::as_str).unwrap_or("server_error"),
+                    e.get("message").and_then(Value::as_str).unwrap_or("the response failed"),
+                ));
+            }
+            "error" => {
+                let e = if v.get("error").is_some() { &v["error"] } else { &v };
+                return Err(sse::stream_error(
+                    e.get("code").or_else(|| e.get("type")).and_then(Value::as_str).unwrap_or("server_error"),
+                    e.get("message").and_then(Value::as_str).unwrap_or("stream error"),
+                ));
+            }
+            _ => {}
+        }
+        Ok(Flow::Continue)
+    })?;
+    match done {
+        Some(r) => Ok(r),
+        None if !finished => Err(ProviderError::Network("the stream ended before the response was complete".into())),
+        None => Err(ProviderError::Network("the stream ended without a response".into())),
+    }
+}
+
 impl Provider for Responses {
     fn name(&self) -> &str {
         NAME
@@ -144,6 +201,16 @@ impl Provider for Responses {
         }
         let v = http::post_json(&format!("{}/responses", self.base), &headers, &request_body(req), req.config.request_timeout_s)?;
         parse_response(&v)
+    }
+
+    fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
+        let mut headers = vec![("session_id", req.session_id.to_string())];
+        if let Some(k) = http::api_key(&self.key_env) {
+            headers.push(("Authorization", format!("Bearer {k}")));
+        }
+        let mut body = request_body(req);
+        body["stream"] = json!(true);
+        read_stream(&format!("{}/responses", self.base), &headers, &body, req.config.request_timeout_s, sink)
     }
 }
 

@@ -7,7 +7,7 @@ use crate::hooks::{ToolEvent, ToolOutcome, TurnEvent};
 use crate::item::{self, Item, Part};
 use crate::meter::{self, Pricing};
 use crate::plugin::Registry;
-use crate::provider::{Provider, ProviderError, Request, Response};
+use crate::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink};
 use crate::session::{Meta, Session};
 use crate::tool::{invalid_arguments, ToolContext, ToolSpec};
 use crate::util::now;
@@ -57,6 +57,9 @@ impl RunStatus {
 #[derive(Clone, Debug)]
 pub enum Event {
     ModelCall { turn: u64 },
+    /// A piece of the reply while it streams. `reasoning` marks thinking text. The whole reply follows as
+    /// [`Event::Assistant`]; a [`Event::Retry`] means the pieces so far are void.
+    Delta { text: String, reasoning: bool },
     Assistant { text: String },
     ToolStart { name: String, args: Value, output_path: PathBuf },
     ToolEnd { name: String, ok: bool, output: String },
@@ -85,6 +88,19 @@ pub struct Agent {
     workdir: PathBuf,
     elapsed_base: f64,
     started: f64,
+    /// Why working-directory snapshots are off, once known.
+    snapshots_off: Option<String>,
+}
+
+/// What [`Agent::undo`] did.
+#[derive(Clone, Debug)]
+pub struct Undone {
+    /// The message that was taken back, so a display can offer it for editing.
+    pub text: String,
+    /// Files put back, when the working directory was restored.
+    pub files: Option<Vec<String>>,
+    /// Why files were not restored, if they were not.
+    pub files_note: Option<String>,
 }
 
 impl Agent {
@@ -135,6 +151,7 @@ impl Agent {
             workdir,
             elapsed_base,
             started: now(),
+            snapshots_off: None,
         };
         if agent.meta.meter.cost_known && agent.pricing.is_none() {
             agent.meta.meter.cost_known = agent.meta.meter.turn > 0 && agent.meta.meter.cost_usd > 0.0;
@@ -359,10 +376,13 @@ impl Agent {
     /// Interactive: add the person's message and run one turn.
     pub fn submit(&mut self, text: &str, images: Vec<Part>) -> anyhow::Result<(RunStatus, String)> {
         self.cancel.store(false, Ordering::SeqCst);
+        if !self.items.is_empty() {
+            self.load_transcript_if_edited("between turns");
+        }
+        self.checkpoint(text);
         if self.items.is_empty() {
             self.begin(text, images)?;
         } else {
-            self.load_transcript_if_edited("between turns");
             self.flush_notes();
             let mut content = vec![Part::Text { text: text.into() }];
             content.extend(images);
@@ -390,6 +410,105 @@ impl Agent {
             turns: self.meta.meter.turn,
         };
         self.registry.evaluators().iter().map(|e| e.evaluate(&outcome)).collect()
+    }
+
+    // ---- undo and compaction --------------------------------------------------------------------------------------
+
+    /// Save the transcript (and, when on, the working directory) before the person's message `text`.
+    fn checkpoint(&mut self, text: &str) {
+        let snapshot = if self.config.undo_files && self.snapshots_off.is_none() {
+            match crate::undo::unsuitable(&self.workdir) {
+                Some(why) => {
+                    self.snapshots_off = Some(why);
+                    None
+                }
+                None => match crate::undo::Snapshots::new(&self.session.state_dir(), &self.workdir)
+                    .take(&format!("before message: {}", text.chars().take(60).collect::<String>()))
+                {
+                    Ok(c) => Some(c),
+                    Err(e) => {
+                        self.session.journal("snapshot_error", json!({"error": e.to_string()}));
+                        None
+                    }
+                },
+            }
+        } else {
+            None
+        };
+        let cp = crate::undo::Checkpoint { text: text.to_string(), items: self.items.clone(), snapshot, time: now() };
+        if let Err(e) = crate::undo::Checkpoints::new(&self.session.state_dir()).push(&cp) {
+            self.session.journal("checkpoint_error", json!({"error": e.to_string()}));
+        }
+    }
+
+    /// How many messages can be undone.
+    pub fn undo_depth(&self) -> usize {
+        crate::undo::Checkpoints::new(&self.session.state_dir()).len()
+    }
+
+    /// Go back to before the person's last message: the transcript as it was and, when a snapshot was taken, the
+    /// files of the working directory as they were. Returns None when there is nothing to undo.
+    pub fn undo(&mut self) -> anyhow::Result<Option<Undone>> {
+        let Some(cp) = crate::undo::Checkpoints::new(&self.session.state_dir()).pop()? else { return Ok(None) };
+        let mut files = None;
+        let mut files_note = self.snapshots_off.clone().map(|why| format!("files were not restored: {why}"));
+        if let Some(commit) = &cp.snapshot {
+            let snaps = crate::undo::Snapshots::new(&self.session.state_dir(), &self.workdir);
+            match snaps.changed_since(commit).and_then(|changed| snaps.restore(commit).map(|before| (changed, before))) {
+                Ok((changed, before)) => {
+                    self.session.journal("undo_files", json!({"restored_to": commit, "saved_before": before, "files": changed}));
+                    files = Some(changed);
+                }
+                Err(e) => files_note = Some(format!("files were not restored: {e}")),
+            }
+        } else if files_note.is_none() && self.config.undo_files {
+            files_note = Some("files were not restored: no snapshot was taken for that message".into());
+        }
+        self.items = cp.items;
+        self.notes.clear();
+        self.edited_pending = false;
+        self.save_transcript(true)?;
+        if self.items.is_empty() {
+            let _ = std::fs::remove_file(self.session.last_good_path());
+        }
+        self.session.journal("undo", json!({"message": cp.text, "items": self.items.len()}));
+        self.save_meta();
+        Ok(Some(Undone { text: cp.text, files, files_note }))
+    }
+
+    /// Replace the older part of the transcript with a summary the model writes. Returns (items before, after), or
+    /// None when there is too little to compact.
+    pub fn compact(&mut self) -> anyhow::Result<Option<(usize, usize)>> {
+        self.load_transcript_if_edited("before compaction");
+        let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
+            .map_err(|e| anyhow::anyhow!("compaction failed: {e}"))?;
+        let Some(c) = done else { return Ok(None) };
+        self.meta.meter.account(&c.usage, self.pricing.as_ref());
+        self.items = c.items;
+        self.edited_pending = false;
+        self.save_transcript(true)?;
+        // The next context size is unknown until the next call; don't trigger again on the old number.
+        self.meta.meter.last_context_tokens = 0;
+        self.session.journal("compaction", json!({"items_before": c.before, "items_after": c.after}));
+        let text = format!(
+            "[harness] the earlier conversation was compacted into a summary ({} -> {} items).",
+            c.before, c.after
+        );
+        self.observe(Event::Note { text });
+        self.save_meta();
+        Ok(Some((c.before, c.after)))
+    }
+
+    /// Compact when automatic compaction is on and the last context reached the threshold.
+    fn maybe_compact(&mut self) {
+        let Some(cc) = self.config.compaction.clone() else { return };
+        let Some(limit) = cc.threshold(self.config.context_window) else { return };
+        if self.meta.meter.last_context_tokens < limit {
+            return;
+        }
+        if let Err(e) = self.compact() {
+            self.notes.push(format!("[harness] automatic compaction failed: {e}"));
+        }
     }
 
     fn finish(&mut self, status: RunStatus, summary: &str, evals: &[Evaluation]) -> anyhow::Result<()> {
@@ -450,6 +569,7 @@ impl Agent {
             }
             self.load_transcript_if_edited("before the call");
             self.flush_notes();
+            self.maybe_compact();
             self.meta.meter.turn += 1;
             for m in self.registry.context_managers().to_vec() {
                 if let Some(note) = m.before_call(&mut self.items, &self.meta.meter) {
@@ -461,6 +581,7 @@ impl Agent {
             self.observe(Event::ModelCall { turn });
             let resp = match self.call_model() {
                 Ok(r) => r,
+                Err(ProviderError::Cancelled) => return self.interrupted(),
                 Err(e) => match self.recover(&e)? {
                     true => continue,
                     false => {
@@ -623,7 +744,22 @@ impl Agent {
                 session_id: &self.meta.session_id,
             };
             let t0 = now();
-            let result = self.provider.complete(&req);
+            let result = if self.config.stream {
+                let observer = &mut self.observer;
+                let mut on = |d: Delta| {
+                    if let Some(f) = observer.as_mut() {
+                        let ev = match d {
+                            Delta::Text(text) => Event::Delta { text, reasoning: false },
+                            Delta::Reasoning(text) => Event::Delta { text, reasoning: true },
+                        };
+                        f(&ev);
+                    }
+                };
+                let mut sink = StreamSink { on_delta: &mut on, cancel: &self.cancel };
+                self.provider.stream(&req, &mut sink)
+            } else {
+                self.provider.complete(&req)
+            };
             let dur = ((now() - t0) * 1000.0).round() / 1000.0;
             match result {
                 Ok(r) => {

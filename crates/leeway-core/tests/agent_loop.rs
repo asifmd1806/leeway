@@ -281,3 +281,82 @@ fn interrupt_closes_open_calls() {
     assert!(a.items.iter().any(|i| i.text().contains("interrupted by the user")));
 }
 
+
+#[test]
+fn streamed_text_reaches_the_observer() {
+    let f = fixture();
+    let (mut a, _p, _s) = agent(&f, json!({}), vec![reply("Hi there.")]);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let s2 = seen.clone();
+    a.set_observer(move |ev| {
+        if let leeway_core::Event::Delta { text, reasoning: false } = ev {
+            s2.lock().unwrap().push(text.clone());
+        }
+    });
+    let (status, _) = a.submit("hello", vec![]).unwrap();
+    assert_eq!(status, RunStatus::Replied);
+    assert_eq!(seen.lock().unwrap().join(""), "Hi there.");
+}
+
+#[test]
+fn undo_restores_transcript_and_files() {
+    let f = fixture();
+    let (mut a, _p, s) = agent(
+        &f,
+        json!({}),
+        vec![reply("Hi."), call("c1", "bash", bash("echo made > made.txt; echo changed > keep.txt")), reply("Done.")],
+    );
+    std::fs::write(f.work.join("keep.txt"), "original\n").unwrap();
+    a.submit("hello", vec![]).unwrap();
+    let after_first = a.items.clone();
+    a.submit("make a file", vec![]).unwrap();
+    assert!(f.work.join("made.txt").exists());
+    assert_eq!(a.undo_depth(), 2);
+    let undone = a.undo().unwrap().unwrap();
+    assert_eq!(undone.text, "make a file");
+    assert_eq!(a.items, after_first);
+    let on_disk = leeway_core::agent::parse_transcript(&std::fs::read(s.transcript_path()).unwrap()).unwrap();
+    assert_eq!(on_disk, after_first);
+    if undone.files_note.is_none() {
+        assert!(!f.work.join("made.txt").exists(), "a file the turn created is removed");
+        assert_eq!(std::fs::read_to_string(f.work.join("keep.txt")).unwrap(), "original\n");
+        assert_eq!(undone.files.unwrap().len(), 2);
+    }
+    let undone = a.undo().unwrap().unwrap();
+    assert_eq!(undone.text, "hello");
+    assert!(a.items.is_empty());
+    assert!(a.undo().unwrap().is_none());
+}
+
+#[test]
+fn automatic_compaction_summarizes_older_items() {
+    let f = fixture();
+    let big = "x".repeat(3000);
+    let (mut a, p, _s) = agent(
+        &f,
+        json!({"compaction": {"threshold_tokens": 500, "keep_recent_chars": 100}}),
+        vec![call("c1", "bash", bash(&format!("echo {big}"))), reply("SUMMARY: echoed a long line"), reply("Done.")],
+    );
+    a.submit("first", vec![]).unwrap();
+    let reqs = p.requests();
+    assert_eq!(reqs.len(), 3);
+    assert!(reqs[1][0].text().contains("<session_so_far>"), "the second call asks for the summary");
+    let last = &reqs[2];
+    assert!(last[0].text().ends_with("first"), "the first message stays");
+    assert!(last[1].text().starts_with(leeway_core::compaction::SUMMARY_HEADER));
+    assert!(last[1].text().contains("echoed a long line"));
+    assert!(!last.iter().any(|i| i.text().contains(&big)), "the long output is gone");
+}
+
+#[test]
+fn manual_compaction_and_nothing_to_compact() {
+    let f = fixture();
+    let (mut a, _p, _s) =
+        agent(&f, json!({"compaction": {"keep_recent_chars": 10}}), vec![reply("One."), reply("Two."), reply("Summary of one.")]);
+    assert!(a.compact().unwrap().is_none(), "an empty transcript has nothing to compact");
+    a.submit("one", vec![]).unwrap();
+    a.submit("two", vec![]).unwrap();
+    let (before, after) = a.compact().unwrap().unwrap();
+    assert!(after < before);
+    assert!(a.items[1].text().contains("Summary of one."));
+}

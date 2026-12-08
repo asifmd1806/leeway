@@ -12,6 +12,7 @@ pub mod anthropic;
 pub mod chat;
 pub mod http;
 pub mod responses;
+pub mod sse;
 
 use leeway_core::config::Config;
 use leeway_core::plugin::{Plugin, Registry};

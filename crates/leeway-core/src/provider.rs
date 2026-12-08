@@ -41,6 +41,8 @@ pub enum ProviderError {
     Network(String),
     /// Anything else (no API key, an unreadable response...). Not retried.
     Other(String),
+    /// The person interrupted a streaming call.
+    Cancelled,
 }
 
 impl ProviderError {
@@ -49,7 +51,7 @@ impl ProviderError {
         match self {
             ProviderError::Http { status, .. } => matches!(status, 408 | 409 | 429) || *status >= 500,
             ProviderError::Network(_) => true,
-            ProviderError::Other(_) => false,
+            ProviderError::Other(_) | ProviderError::Cancelled => false,
         }
     }
 
@@ -64,6 +66,7 @@ impl ProviderError {
         match self {
             ProviderError::Http { body, .. } => body,
             ProviderError::Network(s) | ProviderError::Other(s) => s,
+            ProviderError::Cancelled => "cancelled",
         }
     }
 }
@@ -77,6 +80,7 @@ impl fmt::Display for ProviderError {
             }
             ProviderError::Network(s) => write!(f, "network error: {s}"),
             ProviderError::Other(s) => write!(f, "{s}"),
+            ProviderError::Cancelled => write!(f, "interrupted"),
         }
     }
 }
@@ -89,6 +93,22 @@ pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
     /// Make one call.
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError>;
+
+    /// Make one call and report the reply as it arrives. The returned [`Response`] holds the whole reply, as
+    /// [`Provider::complete`] would. The default makes a plain call and reports its text at the end, so a provider
+    /// without streaming still works.
+    fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
+        let r = self.complete(req)?;
+        if sink.cancelled() {
+            return Err(ProviderError::Cancelled);
+        }
+        for it in &r.items {
+            if let Item::Assistant { text } = it {
+                sink.emit(Delta::Text(text.clone()));
+            }
+        }
+        Ok(r)
+    }
 }
 
 /// Builds a provider from the session's config. Registered by name in a [`crate::plugin::Registry`].
@@ -106,5 +126,30 @@ where
 {
     fn create(&self, config: &Config) -> anyhow::Result<Box<dyn Provider>> {
         self(config)
+    }
+}
+
+/// A piece of the reply as it arrives.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Delta {
+    /// Visible text.
+    Text(String),
+    /// A reasoning summary or thinking text, where the API shows it.
+    Reasoning(String),
+}
+
+/// Where a streaming call sends its pieces, and the flag that stops it.
+pub struct StreamSink<'a> {
+    pub on_delta: &'a mut dyn FnMut(Delta),
+    /// Set when the person interrupts: the call stops reading and returns [`ProviderError::Cancelled`].
+    pub cancel: &'a std::sync::atomic::AtomicBool,
+}
+
+impl StreamSink<'_> {
+    pub fn emit(&mut self, d: Delta) {
+        (self.on_delta)(d)
+    }
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(std::sync::atomic::Ordering::SeqCst)
     }
 }

@@ -34,31 +34,69 @@ pub fn api_key(env_name: &str) -> Option<String> {
     std::env::var(env_name).ok().filter(|v| !v.trim().is_empty())
 }
 
-pub fn post_json(url: &str, headers: &[(&str, String)], body: &Value, timeout_s: u64) -> Result<Value, ProviderError> {
-    let mut builder = ureq::AgentBuilder::new().timeout(Duration::from_secs(timeout_s.max(1)));
+/// An HTTP agent for `url`, through the proxy the environment names. `overall_s` bounds the whole request;
+/// `read_s` bounds each wait for data (for streams, which may run longer than any overall limit).
+pub fn agent_for(url: &str, overall_s: Option<u64>, read_s: Option<u64>) -> ureq::Agent {
+    let mut builder = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(30));
+    if let Some(t) = overall_s {
+        builder = builder.timeout(Duration::from_secs(t.max(1)));
+    }
+    if let Some(t) = read_s {
+        builder = builder.timeout_read(Duration::from_secs(t.max(1)));
+    }
     if let Some(proxy) = proxy_for(url).and_then(|p| ureq::Proxy::new(p).ok()) {
         builder = builder.proxy(proxy);
     }
-    let agent = builder.build();
+    builder.build()
+}
+
+/// An error status or a transport failure, as a [`ProviderError`].
+pub fn map_error(e: ureq::Error) -> ProviderError {
+    match e {
+        ureq::Error::Status(status, resp) => {
+            let retry_after = resp.header("retry-after").and_then(|v| v.trim().parse::<f64>().ok());
+            let body = resp.into_string().unwrap_or_default();
+            ProviderError::Http { status, body, retry_after }
+        }
+        ureq::Error::Transport(t) => ProviderError::Network(t.to_string()),
+    }
+}
+
+fn parse_body(resp: ureq::Response) -> Result<Value, ProviderError> {
+    let text = resp.into_string().map_err(|e| ProviderError::Network(format!("reading the response: {e}")))?;
+    serde_json::from_str(&text).map_err(|e| {
+        let short: String = text.chars().take(500).collect();
+        ProviderError::Other(format!("the API returned a response that could not be parsed ({e}): {short}"))
+    })
+}
+
+pub fn post_json(url: &str, headers: &[(&str, String)], body: &Value, timeout_s: u64) -> Result<Value, ProviderError> {
+    let agent = agent_for(url, Some(timeout_s), None);
     let mut req = agent.post(url).set("Content-Type", "application/json");
     for (k, v) in headers {
         req = req.set(k, v);
     }
-    match req.send_json(body.clone()) {
-        Ok(resp) => {
-            let text = resp.into_string().map_err(|e| ProviderError::Network(format!("reading the response: {e}")))?;
-            serde_json::from_str(&text).map_err(|e| {
-                let short: String = text.chars().take(500).collect();
-                ProviderError::Other(format!("the API returned a response that could not be parsed ({e}): {short}"))
-            })
-        }
-        Err(ureq::Error::Status(status, resp)) => {
-            let retry_after = resp.header("retry-after").and_then(|v| v.trim().parse::<f64>().ok());
-            let body = resp.into_string().unwrap_or_default();
-            Err(ProviderError::Http { status, body, retry_after })
-        }
-        Err(ureq::Error::Transport(t)) => Err(ProviderError::Network(t.to_string())),
+    req.send_json(body.clone()).map_err(map_error).and_then(parse_body)
+}
+
+/// POST a form (`application/x-www-form-urlencoded`), for OAuth token endpoints.
+pub fn post_form(url: &str, headers: &[(&str, String)], form: &[(&str, &str)], timeout_s: u64) -> Result<Value, ProviderError> {
+    let agent = agent_for(url, Some(timeout_s), None);
+    let mut req = agent.post(url).set("Accept", "application/json");
+    for (k, v) in headers {
+        req = req.set(k, v);
     }
+    req.send_form(form).map_err(map_error).and_then(parse_body)
+}
+
+/// GET a JSON document.
+pub fn get_json(url: &str, headers: &[(&str, String)], timeout_s: u64) -> Result<Value, ProviderError> {
+    let agent = agent_for(url, Some(timeout_s), None);
+    let mut req = agent.get(url).set("Accept", "application/json");
+    for (k, v) in headers {
+        req = req.set(k, v);
+    }
+    req.call().map_err(map_error).and_then(parse_body)
 }
 
 pub fn base_url(configured: Option<&String>, default: &str) -> String {

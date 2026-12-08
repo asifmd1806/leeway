@@ -54,6 +54,16 @@ pub struct Config {
     pub plugins: Vec<String>,
     /// Load AGENTS.md and project skills from the working directory's repository.
     pub load_project_files: bool,
+    /// Show the reply as it arrives (providers that cannot stream answer in one piece).
+    pub stream: bool,
+    /// Snapshot the working directory before every message, so `/undo` can restore files too (needs `git`).
+    /// The transcript is always checkpointed.
+    pub undo_files: bool,
+    /// Automatic compaction: None = off (the default; the model manages its context by editing its transcript).
+    pub compaction: Option<crate::compaction::CompactionConfig>,
+    /// MCP servers: `{"name": {"command": "...", "args": [...], "env": {...}}}` or `{"name": {"url": "..."}}`.
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub mcp_servers: Map<String, Value>,
     /// Everything else: settings read by plugins.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -85,6 +95,10 @@ impl Default for Config {
             hooks: None,
             plugins: Vec::new(),
             load_project_files: true,
+            stream: true,
+            undo_files: true,
+            compaction: None,
+            mcp_servers: Map::new(),
             extra: Map::new(),
         }
     }

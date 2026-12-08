@@ -23,6 +23,7 @@ use std::time::Duration;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UiEvent {
     ModelCall { turn: u64 },
+    Delta { text: String, reasoning: bool },
     Assistant { text: String },
     ToolStart { name: String, args: Value, output_path: String },
     ToolEnd { name: String, ok: bool, output: String },
@@ -41,6 +42,7 @@ impl From<&Event> for UiEvent {
     fn from(ev: &Event) -> UiEvent {
         match ev {
             Event::ModelCall { turn } => UiEvent::ModelCall { turn: *turn },
+            Event::Delta { text, reasoning } => UiEvent::Delta { text: text.clone(), reasoning: *reasoning },
             Event::Assistant { text } => UiEvent::Assistant { text: text.clone() },
             Event::ToolStart { name, args, output_path } => UiEvent::ToolStart {
                 name: name.clone(),

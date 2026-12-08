@@ -265,7 +265,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
 
     if let Some(task) = &cli.task {
         let json_mode = cli.json;
-        agent.set_observer(move |ev| show(ev, json_mode, false));
+        let mut st = Shown::default();
+        agent.set_observer(move |ev| show(ev, json_mode, false, &mut st));
         let (status, summary) = agent.run(task)?;
         if json_mode {
             println!("{}", json!({"event": "finish", "status": status.as_str(), "summary": summary,
@@ -282,7 +283,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
 }
 
 fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
-    agent.set_observer(|ev| show(ev, false, true));
+    let mut st = Shown::default();
+    agent.set_observer(move |ev| show(ev, false, true, &mut st));
     eprintln!(
         "leeway {} | {} on {} | session {}\n{}\nType a message. /help for commands, Ctrl-D to quit.",
         leeway_core::VERSION,
@@ -304,8 +306,32 @@ fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
         }
         match text {
             "/exit" | "/quit" => break,
+            "/undo" => {
+                match agent.undo() {
+                    Ok(Some(u)) => {
+                        let files = match (&u.files, &u.files_note) {
+                            (Some(f), _) if f.is_empty() => "; no files had changed".to_string(),
+                            (Some(f), _) => format!("; {} file(s) restored", f.len()),
+                            (None, Some(n)) => format!("; {n}"),
+                            (None, None) => String::new(),
+                        };
+                        eprintln!("[undone: {:?}{files}]", u.text.chars().take(80).collect::<String>());
+                    }
+                    Ok(None) => eprintln!("[nothing to undo]"),
+                    Err(e) => eprintln!("[undo failed: {e:#}]"),
+                }
+                continue;
+            }
+            "/compact" => {
+                match agent.compact() {
+                    Ok(Some((b, a))) => eprintln!("[compacted: {b} -> {a} items]"),
+                    Ok(None) => eprintln!("[nothing to compact yet]"),
+                    Err(e) => eprintln!("[{e:#}]"),
+                }
+                continue;
+            }
             "/help" => {
-                eprintln!("/status   tokens, cost and time so far\n/context  where the editable transcript is\n/exit     quit");
+                eprintln!("/status   tokens, cost and time so far\n/context  where the editable transcript is\n/undo     take back your last message and the file changes after it\n/compact  replace older turns with a summary\n/exit     quit");
                 continue;
             }
             "/status" => {
@@ -328,10 +354,18 @@ fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
     Ok(0)
 }
 
-fn show(ev: &Event, json_mode: bool, interactive: bool) {
+/// What the plain display remembers between events: whether reply text is being streamed onto the screen.
+#[derive(Default)]
+struct Shown {
+    streaming: bool,
+    thinking: bool,
+}
+
+fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
     if json_mode {
         let v = match ev {
             Event::ModelCall { turn } => json!({"event": "model_call", "turn": turn}),
+            Event::Delta { text, reasoning } => json!({"event": "delta", "text": text, "reasoning": reasoning}),
             Event::Assistant { text } => json!({"event": "assistant", "text": text}),
             Event::ToolStart { name, args, .. } => json!({"event": "tool_start", "tool": name, "args": args}),
             Event::ToolEnd { name, ok, output } => json!({"event": "tool_end", "tool": name, "ok": ok, "output": output}),
@@ -342,7 +376,41 @@ fn show(ev: &Event, json_mode: bool, interactive: bool) {
         println!("{v}");
         return;
     }
+    let out = |s: &str, nl: bool| {
+        if interactive {
+            print!("{s}{}", if nl { "\n" } else { "" });
+            let _ = std::io::stdout().flush();
+        } else {
+            eprint!("{s}{}", if nl { "\n" } else { "" });
+            let _ = std::io::stderr().flush();
+        }
+    };
+    if let Event::Delta { text, reasoning } = ev {
+        if *reasoning {
+            if !st.thinking {
+                eprint!("\n[thinking] ");
+                st.thinking = true;
+            }
+            eprint!("\x1b[2m{text}\x1b[0m");
+            let _ = std::io::stderr().flush();
+            return;
+        }
+        if !st.streaming {
+            out("\n", false);
+            st.streaming = true;
+        }
+        out(text, false);
+        return;
+    }
+    if st.thinking {
+        eprintln!();
+        st.thinking = false;
+    }
     match ev {
+        Event::Assistant { .. } if st.streaming => {
+            out("", true);
+            st.streaming = false;
+        }
         Event::Assistant { text } => {
             if interactive {
                 println!("\n{text}");
@@ -373,7 +441,14 @@ fn show(ev: &Event, json_mode: bool, interactive: bool) {
                 eprintln!("  │ {l}");
             }
         }
-        Event::Retry { reason, wait_s, attempt } => eprintln!("[retry {attempt} in {wait_s:.1}s: {reason}]"),
+        Event::Retry { reason, wait_s, attempt } => {
+            if st.streaming {
+                out("", true);
+                st.streaming = false;
+            }
+            eprintln!("[retry {attempt} in {wait_s:.1}s: {reason}]")
+        }
+        Event::Delta { .. } => {}
         Event::TranscriptEdit { before, after, .. } => eprintln!("[the model edited its context: {before} -> {after} items]"),
         Event::Note { .. } | Event::ModelCall { .. } => {}
     }

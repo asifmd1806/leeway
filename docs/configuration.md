@@ -1,0 +1,143 @@
+# Configuration
+
+## Where settings come from
+
+Settings are layered, and each layer overrides the one before it, key by key:
+
+1. built-in defaults;
+2. `~/.leeway/config.json`, your own defaults;
+3. the session's `config.json`, when you resume a session (it records the settings the session started with);
+4. command-line flags (see [CLI reference](cli.md#options)).
+
+`leeway config` prints the settings a new session in the current directory would get. The desktop app adds its own
+layer from the Settings panel, in place of flags (see [Desktop app](desktop.md#settings-and-keys)).
+
+Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It holds `config.json`, `AGENTS.md`,
+`skills/`, `sessions/` and the desktop app's files.
+
+## Example
+
+```json
+{
+  "provider": "anthropic",
+  "model": "claude-opus-5-5",
+  "max_cost_usd": 5.0,
+  "context_window": 200000,
+  "bash_timeout_s": 300,
+  "request_extra": {"temperature": 0.2},
+  "shell_environment_policy": {"inherit": "core", "exclude": ["*_TOKEN"], "set": {"CI": "1"}},
+  "plugins": ["example"],
+  "example": {"audit_log": "~/.leeway/audit.jsonl"},
+  "hooks": {
+    "pre_tool":  [{"command": "~/.leeway/hooks/check.sh", "timeout_s": 10}],
+    "post_turn": ["~/.leeway/hooks/notify.sh"]
+  }
+}
+```
+
+## Keys
+
+| Key | Default | What it does |
+|-----|---------|--------------|
+| `model` | `"gpt-6-astra"` | Model name sent to the API. |
+| `provider` | `"openai-responses"` | Which [provider](providers.md) to use. |
+| `api_base` | provider's default | API base URL, including the version path. |
+| `api_key_env` | provider's default | Environment variable that holds the API key. |
+| `reasoning_effort` | `"high"` | `low`, `medium` or `high`, where the provider takes it. |
+| `max_output_tokens` | none | Cap on output tokens per model call. |
+| `keep_reasoning` | `true` | Keep the model's reasoning items in the transcript for the next call. |
+| `request_extra` | none | Fields merged into every request body. |
+| `workdir` | session's start directory | Where commands run, and the base for relative paths. |
+| `bash_timeout_s` | `120` | Seconds before a command is killed, unless the model passes its own `timeout_s` (1 to 86,400). |
+| `tool_output_max_chars` | `40000` | A longer tool result is cut in the middle; the full output stays in `log/outputs/`. |
+| `image_max_bytes` | `4000000` | Largest image file the model can view. |
+| `status_line` | `true` | Append the meter line after every turn. |
+| `max_turns` | `1000` | Loop iterations per run or message; `null` for no limit. |
+| `max_cost_usd` | none | Stop when the cost so far reaches this. Needs a known price. |
+| `pricing_per_token` | the model's built-in price | US dollars per token: `input`, `cached_input`, `cache_write`, `output`. |
+| `context_window` | none | The model's context window, shown in the meter. |
+| `shell_environment_policy` | none (full environment) | Which environment variables commands get; see below. |
+| `request_max_retries` | `4` | Retries for 408, 409, 429, 5xx and network errors. |
+| `request_timeout_s` | `600` | Seconds before a request to the model times out. |
+| `hooks` | none | Shell commands run on session and tool events; see below. |
+| `plugins` | `[]` | Compiled-in plugins to enable, by name. |
+| `load_project_files` | `true` | Read the project's `AGENTS.md` and skills. `--no-project-files` sets it to `false`. |
+
+Any other key is kept and passed to plugins: a plugin reads its own settings under its name, such as `"example"`
+above.
+
+## The shell environment
+
+By default, commands the model runs get Leeway's whole environment, plus `LEEWAY_SESSION` (the session directory).
+That includes any API key you exported. `shell_environment_policy` narrows it:
+
+| Field | What it does |
+|-------|--------------|
+| `inherit` | `all` (default), `core` (only `HOME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `TMPDIR`, `USER`, `TZ`, `LEEWAY_HOME`, `LEEWAY_SESSION`) or `none`. |
+| `ignore_default_excludes` | Set to `false` to also drop every variable matching `*KEY*`, `*SECRET*` or `*TOKEN*`. |
+| `exclude` | Glob patterns (`*` and `?`, case-insensitive) of variables to drop. |
+| `include_only` | If set, keep only variables matching these patterns. |
+| `set` | Variables to set, as an object. |
+
+```json
+{"shell_environment_policy": {"inherit": "all", "ignore_default_excludes": false}}
+```
+
+This keeps keys out of the model's view by accident; it is not a security boundary (see [Security](security.md)).
+
+## Command hooks
+
+Hooks run shell commands on events, for notifications, audit logs or policy checks. Each event is a list of
+commands, given as a string or as `{"command": ..., "timeout_s": ...}`:
+
+```json
+{"hooks": {
+    "on_session_start": ["~/.leeway/hooks/started.sh"],
+    "pre_tool":  [{"command": "~/.leeway/hooks/check.sh", "timeout_s": 10}],
+    "post_tool": ["~/.leeway/hooks/log.sh"],
+    "post_turn": ["~/.leeway/hooks/notify.sh"]
+}}
+```
+
+A hook runs with `sh -c` in the working directory and gets one JSON object on stdin:
+
+| Event | Fields |
+|-------|--------|
+| `on_session_start` | `event`, `session`, `cwd` |
+| `pre_tool` | `event`, `session`, `cwd`, `tool`, `args` |
+| `post_tool` | `event`, `session`, `cwd`, `tool`, `args`, `ok`, `duration_s` |
+| `post_turn` | `event`, `session`, `cwd`, `turn`, `status` (the meter line), `tool_calls` |
+
+A `pre_tool` hook that exits non-zero, or times out, blocks the call, and its stderr (or stdout) is given to the
+model as the reason. The other events only observe: a failure never stops a turn. `timeout_s` defaults to 15 and is
+capped at 120. Hooks never change the model's tools or prompt.
+
+A plugin can add hooks in Rust too; see [Extending](extending.md#hook).
+
+## AGENTS.md and skills
+
+At the start of a session, the first message tells the model about:
+
+- **Instructions:** `~/.leeway/AGENTS.md`, then `AGENTS.md` in the git root and in the working directory, if present.
+  Each file is included up to 40,000 characters.
+- **Skills:** the skills found in `~/.leeway/skills/`, and in `.agents/skills/` or `.leeway/skills/` in the git root
+  and the working directory. The model is told each skill's name, description and path, and reads the file with
+  bash when its task matches. Nothing else is loaded up front.
+
+`--no-project-files` (or `"load_project_files": false`) leaves out the project's `AGENTS.md` and skills, and keeps
+your own.
+
+A skill is a directory with a `SKILL.md` that opens with front matter:
+
+```markdown
+---
+name: release-notes
+description: How to write release notes for this repository. Use when asked for a changelog or release notes.
+---
+
+1. Read the merged pull requests since the last tag...
+```
+
+When two directories have a skill with the same name, the later one in the list above wins. A skill whose front
+matter has `disable-model-invocation: true` is kept but not offered to the model. `leeway skills` shows what a
+session here would see. Plugins can add skills from other places with a [skill source](extending.md#skill-source).

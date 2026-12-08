@@ -1,5 +1,13 @@
 # Extending Leeway
 
+On this page: [the traits](#the-traits) · [a plugin](#a-plugin) · [embedding Leeway](#embedding-leeway) ·
+[tool](#tool) · [provider](#provider) · [hook](#hook) · [skill source](#skill-source) ·
+[context manager](#context-manager) · [environment and evaluator](#environment-and-evaluator) · [testing](#testing)
+
+For how these parts fit together at run time, see [Architecture](architecture.md).
+
+## The traits
+
 Every extension point is a trait in `leeway-core`. A `Plugin` registers implementations into a `Registry`, and the
 agent reads everything from the registry. The core registers only the bash tool, command hooks from config.json, and
 the standard skill directories; the built-in providers come from the `leeway-providers` plugin.
@@ -45,7 +53,18 @@ To ship it in the `leeway` binary, add the crate as a dependency of `leeway-cli`
 `crates/leeway-cli/src/main.rs`. Users enable it with `--plugin mine` or `"plugins": ["mine"]`. The desktop app has
 its own `catalog()` in `apps/desktop/src/main.rs`; add the plugin there too to offer it in the app's Settings.
 
-To embed Leeway in your own program instead, build a registry yourself:
+`plugins/leeway-plugin-example` is a complete plugin that uses every extension point: a `clock` tool and, when set
+under `"example"` in `config.json`, an audit-log hook, an extra skills directory, a setup command and a check
+command (its source shows the settings). Try it with:
+
+```sh
+leeway plugins
+leeway --plugin example -p "What time is it?"
+```
+
+## Embedding Leeway
+
+To run the agent from your own program instead of the CLI, build a registry yourself:
 
 ```rust
 let mut registry = Registry::core(&config, &cwd);

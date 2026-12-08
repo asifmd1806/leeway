@@ -35,6 +35,8 @@ ureq = { version = "2", features = ["json", "native-certs"] }
 clap = { version = "4", features = ["derive"] }
 tempfile = "3"
 ctrlc = "3"
+ratatui = "0.29"
+unicode-width = "0.2"
 leeway-core = { path = "crates/leeway-core" }
 leeway-providers = { path = "crates/leeway-providers" }
 leeway-mcp = { path = "crates/leeway-mcp" }

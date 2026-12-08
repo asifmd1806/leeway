@@ -2,6 +2,7 @@
 
 mod acp;
 mod login;
+mod tui;
 
 use clap::{Parser, Subcommand};
 use leeway_core::manifest::DirPlugin;
@@ -56,6 +57,9 @@ struct Cli {
     /// Leave out AGENTS.md and project skills of the working directory.
     #[arg(long)]
     no_project_files: bool,
+    /// Use the line-by-line display instead of the full-screen one (also when stdin or stdout isn't a terminal).
+    #[arg(long)]
+    plain: bool,
     #[command(subcommand)]
     command: Option<Cmd>,
 }
@@ -413,6 +417,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         return Ok(if status.ok() { 0 } else { 1 });
     }
 
+    use std::io::IsTerminal;
+    if !cli.plain && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && std::env::var_os("LEEWAY_PLAIN").is_none() {
+        return tui::run(agent);
+    }
     interactive(agent)
 }
 

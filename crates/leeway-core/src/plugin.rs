@@ -1,0 +1,154 @@
+//! Plugins and the registry they register into.
+//!
+//! A plugin is any bundle of tools, providers, hooks, skill sources, context policies, environments and evaluators.
+//! Plugins are compiled in (a Cargo dependency of the binary) and enabled by name in `config.json`'s `plugins` list
+//! or with `--plugin NAME`.
+
+use crate::config::Config;
+use crate::context::ContextManager;
+use crate::eval::{Environment, Evaluator};
+use crate::hooks::{CommandHooks, Hook};
+use crate::provider::{Provider, ProviderFactory};
+use crate::skills::{DirSkillSource, SkillSource};
+use crate::tool::Tool;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+pub trait Plugin: Send + Sync {
+    /// The name used to enable it.
+    fn name(&self) -> &str;
+    /// One line for `leeway plugins`.
+    fn description(&self) -> &str {
+        ""
+    }
+    /// Add what the plugin provides. `config` holds the session's settings, including the plugin's own keys.
+    fn register(&self, registry: &mut Registry, config: &Config) -> anyhow::Result<()>;
+}
+
+#[derive(Default, Clone)]
+pub struct Registry {
+    tools: Vec<Arc<dyn Tool>>,
+    hooks: Vec<Arc<dyn Hook>>,
+    skill_sources: Vec<Arc<dyn SkillSource>>,
+    providers: BTreeMap<String, Arc<dyn ProviderFactory>>,
+    context_managers: Vec<Arc<dyn ContextManager>>,
+    environments: Vec<Arc<dyn Environment>>,
+    evaluators: Vec<Arc<dyn Evaluator>>,
+    installed: Vec<String>,
+}
+
+impl Registry {
+    pub fn new() -> Registry {
+        Registry::default()
+    }
+
+    /// The harness's own parts: the bash tool, command hooks from config, and the standard skill directories.
+    pub fn core(config: &Config, cwd: &Path) -> Registry {
+        let mut r = Registry::new();
+        r.add_tool(Arc::new(crate::bash::BashTool::default()));
+        let hooks = CommandHooks::from_setting(config.hooks.as_ref());
+        if !hooks.is_empty() {
+            r.add_hook(Arc::new(hooks));
+        }
+        r.add_skill_source(Arc::new(DirSkillSource::standard(cwd, config.load_project_files)));
+        r
+    }
+
+    /// Add a tool. A tool with the same name replaces the earlier one, so a plugin can override `bash`.
+    pub fn add_tool(&mut self, tool: Arc<dyn Tool>) -> &mut Self {
+        let name = tool.spec().name;
+        self.tools.retain(|t| t.spec().name != name);
+        self.tools.push(tool);
+        self
+    }
+
+    pub fn remove_tool(&mut self, name: &str) -> &mut Self {
+        self.tools.retain(|t| t.spec().name != name);
+        self
+    }
+
+    pub fn add_hook(&mut self, hook: Arc<dyn Hook>) -> &mut Self {
+        self.hooks.push(hook);
+        self
+    }
+
+    pub fn add_skill_source(&mut self, source: Arc<dyn SkillSource>) -> &mut Self {
+        self.skill_sources.push(source);
+        self
+    }
+
+    pub fn add_provider(&mut self, name: impl Into<String>, factory: Arc<dyn ProviderFactory>) -> &mut Self {
+        self.providers.insert(name.into(), factory);
+        self
+    }
+
+    pub fn add_context_manager(&mut self, m: Arc<dyn ContextManager>) -> &mut Self {
+        self.context_managers.push(m);
+        self
+    }
+
+    pub fn add_environment(&mut self, e: Arc<dyn Environment>) -> &mut Self {
+        self.environments.push(e);
+        self
+    }
+
+    pub fn add_evaluator(&mut self, e: Arc<dyn Evaluator>) -> &mut Self {
+        self.evaluators.push(e);
+        self
+    }
+
+    /// Let `plugin` register its parts.
+    pub fn install(&mut self, plugin: &dyn Plugin, config: &Config) -> anyhow::Result<()> {
+        plugin.register(self, config)?;
+        self.installed.push(plugin.name().to_string());
+        Ok(())
+    }
+
+    pub fn tools(&self) -> &[Arc<dyn Tool>] {
+        &self.tools
+    }
+    pub fn hooks(&self) -> &[Arc<dyn Hook>] {
+        &self.hooks
+    }
+    pub fn skill_sources(&self) -> &[Arc<dyn SkillSource>] {
+        &self.skill_sources
+    }
+    pub fn context_managers(&self) -> &[Arc<dyn ContextManager>] {
+        &self.context_managers
+    }
+    pub fn environments(&self) -> &[Arc<dyn Environment>] {
+        &self.environments
+    }
+    pub fn evaluators(&self) -> &[Arc<dyn Evaluator>] {
+        &self.evaluators
+    }
+    pub fn installed(&self) -> &[String] {
+        &self.installed
+    }
+    pub fn provider_names(&self) -> Vec<String> {
+        self.providers.keys().cloned().collect()
+    }
+    pub fn provider_factory(&self, name: &str) -> Option<&Arc<dyn ProviderFactory>> {
+        self.providers.get(name)
+    }
+
+    /// Build the provider the config names.
+    pub fn provider(&self, config: &Config) -> anyhow::Result<Box<dyn Provider>> {
+        let f = self.providers.get(&config.provider).ok_or_else(|| {
+            anyhow::anyhow!("unknown provider {:?}; available: {}", config.provider, self.provider_names().join(", "))
+        })?;
+        f.create(config)
+    }
+
+    /// Every skill from every source; a later source's skill replaces an earlier one with the same name.
+    pub fn skills(&self, cwd: &Path) -> Vec<crate::skills::Skill> {
+        let mut by_name: BTreeMap<String, crate::skills::Skill> = BTreeMap::new();
+        for s in &self.skill_sources {
+            for skill in s.skills(cwd) {
+                by_name.insert(skill.name.clone(), skill);
+            }
+        }
+        by_name.into_values().collect()
+    }
+}

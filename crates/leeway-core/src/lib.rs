@@ -1,0 +1,42 @@
+//! Leeway core: one agent loop that leaves the decisions to the model.
+//!
+//! The model gets a short, purely descriptive prompt, one `bash` tool, a meter after every turn and an editable
+//! transcript file it can rewrite to manage its own context. Everything else is an extension point:
+//!
+//! * [`tool::Tool`]: tools the model can call (the built-in one is [`bash::BashTool`]).
+//! * [`provider::Provider`]: model APIs (see the `leeway-providers` crate).
+//! * [`hooks::Hook`]: lifecycle hooks on the person's side (audit, notifications, policy checks).
+//! * [`skills::SkillSource`]: where skills (directories with a `SKILL.md`) come from.
+//! * [`context::ContextManager`]: optional context policies such as compaction (none by default).
+//! * [`eval::Environment`] and [`eval::Evaluator`]: prepare a task's workspace and score its outcome.
+//! * [`plugin::Plugin`]: a bundle of any of the above, registered into a [`plugin::Registry`].
+
+pub mod agent;
+pub mod bash;
+pub mod config;
+pub mod context;
+pub mod eval;
+pub mod hooks;
+pub mod item;
+pub mod meter;
+pub mod plugin;
+pub mod provider;
+pub mod session;
+pub mod shellenv;
+pub mod skills;
+pub mod testing;
+pub mod tool;
+pub mod util;
+
+pub use agent::{Agent, Event, RunStatus};
+pub use config::Config;
+pub use item::{Item, Part};
+pub use plugin::{Plugin, Registry};
+pub use provider::{Provider, ProviderError, Request, Response, Usage};
+pub use tool::{Tool, ToolContext, ToolSpec};
+
+/// The default system prompt. `{transcript_path}` and `{tool_names}` are filled in when a session starts.
+pub const DEFAULT_PROMPT: &str = include_str!("prompt.md");
+
+/// Version of this crate.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

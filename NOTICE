@@ -1,0 +1,10 @@
+Leeway
+
+This product is a Rust port of, and is derived from, the open-source coding agent
+harness published by Microsoft Research under the MIT License.
+
+Copyright (c) Microsoft Corporation, for the original work.
+The original copyright and permission notice is reproduced in LICENSE, as that
+license requires.
+
+Rust port and new code: also released under the MIT License.

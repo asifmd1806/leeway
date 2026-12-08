@@ -1,0 +1,12 @@
+[package]
+name = "leeway-providers"
+description = "Model API providers for the Leeway agent harness: OpenAI Responses, OpenAI-compatible Chat Completions, Anthropic Messages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+leeway-core.workspace = true

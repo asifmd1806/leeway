@@ -1,0 +1,154 @@
+//! Runtime settings: `~/.leeway/config.json` (the person's defaults), then the session's own `config.json`, then
+//! command-line flags. Keys a plugin needs live in `extra` and are read by the plugin itself.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Model name sent to the API.
+    pub model: String,
+    /// Provider name, as registered: `openai-responses`, `openai-chat`, `anthropic`, or one a plugin adds.
+    pub provider: String,
+    /// API base URL including the version; None = the provider's default.
+    pub api_base: Option<String>,
+    /// Environment variable holding the API key; None = the provider's default.
+    pub api_key_env: Option<String>,
+    /// `low | medium | high`, where the provider takes it.
+    pub reasoning_effort: Option<String>,
+    /// Cap on output tokens per model call.
+    pub max_output_tokens: Option<u64>,
+    /// Keep opaque reasoning items in the transcript, for continuity across turns.
+    pub keep_reasoning: bool,
+    /// Extra request fields merged into every request body, e.g. `{"temperature": 0}`.
+    pub request_extra: Option<Value>,
+    /// cwd of bash and the base for relative paths; None = the directory the session was started in.
+    pub workdir: Option<PathBuf>,
+    /// Default seconds before a bash command is killed (the model may pass `timeout_s` per call).
+    pub bash_timeout_s: u64,
+    /// A tool result longer than this is truncated in the middle; the full text stays under `log/outputs/`.
+    pub tool_output_max_chars: usize,
+    /// Largest image file the model can view.
+    pub image_max_bytes: u64,
+    /// Append the one-line meter after every turn.
+    pub status_line: bool,
+    /// Maximum loop iterations per run or message; None = unlimited.
+    pub max_turns: Option<u64>,
+    /// Stop when the accumulated cost exceeds this; None = unlimited.
+    pub max_cost_usd: Option<f64>,
+    /// USD per token: `{"input", "cached_input", "cache_write", "output"}`; None = the built-in price of the model.
+    pub pricing_per_token: Option<crate::meter::Pricing>,
+    /// The model's context window, shown in the status line; None = not shown.
+    pub context_window: Option<u64>,
+    /// Filter for the environment bash commands get; see [`crate::shellenv`].
+    pub shell_environment_policy: Option<Value>,
+    /// HTTP request retries for retryable failures (429, 5xx, network).
+    pub request_max_retries: u32,
+    /// Seconds before an HTTP request to the model times out.
+    pub request_timeout_s: u64,
+    /// Command hooks: `{"pre_tool": [...], "post_tool": [...], "post_turn": [...], "on_session_start": [...]}`.
+    pub hooks: Option<Value>,
+    /// Compiled-in plugins to enable, by name.
+    pub plugins: Vec<String>,
+    /// Load AGENTS.md and project skills from the working directory's repository.
+    pub load_project_files: bool,
+    /// Everything else: settings read by plugins.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            model: "gpt-6-astra".into(),
+            provider: "openai-responses".into(),
+            api_base: None,
+            api_key_env: None,
+            reasoning_effort: Some("high".into()),
+            max_output_tokens: None,
+            keep_reasoning: true,
+            request_extra: None,
+            workdir: None,
+            bash_timeout_s: 120,
+            tool_output_max_chars: 40_000,
+            image_max_bytes: 4_000_000,
+            status_line: true,
+            max_turns: Some(1000),
+            max_cost_usd: None,
+            pricing_per_token: None,
+            context_window: None,
+            shell_environment_policy: None,
+            request_max_retries: 4,
+            request_timeout_s: 600,
+            hooks: None,
+            plugins: Vec::new(),
+            load_project_files: true,
+            extra: Map::new(),
+        }
+    }
+}
+
+impl Config {
+    /// Defaults overlaid with each JSON object in turn (later wins, key by key).
+    pub fn layered(layers: &[Value]) -> anyhow::Result<Config> {
+        let mut merged = serde_json::to_value(Config::default())?;
+        for layer in layers {
+            if let (Value::Object(base), Value::Object(top)) = (&mut merged, layer) {
+                for (k, v) in top {
+                    base.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        Ok(serde_json::from_value(merged)?)
+    }
+
+    /// Read a JSON object from `path`; a missing file is an empty object.
+    pub fn read_layer(path: &Path) -> anyhow::Result<Value> {
+        match std::fs::read_to_string(path) {
+            Ok(s) => {
+                let v: Value = serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+                if !v.is_object() {
+                    anyhow::bail!("{}: expected a JSON object", path.display());
+                }
+                Ok(v)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Object(Map::new())),
+            Err(e) => Err(anyhow::anyhow!("{}: {e}", path.display())),
+        }
+    }
+
+    /// A plugin's own setting.
+    pub fn plugin_setting(&self, key: &str) -> Option<&Value> {
+        self.extra.get(key)
+    }
+}
+
+/// The person's Leeway directory: `$LEEWAY_HOME`, else `~/.leeway`.
+pub fn home() -> PathBuf {
+    if let Some(h) = std::env::var_os("LEEWAY_HOME") {
+        return PathBuf::from(h);
+    }
+    let base = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    base.join(".leeway")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn layers_override_and_keep_plugin_keys() {
+        let c = Config::layered(&[
+            json!({"model": "a", "bash_timeout_s": 5, "audit": {"path": "/tmp/a"}}),
+            json!({"model": "b"}),
+        ])
+        .unwrap();
+        assert_eq!(c.model, "b");
+        assert_eq!(c.bash_timeout_s, 5);
+        assert_eq!(c.plugin_setting("audit").unwrap()["path"], "/tmp/a");
+        assert_eq!(c.provider, "openai-responses");
+    }
+}

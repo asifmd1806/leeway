@@ -1,0 +1,755 @@
+//! The loop: send the transcript, run the tools the model calls, append the results and the meter, repeat until the
+//! model replies without a tool call. The model decides everything else, including what stays in its context.
+
+use crate::config::Config;
+use crate::eval::{Evaluation, RunOutcome};
+use crate::hooks::{ToolEvent, ToolOutcome, TurnEvent};
+use crate::item::{self, Item, Part};
+use crate::meter::{self, Pricing};
+use crate::plugin::Registry;
+use crate::provider::{Provider, ProviderError, Request, Response};
+use crate::session::{Meta, Session};
+use crate::tool::{invalid_arguments, ToolContext, ToolSpec};
+use crate::util::now;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Result text for a tool call whose process stopped before it returned.
+pub const NO_RESULT: &str = "[harness] this tool call has no result: the agent process stopped before it returned";
+const INTERRUPTED: &str = "[interrupted by the user before this finished]";
+
+/// How a run or turn ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunStatus {
+    /// Headless: the model replied without a tool call.
+    Done,
+    /// Interactive: the model replied without a tool call and waits for the person.
+    Replied,
+    StoppedMaxTurns,
+    StoppedMaxCost,
+    ContextFull,
+    Interrupted,
+    Error,
+}
+
+impl RunStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            RunStatus::Done => "done",
+            RunStatus::Replied => "replied",
+            RunStatus::StoppedMaxTurns => "stopped_max_turns",
+            RunStatus::StoppedMaxCost => "stopped_max_cost",
+            RunStatus::ContextFull => "context_full",
+            RunStatus::Interrupted => "interrupted",
+            RunStatus::Error => "error",
+        }
+    }
+
+    pub fn ok(&self) -> bool {
+        matches!(self, RunStatus::Done | RunStatus::Replied)
+    }
+}
+
+/// What the loop is doing, for a display.
+#[derive(Clone, Debug)]
+pub enum Event {
+    ModelCall { turn: u64 },
+    Assistant { text: String },
+    ToolStart { name: String, args: Value, output_path: PathBuf },
+    ToolEnd { name: String, ok: bool, output: String },
+    Note { text: String },
+    Retry { reason: String, wait_s: f64, attempt: u32 },
+    TranscriptEdit { when: String, before: usize, after: usize },
+}
+
+type Observer = Box<dyn FnMut(&Event) + Send>;
+
+pub struct Agent {
+    pub config: Config,
+    pub session: Session,
+    pub registry: Registry,
+    provider: Box<dyn Provider>,
+    pub items: Vec<Item>,
+    pub meta: Meta,
+    prompt: String,
+    notes: Vec<String>,
+    saved: Vec<u8>,
+    saved_len: usize,
+    edited_pending: bool,
+    cancel: Arc<AtomicBool>,
+    observer: Option<Observer>,
+    pricing: Option<Pricing>,
+    workdir: PathBuf,
+    elapsed_base: f64,
+    started: f64,
+}
+
+impl Agent {
+    /// Build an agent for `session`, with the provider the config names.
+    pub fn new(config: Config, session: Session, registry: Registry) -> anyhow::Result<Agent> {
+        let provider = registry.provider(&config)?;
+        Agent::with_provider(config, session, registry, provider)
+    }
+
+    /// Build an agent with an explicit provider (tests, embedding).
+    pub fn with_provider(
+        config: Config,
+        session: Session,
+        registry: Registry,
+        provider: Box<dyn Provider>,
+    ) -> anyhow::Result<Agent> {
+        let meta = session.load_meta()?;
+        let workdir = config.workdir.clone().unwrap_or_else(|| meta.cwd.clone());
+        let pricing = config.pricing_per_token.clone().or_else(|| meter::builtin_pricing(&config.model));
+        let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
+            Ok(p) => p,
+            Err(_) => {
+                std::fs::write(session.prompt_path(), crate::DEFAULT_PROMPT)?;
+                crate::DEFAULT_PROMPT.to_string()
+            }
+        };
+        let tool_names: Vec<String> = registry.tools().iter().map(|t| t.spec().name).collect();
+        let prompt = raw_prompt
+            .replace("{transcript_path}", &session.transcript_path().display().to_string())
+            .replace("{tool_names}", &tool_names.join(", "));
+        let elapsed_base = meta.meter.elapsed_s;
+        let mut agent = Agent {
+            config,
+            session,
+            registry,
+            provider,
+            items: Vec::new(),
+            meta,
+            prompt,
+            notes: Vec::new(),
+            saved: Vec::new(),
+            saved_len: 0,
+            edited_pending: false,
+            cancel: Arc::new(AtomicBool::new(false)),
+            observer: None,
+            pricing,
+            workdir,
+            elapsed_base,
+            started: now(),
+        };
+        if agent.meta.meter.cost_known && agent.pricing.is_none() {
+            agent.meta.meter.cost_known = agent.meta.meter.turn > 0 && agent.meta.meter.cost_usd > 0.0;
+        }
+        agent.load_transcript()?;
+        if !agent.items.is_empty() {
+            let added = item::pair_calls(&mut agent.items, NO_RESULT);
+            if added > 0 {
+                agent.notes.push(format!(
+                    "[harness] {added} tool call(s) had no result because the agent process stopped before they \
+                     returned; each got an error result. Re-run them if still needed."
+                ));
+                agent.session.journal("tool_result_repair", json!({"added": added}));
+                agent.save_transcript(true)?;
+            }
+        }
+        Ok(agent)
+    }
+
+    /// Receive loop events (for a display).
+    pub fn set_observer(&mut self, f: impl FnMut(&Event) + Send + 'static) {
+        self.observer = Some(Box::new(f));
+    }
+
+    /// Set to stop the current turn: running tools are killed and the turn ends after the current model call.
+    pub fn cancel_handle(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+
+    pub fn workdir(&self) -> &Path {
+        &self.workdir
+    }
+
+    pub fn prompt(&self) -> &str {
+        &self.prompt
+    }
+
+    pub fn tool_specs(&self) -> Vec<ToolSpec> {
+        self.registry.tools().iter().map(|t| t.spec()).collect()
+    }
+
+    fn observe(&mut self, ev: Event) {
+        if let Some(f) = self.observer.as_mut() {
+            f(&ev);
+        }
+    }
+
+    fn elapsed(&self) -> f64 {
+        self.elapsed_base + (now() - self.started)
+    }
+
+    // ---- transcript ---------------------------------------------------------------------------------------------
+
+    fn load_transcript(&mut self) -> anyhow::Result<()> {
+        let p = self.session.transcript_path();
+        match std::fs::read(&p) {
+            Ok(raw) => {
+                self.items = parse_transcript(&raw).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
+                self.saved = raw;
+                self.saved_len = self.items.len();
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        Ok(())
+    }
+
+    /// Write transcript.json. `good`: the API accepted it (or it holds no unaccepted edit), so it can be restored.
+    pub fn save_transcript(&mut self, good: bool) -> anyhow::Result<()> {
+        let raw = serde_json::to_vec_pretty(&json!({"items": self.items}))?;
+        std::fs::write(self.session.transcript_path(), &raw)?;
+        self.saved = raw;
+        self.saved_len = self.items.len();
+        if good && !self.edited_pending {
+            std::fs::copy(self.session.transcript_path(), self.session.last_good_path())?;
+        }
+        Ok(())
+    }
+
+    fn save_meta(&mut self) {
+        self.meta.meter.elapsed_s = (self.elapsed() * 10.0).round() / 10.0;
+        let _ = self.session.save_meta(&self.meta);
+    }
+
+    /// Adopt an edited transcript.json. Items appended since the file was written (this turn's output, when the edit
+    /// happened through a tool during the turn) are kept after the edited items.
+    pub fn load_transcript_if_edited(&mut self, when: &str) {
+        let Ok(raw) = std::fs::read(self.session.transcript_path()) else { return };
+        if raw == self.saved {
+            return;
+        }
+        let tail: Vec<Item> = self.items[self.saved_len.min(self.items.len())..].to_vec();
+        match parse_transcript(&raw) {
+            Err(e) => {
+                self.notes.push(format!(
+                    "[harness] transcript.json was edited but could not be loaded ({e}); the previous transcript is used."
+                ));
+                self.saved = raw;
+            }
+            Ok(edited) => {
+                let before = self.saved_len;
+                let after = edited.len();
+                self.items = edited;
+                self.saved_len = self.items.len();
+                let kept = if tail.is_empty() {
+                    String::new()
+                } else {
+                    format!("; the {} items of the current turn were appended after them", tail.len())
+                };
+                self.items.extend(tail);
+                self.saved = raw;
+                self.edited_pending = true;
+                self.meta.transcript_edits += 1;
+                self.notes.push(format!("[harness] loaded your edited transcript.json ({before} -> {after} items{kept})."));
+                self.session.journal("transcript_edit", json!({"when": when, "items_before": before, "items_after": after}));
+                self.observe(Event::TranscriptEdit { when: when.into(), before, after });
+            }
+        }
+    }
+
+    fn flush_notes(&mut self) {
+        if !self.notes.is_empty() {
+            let text = self.notes.join("\n");
+            self.notes.clear();
+            self.observe(Event::Note { text: text.clone() });
+            self.items.push(Item::note(text));
+        }
+    }
+
+    // ---- starting -------------------------------------------------------------------------------------------------
+
+    /// The context sent once, as the start of the first message: the environment, the person's and the project's
+    /// AGENTS.md, and where the skills are.
+    pub fn context_block(&self) -> String {
+        let (y, mo, d, ..) = crate::util::civil(now() as u64);
+        let mut env = format!(
+            "working directory: {}\nplatform: {}\ndate (UTC): {y:04}-{mo:02}-{d:02}",
+            self.workdir.display(),
+            std::env::consts::OS
+        );
+        for e in self.registry.environments() {
+            if let Some(text) = e.describe() {
+                env.push_str(&format!("\n{text}"));
+            }
+        }
+        let mut parts = vec![format!("<environment>\n{env}\n</environment>")];
+        let mut files: Vec<(PathBuf, &str)> = vec![];
+        let mine = crate::config::home().join("AGENTS.md");
+        if mine.is_file() {
+            files.push((mine, "user_instructions"));
+        }
+        if self.config.load_project_files {
+            let cwd = self.workdir.canonicalize().unwrap_or_else(|_| self.workdir.clone());
+            let mut bases = vec![];
+            if let Some(root) = crate::skills::git_root(&cwd) {
+                bases.push(root);
+            }
+            if !bases.contains(&cwd) {
+                bases.push(cwd);
+            }
+            for b in bases {
+                let f = b.join("AGENTS.md");
+                if f.is_file() {
+                    files.push((f, "project_instructions"));
+                }
+            }
+        }
+        for (f, tag) in files {
+            if let Ok(mut text) = std::fs::read_to_string(&f) {
+                if text.chars().count() > 40_000 {
+                    text = text.chars().take(40_000).collect::<String>() + &format!("\n…[truncated; full file: {}]", f.display());
+                }
+                parts.push(format!("<{tag} path=\"{}\">\n{}\n</{tag}>", f.display(), text.trim()));
+            }
+        }
+        if let Some(block) = crate::skills::skills_block(&self.registry.skills(&self.workdir)) {
+            parts.push(block);
+        }
+        format!("<context>\n{}\n</context>\n\n", parts.join("\n"))
+    }
+
+    /// Begin a new session with `task` as the first message: prepare environments, run start hooks.
+    fn begin(&mut self, task: &str, images: Vec<Part>) -> anyhow::Result<()> {
+        for e in self.registry.environments().to_vec() {
+            e.prepare(&self.workdir).map_err(|err| anyhow::anyhow!("environment {}: {err}", e.name()))?;
+        }
+        let sid = self.meta.session_id.clone();
+        for h in self.registry.hooks().to_vec() {
+            h.on_session_start(&sid, &self.workdir);
+        }
+        std::fs::write(self.session.task_path(), task)?;
+        if self.meta.title.is_none() {
+            self.meta.title = Some(task.lines().next().unwrap_or("").chars().take(80).collect());
+        }
+        let mut content = vec![Part::Text { text: format!("{}{task}", self.context_block()) }];
+        content.extend(images);
+        self.items.push(Item::User { content });
+        self.session.journal(
+            "start",
+            json!({"model": self.config.model, "provider": self.provider.name(), "workdir": self.workdir}),
+        );
+        self.save_transcript(true)
+    }
+
+    /// Headless: work on `task` until the model replies without a tool call or a stop condition is reached. A
+    /// resumed session continues where it stopped (with `task` added as a message when it is not empty).
+    pub fn run(&mut self, task: &str) -> anyhow::Result<(RunStatus, String)> {
+        if self.items.is_empty() {
+            self.begin(task, vec![])?;
+        } else if !task.trim().is_empty() {
+            self.flush_notes();
+            self.items.push(Item::user_text(task));
+            self.save_transcript(true)?;
+        }
+        self.meta.status = "running".into();
+        let (status, summary) = self.run_turn(false)?;
+        let evals = self.evaluate(task, status, &summary);
+        self.finish(status, &summary, &evals)?;
+        Ok((status, summary))
+    }
+
+    /// Interactive: add the person's message and run one turn.
+    pub fn submit(&mut self, text: &str, images: Vec<Part>) -> anyhow::Result<(RunStatus, String)> {
+        self.cancel.store(false, Ordering::SeqCst);
+        if self.items.is_empty() {
+            self.begin(text, images)?;
+        } else {
+            self.load_transcript_if_edited("between turns");
+            self.flush_notes();
+            let mut content = vec![Part::Text { text: text.into() }];
+            content.extend(images);
+            self.items.push(Item::User { content });
+            self.session.journal("user", json!({"text": text}));
+            self.save_transcript(true)?;
+        }
+        self.meta.status = "running".into();
+        let (status, summary) = self.run_turn(true)?;
+        self.meta.status = if status.ok() { "idle".into() } else { status.as_str().into() };
+        self.meta.finish_summary = if status.ok() { None } else { Some(summary.clone()) };
+        self.save_meta();
+        Ok((status, summary))
+    }
+
+    /// Run every registered evaluator on a finished run.
+    pub fn evaluate(&self, task: &str, status: RunStatus, summary: &str) -> Vec<Evaluation> {
+        let outcome = RunOutcome {
+            task,
+            status: status.as_str(),
+            summary,
+            workdir: &self.workdir,
+            session_dir: &self.session.dir,
+            cost_usd: self.meta.meter.cost_usd,
+            turns: self.meta.meter.turn,
+        };
+        self.registry.evaluators().iter().map(|e| e.evaluate(&outcome)).collect()
+    }
+
+    fn finish(&mut self, status: RunStatus, summary: &str, evals: &[Evaluation]) -> anyhow::Result<()> {
+        self.meta.status = status.as_str().into();
+        self.meta.finish_summary = Some(summary.to_string());
+        let mut md = format!("# {}\n\n{}\n", status.as_str(), summary);
+        if !evals.is_empty() {
+            md.push_str("\n## Evaluations\n\n");
+            for e in evals {
+                md.push_str(&format!(
+                    "- {}: score {:.2}, {}{}\n",
+                    e.evaluator,
+                    e.score,
+                    if e.passed { "passed" } else { "failed" },
+                    if e.feedback.is_empty() { String::new() } else { format!(": {}", e.feedback) }
+                ));
+            }
+        }
+        std::fs::write(self.session.result_path(), md)?;
+        let short: String = summary.chars().take(2000).collect();
+        self.session.journal("finish", json!({"status": status.as_str(), "summary": short, "evaluations": evals}));
+        self.save_transcript(true)?;
+        self.save_meta();
+        Ok(())
+    }
+
+    // ---- the loop -------------------------------------------------------------------------------------------------
+
+    fn interrupted(&mut self) -> anyhow::Result<(RunStatus, String)> {
+        for call_id in item::open_calls(&self.items) {
+            self.items.push(Item::ToolResult { call_id, output: INTERRUPTED.into() });
+        }
+        self.notes.push("[harness] the user interrupted your previous turn.".into());
+        self.session.journal("interrupt", json!({}));
+        self.cancel.store(false, Ordering::SeqCst);
+        self.save_transcript(true)?;
+        self.save_meta();
+        Ok((RunStatus::Interrupted, "interrupted".into()))
+    }
+
+    /// Call the model and run its tools until the turn ends.
+    pub fn run_turn(&mut self, interactive: bool) -> anyhow::Result<(RunStatus, String)> {
+        let start_turn = self.meta.meter.turn;
+        let mut empty_replies = 0;
+        loop {
+            if let Some(max) = self.config.max_turns {
+                if self.meta.meter.turn - start_turn >= max {
+                    return Ok((RunStatus::StoppedMaxTurns, format!("max_turns={max} reached")));
+                }
+            }
+            if let Some(max) = self.config.max_cost_usd {
+                if self.meta.meter.cost_usd >= max {
+                    return Ok((RunStatus::StoppedMaxCost, format!("max_cost_usd={max} reached")));
+                }
+            }
+            if self.cancel.load(Ordering::SeqCst) {
+                return self.interrupted();
+            }
+            self.load_transcript_if_edited("before the call");
+            self.flush_notes();
+            self.meta.meter.turn += 1;
+            for m in self.registry.context_managers().to_vec() {
+                if let Some(note) = m.before_call(&mut self.items, &self.meta.meter) {
+                    self.notes.push(note);
+                }
+            }
+            self.flush_notes();
+            let turn = self.meta.meter.turn;
+            self.observe(Event::ModelCall { turn });
+            let resp = match self.call_model() {
+                Ok(r) => r,
+                Err(e) => match self.recover(&e)? {
+                    true => continue,
+                    false => {
+                        let body = e.body().to_lowercase();
+                        let status = if body.contains("context_length_exceeded")
+                            || body.contains("context length")
+                            || body.contains("context window")
+                            || body.contains("prompt is too long")
+                            || body.contains("maximum context")
+                        {
+                            RunStatus::ContextFull
+                        } else {
+                            RunStatus::Error
+                        };
+                        self.session.journal("error", json!({"error": e.to_string()}));
+                        self.save_transcript(false)?;
+                        self.save_meta();
+                        return Ok((status, format!("the model call failed: {e}")));
+                    }
+                },
+            };
+            self.edited_pending = false; // the API accepted what was sent
+            self.meta.meter.account(&resp.usage, self.pricing.as_ref());
+            let reply: String = resp
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Assistant { text } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let calls: Vec<(String, String, String)> = resp
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::ToolCall { call_id, name, arguments } => Some((call_id.clone(), name.clone(), arguments.clone())),
+                    _ => None,
+                })
+                .collect();
+            if calls.is_empty() && reply.trim().is_empty() && resp.incomplete.is_none() {
+                // A completed call can still hold no answer: retry without adding empty turns to the context.
+                empty_replies += 1;
+                self.session.journal("empty_reply", json!({"count": empty_replies}));
+                if empty_replies >= 3 {
+                    self.save_meta();
+                    return Ok((
+                        RunStatus::Error,
+                        "the model returned no text or tool calls in 3 consecutive responses".into(),
+                    ));
+                }
+                self.observe(Event::Retry { reason: "the model sent an empty reply".into(), wait_s: 0.2, attempt: empty_replies });
+                std::thread::sleep(Duration::from_millis(200));
+                continue;
+            }
+            empty_replies = 0;
+            let keep_reasoning = self.config.keep_reasoning;
+            self.items.extend(resp.items.into_iter().filter(|i| keep_reasoning || !matches!(i, Item::Reasoning { .. })));
+            if let Some(why) = &resp.incomplete {
+                self.notes.push(format!("[harness] the model response was cut off: {why}"));
+            }
+            if !reply.is_empty() {
+                self.session.journal("assistant", json!({"text": reply}));
+                self.observe(Event::Assistant { text: reply.clone() });
+            }
+            for (k, (call_id, name, arguments)) in calls.iter().enumerate() {
+                if self.cancel.load(Ordering::SeqCst) {
+                    return self.interrupted();
+                }
+                let output = self.run_tool(k + 1, name, arguments);
+                self.items.push(Item::ToolResult { call_id: call_id.clone(), output });
+                if self.cancel.load(Ordering::SeqCst) {
+                    return self.interrupted();
+                }
+            }
+            self.load_transcript_if_edited("mid-turn");
+            self.flush_notes();
+            let line = self.meta.meter.status_line(self.config.context_window, self.elapsed());
+            if self.config.status_line {
+                self.items.push(Item::note(line.clone()));
+            }
+            self.save_transcript(true)?;
+            self.save_meta();
+            let sid = self.meta.session_id.clone();
+            for h in self.registry.hooks().to_vec() {
+                h.post_turn(&TurnEvent {
+                    session: &sid,
+                    cwd: &self.workdir,
+                    turn: self.meta.meter.turn,
+                    status_line: &line,
+                    tool_calls: calls.len(),
+                });
+            }
+            // A reply cut off by the output limit is not the model's decision to stop: it gets another call.
+            if calls.is_empty() && resp.incomplete.is_none() {
+                return Ok((if interactive { RunStatus::Replied } else { RunStatus::Done }, reply));
+            }
+        }
+    }
+
+    /// Try to repair the transcript after a failed call. Returns whether to call again.
+    fn recover(&mut self, e: &ProviderError) -> anyhow::Result<bool> {
+        let status = e.status().unwrap_or(0);
+        let body = e.body().to_lowercase();
+        if self.edited_pending && matches!(status, 400 | 422) && self.session.last_good_path().is_file() {
+            let raw = std::fs::read(self.session.last_good_path())?;
+            self.items = parse_transcript(&raw).map_err(|err| anyhow::anyhow!("last good transcript: {err}"))?;
+            let short: String = e.body().chars().take(1500).collect();
+            self.notes.push(format!(
+                "[harness] the API rejected your edited transcript (HTTP {status}); the last accepted transcript was \
+                 restored. Error: {short}"
+            ));
+            self.session.journal("transcript_revert", json!({"error": short}));
+            self.edited_pending = false;
+            self.save_transcript(false)?;
+            return Ok(true);
+        }
+        let unpaired = ["tool_use` ids were found without `tool_result", "no tool output found for function call",
+            "must be followed by tool messages", "tool_call_id"];
+        if status == 400 && unpaired.iter().any(|p| body.contains(p)) && item::pair_calls(&mut self.items, NO_RESULT) > 0 {
+            self.save_transcript(false)?;
+            return Ok(true);
+        }
+        if matches!(status, 400 | 422)
+            && (body.contains("image") || body.contains("vision"))
+            && item::strip_images(&mut self.items) > 0
+        {
+            let short: String = e.body().chars().take(1000).collect();
+            self.notes.push(format!(
+                "[harness] the API rejected an attached image (HTTP {status}), so every image attached so far was \
+                 removed from your transcript. Inspect such files with bash before viewing them. Error: {short}"
+            ));
+            self.save_transcript(false)?;
+            return Ok(true);
+        }
+        if status == 400
+            && ["reasoning", "encrypted", "thinking", "signature"].iter().any(|w| body.contains(w))
+            && item::strip_reasoning(&mut self.items) > 0
+        {
+            self.notes.push("[harness] the API rejected earlier reasoning items, so they were removed from your transcript.".into());
+            self.save_transcript(false)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// One call with retries for rate limits, server errors and lost connections.
+    fn call_model(&mut self) -> Result<Response, ProviderError> {
+        let tools = self.tool_specs();
+        let limit = self.config.request_max_retries;
+        let mut attempt = 0u32;
+        loop {
+            // Images are named by path in the transcript; they are read when the request is built.
+            let items = self.items_for_request();
+            let req = Request {
+                system: &self.prompt,
+                items: &items,
+                tools: &tools,
+                config: &self.config,
+                session_id: &self.meta.session_id,
+            };
+            let t0 = now();
+            let result = self.provider.complete(&req);
+            let dur = ((now() - t0) * 1000.0).round() / 1000.0;
+            match result {
+                Ok(r) => {
+                    self.session.journal(
+                        "model_call",
+                        json!({"turn": self.meta.meter.turn, "duration_s": dur, "input_tokens": r.usage.input_tokens,
+                               "cached_tokens": r.usage.cached_tokens, "output_tokens": r.usage.output_tokens}),
+                    );
+                    return Ok(r);
+                }
+                Err(e) if e.retryable() && attempt < limit && !self.cancel.load(Ordering::SeqCst) => {
+                    let wait = match &e {
+                        ProviderError::Http { retry_after: Some(s), .. } => s.min(120.0),
+                        _ => (0.5 * 2f64.powi(attempt as i32)).min(30.0),
+                    };
+                    attempt += 1;
+                    let reason = e.to_string().chars().take(300).collect::<String>();
+                    self.session.journal("retry", json!({"reason": reason, "wait_s": wait, "attempt": attempt}));
+                    self.observe(Event::Retry { reason, wait_s: wait, attempt });
+                    let until = now() + wait;
+                    while now() < until && !self.cancel.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                }
+                Err(e) => {
+                    self.session.journal("model_error", json!({"error": e.to_string()}));
+                    return Err(e);
+                }
+            }
+        }
+    }
+
+    /// The transcript with image paths resolved to data. An image that cannot be read becomes a text note.
+    fn items_for_request(&self) -> Vec<Item> {
+        let max = self.config.image_max_bytes;
+        self.items
+            .iter()
+            .map(|it| match it {
+                Item::User { content } if content.iter().any(|p| matches!(p, Part::Image { data: None, .. })) => {
+                    let content = content
+                        .iter()
+                        .map(|p| match p {
+                            Part::Image { path: Some(path), data: None, .. } => {
+                                let pb = if Path::new(path).is_absolute() { PathBuf::from(path) } else { self.workdir.join(path) };
+                                match crate::util::load_image(&pb, max) {
+                                    Ok((mime, data)) => Part::Image { path: Some(path.clone()), data: Some(data), mime: Some(mime) },
+                                    Err(e) => Part::Text { text: format!("[image not attached: {e}]") },
+                                }
+                            }
+                            other => other.clone(),
+                        })
+                        .collect();
+                    Item::User { content }
+                }
+                other => other.clone(),
+            })
+            .collect()
+    }
+
+    fn run_tool(&mut self, k: usize, name: &str, arguments: &str) -> String {
+        self.meta.meter.tool_calls += 1;
+        let args: Value = match serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments }) {
+            Ok(v) => v,
+            Err(e) => return format!("{name}: arguments are not valid JSON ({e}); the call was not run"),
+        };
+        self.session.journal("tool_call", json!({"tool": name, "args": args}));
+        let Some(tool) = self.registry.tools().iter().find(|t| t.spec().name == name).cloned() else {
+            return format!("unknown tool {name}");
+        };
+        if let Some(problem) = invalid_arguments(&tool.spec(), &args) {
+            return problem;
+        }
+        let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
+        self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
+        let sid = self.meta.session_id.clone();
+        let hooks = self.registry.hooks().to_vec();
+        let ev = ToolEvent { session: &sid, cwd: &self.workdir, tool: name, args: &args };
+        for h in &hooks {
+            if let Some(reason) = h.pre_tool(&ev) {
+                let out = format!("{name}: blocked by hook: {reason}");
+                self.session.journal("tool_blocked", json!({"tool": name, "reason": reason}));
+                self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
+                return out;
+            }
+        }
+        let t0 = now();
+        let result = {
+            let ctx = ToolContext {
+                workdir: &self.workdir,
+                session_dir: &self.session.dir,
+                output_path: output_path.clone(),
+                config: &self.config,
+                cancel: self.cancel.clone(),
+            };
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.call(&args, &ctx)))
+                .unwrap_or_else(|_| Err(format!("{name}: the tool call failed (the tool panicked)")))
+        };
+        let dur = now() - t0;
+        let (ok, output) = match result {
+            Ok(s) => (true, s),
+            Err(s) => (false, s),
+        };
+        // Tools other than bash may not write their output file: keep the full text there for the person.
+        if !output_path.exists() {
+            let _ = std::fs::write(&output_path, &output);
+        }
+        let ev = ToolEvent { session: &sid, cwd: &self.workdir, tool: name, args: &args };
+        for h in &hooks {
+            h.post_tool(&ev, &ToolOutcome { ok, output: &output, duration_s: dur });
+        }
+        self.session.journal(
+            "tool_result",
+            json!({"tool": name, "ok": ok, "duration_s": (dur * 10.0).round() / 10.0, "chars": output.chars().count(),
+                   "output": output_path}),
+        );
+        self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });
+        output
+    }
+}
+
+/// Parse transcript.json: `{"items": [...]}` or a bare list.
+pub fn parse_transcript(raw: &[u8]) -> Result<Vec<Item>, String> {
+    let v: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
+    let list = match v {
+        Value::Object(mut o) => o.remove("items").ok_or("expected {\"items\": [ {...}, ... ]}")?,
+        l @ Value::Array(_) => l,
+        _ => return Err("expected {\"items\": [ {...}, ... ]}".into()),
+    };
+    serde_json::from_value(list).map_err(|e| e.to_string())
+}

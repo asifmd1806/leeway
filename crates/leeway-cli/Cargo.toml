@@ -1,0 +1,22 @@
+[package]
+name = "leeway-cli"
+description = "The leeway command: run the Leeway agent harness in a terminal or headless"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "leeway"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+ctrlc.workspace = true
+leeway-core.workspace = true
+leeway-providers.workspace = true
+leeway-plugin-example.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,403 @@
+//! `leeway`: an agent harness that leaves the decisions to the model.
+
+use clap::{Parser, Subcommand};
+use leeway_core::plugin::{Plugin, Registry};
+use leeway_core::session::Session;
+use leeway_core::{Agent, Config, Event, RunStatus};
+use serde_json::{json, Map, Value};
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+
+#[derive(Parser, Debug)]
+#[command(name = "leeway", version, about = "An agent harness that leaves the decisions to the model")]
+struct Cli {
+    /// Run TASK without the interactive prompt: activity on stderr, the final summary on stdout.
+    #[arg(short = 'p', long = "print", value_name = "TASK")]
+    task: Option<String>,
+    /// With -p: print every event as one JSON object per line on stdout.
+    #[arg(long)]
+    json: bool,
+    /// Continue the most recent session in this directory.
+    #[arg(short = 'c', long = "continue")]
+    cont: bool,
+    /// Resume a session by id (a unique prefix is enough).
+    #[arg(long, value_name = "SESSION")]
+    resume: Option<String>,
+    #[arg(long)]
+    model: Option<String>,
+    /// openai-responses | openai-chat | anthropic | one a plugin adds
+    #[arg(long)]
+    provider: Option<String>,
+    /// API base URL, e.g. https://openrouter.ai/api/v1 with --provider openai-chat.
+    #[arg(long)]
+    api_base: Option<String>,
+    /// Environment variable that holds the API key.
+    #[arg(long)]
+    api_key_env: Option<String>,
+    /// Reasoning effort: low | medium | high.
+    #[arg(long)]
+    effort: Option<String>,
+    /// Working directory for commands (default: the current directory).
+    #[arg(long, short = 'C')]
+    workdir: Option<PathBuf>,
+    #[arg(long)]
+    max_turns: Option<u64>,
+    #[arg(long, value_name = "USD")]
+    max_cost: Option<f64>,
+    /// Enable a compiled-in plugin (repeatable). `leeway plugins` lists them.
+    #[arg(long = "plugin", value_name = "NAME")]
+    plugins: Vec<String>,
+    /// Leave out AGENTS.md and project skills of the working directory.
+    #[arg(long)]
+    no_project_files: bool,
+    #[command(subcommand)]
+    command: Option<Cmd>,
+}
+
+#[derive(Subcommand, Debug)]
+enum Cmd {
+    /// List sessions (this directory's, or --all).
+    Sessions {
+        #[arg(long)]
+        all: bool,
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+    },
+    /// The skills a session started here is told about.
+    Skills,
+    /// Compiled-in plugins.
+    Plugins,
+    /// Registered providers and their default models.
+    Providers,
+    /// The settings a new session here would get.
+    Config,
+}
+
+/// Plugins compiled into this binary. Add yours here (and as a Cargo dependency) to ship it.
+fn catalog() -> Vec<Box<dyn Plugin>> {
+    vec![Box::new(leeway_plugin_example::ExamplePlugin)]
+}
+
+fn flag_layer(cli: &Cli) -> Value {
+    let mut m = Map::new();
+    let mut put = |k: &str, v: Value| {
+        m.insert(k.to_string(), v);
+    };
+    if let Some(v) = &cli.model {
+        put("model", json!(v));
+    }
+    if let Some(v) = &cli.provider {
+        put("provider", json!(v));
+    }
+    if let Some(v) = &cli.api_base {
+        put("api_base", json!(v));
+    }
+    if let Some(v) = &cli.api_key_env {
+        put("api_key_env", json!(v));
+    }
+    if let Some(v) = &cli.effort {
+        put("reasoning_effort", json!(v));
+    }
+    if let Some(v) = &cli.workdir {
+        put("workdir", json!(absolute(v)));
+    }
+    if let Some(v) = cli.max_turns {
+        put("max_turns", json!(v));
+    }
+    if let Some(v) = cli.max_cost {
+        put("max_cost_usd", json!(v));
+    }
+    if cli.no_project_files {
+        put("load_project_files", json!(false));
+    }
+    Value::Object(m)
+}
+
+fn absolute(p: &Path) -> PathBuf {
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().map(|c| c.join(p)).unwrap_or_else(|_| p.to_path_buf())
+    }
+}
+
+/// Registry with the core parts, the built-in providers and the enabled plugins.
+fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Registry> {
+    let mut r = Registry::core(config, cwd);
+    r.install(&leeway_providers::BuiltinProviders, config)?;
+    let mut wanted: Vec<String> = config.plugins.clone();
+    wanted.extend(extra.iter().cloned());
+    wanted.dedup();
+    let cat = catalog();
+    for name in wanted {
+        let p = cat
+            .iter()
+            .find(|p| p.name() == name)
+            .ok_or_else(|| anyhow::anyhow!("unknown plugin {name:?}; `leeway plugins` lists them"))?;
+        r.install(p.as_ref(), config)?;
+    }
+    Ok(r)
+}
+
+/// Settings for a new session: the person's config.json, then flags. Picking a provider without a model picks that
+/// provider's default model.
+fn new_config(cli: &Cli) -> anyhow::Result<Config> {
+    let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
+    let flags = flag_layer(cli);
+    let mut cfg = Config::layered(&[home.clone(), flags])?;
+    if cli.provider.is_some() && cli.model.is_none() {
+        let probe = registry(&cfg, Path::new("."), &[])?;
+        if let Some(m) = probe.provider_factory(&cfg.provider).and_then(|f| f.default_model().map(str::to_string)) {
+            if home.get("provider") != Some(&json!(cfg.provider)) || home.get("model").is_none() {
+                cfg.model = m;
+            }
+        }
+    }
+    Ok(cfg)
+}
+
+fn main() {
+    let cli = Cli::parse();
+    let code = match run(cli) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("leeway: {e:#}");
+            2
+        }
+    };
+    std::process::exit(code);
+}
+
+fn run(cli: Cli) -> anyhow::Result<i32> {
+    let cwd = std::env::current_dir()?;
+    let root = Session::root();
+    match &cli.command {
+        Some(Cmd::Sessions { all, limit }) => {
+            let rows = Session::list(&root);
+            let rows: Vec<_> = rows.into_iter().filter(|(_, m)| *all || m.cwd == cwd).take(*limit).collect();
+            if rows.is_empty() {
+                println!("No sessions{}.", if *all { "" } else { " in this directory (try --all)" });
+            }
+            for (s, m) in rows {
+                let cost = if m.meter.cost_known { format!("${:.2}", m.meter.cost_usd) } else { "cost unknown".into() };
+                println!(
+                    "{}  {:<16} {:>4} turns  {:>10}  {}  {}",
+                    m.session_id,
+                    m.status,
+                    m.meter.turn,
+                    cost,
+                    m.title.unwrap_or_default(),
+                    if *all { s.dir.display().to_string() } else { String::new() }
+                );
+            }
+            return Ok(0);
+        }
+        Some(Cmd::Skills) => {
+            let cfg = new_config(&cli)?;
+            let r = registry(&cfg, &cwd, &cli.plugins)?;
+            let skills = r.skills(&cwd);
+            if skills.is_empty() {
+                println!("No skills. A skill is a directory with a SKILL.md that opens with `name:` and `description:`, in:");
+                for d in leeway_core::skills::DirSkillSource::standard(&cwd, cfg.load_project_files).dirs {
+                    println!("  {}", d.display());
+                }
+            }
+            for s in skills {
+                let hidden = if s.model_invocation { "" } else { " (not offered to the model)" };
+                println!("{}: {}{}\n  {}", s.name, s.description, hidden, s.path.display());
+            }
+            return Ok(0);
+        }
+        Some(Cmd::Plugins) => {
+            for p in catalog() {
+                println!("{:<12} {}", p.name(), p.description());
+            }
+            return Ok(0);
+        }
+        Some(Cmd::Providers) => {
+            let cfg = new_config(&cli)?;
+            let r = registry(&cfg, &cwd, &cli.plugins)?;
+            for name in r.provider_names() {
+                let m = r.provider_factory(&name).and_then(|f| f.default_model().map(str::to_string)).unwrap_or_default();
+                println!("{name:<18} default model: {m}");
+            }
+            return Ok(0);
+        }
+        Some(Cmd::Config) => {
+            println!("{}", serde_json::to_string_pretty(&new_config(&cli)?)?);
+            return Ok(0);
+        }
+        None => {}
+    }
+
+    // Open or create the session.
+    let existing = if let Some(id) = &cli.resume {
+        Some(Session::find(&root, id)?)
+    } else if cli.cont {
+        Some(Session::latest_for(&root, &cwd).ok_or_else(|| anyhow::anyhow!("no session to continue in this directory"))?)
+    } else {
+        None
+    };
+    let (session, config) = match existing {
+        Some(s) => {
+            let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
+            let own = Config::read_layer(&s.config_path())?;
+            let cfg = Config::layered(&[home, own, flag_layer(&cli)])?;
+            (s, cfg)
+        }
+        None => {
+            let cfg = new_config(&cli)?;
+            let s = Session::create(&root, &cwd, &cfg)?;
+            (s, cfg)
+        }
+    };
+    let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
+    let reg = registry(&config, &workdir, &cli.plugins)?;
+    let mut agent = Agent::new(config, session, reg)?;
+    let cancel = agent.cancel_handle();
+    let _ = ctrlc::set_handler(move || {
+        if cancel.swap(true, Ordering::SeqCst) {
+            std::process::exit(130); // a second Ctrl-C quits
+        }
+        eprintln!("\n[interrupting: the current step stops; press Ctrl-C again to quit]");
+    });
+
+    if let Some(task) = &cli.task {
+        let json_mode = cli.json;
+        agent.set_observer(move |ev| show(ev, json_mode, false));
+        let (status, summary) = agent.run(task)?;
+        if json_mode {
+            println!("{}", json!({"event": "finish", "status": status.as_str(), "summary": summary,
+                                  "session": agent.meta.session_id}));
+        } else {
+            println!("{summary}");
+            eprintln!("[{}] session {} | {}", status.as_str(), agent.meta.session_id,
+                agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s).trim_start_matches("[harness] "));
+        }
+        return Ok(if status.ok() { 0 } else { 1 });
+    }
+
+    interactive(agent)
+}
+
+fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
+    agent.set_observer(|ev| show(ev, false, true));
+    eprintln!(
+        "leeway {} | {} on {} | session {}\n{}\nType a message. /help for commands, Ctrl-D to quit.",
+        leeway_core::VERSION,
+        agent.config.model,
+        agent.config.provider,
+        agent.meta.session_id,
+        agent.workdir().display()
+    );
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    loop {
+        eprint!("\n› ");
+        let _ = std::io::stderr().flush();
+        let Some(line) = lines.next() else { break };
+        let line = line?;
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match text {
+            "/exit" | "/quit" => break,
+            "/help" => {
+                eprintln!("/status   tokens, cost and time so far\n/context  where the editable transcript is\n/exit     quit");
+                continue;
+            }
+            "/status" => {
+                eprintln!("{}", agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s));
+                continue;
+            }
+            "/context" => {
+                eprintln!("{}", agent.session.transcript_path().display());
+                continue;
+            }
+            _ => {}
+        }
+        let (status, summary) = agent.submit(text, vec![])?;
+        match status {
+            RunStatus::Replied => {}
+            RunStatus::Interrupted => eprintln!("[interrupted]"),
+            other => eprintln!("[{}] {}", other.as_str(), summary),
+        }
+    }
+    Ok(0)
+}
+
+fn show(ev: &Event, json_mode: bool, interactive: bool) {
+    if json_mode {
+        let v = match ev {
+            Event::ModelCall { turn } => json!({"event": "model_call", "turn": turn}),
+            Event::Assistant { text } => json!({"event": "assistant", "text": text}),
+            Event::ToolStart { name, args, .. } => json!({"event": "tool_start", "tool": name, "args": args}),
+            Event::ToolEnd { name, ok, output } => json!({"event": "tool_end", "tool": name, "ok": ok, "output": output}),
+            Event::Note { text } => json!({"event": "note", "text": text}),
+            Event::Retry { reason, wait_s, attempt } => json!({"event": "retry", "reason": reason, "wait_s": wait_s, "attempt": attempt}),
+            Event::TranscriptEdit { when, before, after } => json!({"event": "transcript_edit", "when": when, "before": before, "after": after}),
+        };
+        println!("{v}");
+        return;
+    }
+    match ev {
+        Event::Assistant { text } => {
+            if interactive {
+                println!("\n{text}");
+            } else {
+                eprintln!("\n{text}");
+            }
+        }
+        Event::ToolStart { name, args, .. } => {
+            let what = args
+                .get("description")
+                .and_then(Value::as_str)
+                .or_else(|| args.get("command").and_then(Value::as_str))
+                .unwrap_or(name);
+            eprintln!("• {what}");
+        }
+        Event::ToolEnd { output, .. } => {
+            let lines: Vec<&str> = output.lines().collect();
+            let shown = if lines.len() > 6 {
+                let mut v: Vec<String> = lines[..3].iter().map(|s| s.to_string()).collect();
+                v.push(format!("… {} more lines", lines.len() - 5));
+                v.extend(lines[lines.len() - 2..].iter().map(|s| s.to_string()));
+                v
+            } else {
+                lines.iter().map(|s| s.to_string()).collect()
+            };
+            for l in shown {
+                let l: String = l.chars().take(200).collect();
+                eprintln!("  │ {l}");
+            }
+        }
+        Event::Retry { reason, wait_s, attempt } => eprintln!("[retry {attempt} in {wait_s:.1}s: {reason}]"),
+        Event::TranscriptEdit { before, after, .. } => eprintln!("[the model edited its context: {before} -> {after} items]"),
+        Event::Note { .. } | Event::ModelCall { .. } => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flags_become_settings() {
+        let cli = Cli::parse_from(["leeway", "--provider", "anthropic", "--max-turns", "5", "--plugin", "example", "-p", "x"]);
+        let layer = flag_layer(&cli);
+        assert_eq!(layer["provider"], "anthropic");
+        assert_eq!(layer["max_turns"], 5);
+        assert_eq!(cli.plugins, vec!["example"]);
+    }
+
+    #[test]
+    fn registry_has_providers_and_plugins() {
+        let cfg = Config::default();
+        let r = registry(&cfg, Path::new("."), &["example".into()]).unwrap();
+        assert_eq!(r.provider_names(), vec!["anthropic", "openai-chat", "openai-responses"]);
+        assert!(r.tools().iter().any(|t| t.spec().name == "clock"));
+        assert!(registry(&cfg, Path::new("."), &["nope".into()]).is_err());
+    }
+}

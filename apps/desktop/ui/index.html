@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leeway</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand">Leeway <span id="version" class="muted"></span></div>
+
+    <section class="folder">
+      <label class="caption">Working folder</label>
+      <div class="row">
+        <input id="workdir" type="text" placeholder="/path/to/project" spellcheck="false">
+        <button id="pick" title="Choose a folder">…</button>
+      </div>
+      <button id="new-session" class="primary wide">New session</button>
+    </section>
+
+    <section class="sessions">
+      <div class="row between">
+        <label class="caption">Sessions</label>
+        <label class="toggle"><input id="all-sessions" type="checkbox"> all folders</label>
+      </div>
+      <ul id="session-list"></ul>
+    </section>
+
+    <button id="open-settings" class="wide">Settings</button>
+  </aside>
+
+  <main>
+    <header id="session-head">
+      <div>
+        <div id="title">No session open</div>
+        <div id="subtitle" class="muted">Pick a folder and start a new session, or open one from the list.</div>
+      </div>
+      <div id="model-badge" class="badge hidden"></div>
+    </header>
+
+    <div id="chat" aria-live="polite"></div>
+
+    <div id="meter" class="meter muted"></div>
+
+    <form id="composer">
+      <textarea id="input" rows="3" placeholder="Message the agent. Enter sends, Shift+Enter adds a line." disabled></textarea>
+      <div class="actions">
+        <button id="stop" type="button" class="danger hidden">Stop</button>
+        <button id="send" type="submit" class="primary" disabled>Send</button>
+      </div>
+    </form>
+  </main>
+
+  <dialog id="settings">
+    <form id="settings-form" method="dialog">
+      <h2>Settings</h2>
+      <p class="muted small">These apply to new sessions, on top of <code id="config-path"></code>. A resumed session keeps the settings it was started with.</p>
+
+      <div class="grid">
+        <label>Provider
+          <select id="s-provider"></select>
+        </label>
+        <label>Model
+          <input id="s-model" type="text" spellcheck="false">
+        </label>
+        <label class="span2">API key <span id="s-key-status" class="muted small"></span>
+          <input id="s-key" type="password" autocomplete="off" placeholder="Leave empty to keep the current key">
+        </label>
+        <label>API base URL
+          <input id="s-api-base" type="text" placeholder="provider default" spellcheck="false">
+        </label>
+        <label>Key variable
+          <input id="s-key-env" type="text" placeholder="provider default" spellcheck="false">
+        </label>
+        <label>Reasoning effort
+          <select id="s-effort">
+            <option value="">config default</option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+          </select>
+        </label>
+        <label>Stop at cost (USD)
+          <input id="s-max-cost" type="number" min="0" step="0.5" placeholder="no limit">
+        </label>
+      </div>
+
+      <label class="check"><input id="s-approve" type="checkbox"> Ask before each tool call runs</label>
+      <p class="muted small">Commands run with your permissions in the working folder. There is no sandbox.</p>
+
+      <fieldset id="s-plugins">
+        <legend>Plugins</legend>
+      </fieldset>
+
+      <p id="s-error" class="error hidden"></p>
+      <div class="actions">
+        <button id="s-clear-key" type="button" class="danger">Remove saved key</button>
+        <span class="spacer"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button id="s-save" type="button" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

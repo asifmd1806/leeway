@@ -1,0 +1,198 @@
+//! A session directory. Everything a run needs or produces lives here, so a run can be resumed, inspected or edited:
+//!
+//! ```text
+//! prompt.md          system prompt, read when the session starts
+//! config.json        the session's settings
+//! task.md            the first message
+//! transcript.json    the items sent to the model, rewritten after every turn; the model may edit it
+//! log/journal.jsonl  every call, tool call, note and edit
+//! log/outputs/       full output of every tool call
+//! log/result.md      how the run ended
+//! .state/meta.json   counters, status, and the directory the session belongs to
+//! .state/transcript.last_good.json   the last transcript the API accepted
+//! ```
+
+use crate::meter::Meter;
+use crate::util::now;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Meta {
+    pub session_id: String,
+    pub cwd: PathBuf,
+    pub created: f64,
+    pub updated: f64,
+    pub status: String,
+    pub finish_summary: Option<String>,
+    pub title: Option<String>,
+    pub meter: Meter,
+    pub transcript_edits: u64,
+    pub version: String,
+}
+
+impl Default for Meta {
+    fn default() -> Self {
+        Meta {
+            session_id: String::new(),
+            cwd: PathBuf::new(),
+            created: now(),
+            updated: now(),
+            status: "new".into(),
+            finish_summary: None,
+            title: None,
+            meter: Meter { cost_known: true, ..Meter::default() },
+            transcript_edits: 0,
+            version: crate::VERSION.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub dir: PathBuf,
+}
+
+impl Session {
+    /// Where sessions are kept: `~/.leeway/sessions`.
+    pub fn root() -> PathBuf {
+        crate::config::home().join("sessions")
+    }
+
+    /// Make a new session directory under `root` for work in `cwd`, with the given settings and the default prompt.
+    pub fn create(root: &Path, cwd: &Path, config: &crate::Config) -> anyhow::Result<Session> {
+        let id = crate::util::new_session_id();
+        let s = Session { dir: root.join(&id) };
+        std::fs::create_dir_all(s.outputs_dir())?;
+        std::fs::create_dir_all(s.state_dir())?;
+        std::fs::write(s.prompt_path(), crate::DEFAULT_PROMPT)?;
+        std::fs::write(s.config_path(), serde_json::to_string_pretty(config)?)?;
+        let meta = Meta { session_id: id, cwd: cwd.to_path_buf(), ..Meta::default() };
+        s.save_meta(&meta)?;
+        Ok(s)
+    }
+
+    pub fn open(dir: &Path) -> anyhow::Result<Session> {
+        if !dir.join(".state").join("meta.json").is_file() {
+            anyhow::bail!("{} is not a session directory", dir.display());
+        }
+        Ok(Session { dir: dir.to_path_buf() })
+    }
+
+    pub fn prompt_path(&self) -> PathBuf {
+        self.dir.join("prompt.md")
+    }
+    pub fn config_path(&self) -> PathBuf {
+        self.dir.join("config.json")
+    }
+    pub fn task_path(&self) -> PathBuf {
+        self.dir.join("task.md")
+    }
+    pub fn transcript_path(&self) -> PathBuf {
+        self.dir.join("transcript.json")
+    }
+    pub fn log_dir(&self) -> PathBuf {
+        self.dir.join("log")
+    }
+    pub fn outputs_dir(&self) -> PathBuf {
+        self.log_dir().join("outputs")
+    }
+    pub fn result_path(&self) -> PathBuf {
+        self.log_dir().join("result.md")
+    }
+    pub fn journal_path(&self) -> PathBuf {
+        self.log_dir().join("journal.jsonl")
+    }
+    pub fn state_dir(&self) -> PathBuf {
+        self.dir.join(".state")
+    }
+    pub fn meta_path(&self) -> PathBuf {
+        self.state_dir().join("meta.json")
+    }
+    pub fn last_good_path(&self) -> PathBuf {
+        self.state_dir().join("transcript.last_good.json")
+    }
+
+    pub fn load_meta(&self) -> anyhow::Result<Meta> {
+        let raw = std::fs::read_to_string(self.meta_path())?;
+        Ok(serde_json::from_str(&raw)?)
+    }
+
+    pub fn save_meta(&self, meta: &Meta) -> anyhow::Result<()> {
+        let mut m = meta.clone();
+        m.updated = now();
+        std::fs::write(self.meta_path(), serde_json::to_string_pretty(&m)?)?;
+        Ok(())
+    }
+
+    /// Append one event to the journal. Failures are ignored: the journal never fails a turn.
+    pub fn journal(&self, kind: &str, fields: Value) {
+        let mut obj = json!({"t": (now() * 1000.0).round() / 1000.0, "kind": kind});
+        if let (Some(o), Value::Object(f)) = (obj.as_object_mut(), fields) {
+            o.extend(f);
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.journal_path()) {
+            let _ = writeln!(f, "{obj}");
+        }
+    }
+
+    /// Every session under `root`, newest first.
+    pub fn list(root: &Path) -> Vec<(Session, Meta)> {
+        let mut out: Vec<(Session, Meta)> = std::fs::read_dir(root)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok())
+            .filter_map(|e| {
+                let s = Session::open(&e.path()).ok()?;
+                let m = s.load_meta().ok()?;
+                Some((s, m))
+            })
+            .collect();
+        out.sort_by(|a, b| b.1.updated.partial_cmp(&a.1.updated).unwrap_or(std::cmp::Ordering::Equal));
+        out
+    }
+
+    /// The most recently used session for `cwd`.
+    pub fn latest_for(root: &Path, cwd: &Path) -> Option<Session> {
+        Session::list(root).into_iter().find(|(_, m)| m.cwd == cwd).map(|(s, _)| s)
+    }
+
+    /// The session whose id starts with `prefix`, when exactly one does.
+    pub fn find(root: &Path, prefix: &str) -> anyhow::Result<Session> {
+        let hits: Vec<Session> = Session::list(root)
+            .into_iter()
+            .filter(|(_, m)| m.session_id.starts_with(prefix))
+            .map(|(s, _)| s)
+            .collect();
+        match hits.len() {
+            1 => Ok(hits.into_iter().next().expect("one hit")),
+            0 => anyhow::bail!("no session starts with {prefix:?}"),
+            n => anyhow::bail!("{n} sessions start with {prefix:?}; give more of the id"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_list_find() {
+        let root = tempfile::tempdir().unwrap();
+        let cwd = Path::new("/work/a");
+        let s = Session::create(root.path(), cwd, &crate::Config::default()).unwrap();
+        assert!(s.prompt_path().is_file());
+        let m = s.load_meta().unwrap();
+        assert_eq!(m.cwd, cwd);
+        assert!(m.meter.cost_known);
+        s.journal("x", json!({"a": 1}));
+        let line = std::fs::read_to_string(s.journal_path()).unwrap();
+        assert!(line.contains("\"kind\":\"x\"") && line.contains("\"a\":1"));
+        assert_eq!(Session::latest_for(root.path(), cwd).unwrap().dir, s.dir);
+        assert!(Session::latest_for(root.path(), Path::new("/elsewhere")).is_none());
+        assert_eq!(Session::find(root.path(), &m.session_id[..10]).unwrap().dir, s.dir);
+    }
+}

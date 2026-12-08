@@ -1,0 +1,275 @@
+use leeway_core::agent::NO_RESULT;
+use leeway_core::item::{Item, Part};
+use leeway_core::plugin::Registry;
+use leeway_core::provider::ProviderError;
+use leeway_core::session::Session;
+use leeway_core::testing::{call, reply, ScriptedProvider};
+use leeway_core::{Agent, Config, RunStatus};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+struct Fixture {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+    work: PathBuf,
+}
+
+fn fixture() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("sessions");
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    // keep the person's own skills and AGENTS.md out of tests
+    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
+    Fixture { root, work, _tmp: tmp }
+}
+
+fn agent(f: &Fixture, cfg: Value, script: Vec<Result<leeway_core::Response, ProviderError>>) -> (Agent, ScriptedProvider, Session) {
+    let cfg = Config::layered(&[cfg]).unwrap();
+    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
+    let provider = ScriptedProvider::new(script);
+    let reg = Registry::core(&cfg, &f.work);
+    let a = Agent::with_provider(cfg, session.clone(), reg, Box::new(provider.clone())).unwrap();
+    (a, provider, session)
+}
+
+fn bash(cmd: &str) -> Value {
+    json!({"command": cmd, "description": "test"})
+}
+
+#[test]
+fn runs_bash_then_finishes_with_meter_and_files() {
+    let f = fixture();
+    let (mut a, p, s) = agent(&f, json!({}), vec![call("c1", "bash", bash("echo hello > out.txt; cat out.txt")), reply("Wrote out.txt.")]);
+    let (status, summary) = a.run("Write hello to out.txt").unwrap();
+    assert_eq!(status, RunStatus::Done);
+    assert_eq!(summary, "Wrote out.txt.");
+    assert_eq!(std::fs::read_to_string(f.work.join("out.txt")).unwrap(), "hello\n");
+    let reqs = p.requests();
+    assert_eq!(reqs.len(), 2);
+    // first message: context block then the task
+    let first = reqs[0][0].text();
+    assert!(first.starts_with("<context>\n<environment>\nworking directory: "), "{first}");
+    assert!(first.ends_with("Write hello to out.txt"));
+    // the second call sees the tool result and the meter
+    let second = &reqs[1];
+    assert!(matches!(&second[2], Item::ToolResult { output, .. } if output.starts_with("hello\n[exit 0, ")));
+    assert!(matches!(&second[3], Item::Note { text } if text.starts_with("[harness] turn 1 | context 1,100 tokens")));
+    // the prompt names the transcript path and the tool
+    let system = p.last_system.lock().unwrap().clone();
+    assert!(system.contains(&s.transcript_path().display().to_string()));
+    assert!(system.contains("Tools: bash."));
+    // files on disk
+    assert!(std::fs::read_to_string(s.result_path()).unwrap().starts_with("# done\n\nWrote out.txt."));
+    let meta = s.load_meta().unwrap();
+    assert_eq!(meta.meter.turn, 2);
+    assert_eq!(meta.meter.tool_calls, 1);
+    assert!(meta.meter.cost_known, "gpt-6-astra has a built-in price");
+}
+
+#[test]
+fn cost_is_counted_for_known_models() {
+    let f = fixture();
+    let (mut a, _p, _s) = agent(&f, json!({"model": "claude-opus-5-5"}), vec![reply("ok")]);
+    a.run("hi").unwrap();
+    // 1000 input at $4/M + 100 output at $20/M
+    assert!((a.meta.meter.cost_usd - 0.006).abs() < 1e-9);
+    assert!(a.meta.meter.cost_known);
+}
+
+#[test]
+fn model_edits_its_transcript_mid_turn() {
+    let f = fixture();
+    // The model's command rewrites transcript.json to just the first message plus a summary note.
+    let script = r#"python3 - "$LEEWAY_SESSION/transcript.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["items"] = d["items"][:1] + [{"type": "note", "text": "my summary of earlier work"}]
+json.dump(d, open(p, "w"))
+PY"#;
+    let (mut a, p, _s) = agent(&f, json!({"status_line": false}), vec![
+        call("c1", "bash", bash("echo noise")),
+        call("c2", "bash", bash(script)),
+        reply("done"),
+    ]);
+    a.run("task").unwrap();
+    let last = p.requests().pop().unwrap();
+    // first message, the summary note, then this turn's call and result were kept, then the harness note
+    assert_eq!(last.len(), 5, "{last:#?}");
+    assert_eq!(last[1].text(), "my summary of earlier work");
+    assert!(matches!(&last[2], Item::ToolCall { call_id, .. } if call_id == "c2"));
+    assert!(last[4].text().starts_with("[harness] loaded your edited transcript.json (3 -> 2 items; the 2 items"));
+    assert_eq!(a.meta.transcript_edits, 1);
+}
+
+#[test]
+fn an_edit_after_a_failed_turn_is_used() {
+    let f = fixture();
+    let (mut a, p, s) = agent(&f, json!({"status_line": false}), vec![
+        call("c1", "bash", bash("true")),
+        Err(ProviderError::Http { status: 400, body: "invalid input".into(), retry_after: None }),
+        reply("ok"),
+    ]);
+    // run one turn by hand so we can edit between turns
+    a.submit("start", vec![]).ok();
+    // submit consumed: call c1, then the 400 (no edit pending -> error). Check that path first.
+    let reqs = p.requests();
+    assert_eq!(reqs.len(), 2);
+    // Now the person (or the model) breaks the transcript; the next call is accepted from the script.
+    let bad = json!({"items": [{"type": "user", "content": [{"type": "text", "text": "edited"}]}]});
+    std::fs::write(s.transcript_path(), bad.to_string()).unwrap();
+    let (status, _) = a.submit("again", vec![]).unwrap();
+    assert_eq!(status, RunStatus::Replied);
+    let last = p.requests().pop().unwrap();
+    assert_eq!(last[0].text(), "edited");
+}
+
+#[test]
+fn rejected_edit_restores_last_good_and_retries() {
+    let f = fixture();
+    let (mut a, p, s) = agent(&f, json!({"status_line": false}), vec![
+        reply("first"),
+        Err(ProviderError::Http { status: 400, body: "messages: bad".into(), retry_after: None }),
+        reply("second"),
+    ]);
+    a.submit("one", vec![]).unwrap();
+    std::fs::write(s.transcript_path(), r#"{"items": [{"type": "assistant", "text": "orphan"}]}"#).unwrap();
+    let (status, reply_text) = a.submit("two", vec![]).unwrap();
+    assert_eq!((status, reply_text.as_str()), (RunStatus::Replied, "second"));
+    let last = p.requests().pop().unwrap();
+    assert_eq!(last[0].text().rsplit('\n').next().unwrap(), "one", "the last accepted transcript is back");
+    assert!(last.last().unwrap().text().starts_with("[harness] the API rejected your edited transcript (HTTP 400)"));
+}
+
+#[test]
+fn retries_rate_limits() {
+    let f = fixture();
+    let (mut a, p, _s) = agent(&f, json!({}), vec![
+        Err(ProviderError::Http { status: 429, body: "slow down".into(), retry_after: Some(0.05) }),
+        Err(ProviderError::Network("reset".into())),
+        reply("ok"),
+    ]);
+    let (status, _) = a.run("x").unwrap();
+    assert_eq!(status, RunStatus::Done);
+    assert_eq!(p.requests().len(), 3);
+}
+
+#[test]
+fn non_retryable_errors_end_the_run() {
+    let f = fixture();
+    let (mut a, _p, _s) = agent(&f, json!({}), vec![Err(ProviderError::Http {
+        status: 400,
+        body: "{\"error\": {\"code\": \"context_length_exceeded\"}}".into(),
+        retry_after: None,
+    })]);
+    let (status, summary) = a.run("x").unwrap();
+    assert_eq!(status, RunStatus::ContextFull);
+    assert!(summary.contains("HTTP 400"));
+}
+
+#[test]
+fn command_hook_blocks_a_call() {
+    let f = fixture();
+    let hook = "python3 -c 'import json,sys; e=json.load(sys.stdin); sys.exit(1 if \"rm \" in e[\"args\"][\"command\"] else 0)' || { echo 'no deleting' >&2; exit 1; }";
+    let (mut a, p, _s) = agent(&f, json!({"hooks": {"pre_tool": hook}, "status_line": false}), vec![
+        call("c1", "bash", bash("rm -rf something")),
+        call("c2", "bash", bash("echo fine")),
+        reply("ok"),
+    ]);
+    a.run("x").unwrap();
+    let last = p.requests().pop().unwrap();
+    let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(output.clone()), _ => None }).collect();
+    assert_eq!(results[0], "bash: blocked by hook: no deleting");
+    assert!(results[1].starts_with("fine\n"));
+}
+
+#[test]
+fn bad_calls_get_explanations() {
+    let f = fixture();
+    let (mut a, p, _s) = agent(&f, json!({"status_line": false}), vec![
+        call("c1", "nope", json!({})),
+        call("c2", "bash", json!({"command": "ls"})),
+        Ok(leeway_core::Response {
+            items: vec![Item::ToolCall { call_id: "c3".into(), name: "bash".into(), arguments: "{not json".into() }],
+            ..Default::default()
+        }),
+        reply("ok"),
+    ]);
+    a.run("x").unwrap();
+    let last = p.requests().pop().unwrap();
+    let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(output.clone()), _ => None }).collect();
+    assert_eq!(results[0], "unknown tool nope");
+    assert!(results[1].contains("missing required argument(s) description"));
+    assert!(results[2].contains("arguments are not valid JSON"));
+}
+
+#[test]
+fn stops_at_max_turns() {
+    let f = fixture();
+    let (mut a, _p, _s) = agent(&f, json!({"max_turns": 2}), vec![
+        call("c1", "bash", bash("true")),
+        call("c2", "bash", bash("true")),
+        call("c3", "bash", bash("true")),
+    ]);
+    let (status, _) = a.run("x").unwrap();
+    assert_eq!(status, RunStatus::StoppedMaxTurns);
+}
+
+#[test]
+fn resume_repairs_calls_without_results() {
+    let f = fixture();
+    let cfg = Config::default();
+    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
+    let items = json!({"items": [
+        {"type": "user", "content": [{"type": "text", "text": "go"}]},
+        {"type": "tool_call", "call_id": "c1", "name": "bash", "arguments": "{}"}
+    ]});
+    std::fs::write(session.transcript_path(), items.to_string()).unwrap();
+    let p = ScriptedProvider::new(vec![reply("resumed")]);
+    let mut a = Agent::with_provider(cfg.clone(), session, Registry::core(&cfg, &f.work), Box::new(p.clone())).unwrap();
+    let (status, _) = a.run("").unwrap();
+    assert_eq!(status, RunStatus::Done);
+    let sent = &p.requests()[0];
+    assert!(matches!(&sent[2], Item::ToolResult { output, .. } if output == NO_RESULT));
+    assert!(sent[3].text().contains("1 tool call(s) had no result"));
+}
+
+#[test]
+fn images_are_read_when_sent_and_project_files_are_listed() {
+    let f = fixture();
+    std::fs::write(f.work.join("pic.png"), b"\x89PNG\r\n\x1a\nfake").unwrap();
+    std::fs::write(f.work.join("AGENTS.md"), "Use tabs.").unwrap();
+    std::fs::create_dir_all(f.work.join(".agents/skills/release")).unwrap();
+    std::fs::write(f.work.join(".agents/skills/release/SKILL.md"), "---\nname: release\ndescription: Cut a release\n---\n").unwrap();
+    let (mut a, p, _s) = agent(&f, json!({}), vec![reply("seen")]);
+    let img = Part::Image { path: Some("pic.png".into()), data: None, mime: None };
+    a.submit("look", vec![img]).unwrap();
+    let sent = &p.requests()[0][0];
+    let Item::User { content } = sent else { panic!() };
+    assert!(matches!(&content[1], Part::Image { data: Some(_), mime: Some(m), .. } if m == "image/png"));
+    let text = sent.text();
+    assert!(text.contains("<project_instructions path=") && text.contains("Use tabs."));
+    assert!(text.contains("- release: Cut a release ("));
+    // the transcript keeps the path, not the data
+    let Item::User { content } = &a.items[0] else { panic!() };
+    assert!(matches!(&content[1], Part::Image { data: None, .. }));
+}
+
+#[test]
+fn interrupt_closes_open_calls() {
+    let f = fixture();
+    let (mut a, _p, _s) = agent(&f, json!({}), vec![call("c1", "bash", bash("sleep 20")), reply("never")]);
+    let cancel = a.cancel_handle();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let t0 = std::time::Instant::now();
+    let (status, _) = a.submit("x", vec![]).unwrap();
+    assert_eq!(status, RunStatus::Interrupted);
+    assert!(t0.elapsed().as_secs() < 10);
+    assert!(leeway_core::item::open_calls(&a.items).is_empty());
+    assert!(a.items.iter().any(|i| i.text().contains("interrupted by the user")));
+}
+

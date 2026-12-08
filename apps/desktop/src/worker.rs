@@ -1,0 +1,221 @@
+//! One open session runs on its own thread, because a turn blocks while the model answers and tools run. The thread
+//! owns the `Agent`; the window talks to it through a channel and hears back through events.
+//!
+//! The desktop also registers a [`DesktopHook`] into the session's registry, using the same `Hook` extension point
+//! any plugin can: it reports the meter after every model turn, and, when "Ask before each tool call" is on, holds
+//! each tool call until the person allows or declines it in the window.
+
+use crate::history::Entry;
+use leeway_core::hooks::{Hook, ToolEvent, TurnEvent};
+use leeway_core::plugin::Registry;
+use leeway_core::session::Session;
+use leeway_core::{Agent, Config, Event};
+use serde::Serialize;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// What the window is told while a session runs.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum UiEvent {
+    ModelCall { turn: u64 },
+    Assistant { text: String },
+    ToolStart { name: String, args: Value, output_path: String },
+    ToolEnd { name: String, ok: bool, output: String },
+    Note { text: String },
+    Retry { reason: String, wait_s: f64, attempt: u32 },
+    TranscriptEdit { before: usize, after: usize },
+    Meter { line: String },
+    Approval { tool: String, args: Value },
+    ApprovalDone { allowed: bool },
+    Session { id: String, title: Option<String>, dir: String },
+    TurnEnd { status: String, ok: bool, summary: String, meter: String },
+    Error { message: String },
+}
+
+impl From<&Event> for UiEvent {
+    fn from(ev: &Event) -> UiEvent {
+        match ev {
+            Event::ModelCall { turn } => UiEvent::ModelCall { turn: *turn },
+            Event::Assistant { text } => UiEvent::Assistant { text: text.clone() },
+            Event::ToolStart { name, args, output_path } => UiEvent::ToolStart {
+                name: name.clone(),
+                args: args.clone(),
+                output_path: output_path.display().to_string(),
+            },
+            Event::ToolEnd { name, ok, output } => UiEvent::ToolEnd { name: name.clone(), ok: *ok, output: output.clone() },
+            Event::Note { text } => UiEvent::Note { text: text.clone() },
+            Event::Retry { reason, wait_s, attempt } => {
+                UiEvent::Retry { reason: reason.clone(), wait_s: *wait_s, attempt: *attempt }
+            }
+            Event::TranscriptEdit { before, after, .. } => UiEvent::TranscriptEdit { before: *before, after: *after },
+        }
+    }
+}
+
+pub type Emit = Arc<dyn Fn(UiEvent) + Send + Sync>;
+
+/// State shared between the window's commands and the session thread.
+pub struct Shared {
+    /// The running agent's cancel flag, once the agent exists.
+    pub cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// The answer channel of a tool call waiting for approval.
+    pub pending: Mutex<Option<Sender<bool>>>,
+    /// Ask before each tool call (follows the setting, also mid-session).
+    pub approve: Arc<AtomicBool>,
+    /// A turn is running.
+    pub busy: AtomicBool,
+    pub emit: Emit,
+}
+
+impl Shared {
+    pub fn cancelled(&self) -> bool {
+        self.cancel.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.load(Ordering::SeqCst))
+    }
+
+    pub fn interrupt(&self) {
+        if let Some(c) = self.cancel.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            c.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Answer the tool call waiting for approval. Returns whether one was waiting.
+    pub fn answer(&self, allow: bool) -> bool {
+        match self.pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            Some(tx) => tx.send(allow).is_ok(),
+            None => false,
+        }
+    }
+}
+
+pub struct DesktopHook {
+    pub shared: Arc<Shared>,
+}
+
+impl Hook for DesktopHook {
+    fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
+        if !self.shared.approve.load(Ordering::SeqCst) {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel();
+        *self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        (self.shared.emit)(UiEvent::Approval { tool: ev.tool.to_string(), args: ev.args.clone() });
+        let answer = loop {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(a) => break Some(a),
+                Err(RecvTimeoutError::Timeout) if !self.shared.cancelled() => continue,
+                Err(_) => break None,
+            }
+        };
+        self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+        (self.shared.emit)(UiEvent::ApprovalDone { allowed: answer == Some(true) });
+        match answer {
+            Some(true) => None,
+            Some(false) => Some("The person declined this tool call in the desktop app.".into()),
+            None => Some("The person interrupted the turn before approving this tool call.".into()),
+        }
+    }
+
+    fn post_turn(&self, ev: &TurnEvent<'_>) {
+        (self.shared.emit)(UiEvent::Meter { line: ev.status_line.to_string() });
+    }
+}
+
+/// How a session thread starts.
+pub enum Start {
+    /// A new session in `workdir`. Its directory is created when the first message is sent.
+    New { config: Box<Config>, workdir: PathBuf },
+    /// An existing session, already opened.
+    Resume(Box<Agent>),
+}
+
+pub enum Cmd {
+    Send(String),
+}
+
+/// Builds the registry for a session: core parts, providers, enabled plugins and the desktop hook.
+pub type RegistryFn = Arc<dyn Fn(&Config, &std::path::Path) -> anyhow::Result<Registry> + Send + Sync>;
+
+pub fn spawn(start: Start, shared: Arc<Shared>, make_registry: RegistryFn) -> Sender<Cmd> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("leeway-session".into())
+        .spawn(move || run(start, rx, shared, make_registry))
+        .expect("spawn the session thread");
+    tx
+}
+
+/// Open an existing session as the CLI's `--resume` does: the person's config.json, then the session's own.
+pub fn open_agent(session: Session, make_registry: &RegistryFn) -> anyhow::Result<Agent> {
+    let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
+    let own = Config::read_layer(&session.config_path())?;
+    let config = Config::layered(&[home, own])?;
+    let meta = session.load_meta()?;
+    let workdir = config.workdir.clone().unwrap_or(meta.cwd);
+    let registry = make_registry(&config, &workdir)?;
+    Agent::new(config, session, registry)
+}
+
+/// What the chat shows for an opened agent: its entries and its meter.
+pub fn snapshot(agent: &Agent) -> (Vec<Entry>, String) {
+    let (entries, last) = crate::history::entries(&agent.items);
+    let meter = last.unwrap_or_else(|| agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s));
+    (entries, meter)
+}
+
+fn attach(agent: &mut Agent, shared: &Arc<Shared>) {
+    let emit = shared.emit.clone();
+    agent.set_observer(move |ev| emit(UiEvent::from(ev)));
+    *shared.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.cancel_handle());
+}
+
+fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: RegistryFn) {
+    let emit = shared.emit.clone();
+    let (mut agent, pending) = match start {
+        Start::Resume(mut a) => {
+            attach(&mut a, &shared);
+            (Some(*a), None)
+        }
+        Start::New { config, workdir } => (None, Some((*config, workdir))),
+    };
+    for cmd in rx {
+        let Cmd::Send(text) = cmd;
+        if agent.is_none() {
+            let Some((config, workdir)) = pending.as_ref() else { break };
+            let made = (|| {
+                let session = Session::create(&Session::root(), workdir, config)?;
+                let registry = make_registry(config, workdir)?;
+                Agent::new(config.clone(), session, registry)
+            })();
+            match made {
+                Ok(mut a) => {
+                    attach(&mut a, &shared);
+                    emit(UiEvent::Session {
+                        id: a.meta.session_id.clone(),
+                        title: Some(text.lines().next().unwrap_or("").chars().take(80).collect()),
+                        dir: a.session.dir.display().to_string(),
+                    });
+                    agent = Some(a);
+                }
+                Err(e) => {
+                    emit(UiEvent::Error { message: format!("could not start the session: {e:#}") });
+                    shared.busy.store(false, Ordering::SeqCst);
+                    continue;
+                }
+            }
+        }
+        let a = agent.as_mut().expect("agent exists");
+        match a.submit(&text, vec![]) {
+            Ok((status, summary)) => {
+                let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
+                emit(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
+            }
+            Err(e) => emit(UiEvent::Error { message: format!("{e:#}") }),
+        }
+        shared.busy.store(false, Ordering::SeqCst);
+    }
+}

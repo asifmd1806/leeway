@@ -1,5 +1,7 @@
 //! `leeway`: an agent harness that leaves the decisions to the model.
 
+mod acp;
+
 use clap::{Parser, Subcommand};
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
@@ -72,6 +74,12 @@ enum Cmd {
     Plugins,
     /// Registered providers and their default models.
     Providers,
+    /// Serve the Agent Client Protocol on stdio, for editors that run Leeway as their agent.
+    Acp {
+        /// Run tool calls without asking the editor first.
+        #[arg(long)]
+        allow_all: bool,
+    },
     /// The MCP servers in mcp_servers: start each and list its tools.
     Mcp,
     /// The settings a new session here would get.
@@ -282,6 +290,18 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let m = r.provider_factory(&name).and_then(|f| f.default_model().map(str::to_string)).unwrap_or_default();
                 println!("{name:<18} default model: {m}");
             }
+            return Ok(0);
+        }
+        Some(Cmd::Acp { allow_all }) => {
+            let setup = acp::Setup {
+                config: new_config(&cli)?,
+                plugins: cli.plugins.clone(),
+                root: root.clone(),
+                ask: !allow_all,
+                provider: None,
+            };
+            let stdin = std::io::stdin();
+            acp::serve(stdin.lock(), Box::new(std::io::stdout()), setup);
             return Ok(0);
         }
         Some(Cmd::Mcp) => {

@@ -1,6 +1,7 @@
 //! `leeway`: an agent harness that leaves the decisions to the model.
 
 mod acp;
+mod login;
 
 use clap::{Parser, Subcommand};
 use leeway_core::manifest::DirPlugin;
@@ -30,7 +31,7 @@ struct Cli {
     resume: Option<String>,
     #[arg(long)]
     model: Option<String>,
-    /// openai-responses | openai-chat | anthropic | bedrock | vertex | azure-openai | one a plugin adds
+    /// openai-responses | openai-chat | anthropic | bedrock | vertex | azure-openai | chatgpt | one a plugin adds
     #[arg(long)]
     provider: Option<String>,
     /// API base URL, e.g. https://openrouter.ai/api/v1 with --provider openai-chat.
@@ -84,6 +85,29 @@ enum Cmd {
     Mcp,
     /// The settings a new session here would get.
     Config,
+    /// Sign in with a ChatGPT account (to use your plan instead of an API key). Other services say how they sign in.
+    Login {
+        /// chatgpt (the default), or aws, gcloud, azure, anthropic, google, copilot to see how those sign in.
+        #[arg(default_value = "chatgpt")]
+        service: String,
+        /// Register another ChatGPT account instead of signing the current one back in.
+        #[arg(long)]
+        new: bool,
+        /// The saved account to sign back in (its email).
+        #[arg(long)]
+        account: Option<String>,
+        /// Print the address instead of opening a browser.
+        #[arg(long)]
+        no_browser: bool,
+        /// Show who is signed in.
+        #[arg(long)]
+        status: bool,
+    },
+    /// Sign out of ChatGPT: revoke the session and forget its tokens.
+    Logout {
+        #[arg(default_value = "chatgpt")]
+        service: String,
+    },
 }
 
 /// Plugins compiled into this binary. Add yours here (and as a Cargo dependency) to ship it.
@@ -329,6 +353,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             }
             return Ok(if c.failures.is_empty() { 0 } else { 1 });
         }
+        Some(Cmd::Login { service, new, account, no_browser, status }) => {
+            return Ok(if *status { login::status() } else { login::login(service, *new, account.as_deref(), *no_browser) });
+        }
+        Some(Cmd::Logout { service }) => return Ok(login::logout(service)),
         Some(Cmd::Config) => {
             println!("{}", serde_json::to_string_pretty(&new_config(&cli)?)?);
             return Ok(0);
@@ -574,10 +602,19 @@ mod tests {
     }
 
     #[test]
+    fn login_commands_parse_and_explain() {
+        let cli = Cli::parse_from(["leeway", "login", "--new", "--no-browser"]);
+        assert!(matches!(cli.command, Some(Cmd::Login { ref service, new: true, no_browser: true, .. }) if service == "chatgpt"));
+        assert!(login::other_service("anthropic").unwrap().contains("does not allow"));
+        assert!(login::other_service("gcloud").unwrap().contains("application-default login"));
+        assert!(login::other_service("nope").is_none());
+    }
+
+    #[test]
     fn registry_has_providers_and_plugins() {
         let cfg = Config::default();
         let r = registry(&cfg, Path::new("."), &["example".into()]).unwrap();
-        assert_eq!(r.provider_names(), vec!["anthropic", "azure-openai", "bedrock", "openai-chat", "openai-responses", "vertex"]);
+        assert_eq!(r.provider_names(), vec!["anthropic", "azure-openai", "bedrock", "chatgpt", "openai-chat", "openai-responses", "vertex"]);
         assert!(r.tools().iter().any(|t| t.spec().name == "clock"));
         assert!(registry(&cfg, Path::new("."), &["nope".into()]).is_err());
     }

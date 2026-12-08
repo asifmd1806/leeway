@@ -1919,6 +1919,7 @@ dependencies = [
  "base64 0.22.1",
  "leeway-core",
  "ring",
+ "serde",
  "serde_json",
  "ureq",
 ]

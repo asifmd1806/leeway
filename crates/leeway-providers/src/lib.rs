@@ -8,6 +8,7 @@
 //! | `bedrock`          | Amazon Bedrock Converse                  | AWS credentials or `AWS_BEARER_TOKEN_BEDROCK` |
 //! | `vertex`           | Google Vertex AI (Claude, Gemini)        | Google credentials (no key) |
 //! | `azure-openai`     | Azure OpenAI v1 (Responses or Chat)      | `AZURE_OPENAI_API_KEY` or Entra ID |
+//! | `chatgpt`          | OpenAI Responses on a ChatGPT plan       | `leeway login chatgpt` (no key) |
 //!
 //! The conversion functions (`*_body`, `parse_*`) are pure, so they are tested without a network.
 
@@ -15,6 +16,7 @@ pub mod anthropic;
 pub mod azure;
 pub mod bedrock;
 pub mod chat;
+pub mod chatgpt;
 pub mod cloud;
 pub mod http;
 pub mod responses;
@@ -50,7 +52,7 @@ impl Plugin for BuiltinProviders {
     }
 
     fn description(&self) -> &str {
-        "OpenAI Responses, OpenAI-compatible Chat Completions, Anthropic Messages, Amazon Bedrock, Google Vertex AI and Azure OpenAI"
+        "OpenAI Responses, OpenAI-compatible Chat Completions, Anthropic Messages, Amazon Bedrock, Google Vertex AI, Azure OpenAI and ChatGPT sign-in"
     }
 
     fn register(&self, r: &mut Registry, _config: &Config) -> anyhow::Result<()> {
@@ -73,6 +75,10 @@ impl Plugin for BuiltinProviders {
         r.add_provider(
             vertex::NAME,
             Arc::new(Factory { make: |c| Ok(Box::new(vertex::Vertex::new(c))), default_model: vertex::DEFAULT_MODEL }),
+        );
+        r.add_provider(
+            chatgpt::NAME,
+            Arc::new(Factory { make: |c| Ok(Box::new(chatgpt::ChatGpt::new(c))), default_model: chatgpt::DEFAULT_MODEL }),
         );
         r.add_provider(
             azure::NAME,

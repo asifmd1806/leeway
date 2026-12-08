@@ -1,0 +1,14 @@
+//! The backend behind Leeway's windows: the desktop app (Tauri) and the web app (`leeway serve`) run the same code
+//! here, so a session opened in one behaves the same in the other, and in the CLI.
+//!
+//! * [`backend`]: the commands the window calls (open a session, send a message, undo, settings, sign-in).
+//! * [`worker`]: the thread an open session runs on, and the events it sends to the window.
+//! * [`web`]: the local web server for `leeway serve`.
+
+pub mod backend;
+pub mod history;
+pub mod settings;
+pub mod web;
+pub mod worker;
+
+pub use backend::{standard_registry, Backend, BaseRegistry, PluginInfo, Sink, Use};

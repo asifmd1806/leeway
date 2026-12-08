@@ -5,14 +5,7 @@ use std::time::Duration;
 
 /// Open `url` in the person's browser; the URL is printed as well, in case nothing opens.
 pub fn open_browser(url: &str) {
-    let tried = if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg(url).status()
-    } else if cfg!(windows) {
-        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).status()
-    } else {
-        std::process::Command::new("xdg-open").arg(url).status()
-    };
-    if !tried.map(|s| s.success()).unwrap_or(false) {
+    if !leeway_app::backend::open_url(url) {
         eprintln!("(Could not open a browser; open the address above yourself.)");
     }
 }

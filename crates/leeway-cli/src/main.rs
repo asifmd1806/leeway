@@ -112,6 +112,15 @@ enum Cmd {
         #[arg(default_value = "chatgpt")]
         service: String,
     },
+    /// Open the web app: the desktop app's window in your browser, served from this computer only.
+    Serve {
+        /// The port on 127.0.0.1 (0 picks a free one).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Print the address instead of opening a browser.
+        #[arg(long)]
+        no_browser: bool,
+    },
 }
 
 /// Plugins compiled into this binary. Add yours here (and as a Cargo dependency) to ship it.
@@ -235,6 +244,29 @@ fn new_config(cli: &Cli) -> anyhow::Result<Config> {
         }
     }
     Ok(cfg)
+}
+
+/// `leeway serve`: the web app, with sessions built like the CLI's (compiled-in plugins, plugin folders, MCP).
+fn serve(port: u16, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
+    let registry: leeway_app::BaseRegistry = Arc::new(move |config: &Config, cwd: &Path, purpose: leeway_app::Use| {
+        let mut r = registry(config, cwd, &extra)?;
+        if purpose == leeway_app::Use::Session {
+            add_mcp(&mut r, &mcp_servers(config, cwd, &extra), cwd, false);
+        }
+        Ok(r)
+    });
+    let plugins =
+        catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
+    let server = leeway_app::web::Server::bind(port, registry, plugins)
+        .map_err(|e| anyhow::anyhow!("could not listen on 127.0.0.1:{port}: {e}"))?;
+    let url = server.url();
+    println!("Leeway is serving at {url}");
+    println!("Only this computer can reach it, and the address carries a key: keep it to yourself. Ctrl-C stops it.");
+    if !no_browser && !leeway_app::backend::open_url(&url) {
+        eprintln!("(Could not open a browser; open the address above yourself.)");
+    }
+    server.run();
+    Ok(0)
 }
 
 fn main() {
@@ -361,6 +393,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             return Ok(if *status { login::status() } else { login::login(service, *new, account.as_deref(), *no_browser) });
         }
         Some(Cmd::Logout { service }) => return Ok(login::logout(service)),
+        Some(Cmd::Serve { port, no_browser }) => return serve(*port, *no_browser, cli.plugins.clone()),
         Some(Cmd::Config) => {
             println!("{}", serde_json::to_string_pretty(&new_config(&cli)?)?);
             return Ok(0);
@@ -613,6 +646,8 @@ mod tests {
     fn login_commands_parse_and_explain() {
         let cli = Cli::parse_from(["leeway", "login", "--new", "--no-browser"]);
         assert!(matches!(cli.command, Some(Cmd::Login { ref service, new: true, no_browser: true, .. }) if service == "chatgpt"));
+        let cli = Cli::try_parse_from(["leeway", "serve", "--port", "4870", "--no-browser"]).unwrap();
+        assert!(matches!(cli.command, Some(Cmd::Serve { port: 4870, no_browser: true })));
         assert!(login::other_service("anthropic").unwrap().contains("does not allow"));
         assert!(login::other_service("gcloud").unwrap().contains("application-default login"));
         assert!(login::other_service("nope").is_none());

@@ -1,0 +1,576 @@
+//! The commands behind the window, the same for the desktop app (called through Tauri) and the web app (called over
+//! the local HTTP server). One session is open at a time; it runs on its own thread (see [`crate::worker`]) and its
+//! events go to the window through the `sink` the host gives.
+
+use crate::history::Entry;
+use crate::settings::{self, DesktopSettings, KeyStore};
+use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
+use leeway_core::manifest::DirPlugin;
+use leeway_core::plugin::{Plugin, Registry};
+use leeway_core::session::Session;
+use leeway_core::Config;
+use leeway_providers::chatgpt;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// What a registry is built for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    /// To read provider names and default models: start nothing.
+    Probe,
+    /// For a session: MCP servers may be started.
+    Session,
+}
+
+/// Builds a session's registry without the app's hook: core parts, the built-in providers, the enabled plugins and,
+/// for a session, the tools of its MCP servers.
+pub type BaseRegistry = Arc<dyn Fn(&Config, &Path, Use) -> anyhow::Result<Registry> + Send + Sync>;
+
+/// The usual registry: core parts, the built-in providers, the enabled plugins (compiled-in ones from `catalog`,
+/// then plugin folders) and, for a session, the tools of the MCP servers in `mcp_servers` and in plugin folders.
+pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry {
+    Arc::new(move |config: &Config, cwd: &Path, purpose: Use| {
+        let mut r = Registry::core(config, cwd);
+        r.install(&leeway_providers::BuiltinProviders, config)?;
+        let cat = catalog();
+        let mut servers = config.mcp_servers.clone();
+        for name in &config.plugins {
+            if let Some(p) = cat.iter().find(|p| p.name() == name) {
+                r.install(p.as_ref(), config)?;
+                continue;
+            }
+            let names: Vec<String> = cat.iter().map(|p| p.name().to_string()).collect();
+            let p = DirPlugin::find(name, cwd, config.load_project_files).ok_or_else(|| {
+                anyhow::anyhow!("unknown plugin {name:?}; built in: {}; or a folder in ~/.leeway/plugins", names.join(", "))
+            })??;
+            r.install(&p, config)?;
+            for (k, v) in p.mcp_servers() {
+                servers.entry(k).or_insert(v);
+            }
+        }
+        if purpose == Use::Session && !servers.is_empty() {
+            let c = leeway_mcp::connect(&servers, cwd);
+            for t in c.tools {
+                r.add_tool(t);
+            }
+            if !c.failures.is_empty() {
+                let failed: Vec<String> = c.failures.iter().map(|f| format!("{}: {}", f.server, f.error)).collect();
+                eprintln!("leeway: MCP servers that did not start: {}", failed.join("; "));
+            }
+        }
+        Ok(r)
+    })
+}
+
+/// Where events for the window go. Each is a JSON object with a `kind`.
+pub type Sink = Arc<dyn Fn(Value) + Send + Sync>;
+
+pub type Res<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn home() -> PathBuf {
+    leeway_core::config::home()
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PluginInfo {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Serialize)]
+pub struct ProviderInfo {
+    pub name: String,
+    pub default_model: Option<String>,
+    /// How the provider signs in: `key` (an API key), `account` (`leeway login`), or `cloud` (an API key or the
+    /// cloud's own sign-in, such as `aws sso login`).
+    pub auth: &'static str,
+    pub key_env: String,
+    pub key: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct AccountInfo {
+    pub signed_in: bool,
+    pub label: Option<String>,
+    pub signing_in: bool,
+}
+
+#[derive(Serialize)]
+pub struct AppInfo {
+    pub version: &'static str,
+    pub home: String,
+    pub settings: DesktopSettings,
+    /// What a new session would get, after config.json and the app's settings.
+    pub effective: Value,
+    pub providers: Vec<ProviderInfo>,
+    pub plugins: Vec<PluginInfo>,
+    /// Status of every key the app knows about: `saved`, `environment` or `missing`.
+    pub keys: BTreeMap<String, &'static str>,
+    /// The ChatGPT account, for the `chatgpt` provider.
+    pub chatgpt: AccountInfo,
+}
+
+#[derive(Serialize)]
+pub struct SessionRow {
+    pub id: String,
+    pub title: Option<String>,
+    pub status: String,
+    pub turns: u64,
+    pub cost: Option<f64>,
+    pub cwd: String,
+    pub updated: f64,
+}
+
+#[derive(Serialize)]
+pub struct Opened {
+    pub worker: u64,
+    pub session_id: Option<String>,
+    pub title: Option<String>,
+    pub workdir: String,
+    pub provider: String,
+    pub model: String,
+    pub history: Vec<Entry>,
+    pub meter: String,
+    pub transcript: Option<String>,
+}
+
+struct Open {
+    id: u64,
+    tx: Sender<Cmd>,
+    shared: Arc<Shared>,
+}
+
+pub struct Backend {
+    open: Mutex<Option<Open>>,
+    next_id: AtomicU64,
+    approve: Arc<AtomicBool>,
+    keys: Mutex<KeyStore>,
+    signing_in: Arc<AtomicBool>,
+    registry: BaseRegistry,
+    plugins: Vec<PluginInfo>,
+    sink: Sink,
+}
+
+fn auth_of(provider: &str) -> &'static str {
+    match provider {
+        "chatgpt" => "account",
+        "bedrock" | "vertex" | "azure-openai" => "cloud",
+        _ => "key",
+    }
+}
+
+fn account_info(signing_in: bool) -> AccountInfo {
+    let store = chatgpt::Store::load(&chatgpt::default_path()).unwrap_or_default();
+    let active = store.active().filter(|a| a.signed_in());
+    AccountInfo { signed_in: active.is_some(), label: active.map(|a| a.label().to_string()), signing_in }
+}
+
+/// Open `url` in the person's browser. Returns whether a browser was started.
+pub fn open_url(url: &str) -> bool {
+    let tried = if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).status()
+    } else if cfg!(windows) {
+        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).status()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).status()
+    };
+    tried.map(|s| s.success()).unwrap_or(false)
+}
+
+impl Backend {
+    /// A backend whose sessions use `registry`, offering `plugins` in the Settings panel. API keys saved in the app
+    /// are handed to the providers now.
+    pub fn new(registry: BaseRegistry, plugins: Vec<PluginInfo>, sink: Sink) -> Backend {
+        let keys = KeyStore::load(&home());
+        keys.apply();
+        let settings = DesktopSettings::load(&home());
+        Backend {
+            open: Mutex::new(None),
+            next_id: AtomicU64::new(0),
+            approve: Arc::new(AtomicBool::new(settings.approve_tools)),
+            keys: Mutex::new(keys),
+            signing_in: Arc::new(AtomicBool::new(false)),
+            registry,
+            plugins,
+            sink,
+        }
+    }
+
+    /// Settings for a new session: the person's config.json, then the app's settings. Picking a provider without a
+    /// model picks that provider's default model, as the CLI does.
+    fn new_config(&self, s: &DesktopSettings, workdir: &Path) -> anyhow::Result<Config> {
+        let home_layer = Config::read_layer(&home().join("config.json"))?;
+        let mut cfg = Config::layered(&[home_layer.clone(), s.layer()])?;
+        let mut plugins = cfg.plugins.clone();
+        plugins.extend(s.plugins.iter().cloned());
+        plugins.sort();
+        plugins.dedup();
+        cfg.plugins = plugins;
+        if s.provider.is_some() && s.model.is_none() {
+            let probe = (self.registry)(&cfg, workdir, Use::Probe)?;
+            if let Some(m) = probe.provider_factory(&cfg.provider).and_then(|f| f.default_model().map(str::to_string)) {
+                if home_layer.get("provider") != Some(&Value::String(cfg.provider.clone())) || home_layer.get("model").is_none() {
+                    cfg.model = m;
+                }
+            }
+        }
+        Ok(cfg)
+    }
+
+    pub fn app_info(&self) -> Res<AppInfo> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        let keys = self.keys.lock().map_err(err)?;
+        let providers: Vec<ProviderInfo> = probe
+            .provider_names()
+            .into_iter()
+            .map(|name| {
+                let key_env =
+                    settings::key_env(&name, if name == cfg.provider { cfg.api_key_env.as_deref() } else { None });
+                ProviderInfo {
+                    default_model: probe.provider_factory(&name).and_then(|f| f.default_model().map(str::to_string)),
+                    auth: auth_of(&name),
+                    key: settings::key_status(&keys, &key_env),
+                    key_env,
+                    name,
+                }
+            })
+            .collect();
+        let mut key_status = BTreeMap::new();
+        for p in providers.iter().filter(|p| p.auth != "account") {
+            key_status.insert(p.key_env.clone(), p.key);
+        }
+        for n in keys.names() {
+            key_status.insert(n.clone(), "saved");
+        }
+        Ok(AppInfo {
+            version: leeway_core::VERSION,
+            home: home().display().to_string(),
+            effective: serde_json::to_value(&cfg).map_err(err)?,
+            settings: s,
+            providers,
+            plugins: {
+                let mut all = self.plugins.clone();
+                for p in DirPlugin::list(&cwd, cfg.load_project_files).into_iter().flatten() {
+                    if !all.iter().any(|x| x.name == p.name) {
+                        all.push(PluginInfo { name: p.name, description: format!("{} (folder plugin)", p.description) });
+                    }
+                }
+                all
+            },
+            keys: key_status,
+            chatgpt: account_info(self.signing_in.load(Ordering::SeqCst)),
+        })
+    }
+
+    /// Save the Settings panel. `keys` maps a key's variable name to a new key; an empty value removes the saved key.
+    pub fn save_settings(&self, settings: DesktopSettings, keys: BTreeMap<String, String>) -> Res<AppInfo> {
+        let mut s = settings.normalized();
+        if s.last_workdir.is_none() {
+            s.last_workdir = DesktopSettings::load(&home()).last_workdir;
+        }
+        if let Some(p) = &s.provider {
+            // Check the provider and plugins before saving, so a typo does not break the next session.
+            let mut probe_cfg = Config::layered(&[s.layer()]).map_err(err)?;
+            probe_cfg.plugins = s.plugins.clone();
+            let probe = (self.registry)(&probe_cfg, Path::new("."), Use::Probe).map_err(err)?;
+            if probe.provider_factory(p).is_none() {
+                return Err(format!("unknown provider {p:?}"));
+            }
+        }
+        for name in keys.keys() {
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(format!("{name:?} is not an environment variable name"));
+            }
+        }
+        s.save(&home()).map_err(err)?;
+        self.approve.store(s.approve_tools, Ordering::SeqCst);
+        if !keys.is_empty() {
+            let mut ks = self.keys.lock().map_err(err)?;
+            for (name, key) in &keys {
+                ks.set(name, key);
+                let key = key.trim();
+                leeway_providers::http::set_api_key(name, (!key.is_empty()).then(|| key.to_string()));
+            }
+            ks.save(&home()).map_err(err)?;
+        }
+        self.app_info()
+    }
+
+    /// Sessions, newest first: those started in `workdir`, or all of them.
+    pub fn list_sessions(&self, workdir: Option<String>, limit: Option<usize>) -> Vec<SessionRow> {
+        let want = workdir.map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p));
+        Session::list(&Session::root())
+            .into_iter()
+            .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w))
+            .take(limit.unwrap_or(200))
+            .map(|(_, m)| SessionRow {
+                id: m.session_id,
+                title: m.title,
+                status: m.status,
+                turns: m.meter.turn,
+                cost: m.meter.cost_known.then_some(m.meter.cost_usd),
+                cwd: m.cwd.display().to_string(),
+                updated: m.updated,
+            })
+            .collect()
+    }
+
+    /// The registry a session gets: the host's, plus the app's hook.
+    fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
+        let base = self.registry.clone();
+        Arc::new(move |config: &Config, cwd: &Path| {
+            let mut r = base(config, cwd, Use::Session)?;
+            r.add_hook(Arc::new(AppHook { shared: shared.clone() }));
+            Ok(r)
+        })
+    }
+
+    /// Replace the open session: the old one is interrupted and its thread ends after its current step.
+    fn install(&self, start: impl FnOnce(&RegistryFn) -> Res<(Start, Opened)>) -> Res<Opened> {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let sink = self.sink.clone();
+        let emit: worker::Emit = Arc::new(move |ev: UiEvent| {
+            let mut v = serde_json::to_value(&ev).unwrap_or(Value::Null);
+            if let Some(o) = v.as_object_mut() {
+                o.insert("worker".into(), id.into());
+            }
+            sink(v);
+        });
+        let shared = Arc::new(Shared {
+            cancel: Mutex::new(None),
+            pending: Mutex::new(None),
+            approve: self.approve.clone(),
+            busy: AtomicBool::new(false),
+            emit,
+        });
+        let make = self.registry_fn(shared.clone());
+        let (st, mut opened) = start(&make)?;
+        opened.worker = id;
+        let tx = worker::spawn(st, shared.clone(), make);
+        let mut open = self.open.lock().map_err(err)?;
+        if let Some(old) = open.take() {
+            old.shared.interrupt();
+            old.shared.answer(false);
+        }
+        *open = Some(Open { id, tx, shared });
+        Ok(opened)
+    }
+
+    /// Start a new session in `workdir`. Nothing is written until the first message is sent.
+    pub fn new_session(&self, workdir: &str) -> Res<Opened> {
+        let dir = check_dir(workdir)?;
+        let mut s = DesktopSettings::load(&home());
+        s.last_workdir = Some(dir.clone());
+        s.save(&home()).map_err(err)?;
+        let config = self.new_config(&s, &dir).map_err(err)?;
+        self.install(|_| {
+            let opened = Opened {
+                worker: 0,
+                session_id: None,
+                title: None,
+                workdir: dir.display().to_string(),
+                provider: config.provider.clone(),
+                model: config.model.clone(),
+                history: vec![],
+                meter: String::new(),
+                transcript: None,
+            };
+            Ok((Start::New { config: Box::new(config), workdir: dir }, opened))
+        })
+    }
+
+    /// Resume a session by id (a unique prefix is enough).
+    pub fn resume_session(&self, id: &str) -> Res<Opened> {
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        self.install(|make| {
+            let agent = worker::open_agent(session, make).map_err(|e| format!("{e:#}"))?;
+            let (history, meter) = worker::snapshot(&agent);
+            let opened = Opened {
+                worker: 0,
+                session_id: Some(agent.meta.session_id.clone()),
+                title: agent.meta.title.clone(),
+                workdir: agent.workdir().display().to_string(),
+                provider: agent.config.provider.clone(),
+                model: agent.config.model.clone(),
+                history,
+                meter,
+                transcript: Some(agent.session.transcript_path().display().to_string()),
+            };
+            Ok((Start::Resume(Box::new(agent)), opened))
+        })
+    }
+
+    /// Hand `cmd` to the open session, unless a turn is running.
+    fn command(&self, cmd: Cmd) -> Res<()> {
+        let open = self.open.lock().map_err(err)?;
+        let open = open.as_ref().ok_or("no session is open")?;
+        if open.shared.busy.swap(true, Ordering::SeqCst) {
+            return Err("a turn is still running; wait for it or press Stop".into());
+        }
+        open.tx.send(cmd).map_err(|_| {
+            open.shared.busy.store(false, Ordering::SeqCst);
+            "the session has stopped; open it again".to_string()
+        })
+    }
+
+    pub fn send_message(&self, text: &str) -> Res<()> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        self.command(Cmd::Send(text.to_string()))
+    }
+
+    /// Take back the last message and what the agent did after it, files included.
+    pub fn undo(&self) -> Res<()> {
+        self.command(Cmd::Undo)
+    }
+
+    /// Summarize the older part of the context now.
+    pub fn compact(&self) -> Res<()> {
+        self.command(Cmd::Compact)
+    }
+
+    /// Stop the current turn: a running command is killed and the turn ends after the current model call.
+    pub fn interrupt(&self) -> Res<()> {
+        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+            open.shared.interrupt();
+        }
+        Ok(())
+    }
+
+    /// Allow or decline the tool call waiting for approval.
+    pub fn answer_approval(&self, worker: u64, allow: bool) -> Res<bool> {
+        let open = self.open.lock().map_err(err)?;
+        match open.as_ref() {
+            Some(o) if o.id == worker => Ok(o.shared.answer(allow)),
+            _ => Ok(false),
+        }
+    }
+
+    /// Start signing in with a ChatGPT account: the browser opens OpenAI's sign-in page, and an `account` event
+    /// reports how it ended. Returns the sign-in address, for a window that cannot open a browser itself.
+    pub fn chatgpt_login(&self) -> Res<Option<String>> {
+        if self.signing_in.swap(true, Ordering::SeqCst) {
+            return Err("a sign-in is already waiting in the browser".into());
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let busy = self.signing_in.clone();
+        let sink = self.sink.clone();
+        std::thread::Builder::new()
+            .name("leeway-login".into())
+            .spawn(move || {
+                let open = |url: &str| {
+                    let _ = tx.send(url.to_string());
+                    open_url(url);
+                };
+                let got = chatgpt::login(
+                    &chatgpt::Endpoints::default(),
+                    &chatgpt::default_path(),
+                    None,
+                    false,
+                    &open,
+                    Duration::from_secs(600),
+                );
+                busy.store(false, Ordering::SeqCst);
+                let info = account_info(false);
+                sink(match got {
+                    Ok(_) => json!({"kind": "account", "account": info}),
+                    Err(e) => json!({"kind": "account", "account": info, "error": e}),
+                });
+            })
+            .map_err(err)?;
+        Ok(rx.recv_timeout(Duration::from_secs(20)).ok())
+    }
+
+    pub fn chatgpt_logout(&self) -> Res<AccountInfo> {
+        chatgpt::logout(&chatgpt::Endpoints::default(), &chatgpt::default_path())?;
+        Ok(account_info(self.signing_in.load(Ordering::SeqCst)))
+    }
+
+    /// Run a command by name, with its arguments as a JSON object: how the web app calls the backend.
+    pub fn call(&self, cmd: &str, args: Value) -> Res<Value> {
+        fn arg<T: for<'de> Deserialize<'de>>(args: &Value) -> Res<T> {
+            serde_json::from_value(if args.is_null() { json!({}) } else { args.clone() }).map_err(|e| format!("bad arguments: {e}"))
+        }
+        fn out<T: Serialize>(v: T) -> Res<Value> {
+            serde_json::to_value(v).map_err(err)
+        }
+        #[derive(Deserialize)]
+        struct Save {
+            settings: DesktopSettings,
+            #[serde(default)]
+            keys: BTreeMap<String, String>,
+        }
+        #[derive(Deserialize)]
+        struct List {
+            workdir: Option<String>,
+            limit: Option<usize>,
+        }
+        #[derive(Deserialize)]
+        struct Dir {
+            workdir: String,
+        }
+        #[derive(Deserialize)]
+        struct Id {
+            id: String,
+        }
+        #[derive(Deserialize)]
+        struct Text {
+            text: String,
+        }
+        #[derive(Deserialize)]
+        struct Answer {
+            worker: u64,
+            allow: bool,
+        }
+        match cmd {
+            "get_app_info" => out(self.app_info()?),
+            "save_settings" => {
+                let a: Save = arg(&args)?;
+                out(self.save_settings(a.settings, a.keys)?)
+            }
+            "list_sessions" => {
+                let a: List = arg(&args)?;
+                out(self.list_sessions(a.workdir, a.limit))
+            }
+            "new_session" => out(self.new_session(&arg::<Dir>(&args)?.workdir)?),
+            "resume_session" => out(self.resume_session(&arg::<Id>(&args)?.id)?),
+            "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
+            "undo" => out(self.undo()?),
+            "compact" => out(self.compact()?),
+            "interrupt" => out(self.interrupt()?),
+            "answer_approval" => {
+                let a: Answer = arg(&args)?;
+                out(self.answer_approval(a.worker, a.allow)?)
+            }
+            "chatgpt_login" => out(self.chatgpt_login()?),
+            "chatgpt_logout" => out(self.chatgpt_logout()?),
+            _ => Err(format!("unknown command {cmd:?}")),
+        }
+    }
+}
+
+fn check_dir(workdir: &str) -> Res<PathBuf> {
+    let p = PathBuf::from(workdir.trim());
+    if !p.is_absolute() {
+        return Err(format!("{workdir:?} is not an absolute path"));
+    }
+    if !p.is_dir() {
+        return Err(format!("{workdir} is not a folder"));
+    }
+    p.canonicalize().map_err(err)
+}

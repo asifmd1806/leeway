@@ -1,0 +1,146 @@
+//! `leeway serve` end to end: the page, the token and host checks, and a session driven over HTTP with a scripted
+//! model, its events read from the event stream.
+
+use leeway_app::web::Server;
+use leeway_app::{BaseRegistry, PluginInfo};
+use leeway_core::plugin::Registry;
+use leeway_core::provider::Provider;
+use leeway_core::testing::{call, reply, ScriptedProvider};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+fn request(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> TcpStream {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let mut head = format!("{method} {path} HTTP/1.1\r\nContent-Length: {}\r\n", body.len());
+    for (k, v) in headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str("\r\n");
+    s.write_all(head.as_bytes()).unwrap();
+    s.write_all(body.as_bytes()).unwrap();
+    s
+}
+
+fn fetch(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String) {
+    let mut s = request(addr, method, path, headers, body);
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    let status = raw.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let body = raw.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
+    (status, body)
+}
+
+#[test]
+fn serve_a_session_over_http() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+
+    let model = ScriptedProvider::new(vec![
+        call("c1", "bash", json!({"command": "echo hi > made.txt", "description": "make a file"})),
+        reply("Made it."),
+    ]);
+    let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
+        let mut r = Registry::core(config, cwd);
+        let m = model.clone();
+        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        Ok(r)
+    });
+    std::fs::create_dir_all(tmp.path().join("home")).unwrap();
+    std::fs::write(tmp.path().join("home/config.json"), r#"{"provider":"scripted","model":"m"}"#).unwrap();
+
+    let server = Server::bind(0, registry, vec![PluginInfo { name: "none".into(), description: String::new() }]).unwrap();
+    let addr = server.addr();
+    let token = server.token().to_string();
+    assert!(server.url().contains(&format!("#token={token}")));
+    std::thread::spawn(move || server.run());
+
+    let host = format!("127.0.0.1:{}", addr.port());
+    let ok = [("Host", host.as_str()), ("X-Leeway-Token", token.as_str()), ("Content-Type", "application/json")];
+
+    // The page needs no token, but the API does; a foreign Host or Origin is refused.
+    let (st, page) = fetch(addr, "GET", "/", &[("Host", &host)], "");
+    assert_eq!(st, 200);
+    assert!(page.contains("<title>Leeway</title>"));
+    assert_eq!(fetch(addr, "POST", "/api/get_app_info", &[("Host", &host)], "").0, 401);
+    assert_eq!(fetch(addr, "POST", "/api/get_app_info", &[("Host", &host), ("X-Leeway-Token", "nope")], "").0, 401);
+    assert_eq!(fetch(addr, "GET", "/", &[("Host", "evil.example:80")], "").0, 403);
+    let evil = [ok[0], ok[1], ("Origin", "http://evil.example")];
+    assert_eq!(fetch(addr, "POST", "/api/get_app_info", &evil, "").0, 403);
+
+    let (st, info) = fetch(addr, "POST", "/api/get_app_info", &ok, "");
+    assert_eq!(st, 200, "{info}");
+    let info: Value = serde_json::from_str(&info).unwrap();
+    assert_eq!(info["effective"]["provider"], "scripted");
+    assert_eq!(info["plugins"][0]["name"], "none");
+
+    let (st, e) = fetch(addr, "POST", "/api/nope", &ok, "{}");
+    assert_eq!(st, 400);
+    assert!(e.contains("unknown command"));
+
+    // Listen to the events before starting the session.
+    let events = request(addr, "POST", "/api/events", &ok, "");
+    let mut events = BufReader::new(events);
+
+    let (st, opened) = fetch(addr, "POST", "/api/new_session", &ok, &json!({"workdir": work}).to_string());
+    assert_eq!(st, 200, "{opened}");
+    let opened: Value = serde_json::from_str(&opened).unwrap();
+    assert_eq!(opened["provider"], "scripted");
+    let worker = opened["worker"].as_u64().unwrap();
+
+    let (st, _) = fetch(addr, "POST", "/api/send_message", &ok, r#"{"text":"make a file"}"#);
+    assert_eq!(st, 200);
+
+    let mut kinds = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut line = String::new();
+    while Instant::now() < deadline {
+        line.clear();
+        if events.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        let Some(data) = line.strip_prefix("data: ") else { continue };
+        let ev: Value = serde_json::from_str(data.trim()).unwrap();
+        assert_eq!(ev["worker"].as_u64(), Some(worker));
+        kinds.push(ev["kind"].as_str().unwrap().to_string());
+        if ev["kind"] == "turn_end" {
+            assert_eq!(ev["ok"], true, "{ev}");
+            break;
+        }
+    }
+    for k in ["session", "model_call", "tool_start", "tool_end", "assistant", "turn_end"] {
+        assert!(kinds.iter().any(|x| x == k), "no {k} event in {kinds:?}");
+    }
+    assert_eq!(std::fs::read_to_string(work.join("made.txt")).unwrap().trim(), "hi");
+
+    // Undo takes the message back, and the file with it.
+    let (st, _) = fetch(addr, "POST", "/api/undo", &ok, "");
+    assert_eq!(st, 200);
+    let mut saw_history = false;
+    while Instant::now() < deadline {
+        line.clear();
+        if events.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        let Some(data) = line.strip_prefix("data: ") else { continue };
+        let ev: Value = serde_json::from_str(data.trim()).unwrap();
+        if ev["kind"] == "history" {
+            saw_history = true;
+            assert_eq!(ev["entries"].as_array().unwrap().len(), 0, "{ev}");
+        }
+        if ev["kind"] == "idle" {
+            break;
+        }
+    }
+    assert!(saw_history);
+    assert!(!work.join("made.txt").exists());
+
+    let (st, rows) = fetch(addr, "POST", "/api/list_sessions", &ok, "{}");
+    assert_eq!(st, 200);
+    assert_eq!(serde_json::from_str::<Value>(&rows).unwrap().as_array().unwrap().len(), 1);
+}

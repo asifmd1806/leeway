@@ -1960,12 +1960,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "leeway-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "leeway-core",
+ "leeway-mcp",
+ "leeway-providers",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "leeway-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
  "ctrlc",
+ "leeway-app",
  "leeway-core",
  "leeway-mcp",
  "leeway-plugin-example",
@@ -1993,6 +2008,7 @@ name = "leeway-desktop"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "leeway-app",
  "leeway-core",
  "leeway-plugin-example",
  "leeway-providers",

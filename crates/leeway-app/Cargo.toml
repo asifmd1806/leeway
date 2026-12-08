@@ -1,0 +1,18 @@
+[package]
+name = "leeway-app"
+description = "The backend shared by Leeway's desktop app and web app: sessions on threads, settings, keys and the local web server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ring.workspace = true
+leeway-core.workspace = true
+leeway-providers.workspace = true
+leeway-mcp.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

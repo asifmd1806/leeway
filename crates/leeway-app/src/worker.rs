@@ -1,9 +1,9 @@
 //! One open session runs on its own thread, because a turn blocks while the model answers and tools run. The thread
 //! owns the `Agent`; the window talks to it through a channel and hears back through events.
 //!
-//! The desktop also registers a [`DesktopHook`] into the session's registry, using the same `Hook` extension point
-//! any plugin can: it reports the meter after every model turn, and, when "Ask before each tool call" is on, holds
-//! each tool call until the person allows or declines it in the window.
+//! The app also registers an [`AppHook`] into the session's registry, using the same `Hook` extension point any
+//! plugin can: it reports the meter after every model turn, and, when "Ask before each tool call" is on, holds each
+//! tool call until the person allows or declines it in the window.
 
 use crate::history::Entry;
 use leeway_core::hooks::{Hook, ToolEvent, TurnEvent};
@@ -35,6 +35,10 @@ pub enum UiEvent {
     ApprovalDone { allowed: bool },
     Session { id: String, title: Option<String>, dir: String },
     TurnEnd { status: String, ok: bool, summary: String, meter: String },
+    /// The whole chat again, after an undo changed it.
+    History { entries: Vec<Entry>, meter: String },
+    /// An undo or compaction finished; the session is ready for the next message.
+    Idle { meter: String },
     Error { message: String },
 }
 
@@ -94,11 +98,11 @@ impl Shared {
     }
 }
 
-pub struct DesktopHook {
+pub struct AppHook {
     pub shared: Arc<Shared>,
 }
 
-impl Hook for DesktopHook {
+impl Hook for AppHook {
     fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
         if !self.shared.approve.load(Ordering::SeqCst) {
             return None;
@@ -117,7 +121,7 @@ impl Hook for DesktopHook {
         (self.shared.emit)(UiEvent::ApprovalDone { allowed: answer == Some(true) });
         match answer {
             Some(true) => None,
-            Some(false) => Some("The person declined this tool call in the desktop app.".into()),
+            Some(false) => Some("The person declined this tool call in the app.".into()),
             None => Some("The person interrupted the turn before approving this tool call.".into()),
         }
     }
@@ -137,9 +141,13 @@ pub enum Start {
 
 pub enum Cmd {
     Send(String),
+    /// Take back the last message: the transcript, and the files the agent changed in that turn.
+    Undo,
+    /// Summarize the older part of the context now.
+    Compact,
 }
 
-/// Builds the registry for a session: core parts, providers, enabled plugins and the desktop hook.
+/// Builds the registry for a session: core parts, providers, enabled plugins and the app's hook.
 pub type RegistryFn = Arc<dyn Fn(&Config, &std::path::Path) -> anyhow::Result<Registry> + Send + Sync>;
 
 pub fn spawn(start: Start, shared: Arc<Shared>, make_registry: RegistryFn) -> Sender<Cmd> {
@@ -185,7 +193,44 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         Start::New { config, workdir } => (None, Some((*config, workdir))),
     };
     for cmd in rx {
-        let Cmd::Send(text) = cmd;
+        let text = match cmd {
+            Cmd::Send(text) => text,
+            Cmd::Undo => {
+                match agent.as_mut() {
+                    None => emit(UiEvent::Note { text: "Nothing to undo yet.".into() }),
+                    Some(a) => match a.undo() {
+                        Ok(Some(u)) => {
+                            let (entries, meter) = snapshot(a);
+                            emit(UiEvent::History { entries, meter });
+                            let files = match (&u.files, &u.files_note) {
+                                (Some(f), _) if f.is_empty() => " No files had changed.".to_string(),
+                                (Some(f), _) => format!(" {} file(s) restored.", f.len()),
+                                (None, Some(n)) => format!(" Note: {n}."),
+                                (None, None) => String::new(),
+                            };
+                            let said: String = u.text.chars().take(80).collect();
+                            emit(UiEvent::Note { text: format!("Undid \"{said}\".{files}") });
+                        }
+                        Ok(None) => emit(UiEvent::Note { text: "Nothing to undo.".into() }),
+                        Err(e) => emit(UiEvent::Error { message: format!("undo failed: {e:#}") }),
+                    },
+                }
+                idle(&agent, &shared);
+                continue;
+            }
+            Cmd::Compact => {
+                match agent.as_mut() {
+                    None => emit(UiEvent::Note { text: "Nothing to compact yet.".into() }),
+                    Some(a) => match a.compact() {
+                        Ok(Some((before, after))) => emit(UiEvent::TranscriptEdit { before, after }),
+                        Ok(None) => emit(UiEvent::Note { text: "Nothing to compact yet.".into() }),
+                        Err(e) => emit(UiEvent::Error { message: format!("{e:#}") }),
+                    },
+                }
+                idle(&agent, &shared);
+                continue;
+            }
+        };
         if agent.is_none() {
             let Some((config, workdir)) = pending.as_ref() else { break };
             let made = (|| {
@@ -220,4 +265,13 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         }
         shared.busy.store(false, Ordering::SeqCst);
     }
+}
+
+fn idle(agent: &Option<Agent>, shared: &Shared) {
+    let meter = agent
+        .as_ref()
+        .map(|a| a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s))
+        .unwrap_or_default();
+    shared.busy.store(false, Ordering::SeqCst);
+    (shared.emit)(UiEvent::Idle { meter });
 }

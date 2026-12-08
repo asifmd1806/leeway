@@ -150,7 +150,12 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .meter { font-family: var(--mono); font-size: 11.5px; padding: 4px 18px; border-top: 1px solid var(--border); min-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #composer { display: flex; gap: 10px; padding: 10px 18px 16px; align-items: flex-end; }
 #composer textarea { flex: 1; resize: vertical; min-height: 56px; max-height: 40vh; }
-#composer .actions { display: flex; flex-direction: column; gap: 6px; }
+#composer .actions { display: grid; grid-template-columns: auto auto; gap: 6px; }
+#composer .actions .spacer { display: none; }
+#composer .actions #stop, #composer .actions #send { grid-column: span 2; }
+.msg.streaming .body::after { content: "▍"; animation: blink 1.2s infinite; color: var(--muted); }
+.account { display: flex; gap: 8px; align-items: center; font-size: 12.5px; }
+.account .spacer { flex: 1; }
 
 dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); padding: 0; width: min(620px, 92vw); }
 dialog::backdrop { background: rgba(0, 0, 0, .35); }

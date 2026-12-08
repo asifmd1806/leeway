@@ -1,4 +1,4 @@
-//! The desktop app's own settings and API keys, kept beside Leeway's config in `~/.leeway` (or `$LEEWAY_HOME`).
+//! The app's own settings and API keys (desktop and web), kept beside Leeway's config in `~/.leeway` (or `$LEEWAY_HOME`).
 //!
 //! * `desktop.json`: the provider, model and other choices made in the Settings panel. They sit on top of
 //!   `~/.leeway/config.json` when a new session starts, the way flags do in the CLI.

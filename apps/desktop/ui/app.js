@@ -1,8 +1,76 @@
-// Leeway desktop window. Plain JavaScript, no build step: it talks to the Rust side through Tauri's global API.
+// Leeway's window, shared by the desktop app and the web app (`leeway serve`). Plain JavaScript, no build step. In
+// the desktop app it talks to the Rust side through Tauri's global API; in a browser, through the local server, with
+// the key from the address `leeway serve` printed.
 "use strict";
 
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+const WEB = !window.__TAURI__;
+
+// The web app's key: from the address (after #token=), then kept for this tab only and taken out of the address bar.
+function webToken() {
+  const m = /[#&]token=([0-9a-f]+)/.exec(location.hash);
+  if (m) {
+    sessionStorage.setItem("leeway-token", m[1]);
+    history.replaceState(null, "", location.pathname);
+  }
+  return sessionStorage.getItem("leeway-token") || "";
+}
+
+const transport = WEB ? webTransport(webToken()) : {
+  invoke: window.__TAURI__.core.invoke,
+  listen: window.__TAURI__.event.listen,
+};
+const { invoke, listen } = transport;
+
+function webTransport(token) {
+  const headers = { "Content-Type": "application/json", "X-Leeway-Token": token };
+  return {
+    async invoke(cmd, args) {
+      if (cmd === "pick_folder") {
+        // A browser can't show this computer's folder picker for the server, so ask for the path.
+        const p = prompt("Working folder (an absolute path on this computer):", args?.start || "");
+        return p && p.trim() ? p.trim() : null;
+      }
+      const r = await fetch(`/api/${cmd}`, { method: "POST", headers, body: JSON.stringify(args ?? {}) });
+      const v = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
+      if (!r.ok) throw v.error || `${r.status} ${r.statusText}`;
+      return v;
+    },
+    // Server-sent events over a POST, so the key travels in a header and not in the address.
+    async listen(_name, cb) {
+      const run = async () => {
+        for (;;) {
+          try {
+            const r = await fetch("/api/events", { method: "POST", headers });
+            if (r.status === 401) {
+              toast("This page needs the address leeway serve printed (it carries the key).", 15000);
+              return;
+            }
+            const reader = r.body.getReader();
+            const dec = new TextDecoder();
+            let buf = "";
+            for (;;) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += dec.decode(value, { stream: true });
+              let i;
+              while ((i = buf.indexOf("\n\n")) >= 0) {
+                const chunk = buf.slice(0, i);
+                buf = buf.slice(i + 2);
+                for (const line of chunk.split("\n")) {
+                  if (line.startsWith("data: ")) cb({ payload: JSON.parse(line.slice(6)) });
+                }
+              }
+            }
+          } catch (_) {
+            // the server went away; try again shortly
+          }
+          await new Promise((res) => setTimeout(res, 2000));
+        }
+      };
+      run();
+    },
+  };
+}
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -20,6 +88,8 @@ const state = {
   openTool: null,   // the tool card waiting for its result
   thinking: null,
   approvalCard: null,
+  live: null,       // the assistant message being streamed
+  liveText: "",
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -156,6 +226,8 @@ function setBusy(b) {
   state.busy = b;
   $("send").disabled = b || !state.worker;
   $("input").disabled = !state.worker;
+  $("undo").disabled = b || !state.worker;
+  $("compact").disabled = b || !state.worker;
   $("stop").classList.toggle("hidden", !b);
   $("new-session").disabled = false;
   if (!b) hideThinking();
@@ -163,18 +235,56 @@ function setBusy(b) {
 
 // ---- events from the session thread --------------------------------------------------------------------------------
 
+// Streamed text, shown as it arrives; the final `assistant` event replaces it with the whole reply.
+function streamDelta(text) {
+  hideThinking();
+  if (!state.live) {
+    state.live = addMessage("assistant", "", "Agent");
+    state.live.classList.add("streaming");
+    state.liveText = "";
+  }
+  const stick = nearBottom();
+  state.liveText += text;
+  state.live.querySelector(".body").textContent = state.liveText;
+  if (stick) scrollDown();
+}
+
+function endStream() {
+  if (state.live) state.live.classList.remove("streaming");
+  state.live = null;
+  state.liveText = "";
+}
+
 function onEvent(ev) {
+  if (ev.kind === "account") {
+    if (state.info) state.info.chatgpt = ev.account;
+    if (ev.error) toast(`ChatGPT sign-in: ${ev.error}`, 8000);
+    else toast(`Signed in to ChatGPT as ${ev.account.label}.`);
+    if ($("settings").open) updateKeyStatus();
+    return;
+  }
   if (ev.worker !== state.worker) return;
   switch (ev.kind) {
     case "model_call":
+      endStream();
       showThinking(ev.turn);
+      break;
+    case "delta":
+      if (ev.reasoning) {
+        if (state.thinking) state.thinking.textContent = "Thinking…";
+      } else streamDelta(ev.text);
       break;
     case "assistant":
       hideThinking();
-      addMessage("assistant", ev.text, "Agent");
+      if (state.live) {
+        const body = state.live.querySelector(".body");
+        body.replaceChildren(richText(ev.text));
+        endStream();
+      } else addMessage("assistant", ev.text, "Agent");
       break;
     case "tool_start":
       hideThinking();
+      endStream();
       state.openTool = addTool(ev.name, ev.args);
       break;
     case "tool_end":
@@ -209,7 +319,18 @@ function onEvent(ev) {
       $("subtitle").textContent = `${ev.id}  ·  ${$("subtitle").dataset.workdir || ""}`;
       refreshSessions();
       break;
+    case "history":
+      endStream();
+      renderHistory(ev.entries);
+      $("meter").textContent = ev.meter.replace(/^\[harness\] /, "");
+      break;
+    case "idle":
+      setBusy(false);
+      if (ev.meter) $("meter").textContent = ev.meter.replace(/^\[harness\] /, "");
+      refreshSessions();
+      break;
     case "turn_end":
+      endStream();
       setBusy(false);
       $("meter").textContent = ev.meter.replace(/^\[harness\] /, "");
       if (!ev.ok) {
@@ -219,6 +340,7 @@ function onEvent(ev) {
       refreshSessions();
       break;
     case "error":
+      endStream();
       setBusy(false);
       addMessage("error", ev.message);
       break;
@@ -311,9 +433,24 @@ async function resume(id) {
   showOpened(o);
 }
 
+async function runCommand(cmd) {
+  if (state.busy || !state.worker) return;
+  setBusy(true);
+  try {
+    await invoke(cmd);
+  } catch (e) {
+    setBusy(false);
+    addMessage("error", String(e));
+  }
+}
+
 async function send() {
   const text = $("input").value.trim();
   if (!text || state.busy || !state.worker) return;
+  if (text === "/undo" || text === "/compact") {
+    $("input").value = "";
+    return runCommand(text.slice(1));
+  }
   addMessage("user", text, "You");
   $("input").value = "";
   setBusy(true);
@@ -339,12 +476,27 @@ function keyEnvFor(provider) {
 }
 
 function updateKeyStatus() {
+  const p = providerInfo($("s-provider").value);
+  const account = p?.auth === "account";
+  $("s-account").classList.toggle("hidden", !account);
+  $("s-key-row").classList.toggle("hidden", account);
+  $("s-key-env").closest("label").classList.toggle("hidden", account);
+  $("s-clear-key").classList.toggle("hidden", account);
+  if (account) {
+    const a = state.info?.chatgpt || {};
+    $("s-account-status").textContent = a.signing_in
+      ? "Waiting for you to finish signing in, in the browser…"
+      : a.signed_in ? `Signed in to ChatGPT as ${a.label}. Sessions use your ChatGPT plan.` : "Not signed in. Sessions use your ChatGPT plan once you sign in.";
+    $("s-signin").classList.toggle("hidden", !!a.signed_in);
+    $("s-signin").disabled = !!a.signing_in;
+    $("s-signout").classList.toggle("hidden", !a.signed_in);
+  }
   const env = keyEnvFor($("s-provider").value);
   const st = state.info?.keys?.[env] || "missing";
   const words = { saved: "saved in the app", environment: "from the environment", missing: "not set" };
-  $("s-key-status").textContent = `(${env}: ${words[st] || st})`;
+  const cloud = p?.auth === "cloud" ? ", or your cloud sign-in" : "";
+  $("s-key-status").textContent = `(${env}: ${words[st] || st}${cloud})`;
   $("s-clear-key").disabled = st !== "saved";
-  const p = providerInfo($("s-provider").value);
   $("s-model").placeholder = p?.default_model ? `default: ${p.default_model}` : "model name";
 }
 
@@ -394,6 +546,28 @@ function readSettings() {
   };
 }
 
+async function signIn() {
+  try {
+    const url = await invoke("chatgpt_login");
+    if (state.info) state.info.chatgpt = { ...(state.info.chatgpt || {}), signing_in: true };
+    updateKeyStatus();
+    if (url && WEB) toast("If no browser tab opened, check the terminal where leeway serve runs.", 8000);
+  } catch (e) {
+    toast(String(e), 8000);
+  }
+}
+
+async function signOut() {
+  try {
+    const a = await invoke("chatgpt_logout");
+    if (state.info) state.info.chatgpt = a;
+    updateKeyStatus();
+    toast("Signed out of ChatGPT.");
+  } catch (e) {
+    toast(String(e), 8000);
+  }
+}
+
 async function saveSettings(keys) {
   try {
     state.info = await invoke("save_settings", { settings: readSettings(), keys });
@@ -435,6 +609,11 @@ async function init() {
     }
   });
   $("stop").addEventListener("click", () => call("interrupt"));
+  $("undo").addEventListener("click", () => runCommand("undo"));
+  $("compact").addEventListener("click", () => runCommand("compact"));
+  $("s-signin").addEventListener("click", signIn);
+  $("s-signout").addEventListener("click", signOut);
+  if (WEB) document.title = "Leeway (web)";
 
   $("open-settings").addEventListener("click", async () => {
     state.info = await call("get_app_info");
@@ -449,8 +628,8 @@ async function init() {
   });
   $("s-clear-key").addEventListener("click", () => saveSettings({ [keyEnvFor($("s-provider").value)]: "" }));
 
-  const noKey = !state.info.providers.some((p) => p.key !== "missing");
-  if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key.");
+  const noKey = !state.info.chatgpt?.signed_in && !state.info.providers.some((p) => p.key !== "missing");
+  if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");
 }
 
 init().catch((e) => toast(String(e), 8000));

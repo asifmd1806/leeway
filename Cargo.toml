@@ -5,6 +5,7 @@ members = [
     "crates/leeway-providers",
     "crates/leeway-cli",
     "crates/leeway-mcp",
+    "crates/leeway-app",
     "plugins/leeway-plugin-example",
     "apps/desktop",
 ]
@@ -15,6 +16,7 @@ default-members = [
     "crates/leeway-providers",
     "crates/leeway-cli",
     "crates/leeway-mcp",
+    "crates/leeway-app",
     "plugins/leeway-plugin-example",
 ]
 
@@ -40,4 +42,5 @@ unicode-width = "0.2"
 leeway-core = { path = "crates/leeway-core" }
 leeway-providers = { path = "crates/leeway-providers" }
 leeway-mcp = { path = "crates/leeway-mcp" }
+leeway-app = { path = "crates/leeway-app" }
 leeway-plugin-example = { path = "plugins/leeway-plugin-example" }

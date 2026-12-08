@@ -46,6 +46,9 @@
     <form id="composer">
       <textarea id="input" rows="3" placeholder="Message the agent. Enter sends, Shift+Enter adds a line." disabled></textarea>
       <div class="actions">
+        <button id="undo" type="button" title="Take back the last message and the file changes after it (/undo)" disabled>Undo</button>
+        <button id="compact" type="button" title="Summarize the older part of the conversation now (/compact)" disabled>Compact</button>
+        <span class="spacer"></span>
         <button id="stop" type="button" class="danger hidden">Stop</button>
         <button id="send" type="submit" class="primary" disabled>Send</button>
       </div>
@@ -64,7 +67,13 @@
         <label>Model
           <input id="s-model" type="text" spellcheck="false">
         </label>
-        <label class="span2">API key <span id="s-key-status" class="muted small"></span>
+        <div id="s-account" class="span2 account hidden">
+          <span id="s-account-status" class="muted small"></span>
+          <span class="spacer"></span>
+          <button id="s-signin" type="button" class="primary">Sign in with ChatGPT</button>
+          <button id="s-signout" type="button" class="danger">Sign out</button>
+        </div>
+        <label id="s-key-row" class="span2">API key <span id="s-key-status" class="muted small"></span>
           <input id="s-key" type="password" autocomplete="off" placeholder="Leave empty to keep the current key">
         </label>
         <label>API base URL

@@ -65,7 +65,7 @@ Settings > Session has the choices about sessions:
   sessions straight away. Commands run with your permissions in the working folder; there is no sandbox.
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
-  are kept: tick Archived in the Sessions panel to see them and bring one back.
+  are kept: tick Archived in the sessions sidebar to see them and bring one back.
 
 ## The sidebar
 

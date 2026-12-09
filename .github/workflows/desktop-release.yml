@@ -172,9 +172,36 @@ jobs:
       - name: Install the Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
 
+      # Spotlight indexing on the macOS runners can hold the disk image open while it is being made, so hdiutil
+      # fails with "couldn't eject ... Resource busy" (it stopped run 13). Turning indexing off makes that rarer.
+      - name: Turn off Spotlight indexing
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
+
+      # On macOS a failed build is tried up to three times. Before each new try, any disk image left attached by the
+      # failed one is detached and its half-made .dmg removed. The compiled app is reused, so a retry only redoes
+      # the bundling. On Linux and Windows the build runs once.
       - name: Build installers
         working-directory: apps/desktop
-        run: cargo tauri build ${{ matrix.args }} --config "{\"version\":\"${VERSION}\"}"
+        run: |
+          build() { cargo tauri build ${{ matrix.args }} --config "{\"version\":\"${VERSION}\"}"; }
+          if [ "$RUNNER_OS" != "macOS" ]; then
+            build
+            exit
+          fi
+          dmg_dir="$GITHUB_WORKSPACE/${{ matrix.bundle_dir }}/dmg"
+          for attempt in 1 2 3; do
+            if build; then exit 0; fi
+            [ "$attempt" = 3 ] && break
+            echo "::warning::The macOS build failed on try $attempt. Detaching leftover disk images and trying again."
+            hdiutil info | awk '/^\/dev\/disk[0-9]+[[:space:]]/ {print $1}' | sort -u | while read -r disk; do
+              hdiutil detach "$disk" -force || true
+            done
+            rm -f "$dmg_dir"/rw.*.dmg "$dmg_dir"/*.dmg
+            sleep 15
+          done
+          echo "::error::The macOS build failed three times."
+          exit 1
 
       - name: Check the macOS binary holds both architectures
         if: runner.os == 'macOS'

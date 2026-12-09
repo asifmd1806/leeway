@@ -72,13 +72,19 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
 
-    // Without a session, the commands need a folder.
+    // Without a session there is no folder to review.
     assert!(call("review_threads", json!({})).is_err());
-    let listed = call("review_threads", json!({"workdir": work})).unwrap();
-    assert_eq!(listed["threads"].as_array().unwrap().len(), 1);
+    assert!(call("review_threads", json!({"workdir": work})).is_err());
 
     call("save_settings", json!({"settings": {"approve_tools": false, "session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
     call("new_session", json!({"workdir": work})).unwrap();
+
+    // The session's own folder (or one inside it) can be named; any other folder is refused.
+    let listed = call("review_threads", json!({"workdir": work})).unwrap();
+    assert_eq!(listed["threads"].as_array().unwrap().len(), 1);
+    let other = tmp.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    assert!(call("review_threads", json!({"workdir": other})).is_err());
 
     // Placed in the working tree's diff: still on line 2. In HEAD's own file, "one" moved up to line 1.
     let wt = json!({"base": "HEAD", "head": null});
@@ -87,6 +93,11 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     assert_eq!(listed["threads"][0]["place"], json!({"state": "current", "start": 2, "end": 2}));
     let head = call("review_threads", json!({"diff": {"base": "HEAD", "head": "HEAD"}})).unwrap();
     assert_eq!(head["threads"][0]["place"], json!({"state": "moved", "start": 1, "end": 1}));
+    // The review page's sides: the working tree as ":worktree", the staged changes as ":index" (nothing staged).
+    let page = call("review_threads", json!({"workdir": work, "diff": {"base": "HEAD", "head": ":worktree"}})).unwrap();
+    assert_eq!(page["threads"][0]["place"], json!({"state": "current", "start": 2, "end": 2}));
+    let staged = call("review_threads", json!({"diff": {"base": "HEAD", "head": ":index"}})).unwrap();
+    assert_eq!(staged["threads"][0]["place"], json!({"state": "moved", "start": 1, "end": 1}));
 
     // A second thread from the window; a bad anchor is refused.
     let t2 = call("review_add", json!({"anchor": anchor(1, "zero"), "body": "New line?"})).unwrap();

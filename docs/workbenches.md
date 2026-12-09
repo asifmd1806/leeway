@@ -237,8 +237,9 @@ like options are refused, and large diffs are cut off with a note. Git runs behi
 project folder on another machine (over SSH) will run its git there once remote folders are allowed.
 
 Every diff line has a stable anchor: the file's path, the side (`old` for a removed line, `new` for an added or
-unchanged one) and that side's line number. Add-ons can hang buttons in the gutter, content under a line and items in
-a file's header off these anchors (`components/review/addons.ts` in the app); review comments build on this.
+unchanged one) and that side's line number. Add-ons can hang buttons in the gutter, content under a line, items in
+a file's header, content under a file and a bar above the files off these anchors (`components/review/addons.ts` in
+the app). [Review comments](review-comments.md#hooking-a-diff-view-up) are one such add-on.
 
 ## The protein workbench
 

@@ -1540,22 +1540,29 @@ impl Backend {
 
     // ---- review comments on diffs (docs/review-comments.md) -----------------------------------------------------------
 
-    /// The review store of `workdir`'s repository, or of the open session's working folder; with the open session's
-    /// id and project, which a new thread records.
+    /// The review store of `workdir`'s repository (one of the open session's folders), or of the session's working
+    /// folder; with the session's id and project, which a new thread records.
     fn reviews(&self, workdir: Option<&str>) -> Res<(Reviews, Option<String>, Option<String>)> {
         let open = self.open.lock().map_err(err)?;
-        let (session, project) = match open.as_ref() {
-            Some(o) => {
-                let id = o.shared.session_id.lock().map_err(err)?.clone();
-                let activity = o.shared.activity.lock().map_err(err)?.clone().unwrap_or(Value::Null);
-                let project = activity["session"]["project"]["id"].as_str().map(str::to_string);
-                (id, project)
-            }
-            None => (None, None),
-        };
+        let o = open.as_ref().ok_or("no session is open")?;
+        let session = o.shared.session_id.lock().map_err(err)?.clone();
+        let activity = o.shared.activity.lock().map_err(err)?.clone().unwrap_or(Value::Null);
+        let project = activity["session"]["project"]["id"].as_str().map(str::to_string);
         let dir = match workdir.map(str::trim).filter(|w| !w.is_empty()) {
-            Some(w) => check_dir(w)?,
-            None => open.as_ref().map(|o| o.workdir.clone()).ok_or("no session is open")?,
+            // Only the session's folders (its working folder and its source folders) or their repositories.
+            Some(w) => {
+                let dir = check_dir(w)?;
+                let root = review::repo_root(&dir);
+                let ours = std::iter::once(&o.workdir).chain(o.sources.iter()).any(|f| {
+                    let f = f.canonicalize().unwrap_or_else(|_| f.clone());
+                    dir.starts_with(&f) || review::repo_root(&f) == root
+                });
+                if !ours {
+                    return Err(format!("{w} is not one of this session's folders"));
+                }
+                dir
+            }
+            None => o.workdir.clone(),
         };
         Ok((Reviews::for_folder(&dir), session, project))
     }

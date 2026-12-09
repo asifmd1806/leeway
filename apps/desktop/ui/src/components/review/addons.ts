@@ -9,7 +9,12 @@
 // An addon can:
 // * put a button in a line's gutter (shown on hover and focus): `gutter`;
 // * draw something under a line, such as a comment thread: `belowLine`;
-// * add something to a file card's header, such as a count of comments: `fileHeader`.
+// * add something to a file card's header, such as a count of comments: `fileHeader`;
+// * draw something under a file's diff, such as threads on lines the diff doesn't show: `afterFile`;
+// * draw a bar above the files, such as the comments' Send to agent: `toolbar`.
+//
+// `belowLine`, `afterFile` and `toolbar` return null when they have nothing to draw, so no empty row is added. An addon
+// whose output depends on state of its own registers again when that state changes, which redraws the views.
 //
 // Register one with `registerReviewAddon` (it returns a function that takes it off again); the diff view redraws.
 
@@ -39,6 +44,8 @@ export interface ReviewAddon {
   gutter?: { label: string; icon?: ReactNode; onSelect: (a: LineAnchor, ctx: ReviewContext, line: DiffLine) => void };
   belowLine?: (a: LineAnchor, ctx: ReviewContext, line: DiffLine) => ReactNode;
   fileHeader?: (path: string, ctx: ReviewContext) => ReactNode;
+  afterFile?: (path: string, ctx: ReviewContext) => ReactNode;
+  toolbar?: (ctx: ReviewContext, files: string[]) => ReactNode;
 }
 
 // The anchor of a diff line in a file.

@@ -73,9 +73,14 @@ impl DiffRef {
         DiffRef { base: base.into(), ..Default::default() }
     }
 
-    /// "main → working tree", "HEAD~1 → HEAD".
+    /// "main → working tree", "HEAD~1 → HEAD", "HEAD → staged changes".
     pub fn label(&self) -> String {
-        format!("{} → {}", self.base, self.head.as_deref().unwrap_or("working tree"))
+        let side = |s: &str| match s {
+            crate::git::WORKTREE => "working tree".to_string(),
+            crate::git::INDEX => "staged changes".to_string(),
+            s => s.to_string(),
+        };
+        format!("{} → {}", side(&self.base), self.head.as_deref().map_or("working tree".to_string(), side))
     }
 }
 
@@ -374,7 +379,7 @@ impl Reviews {
 
     /// The commit `rev` names, or None.
     pub fn commit_of(&self, rev: &str) -> Option<String> {
-        if rev.trim().is_empty() || rev.starts_with('-') {
+        if rev.trim().is_empty() || rev.starts_with('-') || rev.starts_with(':') {
             return None;
         }
         let out = self.git(&["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])?;
@@ -382,18 +387,21 @@ impl Reviews {
         (!s.is_empty()).then_some(s)
     }
 
-    /// The file `path` on `side` of `diff`: from the working tree, or `git show <commit>:<path>`. None when it isn't
-    /// there.
+    /// The file `path` on `side` of `diff`: from the working tree, the index (`git show :<path>`), or
+    /// `git show <commit>:<path>`. None when it isn't there. The review page's sides [`crate::git::WORKTREE`] and
+    /// [`crate::git::INDEX`] name the working tree and the index.
     pub fn side_text(&self, side: Side, path: &str, diff: &DiffRef) -> Option<String> {
         let path = check_rel_path(path).ok()?;
         let rev = match side {
             Side::Old => Some(diff.base_commit.clone().unwrap_or_else(|| diff.base.clone())),
             Side::New => diff.head_commit.clone().or_else(|| diff.head.clone()),
         };
-        match rev {
-            None => std::fs::read(self.repo.join(&path)).ok().map(|b| String::from_utf8_lossy(&b).into_owned()),
-            Some(rev) if !rev.trim().is_empty() && !rev.starts_with('-') => {
-                self.git(&["show", &format!("{rev}:{path}")]).map(|b| String::from_utf8_lossy(&b).into_owned())
+        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
+        match rev.as_deref() {
+            None | Some(crate::git::WORKTREE) => std::fs::read(self.repo.join(&path)).ok().map(text),
+            Some(crate::git::INDEX) => self.git(&["show", &format!(":{path}")]).map(text),
+            Some(rev) if !rev.trim().is_empty() && !rev.starts_with('-') && !rev.starts_with(':') => {
+                self.git(&["show", &format!("{rev}:{path}")]).map(text)
             }
             Some(_) => None,
         }
@@ -848,5 +856,11 @@ mod tests {
         assert_eq!(*p, Place { state: PlaceState::Moved, start: 2, end: 2 });
         let old = DiffRef { base: "HEAD".into(), head: Some("HEAD".into()), ..Default::default() };
         assert_eq!(r.placed(Some(&old), false).unwrap()[0].1.state, PlaceState::Current);
+        // The review page's sides: the working tree and the index.
+        let w = DiffRef { base: "HEAD".into(), head: Some(crate::git::WORKTREE.into()), ..Default::default() };
+        assert_eq!(r.side_text(Side::New, "f.txt", &w).as_deref(), Some("zero\none\ntwo\n"));
+        let i = DiffRef { base: "HEAD".into(), head: Some(crate::git::INDEX.into()), ..Default::default() };
+        assert_eq!(r.side_text(Side::New, "f.txt", &i).as_deref(), Some("one\ntwo\n"));
+        assert_eq!(r.commit_of(crate::git::INDEX), None);
     }
 }

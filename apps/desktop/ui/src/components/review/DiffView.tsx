@@ -132,7 +132,10 @@ function Code({ l, lang }: { l: DiffLine; lang: string }) {
 }
 
 function Below({ a, l, ctx, addons, cols }: { a: LineAnchor; l: DiffLine; ctx: ReviewContext; addons: ReviewAddon[]; cols: number }) {
-  const parts = addons.map((x) => (x.belowLine ? <Fragment key={x.id}>{x.belowLine(a, ctx, l)}</Fragment> : null)).filter(Boolean);
+  const parts = addons
+    .map((x) => ({ id: x.id, node: x.belowLine?.(a, ctx, l) }))
+    .filter((x) => x.node != null && x.node !== false)
+    .map((x) => <Fragment key={x.id}>{x.node}</Fragment>);
   if (!parts.length) return null;
   return (
     <tr className="review-below">

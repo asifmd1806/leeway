@@ -87,7 +87,7 @@ An anchor says which lines a thread is about, in words that survive a new diff:
 | `start`, `end` | 1-based line numbers on that side, both included. |
 | `lines` | The text of those lines when the comment was made. |
 | `before`, `after` | Up to three lines of context above and below, to tell repeated code apart. |
-| `diff` | The diff the comment was made on: `base` and `head` as the view named them (a branch, `HEAD`, a commit; `head: null` means the working tree), and `base_commit` / `head_commit`, the commits they pointed at. |
+| `diff` | The diff the comment was made on: `base` and `head` as the view named them (a branch, `HEAD`, a commit; `head: null` or `:worktree` means the working tree, `:index` the staged changes), and `base_commit` / `head_commit`, the commits they pointed at. |
 
 Line numbers alone go stale with every edit, and a diff's identity alone ties a comment to one compare. Keeping the
 lines' own text lets a thread find its place again in any later diff that shows the same file.
@@ -166,8 +166,10 @@ ends, so the agent's replies show as it works.
 
 ## Commands
 
-The desktop app (Tauri commands) and the web app (`POST /api/<command>`) call the same backend commands. `workdir`
-is optional everywhere: without it, the open session's working folder is used.
+The desktop app (Tauri commands) and the web app (`POST /api/<command>`) call the same backend commands. Each needs
+an open session. `workdir` is optional everywhere: without it, the session's working folder is used; with it, it
+must be one of the session's folders (its working folder or a source folder), a folder inside one, or a folder in
+the same repository as one. Any other folder is refused.
 
 | Command | Arguments | Returns |
 |---|---|---|
@@ -183,19 +185,30 @@ The window keeps them in one store (`apps/desktop/ui/src/store/review.ts`).
 
 ## Hooking a diff view up
 
-A diff view doesn't need to know how comments are kept. It shows threads with the parts in
-`apps/desktop/ui/src/components/review/`:
+A diff view doesn't need to know how comments are kept. There are two ways to show threads.
 
-- `ReviewDiff` draws a unified diff with line numbers, a comment button on each line, and threads under the lines
-  they belong to. A view that has the diff text can use it as is.
-- A view that draws its own lines uses `lineKey(side, line)`, `threadsByLine` from `useReviewThreads(diff)` to find
-  the threads under a line, `<Thread>` to draw one, `<NewComment anchor>` for the composer, and `makeAnchor(...)` to
-  build an anchor from the lines the person picked.
-- `<ReviewBar diff>` shows the counts, the Outdated list and **Send to agent**.
+**The review page** (the Dev workbench's Review changes, `components/review/ReviewPage.tsx`) draws its own diffs and
+takes features through its addons (`components/review/addons.ts`). The comments are one addon,
+`components/review/comments.tsx`, registered at start-up: a comment button in each line's gutter (Shift+click a
+second line of the same side for a range), the threads and the new-comment box under the line a thread ends on, a
+count of open threads in each file's header, under each file the threads on lines its diff folds away and the
+outdated ones, and above the files the bar with **Send to agent**. It names the diff from the page's own context:
+the folder being compared, the base (and the merge base, when only the compared side's changes are shown) and the
+compared side, with the commits both resolved to.
 
-Every one of them takes the diff the view shows as `{base, head}` (`head` null for the working tree), which is how
-threads are placed and what a new thread's anchor records. `base` and `head` must be revisions `git show` reads; a
-view that compares branches three-dot style passes the merge base as `base`.
+**Any other view** uses the parts in `apps/desktop/ui/src/components/review/` and `store/review.ts`:
+
+- `ReviewDiff` draws a unified diff from its text, with line numbers, a comment button on each line, and threads
+  under the lines they belong to. A view that has the diff text can use it as is.
+- A view that draws its own lines uses `lineKey(side, line)` and `useReviewThreads(diff).forFile(path).byLine` to find
+  the threads under a line, `<Thread>` to draw one, `<CommentBox>` for the new-comment box, and `makeAnchor(...)` to
+  build an anchor from the lines the person picked. Outside React, `threadsNow(diff)` gives the same view.
+- `<ReviewBar diff>` shows the counts, the threads on files the view doesn't show, and **Send to agent**.
+
+Every one of them takes the diff the view shows as `{base, head}` (`head` null for the working tree), optionally with
+`base_commit`, `head_commit` and `folder` (the session folder whose repository holds the threads). That is how
+threads are placed and what a new thread's anchor records. `base` and `head` must be revisions `git show` reads, or
+`:worktree` and `:index`; a view that compares branches three-dot style passes the merge base as `base_commit`.
 
 A workbench panel turns comments on without code of its own: a `list` panel whose data has `review: {base, head}`
 and whose diff items have `review: {path}` gets the bar and commentable diffs (see

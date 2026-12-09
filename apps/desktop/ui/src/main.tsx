@@ -4,6 +4,7 @@ import "./styles/index.css";
 import { applyAppearance, applyWidth, storedLook, storedSession } from "./lib/appearance";
 import { App } from "./App";
 import { start } from "./store/app";
+import { startReviewComments } from "./components/review/comments";
 import { startReviewStore } from "./store/compare";
 import { startFiles } from "./store/files";
 import { startWorkbenches } from "./store/workbench";
@@ -20,5 +21,6 @@ createRoot(document.getElementById("root")!).render(
 
 startWorkbenches();
 startReviewStore();
+startReviewComments();
 startFiles();
 void start();

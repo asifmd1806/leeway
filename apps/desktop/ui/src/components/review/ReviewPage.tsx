@@ -174,6 +174,7 @@ export function ReviewPage() {
             ))}
           </nav>
           <div ref={scroller} className="min-w-0 flex-1 overflow-y-auto px-4 pb-10 pt-3">
+            {ctx && <Toolbars ctx={ctx} files={files} />}
             <div className="flex flex-col gap-3">
               {ctx && files.map((f) => <FileCard key={`${s.compared!.base.commit}-${s.compared!.target.ref}-${f.path}`} f={f} ctx={ctx} root={scroller} />)}
             </div>
@@ -264,13 +265,34 @@ function FileCard({ f, ctx, root }: { f: FileChange; ctx: ReviewContext; root: R
           {state?.error ? (
             <p className="m-0 whitespace-pre-wrap px-3 py-2.5 font-code text-[12px]">{state.error}</p>
           ) : state?.diff ? (
-            <DiffView diff={state.diff} layout={layout} ctx={ctx} whole={whole} onShowAll={() => void loadFile(f.path, true)} />
+            <>
+              <DiffView diff={state.diff} layout={layout} ctx={ctx} whole={whole} onShowAll={() => void loadFile(f.path, true)} />
+              {addons.map((a) => {
+                const node = a.afterFile?.(f.path, ctx);
+                return node == null || node === false ? null : <div key={a.id}>{node}</div>;
+              })}
+            </>
           ) : (
             <p className="m-0 px-3 py-2.5 text-[12.5px] text-text-3">Loading…</p>
           )}
         </div>
       )}
     </section>
+  );
+}
+
+// The addons' bars above the files, such as the review comments' Send to agent.
+function Toolbars({ ctx, files }: { ctx: ReviewContext; files: FileChange[] }) {
+  const addons = useReviewAddons();
+  const paths = files.flatMap((f) => (f.old_path ? [f.path, f.old_path] : [f.path]));
+  const bars = addons.map((a) => ({ id: a.id, node: a.toolbar?.(ctx, paths) })).filter((b) => b.node != null && b.node !== false);
+  if (!bars.length) return null;
+  return (
+    <div className="mb-3 flex flex-col gap-2">
+      {bars.map((b) => (
+        <div key={b.id}>{b.node}</div>
+      ))}
+    </div>
   );
 }
 

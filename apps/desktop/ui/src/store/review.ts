@@ -1,6 +1,7 @@
 // Review comments on diffs (docs/review-comments.md). The threads live in the backend, one store per repository; the
 // window keeps, for each diff a view shows, the threads placed in it. A diff is {base, head}: head null is the working
-// tree. Workdir is left out of every call, so the open session's working folder is used.
+// tree. With no `folder`, the calls leave out the workdir, so the session's working folder is used; the review page
+// names the folder it compares (one of the session's folders) and the commits both sides resolved to.
 //
 // Views hook up through useReviewThreads(diff) and the parts in components/review/. The threads are listed again
 // when a tool call ends (the agent may have answered with its review_comments tool) and when a session opens.
@@ -17,6 +18,9 @@ export type Author = "user" | "agent";
 export interface DiffSpec {
   base: string;
   head: string | null;
+  base_commit?: string | null;
+  head_commit?: string | null;
+  folder?: string | null; // the folder whose repository holds the threads; the session's working folder when left out
 }
 
 export interface Anchor {
@@ -63,7 +67,8 @@ export interface Placed {
   place: Place;
 }
 
-interface DiffThreads {
+export interface DiffThreads {
+  spec: DiffSpec;
   repo: string;
   threads: Placed[];
   error?: string;
@@ -79,11 +84,14 @@ export const useReview = create<Review>(() => ({ byDiff: {}, showResolved: false
 const get = useReview.getState;
 const set = useReview.setState;
 
-export const diffKey = (d: DiffSpec) => `${d.base}→${d.head ?? ""}`;
-const specOf = (key: string): DiffSpec => {
-  const [base, head] = key.split("→");
-  return { base, head: head || null };
+export const diffKey = (d: DiffSpec) => [d.folder ?? "", d.base, d.base_commit ?? "", d.head ?? "", d.head_commit ?? ""].join("→");
+// The backend's arguments for a diff: its workdir (when it names one) and the diff itself.
+const argsOf = (d: DiffSpec) => {
+  const { folder, ...diff } = d;
+  return folder ? { workdir: folder, diff } : { diff };
 };
+// The folder each thread was listed from, so a reply or a resolve goes to the right repository's store.
+const folderOf = new Map<string, string | null>();
 export const lineKey = (side: Side, line: number) => `${side}:${line}`;
 
 // Has something of the person's that the agent hasn't seen.
@@ -99,20 +107,22 @@ export async function loadThreads(diff: DiffSpec) {
   const key = diffKey(diff);
   const mine = gen;
   try {
-    const r = await invoke<{ repo: string; threads: Placed[] }>("review_threads", { diff, include_resolved: true });
+    const r = await invoke<{ repo: string; threads: Placed[] }>("review_threads", { ...argsOf(diff), include_resolved: true });
     if (mine !== gen) return;
-    set((s) => ({ byDiff: { ...s.byDiff, [key]: { repo: r.repo, threads: r.threads || [] } } }));
+    for (const p of r.threads || []) folderOf.set(p.thread.id, diff.folder ?? null);
+    set((s) => ({ byDiff: { ...s.byDiff, [key]: { spec: diff, repo: r.repo, threads: r.threads || [] } } }));
   } catch (e) {
     if (mine !== gen) return;
-    set((s) => ({ byDiff: { ...s.byDiff, [key]: { repo: "", threads: [], error: String(e) } } }));
+    set((s) => ({ byDiff: { ...s.byDiff, [key]: { spec: diff, repo: "", threads: [], error: String(e) } } }));
   }
 }
 
-const refreshAll = () => Promise.all(Object.keys(get().byDiff).map((k) => loadThreads(specOf(k))));
+const refreshAll = () => Promise.all(Object.values(get().byDiff).map((d) => loadThreads(d.spec)));
 
 async function act<T>(cmd: string, args: Record<string, unknown>): Promise<T | null> {
+  const folder = typeof args.thread === "string" ? folderOf.get(args.thread) : null;
   try {
-    const out = await invoke<T>(cmd, args);
+    const out = await invoke<T>(cmd, folder ? { ...args, workdir: folder } : args);
     await refreshAll();
     return out;
   } catch (e) {
@@ -122,7 +132,8 @@ async function act<T>(cmd: string, args: Record<string, unknown>): Promise<T | n
 }
 
 export async function addThread(diff: DiffSpec, anchor: Anchor, body: string) {
-  const t = await act<ReviewThread>("review_add", { anchor: { ...anchor, diff: { ...diff, ...anchor.diff } }, body });
+  const { workdir, diff: d } = argsOf(diff) as { workdir?: string; diff: Omit<DiffSpec, "folder"> };
+  const t = await act<ReviewThread>("review_add", { ...(workdir ? { workdir } : {}), anchor: { ...anchor, diff: { ...d, ...anchor.diff } }, body });
   if (t && !get().byDiff[diffKey(diff)]) await loadThreads(diff);
   return t;
 }
@@ -136,7 +147,7 @@ export async function sendToAgent(diff: DiffSpec) {
   if (get().sending) return;
   set({ sending: true });
   try {
-    const n = await invoke<number>("review_send", { diff });
+    const n = await invoke<number>("review_send", argsOf(diff));
     toast(n === 1 ? "Sent 1 comment thread to the agent" : `Sent ${n} comment threads to the agent`);
     await refreshAll();
   } catch (e) {
@@ -159,24 +170,17 @@ export interface ThreadsView {
   forFile: (path: string) => { byLine: Map<string, Placed[]>; outdated: Placed[]; all: Placed[] };
 }
 
-// The threads placed in `diff`, loaded on first use.
-export function useReviewThreads(diff: DiffSpec): ThreadsView {
-  const key = diffKey(diff);
-  const entry = useReview((s) => s.byDiff[key]);
-  const showResolved = useReview((s) => s.showResolved);
-  const have = !!entry;
-  useEffect(() => {
-    startReview();
-    if (!get().byDiff[key]) void loadThreads(specOf(key));
-  }, [key, have]);
-  const all = (entry?.threads || []).filter((p) => showResolved || p.thread.status === "open");
+// The view of a diff's threads: resolved ones only when shown.
+export function threadsView(entry: DiffThreads | undefined, showResolved: boolean): ThreadsView {
+  const threads = entry?.threads || [];
+  const all = threads.filter((p) => showResolved || p.thread.status === "open");
   const matches = (p: Placed, path: string) => p.thread.anchor.path === path || p.thread.anchor.old_path === path;
   return {
     loaded: !!entry,
     error: entry?.error,
     all,
-    open: (entry?.threads || []).filter((p) => p.thread.status === "open").length,
-    unsent: (entry?.threads || []).filter((p) => hasUnsent(p.thread)).length,
+    open: threads.filter((p) => p.thread.status === "open").length,
+    unsent: threads.filter((p) => hasUnsent(p.thread)).length,
     outdated: all.filter((p) => p.place.state === "outdated"),
     forFile: (path) => {
       const mine = all.filter((p) => matches(p, path));
@@ -189,6 +193,32 @@ export function useReviewThreads(diff: DiffSpec): ThreadsView {
       return { byLine, outdated: mine.filter((p) => p.place.state === "outdated"), all: mine };
     },
   };
+}
+
+// The view of `diff`'s threads as the store holds them now, outside React (an addon drawing lines). Loads them the
+// first time.
+export function threadsNow(diff: DiffSpec): ThreadsView {
+  startReview();
+  const entry = get().byDiff[diffKey(diff)];
+  if (!entry && !loading.has(diffKey(diff))) {
+    loading.add(diffKey(diff));
+    void loadThreads(diff).finally(() => loading.delete(diffKey(diff)));
+  }
+  return threadsView(entry, get().showResolved);
+}
+const loading = new Set<string>();
+
+// The threads placed in `diff`, loaded on first use.
+export function useReviewThreads(diff: DiffSpec): ThreadsView {
+  const key = diffKey(diff);
+  const entry = useReview((s) => s.byDiff[key]);
+  const showResolved = useReview((s) => s.showResolved);
+  const have = !!entry;
+  useEffect(() => {
+    startReview();
+    if (!get().byDiff[key]) void loadThreads(diff);
+  }, [key, have]);
+  return threadsView(entry, showResolved);
 }
 
 // Build an anchor from the lines the person picked on one side of a diff: `lines` are that side's lines in order with
@@ -219,10 +249,20 @@ export function makeAnchor(
     start: lines[0].line,
     end: lines[lines.length - 1].line,
     lines: lines.map((l) => l.text),
-    before: sideLines.slice(Math.max(0, i - 3), i).map((l) => l.text),
-    after: sideLines.slice(i + n, i + n + 3).map((l) => l.text),
-    diff: { ...diff },
+    before: around(sideLines.slice(Math.max(0, i - 3), i).reverse(), lines[0].line, -1).reverse(),
+    after: around(sideLines.slice(i + n, i + n + 3), lines[lines.length - 1].line, 1),
+    diff: { base: diff.base, head: diff.head, base_commit: diff.base_commit ?? null, head_commit: diff.head_commit ?? null },
   };
+}
+
+// The context lines that follow on from `from` in `step` direction without a gap (a diff's hunks leave lines out).
+function around(lines: { line: number; text: string }[], from: number, step: 1 | -1): string[] {
+  const out: string[] = [];
+  for (const l of lines) {
+    if (l.line !== from + step * (out.length + 1)) break;
+    out.push(l.text);
+  }
+  return out;
 }
 
 let started = false;
@@ -232,6 +272,7 @@ export function startReview() {
   started = true;
   onSessionOpened(() => {
     gen++;
+    folderOf.clear();
     set({ byDiff: {} });
   });
   onSessionActivity((kind) => {

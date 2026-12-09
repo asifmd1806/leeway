@@ -652,6 +652,11 @@ mod tests {
         assert!(back.remove_section("work").is_err());
         assert_eq!(back.sections.len(), 1);
 
+        // Times come back exactly as saved (this one lost its last digit before serde_json's float_roundtrip).
+        let s = Section { id: "s".into(), name: "x".into(), created: 1796822234.2119203 };
+        let back: Section = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+
         // A file from before sections reads and writes without them.
         let old = Projects::default();
         assert!(!serde_json::to_string(&old).unwrap().contains("sections"));

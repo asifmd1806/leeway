@@ -35,7 +35,7 @@ export function App() {
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <Rail />
             <AnimatePresence initial={false}>
-              {sidebarOpen && (
+              {sidebarOpen && !page && (
                 <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
                   <Sidebar />
                 </motion.div>

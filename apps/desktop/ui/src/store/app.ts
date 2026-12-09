@@ -64,7 +64,7 @@ export interface ToolItem {
 }
 export type Item = TextItem | ReasoningItem | ToolItem;
 
-export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" };
+export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" } | { kind: "extensions" };
 // The two panels on the right of a session: the session's activity (its folders, instructions, memory and context)
 // and the workbench panel (the views of the session's workbenches). Opening one closes the other.
 export type RightPanel = "activity" | "workbench";
@@ -77,7 +77,7 @@ function savedRight(): RightPanel | null {
   return localStorage.getItem("leeway-activity") === "open" ? "activity" : null;
 }
 
-export type SettingsPane = "model" | "providers" | "session" | "appearance" | "tools" | "workbenches" | "plugins";
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "mcp" | "workbenches";
 
 interface Confirm {
   title: string;
@@ -1004,11 +1004,22 @@ export function showPage(page: Page | null) {
   if (page?.kind === "bookmarks") void loadBookmarks();
 }
 
-// The rail's Projects and Bookmarks buttons: the page, or back to the session from it.
-export function railPage(kind: "all" | "bookmarks") {
+// The rail's Projects and Plugins and skills buttons (and Bookmarks from the bar): the page, or back to the session
+// from it.
+export function railPage(kind: "all" | "bookmarks" | "extensions") {
   const s = get();
   if (s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);
+}
+
+// The rail's Conversations button: the chat with the list of conversations beside it. On the chat it shows or hides
+// the list; from a page it goes back to the chat with the list open. The list shows only beside the chat.
+export function railConversations() {
+  const s = get();
+  if (s.page) {
+    showPage(null);
+    set({ sidebarOpen: true });
+  } else set({ sidebarOpen: !s.sidebarOpen });
 }
 
 // ---- reply actions and bookmarks -----------------------------------------------------------------------------------

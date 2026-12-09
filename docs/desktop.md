@@ -225,13 +225,18 @@ they would run, and they stay off until you press **Allow hooks**. Changes apply
 
 A thin rail of icons runs down the left edge. From the top:
 
-- **Sidebar** opens and closes the sidebar (below). It is closed when the app opens; Ctrl+B (Cmd+B on macOS) does
-  the same.
-- **New chat** starts a session in the project on screen or of the open session, or else asks for a folder to work
+- **Conversations** shows the chat. On the chat it opens and closes the sidebar (below), which is closed when the app
+  opens; Ctrl+B (Cmd+B on macOS) does the same. The sidebar shows only with the chat, not on the other pages.
+- **+** starts a new conversation in the project on screen or of the open session, or else asks for a folder to work
   in.
-- **Projects** opens the projects page in the main column. Pressing it again goes back to the open session.
-- **Commands** opens the command list (Ctrl+K, Cmd+K on a Mac), which also opens [Bookmarks](#bookmarks).
-- **Theme** and **Settings** sit at the bottom.
+- **Projects** opens the projects page in the main column.
+- **Plugins and skills** opens a page listing every skill new sessions get (yours, the project's, a workbench's or a
+  plugin's, each with **Use** to start a message with it), the plugins installed from marketplaces and Leeway's own,
+  each with a switch, and the installed workbenches.
+- **Workbench panels:** with a session open, one button for each panel of its workbenches (Changes, Tests, Files and
+  so on) opens that panel on the right; pressing it again closes it.
+- **Theme** and **Settings** sit at the bottom. The command list (Ctrl+K, Cmd+K on a Mac) opens with its keys and
+  also has [Bookmarks](#bookmarks).
 
 The sidebar lists your chats the way you file them, top to bottom:
 
@@ -287,9 +292,10 @@ files sections, and `leeway --project NAME` starts a session in one (see the [CL
 
 ## Appearance
 
-Settings (Ctrl+, or Cmd+,) has six sections: Model, Session (see [Session settings](#session-settings)),
-Appearance, Tools & plugins (plugin folders and MCP server sign-ins), Workbenches (see [Workbenches](#workbenches))
-and Plugins (see [Plugins](#plugins)).
+Settings (Ctrl+, or Cmd+,) lists its sections down the left side and shows the chosen one on the right:
+General (Default model, Session (see [Session settings](#session-settings)), Appearance), Models (Providers,
+Subagent models) and Extensions (Plugins (see [Plugins](#plugins)), MCP servers with their sign-ins, Workbenches
+(see [Workbenches](#workbenches))). On a narrow window the list shrinks to icons.
 Appearance has:
 
 - **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button near the bottom of the
@@ -445,16 +451,16 @@ to `models` in config.json, or set it in Settings for new sessions.
 
 ## Providers and models
 
-Settings > Providers lists every provider Leeway knows, with a dot for those that are ready to use. Pick one to see its
+Settings > Providers lists every provider Leeway knows, those ready to use first. Pick one to see its
 address, how it signs in, a box to save its API key, and its models: context size, output limit and price per million
 tokens in a table, and, when you open a model, everything known about it (cached and long-prompt prices, whether it
 reasons, calls tools and reads images, and where the details came from). The list comes from the provider's API and
 is kept for a day; Refresh fetches it again. See [Model lists](providers.md#model-lists) for where each detail comes
 from.
 
-From an open model, **Use for new sessions** sets it on the Model tab, and **Set as Fast**, **Set as Standard** and
-**Set as Deep thinking** pick it for a [subagent tier](subagents.md). The three tiers sit at the top of the tab, each
-with its model and reasoning effort. These picks are saved with the dialog's Save; a key is saved straight away.
+From an open model, **Use for new sessions** makes it the default model, and **Fast**, **Standard** and **Deep
+thinking** pick it for a [subagent tier](subagents.md). Settings > Subagent models shows the three tiers, each with
+its model and reasoning effort. These picks are saved with the dialog's Save; a key is saved straight away.
 
 ## Settings and keys
 
@@ -495,7 +501,7 @@ The look lives in `src/styles/index.css` as CSS variables: colours (`--bg`, `--s
 variables. Code colors are blocks of `--code-*` variables, one for each palette and theme
 (`[data-code="vivid"][data-scheme="dark"]`); a new palette is two more blocks and an entry in `CODE_THEMES` in
 `appearance.ts` and in `settings.rs`. A new Settings section is a pane in `src/components/settings/` and an entry in
-`PANES` in `SettingsDialog.tsx`.
+`SECTIONS` in `sections.ts`, with its pane added in `SettingsDialog.tsx`.
 
 The backend registers its own `Hook` (the same extension point plugins use) to report the meter and to hold tool
 calls for approval. To offer another compiled-in plugin in the desktop app, add it to `catalog()` in

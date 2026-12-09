@@ -1,0 +1,43 @@
+// The sections of Settings, in the order the list on its left shows them, and which provider the Providers section
+// has open (so Default model can send you to a provider's page).
+import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Palette, Plug, Puzzle, Server, type LucideIcon } from "lucide-react";
+import { create } from "zustand";
+import type { SettingsPane } from "@/store/app";
+
+export interface SectionInfo {
+  id: SettingsPane;
+  title: string;
+  help: string;
+  icon: LucideIcon;
+}
+
+export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
+  {
+    group: "General",
+    items: [
+      { id: "model", title: "Default model", help: "The provider and model new sessions start with.", icon: Cpu },
+      { id: "session", title: "Session", help: "How the chat shows a session, and whether tools ask before they run.", icon: MessageSquare },
+      { id: "appearance", title: "Appearance", help: "Theme, fonts and sizes, code colours and accessibility.", icon: Palette },
+    ],
+  },
+  {
+    group: "Models",
+    items: [
+      { id: "providers", title: "Providers", help: "The services Leeway can call, how each signs in, and its models.", icon: Server },
+      { id: "tiers", title: "Subagent models", help: "The models subagents run on, by how hard the job is.", icon: Layers },
+    ],
+  },
+  {
+    group: "Extensions",
+    items: [
+      { id: "plugins", title: "Plugins", help: "Marketplaces, the plugins installed from them, and Leeway's own plugins.", icon: Puzzle },
+      { id: "mcp", title: "MCP servers", help: "The MCP servers sessions connect to, and signing in to those that need it.", icon: Plug },
+      { id: "workbenches", title: "Workbenches", help: "Tools, skills and side panels for one kind of work.", icon: LayoutPanelLeft },
+    ],
+  },
+];
+
+export const ALL_SECTIONS = SECTIONS.flatMap((g) => g.items);
+
+// The provider whose page the Providers section shows; null for the list of all of them.
+export const useProviderPage = create<{ provider: string | null }>(() => ({ provider: null }));

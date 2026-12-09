@@ -51,7 +51,7 @@ fn suggestions_and_archiving_follow_the_settings() {
     let workdir = work.display().to_string();
 
     // With suggestions on, a finished turn is followed by a suggested next message, cleaned of its quotes.
-    call("save_settings", json!({"settings": {"session": {"suggestions": true}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"suggestions": true, "titles": false}}, "keys": {}})).unwrap();
     call("new_session", json!({"workdir": workdir})).unwrap();
     call("send_message", json!({"text": "fix the build"})).unwrap();
     until(&rx, "turn_end");
@@ -61,7 +61,7 @@ fn suggestions_and_archiving_follow_the_settings() {
     assert!(model.requests()[1][0].text().contains("Done."));
 
     // With them off, no extra call is made.
-    call("save_settings", json!({"settings": {"session": {"suggestions": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"suggestions": false, "titles": false}}, "keys": {}})).unwrap();
     call("new_session", json!({"workdir": workdir})).unwrap();
     call("send_message", json!({"text": "an old question"})).unwrap();
     let old = until(&rx, "turn_end").into_iter().find(|e| e["kind"] == "session").unwrap()["id"].as_str().unwrap().to_string();
@@ -78,10 +78,10 @@ fn suggestions_and_archiving_follow_the_settings() {
     std::fs::write(s.meta_path(), meta.to_string()).unwrap();
     // The open session is never archived, even when it is old.
     call("resume_session", json!({"id": old})).unwrap();
-    call("save_settings", json!({"settings": {"session": {"archive_after_days": 30}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"archive_after_days": 30, "titles": false}}, "keys": {}})).unwrap();
     assert_eq!(call("list_sessions", json!({})).unwrap().as_array().unwrap().len(), 2);
     call("new_session", json!({"workdir": workdir})).unwrap();
-    call("save_settings", json!({"settings": {"session": {"archive_after_days": 30}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"session": {"archive_after_days": 30, "titles": false}}, "keys": {}})).unwrap();
     let rows = call("list_sessions", json!({})).unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 1);
     assert_ne!(rows[0]["id"], old.as_str());

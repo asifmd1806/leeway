@@ -35,6 +35,8 @@ pub enum UiEvent {
     Approval { tool: String, args: Value },
     ApprovalDone { allowed: bool },
     Session { id: String, title: Option<String>, dir: String },
+    /// The model named the session (once, after its first reply).
+    Title { id: String, title: String },
     TurnEnd { status: String, ok: bool, summary: String, meter: String },
     /// A likely next message, offered in the message box when prompt suggestions are on.
     Suggestion { text: String, meter: String },
@@ -81,10 +83,14 @@ pub struct Shared {
     pub approve: Arc<AtomicBool>,
     /// Suggest the next message after each turn (follows the setting).
     pub suggest: Arc<AtomicBool>,
+    /// Have the model name the session after its first reply (follows the setting).
+    pub titles: Arc<AtomicBool>,
     /// A turn is running.
     pub busy: AtomicBool,
     /// The latest activity report of the session, for the panel (see [`UiEvent::Activity`]).
     pub activity: Mutex<Option<Value>>,
+    /// The session's id, once it has one (a new session gets it with its first message).
+    pub session_id: Mutex<Option<String>>,
     pub emit: Emit,
 }
 
@@ -263,9 +269,10 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             match made {
                 Ok(mut a) => {
                     attach(&mut a, &shared);
+                    *shared.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(a.meta.session_id.clone());
                     emit(UiEvent::Session {
                         id: a.meta.session_id.clone(),
-                        title: Some(text.lines().next().unwrap_or("").chars().take(80).collect()),
+                        title: Some(leeway_core::title::fallback(&text)),
                         dir: a.session.dir.display().to_string(),
                     });
                     agent = Some(a);
@@ -284,6 +291,9 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 emit(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
                 shared.busy.store(false, Ordering::SeqCst);
                 publish_activity(a, &shared);
+                if status.ok() && shared.titles.load(Ordering::SeqCst) {
+                    name(a, &shared);
+                }
                 if status.ok() && shared.suggest.load(Ordering::SeqCst) {
                     suggest(a, &shared);
                 }
@@ -294,6 +304,17 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             }
         }
         shared.busy.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Have the model name the session, once: only while it still has the stand-in title. A failure keeps the
+/// stand-in; the next turn tries again.
+fn name(a: &mut Agent, shared: &Shared) {
+    if !a.meta.title_by.is_task() {
+        return;
+    }
+    if let Ok(Some(title)) = a.name_session() {
+        (shared.emit)(UiEvent::Title { id: a.meta.session_id.clone(), title });
     }
 }
 

@@ -29,6 +29,9 @@ pub struct Meta {
     pub status: String,
     pub finish_summary: Option<String>,
     pub title: Option<String>,
+    /// Where `title` came from: the first message, the model, or the person.
+    #[serde(skip_serializing_if = "crate::title::TitleSource::is_task")]
+    pub title_by: crate::title::TitleSource,
     pub meter: Meter,
     pub transcript_edits: u64,
     pub version: String,
@@ -54,6 +57,7 @@ impl Default for Meta {
             status: "new".into(),
             finish_summary: None,
             title: None,
+            title_by: crate::title::TitleSource::Task,
             meter: Meter { cost_known: true, ..Meter::default() },
             transcript_edits: 0,
             version: crate::VERSION.into(),
@@ -144,7 +148,18 @@ impl Session {
     pub fn save_meta(&self, meta: &Meta) -> anyhow::Result<()> {
         let mut m = meta.clone();
         m.updated = now();
-        std::fs::write(self.meta_path(), serde_json::to_string_pretty(&m)?)?;
+        self.write_meta(&m)
+    }
+
+    /// Write meta.json whole, through a temporary file, so a reader (the app listing sessions while a turn saves)
+    /// never sees half a file.
+    fn write_meta(&self, m: &Meta) -> anyhow::Result<()> {
+        let path = self.meta_path();
+        let tmp = path.with_extension(format!("json.{}.{:?}.tmp", std::process::id(), std::thread::current().id()));
+        std::fs::write(&tmp, serde_json::to_string_pretty(m)?)?;
+        std::fs::rename(&tmp, &path).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })?;
         Ok(())
     }
 
@@ -214,6 +229,18 @@ impl Session {
         (s.load_meta().ok()?.session_id == id).then_some(s)
     }
 
+    /// Give the session a title the person chose; it is never replaced by a generated one. The session keeps its
+    /// place in the lists (its `updated` time stays). An agent that has the session open adopts the title the next
+    /// time it saves (see [`crate::Agent`]).
+    pub fn rename(&self, title: &str) -> anyhow::Result<Meta> {
+        let title = crate::title::tidy(title).ok_or_else(|| anyhow::anyhow!("the title is empty"))?;
+        let mut m = self.load_meta()?;
+        m.title = Some(title);
+        m.title_by = crate::title::TitleSource::Person;
+        self.write_meta(&m)?;
+        Ok(m)
+    }
+
     /// The session whose id starts with `prefix`, when exactly one does.
     pub fn find(root: &Path, prefix: &str) -> anyhow::Result<Session> {
         let hits: Vec<Session> = Session::list(root)
@@ -232,6 +259,21 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rename_is_the_persons_and_keeps_the_place() {
+        let root = tempfile::tempdir().unwrap();
+        let s = Session::create(root.path(), root.path(), &crate::Config::default()).unwrap();
+        let before = s.load_meta().unwrap();
+        assert_eq!(before.title_by, crate::title::TitleSource::Task);
+        assert!(!std::fs::read_to_string(s.meta_path()).unwrap().contains("title_by"));
+        let m = s.rename("  Release   notes ").unwrap();
+        assert_eq!(m.title.as_deref(), Some("Release notes"));
+        let back = s.load_meta().unwrap();
+        assert_eq!(back.title_by, crate::title::TitleSource::Person);
+        assert_eq!(back.updated, before.updated);
+        assert!(s.rename("   ").is_err());
+    }
 
     #[test]
     fn interactive_sessions_get_the_note() {

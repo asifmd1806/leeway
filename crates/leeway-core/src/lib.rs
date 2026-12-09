@@ -31,6 +31,7 @@ pub mod shellenv;
 pub mod skills;
 pub mod suggest;
 pub mod testing;
+pub mod title;
 pub mod tool;
 pub mod undo;
 pub mod util;

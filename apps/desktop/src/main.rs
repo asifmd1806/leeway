@@ -68,6 +68,30 @@ fn archive_session(backend: State<'_, Backend>, id: String, archived: bool) -> R
     backend.archive_session(&id, archived)
 }
 
+/// Give a session a title of the person's own; returns it as kept.
+#[tauri::command(rename_all = "snake_case")]
+fn rename_session(backend: State<'_, Backend>, id: String, title: String) -> Res<String> {
+    backend.rename_session(&id, &title)
+}
+
+/// Pin a session to the top of the lists, or unpin it.
+#[tauri::command(rename_all = "snake_case")]
+fn pin_session(backend: State<'_, Backend>, id: String, pinned: bool) -> Res<bool> {
+    backend.pin_session(&id, pinned)
+}
+
+/// Keep a transcript view for one session; None or "default" follows Settings > Session.
+#[tauri::command(rename_all = "snake_case")]
+fn set_session_view(backend: State<'_, Backend>, id: String, view: Option<String>) -> Res<()> {
+    backend.set_session_view(&id, view.as_deref())
+}
+
+/// Delete a session for good (the window asks first).
+#[tauri::command(rename_all = "snake_case")]
+fn delete_session(backend: State<'_, Backend>, id: String) -> Res<()> {
+    backend.delete_session(&id)
+}
+
 /// Every project, pinned first, then the most recently active.
 #[tauri::command(rename_all = "snake_case")]
 fn list_projects(backend: State<'_, Backend>) -> Res<Vec<ProjectRow>> {
@@ -198,6 +222,10 @@ fn main() {
             list_sessions,
             new_session,
             archive_session,
+            rename_session,
+            pin_session,
+            set_session_view,
+            delete_session,
             list_projects,
             create_project,
             update_project,

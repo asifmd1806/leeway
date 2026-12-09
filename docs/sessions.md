@@ -19,8 +19,8 @@ transcript.json      the conversation; the model may edit it, and edits are pick
 log/journal.jsonl    every model call, tool call, retry, edit and error, one JSON object per line
 log/outputs/         the full output of every tool call
 log/result.md        how the last headless run ended: status, summary and evaluations
-.state/meta.json     the session's id, directory, status, title and meter, and the memory files the agent
-                     created, changed or removed (see Configuration > Memory)
+.state/meta.json     the session's id, directory, status, title (and who wrote it) and meter, and the memory
+                     files the agent created, changed or removed (see Configuration > Memory)
 .state/transcript.last_good.json   the last transcript the API accepted
 .state/checkpoints/  one checkpoint per message you sent, for undo
 .state/snapshots.git a private git store of the working directory's files, for undo
@@ -86,8 +86,10 @@ A session started in a [project](desktop.md#projects) records the project's id i
 the project's source folders in its `config.json` (`source_dirs`), so resuming it later gives the model the same
 folders even if the project has changed since.
 
-The desktop and web apps can archive a session. That only hides it from their lists (the ids are kept in
-`~/.leeway/projects.json`); the directory is untouched, and `--resume` still opens it.
+The desktop and web apps can archive, pin and rename a session. Archiving only hides it from their lists and pinning
+puts it first (the ids are kept in `~/.leeway/projects.json`); the directory is untouched, and `--resume` still opens
+it. A rename sets `title` in `.state/meta.json` with `"title_by": "person"`, and a running session keeps it. The apps
+can also delete a session, which removes its directory. See [The session header](desktop.md#the-session-header).
 
 Tool calls left without a result, after an interrupt or a crash, each get an error result when the session is
 resumed, and the model is told to re-run them if it still needs them.

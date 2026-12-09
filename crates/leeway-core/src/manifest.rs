@@ -306,6 +306,7 @@ impl Tool for CommandTool {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        ctx.env.apply_to(&mut cmd);
         let mut child = cmd
             .current_dir(ctx.workdir)
             .env("LEEWAY_PLUGIN_DIR", &self.plugin_dir)
@@ -423,6 +424,7 @@ mod tests {
             output_path: work.path().join("o.txt"),
             config: &config,
             cancel: Arc::new(AtomicBool::new(false)),
+            env: Default::default(),
         };
         let tool = |n: &str| r.tools().iter().find(|t| t.spec().name == n).unwrap().clone();
         // stdin carries the arguments
@@ -451,6 +453,7 @@ mod tests {
             output_path: tmp.path().join("o.txt"),
             config: &config,
             cancel: cancel.clone(),
+            env: Default::default(),
         };
         let t0 = Instant::now();
         assert_eq!(tools[1].call(&json!({}), &ctx), Err("[killed after 1s timeout]".into()));

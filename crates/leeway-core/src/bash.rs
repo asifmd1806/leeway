@@ -32,6 +32,28 @@ pub struct BashTool {
     pub user: Option<String>,
 }
 
+/// `export PATH=...` putting `dirs` first, as bash sees paths (on Windows, `C:\\x` becomes `/c/x`).
+fn path_export(dirs: &[std::path::PathBuf]) -> Option<String> {
+    if dirs.is_empty() {
+        return None;
+    }
+    let quoted: Vec<String> = dirs
+        .iter()
+        .map(|d| {
+            let mut s = d.display().to_string();
+            if cfg!(windows) {
+                let b = s.as_bytes();
+                if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+                    s = format!("/{}{}", (b[0] as char).to_ascii_lowercase(), &s[2..]);
+                }
+                s = s.replace('\\', "/");
+            }
+            format!("'{}'", s.replace('\'', "'\\''"))
+        })
+        .collect();
+    Some(format!("export PATH={}:\"$PATH\"", quoted.join(":")))
+}
+
 /// The name of the account commands run as, or "the current user" when it cannot be found.
 fn current_user() -> String {
     for var in ["LOGNAME", "USER", "LNAME", "USERNAME"] {
@@ -112,6 +134,13 @@ impl Tool for BashTool {
         out.write_all(prefix.as_bytes()).map_err(|e| format!("bash: cannot write the output file: {e}"))?;
         let base_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
         let mut env = crate::shellenv::filter_env(base_env, ctx.config.shell_environment_policy.as_ref());
+        // Variables go in the environment; PATH entries are added inside the script, after the login shell's profile,
+        // which may set PATH afresh.
+        crate::tool::ToolEnv { vars: ctx.env.vars.clone(), path: vec![] }.apply(&mut env);
+        let script = match path_export(&ctx.env.path) {
+            Some(export) => format!("{export}\n{cmd}"),
+            None => cmd.clone(),
+        };
         env.insert("LEEWAY_SESSION".into(), ctx.session_dir.display().to_string());
         let shell = which("bash").or_else(|| which("sh")).unwrap_or_else(|| "bash".into());
         let started = now();
@@ -124,7 +153,7 @@ impl Tool for BashTool {
         }
         let mut child = command
             .arg("-lc")
-            .arg(&cmd)
+            .arg(&script)
             .current_dir(ctx.workdir)
             .env_clear()
             .envs(&env)
@@ -229,6 +258,7 @@ mod tests {
             output_path: dir.path().join("out.txt"),
             config: cfg,
             cancel: Arc::new(AtomicBool::new(false)),
+            env: Default::default(),
         };
         BashTool::default().call(&args, &ctx)
     }
@@ -256,6 +286,30 @@ mod tests {
     }
 
     #[test]
+    fn tool_env_reaches_the_command() {
+        let cfg = Config::default();
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let ctx = ToolContext {
+            workdir: dir.path(),
+            session_dir: dir.path(),
+            output_path: dir.path().join("out.txt"),
+            config: &cfg,
+            cancel: Arc::new(AtomicBool::new(false)),
+            env: crate::tool::ToolEnv {
+                vars: vec![("LEEWAY_TEST_VAR".into(), "here".into())],
+                path: vec![bin.clone()],
+            },
+        };
+        let out = BashTool::default()
+            .call(&json!({"command": "echo $LEEWAY_TEST_VAR; echo \"$PATH\" | cut -d: -f1", "description": "x"}), &ctx)
+            .unwrap();
+        assert!(out.contains("here"), "{out}");
+        assert!(out.contains(&bin.display().to_string()), "{out}");
+    }
+
+    #[test]
     fn output_file_starts_with_the_command_but_the_model_does_not_see_it() {
         let cfg = Config::default();
         let dir = tempfile::tempdir().unwrap();
@@ -265,6 +319,7 @@ mod tests {
             output_path: dir.path().join("out.txt"),
             config: &cfg,
             cancel: Arc::new(AtomicBool::new(false)),
+            env: Default::default(),
         };
         let out = BashTool::default().call(&json!({"command": "echo hi"}), &ctx).unwrap();
         assert!(out.starts_with("hi\n[exit 0, "), "{out}");

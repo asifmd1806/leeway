@@ -65,6 +65,10 @@ pub struct Config {
     /// MCP servers: `{"name": {"command": "...", "args": [...], "env": {...}}}` or `{"name": {"url": "..."}}`.
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub mcp_servers: Map<String, Value>,
+    /// How MCP server tools reach the model: `tools` (each one a tool, the default), `code` (called from bash with
+    /// the `mcp` command or over local HTTP, so their schemas stay out of the context), or `both`. A server's own
+    /// `"mode"` overrides it.
+    pub mcp_mode: String,
     /// Everything else: settings read by plugins.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -100,6 +104,7 @@ impl Default for Config {
             undo_files: true,
             compaction: None,
             mcp_servers: Map::new(),
+            mcp_mode: "tools".into(),
             extra: Map::new(),
         }
     }

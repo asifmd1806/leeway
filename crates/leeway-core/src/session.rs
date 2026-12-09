@@ -32,6 +32,9 @@ pub struct Meta {
     pub meter: Meter,
     pub transcript_edits: u64,
     pub version: String,
+    /// The session this one was copied from, for a fork.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<String>,
 }
 
 impl Default for Meta {
@@ -47,6 +50,7 @@ impl Default for Meta {
             meter: Meter { cost_known: true, ..Meter::default() },
             transcript_edits: 0,
             version: crate::VERSION.into(),
+            forked_from: None,
         }
     }
 }
@@ -165,6 +169,40 @@ impl Session {
     /// The most recently used session for `cwd`.
     pub fn latest_for(root: &Path, cwd: &Path) -> Option<Session> {
         Session::list(root).into_iter().find(|(_, m)| m.cwd == cwd).map(|(s, _)| s)
+    }
+
+    /// A copy of this session under a new id, to branch the conversation: the settings, prompt, first message and
+    /// transcript, with the meter carried over. Logs, tool outputs and undo history stay with the original.
+    pub fn fork(&self, root: &Path) -> anyhow::Result<Session> {
+        let id = crate::util::new_session_id();
+        let s = Session { dir: root.join(&id) };
+        std::fs::create_dir_all(s.outputs_dir())?;
+        std::fs::create_dir_all(s.state_dir())?;
+        for (from, to) in [
+            (self.prompt_path(), s.prompt_path()),
+            (self.config_path(), s.config_path()),
+            (self.task_path(), s.task_path()),
+            (self.transcript_path(), s.transcript_path()),
+            (self.last_good_path(), s.last_good_path()),
+        ] {
+            if from.is_file() {
+                std::fs::copy(&from, &to)?;
+            }
+        }
+        let old = self.load_meta()?;
+        let meta = Meta { session_id: id, created: now(), status: "idle".into(), forked_from: Some(old.session_id.clone()), ..old };
+        s.save_meta(&meta)?;
+        s.journal("fork", json!({"from": meta.forked_from}));
+        Ok(s)
+    }
+
+    /// The session with exactly this id.
+    pub fn find_exact(root: &Path, id: &str) -> Option<Session> {
+        if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
+            return None;
+        }
+        let s = Session::open(&root.join(id)).ok()?;
+        (s.load_meta().ok()?.session_id == id).then_some(s)
     }
 
     /// The session whose id starts with `prefix`, when exactly one does.

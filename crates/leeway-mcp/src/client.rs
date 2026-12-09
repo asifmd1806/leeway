@@ -1,5 +1,6 @@
 //! A JSON-RPC connection to one MCP server, over stdio or Streamable HTTP.
 
+use crate::auth::{OAuth, OAuthSettings};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -19,6 +20,8 @@ pub struct ServerSpec {
     pub tool_timeout_s: u64,
     /// Only these tools are offered (None: all).
     pub tools: Option<Vec<String>>,
+    /// How this server's tools reach the model; None = the `mcp_mode` setting.
+    pub mode: Option<crate::Mode>,
 }
 
 #[derive(Clone, Debug)]
@@ -32,7 +35,41 @@ pub enum Transport {
     Http {
         url: String,
         headers: Vec<(String, String)>,
+        /// OAuth sign-in (the MCP authorization flow); None when the server's headers carry credentials or
+        /// `"auth": "none"` is set.
+        oauth: Option<OAuthSettings>,
     },
+}
+
+/// Replace `${NAME}` with the environment variable NAME, so secrets can stay out of config.json. `$${` is a literal
+/// `${`.
+pub fn expand_vars(s: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find("${") {
+        if i > 0 && rest.as_bytes()[i - 1] == b'$' {
+            out.push_str(&rest[..i - 1]);
+            out.push_str("${");
+            rest = &rest[i + 2..];
+            continue;
+        }
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 2..];
+        let end = after.find('}').ok_or_else(|| format!("unclosed ${{ in {s:?}"))?;
+        let name = &after[..end];
+        let v = std::env::var(name)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| format!("the environment variable {name} is not set"))?;
+        out.push_str(&v);
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+fn expanded(list: Vec<(String, String)>) -> Result<Vec<(String, String)>, String> {
+    list.into_iter().map(|(k, v)| expand_vars(&v).map(|v| (k, v))).collect()
 }
 
 fn strings(v: Option<&Value>) -> Vec<String> {
@@ -68,22 +105,61 @@ impl ServerSpec {
             return Ok(None);
         }
         let transport = if let Some(url) = v.get("url").and_then(Value::as_str) {
-            Transport::Http {
-                url: url.to_string(),
-                headers: pairs(v.get("headers")),
+            if !url.starts_with("https://") && !url.starts_with("http://") {
+                anyhow::bail!("\"url\" must be an http(s) address");
             }
+            let mut headers = expanded(pairs(v.get("headers"))).map_err(anyhow::Error::msg)?;
+            if let Some(var) = v.get("bearer_token_env_var").and_then(Value::as_str) {
+                let token = std::env::var(var).ok().filter(|t| !t.trim().is_empty()).ok_or_else(|| {
+                    anyhow::anyhow!("the environment variable {var} (bearer_token_env_var) is not set")
+                })?;
+                headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
+                headers.push(("Authorization".into(), format!("Bearer {}", token.trim())));
+            }
+            let has_auth_header = headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("authorization"));
+            let o = v.get("oauth").cloned().unwrap_or(Value::Null);
+            let text = |k: &str| -> anyhow::Result<Option<String>> {
+                match o.get(k).and_then(Value::as_str) {
+                    Some(s) => Ok(Some(expand_vars(s).map_err(anyhow::Error::msg)?)),
+                    None => Ok(None),
+                }
+            };
+            let settings = OAuthSettings {
+                client_id: text("client_id")?,
+                client_secret: text("client_secret")?,
+                scope: text("scope")?,
+                redirect_port: o.get("redirect_port").and_then(Value::as_u64).map(|p| p as u16),
+            };
+            let oauth = match v.get("auth").and_then(Value::as_str) {
+                Some("none") => None,
+                Some("oauth") => Some(settings),
+                Some(other) => {
+                    anyhow::bail!("\"auth\" must be \"oauth\" or \"none\", not {other:?}")
+                }
+                None if has_auth_header => None,
+                None => Some(settings),
+            };
+            Transport::Http { url: url.to_string(), headers, oauth }
         } else if let Some(cmd) = v.get("command").and_then(Value::as_str) {
             Transport::Stdio {
                 command: cmd.to_string(),
                 args: strings(v.get("args")),
-                env: pairs(v.get("env")),
+                env: expanded(pairs(v.get("env"))).map_err(anyhow::Error::msg)?,
                 cwd: v.get("cwd").and_then(Value::as_str).map(PathBuf::from),
             }
         } else {
             anyhow::bail!("needs \"command\" (a program that speaks MCP on stdio) or \"url\" (a Streamable HTTP endpoint)");
         };
         let n = |k: &str, d: u64| v.get(k).and_then(Value::as_u64).unwrap_or(d);
+        let mode = match v.get("mode").and_then(Value::as_str) {
+            None => None,
+            Some(m) => Some(
+                crate::Mode::parse(m)
+                    .ok_or_else(|| anyhow::anyhow!("\"mode\" must be \"tools\", \"code\" or \"both\", not {m:?}"))?,
+            ),
+        };
         Ok(Some(ServerSpec {
+            mode,
             name: name.to_string(),
             transport,
             startup_timeout_s: n("startup_timeout_s", 30),
@@ -102,6 +178,7 @@ struct HttpTarget {
     headers: Vec<(String, String)>,
     session: Option<String>,
     protocol: Option<String>,
+    oauth: Option<Arc<OAuth>>,
 }
 
 enum Conn {
@@ -215,34 +292,83 @@ fn read_stdout(
 }
 
 /// POST one JSON-RPC message over Streamable HTTP. Returns the answer to request `id` (Null for a notification) and
-/// the session id the server gave, if any.
+/// the session id the server gave, if any. With OAuth, the access token is sent, renewed once if the server refuses
+/// it, and a server that asks for sign-in gets a message saying how.
 fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<String>) {
-    let agent = leeway_providers::http::agent_for(&t.url, None, Some(600));
-    let mut req = agent
-        .post(&t.url)
-        .set("Content-Type", "application/json")
-        .set("Accept", "application/json, text/event-stream");
-    for (k, v) in &t.headers {
-        req = req.set(k, v);
-    }
-    if let Some(s) = &t.session {
-        req = req.set("Mcp-Session-Id", s);
-    }
-    if let Some(p) = &t.protocol {
-        req = req.set("MCP-Protocol-Version", p);
-    }
-    let resp = match req.send_json(msg.clone()) {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, r)) => {
-            let body: String = r
-                .into_string()
-                .unwrap_or_default()
-                .chars()
-                .take(800)
-                .collect();
-            return (Err(format!("HTTP {code}: {body}")), None);
+    let mut token = match &t.oauth {
+        Some(o) => match o.token() {
+            Ok(tok) => tok,
+            Err(e) => return (Err(e), None),
+        },
+        None => None,
+    };
+    let mut renewed = false;
+    let resp = loop {
+        match send(t, msg, token.as_deref()) {
+            Ok(r) => break r,
+            Err(ureq::Error::Status(401, r)) => {
+                let challenge = r.header("www-authenticate").and_then(crate::auth::parse_challenge);
+                match (&t.oauth, &token) {
+                    (Some(o), Some(rejected)) if !renewed => match o.renew(rejected) {
+                        Ok(n) => {
+                            token = Some(n);
+                            renewed = true;
+                            continue;
+                        }
+                        Err(e) => return (Err(e), None),
+                    },
+                    (Some(o), _) => {
+                        return (
+                            Err(format!("{} asks for sign-in: {}", o.name, crate::auth::sign_in_hint(&o.name))),
+                            None,
+                        )
+                    }
+                    (None, _) => {
+                        let why = challenge.and_then(|c| c.error_description.or(c.error)).unwrap_or_default();
+                        let how = if t.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("authorization")) {
+                            "the server refused the credentials in \"headers\""
+                        } else {
+                            "the server asks for sign-in, and \"auth\": \"none\" is set"
+                        };
+                        return (
+                            Err(format!(
+                                "HTTP 401: {how}{}",
+                                if why.is_empty() { String::new() } else { format!(" ({why})") }
+                            )),
+                            None,
+                        );
+                    }
+                }
+            }
+            Err(ureq::Error::Status(403, r)) => {
+                let challenge = r.header("www-authenticate").and_then(crate::auth::parse_challenge);
+                if let Some(c) = challenge.filter(|c| c.error.as_deref() == Some("insufficient_scope")) {
+                    let scope = c.scope.unwrap_or_default();
+                    if let Some(o) = &t.oauth {
+                        if !scope.is_empty() {
+                            o.want_scope(&scope);
+                        }
+                        return (
+                            Err(format!(
+                                "{} needs more access{}: {}",
+                                o.name,
+                                if scope.is_empty() { String::new() } else { format!(" (scope {scope})") },
+                                crate::auth::sign_in_hint(&o.name)
+                            )),
+                            None,
+                        );
+                    }
+                    return (Err(format!("HTTP 403: the credentials lack the scope {scope}")), None);
+                }
+                let body: String = r.into_string().unwrap_or_default().chars().take(800).collect();
+                return (Err(format!("HTTP 403: {body}")), None);
+            }
+            Err(ureq::Error::Status(code, r)) => {
+                let body: String = r.into_string().unwrap_or_default().chars().take(800).collect();
+                return (Err(format!("HTTP {code}: {body}")), None);
+            }
+            Err(e) => return (Err(e.to_string()), None),
         }
-        Err(e) => return (Err(e.to_string()), None),
     };
     let session = resp.header("mcp-session-id").map(str::to_string);
     let Some(id) = id else {
@@ -294,6 +420,26 @@ fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<St
         Err(e) => Err(format!("unreadable answer: {e}")),
     };
     (r, session)
+}
+
+#[allow(clippy::result_large_err)] // ureq::Error as it comes, matched on by status.
+fn send(t: &HttpTarget, msg: &Value, token: Option<&str>) -> Result<ureq::Response, ureq::Error> {
+    let agent = leeway_providers::http::agent_for(&t.url, None, Some(600));
+    let mut req =
+        agent.post(&t.url).set("Content-Type", "application/json").set("Accept", "application/json, text/event-stream");
+    for (k, v) in &t.headers {
+        req = req.set(k, v);
+    }
+    if let Some(tok) = token {
+        req = req.set("Authorization", &format!("Bearer {tok}"));
+    }
+    if let Some(s) = &t.session {
+        req = req.set("Mcp-Session-Id", s);
+    }
+    if let Some(p) = &t.protocol {
+        req = req.set("MCP-Protocol-Version", p);
+    }
+    req.send_json(msg.clone())
 }
 
 impl Client {
@@ -356,12 +502,13 @@ impl Client {
                     stderr,
                 }
             }
-            Transport::Http { url, headers } => Conn::Http {
+            Transport::Http { url, headers, oauth } => Conn::Http {
                 target: Mutex::new(HttpTarget {
                     url: url.clone(),
                     headers: headers.clone(),
                     session: None,
                     protocol: None,
+                    oauth: oauth.clone().map(|o| Arc::new(OAuth::new(&spec.name, url, o, crate::auth_path()))),
                 }),
             },
         };

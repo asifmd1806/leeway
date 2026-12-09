@@ -674,6 +674,12 @@ function onEvent(ev) {
     if ($("settings").open) updateKeyStatus();
     return;
   }
+  if (ev.kind === "mcp_account") {
+    if (ev.error) toast(`Sign-in to ${ev.server}: ${ev.error}`, 8000);
+    else toast(`Signed in to ${ev.server}. New sessions use it.`);
+    refreshMcp();
+    return;
+  }
   if (ev.worker !== state.worker) return;
   switch (ev.kind) {
     case "model_call":
@@ -1004,6 +1010,56 @@ function fillSettings() {
   fillAppearance(s.appearance);
   $("s-error").classList.add("hidden");
   updateKeyStatus();
+  fillMcp();
+}
+
+// MCP servers that take a sign-in (remote servers without credentials of their own), each with Sign in or Sign out.
+function fillMcp() {
+  const fs = $("s-mcp");
+  fs.querySelectorAll(".account").forEach((r) => r.remove());
+  const servers = (state.info?.mcp || []).filter((m) => m.signs_in);
+  fs.classList.toggle("hidden", servers.length === 0);
+  for (const m of servers) {
+    const row = el("div", "account");
+    const status = m.signing_in ? "waiting for you to finish signing in, in the browser…" : m.signed_in ? "signed in" : "not signed in";
+    row.append(el("strong", null, m.name), el("span", "help", status), el("span", "spacer"));
+    const b = el("button", m.signed_in ? "danger" : "primary", m.signed_in ? "Sign out" : "Sign in");
+    b.type = "button";
+    b.disabled = !!m.signing_in;
+    b.addEventListener("click", () => (m.signed_in ? mcpSignOut(m.name) : mcpSignIn(m.name)));
+    row.append(b);
+    fs.appendChild(row);
+  }
+}
+
+async function refreshMcp() {
+  try {
+    state.info = await invoke("get_app_info");
+    if ($("settings").open) fillMcp();
+  } catch (_) {}
+}
+
+async function mcpSignIn(server) {
+  try {
+    const url = await invoke("mcp_login", { server });
+    const m = (state.info?.mcp || []).find((x) => x.name === server);
+    if (m && url) m.signing_in = true;
+    fillMcp();
+    if (url && WEB) toast("If no browser tab opened, check the terminal where leeway serve runs.", 8000);
+  } catch (e) {
+    toast(String(e), 8000);
+  }
+}
+
+async function mcpSignOut(server) {
+  try {
+    const list = await invoke("mcp_logout", { server });
+    if (state.info) state.info.mcp = list;
+    fillMcp();
+    toast(`Signed out of ${server}.`);
+  } catch (e) {
+    toast(String(e), 8000);
+  }
 }
 
 // Starts from the saved settings, so fields this window doesn't show are kept.

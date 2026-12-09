@@ -56,8 +56,8 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
         }
         if purpose == Use::Session && !servers.is_empty() {
             let c = leeway_mcp::connect(&servers, cwd);
-            for t in c.tools {
-                r.add_tool(t);
+            if let Err(e) = c.register(&mut r, &config.mcp_mode) {
+                eprintln!("leeway: {e}");
             }
             if !c.failures.is_empty() {
                 let failed: Vec<String> = c.failures.iter().map(|f| format!("{}: {}", f.server, f.error)).collect();
@@ -118,6 +118,18 @@ pub struct AppInfo {
     pub keys: BTreeMap<String, &'static str>,
     /// The ChatGPT account, for the `chatgpt` provider.
     pub chatgpt: AccountInfo,
+    /// The MCP servers a new session would use, and whether each is signed in.
+    pub mcp: Vec<McpServerInfo>,
+}
+
+#[derive(Serialize)]
+pub struct McpServerInfo {
+    pub name: String,
+    /// Whether the server takes a sign-in (a remote server without credentials of its own).
+    pub signs_in: bool,
+    pub signed_in: bool,
+    /// A sign-in for this server is waiting in the browser.
+    pub signing_in: bool,
 }
 
 #[derive(Serialize)]
@@ -156,6 +168,8 @@ pub struct Backend {
     approve: Arc<AtomicBool>,
     keys: Mutex<KeyStore>,
     signing_in: Arc<AtomicBool>,
+    /// The MCP server whose sign-in is waiting in the browser.
+    mcp_signing_in: Arc<Mutex<Option<String>>>,
     registry: BaseRegistry,
     plugins: Vec<PluginInfo>,
     sink: Sink,
@@ -167,6 +181,36 @@ fn auth_of(provider: &str) -> &'static str {
         "bedrock" | "vertex" | "azure-openai" => "cloud",
         _ => "key",
     }
+}
+
+/// The MCP servers in `mcp_servers` and in the plugin folders that `config` turns on.
+fn mcp_servers(config: &Config, cwd: &Path) -> serde_json::Map<String, Value> {
+    let mut all = config.mcp_servers.clone();
+    for name in &config.plugins {
+        if let Some(Ok(p)) = DirPlugin::find(name, cwd, config.load_project_files) {
+            for (k, v) in p.mcp_servers() {
+                all.entry(k).or_insert(v);
+            }
+        }
+    }
+    all
+}
+
+fn mcp_info(servers: &serde_json::Map<String, Value>, signing_in: Option<&str>) -> Vec<McpServerInfo> {
+    let store = leeway_mcp::auth::Store::load(&leeway_mcp::auth_path()).unwrap_or_default();
+    servers
+        .iter()
+        .filter(|(_, v)| v.get("enabled") != Some(&Value::Bool(false)))
+        .map(|(name, entry)| {
+            let target = leeway_mcp::auth::sign_in_target(name, entry).ok();
+            McpServerInfo {
+                name: name.clone(),
+                signs_in: target.is_some(),
+                signed_in: target.as_ref().and_then(|(u, _)| store.get(u)).is_some_and(|e| e.signed_in()),
+                signing_in: signing_in == Some(name.as_str()),
+            }
+        })
+        .collect()
 }
 
 fn account_info(signing_in: bool) -> AccountInfo {
@@ -200,6 +244,7 @@ impl Backend {
             approve: Arc::new(AtomicBool::new(settings.approve_tools)),
             keys: Mutex::new(keys),
             signing_in: Arc::new(AtomicBool::new(false)),
+            mcp_signing_in: Arc::new(Mutex::new(None)),
             registry,
             plugins,
             sink,
@@ -272,6 +317,7 @@ impl Backend {
             },
             keys: key_status,
             chatgpt: account_info(self.signing_in.load(Ordering::SeqCst)),
+            mcp: mcp_info(&mcp_servers(&cfg, &cwd), self.mcp_signing_in.lock().map_err(err)?.as_deref()),
         })
     }
 
@@ -501,6 +547,72 @@ impl Backend {
         Ok(account_info(self.signing_in.load(Ordering::SeqCst)))
     }
 
+    /// The `mcp_servers` entry of `name`, for the folder of the last session.
+    fn mcp_entry(&self, name: &str) -> Res<Value> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        mcp_servers(&cfg, &cwd).get(name).cloned().ok_or_else(|| format!("no MCP server {name:?}"))
+    }
+
+    fn mcp_status(&self) -> Res<Vec<McpServerInfo>> {
+        Ok(self.app_info()?.mcp)
+    }
+
+    /// Sign in to the MCP server `name` in the browser. Returns the address to open, if the sign-in got that far; an
+    /// `mcp_account` event says how it ended.
+    pub fn mcp_login(&self, name: &str) -> Res<Option<String>> {
+        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name)?)?;
+        {
+            let mut busy = self.mcp_signing_in.lock().map_err(err)?;
+            if let Some(other) = busy.as_ref() {
+                return Err(format!("a sign-in to {other} is already waiting in the browser"));
+            }
+            *busy = Some(name.to_string());
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let busy = self.mcp_signing_in.clone();
+        let sink = self.sink.clone();
+        let name = name.to_string();
+        std::thread::Builder::new()
+            .name("leeway-mcp-login".into())
+            .spawn(move || {
+                let open = |u: &str| {
+                    let _ = tx.send(u.to_string());
+                    if !open_url(u) {
+                        eprintln!("leeway: to sign in to {name}, open {u}");
+                    }
+                };
+                let got = leeway_mcp::auth::login(
+                    &name,
+                    &url,
+                    &settings,
+                    &leeway_mcp::auth_path(),
+                    &open,
+                    Duration::from_secs(600),
+                );
+                if let Ok(mut b) = busy.lock() {
+                    *b = None;
+                }
+                sink(match got {
+                    Ok(_) => json!({"kind": "mcp_account", "server": name}),
+                    Err(e) => json!({"kind": "mcp_account", "server": name, "error": e}),
+                });
+            })
+            .map_err(err)?;
+        match rx.recv_timeout(Duration::from_secs(20)) {
+            Ok(u) => Ok(Some(u)),
+            // The sign-in stopped before it had an address (discovery failed); the event says why.
+            Err(_) => Ok(None),
+        }
+    }
+
+    pub fn mcp_logout(&self, name: &str) -> Res<Vec<McpServerInfo>> {
+        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name)?)?;
+        leeway_mcp::auth::logout(&url, &settings, &leeway_mcp::auth_path())?;
+        self.mcp_status()
+    }
+
     /// Run a command by name, with its arguments as a JSON object: how the web app calls the backend.
     pub fn call(&self, cmd: &str, args: Value) -> Res<Value> {
         fn arg<T: for<'de> Deserialize<'de>>(args: &Value) -> Res<T> {
@@ -533,6 +645,10 @@ impl Backend {
             text: String,
         }
         #[derive(Deserialize)]
+        struct Server {
+            server: String,
+        }
+        #[derive(Deserialize)]
         struct Answer {
             worker: u64,
             allow: bool,
@@ -559,6 +675,8 @@ impl Backend {
             }
             "chatgpt_login" => out(self.chatgpt_login()?),
             "chatgpt_logout" => out(self.chatgpt_logout()?),
+            "mcp_login" => out(self.mcp_login(&arg::<Server>(&args)?.server)?),
+            "mcp_logout" => out(self.mcp_logout(&arg::<Server>(&args)?.server)?),
             _ => Err(format!("unknown command {cmd:?}")),
         }
     }
@@ -573,4 +691,29 @@ fn check_dir(workdir: &str) -> Res<PathBuf> {
         return Err(format!("{workdir} is not a folder"));
     }
     p.canonicalize().map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_info_says_which_servers_take_a_sign_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        leeway_mcp::set_auth_path(Some(tmp.path().join("mcp.json")));
+        let servers = json!({
+            "local": {"command": "srv"},
+            "remote": {"url": "https://mcp.example.com/mcp"},
+            "keyed": {"url": "https://mcp.example.com/mcp", "headers": {"Authorization": "Bearer x"}},
+            "off": {"url": "https://mcp.example.com/mcp", "enabled": false}
+        });
+        let info = mcp_info(servers.as_object().unwrap(), Some("remote"));
+        let row = |n: &str| info.iter().find(|m| m.name == n);
+        assert!(row("off").is_none());
+        assert!(!row("local").unwrap().signs_in);
+        assert!(!row("keyed").unwrap().signs_in);
+        let remote = row("remote").unwrap();
+        assert!(remote.signs_in && !remote.signed_in && remote.signing_in);
+        leeway_mcp::set_auth_path(None);
+    }
 }

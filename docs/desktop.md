@@ -19,7 +19,8 @@ length, and code in its own font.
   folder's, or every folder's).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
-  place of a key.
+  place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
+  out (see [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)).
 - **Stop:** interrupts the current turn, the way Ctrl-C does in the CLI.
 - **Undo and Compact:** take back the last message and the file changes after it, or summarize the older part of
   the conversation now. Typing `/undo` or `/compact` does the same. See [Sessions](sessions.md#undo).
@@ -29,7 +30,8 @@ length, and code in its own font.
 
 ## Appearance
 
-Settings (Ctrl+, or Cmd+,) has three sections: Model, Appearance, and Tools & plugins. Appearance has:
+Settings (Ctrl+, or Cmd+,) has three sections: Model, Appearance, and Tools & plugins (tool approval, plugins and
+MCP server sign-ins). Appearance has:
 
 - **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button at the bottom of the
   sidebar steps through the three.
@@ -162,7 +164,7 @@ read them. A key already set in the environment works too, and the Settings pane
 
 | File | Role |
 |------|------|
-| `crates/leeway-app/src/backend.rs` | The commands the window calls (sessions, settings, send, stop, undo, compact, approval, ChatGPT sign-in) |
+| `crates/leeway-app/src/backend.rs` | The commands the window calls (sessions, settings, send, stop, undo, compact, approval, ChatGPT and MCP sign-in) |
 | `crates/leeway-app/src/worker.rs` | One thread per open session that owns the `Agent` and sends its events to the window |
 | `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed |
 | `crates/leeway-app/src/settings.rs` | `desktop.json` and `desktop-keys.json` |

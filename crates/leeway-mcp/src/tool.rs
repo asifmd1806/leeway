@@ -4,6 +4,7 @@ use crate::client::{CallError, Client, ServerSpec};
 use base64::Engine;
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +39,10 @@ pub struct McpTool {
     remote: String,
     spec: ToolSpec,
     timeout: Duration,
+    /// The tool's definition as the server listed it.
+    def: Value,
+    /// The server's own `mode`, if it set one.
+    pub mode: Option<crate::Mode>,
 }
 
 impl McpTool {
@@ -83,7 +88,25 @@ impl McpTool {
             client,
             remote,
             timeout,
+            def: def.clone(),
+            mode: None,
         })
+    }
+
+    /// The tool's definition as the server listed it (`name`, `description`, `inputSchema`, ...).
+    pub fn definition(&self) -> &Value {
+        &self.def
+    }
+
+    /// Call the tool and return the server's `tools/call` result as it came.
+    pub fn call_raw(&self, args: &Value, cancel: Option<&AtomicBool>) -> Result<Value, CallError> {
+        let arguments = if args.is_object() { args.clone() } else { json!({}) };
+        let params = json!({"name": self.remote, "arguments": arguments});
+        self.client.request("tools/call", params, self.timeout, cancel)
+    }
+
+    pub fn timeout(&self) -> Duration {
+        self.timeout
     }
 
     /// The server this tool comes from.
@@ -202,16 +225,7 @@ impl Tool for McpTool {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let arguments = if args.is_object() {
-            args.clone()
-        } else {
-            json!({})
-        };
-        let params = json!({"name": self.remote, "arguments": arguments});
-        match self
-            .client
-            .request("tools/call", params, self.timeout, Some(&ctx.cancel))
-        {
+        match self.call_raw(args, Some(&ctx.cancel)) {
             Ok(r) => render_result(&r, ctx),
             Err(CallError::Timeout) => Err(format!(
                 "{}: no answer within {}s; the call was cancelled",
@@ -231,9 +245,10 @@ pub fn tools_of(client: &Arc<Client>, spec: &ServerSpec) -> anyhow::Result<Vec<A
     let timeout = Duration::from_secs(spec.tool_timeout_s.max(1));
     let mut out = vec![];
     for d in &defs {
-        let Some(t) = McpTool::new(client.clone(), &spec.name, d, timeout) else {
+        let Some(mut t) = McpTool::new(client.clone(), &spec.name, d, timeout) else {
             continue;
         };
+        t.mode = spec.mode;
         if let Some(only) = &spec.tools {
             if !only.iter().any(|n| n == t.remote_name()) {
                 continue;

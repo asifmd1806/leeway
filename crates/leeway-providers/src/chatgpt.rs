@@ -125,21 +125,8 @@ impl Store {
 
     /// Write the file atomically, readable by its owner only.
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        let dir = path.parent().ok_or("no folder for the credentials file")?;
-        std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&tmp).map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
-        f.write_all(text.as_bytes()).and_then(|_| f.sync_all()).map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
-        drop(f);
-        std::fs::rename(&tmp, path).map_err(|e| format!("could not replace {}: {e}", path.display()))
+        write_private(path, &text)
     }
 
     pub fn active(&self) -> Option<&Account> {
@@ -178,11 +165,32 @@ impl Store {
     }
 }
 
+/// Write `text` to `path` atomically, readable by its owner only (for files that hold credentials).
+pub fn write_private(path: &Path, text: &str) -> Result<(), String> {
+    let dir = path.parent().ok_or("no folder for the credentials file")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(&tmp).map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
+    f.write_all(text.as_bytes())
+        .and_then(|_| f.sync_all())
+        .map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
+    drop(f);
+    std::fs::rename(&tmp, path).map_err(|e| format!("could not replace {}: {e}", path.display()))
+}
+
 /// A lock file that keeps two processes from renewing one rotating refresh token at once.
-struct FileLock(PathBuf);
+pub struct FileLock(PathBuf);
 
 impl FileLock {
-    fn take(path: PathBuf) -> Result<FileLock, String> {
+    /// Take the lock at `path`, waiting up to 20 seconds; a lock older than a minute is treated as abandoned.
+    pub fn take(path: PathBuf) -> Result<FileLock, String> {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -225,7 +233,8 @@ fn b64url(b: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
-fn random_token() -> Result<String, String> {
+/// 32 random bytes, base64url: for `state`, `nonce` and PKCE verifiers.
+pub fn random_token() -> Result<String, String> {
     random_bytes(32).map(|b| b64url(&b))
 }
 

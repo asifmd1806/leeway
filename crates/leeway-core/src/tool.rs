@@ -24,6 +24,60 @@ pub struct ToolContext<'a> {
     pub config: &'a Config,
     /// Set when the person interrupts: long-running tools should stop and return.
     pub cancel: Arc<AtomicBool>,
+    /// Variables and PATH entries that programs a tool starts should get (from the registry's environments, such
+    /// as MCP code mode's `mcp` command). Tools that run programs apply it with [`ToolEnv::apply`].
+    pub env: ToolEnv,
+}
+
+/// Extra environment for programs that tools start.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ToolEnv {
+    /// Variables to set (a later entry with the same name wins).
+    pub vars: Vec<(String, String)>,
+    /// Directories put in front of `PATH`, in order.
+    pub path: Vec<PathBuf>,
+}
+
+impl ToolEnv {
+    pub fn is_empty(&self) -> bool {
+        self.vars.is_empty() && self.path.is_empty()
+    }
+
+    /// Add another environment's variables and PATH entries after this one's.
+    pub fn extend(&mut self, other: ToolEnv) {
+        self.vars.extend(other.vars);
+        self.path.extend(other.path);
+    }
+
+    /// Set the variables in `env` and put the PATH entries in front of its `PATH`.
+    pub fn apply(&self, env: &mut std::collections::BTreeMap<String, String>) {
+        for (k, v) in &self.vars {
+            env.insert(k.clone(), v.clone());
+        }
+        if self.path.is_empty() {
+            return;
+        }
+        let key = env.keys().find(|k| k.eq_ignore_ascii_case("PATH")).cloned().unwrap_or_else(|| "PATH".into());
+        let old = env.get(&key).cloned().unwrap_or_default();
+        let mut dirs: Vec<PathBuf> = self.path.clone();
+        dirs.extend(std::env::split_paths(&old));
+        if let Ok(joined) = std::env::join_paths(dirs) {
+            env.insert(key, joined.to_string_lossy().into_owned());
+        }
+    }
+
+    /// Apply to a `Command` that inherits the process environment.
+    pub fn apply_to(&self, cmd: &mut std::process::Command) {
+        if self.is_empty() {
+            return;
+        }
+        let mut env: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+        if let Some(p) = std::env::var_os("PATH") {
+            env.insert("PATH".into(), p.to_string_lossy().into_owned());
+        }
+        self.apply(&mut env);
+        cmd.envs(env);
+    }
 }
 
 /// A tool the model can call.
@@ -76,4 +130,20 @@ pub fn invalid_arguments(spec: &ToolSpec, args: &Value) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_env_sets_vars_and_prepends_path() {
+        let e = ToolEnv { vars: vec![("A".into(), "1".into())], path: vec![PathBuf::from("/x/bin")] };
+        let mut env = std::collections::BTreeMap::new();
+        env.insert("PATH".to_string(), "/usr/bin".to_string());
+        e.apply(&mut env);
+        assert_eq!(env["A"], "1");
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        assert_eq!(env["PATH"], format!("/x/bin{sep}/usr/bin"));
+    }
 }

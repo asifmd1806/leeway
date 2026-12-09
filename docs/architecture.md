@@ -33,7 +33,7 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 |-------|------|---------------|
 | `leeway-core` | `crates/leeway-core` | The `Agent` loop, `Session`, `Config`, the meter, the `bash` tool, command hooks, skill discovery, plugin folders, undo checkpoints, compaction, every extension trait, the `Registry`, and `ScriptedProvider` for tests. No network code. |
 | `leeway-providers` | `crates/leeway-providers` | The built-in providers as one plugin (`BuiltinProviders`), the cloud and ChatGPT sign-ins, the HTTP client and streaming, proxies and in-memory keys. |
-| `leeway-mcp` | `crates/leeway-mcp` | The MCP client: starts or reaches servers and wraps their tools as Leeway tools. |
+| `leeway-mcp` | `crates/leeway-mcp` | The MCP client: starts or reaches servers, wraps their tools as Leeway tools, signs in to remote servers (`auth`), and serves code mode's `mcp` command (`code`). |
 | `leeway-app` | `crates/leeway-app` | The backend behind the desktop and web windows (sessions on threads, settings, keys, sign-in) and the local web server. |
 | `leeway-cli` | `crates/leeway-cli` | The `leeway` binary: flags, the full-screen and line-by-line interactive modes, headless and JSON output, `login`, `serve`, `acp`, and the CLI's plugin `catalog()`. |
 | `leeway-plugin-example` | `plugins/leeway-plugin-example` | An example plugin that uses every extension point. |
@@ -52,7 +52,8 @@ environments and evaluators. It is built in three steps:
 2. `registry.install(&leeway_providers::BuiltinProviders, &config)` adds the built-in providers.
 3. Each enabled plugin's `register` adds what it provides: compiled-in plugins first, then plugin folders. A plugin
    reads its own settings from `config`.
-4. For a session, the tools of the MCP servers in `mcp_servers` and in enabled plugin folders are added.
+4. For a session, the tools of the MCP servers in `mcp_servers` and in enabled plugin folders are added, as tools,
+   through code mode (an environment that serves the `mcp` command), or both, by `mcp_mode` and each server's `mode`.
 
 The agent reads everything from the registry, so the tools the model is offered, the hooks that run and the skills
 the model is told about all follow what was registered.

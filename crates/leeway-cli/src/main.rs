@@ -65,6 +65,23 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+enum McpCmd {
+    /// Sign in to a remote MCP server in the browser (OAuth), and keep its tokens in ~/.leeway/auth/mcp.json.
+    Login {
+        /// The server's name in mcp_servers.
+        server: String,
+        /// Print the address instead of opening a browser.
+        #[arg(long)]
+        no_browser: bool,
+    },
+    /// Forget a server's sign-in (revoking its tokens where the server allows).
+    Logout {
+        /// The server's name in mcp_servers.
+        server: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 enum Cmd {
     /// List sessions (this directory's, or --all).
     Sessions {
@@ -84,9 +101,15 @@ enum Cmd {
         /// Run tool calls without asking the editor first.
         #[arg(long)]
         allow_all: bool,
+        /// Sign in with a ChatGPT account and exit (what an editor's "sign in" runs in a terminal).
+        #[arg(long)]
+        login: bool,
     },
-    /// The MCP servers in mcp_servers: start each and list its tools.
-    Mcp,
+    /// The MCP servers in mcp_servers: start each and list its tools; or sign in to one.
+    Mcp {
+        #[command(subcommand)]
+        action: Option<McpCmd>,
+    },
     /// The settings a new session here would get.
     Config,
     /// Sign in with a ChatGPT account (to use your plan instead of an API key). Other services say how they sign in.
@@ -213,7 +236,7 @@ fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Val
 }
 
 /// Start the MCP servers in `mcp_servers` and add their tools. A server that fails is reported, not fatal.
-fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, quiet: bool) -> Vec<Arc<leeway_mcp::Client>> {
+fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, mode: &str, quiet: bool) -> Vec<Arc<leeway_mcp::Client>> {
     if servers.is_empty() {
         return vec![];
     }
@@ -223,10 +246,72 @@ fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, qui
             eprintln!("leeway: MCP server {}: {}", f.server, f.error);
         }
     }
-    for t in c.tools {
-        reg.add_tool(t);
+    if let Err(e) = c.register(reg, mode) {
+        eprintln!("leeway: {e}");
     }
     c.clients
+}
+
+/// `leeway mcp login|logout SERVER`.
+fn mcp_auth(action: &McpCmd, servers: &Map<String, Value>) -> i32 {
+    let name = match action {
+        McpCmd::Login { server, .. } | McpCmd::Logout { server } => server,
+    };
+    let Some(entry) = servers.get(name) else {
+        let names: Vec<&str> = servers.keys().map(String::as_str).collect();
+        eprintln!("No MCP server {name:?}; configured: {}", names.join(", "));
+        return 2;
+    };
+    let (url, settings) = match leeway_mcp::auth::sign_in_target(name, entry) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{e}");
+            return 2;
+        }
+    };
+    let path = leeway_mcp::auth_path();
+    match action {
+        McpCmd::Login { no_browser, .. } => {
+            let open = |u: &str| {
+                println!("Sign in to {name} in your browser. If it doesn't open, go to:\n\n{u}\n");
+                if !no_browser {
+                    login::open_browser(u);
+                }
+            };
+            match leeway_mcp::auth::login(name, &url, &settings, &path, &open, std::time::Duration::from_secs(600)) {
+                Ok(e) => {
+                    let scope = if e.scope.is_empty() { String::new() } else { format!(" (scope: {})", e.scope) };
+                    println!("Signed in to {name}{scope}. Leeway renews the sign-in as it runs out.");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Sign-in to {name} failed: {e}");
+                    1
+                }
+            }
+        }
+        McpCmd::Logout { .. } => match leeway_mcp::auth::logout(&url, &settings, &path) {
+            Ok((false, _)) => {
+                println!("{name} was not signed in.");
+                0
+            }
+            Ok((true, revoked)) => {
+                println!(
+                    "Signed out of {name}{}.",
+                    if revoked {
+                        " and revoked its tokens"
+                    } else {
+                        " on this computer (the server did not confirm a revocation)"
+                    }
+                );
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        },
+    }
 }
 
 /// Settings for a new session: the person's config.json, then flags. Picking a provider without a model picks that
@@ -251,7 +336,7 @@ fn serve(port: u16, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32>
     let registry: leeway_app::BaseRegistry = Arc::new(move |config: &Config, cwd: &Path, purpose: leeway_app::Use| {
         let mut r = registry(config, cwd, &extra)?;
         if purpose == leeway_app::Use::Session {
-            add_mcp(&mut r, &mcp_servers(config, cwd, &extra), cwd, false);
+            add_mcp(&mut r, &mcp_servers(config, cwd, &extra), cwd, &config.mcp_mode, false);
         }
         Ok(r)
     });
@@ -352,36 +437,52 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             }
             return Ok(0);
         }
-        Some(Cmd::Acp { allow_all }) => {
+        Some(Cmd::Acp { allow_all, login }) => {
+            if *login {
+                return Ok(login::login("chatgpt", false, None, false));
+            }
             let setup = acp::Setup {
                 config: new_config(&cli)?,
+                flags: flag_layer(&cli),
                 plugins: cli.plugins.clone(),
                 root: root.clone(),
-                ask: !allow_all,
+                ask: !*allow_all,
                 provider: None,
             };
             let stdin = std::io::stdin();
             acp::serve(stdin.lock(), Box::new(std::io::stdout()), setup);
             return Ok(0);
         }
-        Some(Cmd::Mcp) => {
+        Some(Cmd::Mcp { action }) => {
             let cfg = new_config(&cli)?;
             let servers = mcp_servers(&cfg, &cwd, &cli.plugins);
             if servers.is_empty() {
                 println!("No MCP servers. Add them under \"mcp_servers\" in {}.", leeway_core::config::home().join("config.json").display());
-                return Ok(0);
+                return Ok(if action.is_some() { 2 } else { 0 });
+            }
+            if let Some(action) = action {
+                return Ok(mcp_auth(action, &servers));
             }
             let c = leeway_mcp::connect(&servers, &cwd);
+            let default = leeway_mcp::Mode::parse(&cfg.mcp_mode).unwrap_or(leeway_mcp::Mode::Tools);
+            let store = leeway_mcp::auth::Store::load(&leeway_mcp::auth_path()).unwrap_or_default();
             for client in &c.clients {
-                let tools: Vec<String> = c
-                    .tools
-                    .iter()
-                    .filter(|t| t.server() == client.name)
-                    .map(|t| leeway_core::tool::Tool::spec(t.as_ref()).name)
-                    .collect();
-                println!("{}: {} tool(s)", client.name, tools.len());
+                let tools: Vec<&Arc<leeway_mcp::McpTool>> =
+                    c.tools.iter().filter(|t| t.server() == client.name).collect();
+                let mode = tools.first().and_then(|t| t.mode).unwrap_or(default);
+                let how = match mode {
+                    leeway_mcp::Mode::Tools => "",
+                    leeway_mcp::Mode::Code => ", code mode (the mcp command)",
+                    leeway_mcp::Mode::Both => ", as tools and in code mode",
+                };
+                let url = servers.get(&client.name).and_then(|v| v.get("url")).and_then(Value::as_str);
+                let signed = match url.and_then(|u| store.get(u)) {
+                    Some(e) if e.signed_in() => ", signed in",
+                    _ => "",
+                };
+                println!("{}: {} tool(s){how}{signed}", client.name, tools.len());
                 for t in tools {
-                    println!("  {t}");
+                    println!("  {}", leeway_core::tool::Tool::spec(t.as_ref()).name);
                 }
             }
             for f in &c.failures {
@@ -424,7 +525,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     };
     let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
     let mut reg = registry(&config, &workdir, &cli.plugins)?;
-    let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, cli.json);
+    let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, &config.mcp_mode, cli.json);
     let mut agent = Agent::new(config, session, reg)?;
     let cancel = agent.cancel_handle();
     let _ = ctrlc::set_handler(move || {

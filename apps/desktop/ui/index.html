@@ -95,11 +95,6 @@
         <div id="subtitle">Open a project or a session from the sidebar, or start a new one.</div>
       </div>
       <div class="head-tools">
-        <div id="detail-switch" class="segmented small" role="radiogroup" aria-label="Session detail" title="How much of the session to show (Ctrl+O to switch)">
-          <label title="Replies, with tool calls folded into summaries"><input type="radio" name="detail" value="normal"><span>Normal</span></label>
-          <label title="Also the model's reasoning, where the provider shows it"><input type="radio" name="detail" value="thinking"><span>Thinking</span></label>
-          <label title="Every tool call with its output, the reasoning, retries and each turn's status line"><input type="radio" name="detail" value="verbose"><span>Verbose</span></label>
-        </div>
         <div id="model-badge" class="badge hidden"></div>
       </div>
     </header>
@@ -140,6 +135,7 @@
       <div class="dlg-body">
         <nav class="tabs" role="tablist">
           <button type="button" role="tab" data-pane="model" class="tab active">Model</button>
+          <button type="button" role="tab" data-pane="session" class="tab">Session</button>
           <button type="button" role="tab" data-pane="appearance" class="tab">Appearance</button>
           <button type="button" role="tab" data-pane="tools" class="tab">Tools &amp; plugins</button>
         </nav>
@@ -183,6 +179,106 @@
           <button id="s-clear-key" type="button" class="danger link-btn">Remove saved key</button>
         </section>
 
+        <section class="pane hidden" data-pane="session">
+          <div class="setting">
+            <span class="label">Default transcript view</span>
+            <p class="help">How much of a session the chat shows. Every session opens in this view; Ctrl+O switches to the next one and keeps it.</p>
+            <div class="choices" role="radiogroup" aria-label="Default transcript view">
+              <label class="choice">
+                <input type="radio" name="s-detail" value="normal">
+                <span class="choice-box">
+                  <svg class="mini" viewBox="0 0 160 92" aria-hidden="true">
+                    <rect class="m-user" x="92" y="6" width="62" height="12" rx="6"/>
+                    <rect class="m-row" x="6" y="26" width="76" height="10" rx="5"/><path class="m-chev" d="M12 29l3 2-3 2"/>
+                    <rect class="m-line" x="6" y="46" width="140" height="5" rx="2.5"/>
+                    <rect class="m-line" x="6" y="56" width="128" height="5" rx="2.5"/>
+                    <rect class="m-line" x="6" y="66" width="96" height="5" rx="2.5"/>
+                  </svg>
+                  <strong>Normal</strong>
+                  <span class="help">Your messages and the replies. Each run of tool calls is folded into one row, like “Ran 3 commands”, that you can open.</span>
+                </span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="s-detail" value="thinking">
+                <span class="choice-box">
+                  <svg class="mini" viewBox="0 0 160 92" aria-hidden="true">
+                    <rect class="m-user" x="92" y="6" width="62" height="12" rx="6"/>
+                    <rect class="m-row" x="6" y="26" width="76" height="10" rx="5"/><path class="m-chev" d="M12 29l3 2-3 2"/>
+                    <rect class="m-think-bar" x="6" y="42" width="2" height="20"/>
+                    <rect class="m-think" x="12" y="44" width="110" height="4" rx="2"/>
+                    <rect class="m-think" x="12" y="53" width="86" height="4" rx="2"/>
+                    <rect class="m-line" x="6" y="70" width="140" height="5" rx="2.5"/>
+                    <rect class="m-line" x="6" y="80" width="104" height="5" rx="2.5"/>
+                  </svg>
+                  <strong>Thinking</strong>
+                  <span class="help">Normal, plus the model’s reasoning before it answers, where the provider shares it.</span>
+                </span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="s-detail" value="verbose">
+                <span class="choice-box">
+                  <svg class="mini" viewBox="0 0 160 92" aria-hidden="true">
+                    <rect class="m-user" x="92" y="6" width="62" height="12" rx="6"/>
+                    <rect class="m-think-bar" x="6" y="24" width="2" height="12"/>
+                    <rect class="m-think" x="12" y="27" width="96" height="4" rx="2"/>
+                    <rect class="m-card" x="6" y="41" width="148" height="28" rx="4"/>
+                    <rect class="m-line" x="12" y="46" width="60" height="4" rx="2"/>
+                    <rect class="m-out" x="7" y="54" width="146" height="14"/>
+                    <rect class="m-dim" x="12" y="58" width="104" height="3" rx="1.5"/>
+                    <rect class="m-dim" x="12" y="63" width="80" height="3" rx="1.5"/>
+                    <rect class="m-status" x="6" y="76" width="120" height="3" rx="1.5"/>
+                    <rect class="m-line" x="6" y="84" width="88" height="5" rx="2.5"/>
+                  </svg>
+                  <strong>Verbose</strong>
+                  <span class="help">Everything: each tool call opened with its input and output, the reasoning, retries, notes and a status line after each turn.</span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setting">
+            <span class="label">Transcript width</span>
+            <div class="segmented" role="radiogroup" aria-label="Transcript width">
+              <label><input type="radio" name="s-width" value="narrow"><span>Narrow</span></label>
+              <label><input type="radio" name="s-width" value="medium"><span>Medium</span></label>
+              <label><input type="radio" name="s-width" value="wide"><span>Wide</span></label>
+            </div>
+            <p class="help">How wide messages run. Narrow is easiest to read; wide fits long code lines and tables.</p>
+          </div>
+
+          <div class="setting">
+            <span class="label">Prompt suggestions</span>
+            <label class="check"><input id="s-suggest" type="checkbox"> Suggest my next message</label>
+            <p class="help">After each turn the model guesses what you might send next and shows it in the message box. Press Tab to use it, or just type. Each suggestion is one small extra model call, so it adds a little to the session’s cost.</p>
+          </div>
+
+          <div class="setting">
+            <span class="label">Permissions</span>
+            <div class="choices two" role="radiogroup" aria-label="Permissions">
+              <label class="choice">
+                <input type="radio" name="s-perm" value="ask">
+                <span class="choice-box"><strong>Ask before each tool call</strong><span class="help">The session stops at every command or file change until you allow it.</span></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="s-perm" value="auto">
+                <span class="choice-box"><strong>Run tools without asking</strong><span class="help">The agent works on its own. Stop it at any time with the stop button.</span></span>
+              </label>
+            </div>
+            <p class="help">Commands run with your permissions in the working folder. There is no sandbox. This applies to open sessions too.</p>
+          </div>
+
+          <div class="setting">
+            <label class="label" for="s-archive">Archive inactive sessions</label>
+            <select id="s-archive">
+              <option value="0">Never</option>
+              <option value="7">After 7 days without activity</option>
+              <option value="30">After 30 days without activity</option>
+              <option value="90">After 90 days without activity</option>
+            </select>
+            <p class="help">Archived sessions leave the sidebar; tick Archived in the Sessions panel to see them and bring one back. The open session is never archived.</p>
+          </div>
+        </section>
+
         <section class="pane hidden" data-pane="appearance">
           <div class="setting">
             <span class="label">Theme</span>
@@ -193,16 +289,7 @@
             </div>
           </div>
 
-          <div class="setting">
-            <span class="label">Session detail</span>
-            <div class="segmented" role="radiogroup" aria-label="Session detail">
-              <label><input type="radio" name="a-detail" value="normal"><span>Normal</span></label>
-              <label><input type="radio" name="a-detail" value="thinking"><span>Thinking</span></label>
-              <label><input type="radio" name="a-detail" value="verbose"><span>Verbose</span></label>
-            </div>
-            <p id="a-detail-help" class="help"></p>
-          </div>
-
+          <h3 class="pane-h">Text</h3>
           <div class="setting">
             <label class="label" for="a-chat-font">Chat font</label>
             <div class="font-pick">
@@ -211,7 +298,21 @@
             </div>
             <input id="a-chat-custom" class="hidden" type="text" spellcheck="false" placeholder="Name of a font installed on this computer">
           </div>
+          <div class="setting">
+            <span class="label">Line spacing</span>
+            <div class="segmented" role="radiogroup" aria-label="Line spacing">
+              <label><input type="radio" name="a-leading" value="compact"><span>Compact</span></label>
+              <label><input type="radio" name="a-leading" value="normal"><span>Normal</span></label>
+              <label><input type="radio" name="a-leading" value="relaxed"><span>Relaxed</span></label>
+            </div>
+          </div>
+          <div class="preview" aria-label="Text preview">
+            <div class="prose">
+              <p><strong>Preview.</strong> The agent reads <code>src/main.rs</code>, runs the tests and explains what it changed, in sentences you can read without squinting.</p>
+            </div>
+          </div>
 
+          <h3 class="pane-h">Code</h3>
           <div class="setting">
             <label class="label" for="a-code-font">Code font</label>
             <div class="font-pick">
@@ -220,22 +321,46 @@
             </div>
             <input id="a-code-custom" class="hidden" type="text" spellcheck="false" placeholder="Name of a font installed on this computer">
           </div>
-
-          <div class="preview" aria-label="Preview">
-            <div class="prose">
-              <p><strong>Preview.</strong> The agent reads <code>src/main.rs</code>, runs the tests and explains what it changed, in sentences you can read without squinting.</p>
+          <div class="code-themes">
+            <div class="setting">
+              <label class="label" for="a-code-light">In the light theme</label>
+              <select id="a-code-light" class="code-theme-pick"></select>
+              <div class="code code-sample" data-scheme="light"><pre><code><span class="tok-k">fn</span> retry(tries: <span class="tok-k">u32</span>) {
+    <span class="tok-c">// Try three times at most.</span>
+    <span class="tok-k">let</span> wait = <span class="tok-n">250</span> * tries;
+    agent.run(<span class="tok-s">"fix the test"</span>)?;
+}
+<span class="tok-del">-    let limit = 2;</span>
+<span class="tok-add">+    let limit = 3;</span></code></pre></div>
             </div>
-            <div class="code"><div class="code-head"><span class="lang">rust</span></div><pre><code><span class="tok-k">fn</span> main() {
-    <span class="tok-c">// Ask the model, run its tools, repeat.</span>
-    <span class="tok-k">let</span> answer = agent.run(<span class="tok-s">"fix the failing test"</span>)?;
-}</code></pre></div>
+            <div class="setting">
+              <label class="label" for="a-code-dark">In the dark theme</label>
+              <select id="a-code-dark" class="code-theme-pick"></select>
+              <div class="code code-sample" data-scheme="dark"><pre><code><span class="tok-k">fn</span> retry(tries: <span class="tok-k">u32</span>) {
+    <span class="tok-c">// Try three times at most.</span>
+    <span class="tok-k">let</span> wait = <span class="tok-n">250</span> * tries;
+    agent.run(<span class="tok-s">"fix the test"</span>)?;
+}
+<span class="tok-del">-    let limit = 2;</span>
+<span class="tok-add">+    let limit = 3;</span></code></pre></div>
+            </div>
           </div>
+
+          <h3 class="pane-h">Accessibility</h3>
+          <div class="setting">
+            <label class="check"><input id="a-contrast" type="checkbox"> Increase contrast</label>
+            <p class="help">Darker secondary text and stronger borders, in both themes.</p>
+          </div>
+          <div class="setting">
+            <label class="check"><input id="a-motion" type="checkbox"> Reduce motion</label>
+            <p class="help">No animations: no pulsing dots, blinking cursor or sliding panels. The window also does this when the computer asks for less motion.</p>
+          </div>
+
           <p class="help">Changes show straight away. Save keeps them; Cancel puts the old look back.</p>
         </section>
 
         <section class="pane hidden" data-pane="tools">
-          <label class="check"><input id="s-approve" type="checkbox"> Ask before each tool call runs</label>
-          <p class="help">Commands run with your permissions in the working folder. There is no sandbox.</p>
+          <p class="help">Whether tools ask before they run is under Session.</p>
           <fieldset id="s-plugins">
             <legend>Plugins</legend>
           </fieldset>

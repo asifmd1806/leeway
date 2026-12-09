@@ -12,14 +12,15 @@ length, and code in its own font.
 ## What it does
 
 - **Chat:** one view per session. Replies appear as they stream, with Markdown shown as headings, lists, tables,
-  quotes and code blocks (each with a Copy button and quiet, monochrome highlighting). Links are shown but not
+  quotes and code blocks (each with a Copy button, and colors you choose for each theme). Links are shown but not
   followed: clicking one copies its address. Each tool call is a card that opens to show the command and its
   output, and the meter line (turn, context, tokens, cost, time) updates after every model turn. How much of the
-  session the chat shows is up to you: see [Detail levels](#detail-levels).
+  session the chat shows is up to you: see [Transcript view](#transcript-view).
 - **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
   [Projects](#projects).
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
-  folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it.
+  folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it, and
+  sessions can be archived by themselves after a quiet spell. See [Session settings](#session-settings).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
@@ -27,16 +28,20 @@ length, and code in its own font.
 - **Stop:** interrupts the current turn, the way Ctrl-C does in the CLI.
 - **Undo and Compact:** take back the last message and the file changes after it, or summarize the older part of
   the conversation now. Typing `/undo` or `/compact` does the same. See [Sessions](sessions.md#undo).
-- **Approval:** an optional "Ask before each tool call runs" switch holds every tool call until you press Allow or
-  Decline.
-- **Appearance:** theme, session detail, chat font and code font, with their sizes. See [Appearance](#appearance).
+- **Approval:** with "Ask before each tool call" chosen in Settings > Session, every tool call waits until you press
+  Allow or Decline.
+- **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
+  takes it.
+- **Appearance:** theme, fonts and sizes for chat text and code, code colors for the light and dark themes, line
+  spacing, and accessibility choices. See [Appearance](#appearance).
 
-## Detail levels
+## Transcript view
 
-The switch above the chat sets how much of a session you see, like the transcript view in Claude Desktop. Ctrl+O
-(Cmd+O on a Mac) steps through the three, and the choice is kept for next time.
+Settings > Session > Default transcript view sets how much of a session you see, like the transcript view in Claude
+Desktop. Each choice there has a small picture of what it shows. Ctrl+O (Cmd+O on a Mac) steps to the next view and
+keeps it as the default; a short note says which view is on.
 
-| Level | Shows |
+| View | Shows |
 | --- | --- |
 | **Normal** | Your messages and the agent's replies in full. Each run of tool calls is folded into one row ("Ran 3 commands, used edit_file") that opens to list the calls; a call waiting for your approval opens it by itself. |
 | **Thinking** | Normal, plus the model's reasoning, where the provider shows it, as a "Thought" block you can fold. Tool calls stay folded. |
@@ -44,7 +49,23 @@ The switch above the chat sets how much of a session you see, like the transcrip
 
 Reasoning shows when the provider sends readable text: Anthropic, Vertex and Bedrock thinking, and OpenAI reasoning
 summaries. Encrypted or redacted reasoning has nothing to show. `openai-chat` servers that stream reasoning (DeepSeek, OpenRouter) show it while it streams, but don't keep it in the transcript, so a resumed session shows none. Resumed sessions show their reasoning too, as long
-as `keep_reasoning` is on (the default). Switching levels only changes what is shown; nothing is sent again.
+as `keep_reasoning` is on (the default). Switching views only changes what is shown; nothing is sent again.
+
+## Session settings
+
+Settings > Session has the choices about sessions:
+
+- **Default transcript view:** Normal, Thinking or Verbose, as above.
+- **Transcript width:** Narrow, Medium (the default) or Wide: how wide messages and the message box run. Wide suits
+  long code lines and tables.
+- **Prompt suggestions:** off by default. When on, after each finished turn the model is asked for a likely next
+  message, which shows greyed out in the empty message box; Tab takes it, typing anything ignores it. Each
+  suggestion is one small extra model call on the session's model, counted in the session's cost.
+- **Permissions:** "Ask before each tool call" or "Run tools without asking" (the default). It applies to open
+  sessions straight away. Commands run with your permissions in the working folder; there is no sandbox.
+- **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
+  checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
+  are kept: tick Archived in the Sessions panel to see them and bring one back.
 
 ## The sidebar
 
@@ -87,17 +108,22 @@ starts a session in one (see the [CLI reference](cli.md)).
 
 ## Appearance
 
-Settings (Ctrl+, or Cmd+,) has three sections: Model, Appearance, and Tools & plugins (tool approval, plugins and
-MCP server sign-ins). Appearance has:
+Settings (Ctrl+, or Cmd+,) has four sections: Model, Session (see [Session settings](#session-settings)),
+Appearance, and Tools & plugins (plugins and MCP server sign-ins). Appearance has:
 
 - **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button near the bottom of the
   rail steps through the three.
-- **Chat font and size:** for messages and the box you type in. Inter (the default), IBM Plex Sans, Source Serif,
-  the system's sans-serif or serif, or any font installed on the computer, by name. Sizes 13 to 22 px (15 by default).
-- **Code font and size:** for code blocks, commands and tool output. JetBrains Mono (the default), IBM Plex Mono,
-  the system's monospace, or any installed font, by name. Sizes 11 to 20 px (13 by default).
+- **Text:** the chat font and size, for messages and the box you type in: Inter (the default), IBM Plex Sans,
+  Source Serif, the system's sans-serif or serif, or any font installed on the computer, by name, at 13 to 22 px
+  (15 by default). Line spacing: Compact, Normal or Relaxed.
+- **Code:** the code font and size, for code blocks, commands and tool output: JetBrains Mono (the default), IBM
+  Plex Mono, the system's monospace, or any installed font, by name, at 11 to 20 px (13 by default). Code colors are
+  chosen separately for the light and the dark theme, each with a sample: Monochrome (shades of grey, the default),
+  Quiet color, Vivid, or High contrast.
+- **Accessibility:** Increase contrast (darker secondary text and stronger borders) and Reduce motion (no
+  animations; the window also does this when the computer asks for less motion).
 
-Changes show as you make them, with a preview in the panel. Save keeps them; Cancel puts the old look back. The
+Changes show as you make them, with previews in the panel. Save keeps them; Cancel puts the old look back. The
 choices are kept in `desktop.json` with the other settings, so the desktop app and `leeway serve` look the same. The
 bundled fonts ship inside both binaries (about 400 KB, Latin characters), so they look the same on every system and
 need no network; text in other scripts falls back to the system's fonts.
@@ -233,8 +259,11 @@ read them. A key already set in the environment works too, and the Settings pane
 | `apps/desktop/tauri.conf.json` | Window, security policy and bundle settings |
 
 The look lives in `style.css` as CSS variables: colours (`--bg`, `--surface`, `--text`, `--text-2`, `--text-3`,
-`--border`...) for each theme, and `--font-chat`, `--font-code`, `--size-chat` and `--size-code`, which `app.js` sets
-from the Appearance settings. A new theme is another block of colour variables. The Settings panel's sections are
+`--border`...) for each theme, and `--font-chat`, `--font-code`, `--size-chat`, `--size-code`, `--leading` and
+`--measure` (the chat width), which `app.js` sets from the Appearance and Session settings. A new theme is another
+block of colour variables. Code colors are blocks of `--code-*` variables, one for each palette and theme
+(`[data-code="vivid"][data-scheme="dark"]`); a new palette is two more blocks and an entry in `CODE_THEMES` in
+`app.js` and in `settings.rs`. The Settings panel's sections are
 tabs in `index.html`, so a new section is a tab and a pane.
 
 The backend registers its own `Hook` (the same extension point plugins use) to report the meter and to hold tool

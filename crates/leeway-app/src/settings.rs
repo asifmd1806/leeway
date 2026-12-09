@@ -87,7 +87,8 @@ pub struct Appearance {
     pub code_font: String,
     /// Code size in CSS pixels.
     pub code_size: u32,
-    /// How code is colored in the light theme: `quiet`, `mono`, `vivid` or `contrast`.
+    /// How code is colored in the light theme: `mono` (shades of grey, the window's own look), `quiet` (soft
+    /// colors), `vivid` or `contrast` (the strongest colors, for reading at a distance or with low vision).
     pub code_light: String,
     /// How code is colored in the dark theme, from the same choices.
     pub code_dark: String,
@@ -99,7 +100,7 @@ pub struct Appearance {
     pub high_contrast: bool,
 }
 
-const CODE_THEMES: &[&str] = &["quiet", "mono", "vivid", "contrast"];
+const CODE_THEMES: &[&str] = &["mono", "quiet", "vivid", "contrast"];
 
 impl Default for Appearance {
     fn default() -> Appearance {
@@ -109,8 +110,8 @@ impl Default for Appearance {
             chat_size: 15,
             code_font: "jetbrains-mono".into(),
             code_size: 13,
-            code_light: "quiet".into(),
-            code_dark: "quiet".into(),
+            code_light: "mono".into(),
+            code_dark: "mono".into(),
             line_spacing: "normal".into(),
             reduce_motion: false,
             high_contrast: false,
@@ -346,7 +347,7 @@ mod tests {
         assert_eq!(a.chat_size, 22);
         assert_eq!(a.code_font, "jetbrains-mono");
         assert_eq!(a.code_size, 11);
-        assert_eq!((a.code_light.as_str(), a.code_dark.as_str()), ("quiet", "vivid"));
+        assert_eq!((a.code_light.as_str(), a.code_dark.as_str()), ("mono", "vivid"));
         assert_eq!(a.line_spacing, "normal");
         assert!(a.reduce_motion);
         // Older desktop.json files have no appearance or session choices and get the defaults.

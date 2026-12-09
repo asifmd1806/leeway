@@ -36,8 +36,20 @@ const FONTS = {
 };
 const SIZES = { chat: [13, 14, 15, 16, 17, 18, 20, 22], code: [11, 12, 13, 14, 15, 16, 18, 20] };
 const DEFAULT_LOOK = {
-  theme: "system", chat_font: "inter", chat_size: 15, code_font: "jetbrains-mono", code_size: 13, transcript: "normal",
+  theme: "system", chat_font: "inter", chat_size: 15, code_font: "jetbrains-mono", code_size: 13,
+  code_light: "mono", code_dark: "mono", line_spacing: "normal", reduce_motion: false, high_contrast: false,
 };
+// How code blocks are colored, chosen separately for the light and the dark theme (the palettes are in style.css).
+const CODE_THEMES = [
+  { id: "mono", label: "Monochrome" },
+  { id: "quiet", label: "Quiet color" },
+  { id: "vivid", label: "Vivid" },
+  { id: "contrast", label: "High contrast" },
+];
+const LEADING = { compact: "1.5", normal: "1.7", relaxed: "1.9" };
+// Session choices the window applies: the transcript view and the chat width (the others are the backend's).
+const DEFAULT_SESSION = { transcript: "normal", width: "medium", suggestions: false, archive_after_days: 0 };
+const WIDTHS = { narrow: 40, medium: 48, wide: 64 };
 const OTHER = "__other__";
 
 // A font id, or the family name of an installed font (cleaned by the backend too).
@@ -63,11 +75,6 @@ function fontStack(kind, value) {
 // calls are grouped, so switching levels re-lays the chat without asking the backend again.
 
 const DETAILS = ["normal", "thinking", "verbose"];
-const DETAIL_HELP = {
-  normal: "Replies in full, with each run of tool calls folded into one row you can open.",
-  thinking: "Also the model's reasoning, where the provider shows it. Tool calls stay folded.",
-  verbose: "Every tool call opened with its arguments and output, the reasoning, retries, harness notes and the status line after each turn.",
-};
 const RANK = { normal: 0, thinking: 1, verbose: 2 };
 const view = {
   detail: "normal",
@@ -79,7 +86,6 @@ const shown = (level) => RANK[view.detail] >= RANK[level];
 
 function setDetail(d) {
   const next = DETAILS.includes(d) ? d : "normal";
-  document.querySelectorAll('input[name="detail"]').forEach((r) => (r.checked = r.value === next));
   if (next === view.detail && $("chat").dataset.detail === next) return;
   view.detail = next;
   $("chat").dataset.detail = next;
@@ -189,12 +195,25 @@ function updateGroup(g) {
   g.node.classList.toggle("waiting", waiting);
 }
 
+const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+let currentLook = DEFAULT_LOOK;
+
 function applyAppearance(look) {
   const a = { ...DEFAULT_LOOK, ...(look || {}) };
-  setDetail(a.transcript);
+  currentLook = a;
   const root = document.documentElement;
   if (a.theme === "light" || a.theme === "dark") root.dataset.theme = a.theme;
   else delete root.dataset.theme;
+  // The theme in use (System resolved), so the code palette for that theme applies.
+  const scheme = a.theme === "light" || a.theme === "dark" ? a.theme : darkQuery?.matches ? "dark" : "light";
+  root.dataset.scheme = scheme;
+  root.dataset.code = scheme === "dark" ? a.code_dark : a.code_light;
+  for (const sample of document.querySelectorAll(".code-sample")) {
+    sample.dataset.code = sample.dataset.scheme === "dark" ? a.code_dark : a.code_light;
+  }
+  root.style.setProperty("--leading", LEADING[a.line_spacing] || LEADING.normal);
+  root.classList.toggle("reduce-motion", !!a.reduce_motion);
+  root.classList.toggle("high-contrast", !!a.high_contrast);
   root.style.setProperty("--font-chat", fontStack("chat", a.chat_font));
   root.style.setProperty("--font-code", fontStack("code", a.code_font));
   root.style.setProperty("--size-chat", `${a.chat_size}px`);
@@ -213,10 +232,27 @@ function applyAppearance(look) {
   }
 }
 
+darkQuery?.addEventListener?.("change", () => applyAppearance(currentLook));
+
+// The transcript view and how wide the chat runs.
+function applySession(prefs) {
+  const p = { ...DEFAULT_SESSION, ...(prefs || {}) };
+  setDetail(p.transcript);
+  document.documentElement.style.setProperty("--measure", String(WIDTHS[p.width] || WIDTHS.medium));
+  try {
+    localStorage.setItem("leeway-session", JSON.stringify({ transcript: p.transcript, width: p.width }));
+  } catch (_) {}
+}
+
 try {
   applyAppearance(JSON.parse(localStorage.getItem("leeway-appearance") || "null"));
 } catch (_) {
   applyAppearance(null);
+}
+try {
+  applySession(JSON.parse(localStorage.getItem("leeway-session") || "null"));
+} catch (_) {
+  applySession(null);
 }
 
 // ---- transport -----------------------------------------------------------------------------------------------------
@@ -304,6 +340,7 @@ const state = {
   thoughtText: "",
   thoughtFrame: 0,
   savedLook: null,  // the look to go back to when Settings is cancelled
+  suggestion: null, // the suggested next message shown in the empty message box
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -976,6 +1013,10 @@ function onEvent(ev) {
       if (ev.meter) $("meter").textContent = meterText(ev.meter);
       refreshSessions();
       break;
+    case "suggestion":
+      $("meter").textContent = meterText(ev.meter);
+      showSuggestion(ev.text);
+      break;
     case "turn_end":
       endStream();
       setBusy(false);
@@ -1058,6 +1099,7 @@ async function refreshSessions() {
 
 function showOpened(o) {
   showChatView();
+  clearSuggestion();
   state.worker = o.worker;
   state.sessionId = o.session_id;
   state.projectId = o.project || null;
@@ -1114,9 +1156,40 @@ function fitInput() {
   t.style.height = `${Math.min(t.scrollHeight, window.innerHeight * 0.4)}px`;
 }
 
+// ---- prompt suggestions ----------------------------------------------------------------------------------------------
+// With Settings > Session > Prompt suggestions on, the backend sends a likely next message after each turn. It shows
+// in the empty message box as its placeholder; Tab takes it, typing anything else ignores it.
+
+const PLACEHOLDER = "Message the agent";
+
+function showSuggestion(text) {
+  const input = $("input");
+  if (state.busy || !state.worker || input.value.trim() || !text) return;
+  state.suggestion = text;
+  input.placeholder = `${text}   (Tab to use)`;
+  input.classList.add("suggesting");
+}
+
+function clearSuggestion() {
+  state.suggestion = null;
+  $("input").placeholder = PLACEHOLDER;
+  $("input").classList.remove("suggesting");
+}
+
+function takeSuggestion() {
+  const input = $("input");
+  if (!state.suggestion || input.value) return false;
+  input.value = state.suggestion;
+  clearSuggestion();
+  fitInput();
+  input.setSelectionRange(input.value.length, input.value.length);
+  return true;
+}
+
 async function send() {
   const text = $("input").value.trim();
   if (!text || state.busy || !state.worker) return;
+  clearSuggestion();
   $("input").value = "";
   fitInput();
   if (text === "/undo" || text === "/compact") return runCommand(text.slice(1));
@@ -1192,13 +1265,40 @@ function fillFontPicker(kind, value, size) {
   sizes.value = String(size);
 }
 
+const checkRadio = (name, value) => document.querySelectorAll(`input[name="${name}"]`).forEach((r) => (r.checked = r.value === value));
+const radioValue = (name, fallback) => document.querySelector(`input[name="${name}"]:checked`)?.value || fallback;
+
 function fillAppearance(look) {
   const a = { ...DEFAULT_LOOK, ...(look || {}) };
-  document.querySelectorAll('input[name="a-theme"]').forEach((r) => (r.checked = r.value === a.theme));
-  document.querySelectorAll('input[name="a-detail"]').forEach((r) => (r.checked = r.value === a.transcript));
-  $("a-detail-help").textContent = DETAIL_HELP[a.transcript] || DETAIL_HELP.normal;
+  checkRadio("a-theme", a.theme);
+  checkRadio("a-leading", a.line_spacing);
   fillFontPicker("chat", a.chat_font, a.chat_size);
   fillFontPicker("code", a.code_font, a.code_size);
+  for (const scheme of ["light", "dark"]) {
+    const sel = $(`a-code-${scheme}`);
+    sel.replaceChildren(...CODE_THEMES.map((t) => new Option(t.label, t.id)));
+    sel.value = a[`code_${scheme}`];
+  }
+  $("a-contrast").checked = !!a.high_contrast;
+  $("a-motion").checked = !!a.reduce_motion;
+}
+
+function fillSession(prefs, approve) {
+  const p = { ...DEFAULT_SESSION, ...(prefs || {}) };
+  checkRadio("s-detail", p.transcript);
+  checkRadio("s-width", p.width);
+  checkRadio("s-perm", approve ? "ask" : "auto");
+  $("s-suggest").checked = !!p.suggestions;
+  $("s-archive").value = String(p.archive_after_days || 0);
+}
+
+function readSession() {
+  return {
+    transcript: radioValue("s-detail", DEFAULT_SESSION.transcript),
+    width: radioValue("s-width", DEFAULT_SESSION.width),
+    suggestions: $("s-suggest").checked,
+    archive_after_days: parseInt($("s-archive").value, 10) || 0,
+  };
 }
 
 function readAppearance() {
@@ -1212,7 +1312,11 @@ function readAppearance() {
     chat_size: parseInt($("a-chat-size").value, 10) || DEFAULT_LOOK.chat_size,
     code_font: font("code"),
     code_size: parseInt($("a-code-size").value, 10) || DEFAULT_LOOK.code_size,
-    transcript: document.querySelector('input[name="a-detail"]:checked')?.value || DEFAULT_LOOK.transcript,
+    code_light: $("a-code-light").value || DEFAULT_LOOK.code_light,
+    code_dark: $("a-code-dark").value || DEFAULT_LOOK.code_dark,
+    line_spacing: radioValue("a-leading", DEFAULT_LOOK.line_spacing),
+    reduce_motion: $("a-motion").checked,
+    high_contrast: $("a-contrast").checked,
   };
 }
 
@@ -1221,9 +1325,12 @@ function previewAppearance() {
     const other = $(`a-${kind}-font`).value === OTHER;
     $(`a-${kind}-custom`).classList.toggle("hidden", !other);
   }
-  const look = readAppearance();
-  $("a-detail-help").textContent = DETAIL_HELP[look.transcript];
-  applyAppearance(look);
+  applyAppearance(readAppearance());
+}
+
+// The transcript view and width show straight away behind the dialog, like the look does.
+function previewSession() {
+  applySession(readSession());
 }
 
 function fillSettings() {
@@ -1240,7 +1347,6 @@ function fillSettings() {
   $("s-key-env").value = s.api_key_env || "";
   $("s-effort").value = s.reasoning_effort || "";
   $("s-max-cost").value = s.max_cost_usd ?? "";
-  $("s-approve").checked = !!s.approve_tools;
   $("s-key").value = "";
   const fs = $("s-plugins");
   fs.querySelectorAll("label").forEach((l) => l.remove());
@@ -1254,6 +1360,7 @@ function fillSettings() {
     fs.appendChild(l);
   }
   fillAppearance(s.appearance);
+  fillSession(s.session, s.approve_tools);
   $("s-error").classList.add("hidden");
   updateKeyStatus();
   fillMcp();
@@ -1320,8 +1427,9 @@ function readSettings() {
     reasoning_effort: $("s-effort").value || null,
     max_cost_usd: Number.isFinite(cost) && cost > 0 ? cost : null,
     plugins: [...$("s-plugins").querySelectorAll("input:checked")].map((c) => c.value),
-    approve_tools: $("s-approve").checked,
+    approve_tools: radioValue("s-perm", "auto") === "ask",
     appearance: readAppearance(),
+    session: readSession(),
   };
 }
 
@@ -1352,7 +1460,10 @@ async function saveSettings(keys) {
     state.info = await invoke("save_settings", { settings: readSettings(), keys });
     state.savedLook = state.info.settings.appearance;
     applyAppearance(state.savedLook);
+    applySession(state.info.settings.session);
+    if (!state.info.settings.session?.suggestions) clearSuggestion();
     $("settings").close();
+    refreshSessions(); // archiving may have taken some off the list
     toast("Settings saved. New sessions use them.");
   } catch (e) {
     $("s-error").textContent = String(e);
@@ -1383,15 +1494,16 @@ async function cycleTheme() {
   }
 }
 
-// The switch above the chat and Ctrl+O: change the detail level and keep it for next time.
+// Ctrl+O: the next transcript view, kept as the default (Settings > Session).
 async function chooseDetail(d) {
-  const look = { ...DEFAULT_LOOK, ...(state.info?.settings?.appearance || {}), transcript: d };
-  applyAppearance(look);
+  const session = { ...DEFAULT_SESSION, ...(state.info?.settings?.session || {}), transcript: d };
+  applySession(session);
+  toast(`Transcript view: ${d[0].toUpperCase()}${d.slice(1)}`, 1600);
   if (!state.info) return;
   try {
-    state.info = await invoke("save_settings", { settings: { ...state.info.settings, appearance: look }, keys: {} });
+    state.info = await invoke("save_settings", { settings: { ...state.info.settings, session }, keys: {} });
   } catch (e) {
-    toast(`Couldn't save the detail level: ${e}`, 6000);
+    toast(`Couldn't save the transcript view: ${e}`, 6000);
   }
 }
 
@@ -1402,9 +1514,12 @@ function cycleDetail() {
 // ---- wiring --------------------------------------------------------------------------------------------------------
 
 async function init() {
+  // projects.js loads after this file; wait for it, in case the backend answers first.
+  if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
   await listen("leeway://event", (e) => onEvent(e.payload));
   state.info = await call("get_app_info");
   applyAppearance(state.info.settings.appearance);
+  applySession(state.info.settings.session);
   $("version").textContent = `v${state.info.version}`;
   if (state.info.settings.last_workdir) $("workdir").value = state.info.settings.last_workdir;
   refreshSessions();
@@ -1424,8 +1539,15 @@ async function init() {
     e.preventDefault();
     send();
   });
-  $("input").addEventListener("input", fitInput);
+  $("input").addEventListener("input", () => {
+    if ($("input").value) clearSuggestion();
+    fitInput();
+  });
   $("input").addEventListener("keydown", (e) => {
+    if (e.key === "Tab" && !e.shiftKey && takeSuggestion()) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       send();
@@ -1451,13 +1573,18 @@ async function init() {
       cycleDetail();
     }
   });
-  document.querySelectorAll('input[name="detail"]').forEach((r) => r.addEventListener("change", () => chooseDetail(r.value)));
   document.querySelectorAll("#settings .tab").forEach((t) => t.addEventListener("click", () => showPane(t.dataset.pane)));
-  document.querySelectorAll('input[name="a-theme"], input[name="a-detail"]').forEach((r) => r.addEventListener("change", previewAppearance));
-  for (const id of ["a-chat-font", "a-chat-size", "a-code-font", "a-code-size"]) $(id).addEventListener("change", previewAppearance);
+  document.querySelectorAll('input[name="a-theme"], input[name="a-leading"]').forEach((r) => r.addEventListener("change", previewAppearance));
+  for (const id of ["a-chat-font", "a-chat-size", "a-code-font", "a-code-size", "a-code-light", "a-code-dark", "a-contrast", "a-motion"]) {
+    $(id).addEventListener("change", previewAppearance);
+  }
+  document.querySelectorAll('input[name="s-detail"], input[name="s-width"]').forEach((r) => r.addEventListener("change", previewSession));
   for (const id of ["a-chat-custom", "a-code-custom"]) $(id).addEventListener("input", previewAppearance);
   // Closing without saving puts the saved look back.
-  $("settings").addEventListener("close", () => applyAppearance(state.info?.settings?.appearance ?? state.savedLook));
+  $("settings").addEventListener("close", () => {
+    applyAppearance(state.info?.settings?.appearance ?? state.savedLook);
+    applySession(state.info?.settings?.session);
+  });
   $("s-provider").addEventListener("change", updateKeyStatus);
   $("s-key-env").addEventListener("input", updateKeyStatus);
   $("s-save").addEventListener("click", () => {

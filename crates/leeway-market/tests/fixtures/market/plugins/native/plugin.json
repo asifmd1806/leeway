@@ -1,0 +1,7 @@
+{
+  "name": "native",
+  "description": "A Leeway plugin folder",
+  "version": "0.1.0",
+  "tools": [{"name": "native_echo", "description": "Echo.", "parameters": {"type": "object", "properties": {}}, "command": ["cat"]}],
+  "hooks": {"post_turn": ["./notify.sh"]}
+}

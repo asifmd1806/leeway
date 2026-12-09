@@ -187,6 +187,15 @@ and Tests or Protein's Structure viewer and Jobs. Panels refresh when the tab op
 turn ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 
+## Plugins
+
+**Settings > Plugins** adds marketplaces (GitHub `owner/repo`, a git address, a folder or a `marketplace.json`
+address), lists what each offers with **Browse**, and installs plugins made for Claude Code, Codex, OpenCode, the Agent
+Plugins format or Leeway. Each installed plugin's card shows its skills, commands, agents, tools and MCP servers, and
+what Leeway leaves out of it, with **Turn off**, **Update** and **Uninstall**. A plugin with hooks lists the commands
+they would run, and they stay off until you press **Allow hooks**. Changes apply to new sessions. See
+[Plugins from other harnesses](plugins.md).
+
 ## The sidebar
 
 A thin rail of icons runs down the left edge. From the top:
@@ -233,8 +242,9 @@ starts a session in one (see the [CLI reference](cli.md)).
 
 ## Appearance
 
-Settings (Ctrl+, or Cmd+,) has five sections: Model, Session (see [Session settings](#session-settings)),
-Appearance, Tools & plugins (plugins and MCP server sign-ins) and Workbenches (see [Workbenches](#workbenches)).
+Settings (Ctrl+, or Cmd+,) has six sections: Model, Session (see [Session settings](#session-settings)),
+Appearance, Tools & plugins (plugin folders and MCP server sign-ins), Workbenches (see [Workbenches](#workbenches))
+and Plugins (see [Plugins](#plugins)).
 Appearance has:
 
 - **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button near the bottom of the
@@ -414,7 +424,7 @@ read them. A key already set in the environment works too, and the Settings pane
 | `apps/desktop/ui/` | The window: a React 19 app in TypeScript, built with Vite (`package.json`, with exact versions in `package-lock.json`) |
 | `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
 | `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app.ts` (sessions, transcript, pages, panels; backend events land here), `workbench.ts` (the side panel's workbench tabs) and `toast.ts` |
-| `apps/desktop/ui/src/components/` | The screens: `shell/` (rail, sidebar), `chat/` (header, transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity panel, workbench views), `settings/` (one file per section; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
+| `apps/desktop/ui/src/components/` | The screens: `shell/` (rail, sidebar), `chat/` (header, transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity panel, workbench views), `settings/` (one file per section, Plugins included; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
 | `apps/desktop/ui/src/styles/index.css` | Tailwind CSS, the colour variables for each theme, Markdown and code styles |
 | `apps/desktop/ui/public/fonts/` | The bundled fonts, each with its SIL Open Font License |
 | `apps/desktop/tauri.conf.json` | Window, security policy and bundle settings |

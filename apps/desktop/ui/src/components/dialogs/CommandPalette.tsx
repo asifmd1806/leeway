@@ -51,6 +51,7 @@ const PANES: [SettingsPane, string][] = [
   ["appearance", "Appearance"],
   ["tools", "Tools & plugins"],
   ["workbenches", "Workbenches"],
+  ["plugins", "Plugins"],
 ];
 
 export function CommandPalette() {

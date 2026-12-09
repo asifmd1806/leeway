@@ -2,6 +2,7 @@
 
 mod acp;
 mod login;
+mod plugin_cmd;
 mod tui;
 
 use clap::{Parser, Subcommand};
@@ -118,8 +119,13 @@ enum Cmd {
     },
     /// The skills a session started here is told about.
     Skills,
-    /// Plugins: compiled in, and plugin folders.
+    /// Plugins: compiled in, plugin folders, and those installed from marketplaces.
     Plugins,
+    /// Marketplaces and the plugins installed from them: Claude Code, Codex, OpenCode and Leeway plugins.
+    Plugin {
+        #[command(subcommand)]
+        action: Option<plugin_cmd::PluginCmd>,
+    },
     /// Workbenches: tools, skills, instructions and side panels for one kind of work (dev, protein).
     Workbench {
         #[command(subcommand)]
@@ -253,6 +259,9 @@ fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Reg
     for w in leeway_app::backend::session_workbenches(config) {
         r.install(&w.plugin, config)?;
     }
+    for p in leeway_app::backend::market_plugins() {
+        r.install(&p, config)?;
+    }
     Ok(r)
 }
 
@@ -268,6 +277,11 @@ fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Val
     }
     for w in leeway_app::backend::session_workbenches(config) {
         for (k, v) in w.plugin.mcp_servers() {
+            all.entry(k).or_insert(v);
+        }
+    }
+    for p in leeway_app::backend::market_plugins() {
+        for (k, v) in p.mcp_servers(cwd) {
             all.entry(k).or_insert(v);
         }
     }
@@ -536,7 +550,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 }
             }
             println!("Turn one on with \"plugins\": [NAME] in config.json, or --plugin NAME.");
+            plugin_cmd::list_installed(&leeway_market::Store::default())?;
             return Ok(0);
+        }
+        Some(Cmd::Plugin { action }) => {
+            return plugin_cmd::run(action.as_ref().unwrap_or(&plugin_cmd::PluginCmd::List), &cwd);
         }
         Some(Cmd::Workbench { action }) => return workbench_cmd(action.as_ref().unwrap_or(&WorkbenchCmd::List)),
         Some(Cmd::Providers) => {

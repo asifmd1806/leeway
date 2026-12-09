@@ -53,7 +53,17 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway sessions [--all] [--limit N]` | Sessions started in this directory, newest first: id, status, turns, cost and title. `--all` lists every directory's sessions and shows each one's directory. `--limit` defaults to 30. |
 | `leeway projects [--all]` | Projects made in the desktop or web app: name, id, pinned or archived, the number of chats, the working folder and the source folders. `--all` includes archived projects. |
 | `leeway skills` | The skills a session started here would be told about, or, if there are none, the directories searched. |
-| `leeway plugins` | The plugins compiled into this binary and the plugin folders found, each marked when it is on. |
+| `leeway plugins` | The plugins compiled into this binary, the plugin folders found, each marked when it is on, and the plugins installed from marketplaces. |
+| `leeway plugin [list]` | The plugins installed from marketplaces or folders (see [Plugins from other harnesses](plugins.md)): on or off, version, format, and whether their hooks are allowed. |
+| `leeway plugin marketplace add SOURCE` | Adds a marketplace: GitHub `owner/repo` (with `@ref`), a git address, a folder, a `marketplace.json` file or its https address. Reads Claude Code, Codex and Cursor marketplaces. |
+| `leeway plugin marketplace [list\|update [NAME]\|remove NAME]` | Lists the marketplaces added, fetches a fresh copy of one or all, or forgets one (its installed plugins stay). |
+| `leeway plugin browse [MARKETPLACE]` | The plugins a marketplace offers, which are installed, and why any can't be. |
+| `leeway plugin install SPEC [--allow-hooks]` | Installs `NAME@MARKETPLACE`, a `NAME` one marketplace offers, or a folder, `owner/repo`, git address or `npm:PACKAGE` without a marketplace. Copies files only; hooks wait until allowed, unless `--allow-hooks`. |
+| `leeway plugin show NAME` | What an installed plugin offers (skills, commands, agents, tools, MCP servers, hooks) and what Leeway leaves out. |
+| `leeway plugin hooks NAME [--allow\|--deny]` | Shows a plugin's hook commands, and allows them to run in new sessions or turns them off. |
+| `leeway plugin update [NAME]` | Refreshes the plugin's marketplace and installs its newest copy (every installed plugin when no name is given). |
+| `leeway plugin enable\|disable NAME` | Turns an installed plugin on or off for new sessions. |
+| `leeway plugin uninstall NAME` | Removes an installed plugin, its files and its data folder. |
 | `leeway workbench list` | The bundled and installed [workbenches](workbenches.md), with what each one adds. |
 | `leeway workbench install NAME\|FOLDER [--replace]` | Installs a bundled workbench by name, or a workbench folder, into `~/.leeway/workbenches/`. `--replace` updates one that is already installed. |
 | `leeway workbench uninstall NAME` | Removes an installed workbench. |

@@ -65,6 +65,12 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
                 servers.entry(k).or_insert(v);
             }
         }
+        for p in market_plugins() {
+            r.install(&p, config)?;
+            for (k, v) in p.mcp_servers(cwd) {
+                servers.entry(k).or_insert(v);
+            }
+        }
         if purpose == Use::Session && !servers.is_empty() {
             let c = leeway_mcp::connect(&servers, cwd);
             if let Err(e) = c.register(&mut r, &config.mcp_mode) {
@@ -90,6 +96,11 @@ fn err(e: impl std::fmt::Display) -> String {
 
 fn home() -> PathBuf {
     leeway_core::config::home()
+}
+
+/// The person's home folder, for plugin sources given as a relative path.
+fn dirs_home() -> PathBuf {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -293,7 +304,25 @@ fn mcp_servers(config: &Config, cwd: &Path) -> serde_json::Map<String, Value> {
             all.entry(k).or_insert(v);
         }
     }
+    for p in market_plugins() {
+        for (k, v) in p.mcp_servers(cwd) {
+            all.entry(k).or_insert(v);
+        }
+    }
     all
+}
+
+/// The plugins installed from marketplaces (or folders) that are on (`leeway plugin install`, Settings > Plugins).
+/// One that no longer reads is left out, with a line on stderr, so the session still opens.
+pub fn market_plugins() -> Vec<leeway_market::MarketPlugin> {
+    let mut out = vec![];
+    for p in leeway_market::Store::default().enabled() {
+        match p {
+            Ok(p) => out.push(p),
+            Err(e) => eprintln!("leeway: {e}; the session goes on without it"),
+        }
+    }
+    out
 }
 
 /// The installed workbenches a session with `config` uses. One that was removed, or no longer reads, is left out
@@ -852,6 +881,45 @@ impl Backend {
         Ok(w.info())
     }
 
+    /// Settings > Plugins: marketplaces and the plugins installed from them (or from a folder). `action` is one of
+    /// `list`, `add_marketplace {source}`, `remove_marketplace {name}`, `update_marketplace {name}`,
+    /// `browse {name}`, `install {spec}`, `uninstall {id}`, `update {id}`, `set_enabled {id, enabled}` and
+    /// `allow_hooks {id, allowed}`. Installing copies files only; a plugin's hooks run only after `allow_hooks`,
+    /// which the person presses in Settings. New sessions get the changes; open ones keep what they started with.
+    pub fn plugin_market(&self, action: &str, args: Value) -> Res<Value> {
+        let store = leeway_market::Store::default();
+        let s = |k: &str| -> Res<String> {
+            args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+        };
+        let b = |k: &str| args.get(k).and_then(Value::as_bool);
+        let cwd = dirs_home();
+        let e = |e: anyhow::Error| format!("{e:#}");
+        let to = |v: Result<Value, serde_json::Error>| v.map_err(err);
+        match action {
+            "list" => to(Ok(json!({
+                "marketplaces": store.marketplaces().map_err(e)?,
+                "installed": store.installed().map_err(e)?,
+            }))),
+            "add_marketplace" => to(serde_json::to_value(store.add_marketplace(&s("source")?, &cwd).map_err(e)?)),
+            "remove_marketplace" => to(Ok(json!({"kept": store.remove_marketplace(&s("name")?).map_err(e)?}))),
+            "update_marketplace" => to(serde_json::to_value(store.update_marketplace(&s("name")?).map_err(e)?)),
+            "browse" => to(serde_json::to_value(store.browse(&s("name")?).map_err(e)?)),
+            // Hooks are never allowed by an install from the app: the person allows them after reading them.
+            "install" => to(serde_json::to_value(store.install(&s("spec")?, &cwd, false).map_err(e)?)),
+            "uninstall" => to(Ok(json!({"removed": store.uninstall(&s("id")?).map_err(e)?}))),
+            "update" => to(serde_json::to_value(store.update(&s("id")?, &cwd).map_err(e)?)),
+            "set_enabled" => {
+                let on = b("enabled").ok_or("set_enabled needs enabled")?;
+                to(Ok(json!({"id": store.set_enabled(&s("id")?, on).map_err(e)?.id()})))
+            }
+            "allow_hooks" => {
+                let on = b("allowed").ok_or("allow_hooks needs allowed")?;
+                to(Ok(json!({"id": store.allow_hooks(&s("id")?, on).map_err(e)?.id()})))
+            }
+            other => Err(format!("unknown plugin action {other}")),
+        }
+    }
+
     /// Remove an installed workbench. Sessions that used it carry on without it.
     pub fn uninstall_workbench(&self, name: &str) -> Res<()> {
         workbench::uninstall(name.trim()).map_err(|e| format!("{e:#}"))
@@ -1355,6 +1423,16 @@ impl Backend {
             }
             "uninstall_workbench" => out(self.uninstall_workbench(&arg::<Name>(&args)?.name)?),
             "session_workbenches" => out(self.session_workbench_list()?),
+            "plugin_market" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.plugin_market(&a.action, a.args)
+            }
             "workbench_panel" => {
                 let a: PanelArgs = arg(&args)?;
                 out(self.workbench_panel(&a.workbench, &a.panel)?)

@@ -375,6 +375,13 @@ impl Agent {
 
     /// Interactive: add the person's message and run one turn.
     pub fn submit(&mut self, text: &str, images: Vec<Part>) -> anyhow::Result<(RunStatus, String)> {
+        // `/skill args` (plugin commands included) becomes an ask to read and follow that skill.
+        let expanded = if text.trim_start().starts_with('/') {
+            crate::skills::slash_prompt(text, &self.registry.skills(&self.workdir))
+        } else {
+            None
+        };
+        let text = expanded.as_deref().unwrap_or(text);
         self.cancel.store(false, Ordering::SeqCst);
         self.hook_stats = HookStats::default();
         if !self.items.is_empty() {

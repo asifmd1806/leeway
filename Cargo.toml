@@ -6,6 +6,7 @@ members = [
     "crates/leeway-cli",
     "crates/leeway-mcp",
     "crates/leeway-app",
+    "crates/leeway-market",
     "plugins/leeway-plugin-example",
     "apps/desktop",
 ]
@@ -17,6 +18,7 @@ default-members = [
     "crates/leeway-cli",
     "crates/leeway-mcp",
     "crates/leeway-app",
+    "crates/leeway-market",
     "plugins/leeway-plugin-example",
 ]
 
@@ -39,8 +41,10 @@ tempfile = "3"
 ctrlc = "3"
 ratatui = "0.29"
 unicode-width = "0.2"
+regex = "1"
 leeway-core = { path = "crates/leeway-core" }
 leeway-providers = { path = "crates/leeway-providers" }
 leeway-mcp = { path = "crates/leeway-mcp" }
 leeway-app = { path = "crates/leeway-app" }
+leeway-market = { path = "crates/leeway-market" }
 leeway-plugin-example = { path = "plugins/leeway-plugin-example" }

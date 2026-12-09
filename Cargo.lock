@@ -1965,6 +1965,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "leeway-core",
+ "leeway-market",
  "leeway-mcp",
  "leeway-providers",
  "ring",
@@ -1983,6 +1984,7 @@ dependencies = [
  "ctrlc",
  "leeway-app",
  "leeway-core",
+ "leeway-market",
  "leeway-mcp",
  "leeway-plugin-example",
  "leeway-providers",
@@ -2017,6 +2019,21 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
+]
+
+[[package]]
+name = "leeway-market"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "leeway-core",
+ "leeway-providers",
+ "regex",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]

@@ -1,0 +1,4 @@
+{"mcpServers": {
+  "review-db": {"command": "${CLAUDE_PLUGIN_ROOT}/bin/server", "args": ["--data", "${CLAUDE_PLUGIN_DATA}"], "env": {"LEVEL": "${LEVEL:-info}"}},
+  "review-web": {"type": "http", "url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${TOKEN}"}}
+}}

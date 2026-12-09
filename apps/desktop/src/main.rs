@@ -226,6 +226,13 @@ async fn workbench_panel(backend: State<'_, Backend>, workbench: String, panel: 
     backend.workbench_panel(&workbench, &panel)
 }
 
+/// Settings > Plugins: marketplaces and the plugins installed from them (off the main thread: fetching can take a
+/// while). See `Backend::plugin_market` for the actions.
+#[tauri::command]
+async fn plugin_market(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.plugin_market(&action, args.unwrap_or(Value::Null))
+}
+
 /// Summarize the older part of the conversation now.
 #[tauri::command]
 fn compact(backend: State<'_, Backend>) -> Res<()> {
@@ -329,6 +336,7 @@ fn main() {
             uninstall_workbench,
             session_workbenches,
             workbench_panel,
+            plugin_market,
             compact,
             interrupt,
             answer_approval,

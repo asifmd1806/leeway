@@ -13,6 +13,7 @@ import { fromInfo, keyEnvFor, lookFrom, schema, sessionFrom, toSettings, type Fo
 import { ModelPane } from "./ModelPane";
 import { SessionPane } from "./SessionPane";
 import { ToolsPane } from "./ToolsPane";
+import { PluginsPane } from "./PluginsPane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
 
 const PANES: { id: SettingsPane; title: string }[] = [
@@ -21,6 +22,7 @@ const PANES: { id: SettingsPane; title: string }[] = [
   { id: "appearance", title: "Appearance" },
   { id: "tools", title: "Tools & plugins" },
   { id: "workbenches", title: "Workbenches" },
+  { id: "plugins", title: "Plugins" },
 ];
 
 // Closing without saving puts the saved look and transcript width back.
@@ -130,6 +132,9 @@ function SettingsForm({ id, info, pane }: { id: string; info: AppInfo; pane: Set
           </Tabs.Content>
           <Tabs.Content value="workbenches" className="outline-none">
             <WorkbenchesPane />
+          </Tabs.Content>
+          <Tabs.Content value="plugins" className="outline-none">
+            <PluginsPane />
           </Tabs.Content>
         </Tabs.Root>
         {error && <p className="mb-0 mt-3 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error}</p>}

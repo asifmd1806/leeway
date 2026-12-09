@@ -462,3 +462,17 @@ fn fork_at_keeps_the_conversation_up_to_a_reply() {
     assert!(s.fork_at(&f.root, orig.len() + 1).is_err());
     assert!(s.fork_at(&f.root, 0).is_err());
 }
+
+#[test]
+fn a_slash_command_names_a_skill() {
+    let f = fixture();
+    std::fs::create_dir_all(f.work.join(".agents/skills/release")).unwrap();
+    std::fs::write(f.work.join(".agents/skills/release/SKILL.md"), "---\nname: release\ndescription: Cut a release\n---\n").unwrap();
+    let (mut a, p, _s) = agent(&f, json!({}), vec![reply("ok"), reply("ok")]);
+    a.submit("/release 1.2", vec![]).unwrap();
+    let text = p.requests()[0][0].text();
+    assert!(text.contains("Use the skill \"release\": read ") && text.contains("SKILL.md and follow it.\n\n1.2"), "{text}");
+    // Not a skill: sent as typed.
+    a.submit("/tmp/x is the folder", vec![]).unwrap();
+    assert!(p.requests()[1].last().unwrap().text().contains("/tmp/x is the folder"));
+}

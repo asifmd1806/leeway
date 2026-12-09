@@ -1,0 +1,19 @@
+[package]
+name = "leeway-market"
+description = "Plugin marketplaces for the Leeway agent harness: add marketplaces and install plugins made for Claude Code, Codex and OpenCode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ring.workspace = true
+ureq.workspace = true
+regex.workspace = true
+leeway-core.workspace = true
+leeway-providers.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

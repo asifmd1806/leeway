@@ -1,0 +1,178 @@
+# Plugins from other harnesses
+
+On this page: [marketplaces](#marketplaces) · [installing](#installing) · [what Leeway uses](#what-leeway-uses) ·
+[commands and agents](#commands-and-agents) · [hooks](#hooks) · [MCP servers](#mcp-servers) ·
+[OpenCode plugins](#opencode-plugins) · [what is kept where](#what-is-kept-where) · [the formats](#the-formats)
+
+Leeway installs plugins written for **Claude Code**, **Codex**, **OpenCode**, **Cursor**, the open **Agent Plugins**
+format, and Leeway's own [plugin folders](extending.md#plugin-folders), from the marketplaces those harnesses use.
+A plugin's skills, slash commands, agents, MCP servers and instructions go to new sessions; its hooks run once you
+allow them. Whatever Leeway has no place for is listed with the plugin, so you see what it leaves out instead of an
+install that fails.
+
+From the command line it is `leeway plugin …` (see the [CLI reference](cli.md#commands)); in the desktop and web
+apps it is **Settings > Plugins**. The code is the `leeway-market` crate.
+
+```sh
+leeway plugin marketplace add anthropics/claude-code     # a marketplace on GitHub
+leeway plugin browse                                     # what the added marketplaces offer
+leeway plugin install commit-commands                    # NAME, or NAME@MARKETPLACE when two offer it
+leeway plugin hooks hookify --allow                      # read a plugin's hooks, then let them run
+leeway plugin                                            # what is installed
+```
+
+## Marketplaces
+
+A marketplace is a list of plugins in one file. `leeway plugin marketplace add SOURCE` takes:
+
+| Source | Example | Kept as |
+|--------|---------|---------|
+| GitHub `owner/repo`, with `@ref` or `#ref` for a branch or tag | `anthropics/claude-code` | a clone in `~/.leeway/marketplaces/NAME/` |
+| a git address | `https://gitlab.com/team/plugins.git`, `git@host:team/plugins.git` | a clone |
+| a folder on this computer | `~/work/our-plugins` | read where it is |
+| a `marketplace.json` file | `./marketplace.json` | read where it is |
+| the https address of a `marketplace.json` | `https://example.com/marketplace.json` | a downloaded copy |
+
+In a folder or repository Leeway reads `.claude-plugin/marketplace.json` (Claude Code), `.agents/plugins/marketplace.json`
+(Codex) or `.cursor-plugin/marketplace.json` (Cursor). The marketplace's own `name` is the name you use after `@`.
+`leeway plugin marketplace update [NAME]` fetches a fresh copy; `remove NAME` forgets it, and the plugins you
+installed from it stay installed (they can't be updated until it is added again).
+
+Each entry's `source` says where the plugin's files are. Leeway fetches:
+
+- a folder inside the marketplace (`"./plugins/x"`, or Codex's `{"source": "local", "path": …}`);
+- `{"source": "github", "repo", "ref", "sha"}`, `{"source": "url", "url", "ref", "sha"}` and
+  `{"source": "git-subdir", "url", "path", "ref", "sha"}`, by `git clone` (a `sha` is checked out exactly);
+- `{"source": "npm", "package", "version", "registry"}`, by `npm pack --ignore-scripts`, which runs none of the
+  package's scripts;
+- `{"source": "archive", "url", "sha256"}`, a zip or tarball over https, checked against `sha256` when given.
+
+An entry Leeway can't fetch (a `pip` source, or a `command` source that would run a program to produce the plugin)
+is listed with the reason and can't be installed; neither can a Codex entry whose `policy.installation` is
+`NOT_AVAILABLE`.
+
+## Installing
+
+`leeway plugin install SPEC` takes `NAME@MARKETPLACE`, a `NAME` only one added marketplace offers, or, with no
+marketplace, a folder, `owner/repo`, a git address or `npm:PACKAGE[@VERSION]`. Those go under the marketplace name
+`local`.
+
+**Installing runs nothing.** Leeway copies the plugin's files (without `.git`) into
+`~/.leeway/installed-plugins/MARKETPLACE/NAME/` and records it. No install script, `postinstall` or hook runs, and the
+plugin's MCP servers start only when a session starts, like your own `mcp_servers`. A plugin is on for new sessions
+once installed; `leeway plugin disable NAME` (or **Turn off**) leaves it installed but unused. Open sessions keep the
+plugins they started with.
+
+`leeway plugin update [NAME]` refreshes the plugin's marketplace and installs the newest copy, keeping whether it was
+on. `leeway plugin uninstall NAME` deletes its files and its data folder. `leeway plugin show NAME` prints what it
+offers and what Leeway leaves out.
+
+## What Leeway uses
+
+| In the plugin | In Leeway |
+|---------------|-----------|
+| Skills (`skills/NAME/SKILL.md`) | skills, named `PLUGIN:NAME` |
+| Slash commands (`commands/*.md`, OpenCode's `command` folder and `command` config) | skills named `PLUGIN:NAME`, which you type as `/PLUGIN:NAME args` |
+| Agents (`agents/*.md`, OpenCode's `agent` and `mode` folders and `agent` config) | skills named `PLUGIN:NAME` that ask the model to take on that role |
+| Hooks (`hooks/hooks.json`, or `hooks` in the manifest) | command hooks, once allowed: see [hooks](#hooks) |
+| MCP servers (`.mcp.json`, `mcp.json`, `mcpServers` in the manifest, OpenCode's `mcp`) | entries in `mcp_servers`: see [MCP servers](#mcp-servers) |
+| OpenCode's `instructions` files | instructions sent at the start of a session |
+| Leeway's own `plugin.json` | everything a [plugin folder](extending.md#plugin-folders) has: tools, skills, hooks, MCP servers, instructions |
+
+Left out, and listed with the plugin: language servers (`lspServers`), output styles, themes, monitors, workflows,
+Codex apps (`.app.json`, ChatGPT connectors), `.mcpb` bundles, settings a plugin asks for at install (`userConfig`;
+`${user_config.*}` stays unfilled), the plugins it depends on (install those yourself), channels, OpenCode permission
+rules, and OpenCode's JavaScript and TypeScript code (see [below](#opencode-plugins)). Programs in a plugin's `bin/`
+are not put on the PATH; the model can run them by their full path.
+
+A skill, command or agent of the same name: the skill wins, then the command.
+
+## Commands and agents
+
+Leeway has no slash commands of its own beyond the interactive ones (`/undo`, `/compact` and so on), so a plugin's
+command becomes a skill. Typing `/PLUGIN:NAME some arguments` in the TUI, the apps, `-p` or an editor (ACP) sends the
+model `Use the skill "PLUGIN:NAME": read FILE and follow it.` with your arguments after it, and the model reads the
+command's Markdown, `$ARGUMENTS` and all. The same works for any skill (`/NAME`). A command's `argument-hint` is added
+to its description. The model can also pick a command or agent itself, as it picks any skill, unless its front
+matter has `disable-model-invocation: true`.
+
+## Hooks
+
+Hooks run programs on your computer at moments in a session, so **a plugin's hooks are off until you allow them**.
+`leeway plugin hooks NAME` (or the plugin's card in Settings) shows each hook's event, matcher and command;
+`--allow` (or **Allow hooks**) lets them run in new sessions, `--deny` (or **Stop hooks**) turns them off. `leeway
+plugin install --allow-hooks` allows them at once, for plugins you already trust. Leeway keeps a fingerprint of what
+you allowed: the hook commands and the files in the plugin's `hooks/` and `scripts/` folders and those the commands
+name. An update, or an edit on disk, that changes any of them turns the hooks off again until you allow them anew.
+
+Claude Code and Codex hooks run as those harnesses run them, so their scripts work unchanged:
+
+| Their event | When Leeway runs it |
+|-------------|---------------------|
+| `SessionStart` | a session starts |
+| `PreToolUse` | before a tool call; the hook can block it |
+| `PostToolUse` | after a tool call that succeeded |
+| `PostToolUseFailure` | after a tool call that failed |
+| `Stop` | the model ends its turn with a reply |
+
+Other events (`UserPromptSubmit`, `Notification`, `SubagentStop`, `PreCompact` and the rest) and hooks of type
+`prompt`, `agent` or `http` are listed as not run. A hook gets the usual JSON on stdin (`session_id`, `cwd`,
+`hook_event_name`, `tool_name`, `tool_input`, `tool_response`); Leeway's `bash` tool is named `Bash` with
+`tool_input.command`, and an MCP tool `SERVER__TOOL` is `mcp__SERVER__TOOL`, so matchers such as `Bash` or
+`mcp__github__.*` match. Exit code 2, `{"decision": "block"}`, `{"continue": false}` or a `permissionDecision` of
+`deny` (or `ask`, since Leeway's hooks can't ask you) blocks a `PreToolUse` call, and the model sees the reason. The
+hook runs in the session's folder with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA` and
+`CLAUDE_PROJECT_DIR` set, and with those filled in in its command. `async` hooks are waited for.
+
+## MCP servers
+
+A plugin's MCP servers join `mcp_servers` for new sessions; a server of the same name in your `config.json`, or in a
+plugin loaded earlier, wins. They take Leeway's [format](configuration.md#mcp-servers): `type: "http"`/`"sse"` and
+`url` become a remote server, `command`, `args`, `env` and `cwd` a local one; Codex's `env_vars`, `http_headers`,
+`env_http_headers`, `bearer_token_env_var`, `startup_timeout_sec`, `tool_timeout_sec` and `enabled_tools`, and
+OpenCode's `command` list, `environment`, `enabled` and `headers`, are translated. `${CLAUDE_PLUGIN_ROOT}`,
+`${CLAUDE_PLUGIN_DATA}`, `${VAR:-default}` and OpenCode's `{env:VAR}` are filled in. Each local server also gets the
+plugin's folders in its environment, and an OpenCode server starts in the plugin's folder.
+
+## OpenCode plugins
+
+OpenCode's own plugins are JavaScript or TypeScript modules (`.opencode/plugin/*.ts`, or npm packages named in
+`"plugin"`) that OpenCode loads into its Bun runtime, where they hook into its events and add tools in-process.
+Leeway is a Rust program with no JavaScript runtime, and running that code would mean running a plugin's program
+inside your session without a way to see what it does first, so **Leeway does not run them**. It lists them as left
+out. Everything else an OpenCode folder or package holds is used: its `opencode.json(c)` commands, agents, MCP
+servers and instructions, and the `command`, `agent`, `mode` and `skill` folders under `.opencode/`. An npm package
+written as an OpenCode plugin (it depends on `@opencode-ai/plugin`) installs too, and when it is only code, its card
+says that nothing in it is used.
+
+## What is kept where
+
+```
+~/.leeway/marketplaces.json                  the marketplaces added, and where each came from
+~/.leeway/marketplaces/NAME/                 a fetched marketplace (a clone or the downloaded file)
+~/.leeway/installed-plugins.json             what is installed: version, source, on or off, hooks allowed
+~/.leeway/installed-plugins/MARKET/NAME/     each plugin's files
+~/.leeway/plugin-data/NAME-MARKET/           a folder each plugin may write to (CLAUDE_PLUGIN_DATA)
+```
+
+Commands and agents set in a config file (OpenCode's `command` and `agent`, a Claude Code manifest's inline
+`content`) are written to `.leeway-generated/` in the plugin's folder, so the model has a file to read.
+
+## The formats
+
+What each harness's plugin and marketplace look like, and how much they share.
+
+| | Claude Code | Codex | Agent Plugins | OpenCode |
+|---|---|---|---|---|
+| Plugin manifest | `.claude-plugin/plugin.json` (only `name` needed) | `.codex-plugin/plugin.json`; also reads the others | root `plugin.json` with an `agent-plugins.org` `$schema` | none: `opencode.json(c)` and `.opencode/` |
+| Marketplace | `.claude-plugin/marketplace.json` | `.agents/plugins/marketplace.json` (or Claude Code's) | none of its own | none; plugins are npm packages or files |
+| Skills | `skills/` | `skills/` | `skills/` | `.opencode/skill(s)/`, `skills` paths |
+| Slash commands | `commands/*.md` | (skills) | `commands/` | `.opencode/command(s)/`, `command` in config |
+| Agents | `agents/*.md` | (skills) | `agents/` | `.opencode/agent(s)/`, `mode(s)/`, `agent` in config |
+| Hooks | `hooks/hooks.json`, command hooks with exit 2 to block | the same shape | the same shape | JavaScript event handlers |
+| MCP servers | `.mcp.json`, `mcpServers` | `.mcp.json` / `mcp.json`, Codex keys | `.mcp.json` | `mcp` in config |
+| Plugin folder variable | `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` | `${PLUGIN_ROOT}` and Claude's | Claude's | `{env:VAR}`, `{file:…}` |
+
+Claude Code's layout is the common ground: Codex and Cursor read Claude Code plugins and marketplaces, and the Agent
+Plugins format writes down the same folders. OpenCode is the odd one out; its config-file commands, agents and MCP
+servers map across, and its code does not.

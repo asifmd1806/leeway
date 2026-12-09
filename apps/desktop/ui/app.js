@@ -1120,6 +1120,7 @@ async function openSettings(pane) {
   fillSettings();
   showPane(pane || "model");
   $("settings").showModal();
+  $("settings-form").focus(); // not the close button, which would show a focus ring on open
 }
 
 // The sidebar button: System, Light, Dark in turn, saved straight away.

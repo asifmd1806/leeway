@@ -14,7 +14,8 @@ length, and code in its own font.
 - **Chat:** one view per session. Replies appear as they stream, with Markdown shown as headings, lists, tables,
   quotes and code blocks (each with a Copy button and quiet, monochrome highlighting). Links are shown but not
   followed: clicking one copies its address. Each tool call is a card that opens to show the command and its
-  output, and the meter line (turn, context, tokens, cost, time) updates after every model turn.
+  output, and the meter line (turn, context, tokens, cost, time) updates after every model turn. How much of the
+  session the chat shows is up to you: see [Detail levels](#detail-levels).
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
@@ -26,7 +27,22 @@ length, and code in its own font.
   the conversation now. Typing `/undo` or `/compact` does the same. See [Sessions](sessions.md#undo).
 - **Approval:** an optional "Ask before each tool call runs" switch holds every tool call until you press Allow or
   Decline.
-- **Appearance:** theme, chat font and code font, with their sizes. See [Appearance](#appearance).
+- **Appearance:** theme, session detail, chat font and code font, with their sizes. See [Appearance](#appearance).
+
+## Detail levels
+
+The switch above the chat sets how much of a session you see, like the transcript view in Claude Desktop. Ctrl+O
+(Cmd+O on a Mac) steps through the three, and the choice is kept for next time.
+
+| Level | Shows |
+| --- | --- |
+| **Normal** | Your messages and the agent's replies in full. Each run of tool calls is folded into one row ("Ran 3 commands, used edit_file") that opens to list the calls; a call waiting for your approval opens it by itself. |
+| **Thinking** | Normal, plus the model's reasoning, where the provider shows it, as a "Thought" block you can fold. Tool calls stay folded. |
+| **Verbose** | Every tool call opened, with its arguments and output, the reasoning, retries, the notes the harness writes for the model, and the status line after each model turn. Use it to see why the agent did something. |
+
+Reasoning shows when the provider sends readable text: Anthropic, Vertex and Bedrock thinking, and OpenAI reasoning
+summaries. Encrypted or redacted reasoning has nothing to show. `openai-chat` servers that stream reasoning (DeepSeek, OpenRouter) show it while it streams, but don't keep it in the transcript, so a resumed session shows none. Resumed sessions show their reasoning too, as long
+as `keep_reasoning` is on (the default). Switching levels only changes what is shown; nothing is sent again.
 
 ## Appearance
 
@@ -35,6 +51,8 @@ MCP server sign-ins). Appearance has:
 
 - **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button at the bottom of the
   sidebar steps through the three.
+- **Session detail:** Normal, Thinking or Verbose, the same choice as the switch above the chat. See
+  [Detail levels](#detail-levels).
 - **Chat font and size:** for messages and the box you type in. Inter (the default), IBM Plex Sans, Source Serif,
   the system's sans-serif or serif, or any font installed on the computer, by name. Sizes 13 to 22 px (15 by default).
 - **Code font and size:** for code blocks, commands and tool output. JetBrains Mono (the default), IBM Plex Mono,

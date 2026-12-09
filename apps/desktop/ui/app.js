@@ -35,7 +35,9 @@ const FONTS = {
   ],
 };
 const SIZES = { chat: [13, 14, 15, 16, 17, 18, 20, 22], code: [11, 12, 13, 14, 15, 16, 18, 20] };
-const DEFAULT_LOOK = { theme: "system", chat_font: "inter", chat_size: 15, code_font: "jetbrains-mono", code_size: 13 };
+const DEFAULT_LOOK = {
+  theme: "system", chat_font: "inter", chat_size: 15, code_font: "jetbrains-mono", code_size: 13, transcript: "normal",
+};
 const OTHER = "__other__";
 
 // A font id, or the family name of an installed font (cleaned by the backend too).
@@ -51,8 +53,145 @@ function fontStack(kind, value) {
   return name ? `"${name}", ${fallback}` : fallback;
 }
 
+// ---- detail level ---------------------------------------------------------------------------------------------------
+// How much of a session the chat shows, as in Claude Desktop's transcript view:
+//   normal    the conversation, with each run of tool calls folded into one summary row you can open
+//   thinking  the same, plus the model's reasoning where the provider shows it
+//   verbose   every tool call opened with its arguments and output, the reasoning, retries, harness notes and the
+//             status line after each model turn
+// Everything the session produces is kept as an item; the level only decides which items are in the page and how tool
+// calls are grouped, so switching levels re-lays the chat without asking the backend again.
+
+const DETAILS = ["normal", "thinking", "verbose"];
+const DETAIL_HELP = {
+  normal: "Replies in full, with each run of tool calls folded into one row you can open.",
+  thinking: "Also the model's reasoning, where the provider shows it. Tool calls stay folded.",
+  verbose: "Every tool call opened with its arguments and output, the reasoning, retries, harness notes and the status line after each turn.",
+};
+const RANK = { normal: 0, thinking: 1, verbose: 2 };
+const view = {
+  detail: "normal",
+  items: [],  // { kind, level, node, card? } in the order the session produced them
+  tail: null, // the last item or tool group put in the page, so the next tool call can join its group
+};
+
+const shown = (level) => RANK[view.detail] >= RANK[level];
+
+function setDetail(d) {
+  const next = DETAILS.includes(d) ? d : "normal";
+  document.querySelectorAll('input[name="detail"]').forEach((r) => (r.checked = r.value === next));
+  if (next === view.detail && $("chat").dataset.detail === next) return;
+  view.detail = next;
+  $("chat").dataset.detail = next;
+  layout();
+}
+
+// The "waiting for the model" line stays last; items go in above it.
+function waitingLine() {
+  return $("chat").querySelector(":scope > .thinking");
+}
+
+function place(item) {
+  if (!shown(item.level)) return; // kept, and put in the page when the level allows
+  const chat = $("chat");
+  const at = waitingLine();
+  if (item.kind === "tool" && view.detail !== "verbose") {
+    let g = view.tail && view.tail.group ? view.tail : null;
+    if (!g) {
+      g = newGroup();
+      chat.insertBefore(g.node, at);
+      view.tail = g;
+    }
+    g.cards.push(item.card);
+    g.body.appendChild(item.node);
+    item.card.group = g;
+    updateGroup(g);
+  } else {
+    if (item.card) item.card.group = null;
+    chat.insertBefore(item.node, at);
+    view.tail = item;
+  }
+}
+
+function addItem(item) {
+  view.items.push(item);
+  place(item);
+  return item;
+}
+
+function clearItems() {
+  view.items = [];
+  view.tail = null;
+  $("chat").replaceChildren();
+}
+
+// Lay the chat out again for the current level, keeping each item's own state (opened cards, a pending approval).
+function layout() {
+  if (!view.items.length) return;
+  const stick = nearBottom();
+  const chat = $("chat");
+  const at = waitingLine();
+  chat.replaceChildren();
+  view.tail = null;
+  for (const it of view.items) {
+    if (it.card) it.card.details.open = view.detail === "verbose" || !!it.card.waiting;
+    place(it);
+  }
+  if (at) chat.appendChild(at);
+  if (stick) scrollDown();
+}
+
+// A run of tool calls in Normal and Thinking: one row ("Ran 3 commands"), opened to show each call.
+function newGroup() {
+  const node = el("div", "msg steps");
+  const head = el("button", "steps-head");
+  head.type = "button";
+  head.setAttribute("aria-expanded", "false");
+  const chev = svgIcon("chevron");
+  chev.setAttribute("class", "ic chev");
+  const label = el("span", "label");
+  const what = el("span", "what");
+  const st = el("span", "state");
+  head.append(chev, label, what, st);
+  const body = el("div", "steps-body");
+  node.append(head, body);
+  head.addEventListener("click", () => {
+    node.classList.toggle("open");
+    head.setAttribute("aria-expanded", String(node.classList.contains("open")));
+  });
+  return { group: true, node, label, what, state: st, body, cards: [] };
+}
+
+function summarize(cards) {
+  const counts = new Map();
+  for (const c of cards) counts.set(c.name, (counts.get(c.name) || 0) + 1);
+  const parts = [];
+  for (const [name, n] of counts) {
+    if (name === "bash") parts.push(n === 1 ? "ran a command" : `ran ${n} commands`);
+    else parts.push(n === 1 ? `used ${name}` : `used ${name} ${n} times`);
+  }
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function updateGroup(g) {
+  if (!g) return;
+  const live = g.cards.find((c) => !c.done);
+  const failed = g.cards.filter((c) => c.done && !c.ok).length;
+  const waiting = g.cards.some((c) => c.waiting);
+  // Finished calls are counted; the one still going is named beside them.
+  const done = g.cards.filter((c) => c.done);
+  g.label.textContent = done.length ? summarize(done) : waiting ? "Asking to run" : "Running";
+  g.what.textContent = live ? describeArgs(live.name, live.args) : "";
+  g.state.textContent = waiting ? "waiting for you" : live ? "running" : failed ? `${failed} failed` : "";
+  g.state.classList.toggle("running", !!live && !waiting);
+  g.state.classList.toggle("fail", !live && failed > 0);
+  g.node.classList.toggle("waiting", waiting);
+}
+
 function applyAppearance(look) {
   const a = { ...DEFAULT_LOOK, ...(look || {}) };
+  setDetail(a.transcript);
   const root = document.documentElement;
   if (a.theme === "light" || a.theme === "dark") root.dataset.theme = a.theme;
   else delete root.dataset.theme;
@@ -160,6 +299,9 @@ const state = {
   live: null,       // the assistant message being streamed
   liveText: "",
   liveFrame: 0,
+  thought: null,    // the reasoning block being streamed
+  thoughtText: "",
+  thoughtFrame: 0,
   savedLook: null,  // the look to go back to when Settings is cancelled
 };
 
@@ -537,7 +679,8 @@ function plainText(text) {
 
 // ---- chat rendering ------------------------------------------------------------------------------------------------
 
-function addMessage(kind, text, who) {
+// `level`: the lowest detail level that shows the message (see setDetail).
+function addMessage(kind, text, who, level = "normal") {
   const stick = nearBottom();
   const m = el("div", `msg ${kind}`);
   if (who) m.appendChild(el("div", "who", who));
@@ -546,9 +689,37 @@ function addMessage(kind, text, who) {
   else if (kind === "user") body.appendChild(plainText(text));
   else body.textContent = text;
   m.appendChild(body);
-  $("chat").appendChild(m);
+  addItem({ kind, level, node: m });
   if (stick) scrollDown();
   return m;
+}
+
+// The model's reasoning, shown from the Thinking level on. Folds like a tool card; open while it streams.
+function addReasoning(text, live) {
+  const stick = nearBottom();
+  const m = el("div", "msg reasoning");
+  const d = el("details");
+  d.open = true;
+  const sum = el("summary");
+  const chev = svgIcon("chevron");
+  chev.setAttribute("class", "ic chev");
+  const label = el("span", "label", live ? "Thinking" : "Thought");
+  sum.append(chev, label);
+  const body = el("div", "body");
+  body.appendChild(renderMarkdown(text));
+  d.append(sum, body);
+  m.appendChild(d);
+  if (live) m.classList.add("streaming");
+  addItem({ kind: "reasoning", level: "thinking", node: m });
+  if (stick) scrollDown();
+  return { node: m, body, label };
+}
+
+// Anything but `command` and `description` is shown as JSON in the Verbose view.
+function extraArgs(args) {
+  if (!args || typeof args !== "object") return "";
+  const rest = Object.keys(args).filter((k) => k !== "command" && k !== "description");
+  return rest.length ? JSON.stringify(args, null, 2) : "";
 }
 
 function describeArgs(name, args) {
@@ -565,6 +736,7 @@ function addTool(name, args, output, ok) {
   const stick = nearBottom();
   const wrap = el("div", "msg");
   const d = el("details", "tool");
+  d.open = view.detail === "verbose";
   const sum = el("summary");
   const chev = svgIcon("chevron");
   chev.setAttribute("class", "ic chev");
@@ -577,11 +749,13 @@ function addTool(name, args, output, ok) {
   if (args && typeof args === "object" && typeof args.command === "string") {
     d.appendChild(el("pre", "cmd", "$ " + args.command));
   }
+  const extra = extraArgs(args);
+  if (extra) d.appendChild(el("pre", "args", extra));
   const out = el("pre", output === undefined ? "hidden" : "", output ?? "");
   d.appendChild(out);
   wrap.appendChild(d);
-  $("chat").appendChild(wrap);
-  const card = { wrap, details: d, state: st, out };
+  const card = { wrap, details: d, state: st, out, name, args, done: false, ok: true, waiting: false, group: null };
+  addItem({ kind: "tool", level: "normal", node: wrap, card });
   if (output !== undefined) finishTool(card, ok ?? true, output);
   if (stick) scrollDown();
   return card;
@@ -595,12 +769,16 @@ function finishTool(card, ok, output) {
   card.state.classList.remove("running");
   card.state.classList.toggle("fail", !ok);
   card.details.classList.toggle("failed", !ok);
+  card.done = true;
+  card.ok = ok;
+  card.waiting = false;
+  updateGroup(card.group);
 }
 
 function showThinking(turn) {
   hideThinking();
   state.thinking = el("div", "msg thinking", turn === "…" ? "Waiting for the model" : `Turn ${turn}, waiting for the model`);
-  $("chat").appendChild(state.thinking);
+  $("chat").appendChild(state.thinking); // stays last: items go in above it
   if (nearBottom()) scrollDown();
 }
 
@@ -610,11 +788,13 @@ function hideThinking() {
 }
 
 function renderHistory(entries) {
-  $("chat").replaceChildren();
+  clearItems();
   for (const e of entries) {
     if (e.kind === "user") addMessage("user", e.text, "You");
     else if (e.kind === "assistant") addMessage("assistant", e.text, "Agent");
-    else if (e.kind === "note") addMessage("note", e.text);
+    else if (e.kind === "thinking") addReasoning(e.text, false);
+    else if (e.kind === "note") addMessage("note", e.text, null, e.verbose ? "verbose" : "normal");
+    else if (e.kind === "status") addMessage("status", meterText(e.text), null, "verbose");
     else if (e.kind === "tool") addTool(e.name, e.args, e.output ?? "(no result)", true);
   }
   scrollDown();
@@ -639,6 +819,7 @@ function setBusy(b) {
 // Streamed text, shown as it arrives (re-rendered once per frame); the final `assistant` event replaces it.
 function streamDelta(text) {
   hideThinking();
+  endThought();
   if (!state.live) {
     state.live = addMessage("assistant", "", "Agent");
     state.live.classList.add("streaming");
@@ -662,6 +843,44 @@ function endStream() {
   if (state.live) state.live.classList.remove("streaming");
   state.live = null;
   state.liveText = "";
+  endThought();
+}
+
+// Reasoning text, streamed into its own block the same way.
+function streamThought(text) {
+  if (!state.thought) {
+    state.thought = addReasoning("", true);
+    state.thoughtText = "";
+  }
+  state.thoughtText += text;
+  if (!state.thoughtFrame) {
+    state.thoughtFrame = requestAnimationFrame(() => {
+      state.thoughtFrame = 0;
+      if (!state.thought) return;
+      const stick = nearBottom();
+      state.thought.body.replaceChildren(renderMarkdown(state.thoughtText));
+      if (stick) scrollDown();
+    });
+  }
+}
+
+function endThought() {
+  if (state.thoughtFrame) cancelAnimationFrame(state.thoughtFrame);
+  state.thoughtFrame = 0;
+  const t = state.thought;
+  state.thought = null;
+  if (!t) return;
+  const text = state.thoughtText.trim();
+  state.thoughtText = "";
+  if (!text) {
+    // nothing readable came (only a marker): drop the empty block
+    view.items = view.items.filter((i) => i.node !== t.node);
+    t.node.remove();
+    return;
+  }
+  t.node.classList.remove("streaming");
+  t.label.textContent = "Thought";
+  t.body.replaceChildren(renderMarkdown(text));
 }
 
 const meterText = (line) => (line || "").replace(/^\[harness\] /, "");
@@ -689,10 +908,12 @@ function onEvent(ev) {
     case "delta":
       if (ev.reasoning) {
         if (state.thinking) state.thinking.textContent = "Thinking";
+        streamThought(ev.text);
       } else streamDelta(ev.text);
       break;
     case "assistant":
       hideThinking();
+      endThought();
       if (state.live) {
         const stick = nearBottom();
         const live = state.live;
@@ -718,19 +939,25 @@ function onEvent(ev) {
     case "approval_done":
       if (state.approvalCard) state.approvalCard.remove();
       state.approvalCard = null;
-      if (state.openTool) state.openTool.details.open = false;
+      if (state.openTool) {
+        state.openTool.waiting = false;
+        state.openTool.details.open = view.detail === "verbose";
+        updateGroup(state.openTool.group);
+      }
       break;
     case "note":
-      addMessage("note", ev.text);
+      addMessage("note", ev.text, null, ev.verbose ? "verbose" : "normal");
       break;
     case "retry":
-      addMessage("note", `Retry ${ev.attempt} in ${ev.wait_s.toFixed(1)}s: ${ev.reason}`);
+      if (state.thinking) state.thinking.textContent = `Retrying in ${ev.wait_s.toFixed(0)}s`;
+      addMessage("note", `Retry ${ev.attempt} in ${ev.wait_s.toFixed(1)}s: ${ev.reason}`, null, "verbose");
       break;
     case "transcript_edit":
       addMessage("note", `The agent edited its own context: ${ev.before} → ${ev.after} items.`);
       break;
     case "meter":
       $("meter").textContent = meterText(ev.line);
+      addMessage("status", meterText(ev.line), null, "verbose");
       break;
     case "session":
       state.sessionId = ev.id;
@@ -769,9 +996,11 @@ function onEvent(ev) {
 function showApproval(ev) {
   // The tool's card is already up (the loop announces a call before hooks see it): the approval row goes under it.
   const card = state.openTool || (state.openTool = addTool(ev.tool, ev.args));
+  card.waiting = true;
   card.details.open = true;
   card.state.textContent = "waiting for you";
   card.state.classList.remove("running");
+  updateGroup(card.group);
   const row = el("div", "approval");
   row.appendChild(el("span", "q", "Run this?"));
   row.appendChild(el("span", "spacer"));
@@ -781,6 +1010,8 @@ function showApproval(ev) {
     allow.disabled = deny.disabled = true;
     card.state.textContent = yes ? "running" : "declined";
     card.state.classList.toggle("running", yes);
+    card.waiting = false;
+    updateGroup(card.group);
     row.remove();
     await call("answer_approval", { worker: state.worker, allow: yes });
   };
@@ -954,6 +1185,8 @@ function fillFontPicker(kind, value, size) {
 function fillAppearance(look) {
   const a = { ...DEFAULT_LOOK, ...(look || {}) };
   document.querySelectorAll('input[name="a-theme"]').forEach((r) => (r.checked = r.value === a.theme));
+  document.querySelectorAll('input[name="a-detail"]').forEach((r) => (r.checked = r.value === a.transcript));
+  $("a-detail-help").textContent = DETAIL_HELP[a.transcript] || DETAIL_HELP.normal;
   fillFontPicker("chat", a.chat_font, a.chat_size);
   fillFontPicker("code", a.code_font, a.code_size);
 }
@@ -969,6 +1202,7 @@ function readAppearance() {
     chat_size: parseInt($("a-chat-size").value, 10) || DEFAULT_LOOK.chat_size,
     code_font: font("code"),
     code_size: parseInt($("a-code-size").value, 10) || DEFAULT_LOOK.code_size,
+    transcript: document.querySelector('input[name="a-detail"]:checked')?.value || DEFAULT_LOOK.transcript,
   };
 }
 
@@ -977,7 +1211,9 @@ function previewAppearance() {
     const other = $(`a-${kind}-font`).value === OTHER;
     $(`a-${kind}-custom`).classList.toggle("hidden", !other);
   }
-  applyAppearance(readAppearance());
+  const look = readAppearance();
+  $("a-detail-help").textContent = DETAIL_HELP[look.transcript];
+  applyAppearance(look);
 }
 
 function fillSettings() {
@@ -1137,6 +1373,22 @@ async function cycleTheme() {
   }
 }
 
+// The switch above the chat and Ctrl+O: change the detail level and keep it for next time.
+async function chooseDetail(d) {
+  const look = { ...DEFAULT_LOOK, ...(state.info?.settings?.appearance || {}), transcript: d };
+  applyAppearance(look);
+  if (!state.info) return;
+  try {
+    state.info = await invoke("save_settings", { settings: { ...state.info.settings, appearance: look }, keys: {} });
+  } catch (e) {
+    toast(`Couldn't save the detail level: ${e}`, 6000);
+  }
+}
+
+function cycleDetail() {
+  chooseDetail(DETAILS[(DETAILS.indexOf(view.detail) + 1) % DETAILS.length]);
+}
+
 // ---- wiring --------------------------------------------------------------------------------------------------------
 
 async function init() {
@@ -1182,9 +1434,15 @@ async function init() {
       e.preventDefault();
       openSettings();
     }
+    // Ctrl+O (Cmd+O on a Mac) goes Normal, Thinking, Verbose in turn, as in Claude Desktop.
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "o" && !$("settings").open) {
+      e.preventDefault();
+      cycleDetail();
+    }
   });
+  document.querySelectorAll('input[name="detail"]').forEach((r) => r.addEventListener("change", () => chooseDetail(r.value)));
   document.querySelectorAll("#settings .tab").forEach((t) => t.addEventListener("click", () => showPane(t.dataset.pane)));
-  document.querySelectorAll('input[name="a-theme"]').forEach((r) => r.addEventListener("change", previewAppearance));
+  document.querySelectorAll('input[name="a-theme"], input[name="a-detail"]').forEach((r) => r.addEventListener("change", previewAppearance));
   for (const id of ["a-chat-font", "a-chat-size", "a-code-font", "a-code-size"]) $(id).addEventListener("change", previewAppearance);
   for (const id of ["a-chat-custom", "a-code-custom"]) $(id).addEventListener("input", previewAppearance);
   // Closing without saving puts the saved look back.

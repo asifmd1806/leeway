@@ -27,7 +27,8 @@ pub enum UiEvent {
     Assistant { text: String },
     ToolStart { name: String, args: Value, output_path: String },
     ToolEnd { name: String, ok: bool, output: String },
-    Note { text: String },
+    /// `verbose`: a note the harness wrote for the model, shown only in the Verbose view.
+    Note { text: String, verbose: bool },
     Retry { reason: String, wait_s: f64, attempt: u32 },
     TranscriptEdit { before: usize, after: usize },
     Meter { line: String },
@@ -54,7 +55,7 @@ impl From<&Event> for UiEvent {
                 output_path: output_path.display().to_string(),
             },
             Event::ToolEnd { name, ok, output } => UiEvent::ToolEnd { name: name.clone(), ok: *ok, output: output.clone() },
-            Event::Note { text } => UiEvent::Note { text: text.clone() },
+            Event::Note { text } => UiEvent::Note { text: text.clone(), verbose: crate::history::verbose_note(text) },
             Event::Retry { reason, wait_s, attempt } => {
                 UiEvent::Retry { reason: reason.clone(), wait_s: *wait_s, attempt: *attempt }
             }
@@ -197,7 +198,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             Cmd::Send(text) => text,
             Cmd::Undo => {
                 match agent.as_mut() {
-                    None => emit(UiEvent::Note { text: "Nothing to undo yet.".into() }),
+                    None => emit(UiEvent::Note { text: "Nothing to undo yet.".into(), verbose: false }),
                     Some(a) => match a.undo() {
                         Ok(Some(u)) => {
                             let (entries, meter) = snapshot(a);
@@ -209,9 +210,9 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                                 (None, None) => String::new(),
                             };
                             let said: String = u.text.chars().take(80).collect();
-                            emit(UiEvent::Note { text: format!("Undid \"{said}\".{files}") });
+                            emit(UiEvent::Note { text: format!("Undid \"{said}\".{files}"), verbose: false });
                         }
-                        Ok(None) => emit(UiEvent::Note { text: "Nothing to undo.".into() }),
+                        Ok(None) => emit(UiEvent::Note { text: "Nothing to undo.".into(), verbose: false }),
                         Err(e) => emit(UiEvent::Error { message: format!("undo failed: {e:#}") }),
                     },
                 }
@@ -220,10 +221,10 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             }
             Cmd::Compact => {
                 match agent.as_mut() {
-                    None => emit(UiEvent::Note { text: "Nothing to compact yet.".into() }),
+                    None => emit(UiEvent::Note { text: "Nothing to compact yet.".into(), verbose: false }),
                     Some(a) => match a.compact() {
                         Ok(Some((before, after))) => emit(UiEvent::TranscriptEdit { before, after }),
-                        Ok(None) => emit(UiEvent::Note { text: "Nothing to compact yet.".into() }),
+                        Ok(None) => emit(UiEvent::Note { text: "Nothing to compact yet.".into(), verbose: false }),
                         Err(e) => emit(UiEvent::Error { message: format!("{e:#}") }),
                     },
                 }

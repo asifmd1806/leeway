@@ -45,6 +45,9 @@ pub struct Appearance {
     pub code_font: String,
     /// Code size in CSS pixels.
     pub code_size: u32,
+    /// How much of a session the chat shows: `normal` (replies, with tool calls folded into summaries),
+    /// `thinking` (also the model's reasoning) or `verbose` (every tool call and step, and the reasoning).
+    pub transcript: String,
 }
 
 impl Default for Appearance {
@@ -55,6 +58,7 @@ impl Default for Appearance {
             chat_size: 15,
             code_font: "jetbrains-mono".into(),
             code_size: 13,
+            transcript: "normal".into(),
         }
     }
 }
@@ -79,6 +83,11 @@ impl Appearance {
             chat_size: self.chat_size.clamp(12, 22),
             code_font: clean_font(&self.code_font, &d.code_font),
             code_size: self.code_size.clamp(11, 20),
+            transcript: if matches!(self.transcript.as_str(), "normal" | "thinking" | "verbose") {
+                self.transcript
+            } else {
+                d.transcript
+            },
         }
     }
 }
@@ -269,6 +278,7 @@ mod tests {
             chat_size: 99,
             code_font: "".into(),
             code_size: 2,
+            transcript: "everything".into(),
         }
         .normalized();
         assert_eq!(a.theme, "system");
@@ -276,6 +286,9 @@ mod tests {
         assert_eq!(a.chat_size, 22);
         assert_eq!(a.code_font, "jetbrains-mono");
         assert_eq!(a.code_size, 11);
+        assert_eq!(a.transcript, "normal");
+        let a = Appearance { transcript: "thinking".into(), ..Appearance::default() }.normalized();
+        assert_eq!(a.transcript, "thinking");
         // Older desktop.json files have no appearance and get the defaults.
         let s: DesktopSettings = serde_json::from_str(r#"{"provider":"openai"}"#).unwrap();
         assert_eq!(s.appearance, Appearance::default());

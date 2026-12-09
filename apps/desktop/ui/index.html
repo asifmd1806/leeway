@@ -60,7 +60,14 @@
         <div id="title">No session open</div>
         <div id="subtitle">Pick a folder and start a new session, or open one from the list.</div>
       </div>
-      <div id="model-badge" class="badge hidden"></div>
+      <div class="head-tools">
+        <div id="detail-switch" class="segmented small" role="radiogroup" aria-label="Session detail" title="How much of the session to show (Ctrl+O to switch)">
+          <label title="Replies, with tool calls folded into summaries"><input type="radio" name="detail" value="normal"><span>Normal</span></label>
+          <label title="Also the model's reasoning, where the provider shows it"><input type="radio" name="detail" value="thinking"><span>Thinking</span></label>
+          <label title="Every tool call with its output, the reasoning, retries and each turn's status line"><input type="radio" name="detail" value="verbose"><span>Verbose</span></label>
+        </div>
+        <div id="model-badge" class="badge hidden"></div>
+      </div>
     </header>
 
     <div id="chat" aria-live="polite">
@@ -148,6 +155,16 @@
               <label><input type="radio" name="a-theme" value="light"><span>Light</span></label>
               <label><input type="radio" name="a-theme" value="dark"><span>Dark</span></label>
             </div>
+          </div>
+
+          <div class="setting">
+            <span class="label">Session detail</span>
+            <div class="segmented" role="radiogroup" aria-label="Session detail">
+              <label><input type="radio" name="a-detail" value="normal"><span>Normal</span></label>
+              <label><input type="radio" name="a-detail" value="thinking"><span>Thinking</span></label>
+              <label><input type="radio" name="a-detail" value="verbose"><span>Verbose</span></label>
+            </div>
+            <p id="a-detail-help" class="help"></p>
           </div>
 
           <div class="setting">

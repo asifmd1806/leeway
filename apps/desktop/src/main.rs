@@ -286,6 +286,12 @@ async fn workbench_panel(backend: State<'_, Backend>, workbench: String, panel: 
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
 /// provider can take a while).
+/// The skills a new session is told about, with where each comes from (the Plugins and skills page).
+#[tauri::command]
+async fn list_skills(backend: State<'_, Backend>) -> Res<Value> {
+    backend.list_skills()
+}
+
 #[tauri::command]
 async fn provider_models(backend: State<'_, Backend>, provider: String, refresh: Option<bool>) -> Res<Value> {
     backend.provider_models(&provider, refresh.unwrap_or(false))
@@ -421,6 +427,7 @@ fn main() {
             plugin_market,
             review,
             provider_models,
+            list_skills,
             compact,
             interrupt,
             answer_approval,

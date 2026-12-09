@@ -43,8 +43,8 @@ A tier's model is `PROVIDER/MODEL`. A value without a registered provider in fro
 provider (OpenRouter model names such as `anthropic/claude-x` have slashes too, so prefix them:
 `openrouter/anthropic/claude-x`).
 
-In the desktop and web apps, Settings > Providers has the three tiers at the top. Type `provider/model`, or open a
-model in a provider's list and press **Set as Fast**, **Set as Standard** or **Set as Deep thinking**, then Save. Once
+In the desktop and web apps, Settings > Subagent models has the three tiers. Type `provider/model`, or open a model
+in a provider's list under Settings > Providers and press **Fast**, **Standard** or **Deep thinking**, then Save. Once
 the app has saved tiers, they replace `model_tiers` from `config.json` for sessions the app starts. Models picked for
 tiers also appear in the message box's model picker.
 

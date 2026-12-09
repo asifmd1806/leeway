@@ -1243,6 +1243,36 @@ impl Backend {
         }))
     }
 
+    /// Every skill a new session in the last working folder is told about, with where each comes from: the
+    /// person's own folder, a project's, a workbench or a plugin. For the window's Plugins and skills page.
+    pub fn list_skills(&self) -> Res<Value> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        let skills: Vec<Value> = probe
+            .skills(&cwd)
+            .iter()
+            .map(|k| {
+                let (kind, from) = skill_origin(&k.path, &home(), &cwd);
+                json!({
+                    "name": k.name,
+                    "description": k.description,
+                    "path": k.path.display().to_string(),
+                    "model_invocation": k.model_invocation,
+                    "kind": kind,
+                    "from": from,
+                })
+            })
+            .collect();
+        let dirs: Vec<String> = leeway_core::skills::DirSkillSource::standard(&cwd, cfg.load_project_files)
+            .dirs
+            .iter()
+            .map(|d| d.display().to_string())
+            .collect();
+        Ok(json!({ "workdir": cwd.display().to_string(), "skills": skills, "dirs": dirs }))
+    }
+
     /// Switch the open session to `value` ("provider/model"), from the next model call on. A session that has not
     /// sent its first message starts with it. The window hears a `model` event once the switch is made.
     pub fn set_model(&self, value: &str) -> Res<()> {
@@ -1677,6 +1707,7 @@ impl Backend {
                 let a: ProviderModels = arg(&args)?;
                 self.provider_models(&a.provider, a.refresh)
             }
+            "list_skills" => self.list_skills(),
             "session_activity" => out(self.session_activity()?),
             "memory_file" => {
                 #[derive(Deserialize)]
@@ -1768,9 +1799,53 @@ fn check_dir(workdir: &str) -> Res<PathBuf> {
     p.canonicalize().map_err(err)
 }
 
+
+/// Where a skill's SKILL.md lives, as (kind, name): `yours` (~/.leeway/skills), `workbench`, `plugin` (installed
+/// from a marketplace, or a plugin folder) or `project` (the working folder's `.agents` or `.leeway`).
+fn skill_origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
+    let first = |base: PathBuf| path.strip_prefix(&base).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().to_string());
+    if path.starts_with(home.join("skills")) {
+        return ("yours", String::new());
+    }
+    if let Some(w) = first(home.join("workbenches")) {
+        return ("workbench", w);
+    }
+    // A plugin from a marketplace sits in .../installed-plugins/MARKETPLACE/NAME/.
+    let comps: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+    if let Some(i) = comps.iter().position(|c| c == "installed-plugins") {
+        if comps.len() > i + 2 {
+            return ("plugin", format!("{}@{}", comps[i + 2], comps[i + 1]));
+        }
+    }
+    if let Some(p) = first(home.join("plugins")) {
+        return ("plugin", p);
+    }
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if real.starts_with(&cwd) || leeway_core::skills::git_root(&cwd).is_some_and(|r| real.starts_with(r)) {
+        return ("project", String::new());
+    }
+    ("other", String::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skill_origin_names_where_a_skill_comes_from() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let cwd = tmp.path().join("work");
+        std::fs::create_dir_all(cwd.join(".agents/skills/a")).unwrap();
+        let o = |p: PathBuf| skill_origin(&p, &home, &cwd);
+        assert_eq!(o(home.join("skills/a/SKILL.md")), ("yours", String::new()));
+        assert_eq!(o(home.join("workbenches/dev/skills/a/SKILL.md")), ("workbench", "dev".into()));
+        assert_eq!(o(home.join("installed-plugins/market/review/skills/a/SKILL.md")), ("plugin", "review@market".into()));
+        assert_eq!(o(home.join("plugins/mine/skills/a/SKILL.md")), ("plugin", "mine".into()));
+        assert_eq!(o(cwd.join(".agents/skills/a/SKILL.md")), ("project", String::new()));
+        assert_eq!(o(tmp.path().join("elsewhere/a/SKILL.md")).0, "other");
+    }
 
     #[test]
     fn mcp_info_says_which_servers_take_a_sign_in() {

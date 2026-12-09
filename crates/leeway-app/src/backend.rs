@@ -190,12 +190,15 @@ struct Open {
     id: u64,
     tx: Sender<Cmd>,
     shared: Arc<Shared>,
+    /// The resumed session's id; a new session has none until its first message, which makes it recent anyway.
+    session_id: Option<String>,
 }
 
 pub struct Backend {
     open: Mutex<Option<Open>>,
     next_id: AtomicU64,
     approve: Arc<AtomicBool>,
+    suggest: Arc<AtomicBool>,
     keys: Mutex<KeyStore>,
     signing_in: Arc<AtomicBool>,
     /// The MCP server whose sign-in is waiting in the browser.
@@ -269,11 +272,12 @@ impl Backend {
     pub fn new(registry: BaseRegistry, plugins: Vec<PluginInfo>, sink: Sink) -> Backend {
         let keys = KeyStore::load(&home());
         keys.apply();
-        let settings = DesktopSettings::load(&home());
-        Backend {
+        let settings = DesktopSettings::load(&home()).normalized();
+        let backend = Backend {
             open: Mutex::new(None),
             next_id: AtomicU64::new(0),
             approve: Arc::new(AtomicBool::new(settings.approve_tools)),
+            suggest: Arc::new(AtomicBool::new(settings.session.suggestions)),
             keys: Mutex::new(keys),
             signing_in: Arc::new(AtomicBool::new(false)),
             mcp_signing_in: Arc::new(Mutex::new(None)),
@@ -281,7 +285,9 @@ impl Backend {
             plugins,
             sink,
             projects: Mutex::new(()),
-        }
+        };
+        let _ = backend.archive_inactive(settings.session.archive_after_days);
+        backend
     }
 
     /// Settings for a new session: the person's config.json, then the app's settings. Picking a provider without a
@@ -376,6 +382,8 @@ impl Backend {
         }
         s.save(&home()).map_err(err)?;
         self.approve.store(s.approve_tools, Ordering::SeqCst);
+        self.suggest.store(s.session.suggestions, Ordering::SeqCst);
+        self.archive_inactive(s.session.archive_after_days)?;
         if !keys.is_empty() {
             let mut ks = self.keys.lock().map_err(err)?;
             for (name, key) in &keys {
@@ -487,6 +495,30 @@ impl Backend {
         })
     }
 
+    fn open_session_id(&self) -> Option<String> {
+        self.open.lock().ok().and_then(|o| o.as_ref().and_then(|o| o.session_id.clone()))
+    }
+
+    /// Archive sessions with no activity for `days` days, other than the open one. 0 archives nothing. Returns how
+    /// many were archived. A session brought back from the archive is archived again only after another quiet spell,
+    /// because opening it counts as activity.
+    pub fn archive_inactive(&self, days: u32) -> Res<usize> {
+        if days == 0 {
+            return Ok(0);
+        }
+        let cutoff = leeway_core::util::now() - f64::from(days) * 86_400.0;
+        let open = self.open_session_id();
+        let ids: Vec<String> = Session::list(&Session::root())
+            .into_iter()
+            .filter(|(_, m)| m.updated < cutoff && Some(&m.session_id) != open.as_ref())
+            .map(|(_, m)| m.session_id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        self.with_projects(|s| Ok(s.set_archived(ids.iter().map(String::as_str), true)))
+    }
+
     /// Archive a session, or bring it back.
     pub fn archive_session(&self, id: &str, archived: bool) -> Res<bool> {
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
@@ -519,6 +551,7 @@ impl Backend {
             cancel: Mutex::new(None),
             pending: Mutex::new(None),
             approve: self.approve.clone(),
+            suggest: self.suggest.clone(),
             busy: AtomicBool::new(false),
             emit,
         });
@@ -531,7 +564,7 @@ impl Backend {
             old.shared.interrupt();
             old.shared.answer(false);
         }
-        *open = Some(Open { id, tx, shared });
+        *open = Some(Open { id, tx, shared, session_id: opened.session_id.clone() });
         Ok(opened)
     }
 

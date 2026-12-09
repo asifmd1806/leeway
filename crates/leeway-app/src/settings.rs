@@ -28,9 +28,51 @@ pub struct DesktopSettings {
     pub last_workdir: Option<PathBuf>,
     /// How the window looks. Only the window reads it; sessions ignore it.
     pub appearance: Appearance,
+    /// How sessions are shown and kept.
+    pub session: SessionPrefs,
 }
 
-/// The window's look: theme, and the fonts and sizes for chat text and code.
+/// Choices about sessions: how much of one the chat shows, how wide it is, whether the app suggests the next
+/// message, and when quiet sessions are archived.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionPrefs {
+    /// How much of a session the chat shows: `normal` (replies, with tool calls folded into summaries),
+    /// `thinking` (also the model's reasoning) or `verbose` (every tool call and step, and the reasoning).
+    pub transcript: String,
+    /// How wide the chat column is: `narrow`, `medium` or `wide`.
+    pub width: String,
+    /// After each turn, ask the model for a likely next message and show it in the message box.
+    /// Each suggestion is a small model call, so it is off unless turned on.
+    pub suggestions: bool,
+    /// Archive sessions with no activity for this many days. 0 never archives.
+    pub archive_after_days: u32,
+}
+
+impl Default for SessionPrefs {
+    fn default() -> SessionPrefs {
+        SessionPrefs { transcript: "normal".into(), width: "medium".into(), suggestions: false, archive_after_days: 0 }
+    }
+}
+
+/// `v` if it is one of `allowed`, else the first of them.
+fn one_of(v: String, allowed: &[&str]) -> String {
+    if allowed.contains(&v.as_str()) { v } else { allowed[0].to_string() }
+}
+
+impl SessionPrefs {
+    pub fn normalized(self) -> SessionPrefs {
+        SessionPrefs {
+            transcript: one_of(self.transcript, &["normal", "thinking", "verbose"]),
+            width: one_of(self.width, &["medium", "narrow", "wide"]),
+            suggestions: self.suggestions,
+            archive_after_days: if matches!(self.archive_after_days, 0 | 7 | 30 | 90) { self.archive_after_days } else { 0 },
+        }
+    }
+}
+
+/// The window's look: theme, the fonts and sizes for chat text and code, how code is colored in each theme,
+/// and a few accessibility choices.
 ///
 /// A font is either the id of one of the window's own choices (`system`, `inter`, `jetbrains-mono`...) or the
 /// family name of a font installed on the computer.
@@ -45,10 +87,19 @@ pub struct Appearance {
     pub code_font: String,
     /// Code size in CSS pixels.
     pub code_size: u32,
-    /// How much of a session the chat shows: `normal` (replies, with tool calls folded into summaries),
-    /// `thinking` (also the model's reasoning) or `verbose` (every tool call and step, and the reasoning).
-    pub transcript: String,
+    /// How code is colored in the light theme: `quiet`, `mono`, `vivid` or `contrast`.
+    pub code_light: String,
+    /// How code is colored in the dark theme, from the same choices.
+    pub code_dark: String,
+    /// Space between lines of chat text: `compact`, `normal` or `relaxed`.
+    pub line_spacing: String,
+    /// Turn off the window's animations.
+    pub reduce_motion: bool,
+    /// Darker text and stronger borders.
+    pub high_contrast: bool,
 }
+
+const CODE_THEMES: &[&str] = &["quiet", "mono", "vivid", "contrast"];
 
 impl Default for Appearance {
     fn default() -> Appearance {
@@ -58,7 +109,11 @@ impl Default for Appearance {
             chat_size: 15,
             code_font: "jetbrains-mono".into(),
             code_size: 13,
-            transcript: "normal".into(),
+            code_light: "quiet".into(),
+            code_dark: "quiet".into(),
+            line_spacing: "normal".into(),
+            reduce_motion: false,
+            high_contrast: false,
         }
     }
 }
@@ -83,11 +138,11 @@ impl Appearance {
             chat_size: self.chat_size.clamp(12, 22),
             code_font: clean_font(&self.code_font, &d.code_font),
             code_size: self.code_size.clamp(11, 20),
-            transcript: if matches!(self.transcript.as_str(), "normal" | "thinking" | "verbose") {
-                self.transcript
-            } else {
-                d.transcript
-            },
+            code_light: one_of(self.code_light, CODE_THEMES),
+            code_dark: one_of(self.code_dark, CODE_THEMES),
+            line_spacing: one_of(self.line_spacing, &["normal", "compact", "relaxed"]),
+            reduce_motion: self.reduce_motion,
+            high_contrast: self.high_contrast,
         }
     }
 }
@@ -130,6 +185,7 @@ impl DesktopSettings {
         self.plugins.sort();
         self.plugins.dedup();
         self.appearance = self.appearance.normalized();
+        self.session = self.session.normalized();
         self
     }
 
@@ -278,7 +334,11 @@ mod tests {
             chat_size: 99,
             code_font: "".into(),
             code_size: 2,
-            transcript: "everything".into(),
+            code_light: "rainbow".into(),
+            code_dark: "vivid".into(),
+            line_spacing: "huge".into(),
+            reduce_motion: true,
+            high_contrast: false,
         }
         .normalized();
         assert_eq!(a.theme, "system");
@@ -286,12 +346,23 @@ mod tests {
         assert_eq!(a.chat_size, 22);
         assert_eq!(a.code_font, "jetbrains-mono");
         assert_eq!(a.code_size, 11);
-        assert_eq!(a.transcript, "normal");
-        let a = Appearance { transcript: "thinking".into(), ..Appearance::default() }.normalized();
-        assert_eq!(a.transcript, "thinking");
-        // Older desktop.json files have no appearance and get the defaults.
-        let s: DesktopSettings = serde_json::from_str(r#"{"provider":"openai"}"#).unwrap();
-        assert_eq!(s.appearance, Appearance::default());
+        assert_eq!((a.code_light.as_str(), a.code_dark.as_str()), ("quiet", "vivid"));
+        assert_eq!(a.line_spacing, "normal");
+        assert!(a.reduce_motion);
+        // Older desktop.json files have no appearance or session choices and get the defaults.
+        let s: DesktopSettings = serde_json::from_str(r#"{"provider":"openai","appearance":{"theme":"dark"}}"#).unwrap();
+        assert_eq!(s.appearance, Appearance { theme: "dark".into(), ..Appearance::default() });
+        assert_eq!(s.session, SessionPrefs::default());
+    }
+
+    #[test]
+    fn session_choices_are_cleaned() {
+        let p = SessionPrefs { transcript: "everything".into(), width: "huge".into(), suggestions: true, archive_after_days: 12 }
+            .normalized();
+        assert_eq!(p, SessionPrefs { suggestions: true, ..SessionPrefs::default() });
+        let p = SessionPrefs { transcript: "thinking".into(), width: "wide".into(), suggestions: false, archive_after_days: 30 }
+            .normalized();
+        assert_eq!((p.transcript.as_str(), p.width.as_str(), p.archive_after_days), ("thinking", "wide", 30));
     }
 
     #[test]

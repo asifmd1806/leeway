@@ -27,6 +27,7 @@ pub mod provider;
 pub mod session;
 pub mod shellenv;
 pub mod skills;
+pub mod suggest;
 pub mod testing;
 pub mod tool;
 pub mod undo;

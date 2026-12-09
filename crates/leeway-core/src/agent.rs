@@ -546,6 +546,17 @@ impl Agent {
         Ok(Some((c.before, c.after)))
     }
 
+    /// Guess the person's next message (see [`crate::suggest`]). The call's cost is counted in the meter; nothing is
+    /// added to the transcript.
+    pub fn suggest_next(&mut self) -> anyhow::Result<Option<String>> {
+        let (text, usage) =
+            crate::suggest::suggest(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
+                .map_err(|e| anyhow::anyhow!("prompt suggestion failed: {e}"))?;
+        self.meta.meter.account(&usage, self.pricing.as_ref());
+        self.save_meta();
+        Ok(text)
+    }
+
     /// Compact when automatic compaction is on and the last context reached the threshold.
     fn maybe_compact(&mut self) {
         let Some(cc) = self.config.compaction.clone() else { return };

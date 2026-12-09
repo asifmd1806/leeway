@@ -36,6 +36,8 @@ pub enum UiEvent {
     ApprovalDone { allowed: bool },
     Session { id: String, title: Option<String>, dir: String },
     TurnEnd { status: String, ok: bool, summary: String, meter: String },
+    /// A likely next message, offered in the message box when prompt suggestions are on.
+    Suggestion { text: String, meter: String },
     /// The whole chat again, after an undo changed it.
     History { entries: Vec<Entry>, meter: String },
     /// An undo or compaction finished; the session is ready for the next message.
@@ -74,6 +76,8 @@ pub struct Shared {
     pub pending: Mutex<Option<Sender<bool>>>,
     /// Ask before each tool call (follows the setting, also mid-session).
     pub approve: Arc<AtomicBool>,
+    /// Suggest the next message after each turn (follows the setting).
+    pub suggest: Arc<AtomicBool>,
     /// A turn is running.
     pub busy: AtomicBool,
     pub emit: Emit,
@@ -265,10 +269,22 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             Ok((status, summary)) => {
                 let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
                 emit(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
+                shared.busy.store(false, Ordering::SeqCst);
+                if status.ok() && shared.suggest.load(Ordering::SeqCst) {
+                    suggest(a, &shared);
+                }
             }
             Err(e) => emit(UiEvent::Error { message: format!("{e:#}") }),
         }
         shared.busy.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Ask for a likely next message. A failure only skips the suggestion: it is a nicety, not part of the turn.
+fn suggest(a: &mut Agent, shared: &Shared) {
+    if let Ok(Some(text)) = a.suggest_next() {
+        let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
+        (shared.emit)(UiEvent::Suggestion { text, meter });
     }
 }
 

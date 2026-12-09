@@ -12,6 +12,7 @@ import type { WorkbenchInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
 import { openReview } from "@/store/compare";
 import { choosePanel, currentWorkbench, panelKey, pickStructure, refreshPanels, showWorkbench, useWb } from "@/store/workbench";
+import { FilesView } from "./files/FilesView";
 import { PanelFrame, PanelTitle } from "./SidePanel";
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="my-0.5 text-[12.5px] text-text-3">{children}</p>;
@@ -88,8 +89,10 @@ function Body({ w }: { w: WorkbenchInfo }) {
   const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
   const stack = w.layout === "stack";
   const tab = w.panels.find((p) => p.id === picked) || w.panels[0];
+  // The Files view fills the panel, edge to edge, with its own scrolling.
+  const fill = !stack && !!tab && tab.view === "files";
   return (
-    <div className="flex flex-col gap-3 px-4 pb-[18px] pt-3">
+    <div className={cn("flex flex-col gap-3", fill ? "h-full min-h-0 pt-2" : "px-4 pb-[18px] pt-3")}>
       {!!missing.length && (
         <p className="m-0 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">
           {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
@@ -106,7 +109,7 @@ function Body({ w }: { w: WorkbenchInfo }) {
         : tab && (
             <>
               {w.panels.length > 1 && (
-                <div className="flex gap-0.5 rounded-sm bg-surface p-0.5" role="tablist" aria-label="Panels">
+                <div className={cn("flex gap-0.5 rounded-sm bg-surface p-0.5", fill && "mx-3")} role="tablist" aria-label="Panels">
                   {w.panels.map((p) => (
                     <button
                       key={p.id}
@@ -124,7 +127,13 @@ function Body({ w }: { w: WorkbenchInfo }) {
                   ))}
                 </div>
               )}
-              <Panel workbench={w.name} panel={tab.id} view={tab.view} />
+              {fill ? (
+                <div className="min-h-0 flex-1 border-t border-border">
+                  <Panel workbench={w.name} panel={tab.id} view={tab.view} />
+                </div>
+              ) : (
+                <Panel workbench={w.name} panel={tab.id} view={tab.view} />
+              )}
             </>
           )}
     </div>
@@ -132,6 +141,7 @@ function Body({ w }: { w: WorkbenchInfo }) {
 }
 
 function Panel({ workbench, panel, view }: { workbench: string; panel: string; view: string }) {
+  if (view === "files") return <FilesView />;
   if (view === "review") return <ReviewSummary />;
   return <CommandPanel workbench={workbench} panel={panel} view={view} />;
 }

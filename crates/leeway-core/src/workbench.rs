@@ -43,13 +43,14 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The views a panel can ask for. `list`: rows with a title, detail, status, badge and an expandable body.
-/// `markdown`: a document. `structure`: molecular structures (alpha-carbon traces) drawn in 3D. `review`: the
-/// app's own review of a repository's changes (see [`APP_VIEWS`]).
-pub const VIEWS: &[&str] = &["list", "markdown", "structure", "review"];
+/// `markdown`: a document. `structure`: molecular structures (alpha-carbon traces) drawn in 3D. `files`: the
+/// session's folders as a tree, with a file view to read and edit them. `review`: the app's own review of a
+/// repository's changes.
+pub const VIEWS: &[&str] = &["list", "markdown", "structure", "files", "review"];
 
-/// Views the app fills from its own backend, not from a command: a panel with one of these needs no `command`.
-/// `review` picks two sides of the session's repository (branches, commits, the working tree) and shows the diff.
-pub const APP_VIEWS: &[&str] = &["review"];
+/// Views the app fills itself, from its own commands: their panels take no `command`. `review` picks two sides of
+/// the session's repository (branches, commits, the working tree) and shows the diff.
+pub const APP_VIEWS: &[&str] = &["files", "review"];
 
 /// How a workbench's panels sit in the side panel. `tabs` (the default): one panel at a time, a tab for each.
 /// `stack`: every panel at once, one under another, each under its title.
@@ -149,12 +150,12 @@ impl Workbench {
                 anyhow::bail!("{at}: panel {id}: view {view:?} is not one of {}", VIEWS.join(", "));
             }
             let command = p.get("command").cloned().unwrap_or(Value::Null);
-            let ok = match &command {
+            let ok = APP_VIEWS.contains(&view) || match &command {
                 Value::String(s) => !s.trim().is_empty(),
                 Value::Array(a) => !a.is_empty() && a.iter().all(Value::is_string),
                 _ => false,
             };
-            if !ok && !(APP_VIEWS.contains(&view) && command.is_null()) {
+            if !ok {
                 anyhow::bail!("{at}: panel {id} needs a \"command\" (a list, or a shell string)");
             }
             panels.push(Panel {
@@ -539,7 +540,7 @@ mod tests {
             (json!({"name": "x"}), "not a workbench"),
             (json!({"workbench": {"panels": [{"id": "a", "view": "html", "command": "x"}]}}), "not one of"),
             (json!({"workbench": {"panels": [{"id": "a"}]}}), "needs a \"command\""),
-            (json!({"workbench": {"panels": [{"id": "a", "view": "review", "command": 3}]}}), "needs a \"command\""),
+            (json!({"workbench": {"panels": [{"id": "f", "view": "files"}, {"id": "a", "view": "list"}]}}), "panel a needs a \"command\""),
             (json!({"workbench": {"panels": [{"id": "a", "command": "x"}, {"id": "a", "command": "y"}]}}), "used once"),
             (json!({"workbench": {"panels": [{"id": "../a", "command": "x"}]}}), "needs an \"id\""),
             (json!({"workbench": [], "tools": []}), "must be an object"),

@@ -284,6 +284,13 @@ async fn workbench_panel(backend: State<'_, Backend>, workbench: String, panel: 
     backend.workbench_panel(&workbench, &panel)
 }
 
+/// The Dev workbench's Files view: list, read, save and find the open session's files (off the main thread: a
+/// remote folder is reached over SSH).
+#[tauri::command]
+async fn files(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.files(&action, args.unwrap_or(Value::Null))
+}
+
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
 /// provider can take a while).
 /// The skills a new session is told about, with where each comes from (the Plugins and skills page).
@@ -424,6 +431,7 @@ fn main() {
             uninstall_workbench,
             session_workbenches,
             workbench_panel,
+            files,
             plugin_market,
             review,
             provider_models,

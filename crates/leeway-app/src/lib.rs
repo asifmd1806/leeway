@@ -4,6 +4,7 @@
 //! * [`backend`]: the commands the window calls (open a session, send a message, undo, settings, sign-in).
 //! * [`worker`]: the thread an open session runs on, and the events it sends to the window.
 //! * [`bookmarks`]: replies the person bookmarked, across sessions.
+//! * [`files`]: the session's folders for the Dev workbench's Files view, on this computer or another one.
 //! * [`workbenches`]: the workbenches that ship with Leeway, for Settings to install.
 //! * [`web`]: the local web server for `leeway serve`.
 //! * [`review`]: the Dev workbench's review panel: branches and diffs of the session's repositories.
@@ -11,6 +12,7 @@
 
 pub mod backend;
 pub mod bookmarks;
+pub mod files;
 pub mod history;
 pub mod reveal;
 pub mod review;

@@ -282,6 +282,10 @@ td.review-empty { background: var(--surface); background-image: repeating-linear
   --code-add: #d6ffd0; --code-add-bg: #0c4a17; --code-del: #ffc4c4; --code-del-bg: #5a0c0c;
 }
 
+/* The file editor's textarea: its text is see-through, so the highlighted copy under it shows (side/files). */
+.editor-input { color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--code-fg, var(--text)); }
+.editor-input::selection { background: color-mix(in srgb, var(--code-fg, var(--text)) 22%, transparent); -webkit-text-fill-color: transparent; }
+
 /* ---- motion -------------------------------------------------------------------------------------------------------- */
 
 @keyframes dots { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }

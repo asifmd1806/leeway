@@ -15,8 +15,9 @@ activity panel; opening one closes the other.
 
 Leeway ships two workbenches:
 
-- **Dev**: runs the project's tests and keeps the results, shows what changed in the repository, and reviews the
-  changes between two branches. Panels: Changes, Review and Tests. See [Reviewing changes](#reviewing-changes).
+- **Dev**: a file tree and editor for the session's folders, runs the project's tests and keeps the results, shows
+  what changed in the repository, and reviews the changes between two branches. Panels: Files, Changes, Review and
+  Tests. See [Reviewing changes](#reviewing-changes).
 - **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
   up in UniProt and analyses structure files. Panels: Structure (a 3D viewer coloured by pLDDT) and Jobs.
 
@@ -87,7 +88,8 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 | `layout` | How the workbench panel lays the panels out: `tabs` (the default) shows one at a time with a tab for each; `stack` shows all of them, one under another, each under its title. Optional. |
 | `panels` | Views for the workbench panel, in order. Optional. |
 
-A panel has an `id`, a `title`, a `view` (one of the views below), a `command`, and an optional `poll_s`: while the
+A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `files` view, which
+the app fills itself), and an optional `poll_s`: while the
 agent is working, the app runs the command again every `poll_s` seconds. Every panel on screen also refreshes when
 the workbench panel opens, after each tool call and when a turn ends.
 
@@ -161,6 +163,30 @@ review of the changes instead. `empty` is shown when there are no items.
 B-factor column. With `"confidence": "plddt"` the trace is coloured with the AlphaFold DB bands (very high ≥ 90,
 confident 70–90, low 50–70, very low < 50); otherwise it is coloured by chain. Drag turns it, the wheel zooms and a
 double-click resets it. When there are several structures, a menu picks one.
+
+### `files`
+
+```json
+{"id": "files", "title": "Files", "view": "files"}
+```
+
+The session's folders as a tree, with an editor beside it. It takes no command: the app reads and saves the files
+itself. The folders are the session's working folder and source folders (a project's folders, when the session has
+a project). Paths never leave those folders, links included.
+
+- **Tree**: folders open as you click them; **Go to file** finds files by name across the folders (it skips big
+  folders such as `.git`, `node_modules` and `target`). The tree and any open file are read again after each tool
+  call, so the agent's edits show.
+- **Editor**: a tab per open file, line numbers and syntax highlighting in the code palette from Settings >
+  Appearance > Code. Tab and Shift+Tab indent, Enter keeps the indent, Ctrl/Cmd+/ comments lines, Ctrl/Cmd+S saves
+  and Esc leaves the editor. Markdown files can be previewed. Files over 4 MB, binary files and files that aren't
+  UTF-8 don't open. `\r\n` line endings are kept.
+- **Saving** writes the file in place. If the file changed on disk since it was opened (say the agent edited it),
+  the editor asks before it replaces that version. With unsaved changes, a change on disk is shown, not loaded.
+- **Room**: drag the panel's left edge to make it wider, or press **Widen**. From about 600 pixels the tree and the
+  editor sit side by side.
+- **Other computers**: a project folder on another computer (kind `ssh`) is read and written there, over `ssh`,
+  with short POSIX `sh` commands. Projects can't hold such folders yet.
 
 ### `review`
 
@@ -246,4 +272,5 @@ The bundled workbenches are in [`workbenches/`](../workbenches); `workbenches/te
 
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.
+- Creating, renaming and deleting files from the Files view.
 - A catalogue to install workbenches from, beyond the bundled ones and local folders.

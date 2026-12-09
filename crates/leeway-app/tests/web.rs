@@ -145,6 +145,9 @@ fn serve_a_session_over_http() {
     let a: Value = serde_json::from_str(&a).unwrap();
     assert_eq!(a["workdir"], json!(work));
     assert!(a["session_id"].is_string());
+    assert_eq!(a["session"]["id"], a["session_id"]);
+    assert!(a["session"]["dir"].as_str().unwrap().ends_with(a["session_id"].as_str().unwrap()));
+    assert!(a["session"]["created"].is_f64());
     let cats: Vec<&str> = a["context"]["categories"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap()).collect();
     assert_eq!(cats, ["system_prompt", "system_tools", "mcp_tools", "mcp_instructions", "memory_files", "skills", "environment", "messages"]);
     assert_eq!(a["context"]["system_tools"][0]["name"], "bash");

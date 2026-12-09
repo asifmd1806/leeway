@@ -810,6 +810,8 @@ body[data-view="page"] #activity { display: none; }
 .act-path-line code { flex: 1; min-width: 0; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .act-tail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .act-copy { padding: 4px; }
+.act-path-line code.act-id { direction: ltr; }
+.act-value { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; padding: 2px 0; }
 .act-copy .ic { width: 13px; height: 13px; }
 
 .act-ctx-head { font-size: 13px; color: var(--text-2); }

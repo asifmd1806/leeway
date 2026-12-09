@@ -694,7 +694,10 @@ impl Backend {
             config.source_dirs = p.source_dirs();
         }
         let project = project.map(|p| p.id);
-        let preview = self.preview_activity(&config, &dir);
+        let mut preview = self.preview_activity(&config, &dir);
+        if let Some(v) = preview.as_mut() {
+            worker::add_session_info(v, None, None, None, project.as_deref(), None);
+        }
         let opened = self.install(|_| {
             let opened = Opened {
                 worker: 0,

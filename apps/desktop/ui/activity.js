@@ -1,15 +1,15 @@
-// The activity panel on the right of a session: the instruction files sent (AGENTS.md), the memory files the session
-// created or changed, the working and source folders, and how the context is spent. The backend works the report out
-// (leeway_core::activity) when a session opens and after every turn, undo and compaction, and sends it as an
-// `activity` event; the panel also asks for it with `session_activity` when it opens. Whether the panel is shown is a
-// choice of this window, kept in localStorage. Loaded after app.js, whose helpers it uses ($, el, call, invoke, toast,
-// svgIcon, copyText, state).
+// The activity panel on the right of a session: the session's id, project and folders, the instruction files sent
+// (AGENTS.md), the memory files the session created or changed, and how the context is spent. The backend works the
+// report out (leeway_core::activity) when a session opens and after every turn, undo and compaction, and sends it as
+// an `activity` event; the panel also asks for it with `session_activity` when it opens. Whether the panel is shown
+// is a choice of this window, kept in localStorage. Loaded after app.js, whose helpers it uses ($, el, call, invoke,
+// toast, svgIcon, copyText, state).
 "use strict";
 
 const act = {
   data: null,      // the latest report of the open session
   open: false,
-  openParts: new Set(["instructions", "memory", "folder", "context"]), // sections shown expanded
+  openParts: new Set(["session", "instructions", "memory", "context"]), // sections shown expanded
 };
 
 const ACT_KEY = "leeway-activity";
@@ -162,15 +162,16 @@ function buildMemory(body, a) {
   body.appendChild(foot);
 }
 
-function pathRow(label, path) {
+// A labelled value with a copy button: a path (cut from the start when it doesn't fit) or an id.
+function pathRow(label, path, what = "path") {
   const r = el("div", "act-path");
   r.appendChild(el("span", "caption", label));
   const line = el("div", "act-path-line");
-  line.appendChild(pathText("code", null, path));
+  line.appendChild(what === "path" ? pathText("code", null, path) : el("code", "act-id", path));
   const copy = el("button", "ghost icon act-copy");
   copy.type = "button";
-  copy.title = "Copy the path";
-  copy.setAttribute("aria-label", "Copy the path");
+  copy.title = `Copy the ${what}`;
+  copy.setAttribute("aria-label", `Copy the ${what}`);
   copy.appendChild(svgIcon("copy"));
   copy.addEventListener("click", async () => {
     await copyText(path);
@@ -181,11 +182,29 @@ function pathRow(label, path) {
   return r;
 }
 
-function buildFolder(body, a) {
+function textRow(label, text) {
+  const r = el("div", "act-path");
+  r.appendChild(el("span", "caption", label));
+  r.appendChild(el("div", "act-value", text));
+  return r;
+}
+
+function when(seconds) {
+  const d = new Date(seconds * 1000);
+  return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+// The session itself: its id, project, folders, and when it started.
+function buildSession(body, a) {
+  const s = a.session || {};
+  if (s.id) body.appendChild(pathRow("Session ID", s.id, "id"));
+  else body.appendChild(textRow("Session ID", "Given with the first message"));
+  if (s.project) body.appendChild(textRow("Project", s.project.name || s.project.id));
   body.appendChild(pathRow("Working folder", a.workdir));
-  if (a.source_dirs.length) {
-    for (const d of a.source_dirs) body.appendChild(pathRow("Source folder", d));
-  }
+  for (const d of a.source_dirs) body.appendChild(pathRow("Source folder", d));
+  if (s.created) body.appendChild(textRow("Started", when(s.created)));
+  if (s.forked_from) body.appendChild(pathRow("Forked from", s.forked_from, "id"));
+  if (s.dir) body.appendChild(pathRow("Session folder", s.dir));
 }
 
 function list(title, items, describe) {
@@ -300,9 +319,9 @@ function renderActivity() {
   const out = [];
   if (a.note) out.push(el("p", "act-note", a.note));
   if (!a.session_id) out.push(el("p", "act-note", "Nothing has been sent yet: this is what the first message will hold."));
+  out.push(section("session", "Session", null, (b) => buildSession(b, a)));
   out.push(section("instructions", "Instructions", a.instructions.length || null, (b) => buildInstructions(b, a)));
   out.push(section("memory", "Memory", a.memory.changes.length || null, (b) => buildMemory(b, a)));
-  out.push(section("folder", "Working folder", null, (b) => buildFolder(b, a)));
   out.push(section("context", "Context", null, (b) => buildContext(b, a)));
   host.replaceChildren(...out);
   host.scrollTop = scroll;

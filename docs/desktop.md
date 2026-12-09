@@ -135,12 +135,14 @@ The panel button at the right of a session's header (Ctrl+Alt+B, Cmd+Alt+B on a 
 panel on the right. The app remembers whether it was open. On a narrow window it lies over the transcript. It has
 four parts, each of which folds:
 
+- **Session:** the session's id, its project, the working folder and the project's source folders, when it started,
+  the session it was forked from, if any, and the session's own folder (transcript and logs). Ids and folders have
+  a copy button. A new session gets its id with its first message.
 - **Instructions:** each `AGENTS.md` sent at the start of the session, yours (`~/.leeway/AGENTS.md`) or the
   project's (the working folder, its git root and each source folder), with its size. Open one to read what was
   sent.
 - **Memory:** the files in the [memory folder](configuration.md#memory) that the agent created, changed or removed in
   this session, newest first, with the turn and size of each.
-- **Working folder:** the session's working folder and its source folders, each with a copy button.
 - **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
   tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
   note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools, memory

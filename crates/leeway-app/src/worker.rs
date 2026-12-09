@@ -204,9 +204,48 @@ pub fn snapshot(agent: &Agent) -> (Vec<Entry>, String) {
 
 /// Work out the activity report, keep it for the panel's next ask, and send it to the window.
 pub fn publish_activity(agent: &Agent, shared: &Shared) {
-    let activity = serde_json::to_value(leeway_core::activity::report(agent)).unwrap_or(Value::Null);
+    let mut activity = serde_json::to_value(leeway_core::activity::report(agent)).unwrap_or(Value::Null);
+    // A new session has no saved copy until its first message, so it has no id or folder yet.
+    let saved = !agent.items.is_empty();
+    add_session_info(
+        &mut activity,
+        saved.then_some(agent.meta.session_id.as_str()),
+        saved.then_some(agent.session.dir.as_path()),
+        saved.then_some(agent.meta.created),
+        agent.meta.project.as_deref(),
+        agent.meta.forked_from.as_deref(),
+    );
     *shared.activity.lock().unwrap_or_else(|e| e.into_inner()) = Some(activity.clone());
     (shared.emit)(UiEvent::Activity { activity });
+}
+
+/// Add the details the activity panel shows about the session itself under `session`: its id, folder, when it
+/// started, the session it was forked from, and its project (id and name).
+pub fn add_session_info(
+    activity: &mut Value,
+    id: Option<&str>,
+    dir: Option<&std::path::Path>,
+    created: Option<f64>,
+    project: Option<&str>,
+    forked_from: Option<&str>,
+) {
+    let Some(obj) = activity.as_object_mut() else { return };
+    let project = project.map(|id| {
+        let name = leeway_core::project::Projects::load(&leeway_core::project::default_path())
+            .ok()
+            .and_then(|ps| ps.find(id).ok().map(|p| p.name.clone()));
+        serde_json::json!({"id": id, "name": name})
+    });
+    obj.insert(
+        "session".into(),
+        serde_json::json!({
+            "id": id,
+            "dir": dir.map(|d| d.display().to_string()),
+            "created": created,
+            "forked_from": forked_from,
+            "project": project,
+        }),
+    );
 }
 
 fn attach(agent: &mut Agent, shared: &Arc<Shared>) {

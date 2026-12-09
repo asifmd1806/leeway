@@ -138,20 +138,21 @@ Settings > Session has the choices about sessions:
 
 The panel button at the right of a session's header (Ctrl+Alt+B, Cmd+Alt+B on a Mac) shows or hides the activity
 panel on the right. The app remembers whether it was open. On a narrow window it lies over the transcript. It has
-four parts, each of which folds:
+five parts, each of which folds:
 
 - **Session:** a line each, with an icon in place of the label (point at it for the name): the session's id, its
-  project (click to open the project), the working folder and the project's source folders, when it started, the
-  session it was forked from, if any (click to open it), and the session's own folder (transcript and logs). Ids and
-  paths have a copy button; folders also have an open button that shows them in your file manager. A long path is
-  cut from the start so its end stays in view, and the whole of it shows when you point at it. A new session gets
-  its id with its first message.
+  working folder and when it started. The id has a copy button; the folder has an open button, which shows it in
+  your file manager, and a copy button. A long path is cut from the start so its end stays in view, and the whole of
+  it shows when you point at it. A new session gets its id with its first message.
+- **Sources:** the project's source folders, which the agent reads besides its working folder, each with open and
+  copy buttons.
 - **Instructions:** each `AGENTS.md` sent at the start of the session, yours (`~/.leeway/AGENTS.md`) or the
   project's (the working folder, its git root and each source folder), with the folder it came from and its size,
   and buttons to copy its path or open its folder. Open one to read what was sent.
-- **Memory:** the files in the [memory folder](configuration.md#memory) that the agent created, changed or removed in
-  this session, newest first, with the size of each (point at one for its turn) and a button to copy its path, then
-  the memory folder itself, to open or copy.
+- **Memory:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size. Files the
+  agent created or changed in this session are tagged (point at one for the turn), and files it removed are listed
+  struck through. Open a file to read it (files over 16 KB show only their size). Then comes the memory folder
+  itself, to open or copy.
 - **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
   tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
   note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools, memory

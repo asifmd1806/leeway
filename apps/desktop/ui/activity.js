@@ -9,7 +9,7 @@
 const act = {
   data: null,      // the latest report of the open session
   open: false,
-  openParts: new Set(["session", "instructions", "memory", "context"]), // sections shown expanded
+  openParts: new Set(["session", "sources", "instructions", "memory", "context"]), // sections shown expanded
 };
 
 const ACT_KEY = "leeway-activity";
@@ -160,31 +160,49 @@ function memoryPath(dir, rel) {
   return `${dir.replace(/[\\/]+$/, "")}${sep}${String(rel).split("/").join(sep)}`;
 }
 
+// Every file in the memory folder, MEMORY.md first, with its size; a file the agent created or changed in this session
+// is tagged, and one it removed is listed too. Open one to read it.
 function buildMemory(body, a) {
   const m = a.memory;
   if (!m.enabled) {
     body.appendChild(empty('Memory is off. Remove "memory": false from config.json to turn it on.'));
     return;
   }
-  if (m.changes.length) {
-    for (const c of m.changes) {
-      const full = memoryPath(m.dir, c.path);
-      const tip = `${ACTIONS[c.action] === "removed" ? "Removed" : "Changed"} in turn ${c.turn}${c.tokens == null ? "" : `, about ${tokens(c.tokens)} tokens`}`;
-      body.appendChild(row(c.path, {
-        tip,
-        tag: ACTIONS[c.action] || c.action,
-        right: c.tokens == null ? null : tokens(c.tokens),
-        path: true,
-        mono: true,
-        actions: [copyButton(full)],
-      }));
+  const changed = new Map(m.changes.map((c) => [c.path, c]));
+  const files = m.files || [];
+  for (const f of files) {
+    const c = changed.get(f.path);
+    const full = memoryPath(m.dir, f.path);
+    const tip = `${full}\nAbout ${tokens(f.tokens)} tokens${c ? `\n${c.action === "created" ? "Created" : "Changed"} in turn ${c.turn}` : ""}`;
+    const line = row(f.path, {
+      tip,
+      tag: c ? ACTIONS[c.action] || c.action : null,
+      right: tokens(f.tokens),
+      path: true,
+      actions: [openFolderButton(parentDir(full), "Open the folder it's in"), copyButton(full)],
+    });
+    if (f.text != null) {
+      const d = el("details", "act-file");
+      const s = el("summary");
+      s.appendChild(line);
+      d.appendChild(s);
+      d.appendChild(el("pre", "act-pre", f.text));
+      body.appendChild(d);
+    } else {
+      const d = el("div", "act-file");
+      d.appendChild(line);
+      body.appendChild(d);
     }
-  } else {
-    body.appendChild(empty(a.session_id ? "The agent hasn't created or changed a memory file in this session." : "Memory files the agent creates or changes in this session appear here."));
   }
+  for (const c of m.changes.filter((c) => c.action === "deleted")) {
+    const d = el("div", "act-file gone");
+    d.appendChild(row(c.path, { tip: `Removed in turn ${c.turn}`, tag: "removed", path: true }));
+    body.appendChild(d);
+  }
+  if (!files.length && !m.changes.length) body.appendChild(empty("No memory files yet. The agent keeps notes here that later sessions read."));
   const dir = m.dir || "~/.leeway/memory";
   body.appendChild(kvRow("folder", "Memory folder", dir, { path: true, actions: m.dir ? [openFolderButton(m.dir), copyButton(m.dir)] : [] }));
-  body.appendChild(el("p", "act-foot", m.index ? `Its MEMORY.md (${tokens(m.index.tokens)} tokens) was read at the start.` : "A MEMORY.md there is read at the start of each session."));
+  body.appendChild(el("p", "act-foot", m.index ? "Its MEMORY.md was read at the start of this session." : "A MEMORY.md there is read at the start of each session."));
 }
 
 // One line of the Session part: an icon that says what the value is (its name is the tooltip, and read out), the
@@ -224,29 +242,25 @@ function when(seconds) {
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-// The session itself: its id, project, folders, and when it started, a line each.
+// The session itself, a line each: its id, its working folder and when it started.
 function buildSession(body, a) {
   const s = a.session || {};
   const box = el("div", "act-kvs");
   if (s.id) box.appendChild(kvRow("hash", "Session ID", s.id, { mono: true, actions: [copyButton(s.id, "session ID")] }));
   else box.appendChild(kvRow("hash", "Session ID", "Given with the first message", { muted: true }));
-  if (s.project) {
-    const name = s.project.name || s.project.id;
-    const go = typeof showProject === "function" && s.project.name ? () => showProject(s.project.id) : null;
-    box.appendChild(kvRow("projects", "Project", name, { onClick: go, clickTitle: go ? "Open the project" : null }));
-  }
   box.appendChild(kvRow("folder", "Working folder", a.workdir, { path: true, actions: [openFolderButton(a.workdir), copyButton(a.workdir)] }));
-  for (const d of a.source_dirs) box.appendChild(kvRow("source", "Source folder", d, { path: true, actions: [openFolderButton(d), copyButton(d)] }));
   if (s.created) box.appendChild(kvRow("clock", "Started", ago(s.created), { tip: when(s.created) }));
-  if (s.forked_from) {
-    box.appendChild(kvRow("fork", "Forked from", s.forked_from, {
-      mono: true,
-      onClick: () => resume(s.forked_from),
-      clickTitle: "Open the session it was forked from",
-      actions: [copyButton(s.forked_from, "session ID")],
-    }));
+  body.appendChild(box);
+}
+
+// The project's source folders, which the agent may read besides its working folder.
+function buildSources(body, a) {
+  if (!a.source_dirs.length) {
+    body.appendChild(empty("No source folders. A project can add folders the agent reads besides its working folder."));
+    return;
   }
-  if (s.dir) box.appendChild(kvRow("session", "Session folder", s.dir, { path: true, actions: [openFolderButton(s.dir), copyButton(s.dir)] }));
+  const box = el("div", "act-kvs");
+  for (const d of a.source_dirs) box.appendChild(kvRow("source", "Source folder", d, { path: true, actions: [openFolderButton(d), copyButton(d)] }));
   body.appendChild(box);
 }
 
@@ -366,8 +380,9 @@ function renderActivity() {
   if (a.note) out.push(el("p", "act-note", a.note));
   if (!a.session_id) out.push(el("p", "act-note", "Nothing has been sent yet: this is what the first message will hold."));
   out.push(section("session", "Session", null, (b) => buildSession(b, a)));
+  out.push(section("sources", "Sources", a.source_dirs.length || null, (b) => buildSources(b, a)));
   out.push(section("instructions", "Instructions", a.instructions.length || null, (b) => buildInstructions(b, a)));
-  out.push(section("memory", "Memory", a.memory.changes.length || null, (b) => buildMemory(b, a)));
+  out.push(section("memory", "Memory", (a.memory.files || []).length || null, (b) => buildMemory(b, a)));
   out.push(section("context", "Context", null, (b) => buildContext(b, a)));
   host.replaceChildren(...out);
   host.scrollTop = scroll;

@@ -59,6 +59,46 @@ pub struct MemoryReport {
     pub index: Option<Piece>,
     /// Files the session's tool calls created, changed or removed, latest first, each with its current size.
     pub changes: Vec<MemoryItem>,
+    /// Every file in the memory folder now, by path inside it, with its size (see [`memory_files`]).
+    pub files: Vec<MemoryFile>,
+}
+
+/// A file in the memory folder, as the panel lists it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MemoryFile {
+    /// Path inside the memory folder, with `/` between parts.
+    pub path: String,
+    pub bytes: u64,
+    /// Its size in tokens, estimated from its text (or from its bytes when it isn't text).
+    pub tokens: u64,
+    /// Its text, for the panel to show when the file is opened: only for text files up to [`PREVIEW_BYTES`], and
+    /// only while the report holds less than [`PREVIEW_TOTAL`] of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// The largest memory file whose text the report carries.
+pub const PREVIEW_BYTES: u64 = 16 * 1024;
+/// The most memory-file text one report carries.
+pub const PREVIEW_TOTAL: usize = 128 * 1024;
+
+/// Every file in the memory folder `dir`, in path order, `MEMORY.md` first. A missing folder has none.
+pub fn memory_files(dir: &Path) -> Vec<MemoryFile> {
+    let mut total = 0usize;
+    let mut out: Vec<MemoryFile> = crate::memory::snapshot(dir)
+        .into_iter()
+        .map(|(path, (bytes, _))| {
+            let text = (bytes <= PREVIEW_BYTES).then(|| std::fs::read_to_string(dir.join(&path)).ok()).flatten();
+            let tokens = text.as_deref().map(estimate_tokens).unwrap_or_else(|| bytes.div_ceil(4));
+            let text = text.filter(|t| {
+                total += t.len();
+                total <= PREVIEW_TOTAL
+            });
+            MemoryFile { path, bytes, tokens, text }
+        })
+        .collect();
+    out.sort_by_key(|f| (f.path != "MEMORY.md", f.path.clone()));
+    out
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -369,7 +409,16 @@ pub fn build(inp: Inputs<'_>) -> Activity {
         workdir: inp.workdir.to_path_buf(),
         source_dirs: inp.config.source_dirs.clone(),
         instructions,
-        memory: MemoryReport { enabled: inp.config.memory, dir: mem_dir, index, changes },
+        memory: MemoryReport {
+            enabled: inp.config.memory,
+            files: match (&mem_dir, inp.config.memory) {
+                (Some(d), true) => self::memory_files(d),
+                _ => vec![],
+            },
+            dir: mem_dir,
+            index,
+            changes,
+        },
         context: ContextReport {
             window,
             used,
@@ -496,6 +545,24 @@ mod tests {
         assert_eq!(a.context.free, None);
         assert_eq!(a.context.last_request, None);
         assert!(a.memory.enabled);
+    }
+
+    #[test]
+    fn every_memory_file_with_its_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        std::fs::create_dir_all(d.join("billing")).unwrap();
+        std::fs::write(d.join("billing/postgres.md"), "uses postgres").unwrap();
+        std::fs::write(d.join("MEMORY.md"), "# Memory").unwrap();
+        std::fs::write(d.join("a.md"), "x".repeat(PREVIEW_BYTES as usize + 1)).unwrap();
+        let files = memory_files(d);
+        let paths: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["MEMORY.md", "a.md", "billing/postgres.md"]);
+        assert_eq!((files[0].bytes, files[0].tokens, files[0].text.as_deref()), (8, 2, Some("# Memory")));
+        // Too big to carry: sized from its bytes, no text.
+        assert_eq!((files[1].tokens, files[1].text.is_none()), ((PREVIEW_BYTES + 1).div_ceil(4), true));
+        assert_eq!(files[2].tokens, 4);
+        assert!(memory_files(&d.join("missing")).is_empty());
     }
 
     #[test]

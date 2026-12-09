@@ -824,6 +824,8 @@ body[data-view="page"] #activity { display: none; }
 
 .act-file { border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); }
 .act-file > summary { list-style: none; cursor: pointer; padding: 1px 4px 1px 10px; }
+div.act-file > .act-row { padding: 4px 4px 4px 10px; }
+.act-file.gone .act-name { color: var(--text-3); text-decoration: line-through; }
 .act-file > summary:hover { background: var(--surface); border-radius: var(--r-sm); }
 .act-pre { margin: 0; padding: 10px; border-top: 1px solid var(--border); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; color: var(--text-2); }
 

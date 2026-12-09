@@ -51,6 +51,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `keep_reasoning` | `true` | Keep the model's reasoning items in the transcript for the next call. |
 | `request_extra` | none | Fields merged into every request body. |
 | `workdir` | session's start directory | Where commands run, and the base for relative paths. |
+| `source_dirs` | `[]` | Folders where the project's code lives, besides the working directory. The model is told about each one, and their `AGENTS.md` files are read. A [project](desktop.md#projects) sets this for its sessions. |
 | `bash_timeout_s` | `120` | Seconds before a command is killed, unless the model passes its own `timeout_s` (1 to 86,400). |
 | `tool_output_max_chars` | `40000` | A longer tool result is cut in the middle; the full output stays in `log/outputs/`. |
 | `image_max_bytes` | `4000000` | Largest image file the model can view. |
@@ -223,8 +224,9 @@ A plugin can add hooks in Rust too; see [Extending](extending.md#hook).
 
 At the start of a session, the first message tells the model about:
 
-- **Instructions:** `~/.leeway/AGENTS.md`, then `AGENTS.md` in the git root and in the working directory, if present.
-  Each file is included up to 40,000 characters.
+- **Instructions:** `~/.leeway/AGENTS.md`, then `AGENTS.md` in the git root and in the working directory, if present,
+  then `AGENTS.md` in the git root of each source folder in `source_dirs` (or the folder itself, outside a
+  repository). Each file is included up to 40,000 characters.
 - **Skills:** the skills found in `~/.leeway/skills/`, and in `.agents/skills/` or `.leeway/skills/` in the git root
   and the working directory. The model is told each skill's name, description and path, and reads the file with
   bash when its task matches. Nothing else is loaded up front.

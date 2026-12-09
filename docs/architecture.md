@@ -31,7 +31,7 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 
 | Crate | Path | What it holds |
 |-------|------|---------------|
-| `leeway-core` | `crates/leeway-core` | The `Agent` loop, `Session`, `Config`, the meter, the `bash` tool, command hooks, skill discovery, plugin folders, undo checkpoints, compaction, every extension trait, the `Registry`, and `ScriptedProvider` for tests. No network code. |
+| `leeway-core` | `crates/leeway-core` | The `Agent` loop, `Session`, `Config`, the meter, the `bash` tool, command hooks, skill discovery, plugin folders, the project store, undo checkpoints, compaction, every extension trait, the `Registry`, and `ScriptedProvider` for tests. No network code. |
 | `leeway-providers` | `crates/leeway-providers` | The built-in providers as one plugin (`BuiltinProviders`), the cloud and ChatGPT sign-ins, the HTTP client and streaming, proxies and in-memory keys. |
 | `leeway-mcp` | `crates/leeway-mcp` | The MCP client: starts or reaches servers, wraps their tools as Leeway tools, signs in to remote servers (`auth`), and serves code mode's `mcp` command (`code`). |
 | `leeway-app` | `crates/leeway-app` | The backend behind the desktop and web windows (sessions on threads, settings, keys, sign-in) and the local web server. |

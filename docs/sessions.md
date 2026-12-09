@@ -81,6 +81,13 @@ says why the files were left alone. Set `"undo_files": false` to turn snapshots 
 resumes any session. A resumed session uses its own `config.json`, with your `~/.leeway/config.json` underneath it
 and the flags you pass on top.
 
+A session started in a [project](desktop.md#projects) records the project's id in `.state/meta.json` and keeps
+the project's source folders in its `config.json` (`source_dirs`), so resuming it later gives the model the same
+folders even if the project has changed since.
+
+The desktop and web apps can archive a session. That only hides it from their lists (the ids are kept in
+`~/.leeway/projects.json`); the directory is untouched, and `--resume` still opens it.
+
 Tool calls left without a result, after an interrupt or a crash, each get an error result when the session is
 resumed, and the model is told to re-run them if it still needs them.
 

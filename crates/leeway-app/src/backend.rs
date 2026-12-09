@@ -7,6 +7,7 @@ use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
+use leeway_core::project::{self, Draft, Edit, Project, Projects};
 use leeway_core::session::Session;
 use leeway_core::Config;
 use leeway_providers::chatgpt;
@@ -141,6 +142,34 @@ pub struct SessionRow {
     pub cost: Option<f64>,
     pub cwd: String,
     pub updated: f64,
+    /// The project the session belongs to, if any.
+    pub project: Option<String>,
+    pub archived: bool,
+}
+
+/// A project as the window lists it: the project, and how many sessions it has.
+#[derive(Serialize)]
+pub struct ProjectRow {
+    #[serde(flatten)]
+    pub project: Project,
+    /// Sessions in the project that are not archived.
+    pub chats: usize,
+    pub archived_chats: usize,
+    /// When the project or its newest session last changed.
+    pub last_active: f64,
+}
+
+/// Which sessions to list.
+#[derive(Debug, Default, Deserialize)]
+pub struct SessionQuery {
+    /// Sessions started in this folder.
+    pub workdir: Option<String>,
+    /// Sessions in this project.
+    pub project: Option<String>,
+    /// Include archived sessions (each row says whether it is).
+    #[serde(default)]
+    pub include_archived: bool,
+    pub limit: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -154,6 +183,7 @@ pub struct Opened {
     pub history: Vec<Entry>,
     pub meter: String,
     pub transcript: Option<String>,
+    pub project: Option<String>,
 }
 
 struct Open {
@@ -173,6 +203,8 @@ pub struct Backend {
     registry: BaseRegistry,
     plugins: Vec<PluginInfo>,
     sink: Sink,
+    /// Held while `projects.json` is read, changed and written.
+    projects: Mutex<()>,
 }
 
 fn auth_of(provider: &str) -> &'static str {
@@ -248,6 +280,7 @@ impl Backend {
             registry,
             plugins,
             sink,
+            projects: Mutex::new(()),
         }
     }
 
@@ -357,12 +390,21 @@ impl Backend {
 
     /// Sessions, newest first: those started in `workdir`, or all of them.
     pub fn list_sessions(&self, workdir: Option<String>, limit: Option<usize>) -> Vec<SessionRow> {
-        let want = workdir.map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p));
+        self.query_sessions(SessionQuery { workdir, limit, ..SessionQuery::default() })
+    }
+
+    /// Sessions, newest first, as `q` asks: archived ones are left out unless asked for.
+    pub fn query_sessions(&self, q: SessionQuery) -> Vec<SessionRow> {
+        let want = q.workdir.filter(|w| !w.trim().is_empty()).map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p));
+        let store = Projects::load(&project::default_path()).unwrap_or_default();
         Session::list(&Session::root())
             .into_iter()
             .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w))
-            .take(limit.unwrap_or(200))
+            .filter(|(_, m)| q.project.as_ref().is_none_or(|p| m.project.as_ref() == Some(p)))
+            .filter(|(_, m)| q.include_archived || !store.is_archived(&m.session_id))
+            .take(q.limit.unwrap_or(200))
             .map(|(_, m)| SessionRow {
+                archived: store.is_archived(&m.session_id),
                 id: m.session_id,
                 title: m.title,
                 status: m.status,
@@ -370,8 +412,86 @@ impl Backend {
                 cost: m.meter.cost_known.then_some(m.meter.cost_usd),
                 cwd: m.cwd.display().to_string(),
                 updated: m.updated,
+                project: m.project,
             })
             .collect()
+    }
+
+    // ---- projects ---------------------------------------------------------------------------------------------------
+
+    /// Read `projects.json`, let `f` change it, and write it back if `f` succeeded.
+    fn with_projects<T>(&self, f: impl FnOnce(&mut Projects) -> anyhow::Result<T>) -> Res<T> {
+        let _held = self.projects.lock().map_err(err)?;
+        let path = project::default_path();
+        let mut store = Projects::load(&path).map_err(err)?;
+        let out = f(&mut store).map_err(err)?;
+        store.save(&path).map_err(err)?;
+        Ok(out)
+    }
+
+    fn rows(store: &Projects, projects: Vec<Project>) -> Vec<ProjectRow> {
+        let sessions = Session::list(&Session::root());
+        projects
+            .into_iter()
+            .map(|p| {
+                let mine: Vec<_> = sessions.iter().filter(|(_, m)| m.project.as_ref() == Some(&p.id)).collect();
+                let archived = mine.iter().filter(|(_, m)| store.is_archived(&m.session_id)).count();
+                let newest = mine.iter().map(|(_, m)| m.updated).fold(p.updated, f64::max);
+                ProjectRow { chats: mine.len() - archived, archived_chats: archived, last_active: newest, project: p }
+            })
+            .collect()
+    }
+
+    /// Every project, archived ones included: pinned first, then the most recently active.
+    pub fn list_projects(&self) -> Res<Vec<ProjectRow>> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let mut rows = Self::rows(&store, store.projects.clone());
+        rows.sort_by(|a, b| {
+            b.project.pinned.cmp(&a.project.pinned).then(b.last_active.partial_cmp(&a.last_active).unwrap_or(std::cmp::Ordering::Equal))
+        });
+        Ok(rows)
+    }
+
+    fn row(&self, p: Project) -> Res<ProjectRow> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        Self::rows(&store, vec![p]).pop().ok_or_else(|| "no project".to_string())
+    }
+
+    /// Add a project: a name, its working folder and its source folders.
+    pub fn create_project(&self, draft: Draft) -> Res<ProjectRow> {
+        let p = self.with_projects(|s| s.create(draft))?;
+        self.row(p)
+    }
+
+    /// Rename, move, pin or archive a project; fields left out stay as they are.
+    pub fn update_project(&self, id: &str, edit: Edit) -> Res<ProjectRow> {
+        let p = self.with_projects(|s| s.update(id, edit))?;
+        self.row(p)
+    }
+
+    /// Take a project off the list. Its sessions stay, without a project.
+    pub fn remove_project(&self, id: &str) -> Res<()> {
+        self.with_projects(|s| s.remove(id).map(|_| ()))
+    }
+
+    /// Archive every session in a project. Returns how many were archived.
+    pub fn archive_project_chats(&self, id: &str) -> Res<usize> {
+        let ids: Vec<String> = Session::list(&Session::root())
+            .into_iter()
+            .filter(|(_, m)| m.project.as_deref() == Some(id))
+            .map(|(_, m)| m.session_id)
+            .collect();
+        self.with_projects(|s| {
+            s.get(id).ok_or_else(|| anyhow::anyhow!("no project {id:?}"))?;
+            Ok(s.set_archived(ids.iter().map(String::as_str), true))
+        })
+    }
+
+    /// Archive a session, or bring it back.
+    pub fn archive_session(&self, id: &str, archived: bool) -> Res<bool> {
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        self.with_projects(|s| Ok(s.set_archived([sid.as_str()], archived) > 0))
     }
 
     /// The registry a session gets: the host's, plus the app's hook.
@@ -415,13 +535,30 @@ impl Backend {
         Ok(opened)
     }
 
-    /// Start a new session in `workdir`. Nothing is written until the first message is sent.
-    pub fn new_session(&self, workdir: &str) -> Res<Opened> {
-        let dir = check_dir(workdir)?;
+    /// Start a new session in `workdir`, or in a project's working folder with its source folders. Nothing is
+    /// written until the first message is sent.
+    pub fn new_session(&self, workdir: &str, project: Option<&str>) -> Res<Opened> {
+        let project = match project.filter(|p| !p.trim().is_empty()) {
+            Some(id) => Some(Projects::load(&project::default_path()).map_err(err)?.find(id).map_err(err)?.clone()),
+            None => None,
+        };
+        let dir = match &project {
+            Some(p) => {
+                let path = p.workdir.local_path().ok_or_else(|| {
+                    format!("{}'s working folder is on another computer; sessions over SSH are not supported yet", p.name)
+                })?;
+                check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?
+            }
+            None => check_dir(workdir)?,
+        };
         let mut s = DesktopSettings::load(&home());
         s.last_workdir = Some(dir.clone());
         s.save(&home()).map_err(err)?;
-        let config = self.new_config(&s, &dir).map_err(err)?;
+        let mut config = self.new_config(&s, &dir).map_err(err)?;
+        if let Some(p) = &project {
+            config.source_dirs = p.source_dirs();
+        }
+        let project = project.map(|p| p.id);
         self.install(|_| {
             let opened = Opened {
                 worker: 0,
@@ -433,8 +570,9 @@ impl Backend {
                 history: vec![],
                 meter: String::new(),
                 transcript: None,
+                project: project.clone(),
             };
-            Ok((Start::New { config: Box::new(config), workdir: dir }, opened))
+            Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })
     }
 
@@ -454,6 +592,7 @@ impl Backend {
                 history,
                 meter,
                 transcript: Some(agent.session.transcript_path().display().to_string()),
+                project: agent.meta.project.clone(),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -628,13 +767,20 @@ impl Backend {
             keys: BTreeMap<String, String>,
         }
         #[derive(Deserialize)]
-        struct List {
-            workdir: Option<String>,
-            limit: Option<usize>,
+        struct Dir {
+            #[serde(default)]
+            workdir: String,
+            project: Option<String>,
         }
         #[derive(Deserialize)]
-        struct Dir {
-            workdir: String,
+        struct ProjectEdit {
+            id: String,
+            edit: Edit,
+        }
+        #[derive(Deserialize)]
+        struct Archive {
+            id: String,
+            archived: bool,
         }
         #[derive(Deserialize)]
         struct Id {
@@ -659,11 +805,23 @@ impl Backend {
                 let a: Save = arg(&args)?;
                 out(self.save_settings(a.settings, a.keys)?)
             }
-            "list_sessions" => {
-                let a: List = arg(&args)?;
-                out(self.list_sessions(a.workdir, a.limit))
+            "list_sessions" => out(self.query_sessions(arg(&args)?)),
+            "new_session" => {
+                let a: Dir = arg(&args)?;
+                out(self.new_session(&a.workdir, a.project.as_deref())?)
             }
-            "new_session" => out(self.new_session(&arg::<Dir>(&args)?.workdir)?),
+            "archive_session" => {
+                let a: Archive = arg(&args)?;
+                out(self.archive_session(&a.id, a.archived)?)
+            }
+            "list_projects" => out(self.list_projects()?),
+            "create_project" => out(self.create_project(arg(&args)?)?),
+            "update_project" => {
+                let a: ProjectEdit = arg(&args)?;
+                out(self.update_project(&a.id, a.edit)?)
+            }
+            "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
+            "archive_project_chats" => out(self.archive_project_chats(&arg::<Id>(&args)?.id)?),
             "resume_session" => out(self.resume_session(&arg::<Id>(&args)?.id)?),
             "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
             "undo" => out(self.undo()?),

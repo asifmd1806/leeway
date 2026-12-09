@@ -16,8 +16,10 @@ length, and code in its own font.
   followed: clicking one copies its address. Each tool call is a card that opens to show the command and its
   output, and the meter line (turn, context, tokens, cost, time) updates after every model turn. How much of the
   session the chat shows is up to you: see [Detail levels](#detail-levels).
+- **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
+  [Projects](#projects).
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
-  folder's, or every folder's).
+  folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it.
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
@@ -44,15 +46,52 @@ Reasoning shows when the provider sends readable text: Anthropic, Vertex and Bed
 summaries. Encrypted or redacted reasoning has nothing to show. `openai-chat` servers that stream reasoning (DeepSeek, OpenRouter) show it while it streams, but don't keep it in the transcript, so a resumed session shows none. Resumed sessions show their reasoning too, as long
 as `keep_reasoning` is on (the default). Switching levels only changes what is shown; nothing is sent again.
 
+## The sidebar
+
+A thin rail runs down the left edge. Its buttons, from the top: show or hide the sidebar, new chat (in the open
+project, if there is one), Projects and Sessions, and at the bottom the theme and Settings. The sidebar itself is
+collapsed when the app opens; Ctrl+B (Cmd+B on macOS) or the top button opens and closes it.
+
+- **Projects** lists your projects, pinned ones first, then the most recently used. Each one opens to show its
+  latest chats and a New chat button. The + at the top makes a project, the search box finds projects by name or
+  folder and chats by title, and "See all projects" at the bottom opens the full list.
+- **Sessions** is the list of sessions by working folder, as before, with a switch to show archived ones.
+
+## Projects
+
+A project has a name, one **working folder** and any number of **source folders**:
+
+- The working folder is where the project's sessions start: the agent's working directory, where commands run.
+- The source folders are where the project's code lives. A session in the project is told about each one in its
+  first message, along with each one's `AGENTS.md`, and reads and changes them as the task needs. The working folder
+  can be one of them, or a separate scratch folder.
+
+A project's page shows its folders and its chats, with New chat, Edit and a menu. The menu on a project, there or
+in the sidebar, has:
+
+- **New chat:** a session in the project's working folder, told about its source folders.
+- **Edit:** change the name or the folders. Sessions already started keep the folders they started with.
+- **Pin** or **Unpin:** pinned projects stay at the top of the sidebar.
+- **Archive all chats:** hides the project's chats from the lists. Nothing is deleted, and "Show archived" brings
+  them back.
+- **Archive** or **Restore:** an archived project leaves the sidebar and shows under Archived on the projects page.
+- **Remove:** deletes the project, after asking. Its chats are kept as ordinary sessions.
+
+"See all projects" shows every project as a card, with a search box and Active, Pinned, Archived and All views.
+
+Projects are kept in `~/.leeway/projects.json` (or `$LEEWAY_HOME/projects.json`), with the list of archived
+sessions; each session's `.state/meta.json` records the project it belongs to. Folders are stored with their kind
+(`{"kind": "local", "path": ...}`), so folders on another computer over SSH can be added later without changing the
+file; for now only local folders are accepted. In the CLI, `leeway projects` lists them and `leeway --project NAME`
+starts a session in one (see the [CLI reference](cli.md)).
+
 ## Appearance
 
 Settings (Ctrl+, or Cmd+,) has three sections: Model, Appearance, and Tools & plugins (tool approval, plugins and
 MCP server sign-ins). Appearance has:
 
-- **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button at the bottom of the
-  sidebar steps through the three.
-- **Session detail:** Normal, Thinking or Verbose, the same choice as the switch above the chat. See
-  [Detail levels](#detail-levels).
+- **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button near the bottom of the
+  rail steps through the three.
 - **Chat font and size:** for messages and the box you type in. Inter (the default), IBM Plex Sans, Source Serif,
   the system's sans-serif or serif, or any font installed on the computer, by name. Sizes 13 to 22 px (15 by default).
 - **Code font and size:** for code blocks, commands and tool output. JetBrains Mono (the default), IBM Plex Mono,

@@ -135,7 +135,7 @@ impl Hook for AppHook {
 /// How a session thread starts.
 pub enum Start {
     /// A new session in `workdir`. Its directory is created when the first message is sent.
-    New { config: Box<Config>, workdir: PathBuf },
+    New { config: Box<Config>, workdir: PathBuf, project: Option<String> },
     /// An existing session, already opened.
     Resume(Box<Agent>),
 }
@@ -191,7 +191,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             attach(&mut a, &shared);
             (Some(*a), None)
         }
-        Start::New { config, workdir } => (None, Some((*config, workdir))),
+        Start::New { config, workdir, project } => (None, Some((*config, workdir, project))),
     };
     for cmd in rx {
         let text = match cmd {
@@ -233,9 +233,13 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             }
         };
         if agent.is_none() {
-            let Some((config, workdir)) = pending.as_ref() else { break };
+            let Some((config, workdir, project)) = pending.as_ref() else { break };
             let made = (|| {
                 let session = Session::create_with(&Session::root(), workdir, config, true)?;
+                if project.is_some() {
+                    let meta = session.load_meta()?;
+                    session.save_meta(&leeway_core::session::Meta { project: project.clone(), ..meta })?;
+                }
                 let registry = make_registry(config, workdir)?;
                 Agent::new(config.clone(), session, registry)
             })();

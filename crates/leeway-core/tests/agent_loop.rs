@@ -265,6 +265,20 @@ fn images_are_read_when_sent_and_project_files_are_listed() {
 }
 
 #[test]
+fn source_folders_are_listed_with_their_agents_md() {
+    let f = fixture();
+    let src = f._tmp.path().join("api");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("AGENTS.md"), "Run make check.").unwrap();
+    let (mut a, p, _s) = agent(&f, json!({"source_dirs": [src]}), vec![reply("ok")]);
+    a.submit("hi", vec![]).unwrap();
+    let text = p.requests()[0][0].text();
+    assert!(text.contains("source folders (where this project's code lives"), "{text}");
+    assert!(text.contains(&format!("\n  {}", src.display())));
+    assert!(text.contains("Run make check."));
+}
+
+#[test]
 fn interrupt_closes_open_calls() {
     let f = fixture();
     let (mut a, _p, _s) = agent(&f, json!({}), vec![call("c1", "bash", bash("sleep 20")), reply("never")]);

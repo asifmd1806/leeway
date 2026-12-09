@@ -6,10 +6,11 @@
 
 mod shellpath;
 
-use leeway_app::backend::{AccountInfo, AppInfo, McpServerInfo, Opened, SessionRow};
+use leeway_app::backend::{AccountInfo, AppInfo, McpServerInfo, Opened, ProjectRow, SessionQuery, SessionRow};
 use leeway_app::settings::DesktopSettings;
 use leeway_app::{Backend, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
+use leeway_core::project::{Draft, Edit};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -40,16 +41,60 @@ fn save_settings(backend: State<'_, Backend>, settings: DesktopSettings, keys: B
     backend.save_settings(settings, keys)
 }
 
-/// Sessions, newest first: those started in `workdir`, or all of them.
-#[tauri::command]
-fn list_sessions(backend: State<'_, Backend>, workdir: Option<String>, limit: Option<usize>) -> Vec<SessionRow> {
-    backend.list_sessions(workdir, limit)
+// Arguments keep their snake_case names, as the web app sends them.
+
+/// Sessions, newest first: in a folder or a project, or all of them; archived ones only when asked for.
+#[tauri::command(rename_all = "snake_case")]
+fn list_sessions(
+    backend: State<'_, Backend>,
+    workdir: Option<String>,
+    project: Option<String>,
+    include_archived: Option<bool>,
+    limit: Option<usize>,
+) -> Vec<SessionRow> {
+    backend.query_sessions(SessionQuery { workdir, project, include_archived: include_archived.unwrap_or(false), limit })
 }
 
-/// Start a new session in `workdir`. Nothing is written until the first message is sent.
-#[tauri::command]
-fn new_session(backend: State<'_, Backend>, workdir: String) -> Res<Opened> {
-    backend.new_session(&workdir)
+/// Start a new session in `workdir`, or in a project's working folder. Nothing is written until the first message
+/// is sent.
+#[tauri::command(rename_all = "snake_case")]
+fn new_session(backend: State<'_, Backend>, workdir: Option<String>, project: Option<String>) -> Res<Opened> {
+    backend.new_session(workdir.as_deref().unwrap_or(""), project.as_deref())
+}
+
+/// Archive a session, or bring it back.
+#[tauri::command(rename_all = "snake_case")]
+fn archive_session(backend: State<'_, Backend>, id: String, archived: bool) -> Res<bool> {
+    backend.archive_session(&id, archived)
+}
+
+/// Every project, pinned first, then the most recently active.
+#[tauri::command(rename_all = "snake_case")]
+fn list_projects(backend: State<'_, Backend>) -> Res<Vec<ProjectRow>> {
+    backend.list_projects()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn create_project(backend: State<'_, Backend>, name: String, workdir: Option<leeway_core::project::Folder>, sources: Option<Vec<leeway_core::project::Folder>>) -> Res<ProjectRow> {
+    backend.create_project(Draft { name, workdir, sources: sources.unwrap_or_default() })
+}
+
+/// Rename, move, pin or archive a project; fields left out stay as they are.
+#[tauri::command(rename_all = "snake_case")]
+fn update_project(backend: State<'_, Backend>, id: String, edit: Edit) -> Res<ProjectRow> {
+    backend.update_project(&id, edit)
+}
+
+/// Take a project off the list; its sessions stay.
+#[tauri::command(rename_all = "snake_case")]
+fn remove_project(backend: State<'_, Backend>, id: String) -> Res<()> {
+    backend.remove_project(&id)
+}
+
+/// Archive every session in a project.
+#[tauri::command(rename_all = "snake_case")]
+fn archive_project_chats(backend: State<'_, Backend>, id: String) -> Res<usize> {
+    backend.archive_project_chats(&id)
 }
 
 /// Resume a session by id (a unique prefix is enough).
@@ -110,9 +155,9 @@ async fn mcp_logout(backend: State<'_, Backend>, server: String) -> Res<Vec<McpS
 }
 
 #[tauri::command]
-async fn pick_folder(app: AppHandle, start: Option<String>) -> Res<Option<String>> {
+async fn pick_folder(app: AppHandle, start: Option<String>, title: Option<String>) -> Res<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
-    let mut d = app.dialog().file().set_title("Working folder for the agent");
+    let mut d = app.dialog().file().set_title(title.as_deref().unwrap_or("Working folder for the agent"));
     if let Some(s) = start.filter(|s| Path::new(s).is_dir()) {
         d = d.set_directory(s);
     }
@@ -146,6 +191,12 @@ fn main() {
             save_settings,
             list_sessions,
             new_session,
+            archive_session,
+            list_projects,
+            create_project,
+            update_project,
+            remove_project,
+            archive_project_chats,
             resume_session,
             send_message,
             undo,

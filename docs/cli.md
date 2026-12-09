@@ -21,6 +21,7 @@ below print information, sign in, or start a server.
 | `--api-key-env <API_KEY_ENV>` | Environment variable that holds the API key. |
 | `--effort <EFFORT>` | Reasoning effort: `low`, `medium` or `high`. |
 | `-C`, `--workdir <WORKDIR>` | Working directory for commands. Default: the current directory. |
+| `--project <PROJECT>` | Start a new session in a [project](desktop.md#projects), by name or id: in its working folder, told about its source folders. Can't be used with `--continue`, `--resume` or `--workdir`. |
 | `--max-turns <MAX_TURNS>` | Stop after this many loop iterations per run or message. |
 | `--max-cost <USD>` | Stop when the accumulated cost exceeds this many US dollars. |
 | `--plugin <NAME>` | Enable a plugin, compiled in or from a plugin folder. Repeatable. `leeway plugins` lists them. |
@@ -50,6 +51,7 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | Command | What it prints |
 |---------|----------------|
 | `leeway sessions [--all] [--limit N]` | Sessions started in this directory, newest first: id, status, turns, cost and title. `--all` lists every directory's sessions and shows each one's directory. `--limit` defaults to 30. |
+| `leeway projects [--all]` | Projects made in the desktop or web app: name, id, pinned or archived, the number of chats, the working folder and the source folders. `--all` includes archived projects. |
 | `leeway skills` | The skills a session started here would be told about, or, if there are none, the directories searched. |
 | `leeway plugins` | The plugins compiled into this binary and the plugin folders found, each marked when it is on. |
 | `leeway providers` | The registered providers and their default models. |

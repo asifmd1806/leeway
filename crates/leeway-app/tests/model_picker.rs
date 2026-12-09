@@ -23,6 +23,15 @@ fn until(rx: &mpsc::Receiver<Value>, kind: &str) -> Vec<Value> {
     }
 }
 
+/// Events until every kind in `kinds` has been seen, in any order (the title call can end before or after the turn).
+fn until_all(rx: &mpsc::Receiver<Value>, kinds: &[&str]) -> Vec<Value> {
+    let mut seen: Vec<Value> = vec![];
+    while !kinds.iter().all(|k| seen.iter().any(|e| e["kind"] == *k)) {
+        seen.push(rx.recv_timeout(Duration::from_secs(20)).expect("events"));
+    }
+    seen
+}
+
 fn values(opened: &Value) -> Vec<String> {
     opened["models"].as_array().unwrap().iter().map(|m| m["value"].as_str().unwrap().to_string()).collect()
 }
@@ -75,15 +84,14 @@ fn pick_a_model_before_and_between_turns() {
     let picked = seen.iter().find(|e| e["kind"] == "model").unwrap();
     assert_eq!((picked["provider"].as_str(), picked["model"].as_str()), (Some("second"), Some("other")));
     call("send_message", json!({"text": "hello"})).unwrap();
-    let seen = until(&rx, "turn_end");
+    // The turn and the title call both go to the pick; the title call may finish before the turn does.
+    let seen = until_all(&rx, &["turn_end", "title"]);
     let id = seen.iter().find(|e| e["kind"] == "session").unwrap()["id"].as_str().unwrap().to_string();
     assert_eq!(a.requests().len(), 0);
-    assert_eq!(b.requests().len(), 1);
+    assert_eq!(b.requests().len(), 2);
     let session = Session::find(&Session::root(), &id).unwrap();
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(session.config_path()).unwrap()).unwrap();
     assert_eq!((saved["provider"].as_str(), saved["model"].as_str()), (Some("second"), Some("other")));
-    // Let the title call finish before switching.
-    until(&rx, "title");
 
     // Between turns, the next model call goes to the new pick, and the session keeps it.
     call("set_model", json!({"model": "first/m2"})).unwrap();

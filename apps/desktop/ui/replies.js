@@ -90,7 +90,7 @@ const EVENT_NAMES = {
   on_session_start: "session start",
   pre_tool: "before a tool",
   post_tool: "after a tool",
-  post_turn: "after the turn",
+  post_turn: "after a model call",
 };
 
 function ms(v) {

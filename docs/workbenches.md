@@ -1,0 +1,199 @@
+# Workbenches
+
+A workbench sets Leeway up for one kind of work, such as coding, protein design or security review. It is a
+[plugin folder](extending.md#plugin-folders) with one extra `workbench` object in its `plugin.json`. Besides the
+plugin's tools, skills, hooks and MCP servers, a workbench brings:
+
+- instructions that are added to the system prompt;
+- starter prompts;
+- panels: views beside the chat that show the workbench's own data, such as test runs, a diff or a 3D structure.
+
+You install and uninstall workbenches in **Settings > Workbenches**, or with `leeway workbench`. An installed
+workbench gets its own tab in the panel on the right of the session view, next to Activity.
+
+Leeway ships two workbenches:
+
+- **Dev**: runs the project's tests and keeps the results, and shows what changed in the repository. Panels:
+  Changes and Tests.
+- **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
+  up in UniProt and analyses structure files. Panels: Structure (a 3D viewer coloured by pLDDT) and Jobs.
+
+## Where workbenches live
+
+Installed workbenches are folders in `~/.leeway/workbenches/NAME/` (under `LEEWAY_HOME` when that is set).
+Installing copies the folder there. Uninstalling deletes that copy. Files the workbench wrote into your working
+folders, such as `structures/`, stay where they are.
+
+## Which sessions get which workbenches
+
+- By default, every installed workbench is on in every new session.
+- A project can narrow that: the project dialog's **Workbenches** field picks some of them, or keeps "Every installed
+  workbench, including ones installed later". It is saved as `workbenches` in `projects.json`. `null` or a missing
+  key means all.
+- A new session saves its list as `workbenches` in its `config.json`. A resumed session keeps that list, even if
+  you install more workbenches later. Names that are no longer installed are skipped.
+- `"workbenches": []` in `config.json` turns them all off for new sessions that have no project.
+
+The activity panel's tool list names the workbench each tool came from, and its instructions list shows each
+workbench's instructions file.
+
+## The manifest
+
+```json
+{
+  "name": "protein",
+  "description": "Fold sequences, fetch structures and look at them",
+  "tools": [
+    {
+      "name": "protein_fold",
+      "description": "Predict a protein's structure from its sequence with ESMFold ...",
+      "parameters": {"type": "object", "properties": {"sequence": {"type": "string"}}, "required": ["sequence"]},
+      "command": ["python3", "./tools/protein.py", "fold"],
+      "timeout_s": 240
+    }
+  ],
+  "skills": "skills",
+  "mcp_servers": {},
+  "workbench": {
+    "title": "Protein",
+    "summary": "Fold sequences with ESMFold, fetch structures from the PDB and AlphaFold DB, and see structures beside the chat.",
+    "version": "0.1.0",
+    "requires": ["python3"],
+    "network": ["api.esmatlas.com", "files.rcsb.org", "alphafold.ebi.ac.uk", "rest.uniprot.org"],
+    "instructions": "INSTRUCTIONS.md",
+    "starters": ["Fetch PDB 1UBQ and describe its structure."],
+    "panels": [
+      {"id": "structure", "title": "Structure", "view": "structure", "command": ["python3", "./tools/protein.py", "panel-structures"]},
+      {"id": "jobs", "title": "Jobs", "view": "list", "command": ["python3", "./tools/protein.py", "panel-jobs"], "poll_s": 3}
+    ]
+  }
+}
+```
+
+Everything outside `workbench` is an ordinary plugin manifest; see [Extending](extending.md#plugin-folders).
+
+| Key | Meaning |
+|---|---|
+| `title` | Name shown in Settings and on the side-panel tab. Defaults to `name`. |
+| `summary` | One or two sentences shown in Settings and at the top of the tab. Defaults to `description`. |
+| `version` | Shown in Settings. Optional. |
+| `requires` | Programs the workbench needs on `PATH`. Settings shows any that are missing. Optional. |
+| `network` | Hosts the tools reach, shown in Settings so you know what leaves your computer. Optional. |
+| `instructions` | A Markdown file, relative to the folder, added to the system prompt of sessions that use the workbench. Optional. |
+| `starters` | Starter prompts. Clicking one puts it in the message box; it is not sent. Optional. |
+| `panels` | Views for the side panel, in tab order. Optional. |
+
+A panel has an `id`, a `title`, a `view` (one of the views below), a `command`, and an optional `poll_s`: while the
+agent is working, the app runs the command again every `poll_s` seconds. Every panel also refreshes when the tab is
+opened, after each tool call and when a turn ends.
+
+## Panels
+
+A panel's command runs in the session's working folder with:
+
+- `LEEWAY_SESSION`: the session's folder, once the session has been saved;
+- `LEEWAY_WORKDIR`: the working folder;
+- `LEEWAY_PLUGIN_DIR`: the workbench's installed folder.
+
+Tools get `LEEWAY_SESSION` too, so a tool can record what it did (a job, a test run) in the session folder and the
+panel can show it. The command must print one JSON object on stdout and finish within 30 seconds.
+
+Panels ship no HTML or JavaScript. They hand data to views the app already has, so a workbench can't run code in the
+app's window.
+
+### `list`
+
+```json
+{
+  "items": [
+    {
+      "title": "src/parse.py",
+      "detail": "+1 −0",
+      "status": "ok",
+      "badge": "changed",
+      "body": "@@ -2,6 +2,7 @@ ...",
+      "format": "diff",
+      "path": "/home/me/app/src/parse.py"
+    }
+  ],
+  "note": "On main: 3 files changed, +2 −1",
+  "empty": "Nothing has changed since the last commit.",
+  "actions": [{"label": "Run the tests", "prompt": "Run the tests and fix what fails."}]
+}
+```
+
+Every item key but `title` is optional. `status` is `ok`, `fail` or `running` and draws a dot. An item with a
+`body` can be expanded; `"format": "diff"` styles added and removed lines. `path` adds a copy button. `actions` are
+buttons that put their `prompt` in the message box. `empty` is shown when there are no items.
+
+### `markdown`
+
+```json
+{"markdown": "# Notes\n...", "empty": "Nothing yet."}
+```
+
+### `structure`
+
+```json
+{
+  "structures": [
+    {
+      "name": "helix-bundle.pdb",
+      "title": "helix-bundle",
+      "path": "/home/me/lab/structures/helix-bundle.pdb",
+      "source": "ESMFold",
+      "confidence": "plddt",
+      "summary": {"residues": 122, "chains": ["A"], "mean_plddt": 81.6, "share_below_70": 0.23,
+                  "low_confidence": ["A:1-4", "A:35-44"], "radius_of_gyration": 18.6},
+      "atoms": [["A", 1, "MET", 12.1, -3.4, 5.0, 38.2]]
+    }
+  ],
+  "empty": "No structures yet."
+}
+```
+
+`atoms` holds one alpha carbon per residue: chain, residue number, residue name, x, y and z in ångström, and the
+B-factor column. With `"confidence": "plddt"` the trace is coloured with the AlphaFold DB bands (very high ≥ 90,
+confident 70–90, low 50–70, very low < 50); otherwise it is coloured by chain. Drag turns it, the wheel zooms and a
+double-click resets it. When there are several structures, a menu picks one.
+
+## The protein workbench
+
+It needs only Python 3 and its standard library. Nothing heavy is installed: folding runs on Meta's public ESMFold
+service (ESM Atlas), which takes one sequence of up to 400 residues, needs no multiple sequence alignment and
+usually answers within a minute. Structures come from the RCSB PDB and AlphaFold DB, and protein entries from
+UniProt. Each tool's result says which service it used.
+
+Set `LEEWAY_ESMFOLD_URL`, `LEEWAY_RCSB_URL`, `LEEWAY_AFDB_URL` or `LEEWAY_UNIPROT_URL` to point a tool at another
+server, such as your own ESMFold. For longer sequences, complexes or design work (ColabFold, Boltz, ProteinMPNN,
+RFdiffusion), install those tools yourself and add them to a workbench as tools or MCP servers; the Structure panel
+shows any `.pdb` or `.cif` file put in `structures/`.
+
+## The command line
+
+```sh
+leeway workbench list                 # bundled and installed workbenches
+leeway workbench install protein      # a bundled workbench by name
+leeway workbench install ./my-bench   # or a folder
+leeway workbench install protein --replace
+leeway workbench uninstall protein
+```
+
+The CLI's sessions get the same workbench tools, skills, instructions and MCP servers. Panels are only in the apps.
+
+## Writing a workbench
+
+1. Make a plugin folder with tools and skills, as in [Extending](extending.md#plugin-folders).
+2. Add a `workbench` object with a title, a summary and any instructions, starters and panels.
+3. Write each panel as a command that prints JSON for one of the views above. Keep state in `$LEEWAY_SESSION` or the
+   working folder.
+4. Install it with **Settings > Workbenches > Install from a folder** or `leeway workbench install ./folder`, and
+   reinstall with `--replace` after changes.
+
+The bundled workbenches are in [`workbenches/`](../workbenches); `workbenches/tests` has their tests.
+
+## Not yet
+
+- Custom agents and permission defaults bundled with a workbench.
+- More views: tables, charts, images and sequence views.
+- A catalogue to install workbenches from, beyond the bundled ones and local folders.

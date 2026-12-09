@@ -58,6 +58,7 @@ function setActivityOpen(open, keep = true) {
   }
   if (keep) localStorage.setItem(ACT_KEY, open ? "open" : "closed");
   if (open) refreshActivity();
+  if (typeof workbenchesShown === "function") workbenchesShown();
 }
 
 function toggleActivity() {

@@ -281,6 +281,7 @@ function openProjectDialog(p = null) {
   const box = $("pj-sources");
   box.replaceChildren();
   for (const f of p ? p.sources : []) box.appendChild(sourceRow(folderLabel(f)));
+  fillProjectWorkbenches(p);
   $("pj-error").classList.add("hidden");
   $("project-dlg").showModal();
   $("pj-name").focus();
@@ -297,12 +298,13 @@ async function saveProject() {
   };
   if (!name.trim()) return fail("Give the project a name.");
   if (!workdir) return fail("Choose the working folder.");
+  const workbenches = readProjectWorkbenches();
   try {
     let row;
     if (proj.editing) {
-      row = await invoke("update_project", { id: proj.editing, edit: { name, workdir: local(workdir), sources } });
+      row = await invoke("update_project", { id: proj.editing, edit: { name, workdir: local(workdir), sources, workbenches } });
     } else {
-      row = await invoke("create_project", { name, workdir: local(workdir), sources });
+      row = await invoke("create_project", { name, workdir: local(workdir), sources, workbenches });
     }
     $("project-dlg").close();
     toast(proj.editing ? `Saved ${row.name}.` : `Created ${row.name}.`);

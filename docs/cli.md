@@ -54,6 +54,9 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway projects [--all]` | Projects made in the desktop or web app: name, id, pinned or archived, the number of chats, the working folder and the source folders. `--all` includes archived projects. |
 | `leeway skills` | The skills a session started here would be told about, or, if there are none, the directories searched. |
 | `leeway plugins` | The plugins compiled into this binary and the plugin folders found, each marked when it is on. |
+| `leeway workbench list` | The bundled and installed [workbenches](workbenches.md), with what each one adds. |
+| `leeway workbench install NAME\|FOLDER [--replace]` | Installs a bundled workbench by name, or a workbench folder, into `~/.leeway/workbenches/`. `--replace` updates one that is already installed. |
+| `leeway workbench uninstall NAME` | Removes an installed workbench. |
 | `leeway providers` | The registered providers and their default models. |
 | `leeway mcp` | Starts each MCP server in `mcp_servers` (and in enabled plugin folders) and lists its tools, its mode and whether it is signed in, or why it failed. |
 | `leeway mcp login NAME [--no-browser]` | Signs in to the remote MCP server NAME in your browser, with the MCP authorization flow. `--no-browser` prints the address. See [Signing in to remote servers](configuration.md#signing-in-to-remote-servers). |

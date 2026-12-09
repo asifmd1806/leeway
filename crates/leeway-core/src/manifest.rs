@@ -23,7 +23,11 @@
 //! session's working directory with `LEEWAY_PLUGIN_DIR` set, and its stdout and stderr go back to the model. A
 //! non-zero exit marks the call as failed. `command` is a list (program and arguments, run directly) or a string
 //! (run by the shell). A path that starts with `./` means a file in the plugin's folder, in commands, hooks and
-//! MCP servers alike. `skills` is a folder of skills in the plugin (default `skills`, when it exists).
+//! MCP servers alike. `skills` is a folder of skills in the plugin (default `skills`, when it exists), and
+//! `instructions` a file sent to the model at the start of a session (as `<workbench_instructions>`).
+//!
+//! A plugin with a `workbench` object is a workbench, installed into `~/.leeway/workbenches/` rather than enabled by
+//! name; see [`crate::workbench`].
 //!
 //! When `load_project_files` is on, `.leeway/plugins/` in the repository is searched too, after the person's own
 //! folder, so a project cannot replace a plugin the person installed. Plugins still run only when enabled by name.
@@ -121,7 +125,7 @@ impl DirPlugin {
     }
 
     /// `./x` means a file in this plugin's folder.
-    fn local(&self, s: &str) -> String {
+    pub(crate) fn local(&self, s: &str) -> String {
         match s.strip_prefix("./") {
             Some(rest) => self.dir.join(rest).display().to_string(),
             None => s.to_string(),
@@ -129,7 +133,7 @@ impl DirPlugin {
     }
 
     /// The same, inside a shell command: the leading `./word` becomes the quoted full path.
-    fn local_shell(&self, s: &str) -> String {
+    pub(crate) fn local_shell(&self, s: &str) -> String {
         let t = s.trim_start();
         match t.strip_prefix("./") {
             Some(rest) => {
@@ -216,7 +220,24 @@ impl DirPlugin {
         Ok(out)
     }
 
-    fn skills_dir(&self) -> Option<PathBuf> {
+    /// The instructions file sent to the model at the start of a session (`"instructions"` in the `workbench`
+    /// object, or at the top of `plugin.json`), when it exists.
+    pub fn instructions_file(&self) -> Option<PathBuf> {
+        let rel = self
+            .manifest
+            .get("workbench")
+            .and_then(|w| w.get("instructions"))
+            .or_else(|| self.manifest.get("instructions"))
+            .and_then(Value::as_str)?;
+        let rel = Path::new(rel.trim_start_matches("./"));
+        if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return None;
+        }
+        let f = self.dir.join(rel);
+        f.is_file().then_some(f)
+    }
+
+    pub(crate) fn skills_dir(&self) -> Option<PathBuf> {
         let d = match self.manifest.get("skills").and_then(Value::as_str) {
             Some(s) => self.dir.join(s.trim_start_matches("./")),
             None => self.dir.join("skills"),
@@ -234,7 +255,7 @@ impl Plugin for DirPlugin {
         &self.description
     }
 
-    /// Adds the tools, hooks and skills. MCP servers are added by the front end that connects them (see
+    /// Adds the tools, hooks, skills and instructions. MCP servers are added by the front end that connects them (see
     /// [`DirPlugin::mcp_servers`]).
     fn register(&self, r: &mut Registry, _config: &Config) -> anyhow::Result<()> {
         for t in self.tools()? {
@@ -246,6 +267,9 @@ impl Plugin for DirPlugin {
         }
         if let Some(d) = self.skills_dir() {
             r.add_skill_source(Arc::new(DirSkillSource { dirs: vec![d] }));
+        }
+        if let Some(f) = self.instructions_file() {
+            r.add_instructions(&self.name, f);
         }
         Ok(())
     }
@@ -276,7 +300,7 @@ impl Tool for CommandTool {
         let input = if args.is_object() { args.to_string() } else { "{}".to_string() };
         let mut cmd = match &self.command {
             Run::Direct(parts) => {
-                let mut c = Command::new(&parts[0]);
+                let mut c = Command::new(crate::workbench::program(&parts[0]));
                 c.args(&parts[1..]);
                 c
             }

@@ -102,6 +102,9 @@ pub struct Project {
     pub pinned: bool,
     #[serde(default)]
     pub archived: bool,
+    /// The installed workbenches its sessions use; None: every installed one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workbenches: Option<Vec<String>>,
     pub created: f64,
     pub updated: f64,
 }
@@ -120,6 +123,9 @@ pub struct Draft {
     pub workdir: Option<Folder>,
     #[serde(default)]
     pub sources: Vec<Folder>,
+    /// The workbenches its sessions use; None or left out: every installed one.
+    #[serde(default)]
+    pub workbenches: Option<Vec<String>>,
 }
 
 /// A change to a project: fields left out stay as they are.
@@ -130,6 +136,27 @@ pub struct Edit {
     pub sources: Option<Vec<Folder>>,
     pub pinned: Option<bool>,
     pub archived: Option<bool>,
+    /// Left out: unchanged; `null`: every installed workbench; a list: just those.
+    #[serde(default, deserialize_with = "present")]
+    pub workbenches: Option<Option<Vec<String>>>,
+}
+
+/// A field that may be `null`: given (even as `null`) is `Some`, left out is `None`.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// A workbench list as kept: trimmed, without blanks or repeats.
+fn checked_workbenches(list: Option<Vec<String>>) -> Option<Vec<String>> {
+    list.map(|l| {
+        let mut out: Vec<String> = vec![];
+        for n in l.into_iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+        out
+    })
 }
 
 /// `~/.leeway/projects.json`.
@@ -233,7 +260,8 @@ impl Projects {
         let workdir = draft.workdir.ok_or_else(|| anyhow::anyhow!("choose the working folder"))?.checked()?;
         let sources = Self::checked_sources(&draft.sources)?;
         let t = now();
-        let p = Project { id: new_id(), name, workdir, sources, pinned: false, archived: false, created: t, updated: t };
+        let workbenches = checked_workbenches(draft.workbenches);
+        let p = Project { id: new_id(), name, workdir, sources, pinned: false, archived: false, workbenches, created: t, updated: t };
         self.projects.push(p.clone());
         Ok(p)
     }
@@ -261,6 +289,9 @@ impl Projects {
         }
         if let Some(v) = edit.archived {
             p.archived = v;
+        }
+        if let Some(w) = edit.workbenches {
+            p.workbenches = checked_workbenches(w);
         }
         p.updated = now();
         Ok(p.clone())
@@ -345,6 +376,7 @@ mod tests {
                 name: "  Billing   api ".into(),
                 workdir: Some(Folder::local(&work)),
                 sources: vec![Folder::local(&src), Folder::local(""), Folder::local(&src), Folder::local(&work)],
+                workbenches: None,
             })
             .unwrap();
         assert_eq!(p.name, "Billing api");
@@ -354,14 +386,14 @@ mod tests {
         assert_eq!(p.source_dirs(), vec![src.clone(), work.clone()]);
 
         // Names are unique, ignoring case; folders must exist and be absolute.
-        let again = Draft { name: "billing API".into(), workdir: Some(Folder::local(&work)), sources: vec![] };
+        let again = Draft { name: "billing API".into(), workdir: Some(Folder::local(&work)), sources: vec![], ..Draft::default() };
         assert!(ps.create(again).unwrap_err().to_string().contains("already"));
-        let missing = Draft { name: "x".into(), workdir: Some(Folder::local(t.path().join("nope"))), sources: vec![] };
+        let missing = Draft { name: "x".into(), workdir: Some(Folder::local(t.path().join("nope"))), sources: vec![], ..Draft::default() };
         assert!(ps.create(missing).unwrap_err().to_string().contains("not a folder"));
-        let relative = Draft { name: "x".into(), workdir: Some(Folder::local("rel")), sources: vec![] };
+        let relative = Draft { name: "x".into(), workdir: Some(Folder::local("rel")), sources: vec![], ..Draft::default() };
         assert!(ps.create(relative).unwrap_err().to_string().contains("absolute"));
         assert!(ps.create(Draft { name: "x".into(), ..Draft::default() }).is_err());
-        assert!(ps.create(Draft { name: " ".into(), workdir: Some(Folder::local(&work)), sources: vec![] }).is_err());
+        assert!(ps.create(Draft { name: " ".into(), workdir: Some(Folder::local(&work)), sources: vec![], ..Draft::default() }).is_err());
         assert_eq!(ps.projects.len(), 1);
     }
 
@@ -373,10 +405,30 @@ mod tests {
         assert_eq!(f.label(), "me@box:/srv/app");
         assert!(f.local_path().is_none());
         let mut ps = Projects::default();
-        let err = ps.create(Draft { name: "remote".into(), workdir: Some(f.clone()), sources: vec![] }).unwrap_err();
+        let err = ps.create(Draft { name: "remote".into(), workdir: Some(f.clone()), sources: vec![], ..Draft::default() }).unwrap_err();
         assert!(err.to_string().contains("not supported yet"));
-        let err = ps.create(Draft { name: "mixed".into(), workdir: Some(Folder::local(&work)), sources: vec![f] }).unwrap_err();
+        let err = ps.create(Draft { name: "mixed".into(), workdir: Some(Folder::local(&work)), sources: vec![f], ..Draft::default() }).unwrap_err();
         assert!(err.to_string().contains("SSH"));
+    }
+
+    #[test]
+    fn workbenches_all_some_or_unchanged() {
+        let (_t, work, _src) = dirs();
+        let mut ps = Projects::default();
+        let draft: Draft = serde_json::from_value(serde_json::json!({
+            "name": "P", "workdir": {"kind": "local", "path": work}, "workbenches": [" dev ", "dev", "", "protein"]
+        }))
+        .unwrap();
+        let p = ps.create(draft).unwrap();
+        assert_eq!(p.workbenches, Some(vec!["dev".to_string(), "protein".to_string()]));
+        let edit = |v: serde_json::Value| -> Edit { serde_json::from_value(v).unwrap() };
+        let p = ps.update(&p.id, edit(serde_json::json!({"pinned": true}))).unwrap();
+        assert_eq!(p.workbenches.as_deref().map(<[String]>::len), Some(2));
+        let p = ps.update(&p.id, edit(serde_json::json!({"workbenches": ["protein"]}))).unwrap();
+        assert_eq!(p.workbenches, Some(vec!["protein".to_string()]));
+        let p = ps.update(&p.id, edit(serde_json::json!({"workbenches": null}))).unwrap();
+        assert_eq!(p.workbenches, None);
+        assert!(!serde_json::to_string(&p).unwrap().contains("workbenches"));
     }
 
     #[test]
@@ -384,8 +436,8 @@ mod tests {
         let (t, work, src) = dirs();
         let path = t.path().join("home").join("projects.json");
         let mut ps = Projects::load(&path).unwrap();
-        let a = ps.create(Draft { name: "A".into(), workdir: Some(Folder::local(&work)), sources: vec![] }).unwrap();
-        let b = ps.create(Draft { name: "B".into(), workdir: Some(Folder::local(&src)), sources: vec![] }).unwrap();
+        let a = ps.create(Draft { name: "A".into(), workdir: Some(Folder::local(&work)), sources: vec![], ..Draft::default() }).unwrap();
+        let b = ps.create(Draft { name: "B".into(), workdir: Some(Folder::local(&src)), sources: vec![], ..Draft::default() }).unwrap();
         let a2 = ps
             .update(&a.id, Edit { pinned: Some(true), sources: Some(vec![Folder::local(&src)]), ..Edit::default() })
             .unwrap();

@@ -1,0 +1,46 @@
+{
+  "name": "dev",
+  "description": "Run tests and follow changes while you code",
+  "tools": [
+    {
+      "name": "run_tests",
+      "description": "Run the project's tests in the working folder and report counts, failing tests and the output. Without \"command\" it uses the project's usual runner (cargo test, npm test, go test, pytest or make test). The result shows in the Tests panel beside the chat.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {"type": "string", "description": "Shell command to run instead, such as \"cargo test -p core\" or \"pytest tests/test_api.py -q\"."},
+          "timeout_s": {"type": "integer", "description": "Seconds before the run is stopped (default 600)."}
+        }
+      },
+      "command": ["python3", "./tools/dev.py", "run-tests"],
+      "timeout_s": 3700
+    }
+  ],
+  "skills": "skills",
+  "workbench": {
+    "title": "Dev",
+    "summary": "Run tests and see their results, and follow what changed in the repository, beside the chat.",
+    "version": "0.1.0",
+    "requires": ["python3", "git"],
+    "instructions": "INSTRUCTIONS.md",
+    "starters": [
+      "Run the tests and fix what fails.",
+      "Review my uncommitted changes.",
+      "Summarise what changed on this branch."
+    ],
+    "panels": [
+      {
+        "id": "changes",
+        "title": "Changes",
+        "view": "list",
+        "command": ["python3", "./tools/dev.py", "panel-changes"]
+      },
+      {
+        "id": "tests",
+        "title": "Tests",
+        "view": "list",
+        "command": ["python3", "./tools/dev.py", "panel-tests"]
+      }
+    ]
+  }
+}

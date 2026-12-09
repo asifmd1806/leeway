@@ -73,6 +73,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `mcp_mode` | `"tools"` | How MCP tools reach the model: `tools`, `code` (the `mcp` command in bash) or `both`; see below. |
 | `memory` | `true` | Give the agent a memory folder that lasts across sessions; see below. |
 | `memory_dir` | `~/.leeway/memory` | Where the memory folder is. |
+| `workbenches` | every installed one | [Workbenches](workbenches.md) to use, by name. A new session saves its list here, so a resumed session keeps the same ones; a [project](desktop.md#projects) can narrow it. |
 | `bedrock`, `vertex`, `azure` | none | Settings for the cloud providers; see [Providers](providers.md#cloud-providers). |
 
 Any other key is kept and passed to plugins: a plugin reads its own settings under its name, such as `"example"`

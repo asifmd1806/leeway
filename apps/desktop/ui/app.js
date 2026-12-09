@@ -853,6 +853,7 @@ function setBusy(b) {
   $("send").classList.toggle("hidden", b);
   $("new-session").disabled = false;
   if (!b) hideThinking();
+  if (typeof workbenchesActivity === "function") workbenchesActivity(b ? "busy" : "idle");
 }
 
 // ---- events from the session thread --------------------------------------------------------------------------------
@@ -973,6 +974,7 @@ function onEvent(ev) {
       if (state.openTool) finishTool(state.openTool, ev.ok, ev.output);
       else addTool(ev.name, {}, ev.output, ev.ok);
       state.openTool = null;
+      workbenchesActivity("tool_end");
       break;
     case "approval":
       hideThinking();
@@ -1155,6 +1157,7 @@ function showOpened(o) {
   $("input").focus();
   refreshSessions();
   activityOpened();
+  workbenchesOpened(o);
 }
 
 // ---- session header -------------------------------------------------------------------------------------------------
@@ -1375,6 +1378,7 @@ function updateKeyStatus() {
 function showPane(name) {
   document.querySelectorAll("#settings .tab").forEach((t) => t.classList.toggle("active", t.dataset.pane === name));
   document.querySelectorAll("#settings .pane").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== name));
+  if (name === "workbenches") refreshWorkbenchCatalog();
 }
 
 // One font picker: the window's own fonts, then "Other installed font…" with a name field.
@@ -1754,6 +1758,7 @@ async function init() {
 
   initProjects();
   initActivity();
+  initWorkbenches();
   initReplies();
 
   const noKey = !state.info.chatgpt?.signed_in && !state.info.providers.some((p) => p.key !== "missing");

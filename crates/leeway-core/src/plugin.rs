@@ -12,7 +12,7 @@ use crate::provider::{Provider, ProviderFactory};
 use crate::skills::{DirSkillSource, SkillSource};
 use crate::tool::Tool;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub trait Plugin: Send + Sync {
@@ -40,6 +40,10 @@ pub struct Registry {
     environments: Vec<Arc<dyn Environment>>,
     evaluators: Vec<Arc<dyn Evaluator>>,
     installed: Vec<String>,
+    /// Instruction files from plugins: `(plugin, path)`, sent at the start of a session.
+    instructions: Vec<(String, PathBuf)>,
+    /// The plugin that added each tool, by tool name.
+    tool_origins: BTreeMap<String, String>,
 }
 
 impl Registry {
@@ -65,11 +69,33 @@ impl Registry {
         let name = tool.spec().name;
         self.tools.retain(|t| t.spec().name != name);
         self.tools.push(tool);
+        match &self.installing {
+            Some(p) => self.tool_origins.insert(name, p.clone()),
+            None => self.tool_origins.remove(&name),
+        };
         self
+    }
+
+    /// Send the file at `path` to the model at the start of a session, as instructions from `plugin`.
+    pub fn add_instructions(&mut self, plugin: &str, path: PathBuf) -> &mut Self {
+        self.instructions.retain(|(_, p)| p != &path);
+        self.instructions.push((plugin.to_string(), path));
+        self
+    }
+
+    /// Instruction files from plugins, in the order they were added: `(plugin, path)`.
+    pub fn instructions(&self) -> &[(String, PathBuf)] {
+        &self.instructions
+    }
+
+    /// The plugin that added the tool `name`, if a plugin did.
+    pub fn tool_origin(&self, name: &str) -> Option<&str> {
+        self.tool_origins.get(name).map(String::as_str)
     }
 
     pub fn remove_tool(&mut self, name: &str) -> &mut Self {
         self.tools.retain(|t| t.spec().name != name);
+        self.tool_origins.remove(name);
         self
     }
 

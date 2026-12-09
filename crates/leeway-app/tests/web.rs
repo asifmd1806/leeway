@@ -154,6 +154,9 @@ fn serve_a_session_over_http() {
     let (st, js) = fetch(addr, "GET", "/activity.js", &[("Host", &host)], "");
     assert_eq!(st, 200);
     assert!(js.contains("function renderActivity"));
+    let (st, js) = fetch(addr, "GET", "/workbenches.js", &[("Host", &host)], "");
+    assert_eq!(st, 200);
+    assert!(js.contains("function drawStructure"));
 
     // Undo takes the message back, and the file with it.
     let (st, _) = fetch(addr, "POST", "/api/undo", &ok, "");

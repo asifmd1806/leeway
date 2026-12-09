@@ -871,3 +871,72 @@ body[data-view="page"] #activity { display: none; }
 .bm-card.long:not(.open) .bm-reply { -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent); mask-image: linear-gradient(to bottom, #000 65%, transparent); }
 .bm-reply > :last-child { margin-bottom: 0; }
 .bm-more { align-self: flex-start; font-size: 12.5px; padding: 3px 6px; margin-left: -6px; }
+
+/* ---- workbenches (workbenches.js) --------------------------------------------------------------------------------
+   The side panel's tabs (Activity, then one per workbench), a workbench's panels and views, and Settings' list. */
+.side-tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.side-tabs::-webkit-scrollbar { display: none; }
+.act-head button.side-tab { padding: 5px 10px; font-size: 13px; font-weight: 500; color: var(--text-2); border-color: transparent; background: transparent; white-space: nowrap; }
+.act-head button.side-tab:hover { color: var(--text); background: var(--surface-2); }
+.act-head button.side-tab.active { color: var(--text); background: var(--surface-2); font-weight: 600; }
+#wb-body { flex: 1; overflow-y: auto; padding: 12px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.wb-summary { margin: 0; font-size: 12.5px; color: var(--text-2); }
+.wb-starters { display: flex; flex-direction: column; gap: 4px; }
+button.wb-starter { text-align: left; justify-content: flex-start; font-size: 12.5px; font-weight: 400; padding: 6px 10px; background: var(--bg); color: var(--text-2); white-space: normal; line-height: 1.35; }
+button.wb-starter:hover { color: var(--text); }
+.wb-panel-bar { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.wb-seg { display: flex; flex: 1; gap: 2px; padding: 2px; background: var(--surface); border-radius: var(--r-sm); min-width: 0; }
+button.wb-seg-btn { flex: 1; padding: 4px 8px; font-size: 12.5px; border-color: transparent; background: transparent; color: var(--text-2); }
+button.wb-seg-btn.active { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--border); }
+.wb-refresh { padding: 5px; }
+.wb-refresh .ic { width: 13px; height: 13px; }
+.wb-panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wb-error { font-size: 12px; }
+.wb-note { margin: 0; font-size: 12px; color: var(--text-2); font-family: var(--font-code); }
+.wb-item { border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); min-width: 0; }
+.wb-item > summary { list-style: none; cursor: pointer; }
+.wb-item > summary::-webkit-details-marker { display: none; }
+.wb-item > summary:hover { background: var(--surface); border-radius: var(--r-sm); }
+.wb-item-head { display: flex; align-items: flex-start; gap: 8px; padding: 6px 6px 6px 10px; min-width: 0; }
+.wb-item-head .act-name { font-family: var(--font-code); font-size: 12px; }
+.wb-detail { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
+.wb-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; border: 1.5px solid var(--text-3); }
+.wb-dot.ok { background: var(--text); border-color: var(--text); }
+.wb-dot.fail { background: transparent; border: 2px solid var(--text); box-shadow: inset 0 0 0 2px var(--bg), inset 0 0 0 4px var(--text); }
+.wb-dot.running { border-color: var(--text-2); border-top-color: transparent; animation: wb-spin .9s linear infinite; }
+@keyframes wb-spin { to { transform: rotate(360deg); } }
+.wb-diff span { display: block; min-height: 1.5em; }
+.wb-diff .add { background: var(--surface-2); color: var(--text); }
+.wb-diff .del { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--border-strong); }
+.wb-diff .hunk { color: var(--text-3); font-style: italic; }
+.wb-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.wb-actions button { font-size: 12.5px; padding: 5px 10px; }
+.wb-markdown { font-size: 13px; }
+.wb-pick { width: 100%; font-size: 12.5px; }
+.wb-struct-title { font-weight: 600; font-size: 13px; }
+.wb-viewer { position: relative; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); }
+.wb-viewer canvas { display: block; width: 100%; height: 280px; cursor: grab; touch-action: none; }
+.wb-viewer canvas:active { cursor: grabbing; }
+.wb-tip { position: absolute; pointer-events: none; font-family: var(--font-code); font-size: 11px; background: var(--text); color: var(--bg); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+.wb-hint { margin: 0; font-size: 11.5px; color: var(--text-3); }
+.wb-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 11.5px; color: var(--text-2); }
+.wb-legend-item { display: flex; align-items: center; gap: 6px; }
+.wb-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+.wb-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; margin: 2px 0 4px; }
+.wb-fact-label { color: var(--text-3); white-space: nowrap; }
+.wb-fact-value { color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+
+.wb-list { display: flex; flex-direction: column; gap: 10px; }
+.wb-card { border: 1px solid var(--border); border-radius: var(--r); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--bg); }
+.wb-card.installed { border-color: var(--border-strong); }
+.wb-card-head { display: flex; align-items: center; gap: 10px; }
+.wb-card-name { flex: 1; display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.wb-card-name strong { font-size: 14px; }
+.wb-card-buttons { display: flex; gap: 6px; }
+.wb-card-summary { margin: 0; font-size: 13px; color: var(--text-2); }
+.wb-card .wb-facts .wb-fact-value { font-family: var(--font-code); font-size: 11.5px; color: var(--text-2); }
+.wb-foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.wb-foot button { display: inline-flex; align-items: center; gap: 6px; }
+.wb-checks { display: flex; flex-direction: column; gap: 4px; padding-left: 22px; }
+.wb-checks.muted { opacity: .6; }
+.wb-checks .check { font-weight: 400; }

@@ -86,6 +86,22 @@ enum McpCmd {
 }
 
 #[derive(Subcommand, Debug)]
+enum WorkbenchCmd {
+    /// What is installed, and what ships with Leeway.
+    List,
+    /// Install one that ships with Leeway (by name) or a folder (by path).
+    Install {
+        /// A name, like dev or protein, or a folder with a plugin.json that has a "workbench" section.
+        what: String,
+        /// Install over an installed copy (to update it).
+        #[arg(long)]
+        replace: bool,
+    },
+    /// Remove an installed workbench.
+    Uninstall { name: String },
+}
+
+#[derive(Subcommand, Debug)]
 enum Cmd {
     /// List sessions (this directory's, or --all).
     Sessions {
@@ -104,6 +120,11 @@ enum Cmd {
     Skills,
     /// Plugins: compiled in, and plugin folders.
     Plugins,
+    /// Workbenches: tools, skills, instructions and side panels for one kind of work (dev, protein).
+    Workbench {
+        #[command(subcommand)]
+        action: Option<WorkbenchCmd>,
+    },
     /// Registered providers and their default models.
     Providers,
     /// Serve the Agent Client Protocol on stdio, for editors that run Leeway as their agent.
@@ -215,7 +236,7 @@ fn enabled_plugins(config: &Config, extra: &[String]) -> Vec<String> {
 }
 
 /// Registry with the core parts, the built-in providers and the enabled plugins: compiled-in ones first, then
-/// plugin folders (`~/.leeway/plugins/NAME`).
+/// plugin folders (`~/.leeway/plugins/NAME`), then the session's workbenches (`~/.leeway/workbenches/NAME`).
 fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Registry> {
     let mut r = Registry::core(config, cwd);
     r.install(&leeway_providers::BuiltinProviders, config)?;
@@ -229,6 +250,9 @@ fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Reg
             .ok_or_else(|| anyhow::anyhow!("unknown plugin {name:?}; `leeway plugins` lists them"))??;
         r.install(&p, config)?;
     }
+    for w in leeway_app::backend::session_workbenches(config) {
+        r.install(&w.plugin, config)?;
+    }
     Ok(r)
 }
 
@@ -240,6 +264,11 @@ fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Val
             for (k, v) in p.mcp_servers() {
                 all.entry(k).or_insert(v);
             }
+        }
+    }
+    for w in leeway_app::backend::session_workbenches(config) {
+        for (k, v) in w.plugin.mcp_servers() {
+            all.entry(k).or_insert(v);
         }
     }
     all
@@ -339,6 +368,53 @@ fn new_config(cli: &Cli) -> anyhow::Result<Config> {
         }
     }
     Ok(cfg)
+}
+
+/// `leeway workbench`: list, install or remove workbenches.
+fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
+    use leeway_core::workbench;
+    match action {
+        WorkbenchCmd::List => {
+            let list = leeway_app::workbenches::list();
+            println!("Workbenches ({}):", list.dir);
+            for r in &list.workbenches {
+                let state = match (r.installed, r.update) {
+                    (true, true) => "installed, update available",
+                    (true, false) => "installed",
+                    (false, _) => "not installed",
+                };
+                println!("  {:<12} {}  ({state})", r.info.name, r.info.summary);
+                let missing: Vec<&str> = r.info.requires.iter().filter(|q| !q.found).map(|q| q.program.as_str()).collect();
+                if !missing.is_empty() {
+                    println!("  {:<12} needs {}, which is not on PATH", "", missing.join(", "));
+                }
+            }
+            for e in &list.errors {
+                println!("  unreadable: {e}");
+            }
+            println!("New sessions use every installed workbench; a project can choose fewer in the app.");
+            Ok(0)
+        }
+        WorkbenchCmd::Install { what, replace } => {
+            let dir = Path::new(what);
+            let w = if dir.join("plugin.json").is_file() {
+                workbench::install(dir, *replace)?
+            } else {
+                let names: Vec<&str> = leeway_app::workbenches::BUNDLED.iter().map(|b| b.name).collect();
+                let b = leeway_app::workbenches::bundled(what).ok_or_else(|| {
+                    anyhow::anyhow!("{what} is neither a folder with a plugin.json nor a workbench that ships with Leeway ({})", names.join(", "))
+                })?;
+                b.install(*replace)?
+            };
+            println!("Installed {} in {}. New sessions use it.", w.name(), w.plugin.dir.display());
+            Ok(0)
+        }
+        WorkbenchCmd::Uninstall { name } => {
+            workbench::uninstall(name)?;
+            println!("Removed {name}.");
+            Ok(0)
+        }
+    }
 }
 
 /// `leeway serve`: the web app, with sessions built like the CLI's (compiled-in plugins, plugin folders, MCP).
@@ -462,6 +538,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             println!("Turn one on with \"plugins\": [NAME] in config.json, or --plugin NAME.");
             return Ok(0);
         }
+        Some(Cmd::Workbench { action }) => return workbench_cmd(action.as_ref().unwrap_or(&WorkbenchCmd::List)),
         Some(Cmd::Providers) => {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
@@ -564,12 +641,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let mut cfg = new_config(&cli)?;
                 cfg.workdir = Some(dir.to_path_buf());
                 cfg.source_dirs = p.source_dirs();
+                leeway_core::workbench::settle(&mut cfg, p.workbenches.as_deref());
                 let s = Session::create_with(&root, dir, &cfg, cli.task.is_none())?;
                 s.save_meta(&leeway_core::session::Meta { project: Some(p.id.clone()), ..s.load_meta()? })?;
                 (s, cfg)
             }
             None => {
-                let cfg = new_config(&cli)?;
+                let mut cfg = new_config(&cli)?;
+                leeway_core::workbench::settle(&mut cfg, None);
                 let s = Session::create_with(&root, &cwd, &cfg, cli.task.is_none())?;
                 (s, cfg)
             }

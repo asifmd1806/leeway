@@ -35,6 +35,7 @@ pub mod title;
 pub mod tool;
 pub mod undo;
 pub mod util;
+pub mod workbench;
 
 pub use agent::{Agent, Event, RunStatus};
 pub use config::Config;

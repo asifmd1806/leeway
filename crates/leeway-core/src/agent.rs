@@ -1056,6 +1056,9 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
             }
         }
     }
+    for (_, f) in registry.instructions() {
+        files.push((f.clone(), "workbench_instructions"));
+    }
     if let Some(index) = memory.as_deref().and_then(crate::memory::index_path) {
         files.push((index, "memory"));
     }

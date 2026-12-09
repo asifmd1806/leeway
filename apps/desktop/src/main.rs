@@ -102,8 +102,14 @@ fn list_projects(backend: State<'_, Backend>) -> Res<Vec<ProjectRow>> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-fn create_project(backend: State<'_, Backend>, name: String, workdir: Option<leeway_core::project::Folder>, sources: Option<Vec<leeway_core::project::Folder>>) -> Res<ProjectRow> {
-    backend.create_project(Draft { name, workdir, sources: sources.unwrap_or_default() })
+fn create_project(
+    backend: State<'_, Backend>,
+    name: String,
+    workdir: Option<leeway_core::project::Folder>,
+    sources: Option<Vec<leeway_core::project::Folder>>,
+    workbenches: Option<Vec<String>>,
+) -> Res<ProjectRow> {
+    backend.create_project(Draft { name, workdir, sources: sources.unwrap_or_default(), workbenches })
 }
 
 /// Rename, move, pin or archive a project; fields left out stay as they are.
@@ -173,6 +179,40 @@ fn undo(backend: State<'_, Backend>) -> Res<()> {
 #[tauri::command]
 fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
     backend.session_activity()
+}
+
+/// Settings' workbenches: the installed ones, then the ones that ship with Leeway.
+#[tauri::command]
+fn list_workbenches(backend: State<'_, Backend>) -> leeway_app::workbenches::List {
+    backend.list_workbenches()
+}
+
+/// Install a workbench that ships with Leeway (`name`) or a folder (`path`); `replace` updates an installed one.
+#[tauri::command]
+async fn install_workbench(
+    backend: State<'_, Backend>,
+    name: Option<String>,
+    path: Option<String>,
+    replace: Option<bool>,
+) -> Res<leeway_core::workbench::Info> {
+    backend.install_workbench(name.as_deref(), path.as_deref(), replace.unwrap_or(false))
+}
+
+#[tauri::command]
+fn uninstall_workbench(backend: State<'_, Backend>, name: String) -> Res<()> {
+    backend.uninstall_workbench(&name)
+}
+
+/// The open session's workbenches, for the right side of the window.
+#[tauri::command]
+fn session_workbenches(backend: State<'_, Backend>) -> Res<Vec<leeway_core::workbench::Info>> {
+    backend.session_workbench_list()
+}
+
+/// Run one workbench panel's command (off the main thread: it can take a few seconds).
+#[tauri::command]
+async fn workbench_panel(backend: State<'_, Backend>, workbench: String, panel: String) -> Res<Value> {
+    backend.workbench_panel(&workbench, &panel)
 }
 
 #[tauri::command]
@@ -270,6 +310,11 @@ fn main() {
             send_message,
             undo,
             session_activity,
+            list_workbenches,
+            install_workbench,
+            uninstall_workbench,
+            session_workbenches,
+            workbench_panel,
             compact,
             interrupt,
             answer_approval,

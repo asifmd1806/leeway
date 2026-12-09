@@ -43,7 +43,8 @@ pub struct Activity {
 #[derive(Clone, Debug, Serialize)]
 pub struct Instruction {
     pub path: String,
-    /// `user` (the person's own `~/.leeway/AGENTS.md`) or `project` (the repository's, or a source folder's).
+    /// `user` (the person's own `~/.leeway/AGENTS.md`), `project` (the repository's, or a source folder's) or
+    /// `workbench` (a workbench's or plugin's instructions file).
     pub kind: String,
     pub tokens: u64,
     pub text: String,
@@ -116,6 +117,8 @@ pub struct ContextReport {
 pub struct ToolInfo {
     pub spec: ToolSpec,
     pub mcp_server: Option<String>,
+    /// The plugin or workbench that added it, if one did.
+    pub origin: Option<String>,
 }
 
 /// What a report is built from. [`report`] fills it from an open agent; a display can fill it by hand for a session
@@ -162,7 +165,15 @@ pub fn report(agent: &Agent) -> Activity {
 
 /// The tools a registry offers the model, with their MCP servers.
 pub fn tools_of(registry: &crate::plugin::Registry) -> Vec<ToolInfo> {
-    registry.tools().iter().map(|t| ToolInfo { spec: t.spec(), mcp_server: t.mcp_server() }).collect()
+    registry
+        .tools()
+        .iter()
+        .map(|t| {
+            let spec = t.spec();
+            let origin = registry.tool_origin(&spec.name).map(str::to_string);
+            ToolInfo { spec, mcp_server: t.mcp_server(), origin }
+        })
+        .collect()
 }
 
 /// What a registry's environments tell the model about MCP.
@@ -199,7 +210,7 @@ pub fn parse_block(block: &str) -> BlockParts {
     if let Some(sk) = between(block, "<skills>\n", "\n</skills>") {
         out.skills = format!("<skills>\n{sk}\n</skills>");
     }
-    for tag in ["user_instructions", "project_instructions", "memory"] {
+    for tag in ["user_instructions", "project_instructions", "workbench_instructions", "memory"] {
         let open = format!("<{tag} path=\"");
         let close = format!("\n</{tag}>");
         let mut from = 0;
@@ -262,7 +273,8 @@ pub fn build(inp: Inputs<'_>) -> Activity {
     let mut system_tools = vec![];
     let mut mcp_tools = vec![];
     for t in &inp.tools {
-        let s = Piece { name: t.spec.name.clone(), detail: t.mcp_server.clone(), tokens: tool_tokens(&t.spec) };
+        let detail = t.mcp_server.clone().or_else(|| t.origin.clone());
+        let s = Piece { name: t.spec.name.clone(), detail, tokens: tool_tokens(&t.spec) };
         if t.mcp_server.is_some() {
             mcp_tools.push(s);
         } else {
@@ -279,7 +291,11 @@ pub fn build(inp: Inputs<'_>) -> Activity {
         if tag == "memory" {
             index = Some(Piece { name: file_name(path), detail: Some(path.clone()), tokens });
         } else {
-            let kind = if tag == "user_instructions" { "user" } else { "project" };
+            let kind = match tag.as_str() {
+                "user_instructions" => "user",
+                "workbench_instructions" => "workbench",
+                _ => "project",
+            };
             instructions.push(Instruction { path: path.clone(), kind: kind.into(), tokens, text: text.clone() });
         }
     }
@@ -433,8 +449,8 @@ mod tests {
             workdir: Path::new("/w"),
             prompt: "You are an agent.",
             tools: vec![
-                ToolInfo { spec: spec("bash"), mcp_server: None },
-                ToolInfo { spec: spec("files__read"), mcp_server: Some("files".into()) },
+                ToolInfo { spec: spec("bash"), mcp_server: None, origin: None },
+                ToolInfo { spec: spec("files__read"), mcp_server: Some("files".into()), origin: None },
             ],
             mcp_texts: vec!["MCP code mode: call them".into()],
             context_block: BLOCK.into(),

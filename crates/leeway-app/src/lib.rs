@@ -4,6 +4,7 @@
 //! * [`backend`]: the commands the window calls (open a session, send a message, undo, settings, sign-in).
 //! * [`worker`]: the thread an open session runs on, and the events it sends to the window.
 //! * [`bookmarks`]: replies the person bookmarked, across sessions.
+//! * [`workbenches`]: the workbenches that ship with Leeway, for Settings to install.
 //! * [`web`]: the local web server for `leeway serve`.
 
 pub mod backend;
@@ -11,6 +12,7 @@ pub mod bookmarks;
 pub mod history;
 pub mod settings;
 pub mod web;
+pub mod workbenches;
 pub mod worker;
 
 pub use backend::{standard_registry, Backend, BaseRegistry, PluginInfo, Sink, Use};

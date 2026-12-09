@@ -156,6 +156,19 @@ threshold, shown only when compaction is on. Free space needs `context_window` i
 to date when a turn ends, after undo or compaction, and when a session opens; it doesn't change during a turn. Before
 the first message of a new session, MCP servers haven't started, so their tools are not counted yet.
 
+## Workbenches
+
+**Settings > Workbenches** lists the bundled [workbenches](workbenches.md) (Dev and Protein) and any you have
+installed, with the tools, skills, panels and MCP servers each adds, the programs it needs and the hosts it reaches.
+Install, Update and Uninstall are on each card, and **Install from a folder…** installs your own. An installed
+workbench is on in new sessions; a project can pick which ones its sessions get, in its Edit dialog.
+
+Each workbench the open session uses gets a tab in the panel on the right, next to Activity. The tab shows the
+workbench's summary, its starter prompts (a click puts one in the message box) and its panels, such as Dev's Changes
+and Tests or Protein's Structure viewer and Jobs. Panels refresh when the tab opens, after each tool call and when a
+turn ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
+at once; sessions with messages keep the workbenches they started with.
+
 ## The sidebar
 
 A thin rail of icons runs down the left edge. From the top:
@@ -181,7 +194,8 @@ A project's page shows its folders and its chats, with New chat, Edit and a menu
 on its card, has:
 
 - **New chat:** a session in the project's working folder, told about its source folders.
-- **Edit:** change the name or the folders. Sessions already started keep the folders they started with.
+- **Edit:** change the name, the folders or the [workbenches](#workbenches). Sessions already started keep the
+  folders and workbenches they started with.
 - **Pin** or **Unpin:** pinned projects come first on the projects page, and show under Pinned.
 - **Archive all chats:** hides the project's chats from the lists. Nothing is deleted, and "Show archived" brings
   them back.

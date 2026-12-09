@@ -53,6 +53,10 @@ pub struct Config {
     pub hooks: Option<Value>,
     /// Compiled-in plugins to enable, by name.
     pub plugins: Vec<String>,
+    /// Installed workbenches (`~/.leeway/workbenches/NAME`) to use, by name. Unset: every installed one; a new
+    /// session writes the list it got into its own config.json, so it keeps them when resumed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workbenches: Option<Vec<String>>,
     /// Load AGENTS.md and project skills from the working directory's repository.
     pub load_project_files: bool,
     /// Folders the project's code lives in besides the working directory (a project's source folders). The agent is
@@ -109,6 +113,7 @@ impl Default for Config {
             request_timeout_s: 600,
             hooks: None,
             plugins: Vec::new(),
+            workbenches: None,
             load_project_files: true,
             source_dirs: Vec::new(),
             stream: true,

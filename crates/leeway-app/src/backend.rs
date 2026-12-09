@@ -2,9 +2,11 @@
 //! the local HTTP server). One session is open at a time; it runs on its own thread (see [`crate::worker`]) and its
 //! events go to the window through the `sink` the host gives.
 
+use crate::bookmarks::{self, Bookmark, Bookmarks};
 use crate::history::Entry;
 use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
+use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
 use leeway_core::project::{self, Draft, Edit, Project, Projects};
@@ -163,6 +165,26 @@ pub struct ProjectRow {
     pub last_active: f64,
 }
 
+/// A turn's hook stats, for the window.
+#[derive(Serialize)]
+pub struct HookStatsReply {
+    /// Whether stats were kept for the reply (sessions from before they were kept have none).
+    pub found: bool,
+    /// When they were recorded (Unix seconds).
+    pub recorded: Option<f64>,
+    pub rows: Vec<HookStat>,
+}
+
+/// A bookmark as the window lists it: the bookmark, and its session's title and project if the session is there.
+#[derive(Serialize)]
+pub struct BookmarkRow {
+    #[serde(flatten)]
+    pub bookmark: Bookmark,
+    pub exists: bool,
+    pub title: Option<String>,
+    pub project: Option<String>,
+}
+
 /// Which sessions to list.
 #[derive(Debug, Default, Deserialize)]
 pub struct SessionQuery {
@@ -217,6 +239,8 @@ pub struct Backend {
     sink: Sink,
     /// Held while `projects.json` is read, changed and written.
     projects: Mutex<()>,
+    /// Held while `bookmarks.json` is read, changed and written.
+    bookmarks: Mutex<()>,
 }
 
 fn auth_of(provider: &str) -> &'static str {
@@ -295,6 +319,7 @@ impl Backend {
             plugins,
             sink,
             projects: Mutex::new(()),
+            bookmarks: Mutex::new(()),
         };
         let _ = backend.archive_inactive(settings.session.archive_after_days);
         backend
@@ -922,6 +947,81 @@ impl Backend {
         self.mcp_status()
     }
 
+    // ---- replies: hook stats, forks and bookmarks -------------------------------------------------------------------
+
+    /// The hooks that ran in the turn that ended with the reply whose key is `reply_key` (see
+    /// [`leeway_core::hooks::reply_key`]). `found` is false for a reply from before hook stats were kept.
+    pub fn hook_stats(&self, session_id: &str, reply_key: &str) -> Res<HookStatsReply> {
+        let session = Session::find(&Session::root(), session_id.trim()).map_err(err)?;
+        Ok(match session.hook_stats(reply_key.trim()) {
+            Some((stats, at)) => HookStatsReply { found: true, recorded: Some(at), rows: stats.rows },
+            None => HookStatsReply { found: false, recorded: None, rows: vec![] },
+        })
+    }
+
+    /// Fork a session at a reply: a new session with the conversation up to and including that turn, opened in place
+    /// of the current one. The original session is left as it was.
+    pub fn fork_session(&self, session_id: &str, turn: usize, reply_key: &str) -> Res<Opened> {
+        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+            if open.shared.busy.load(Ordering::SeqCst) {
+                return Err("a turn is still running; wait for it or press Stop, then fork".into());
+            }
+        }
+        let root = Session::root();
+        let session = Session::find(&root, session_id.trim()).map_err(err)?;
+        let items = leeway_core::agent::parse_transcript(&std::fs::read(session.transcript_path()).map_err(err)?)?;
+        let cut = crate::history::fork_point(&items, turn, reply_key.trim()).ok_or(
+            "that reply is no longer in the session's context (compaction folded it into a summary), so the \
+             session can't be forked there; fork from a later reply",
+        )?;
+        let fork = session.fork_at(&root, cut).map_err(err)?;
+        let id = fork.load_meta().map_err(err)?.session_id;
+        self.resume_session(&id)
+    }
+
+    /// Every bookmark, newest first, with its session's title and project when the session is still there.
+    pub fn list_bookmarks(&self) -> Res<Vec<BookmarkRow>> {
+        let store = Bookmarks::load(&bookmarks::default_path()).map_err(err)?;
+        let root = Session::root();
+        let mut rows: Vec<BookmarkRow> = store
+            .bookmarks
+            .into_iter()
+            .map(|b| {
+                let meta = Session::find_exact(&root, &b.session_id).and_then(|s| s.load_meta().ok());
+                BookmarkRow {
+                    exists: meta.is_some(),
+                    title: meta.as_ref().and_then(|m| m.title.clone()),
+                    project: meta.and_then(|m| m.project),
+                    bookmark: b,
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| b.bookmark.created.partial_cmp(&a.bookmark.created).unwrap_or(std::cmp::Ordering::Equal));
+        Ok(rows)
+    }
+
+    /// Bookmark a reply: `text` is the reply, `message` the message it answers, `turn` which turn of the session.
+    pub fn add_bookmark(&self, session_id: &str, turn: usize, text: &str, message: &str) -> Res<Bookmark> {
+        let _held = self.bookmarks.lock().map_err(err)?;
+        let path = bookmarks::default_path();
+        let mut store = Bookmarks::load(&path).map_err(err)?;
+        let b = store.add(session_id, turn, text, message).map_err(err)?;
+        store.save(&path).map_err(err)?;
+        Ok(b)
+    }
+
+    /// Take a bookmark off. Returns whether there was one.
+    pub fn remove_bookmark(&self, id: &str) -> Res<bool> {
+        let _held = self.bookmarks.lock().map_err(err)?;
+        let path = bookmarks::default_path();
+        let mut store = Bookmarks::load(&path).map_err(err)?;
+        let gone = store.remove(id);
+        if gone {
+            store.save(&path).map_err(err)?;
+        }
+        Ok(gone)
+    }
+
     /// Run a command by name, with its arguments as a JSON object: how the web app calls the backend.
     pub fn call(&self, cmd: &str, args: Value) -> Res<Value> {
         fn arg<T: for<'de> Deserialize<'de>>(args: &Value) -> Res<T> {
@@ -980,6 +1080,22 @@ impl Backend {
             server: String,
         }
         #[derive(Deserialize)]
+        struct ReplyRef {
+            session_id: String,
+            #[serde(default)]
+            turn: usize,
+            reply_key: String,
+        }
+        #[derive(Deserialize)]
+        struct NewBookmark {
+            session_id: String,
+            #[serde(default)]
+            turn: usize,
+            text: String,
+            #[serde(default)]
+            message: String,
+        }
+        #[derive(Deserialize)]
         struct Answer {
             worker: u64,
             allow: bool,
@@ -1030,6 +1146,20 @@ impl Backend {
                 let a: Answer = arg(&args)?;
                 out(self.answer_approval(a.worker, a.allow)?)
             }
+            "hook_stats" => {
+                let a: ReplyRef = arg(&args)?;
+                out(self.hook_stats(&a.session_id, &a.reply_key)?)
+            }
+            "fork_session" => {
+                let a: ReplyRef = arg(&args)?;
+                out(self.fork_session(&a.session_id, a.turn, &a.reply_key)?)
+            }
+            "list_bookmarks" => out(self.list_bookmarks()?),
+            "add_bookmark" => {
+                let a: NewBookmark = arg(&args)?;
+                out(self.add_bookmark(&a.session_id, a.turn, &a.text, &a.message)?)
+            }
+            "remove_bookmark" => out(self.remove_bookmark(&arg::<Id>(&args)?.id)?),
             "chatgpt_login" => out(self.chatgpt_login()?),
             "chatgpt_logout" => out(self.chatgpt_logout()?),
             "mcp_login" => out(self.mcp_login(&arg::<Server>(&args)?.server)?),

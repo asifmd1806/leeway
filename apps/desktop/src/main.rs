@@ -6,7 +6,10 @@
 
 mod shellpath;
 
-use leeway_app::backend::{AccountInfo, AppInfo, McpServerInfo, Opened, ProjectRow, SessionQuery, SessionRow};
+use leeway_app::backend::{
+    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, SessionQuery, SessionRow,
+};
+use leeway_app::bookmarks::Bookmark;
 use leeway_app::settings::DesktopSettings;
 use leeway_app::{Backend, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
@@ -121,6 +124,33 @@ fn archive_project_chats(backend: State<'_, Backend>, id: String) -> Res<usize> 
     backend.archive_project_chats(&id)
 }
 
+/// The hooks that ran in the turn that ended with a reply.
+#[tauri::command(rename_all = "snake_case")]
+fn hook_stats(backend: State<'_, Backend>, session_id: String, reply_key: String) -> Res<HookStatsReply> {
+    backend.hook_stats(&session_id, &reply_key)
+}
+
+/// Fork a session at a reply and open the fork.
+#[tauri::command(rename_all = "snake_case")]
+fn fork_session(backend: State<'_, Backend>, session_id: String, turn: usize, reply_key: String) -> Res<Opened> {
+    backend.fork_session(&session_id, turn, &reply_key)
+}
+
+#[tauri::command]
+fn list_bookmarks(backend: State<'_, Backend>) -> Res<Vec<BookmarkRow>> {
+    backend.list_bookmarks()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn add_bookmark(backend: State<'_, Backend>, session_id: String, turn: usize, text: String, message: Option<String>) -> Res<Bookmark> {
+    backend.add_bookmark(&session_id, turn, &text, message.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
+fn remove_bookmark(backend: State<'_, Backend>, id: String) -> Res<bool> {
+    backend.remove_bookmark(&id)
+}
+
 /// Resume a session by id (a unique prefix is enough).
 #[tauri::command]
 fn resume_session(backend: State<'_, Backend>, id: String) -> Res<Opened> {
@@ -232,6 +262,11 @@ fn main() {
             remove_project,
             archive_project_chats,
             resume_session,
+            hook_stats,
+            fork_session,
+            list_bookmarks,
+            add_bookmark,
+            remove_bookmark,
             send_message,
             undo,
             session_activity,

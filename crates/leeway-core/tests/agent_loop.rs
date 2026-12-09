@@ -413,3 +413,52 @@ fn memory_can_be_turned_off() {
     assert!(!p.requests()[0][0].text().contains("memory folder"));
     assert!(!leeway_core::activity::report(&a).memory.enabled);
 }
+
+#[test]
+fn hook_stats_are_kept_with_the_turns_reply() {
+    let f = fixture();
+    let hooks = json!({"pre_tool": "cat >/dev/null", "post_turn": ["cat >/dev/null", "cat >/dev/null"]});
+    let (mut a, _p, s) = agent(&f, json!({"hooks": hooks, "status_line": false}), vec![
+        call("c1", "bash", bash("true")),
+        reply("Done."),
+        reply("Again."),
+    ]);
+    a.submit("go", vec![]).unwrap();
+    let rows = &a.hook_stats().rows;
+    let row = |event: &str| rows.iter().find(|r| r.event == event).cloned();
+    assert_eq!(rows.iter().map(|r| r.hook.as_str()).collect::<Vec<_>>(), vec!["config.json hooks"; 2]);
+    assert_eq!(row("pre_tool").unwrap().runs, 1);
+    // two model calls in the turn, each followed by post_turn
+    assert_eq!(row("post_turn").unwrap().runs, 2);
+    assert!(row("post_tool").is_none(), "no post_tool commands, so no row");
+    assert!(row("on_session_start").is_none());
+    let (kept, at) = s.hook_stats(&leeway_core::hooks::reply_key("Done.")).unwrap();
+    assert_eq!(kept.rows.len(), 2);
+    assert!(at > 0.0);
+    a.submit("again", vec![]).unwrap();
+    assert_eq!(a.hook_stats().rows.len(), 1, "stats start over each turn");
+    assert!(s.hook_stats(&leeway_core::hooks::reply_key("Again.")).is_some());
+    assert!(s.hook_stats(&leeway_core::hooks::reply_key("Never said.")).is_none());
+}
+
+#[test]
+fn fork_at_keeps_the_conversation_up_to_a_reply() {
+    let f = fixture();
+    let (mut a, _p, s) = agent(&f, json!({"status_line": false, "undo_files": false}), vec![reply("One."), reply("Two.")]);
+    a.submit("first", vec![]).unwrap();
+    let keep = a.items.len();
+    a.submit("second", vec![]).unwrap();
+    s.save_meta(&leeway_core::session::Meta { title: Some("Plan".into()), ..s.load_meta().unwrap() }).unwrap();
+    let fork = s.fork_at(&f.root, keep).unwrap();
+    let items = leeway_core::agent::parse_transcript(&std::fs::read(fork.transcript_path()).unwrap()).unwrap();
+    assert_eq!(items.len(), keep);
+    assert!(matches!(items.last(), Some(Item::Assistant { text }) if text == "One."));
+    let meta = fork.load_meta().unwrap();
+    assert_eq!(meta.title.as_deref(), Some("Plan (fork)"));
+    assert_eq!(meta.forked_from.as_deref(), Some(s.load_meta().unwrap().session_id.as_str()));
+    // the original is untouched, and the fork can go on from the kept reply
+    let orig = leeway_core::agent::parse_transcript(&std::fs::read(s.transcript_path()).unwrap()).unwrap();
+    assert!(orig.len() > keep);
+    assert!(s.fork_at(&f.root, orig.len() + 1).is_err());
+    assert!(s.fork_at(&f.root, 0).is_err());
+}

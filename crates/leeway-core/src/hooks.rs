@@ -14,6 +14,7 @@
 //! A command hook gets one JSON event object on stdin. A non-zero exit from `pre_tool` blocks the call and its
 //! stderr (or stdout) goes to the model as the reason; the other events are observational and never fail a turn.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -49,6 +50,14 @@ pub struct TurnEvent<'a> {
 
 /// Every method has a default, so a hook implements only what it needs.
 pub trait Hook: Send + Sync {
+    /// The name shown in a turn's hook stats. Left empty, the registry names the hook after the plugin that added it.
+    fn name(&self) -> String {
+        String::new()
+    }
+    /// Whether the hook does anything for `event` (one of [`EVENTS`]); hook stats leave out the events it doesn't.
+    fn handles(&self, _event: &str) -> bool {
+        true
+    }
     fn on_session_start(&self, _session: &str, _cwd: &Path) {}
     /// Return `Some(reason)` to block the call; the reason is shown to the model.
     fn pre_tool(&self, _ev: &ToolEvent<'_>) -> Option<String> {
@@ -70,6 +79,8 @@ pub struct CommandSpec {
 /// Shell-command hooks read from the `hooks` setting.
 #[derive(Clone, Debug, Default)]
 pub struct CommandHooks {
+    /// The name in hook stats (see [`Hook::name`]).
+    pub label: String,
     pub on_session_start: Vec<CommandSpec>,
     pub pre_tool: Vec<CommandSpec>,
     pub post_tool: Vec<CommandSpec>,
@@ -103,6 +114,7 @@ impl CommandHooks {
                 .collect()
         };
         CommandHooks {
+            label: String::new(),
             on_session_start: get("on_session_start"),
             pre_tool: get("pre_tool"),
             post_tool: get("post_tool"),
@@ -192,6 +204,20 @@ fn tempfile_in() -> Result<std::fs::File, String> {
 }
 
 impl Hook for CommandHooks {
+    fn name(&self) -> String {
+        self.label.clone()
+    }
+
+    fn handles(&self, event: &str) -> bool {
+        match event {
+            "on_session_start" => !self.on_session_start.is_empty(),
+            "pre_tool" => !self.pre_tool.is_empty(),
+            "post_tool" => !self.post_tool.is_empty(),
+            "post_turn" => !self.post_turn.is_empty(),
+            _ => false,
+        }
+    }
+
     fn on_session_start(&self, session: &str, cwd: &Path) {
         let p = json!({"event": "on_session_start", "session": session, "cwd": cwd});
         run_commands(&self.on_session_start, &p, cwd, false);
@@ -215,6 +241,73 @@ impl Hook for CommandHooks {
     }
 }
 
+// ---- stats ----------------------------------------------------------------------------------------------------------
+
+/// The hook events, as they are named in hook stats and in `config.json`.
+pub const EVENTS: [&str; 4] = ["on_session_start", "pre_tool", "post_tool", "post_turn"];
+
+/// What one hook did for one event during a turn: how often it ran, for how long, and how many tool calls it blocked.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HookStat {
+    pub hook: String,
+    pub event: String,
+    pub runs: u32,
+    pub total_ms: f64,
+    pub max_ms: f64,
+    #[serde(default)]
+    pub blocked: u32,
+}
+
+/// The hooks that ran during one turn: what the person sent and everything the agent did until it replied.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HookStats {
+    pub rows: Vec<HookStat>,
+}
+
+impl HookStats {
+    /// Count one run of `hook` for `event`.
+    pub fn record(&mut self, hook: &str, event: &str, took: Duration, blocked: bool) {
+        let ms = took.as_secs_f64() * 1000.0;
+        let row = match self.rows.iter_mut().position(|r| r.hook == hook && r.event == event) {
+            Some(i) => &mut self.rows[i],
+            None => {
+                self.rows.push(HookStat { hook: hook.into(), event: event.into(), ..HookStat::default() });
+                self.rows.last_mut().expect("just pushed")
+            }
+        };
+        row.runs += 1;
+        row.total_ms += ms;
+        row.max_ms = row.max_ms.max(ms);
+        if blocked {
+            row.blocked += 1;
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// Round the times to 0.1 ms, for storing.
+    pub fn rounded(mut self) -> HookStats {
+        for r in &mut self.rows {
+            r.total_ms = (r.total_ms * 10.0).round() / 10.0;
+            r.max_ms = (r.max_ms * 10.0).round() / 10.0;
+        }
+        self
+    }
+}
+
+/// A short key for a reply's text: FNV-1a (32 bits) over its UTF-16 code units, as 8 hex digits. The window computes
+/// the same key in JavaScript to find a reply's hook stats and bookmarks without sending the whole text around.
+pub fn reply_key(text: &str) -> String {
+    let mut h: u32 = 0x811c_9dc5;
+    for unit in text.encode_utf16() {
+        h ^= u32::from(unit);
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    format!("{h:08x}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,6 +321,27 @@ mod tests {
         assert_eq!(h.pre_tool, vec![CommandSpec { command: "check.sh".into(), timeout_s: 15.0 }]);
         assert_eq!(h.post_tool, vec![CommandSpec { command: "log.sh".into(), timeout_s: 120.0 }]);
         assert!(h.post_turn.is_empty());
+    }
+
+    #[test]
+    fn stats_add_up_per_hook_and_event() {
+        let mut s = HookStats::default();
+        s.record("a", "pre_tool", Duration::from_millis(2), false);
+        s.record("a", "pre_tool", Duration::from_millis(6), true);
+        s.record("a", "post_turn", Duration::from_millis(1), false);
+        let s = s.rounded();
+        assert_eq!(s.rows.len(), 2);
+        assert_eq!((s.rows[0].runs, s.rows[0].total_ms, s.rows[0].max_ms, s.rows[0].blocked), (2, 8.0, 6.0, 1));
+        assert_eq!(s.rows[1].event, "post_turn");
+    }
+
+    #[test]
+    fn reply_keys_match_the_window() {
+        // The same values as replyKey() in apps/desktop/ui/replies.js.
+        assert_eq!(reply_key(""), "811c9dc5");
+        assert_eq!(reply_key("Done."), reply_key("Done."));
+        assert_ne!(reply_key("Done."), reply_key("Done!"));
+        assert_eq!(reply_key("héllo 👋"), "18f6b3e1");
     }
 
     #[test]

@@ -8,7 +8,7 @@
 const proj = {
   list: [],             // list_projects rows, archived ones included
   chats: [],            // every session, archived ones included
-  page: null,           // the page in the main column: {kind: "all"} or {kind: "project", id}; null for the chat
+  page: null,           // the page in the main column: {kind: "all"}, {kind: "project", id} or {kind: "bookmarks"}; null for the chat
   filter: "active",     // All projects: active, pinned, archived or all
   showArchived: false,  // a project page: list its archived chats too
   editing: null,        // the project in the dialog (null: a new one)
@@ -64,9 +64,12 @@ function syncRail() {
   t.setAttribute("aria-label", open ? "Hide sessions" : "Show sessions");
   t.classList.toggle("active", open);
   const onPage = document.body.dataset.view === "page";
-  $("rail-projects").classList.toggle("active", onPage);
-  if (onPage) $("rail-projects").setAttribute("aria-current", "page");
-  else $("rail-projects").removeAttribute("aria-current");
+  const marks = onPage && proj.page?.kind === "bookmarks";
+  for (const [id, on] of [["rail-projects", onPage && !marks], ["rail-bookmarks", marks]]) {
+    $(id).classList.toggle("active", on);
+    if (on) $(id).setAttribute("aria-current", "page");
+    else $(id).removeAttribute("aria-current");
+  }
 }
 
 // The rail's Projects button: the projects page, or back to the session from it.
@@ -334,6 +337,7 @@ function showProject(id) {
 function renderPage() {
   if (!proj.page) return;
   const root = $("page");
+  if (proj.page.kind === "bookmarks") return renderBookmarks(root);
   if (proj.page.kind === "project") {
     const p = byId(proj.page.id);
     if (!p) {

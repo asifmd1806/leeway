@@ -110,6 +110,26 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
     (out, status)
 }
 
+/// Where to cut `items` to fork the conversation at a reply: just after the turn that ends with the reply whose
+/// [`leeway_core::hooks::reply_key`] is `key`, before the next message. `turn` (0 for the first message's turn) picks
+/// between replies with the same text; a reply no longer in the transcript (compaction folded it into a summary)
+/// gives None.
+pub fn fork_point(items: &[Item], turn: usize, key: &str) -> Option<usize> {
+    let mut seen_users = 0usize;
+    let mut hits: Vec<(usize, usize)> = vec![]; // (item index, turn)
+    for (i, it) in items.iter().enumerate() {
+        match it {
+            Item::User { .. } => seen_users += 1,
+            Item::Assistant { text } if leeway_core::hooks::reply_key(text) == key => {
+                hits.push((i, seen_users.saturating_sub(1)));
+            }
+            _ => {}
+        }
+    }
+    let (at, _) = hits.iter().rev().find(|(_, t)| *t == turn).or_else(|| hits.last()).copied()?;
+    Some(items[at + 1..].iter().position(|i| matches!(i, Item::User { .. })).map_or(items.len(), |p| at + 1 + p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,6 +156,30 @@ mod tests {
         assert!(matches!(&e[5], Entry::Note { verbose: false, .. }));
         assert_eq!(e.len(), 6);
         assert_eq!(status.as_deref(), Some("[harness] turn 1 | context 10 tokens"));
+    }
+
+    #[test]
+    fn fork_points_follow_the_reply() {
+        use leeway_core::hooks::reply_key;
+        let items = vec![
+            Item::user_text("one"),
+            Item::Assistant { text: "Same.".into() },
+            Item::note("[harness] turn 1"),
+            Item::user_text("two"),
+            Item::Assistant { text: "Looking.".into() },
+            Item::ToolCall { call_id: "c".into(), name: "bash".into(), arguments: "{}".into() },
+            Item::ToolResult { call_id: "c".into(), output: "x".into() },
+            Item::Assistant { text: "Same.".into() },
+            Item::user_text("three"),
+            Item::Assistant { text: "Last.".into() },
+        ];
+        // the turn picks between equal replies; the cut is just before the next message
+        assert_eq!(fork_point(&items, 0, &reply_key("Same.")), Some(3));
+        assert_eq!(fork_point(&items, 1, &reply_key("Same.")), Some(8));
+        // a turn number that no longer fits (after compaction) falls back to the latest such reply
+        assert_eq!(fork_point(&items, 7, &reply_key("Same.")), Some(8));
+        assert_eq!(fork_point(&items, 2, &reply_key("Last.")), Some(10));
+        assert_eq!(fork_point(&items, 0, &reply_key("Gone.")), None);
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //! so other people on the network, and web pages open in the same browser, cannot drive the agent. It also refuses
 //! requests whose `Host` or `Origin` is not this server, which stops a site from reaching it through DNS rebinding.
 //!
-//! * `GET /`, `/app.js`, `/projects.js`, `/activity.js`, `/style.css`: the window, the same files the desktop app shows.
+//! * `GET /`, `/app.js`, `/projects.js`, `/activity.js`, `/replies.js`, `/style.css`: the window, the same files the
+//!   desktop app shows.
 //! * `POST /api/<command>`: run a command (see [`Backend::call`]); the body is its arguments as JSON.
 //! * `POST /api/events`: the session's events as a stream (`text/event-stream`), one JSON object per `data:` line.
 
@@ -21,6 +22,7 @@ const APP_JS: &str = include_str!("../../../apps/desktop/ui/app.js");
 const STYLE: &str = include_str!("../../../apps/desktop/ui/style.css");
 const PROJECTS_JS: &str = include_str!("../../../apps/desktop/ui/projects.js");
 const ACTIVITY_JS: &str = include_str!("../../../apps/desktop/ui/activity.js");
+const REPLIES_JS: &str = include_str!("../../../apps/desktop/ui/replies.js");
 
 /// The fonts the window offers, served from the binary like the page itself.
 macro_rules! fonts {
@@ -146,6 +148,7 @@ impl Server {
             ("GET", "/app.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", APP_JS.as_bytes()),
             ("GET", "/projects.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", PROJECTS_JS.as_bytes()),
             ("GET", "/activity.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", ACTIVITY_JS.as_bytes()),
+            ("GET", "/replies.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", REPLIES_JS.as_bytes()),
             ("GET", "/style.css") => respond(&mut out, 200, "text/css; charset=utf-8", STYLE.as_bytes()),
             ("GET", p) if p.starts_with("/fonts/") => match FONTS.iter().find(|(n, _)| p["/fonts/".len()..] == **n) {
                 Some((_, bytes)) => respond(&mut out, 200, "font/woff2", bytes),

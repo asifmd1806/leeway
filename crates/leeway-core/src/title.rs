@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(clean("Title: **Add CSV export**"), Some("Add CSV export".into()));
         assert_eq!(clean("NONE"), None);
         assert_eq!(clean("  "), None);
-        assert_eq!(clean(&"word ".repeat(40)).unwrap().chars().count() <= MAX_CHARS + 1, true);
+        assert!(clean(&"word ".repeat(40)).unwrap().chars().count() <= MAX_CHARS + 1);
         assert_eq!(tidy("  My   title \n"), Some("My title".into()));
         assert_eq!(tidy(" \n "), None);
     }

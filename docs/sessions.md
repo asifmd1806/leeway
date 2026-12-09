@@ -17,6 +17,7 @@ config.json          the settings the session was started with
 task.md              the first task or message
 transcript.json      the conversation; the model may edit it, and edits are picked up before the next call
 log/journal.jsonl    every model call, tool call, retry, edit and error, one JSON object per line
+log/hooks.jsonl      the hook stats of each turn: one line per turn, keyed by its last reply
 log/outputs/         the full output of every tool call
 log/result.md        how the last headless run ended: status, summary and evaluations
 .state/meta.json     the session's id, directory, status, title (and who wrote it) and meter, and the memory
@@ -90,6 +91,18 @@ The desktop and web apps can archive, pin and rename a session. Archiving only h
 puts it first (the ids are kept in `~/.leeway/projects.json`); the directory is untouched, and `--resume` still opens
 it. A rename sets `title` in `.state/meta.json` with `"title_by": "person"`, and a running session keeps it. The apps
 can also delete a session, which removes its directory. See [The session header](desktop.md#the-session-header).
+
+## Forking at a reply
+
+The desktop and web apps can fork a session at any reply still in its context (see
+[Reply actions](desktop.md#reply-actions)). The fork is a new session directory with the same prompt and settings, a
+transcript cut just after that reply's turn, and a copy of its hook stats; its title ends in "(fork)" and its
+journal records where it came from. The original session is not touched. A session that has been compacted can be
+forked only at replies after the summary.
+
+Hook stats are written to `log/hooks.jsonl` after every turn, by the CLI, the apps and the editor server alike: a
+line holds the time, the key of the turn's last reply (an FNV-1a hash of its text), the start of your message, and
+one row per hook and event with the runs, total and longest time in milliseconds, and the calls it blocked.
 
 Tool calls left without a result, after an interrupt or a crash, each get an error result when the session is
 resumed, and the model is told to re-run them if it still needs them.

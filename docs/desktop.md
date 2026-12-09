@@ -16,6 +16,8 @@ length, and code in its own font.
   followed: clicking one copies its address. Each tool call is a card that opens to show the command and its
   output, and the meter line (turn, context, tokens, cost, time) updates after every model turn. How much of the
   session the chat shows is up to you: see [Transcript view](#transcript-view).
+- **Reply actions:** under the last reply of each finished turn: copy it, see the turn's hook stats, fork the
+  session there, or bookmark it. See [Reply actions](#reply-actions).
 - **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
   [Projects](#projects).
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
@@ -82,6 +84,33 @@ The pin, the archive mark and the chosen view are kept in `~/.leeway/projects.js
 `archived_sessions`, `session_views`); the title is in the session's `.state/meta.json`, with `title_by` saying
 whether the model or you wrote it.
 
+## Reply actions
+
+When a turn finishes, a row of small buttons appears under its last reply:
+
+- **Copy** copies the reply as Markdown. The arrow beside it has **Copy as plain text** (headings, emphasis, link
+  marks and code fences taken out; tables as tab-separated lines) and **Copy message and reply** (your message, then
+  the reply).
+- **Hook stats** opens a small table of the hooks that ran in that turn: each hook by name (a plugin's name,
+  "config.json hooks", or the app's own tool approval), when it ran (session start, before or after a tool, after
+  the turn), how many times, how long it took in all and at most, and how many tool calls it blocked. Only hooks that
+  have something to do for an event are counted. Turns from before this version have no stats.
+- **Fork** starts a new session holding the conversation up to and including that reply, and opens it. The new
+  session is titled "<title> (fork)"; the original session is unchanged. A reply that compaction has folded into a
+  summary can't be forked at; fork from a later one. Fork is refused while a turn is running.
+- **Bookmark** saves the reply. The button fills in when the reply is bookmarked; pressing it again takes the
+  bookmark off.
+
+### Bookmarks
+
+The rail's **Bookmarks** button opens every saved reply, newest first, in the main column: the session's title and
+project, when you saved it, the start of your message and the reply itself (long ones are cut short until you press
+Show all). Search looks through the replies, the messages, and the session titles and projects. **Open** resumes the
+session and scrolls to the reply; **Copy** copies it; the bin takes the bookmark off. A bookmark keeps its own copy of
+the reply, so it stays readable after the session is archived or deleted (Open is then greyed out).
+
+Bookmarks are kept in `~/.leeway/bookmarks.json`, so the desktop and web apps share them.
+
 ## Session settings
 
 Settings > Session has the choices about sessions:
@@ -134,6 +163,7 @@ A thin rail of icons runs down the left edge. From the top:
   (Cmd+B on macOS) does the same.
 - **New chat** starts a session in the project on screen or of the open session, or else in the working folder.
 - **Projects** opens the projects page in the main column. Pressing it again goes back to the open session.
+- **Bookmarks** opens your saved replies the same way. See [Bookmarks](#bookmarks).
 - **Theme** and **Settings** sit at the bottom.
 
 ## Projects
@@ -309,12 +339,13 @@ read them. A key already set in the environment works too, and the Settings pane
 |------|------|
 | `crates/leeway-app/src/backend.rs` | The commands the window calls (sessions, settings, send, stop, undo, compact, approval, ChatGPT and MCP sign-in) |
 | `crates/leeway-app/src/worker.rs` | One thread per open session that owns the `Agent` and sends its events to the window |
-| `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed |
+| `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed, and finds where to fork at a reply |
+| `crates/leeway-app/src/bookmarks.rs` | `bookmarks.json`: saved replies |
 | `crates/leeway-app/src/settings.rs` | `desktop.json` and `desktop-keys.json` |
 | `crates/leeway-app/src/web.rs` | The local web server behind `leeway serve` |
 | `apps/desktop/src/main.rs` | Tauri commands that call the backend, and the plugin `catalog()` |
 | `apps/desktop/src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
-| `apps/desktop/ui/` | The window: `index.html`, `style.css`, `app.js`. It calls Tauri in the app and the server in a browser. |
+| `apps/desktop/ui/` | The window: `index.html`, `style.css`, `app.js`, `projects.js` (the rail and projects) and `replies.js` (reply actions and bookmarks). It calls Tauri in the app and the server in a browser. |
 | `apps/desktop/ui/fonts/` | The bundled fonts, each with its SIL Open Font License |
 | `apps/desktop/tauri.conf.json` | Window, security policy and bundle settings |
 

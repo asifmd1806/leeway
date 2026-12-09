@@ -399,13 +399,12 @@ mod tests {
         ps.extra.insert("future".into(), Value::Bool(true));
         ps.save(&path).unwrap();
 
-        let back = Projects::load(&path).unwrap();
+        let mut back = Projects::load(&path).unwrap();
         let shape = |ps: &Projects| -> Vec<(String, String, Folder, Vec<Folder>, bool, bool)> {
             ps.projects.iter().map(|p| (p.id.clone(), p.name.clone(), p.workdir.clone(), p.sources.clone(), p.pinned, p.archived)).collect()
         };
         assert_eq!(shape(&back), shape(&ps));
         assert!(back.is_archived("s1") && !back.is_archived("s2"));
-        let mut back = back;
         assert!(back.set_pinned("s1", true) && !back.set_pinned("s1", true));
         back.set_view("s1", Some("verbose")).unwrap();
         assert!(back.set_view("s1", Some("loud")).is_err());
@@ -420,7 +419,6 @@ mod tests {
         assert_eq!(back.find(&a.id).unwrap().name, "A");
         assert!(back.find("nobody").is_err());
 
-        let mut back = back;
         assert_eq!(back.remove(&a.id).unwrap().id, a.id);
         assert!(back.remove(&a.id).is_err());
         assert_eq!(back.projects.len(), 1);

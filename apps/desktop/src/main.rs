@@ -430,7 +430,10 @@ mod tests {
     fn registry_has_the_cli_providers() {
         let base = leeway_app::standard_registry(catalog);
         let r = base(&Config::default(), Path::new("."), Use::Probe).unwrap();
-        assert_eq!(r.provider_names(), vec!["anthropic", "azure-openai", "bedrock", "chatgpt", "openai-chat", "openai-responses", "vertex"]);
+        assert_eq!(r.provider_names(), vec![
+            "anthropic", "azure-openai", "bedrock", "chatgpt", "deepseek", "fireworks", "gemini", "groq", "lmstudio",
+            "mistral", "ollama", "openai-chat", "openai-responses", "openrouter", "together", "vertex", "xai",
+        ]);
         let mut c = Config { plugins: vec!["example".into()], ..Default::default() };
         assert!(base(&c, Path::new("."), Use::Probe).unwrap().tools().iter().any(|t| t.spec().name == "clock"));
         c.plugins = vec!["nope".into()];

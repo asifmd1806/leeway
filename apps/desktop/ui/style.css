@@ -224,8 +224,6 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #subtitle { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 #subtitle.path { font-family: var(--font-code); font-size: 11.5px; }
 .head-tools { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-@media (max-width: 760px) { .head-tools .badge { display: none; } }
-.badge { font-family: var(--font-code); font-size: 11.5px; color: var(--text-2); border: 1px solid var(--border-strong); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
 
 #chat {
   flex: 1;
@@ -507,7 +505,27 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .small-btn .ic { width: 14px; height: 14px; }
 .hint { font-size: 11.5px; color: var(--text-3); margin-right: 8px; }
 button.round { width: 32px; height: 32px; padding: 0; border-radius: 50%; }
-.meter { font-family: var(--font-code); font-size: 11px; color: var(--text-3); min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* The model picker sits just before Send: a native select drawn as a quiet button, with its own chevron. */
+.model-pick { position: relative; display: inline-flex; align-items: center; margin-right: 6px; min-width: 0; }
+.model-pick select {
+  appearance: none;
+  -webkit-appearance: none;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  padding: 5px 24px 5px 9px;
+  border-radius: var(--r-sm);
+  max-width: 240px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.model-pick select:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.model-pick select:focus-visible { border-color: var(--text-3); }
+.model-pick select:disabled { cursor: default; opacity: .6; }
+.model-pick select option, .model-pick select optgroup { background: var(--bg); color: var(--text); }
+.model-pick .ic { position: absolute; right: 7px; width: 12px; height: 12px; transform: rotate(90deg); color: var(--text-3); pointer-events: none; }
 
 /* ---- settings ---------------------------------------------------------------------------------------------------- */
 
@@ -615,6 +633,7 @@ fieldset label .help { margin-left: 2px; }
 @media (max-width: 860px) {
   #sidebar { width: 230px; }
   .hint { display: none; }
+  .model-pick select { max-width: 160px; }
   .tabs { min-width: 130px; }
 }
 @media (prefers-reduced-motion: reduce) {

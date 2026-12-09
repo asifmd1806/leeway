@@ -331,6 +331,8 @@ const state = {
   sessionId: null,
   projectId: null,  // the project of the open session
   busy: false,
+  models: [],       // what the message box's model picker offers
+  switching: false, // a model switch is on its way to the session
   openTool: null,   // the tool card waiting for its result
   thinking: null,
   approvalCard: null,
@@ -849,6 +851,7 @@ function setBusy(b) {
   $("input").disabled = !state.worker;
   $("undo").disabled = b || !state.worker;
   $("compact").disabled = b || !state.worker;
+  $("model-pick").disabled = b || !state.worker || state.switching;
   $("stop").classList.toggle("hidden", !b);
   $("send").classList.toggle("hidden", b);
   $("new-session").disabled = false;
@@ -1000,13 +1003,11 @@ function onEvent(ev) {
       addMessage("note", `The agent edited its own context: ${ev.before} → ${ev.after} items.`);
       break;
     case "meter":
-      $("meter").textContent = meterText(ev.line);
       addMessage("status", meterText(ev.line), null, "verbose");
       break;
     case "session":
       state.sessionId = ev.id;
       setTitle(ev.title || ev.id);
-      $("subtitle").textContent = `${$("subtitle").dataset.workdir || ""}  ·  ${ev.id}`;
       // A view picked before the first message is kept now that the session exists.
       if (view.own) invoke("set_session_view", { id: ev.id, view: view.own }).catch(() => {});
       refreshSessions();
@@ -1018,24 +1019,23 @@ function onEvent(ev) {
     case "history":
       endStream();
       renderHistory(ev.entries);
-      $("meter").textContent = meterText(ev.meter);
       break;
     case "activity":
       activityUpdate(ev.activity);
       break;
+    case "model":
+      showModel(ev.provider, ev.model);
+      break;
     case "idle":
       setBusy(false);
-      if (ev.meter) $("meter").textContent = meterText(ev.meter);
       refreshSessions();
       break;
     case "suggestion":
-      $("meter").textContent = meterText(ev.meter);
       showSuggestion(ev.text);
       break;
     case "turn_end":
       endStream();
       setBusy(false);
-      $("meter").textContent = meterText(ev.meter);
       if (!ev.ok) {
         const what = ev.status === "interrupted" ? "Stopped." : `${ev.status}: ${ev.summary}`;
         addMessage(ev.status === "interrupted" ? "note" : "error", what);
@@ -1140,14 +1140,10 @@ function showOpened(o) {
   applySession(state.info?.settings?.session);
   setTitle(o.title || (o.session_id ? o.session_id : "New session"));
   $("head-menu").classList.remove("hidden");
-  const sub = $("subtitle");
-  sub.dataset.workdir = o.project ? `${projectName(o.project)}  ·  ${o.workdir}` : o.workdir;
-  sub.classList.add("path");
-  sub.textContent = o.session_id ? `${sub.dataset.workdir}  ·  ${o.session_id}` : sub.dataset.workdir;
-  const badge = $("model-badge");
-  badge.textContent = `${o.model} · ${o.provider}`;
-  badge.classList.remove("hidden");
-  $("meter").textContent = meterText(o.meter);
+  // The folder, session id and the rest live in the activity panel; the model is picked in the message box.
+  $("subtitle").classList.add("hidden");
+  state.models = o.models || [];
+  showModel(o.provider, o.model);
   renderHistory(o.history || []);
   if (!o.session_id) {
     const where = o.project ? `in ${projectName(o.project)}'s working folder` : "in this folder";
@@ -1158,6 +1154,56 @@ function showOpened(o) {
   refreshSessions();
   activityOpened();
   workbenchesOpened(o);
+}
+
+// ---- model picker ---------------------------------------------------------------------------------------------------
+// Just before Send: the model this session's next message goes to. The list comes with the opened session (its own
+// model, the one Settings picks for new sessions, config.json's `models`, and each ready provider's default), grouped
+// by provider. A pick takes effect from the next model call and is kept with the session.
+
+function showModel(provider, model) {
+  const value = `${provider}/${model}`;
+  if (!(state.models || []).some((m) => m.value === value)) state.models = [{ value, provider, model }, ...(state.models || [])];
+  const pick = $("model-pick");
+  pick.replaceChildren();
+  const groups = new Map();
+  for (const m of state.models) {
+    if (!groups.has(m.provider)) groups.set(m.provider, []);
+    groups.get(m.provider).push(m);
+  }
+  for (const [name, models] of groups) {
+    const g = document.createElement("optgroup");
+    g.label = name;
+    for (const m of models) {
+      const o = document.createElement("option");
+      o.value = m.value;
+      o.textContent = m.model;
+      g.appendChild(o);
+    }
+    pick.appendChild(g);
+  }
+  pick.value = value;
+  pick.dataset.current = value;
+  pick.title = `${model} · ${provider}`;
+  pick.closest(".model-pick").classList.remove("hidden");
+  state.switching = false;
+  pick.disabled = state.busy || !state.worker;
+}
+
+async function pickModel() {
+  const pick = $("model-pick");
+  const value = pick.value;
+  if (!value || value === pick.dataset.current) return;
+  state.switching = true;
+  pick.disabled = true;
+  try {
+    await invoke("set_model", { model: value });
+  } catch (e) {
+    state.switching = false;
+    pick.value = pick.dataset.current;
+    pick.disabled = state.busy || !state.worker;
+    addMessage("error", String(e));
+  }
 }
 
 // ---- session header -------------------------------------------------------------------------------------------------
@@ -1676,6 +1722,7 @@ async function init() {
 
   $("head-menu").addEventListener("click", toggleSessionMenu);
   $("title").addEventListener("dblclick", startRename);
+  $("model-pick").addEventListener("change", pickModel);
   $("title-edit").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();

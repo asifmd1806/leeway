@@ -174,7 +174,12 @@ fn undo(backend: State<'_, Backend>) -> Res<()> {
     backend.undo()
 }
 
-/// Summarize the older part of the conversation now.
+/// Switch the open session to another model ("provider/model") from the next model call on.
+#[tauri::command]
+fn set_model(backend: State<'_, Backend>, model: String) -> Res<()> {
+    backend.set_model(&model)
+}
+
 /// The open session's instructions, memory, folders and context use, for the activity panel.
 #[tauri::command]
 fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
@@ -215,6 +220,7 @@ async fn workbench_panel(backend: State<'_, Backend>, workbench: String, panel: 
     backend.workbench_panel(&workbench, &panel)
 }
 
+/// Summarize the older part of the conversation now.
 #[tauri::command]
 fn compact(backend: State<'_, Backend>) -> Res<()> {
     backend.compact()
@@ -309,6 +315,7 @@ fn main() {
             remove_bookmark,
             send_message,
             undo,
+            set_model,
             session_activity,
             list_workbenches,
             install_workbench,

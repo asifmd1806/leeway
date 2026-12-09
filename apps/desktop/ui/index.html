@@ -95,7 +95,6 @@
         <div id="subtitle">Open a project or a session from the sidebar, or start a new one.</div>
       </div>
       <div class="head-tools">
-        <div id="model-badge" class="badge hidden"></div>
         <button id="head-menu" class="icon ghost hidden" type="button" title="Session actions" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false"><svg class="ic"><use href="#i-more"/></svg></button>
         <button id="activity-toggle" class="icon ghost" type="button" title="Show the activity panel (Ctrl+Alt+B)" aria-label="Activity panel" aria-controls="activity" aria-expanded="false"><svg class="ic"><use href="#i-panel"/></svg></button>
       </div>
@@ -119,11 +118,14 @@
           <button id="compact" type="button" class="ghost small-btn" title="Summarize the older part of the conversation now (/compact)" disabled><svg class="ic"><use href="#i-compact"/></svg>Compact</button>
           <span class="spacer"></span>
           <span class="hint">Enter to send, Shift+Enter for a new line</span>
+          <label class="model-pick hidden" title="The model for this session's next message">
+            <select id="model-pick" aria-label="Model" disabled></select>
+            <svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg>
+          </label>
           <button id="stop" type="button" class="round hidden" title="Stop this turn" aria-label="Stop"><svg class="ic"><use href="#i-stop"/></svg></button>
           <button id="send" type="submit" class="round primary" title="Send" aria-label="Send" disabled><svg class="ic"><use href="#i-send"/></svg></button>
         </div>
       </form>
-      <div id="meter" class="meter"></div>
     </footer>
   </main>
 
@@ -154,7 +156,7 @@
         </nav>
 
         <section class="pane" data-pane="model">
-          <p class="help">These apply to new sessions, on top of <code id="config-path"></code>. A resumed session keeps the settings it was started with.</p>
+          <p class="help">These apply to new sessions, on top of <code id="config-path"></code>. A resumed session keeps the settings it was started with. To switch the open session's model, use the picker beside Send.</p>
           <div class="grid">
             <label>Provider
               <select id="s-provider"></select>

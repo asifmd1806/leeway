@@ -14,8 +14,12 @@ length, and code in its own font.
 - **Chat:** one view per session. Replies appear as they stream, with Markdown shown as headings, lists, tables,
   quotes and code blocks (each with a Copy button, and colors you choose for each theme). Links are shown but not
   followed: clicking one copies its address. Each tool call is a card that opens to show the command and its
-  output, and the meter line (turn, context, tokens, cost, time) updates after every model turn. How much of the
-  session the chat shows is up to you: see [Transcript view](#transcript-view).
+  output. How much of the session the chat shows is up to you: see [Transcript view](#transcript-view). The
+  Verbose view shows the status line (turn, context, tokens, cost, time) after each model turn, and the activity
+  panel shows how the context is spent.
+- **Model picker:** in the message box, just before Send. It shows the model the session's next message goes to;
+  pick another and the session switches from the next model call on, and keeps it. See
+  [Picking the model](#picking-the-model).
 - **Reply actions:** under the last reply of each finished turn: copy it, see the turn's hook stats, fork the
   session there, or bookmark it. See [Reply actions](#reply-actions).
 - **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
@@ -59,7 +63,8 @@ as `keep_reasoning` is on (the default). Switching views only changes what is sh
 
 ## The session header
 
-The bar above the chat shows the open session's title, its folder and id, and the model. The title starts as the
+The bar above the chat shows the open session's title. Its folder, id, project and source folders are in the
+activity panel, and its model is in the message box (see [Picking the model](#picking-the-model)). The title starts as the
 first line of your first message; after the first reply, one small call on the session's model writes a short title
 ("Fix flaky login test") in its place, once per session, counted in the session's cost. If that call fails, the first
 line stays and the next turn tries again. Turn it off in Settings > Session > Session titles. Older sessions get a
@@ -339,10 +344,30 @@ An app opened from Finder doesn't see variables set in your shell profile, so an
 `~/.zshrc` is not picked up: save the key in Settings instead. The app does take `PATH` from your login shell at
 startup, so the agent's bash finds Homebrew and other tools the way your terminal does.
 
+## Picking the model
+
+The model picker sits in the message box, just before Send, and shows the model the open session uses, grouped by
+provider. It offers:
+
+- the session's own model, first;
+- the model Settings picks for new sessions;
+- the `models` list in `~/.leeway/config.json` (`"provider/model"` strings, the same list [ACP](cli.md#editors-acp) editors pick
+  from);
+- the default model of each provider that is ready: its key is saved in the app or set in the environment, or, for
+  `chatgpt`, you are signed in. Cloud providers (Bedrock, Vertex AI, Azure OpenAI) need settings of their own, so
+  they appear only through the first three.
+
+A pick takes effect from the session's next model call, also in a session that has not sent its first message yet,
+and is saved with the session, so it is still picked when you open the session again. When the pick changes the
+provider, the session drops the API base URL and key variable it had and takes the ones in your settings if they
+are for the new provider. The picker is unavailable while a turn runs. To use a model the picker doesn't list, add it
+to `models` in config.json, or set it in Settings for new sessions.
+
 ## Settings and keys
 
 Settings made in the app are kept in `~/.leeway/desktop.json`. The model settings apply to new sessions, on top of
-`~/.leeway/config.json`, the way flags do in the CLI. A resumed session keeps the settings it was started with.
+`~/.leeway/config.json`, the way flags do in the CLI. A resumed session keeps the settings it was started with, and
+the model picked for it in the message box.
 
 An API key entered in the app is saved in `~/.leeway/desktop-keys.json`, readable only by your user, under the name
 of the variable it stands for (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or the one set in "Key variable"). The app

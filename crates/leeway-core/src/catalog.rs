@@ -1,0 +1,796 @@
+//! What each provider offers: its address, how it signs in, and its models with their details (context window,
+//! output limit, price, whether they reason, call tools or read images).
+//!
+//! A model list comes from three places, merged in this order (a later one fills in or overrides a field):
+//!
+//! 1. Leeway's own notes on well-known models ([`known`]) and each provider's featured models, so a provider shows
+//!    something before its list is fetched, and for APIs that don't list models at all.
+//! 2. The provider's list-models API, where it has one ([`crate::provider::ProviderFactory::list_models`]). The
+//!    answer is cached in `~/.leeway/cache/models/PROVIDER.json` for a day.
+//! 3. The person's own entries under `providers.NAME.models` in config.json, which win over both.
+//!
+//! The same file holds the model tiers ([`ModelTiers`]): the models a subagent runs on when the main agent asks for
+//! a fast, standard or deep-thinking one.
+
+use crate::config::Config;
+use crate::meter::{self, Pricing};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+
+/// How long a fetched model list is used before it is fetched again.
+pub const CACHE_MAX_AGE_S: f64 = 24.0 * 3600.0;
+
+/// What the person sees about a provider.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProviderMeta {
+    /// The name it is registered under (`--provider`, `"provider"`).
+    pub name: String,
+    /// A display name: `OpenAI`, `OpenRouter`.
+    pub label: String,
+    /// The API it speaks, as a built-in provider name (`openai-chat`...). Equal to `name` for the built-ins.
+    pub kind: String,
+    /// The address requests go to unless `api_base` says otherwise; None where it is worked out from cloud settings.
+    pub api_base: Option<String>,
+    /// The environment variable the API key is read from, where it takes one.
+    pub key_env: Option<String>,
+    /// How it signs in: `key` (an API key), `optional-key` (a local server that may not need one), `account`
+    /// (`leeway login`) or `cloud` (the cloud's own sign-in).
+    pub auth: String,
+    /// The model used when the person picks the provider without naming one.
+    pub default_model: Option<String>,
+    /// Whether the provider's API can list its models.
+    pub lists_models: bool,
+    /// Models shown before a list is fetched, or the whole list for a provider that can't list them.
+    pub featured: Vec<String>,
+    /// One line about the provider, for displays.
+    pub note: Option<String>,
+    /// Set for providers defined under `providers` in config.json.
+    pub custom: bool,
+}
+
+/// One model and what is known about it. Unknown fields are left out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelInfo {
+    /// The name sent to the API.
+    pub id: String,
+    /// A display name, where the provider gives one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Input tokens the model takes (its context window).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
+    /// Most tokens one reply can have.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u64>,
+    /// Whether it reasons (thinks) before answering.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<bool>,
+    /// Whether it can call tools. A model that can't is no use as an agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<bool>,
+    /// Whether it reads images.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vision: Option<bool>,
+    /// USD per token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pricing: Option<Pricing>,
+    /// When the provider released it (Unix seconds), where it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created: Option<i64>,
+    /// Where the details came from: `api`, `built-in`, `config`, in the order they were merged.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+}
+
+impl ModelInfo {
+    pub fn new(id: impl Into<String>) -> ModelInfo {
+        ModelInfo { id: id.into(), ..ModelInfo::default() }
+    }
+
+    /// Fill in from `other` what `other` knows (its set fields win), and note its source.
+    pub fn merge(&mut self, other: &ModelInfo, source: &str) {
+        macro_rules! take {
+            ($f:ident) => {
+                if other.$f.is_some() {
+                    self.$f = other.$f.clone();
+                }
+            };
+        }
+        take!(name);
+        take!(description);
+        take!(context_window);
+        take!(max_output_tokens);
+        take!(reasoning);
+        take!(tools);
+        take!(vision);
+        take!(pricing);
+        take!(created);
+        if !self.sources.iter().any(|s| s == source) {
+            self.sources.push(source.to_string());
+        }
+    }
+
+    /// Fill in only the fields that are still unknown.
+    pub fn fill(&mut self, other: &ModelInfo, source: &str) {
+        let before = self.clone();
+        macro_rules! fill {
+            ($f:ident) => {
+                if self.$f.is_none() {
+                    self.$f = other.$f.clone();
+                }
+            };
+        }
+        fill!(name);
+        fill!(description);
+        fill!(context_window);
+        fill!(max_output_tokens);
+        fill!(reasoning);
+        fill!(tools);
+        fill!(vision);
+        fill!(pricing);
+        fill!(created);
+        if *self != before && !self.sources.iter().any(|s| s == source) {
+            self.sources.push(source.to_string());
+        }
+    }
+}
+
+/// Leeway's notes on a well-known model, by its own name (see [`meter::base_model`]). Only what can be stood behind
+/// is filled in; the provider's list and config.json fill in the rest.
+struct Known {
+    model: &'static str,
+    context: Option<u64>,
+    output: Option<u64>,
+    reasoning: Option<bool>,
+    tools: Option<bool>,
+    vision: Option<bool>,
+}
+
+const fn k(model: &'static str, context: Option<u64>, output: Option<u64>, reasoning: bool, vision: Option<bool>) -> Known {
+    Known { model, context, output, reasoning: Some(reasoning), tools: Some(true), vision }
+}
+
+const KNOWN: &[Known] = &[
+    k("gpt-6.2-astra", None, None, true, None),
+    k("gpt-6.2-sol", None, None, true, None),
+    k("gpt-6-astra", None, None, true, None),
+    k("gpt-6-sol", None, None, true, None),
+    k("gpt-6-luna", None, None, true, None),
+    k("claude-fable-5-2", Some(1_000_000), Some(128_000), true, Some(true)),
+    k("claude-opus-5-5", Some(1_000_000), Some(128_000), true, Some(true)),
+    k("claude-opus-5", Some(1_000_000), Some(128_000), true, Some(true)),
+    k("claude-sonnet-5-5", Some(1_000_000), Some(128_000), true, Some(true)),
+    k("claude-sonnet-4-6", Some(1_000_000), Some(128_000), true, Some(true)),
+    k("claude-haiku-5-5", Some(1_000_000), Some(128_000), true, Some(true)),
+    k("claude-haiku-4-5", Some(200_000), Some(64_000), true, Some(true)),
+    k("gemini-4-carbon", None, None, true, Some(true)),
+    k("gemini-2.5-pro", Some(1_048_576), Some(65_536), true, Some(true)),
+    k("gemini-2.5-flash", Some(1_048_576), Some(65_536), true, Some(true)),
+    k("deepseek-v4-pro", None, None, true, None),
+    k("deepseek-chat", Some(128_000), Some(8_000), false, Some(false)),
+    k("deepseek-reasoner", Some(128_000), Some(64_000), true, Some(false)),
+    k("kimi-k3", None, None, true, None),
+    k("glm-5", None, None, true, None),
+    k("grok-4", Some(256_000), None, true, Some(true)),
+];
+
+/// What Leeway knows about `model` without asking anyone: its notes and the built-in price.
+pub fn known(model: &str) -> ModelInfo {
+    let base = meter::base_model(model);
+    let mut m = ModelInfo::new(model);
+    if let Some(n) = KNOWN.iter().find(|n| n.model == base) {
+        m.context_window = n.context;
+        m.max_output_tokens = n.output;
+        m.reasoning = n.reasoning;
+        m.tools = n.tools;
+        m.vision = n.vision;
+    }
+    m.pricing = meter::builtin_pricing(model);
+    if m != ModelInfo::new(model) {
+        m.sources.push("built-in".into());
+    }
+    m
+}
+
+/// A model list as a display gets it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelList {
+    pub provider: String,
+    pub models: Vec<ModelInfo>,
+    /// When the list was fetched from the provider (Unix seconds); None when it wasn't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fetched_at: Option<f64>,
+    /// Why the last fetch failed, if it did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The cached list of `provider`'s models.
+pub fn cache_path(provider: &str) -> PathBuf {
+    let safe: String = provider.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    crate::config::home().join("cache").join("models").join(format!("{safe}.json"))
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Cached {
+    fetched_at: f64,
+    models: Vec<ModelInfo>,
+}
+
+/// The cached list and when it was fetched.
+pub fn read_cache(provider: &str) -> Option<(Vec<ModelInfo>, f64)> {
+    read_cache_at(&cache_path(provider))
+}
+
+fn read_cache_at(path: &Path) -> Option<(Vec<ModelInfo>, f64)> {
+    let c: Cached = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    Some((c.models, c.fetched_at))
+}
+
+pub fn write_cache(provider: &str, models: &[ModelInfo], fetched_at: f64) -> anyhow::Result<()> {
+    let path = cache_path(provider);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let c = Cached { fetched_at, models: models.to_vec() };
+    std::fs::write(path, serde_json::to_string_pretty(&c)?)?;
+    Ok(())
+}
+
+/// A provider the person defines, or adjusts, under `providers.NAME` in config.json:
+///
+/// ```json
+/// {"providers": {"my-gateway": {"type": "openai-chat", "label": "My gateway",
+///                               "api_base": "https://llm.example.com/v1", "api_key_env": "MY_GATEWAY_KEY",
+///                               "default_model": "big", "list_models": true,
+///                               "models": {"big": {"context_window": 200000, "reasoning": true,
+///                                                  "pricing_per_million": {"input": 3, "output": 15}}}}}}
+/// ```
+///
+/// Without `type`, the entry only adds or corrects models of the provider with that name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProviderEntry {
+    pub name: String,
+    /// The built-in provider whose API it speaks; None for an entry that only adds models.
+    pub kind: Option<String>,
+    pub label: Option<String>,
+    pub api_base: Option<String>,
+    pub api_key_env: Option<String>,
+    pub default_model: Option<String>,
+    /// Whether to ask the API for its models (default: yes, where the API can list them).
+    pub list_models: Option<bool>,
+    pub models: Vec<ModelInfo>,
+}
+
+fn str_of(v: &Value, k: &str) -> Option<String> {
+    v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// Read a model's details as config.json or a cache writes them.
+pub fn model_from_config(id: &str, v: &Value) -> ModelInfo {
+    let mut m = ModelInfo::new(id);
+    m.name = str_of(v, "name");
+    m.description = str_of(v, "description");
+    m.context_window = v.get("context_window").and_then(Value::as_u64);
+    m.max_output_tokens = v.get("max_output_tokens").and_then(Value::as_u64);
+    m.reasoning = v.get("reasoning").and_then(Value::as_bool);
+    m.tools = v.get("tools").and_then(Value::as_bool);
+    m.vision = v.get("vision").and_then(Value::as_bool);
+    if let Some(p) = v.get("pricing_per_million") {
+        m.pricing = per_million(p);
+    } else if let Some(p) = v.get("pricing_per_token") {
+        m.pricing = serde_json::from_value(p.clone()).ok();
+    }
+    m
+}
+
+/// `{"input": 3, "output": 15, "cached_input": 0.3, "cache_write": 3.75}` in USD per million tokens.
+pub fn per_million(v: &Value) -> Option<Pricing> {
+    let get = |k: &str| v.get(k).and_then(num);
+    let input = get("input")?;
+    let output = get("output")?;
+    Some(Pricing {
+        input: input / 1e6,
+        cached_input: get("cached_input").unwrap_or(input) / 1e6,
+        cache_write: get("cache_write").map(|w| w / 1e6),
+        output: output / 1e6,
+        long: None,
+        long_above: None,
+    })
+}
+
+/// A number, or a string holding one (some APIs send prices as strings).
+pub fn num(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+    .filter(|f: &f64| f.is_finite() && *f >= 0.0)
+}
+
+/// The entries under `providers` in config.json, in name order.
+pub fn provider_entries(config: &Config) -> Vec<ProviderEntry> {
+    config
+        .providers
+        .iter()
+        .filter_map(|(name, v)| {
+            let v = v.as_object()?;
+            let v = Value::Object(v.clone());
+            let models = match v.get("models") {
+                Some(Value::Object(m)) => m.iter().map(|(id, d)| model_from_config(id, d)).collect(),
+                Some(Value::Array(a)) => a
+                    .iter()
+                    .filter_map(|d| match d {
+                        Value::String(id) => Some(ModelInfo::new(id.trim())),
+                        Value::Object(_) => str_of(d, "id").map(|id| model_from_config(&id, d)),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => vec![],
+            };
+            Some(ProviderEntry {
+                name: name.clone(),
+                kind: str_of(&v, "type"),
+                label: str_of(&v, "label"),
+                api_base: str_of(&v, "api_base"),
+                api_key_env: str_of(&v, "api_key_env"),
+                default_model: str_of(&v, "default_model"),
+                list_models: v.get("list_models").and_then(Value::as_bool),
+                models,
+            })
+        })
+        .collect()
+}
+
+/// `provider`'s entry in config.json, if it has one.
+pub fn provider_entry(config: &Config, provider: &str) -> Option<ProviderEntry> {
+    provider_entries(config).into_iter().find(|e| e.name == provider)
+}
+
+/// Put a provider's models together: the featured and known models, then a fetched list (if any), then the
+/// person's own entries. The order is the fetched list's (newest first where it says when), then the rest.
+pub fn assemble(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, entry: Option<&ProviderEntry>) -> Vec<ModelInfo> {
+    let mut out: Vec<ModelInfo> = vec![];
+    let push = |m: ModelInfo, out: &mut Vec<ModelInfo>, source: &str| match out.iter_mut().find(|x| x.id == m.id) {
+        Some(x) => x.merge(&m, source),
+        None => {
+            let mut fresh = ModelInfo::new(m.id.clone());
+            fresh.merge(&m, source);
+            out.push(fresh)
+        }
+    };
+    if let Some(list) = fetched {
+        let mut list = list.to_vec();
+        if list.iter().any(|m| m.created.is_some()) {
+            list.sort_by(|a, b| b.created.unwrap_or(0).cmp(&a.created.unwrap_or(0)).then(a.id.cmp(&b.id)));
+        }
+        for m in list {
+            push(m, &mut out, "api");
+        }
+    }
+    let mut featured: Vec<String> = meta.featured.clone();
+    if let Some(d) = &meta.default_model {
+        if !featured.contains(d) {
+            featured.insert(0, d.clone());
+        }
+    }
+    for id in featured {
+        if !out.iter().any(|m| m.id == id) {
+            out.push(ModelInfo::new(id));
+        }
+    }
+    // Leeway's notes fill only what the provider didn't say.
+    for m in out.iter_mut() {
+        let k = known(&m.id);
+        if !k.sources.is_empty() {
+            m.fill(&k, "built-in");
+        }
+    }
+    if let Some(e) = entry {
+        for m in &e.models {
+            push(m.clone(), &mut out, "config");
+        }
+    }
+    out.sort_by_key(|m| m.sources.first().map(|s| s != "api").unwrap_or(true) as u8);
+    out
+}
+
+/// Find `model` in `provider`'s cached list or Leeway's notes, merged with the person's own entry. Used to price a
+/// session and to show its context window when config.json doesn't say.
+pub fn lookup(config: &Config, provider: &str, model: &str) -> ModelInfo {
+    let mut m = known(model);
+    if let Some((list, _)) = read_cache(provider) {
+        if let Some(found) = list.iter().find(|x| x.id == model) {
+            m.merge(found, "api");
+        }
+    }
+    if let Some(e) = provider_entry(config, provider) {
+        if let Some(found) = e.models.iter().find(|x| x.id == model) {
+            m.merge(found, "config");
+        }
+    }
+    m
+}
+
+/// Whether a cached list fetched at `fetched_at` is still fresh at `now`.
+pub fn fresh(fetched_at: f64, now: f64) -> bool {
+    now - fetched_at < CACHE_MAX_AGE_S && fetched_at <= now + 60.0
+}
+
+/// The kinds of model a subagent can run on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tier {
+    /// Small, quick jobs where a cheap model does well: searching, summarising, renaming, simple edits.
+    Fast,
+    /// Everyday work.
+    Standard,
+    /// Hard problems that need careful reasoning: design, tricky bugs, reviews.
+    Deep,
+}
+
+impl Tier {
+    pub const ALL: [Tier; 3] = [Tier::Fast, Tier::Standard, Tier::Deep];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Tier::Fast => "fast",
+            Tier::Standard => "standard",
+            Tier::Deep => "deep",
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Tier::Fast => "Fast",
+            Tier::Standard => "Standard",
+            Tier::Deep => "Deep thinking",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Tier> {
+        match s.trim().to_ascii_lowercase().replace(['-', '_', ' '], "").as_str() {
+            "fast" | "small" | "cheap" | "quick" => Some(Tier::Fast),
+            "standard" | "normal" | "default" | "general" => Some(Tier::Standard),
+            "deep" | "deepthinking" | "thinking" | "reasoning" | "high" => Some(Tier::Deep),
+            _ => None,
+        }
+    }
+}
+
+/// The model the person picked for one tier: `"provider/model"` (or just `"model"`, on the session's provider), or
+/// `{"model": "provider/model", "reasoning_effort": "low"}`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TierModel {
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+}
+
+/// `model_tiers` in config.json: the model each tier uses. A tier left out runs on the session's own model.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelTiers {
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "tier_model")]
+    pub fast: Option<TierModel>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "tier_model")]
+    pub standard: Option<TierModel>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "tier_model")]
+    pub deep: Option<TierModel>,
+}
+
+fn tier_model<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<TierModel>, D::Error> {
+    let v = Value::deserialize(d)?;
+    Ok(match v {
+        Value::String(s) if !s.trim().is_empty() => Some(TierModel { model: s.trim().to_string(), reasoning_effort: None }),
+        Value::Object(_) => serde_json::from_value::<TierModel>(v).ok().filter(|t| !t.model.trim().is_empty()),
+        _ => None,
+    })
+}
+
+impl ModelTiers {
+    pub fn is_empty(&self) -> bool {
+        self.fast.is_none() && self.standard.is_none() && self.deep.is_none()
+    }
+
+    pub fn get(&self, tier: Tier) -> Option<&TierModel> {
+        match tier {
+            Tier::Fast => self.fast.as_ref(),
+            Tier::Standard => self.standard.as_ref(),
+            Tier::Deep => self.deep.as_ref(),
+        }
+    }
+
+    pub fn set(&mut self, tier: Tier, value: Option<TierModel>) {
+        let slot = match tier {
+            Tier::Fast => &mut self.fast,
+            Tier::Standard => &mut self.standard,
+            Tier::Deep => &mut self.deep,
+        };
+        *slot = value;
+    }
+}
+
+/// Where a tier sends a subagent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TierChoice {
+    pub provider: String,
+    pub model: String,
+    pub reasoning_effort: Option<String>,
+    /// False when the tier is unassigned and the session's own model stands in.
+    pub assigned: bool,
+}
+
+/// Split `"provider/model"` where the part before the first slash is a provider in `providers`; anything else is a
+/// model on `default_provider` (model names such as `anthropic/claude-x` on OpenRouter have slashes too).
+pub fn split_model(value: &str, default_provider: &str, providers: &[String]) -> (String, String) {
+    let value = value.trim();
+    if let Some((p, m)) = value.split_once('/') {
+        if providers.iter().any(|x| x == p) && !m.trim().is_empty() {
+            return (p.to_string(), m.trim().to_string());
+        }
+    }
+    (default_provider.to_string(), value.to_string())
+}
+
+/// The model `tier` runs on for a session with `config`. `providers` are the registered provider names.
+pub fn resolve_tier(config: &Config, tier: Tier, providers: &[String]) -> TierChoice {
+    match config.model_tiers.get(tier) {
+        Some(t) => {
+            let (provider, model) = split_model(&t.model, &config.provider, providers);
+            TierChoice { provider, model, reasoning_effort: t.reasoning_effort.clone(), assigned: true }
+        }
+        None => TierChoice {
+            provider: config.provider.clone(),
+            model: config.model.clone(),
+            reasoning_effort: None,
+            assigned: false,
+        },
+    }
+}
+
+/// The settings a subagent on `choice` gets: the session's own, with the provider and model swapped. Settings that
+/// belong to the session's provider (its address, key variable, request fields, price, window) are dropped when the
+/// provider changes; the model's price and window are looked up again.
+pub fn subagent_config(parent: &Config, choice: &TierChoice) -> Config {
+    let mut c = parent.clone();
+    if choice.provider != parent.provider {
+        c.api_base = None;
+        c.api_key_env = None;
+        c.request_extra = None;
+    }
+    if choice.provider != parent.provider || choice.model != parent.model {
+        c.pricing_per_token = None;
+        c.context_window = None;
+    }
+    c.provider = choice.provider.clone();
+    c.model = choice.model.clone();
+    if let Some(e) = &choice.reasoning_effort {
+        c.reasoning_effort = Some(e.clone());
+    }
+    c.subagents = false;
+    c.compaction = parent.compaction.clone();
+    c
+}
+
+/// A short line per tier, for the subagent tool's description and displays.
+pub fn tiers_summary(config: &Config, providers: &[String]) -> String {
+    Tier::ALL
+        .iter()
+        .map(|t| {
+            let c = resolve_tier(config, *t, providers);
+            let note = if c.assigned { "" } else { " (unassigned: this session's model)" };
+            format!("{}: {}/{}{note}", t.as_str(), c.provider, c.model)
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// A model list as JSON for displays, with prices per million tokens as well.
+pub fn to_display(m: &ModelInfo) -> Value {
+    let mut v = serde_json::to_value(m).unwrap_or(Value::Null);
+    if let (Some(p), Some(o)) = (&m.pricing, v.as_object_mut()) {
+        let r = |x: f64| (x * 1e6 * 10_000.0).round() / 10_000.0;
+        let mut per = Map::new();
+        per.insert("input".into(), json!(r(p.input)));
+        per.insert("cached_input".into(), json!(r(p.cached_input)));
+        if let Some(w) = p.cache_write {
+            per.insert("cache_write".into(), json!(r(w)));
+        }
+        per.insert("output".into(), json!(r(p.output)));
+        if let (Some(l), Some(above)) = (&p.long, p.long_above) {
+            per.insert("long".into(), json!({"above_tokens": above, "input": r(l.input), "output": r(l.output)}));
+        }
+        o.insert("price_per_million".into(), Value::Object(per));
+    }
+    v
+}
+
+/// When to ask a provider for its models.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    /// Use the cached list only.
+    Never,
+    /// Ask when there is no cached list or it is older than a day.
+    IfStale,
+    /// Ask now.
+    Always,
+}
+
+/// Every registered provider, with the ones defined in config.json marked.
+pub fn providers(registry: &crate::plugin::Registry) -> Vec<ProviderMeta> {
+    registry.provider_names().iter().filter_map(|n| registry.provider_meta(n)).collect()
+}
+
+/// The settings to list `provider`'s models with: the session's own, with that provider picked. The address and key
+/// variable in `config` belong to its own provider, so they are dropped for any other.
+pub fn config_for(config: &Config, provider: &str) -> Config {
+    let mut c = config.clone();
+    if c.provider != provider {
+        c.api_base = None;
+        c.api_key_env = None;
+        c.provider = provider.to_string();
+    }
+    c
+}
+
+/// `provider`'s models, fetched from its API as `fetch` says, merged with Leeway's notes and the person's entries.
+/// A failed fetch keeps the cached list and says why in `error`.
+pub fn models(registry: &crate::plugin::Registry, config: &Config, provider: &str, fetch: Fetch) -> anyhow::Result<ModelList> {
+    let factory = registry.provider_factory(provider).ok_or_else(|| anyhow::anyhow!("unknown provider {provider:?}"))?;
+    let meta = factory.meta(provider);
+    let entry = provider_entry(config, provider);
+    let can_list = meta.lists_models && entry.as_ref().and_then(|e| e.list_models) != Some(false);
+    let mut cached = read_cache(provider);
+    let now = crate::util::now();
+    let ask = can_list
+        && match fetch {
+            Fetch::Never => false,
+            Fetch::IfStale => cached.as_ref().is_none_or(|(_, at)| !fresh(*at, now)),
+            Fetch::Always => true,
+        };
+    let mut error = None;
+    if ask {
+        match factory.list_models(&config_for(config, provider)) {
+            Ok(list) => {
+                let _ = write_cache(provider, &list, now);
+                cached = Some((list, now));
+            }
+            Err(e) => error = Some(e),
+        }
+    }
+    let fetched = cached.as_ref().filter(|_| can_list).map(|(l, _)| l.as_slice());
+    Ok(ModelList {
+        provider: provider.to_string(),
+        models: assemble(&meta, fetched, entry.as_ref()),
+        fetched_at: cached.filter(|_| can_list).map(|(_, at)| at),
+        error,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta() -> ProviderMeta {
+        ProviderMeta {
+            name: "anthropic".into(),
+            default_model: Some("claude-opus-5-5".into()),
+            featured: vec!["claude-haiku-4-5".into()],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn known_models_have_notes_and_prices() {
+        let m = known("global.anthropic.claude-haiku-4-5");
+        assert_eq!(m.context_window, Some(200_000));
+        assert_eq!(m.reasoning, Some(true));
+        assert!(m.pricing.is_some());
+        assert_eq!(m.sources, vec!["built-in"]);
+        assert!(known("my-local-model").sources.is_empty());
+    }
+
+    #[test]
+    fn the_api_wins_over_notes_and_config_wins_over_both() {
+        let mut api = ModelInfo::new("claude-haiku-4-5");
+        api.context_window = Some(300_000);
+        api.name = Some("Claude Haiku 4.5".into());
+        api.created = Some(10);
+        let mut newer = ModelInfo::new("claude-new");
+        newer.created = Some(20);
+        let entry = ProviderEntry {
+            name: "anthropic".into(),
+            models: vec![
+                model_from_config("claude-haiku-4-5", &json!({"max_output_tokens": 1000})),
+                model_from_config("mine", &json!({"pricing_per_million": {"input": 1, "output": "2"}})),
+            ],
+            ..Default::default()
+        };
+        let list = assemble(&meta(), Some(&[api, newer]), Some(&entry));
+        let ids: Vec<&str> = list.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["claude-new", "claude-haiku-4-5", "claude-opus-5-5", "mine"]);
+        let haiku = &list[1];
+        assert_eq!(haiku.context_window, Some(300_000));
+        assert_eq!(haiku.max_output_tokens, Some(1000));
+        assert_eq!(haiku.reasoning, Some(true));
+        assert_eq!(haiku.sources, vec!["api", "built-in", "config"]);
+        let mine = &list[3];
+        assert!((mine.pricing.as_ref().unwrap().output - 2e-6).abs() < 1e-15);
+        assert_eq!(to_display(mine)["price_per_million"]["output"], 2.0);
+    }
+
+    #[test]
+    fn without_a_fetched_list_the_featured_models_show() {
+        let list = assemble(&meta(), None, None);
+        let ids: Vec<&str> = list.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["claude-opus-5-5", "claude-haiku-4-5"]);
+    }
+
+    #[test]
+    fn config_entries_parse() {
+        let c = Config::layered(&[json!({"providers": {
+            "gw": {"type": "openai-chat", "api_base": "https://x/v1", "models": ["a", {"id": "b", "reasoning": true}]},
+            "anthropic": {"models": {"c": {"context_window": 5}}},
+            "bad": 3
+        }})])
+        .unwrap();
+        let e = provider_entries(&c);
+        assert_eq!(e.len(), 2);
+        let gw = e.iter().find(|x| x.name == "gw").unwrap();
+        assert_eq!(gw.kind.as_deref(), Some("openai-chat"));
+        assert_eq!(gw.models.len(), 2);
+        assert_eq!(gw.models[1].reasoning, Some(true));
+        assert_eq!(provider_entry(&c, "anthropic").unwrap().models[0].context_window, Some(5));
+    }
+
+    #[test]
+    fn tiers_resolve_and_fall_back_to_the_session_model() {
+        let providers = vec!["anthropic".to_string(), "openrouter".to_string()];
+        let c = Config::layered(&[json!({
+            "provider": "anthropic", "model": "claude-opus-5-5", "api_base": "https://proxy/v1",
+            "model_tiers": {"fast": "openrouter/some/small", "deep": {"model": "claude-fable-5-2", "reasoning_effort": "high"}, "standard": ""}
+        })])
+        .unwrap();
+        let fast = resolve_tier(&c, Tier::Fast, &providers);
+        assert_eq!((fast.provider.as_str(), fast.model.as_str(), fast.assigned), ("openrouter", "some/small", true));
+        let deep = resolve_tier(&c, Tier::Deep, &providers);
+        assert_eq!((deep.provider.as_str(), deep.model.as_str()), ("anthropic", "claude-fable-5-2"));
+        let std = resolve_tier(&c, Tier::Standard, &providers);
+        assert!(!std.assigned);
+        assert_eq!(std.model, "claude-opus-5-5");
+
+        let sub = subagent_config(&c, &fast);
+        assert_eq!(sub.provider, "openrouter");
+        assert!(sub.api_base.is_none());
+        assert!(!sub.subagents);
+        let sub = subagent_config(&c, &deep);
+        assert_eq!(sub.api_base.as_deref(), Some("https://proxy/v1"));
+        assert_eq!(sub.reasoning_effort.as_deref(), Some("high"));
+        assert!(tiers_summary(&c, &providers).contains("standard: anthropic/claude-opus-5-5 (unassigned"));
+        assert_eq!(Tier::parse("Deep thinking"), Some(Tier::Deep));
+        // A model name with a slash on the session's provider stays whole.
+        assert_eq!(split_model("anthropic/claude-x", "openrouter", &["openrouter".into()]).1, "anthropic/claude-x");
+    }
+
+    #[test]
+    fn cache_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.json");
+        let c = Cached { fetched_at: 5.0, models: vec![ModelInfo::new("m")] };
+        std::fs::write(&path, serde_json::to_string(&c).unwrap()).unwrap();
+        let (m, at) = read_cache_at(&path).unwrap();
+        assert_eq!((m[0].id.as_str(), at), ("m", 5.0));
+        assert!(fresh(5.0, 100.0));
+        assert!(!fresh(5.0, 5.0 + CACHE_MAX_AGE_S + 1.0));
+    }
+}

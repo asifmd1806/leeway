@@ -1,0 +1,127 @@
+//! The `subagent` tool: the model hands a self-contained task to a fresh session that runs on the model of the tier
+//! it names (fast, standard or deep thinking, see [`crate::catalog::ModelTiers`]) and gets that session's final
+//! reply back.
+//!
+//! A subagent has the same tools, hooks and working folder as the session that started it, but none of its
+//! conversation, and it can't start subagents of its own. Its session is kept under the parent session's
+//! `subagents/` folder, so it can be read or resumed like any other.
+
+use crate::agent::Agent;
+use crate::catalog::{self, Tier};
+use crate::plugin::Registry;
+use crate::session::Session;
+use crate::tool::{Tool, ToolContext, ToolSpec};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+
+pub const NAME: &str = "subagent";
+
+pub struct SubagentTool {
+    /// The registry subagents are built from (without this tool, so they can't nest).
+    registry: Registry,
+    /// The tiers and their models, as the description tells the model.
+    tiers: String,
+}
+
+impl SubagentTool {
+    pub fn new(registry: Registry, config: &crate::Config) -> SubagentTool {
+        let tiers = catalog::tiers_summary(config, &registry.provider_names());
+        SubagentTool { registry, tiers }
+    }
+}
+
+impl Tool for SubagentTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: NAME.into(),
+            description: format!(
+                "Hand a self-contained task to a subagent: a fresh session with your tools and working directory \
+                 but none of this conversation, which works until it is done and returns its final reply. Write the \
+                 task so it stands alone (what to do, where, what to report back). Pick the tier that fits: `fast` \
+                 for small, quick jobs a cheap model does well (finding files, summarising, simple edits), \
+                 `standard` for everyday work, `deep` for hard problems that need careful reasoning (design, tricky \
+                 bugs, reviews). Subagents run one at a time and can't start subagents themselves. Current tiers: \
+                 {}.",
+                self.tiers
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string", "description": "The whole task, written for someone who hasn't seen this conversation."},
+                    "tier": {"type": "string", "enum": ["fast", "standard", "deep"], "description": "Which model runs it."}
+                },
+                "required": ["task", "tier"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let task = args.get("task").and_then(Value::as_str).unwrap_or("").trim();
+        if task.is_empty() {
+            return Err("subagent: `task` is empty; nothing was run".into());
+        }
+        let tier_text = args.get("tier").and_then(Value::as_str).unwrap_or("standard");
+        let tier = Tier::parse(tier_text)
+            .ok_or_else(|| format!("subagent: unknown tier {tier_text:?}; use fast, standard or deep"))?;
+        let choice = catalog::resolve_tier(ctx.config, tier, &self.registry.provider_names());
+        let mut config = catalog::subagent_config(ctx.config, &choice);
+        config.workdir = Some(ctx.workdir.to_path_buf());
+        let label = format!("{}/{}", choice.provider, choice.model);
+        let provider = self.registry.provider(&config).map_err(|e| format!("subagent: {label}: {e:#}"))?;
+        let session = Session::create(&ctx.session_dir.join("subagents"), ctx.workdir, &config)
+            .map_err(|e| format!("subagent: could not make its session: {e:#}"))?;
+        let dir = session.dir.clone();
+        let mut agent = Agent::with_provider(config, session, self.registry.clone(), provider)
+            .map_err(|e| format!("subagent: {e:#}"))?;
+        agent.share_cancel(ctx.cancel.clone());
+
+        // The subagent's steps go to the tool's output file, so the person can follow what it did.
+        let log = std::fs::File::create(&ctx.output_path).ok().map(|f| Arc::new(Mutex::new(f)));
+        if let Some(log) = &log {
+            if let Ok(mut f) = log.lock() {
+                let _ = writeln!(f, "subagent ({} tier) on {label}\nsession: {}\n\n# task\n{task}\n", tier.as_str(), dir.display());
+            }
+            let log = log.clone();
+            agent.set_observer(move |ev| {
+                let line = match ev {
+                    crate::Event::ToolStart { name, args, .. } => {
+                        let a: String = args.to_string().chars().take(300).collect();
+                        format!("→ {name} {a}")
+                    }
+                    crate::Event::ToolEnd { name, ok, .. } => format!("  {name} {}", if *ok { "ok" } else { "failed" }),
+                    crate::Event::Assistant { text } => format!("\n{text}\n"),
+                    crate::Event::Retry { reason, .. } => format!("retry: {reason}"),
+                    _ => return,
+                };
+                if let Ok(mut f) = log.lock() {
+                    let _ = writeln!(f, "{line}");
+                }
+            });
+        }
+
+        let (status, summary) = agent.run(task).map_err(|e| format!("subagent on {label} stopped: {e:#}"))?;
+        let m = &agent.meta.meter;
+        let cost = match (m.cost_known, m.cost_usd) {
+            (false, _) => String::new(),
+            (true, c) if c < 0.01 => format!(", ${c:.4}"),
+            (true, c) => format!(", ${c:.2}"),
+        };
+        let stand_in = if choice.assigned { "" } else { " (no model is set for this tier, so it used this session's)" };
+        let head = format!(
+            "[subagent, {} tier, on {label}{stand_in}: {}, {} model call(s), {} tokens in, {} out{cost}; session {}]",
+            tier.as_str(),
+            status.as_str(),
+            m.turn,
+            crate::meter::group(m.input_tokens),
+            crate::meter::group(m.output_tokens),
+            dir.display()
+        );
+        let text = format!("{head}\n\n{}", summary.trim());
+        if status.ok() {
+            Ok(text)
+        } else {
+            Err(text)
+        }
+    }
+}

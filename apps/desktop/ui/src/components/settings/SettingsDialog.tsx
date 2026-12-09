@@ -11,6 +11,7 @@ import { toast } from "@/store/toast";
 import { AppearancePane } from "./AppearancePane";
 import { fromInfo, keyEnvFor, lookFrom, schema, sessionFrom, toSettings, type Form } from "./form";
 import { ModelPane } from "./ModelPane";
+import { ProvidersPane } from "./ProvidersPane";
 import { SessionPane } from "./SessionPane";
 import { ToolsPane } from "./ToolsPane";
 import { PluginsPane } from "./PluginsPane";
@@ -18,6 +19,7 @@ import { WorkbenchesPane } from "./WorkbenchesPane";
 
 const PANES: { id: SettingsPane; title: string }[] = [
   { id: "model", title: "Model" },
+  { id: "providers", title: "Providers" },
   { id: "session", title: "Session" },
   { id: "appearance", title: "Appearance" },
   { id: "tools", title: "Tools & plugins" },
@@ -120,6 +122,9 @@ function SettingsForm({ id, info, pane }: { id: string; info: AppInfo; pane: Set
           </Tabs.List>
           <Tabs.Content value="model" className="outline-none">
             <ModelPane onClearKey={clearKey} />
+          </Tabs.Content>
+          <Tabs.Content value="providers" className="outline-none">
+            <ProvidersPane />
           </Tabs.Content>
           <Tabs.Content value="session" className="outline-none">
             <SessionPane />

@@ -432,15 +432,29 @@ provider. It offers:
 - the model Settings picks for new sessions;
 - the `models` list in `~/.leeway/config.json` (`"provider/model"` strings, the same list [ACP](cli.md#editors-acp) editors pick
   from);
+- the models picked for the [subagent tiers](subagents.md);
 - the default model of each provider that is ready: its key is saved in the app or set in the environment, or, for
   `chatgpt`, you are signed in. Cloud providers (Bedrock, Vertex AI, Azure OpenAI) need settings of their own, so
-  they appear only through the first three.
+  they appear only through the lists above.
 
 A pick takes effect from the session's next model call, also in a session that has not sent its first message yet,
 and is saved with the session, so it is still picked when you open the session again. When the pick changes the
 provider, the session drops the API base URL and key variable it had and takes the ones in your settings if they
 are for the new provider. The picker is unavailable while a turn runs. To use a model the picker doesn't list, add it
 to `models` in config.json, or set it in Settings for new sessions.
+
+## Providers and models
+
+Settings > Providers lists every provider Leeway knows, with a dot for those that are ready to use. Pick one to see its
+address, how it signs in, a box to save its API key, and its models: context size, output limit and price per million
+tokens in a table, and, when you open a model, everything known about it (cached and long-prompt prices, whether it
+reasons, calls tools and reads images, and where the details came from). The list comes from the provider's API and
+is kept for a day; Refresh fetches it again. See [Model lists](providers.md#model-lists) for where each detail comes
+from.
+
+From an open model, **Use for new sessions** sets it on the Model tab, and **Set as Fast**, **Set as Standard** and
+**Set as Deep thinking** pick it for a [subagent tier](subagents.md). The three tiers sit at the top of the tab, each
+with its model and reasoning effort. These picks are saved with the dialog's Save; a key is saved straight away.
 
 ## Settings and keys
 

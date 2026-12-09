@@ -6,6 +6,7 @@ use crate::bookmarks::{self, Bookmark, Bookmarks};
 use crate::history::Entry;
 use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
+use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
@@ -112,12 +113,33 @@ pub struct PluginInfo {
 #[derive(Serialize)]
 pub struct ProviderInfo {
     pub name: String,
+    /// The service's own name ("Groq", "OpenAI").
+    pub label: String,
     pub default_model: Option<String>,
-    /// How the provider signs in: `key` (an API key), `account` (`leeway login`), or `cloud` (an API key or the
-    /// cloud's own sign-in, such as `aws sso login`).
-    pub auth: &'static str,
+    /// How the provider signs in: `key` (an API key), `optional-key` (a server on this computer that may take
+    /// one), `account` (`leeway login`), or `cloud` (an API key or the cloud's own sign-in, such as `aws sso login`).
+    pub auth: String,
     pub key_env: String,
     pub key: &'static str,
+    /// The address it sends requests to, when it has a fixed one.
+    pub api_base: Option<String>,
+    /// Whether its API can list its models (Settings > Providers fetches them).
+    pub lists_models: bool,
+    /// Added in config.json's `providers`.
+    pub custom: bool,
+    pub note: Option<String>,
+}
+
+/// A tier of model that subagents run on, as a new session would resolve it.
+#[derive(Serialize)]
+pub struct TierInfo {
+    /// `fast`, `standard` or `deep`.
+    pub tier: &'static str,
+    pub label: &'static str,
+    pub provider: String,
+    pub model: String,
+    /// False when the tier isn't set and subagents use the session's own model.
+    pub assigned: bool,
 }
 
 #[derive(Serialize)]
@@ -135,6 +157,8 @@ pub struct AppInfo {
     /// What a new session would get, after config.json and the app's settings.
     pub effective: Value,
     pub providers: Vec<ProviderInfo>,
+    /// The fast, standard and deep thinking models subagents run on.
+    pub tiers: Vec<TierInfo>,
     pub plugins: Vec<PluginInfo>,
     /// Status of every key the app knows about: `saved`, `environment` or `missing`.
     pub keys: BTreeMap<String, &'static str>,
@@ -288,12 +312,22 @@ pub struct Backend {
     bookmarks: Mutex<()>,
 }
 
-fn auth_of(provider: &str) -> &'static str {
-    match provider {
-        "chatgpt" => "account",
-        "bedrock" | "vertex" | "azure-openai" => "cloud",
-        _ => "key",
+/// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
+fn auth_of(probe: &Registry, provider: &str) -> String {
+    match probe.provider_meta(provider) {
+        Some(m) if !m.auth.is_empty() => m.auth,
+        _ => match provider {
+            "chatgpt" => "account".into(),
+            "bedrock" | "vertex" | "azure-openai" => "cloud".into(),
+            _ => "key".into(),
+        },
     }
+}
+
+/// The variable `provider` reads its key from: `api_key_env` when the person set one, else the provider's own.
+fn provider_key_env(probe: &Registry, provider: &str, api_key_env: Option<&str>) -> String {
+    let own = probe.provider_meta(provider).and_then(|m| m.key_env);
+    settings::key_env_or(provider, api_key_env, own.as_deref())
 }
 
 /// The MCP servers in `mcp_servers` and in the plugin folders that `config` turns on.
@@ -439,14 +473,28 @@ impl Backend {
             .into_iter()
             .map(|name| {
                 let key_env =
-                    settings::key_env(&name, if name == cfg.provider { cfg.api_key_env.as_deref() } else { None });
+                    provider_key_env(&probe, &name, if name == cfg.provider { cfg.api_key_env.as_deref() } else { None });
+                let meta = probe.provider_meta(&name).unwrap_or_default();
                 ProviderInfo {
+                    label: if meta.label.is_empty() { name.clone() } else { meta.label },
                     default_model: probe.provider_factory(&name).and_then(|f| f.default_model().map(str::to_string)),
-                    auth: auth_of(&name),
+                    auth: auth_of(&probe, &name),
                     key: settings::key_status(&keys, &key_env),
                     key_env,
+                    api_base: if name == cfg.provider { cfg.api_base.clone().or(meta.api_base) } else { meta.api_base },
+                    lists_models: meta.lists_models,
+                    custom: meta.custom,
+                    note: meta.note,
                     name,
                 }
+            })
+            .collect();
+        let names = probe.provider_names();
+        let tiers = Tier::ALL
+            .into_iter()
+            .map(|t| {
+                let c = catalog::resolve_tier(&cfg, t, &names);
+                TierInfo { tier: t.as_str(), label: t.label(), provider: c.provider, model: c.model, assigned: c.assigned }
             })
             .collect();
         let mut key_status = BTreeMap::new();
@@ -462,6 +510,7 @@ impl Backend {
             effective: serde_json::to_value(&cfg).map_err(err)?,
             settings: s,
             providers,
+            tiers,
             plugins: {
                 let mut all = self.plugins.clone();
                 for p in DirPlugin::list(&cwd, cfg.load_project_files).into_iter().flatten() {
@@ -1082,11 +1131,18 @@ impl Backend {
                 }
             }
         }
+        // The models the person picked for subagent tiers.
+        for t in Tier::ALL {
+            let c = catalog::resolve_tier(&cfg, t, &names);
+            if c.assigned {
+                rest.push(ModelChoice::new(&c.provider, &c.model));
+            }
+        }
         let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
         let signed_in = || account_info(false).signed_in;
         for name in &names {
-            let ready = match auth_of(name) {
-                "key" => settings::key_status(&keys, &settings::key_env(name, None)) != "missing",
+            let ready = match auth_of(&probe, name).as_str() {
+                "key" => settings::key_status(&keys, &provider_key_env(&probe, name, None)) != "missing",
                 "account" => signed_in(),
                 _ => false,
             };
@@ -1104,6 +1160,32 @@ impl Backend {
             }
         }
         out
+    }
+
+    /// Settings > Providers: `provider`'s models with what is known of each (context size, prices, abilities),
+    /// fetched from its API when the cached list is a day old, or now with `refresh`. A failed fetch keeps the
+    /// cached or built-in list and says why in `error`.
+    pub fn provider_models(&self, provider: &str, refresh: bool) -> Res<Value> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let mut cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        if !probe.provider_names().iter().any(|n| n == provider) {
+            return Err(format!("unknown provider {provider:?}"));
+        }
+        // The address and key variable in the person's settings belong to the provider those settings pick.
+        if cfg.provider != provider {
+            cfg.api_base = None;
+            cfg.api_key_env = None;
+            cfg.request_extra = None;
+        }
+        let list = catalog::models(&probe, &cfg, provider, if refresh { Fetch::Always } else { Fetch::IfStale }).map_err(err)?;
+        Ok(json!({
+            "provider": list.provider,
+            "fetched_at": list.fetched_at,
+            "error": list.error,
+            "models": list.models.iter().map(catalog::to_display).collect::<Vec<_>>(),
+        }))
     }
 
     /// Switch the open session to `value` ("provider/model"), from the next model call on. A session that has not
@@ -1470,6 +1552,12 @@ impl Backend {
             model: String,
         }
         #[derive(Deserialize)]
+        struct ProviderModels {
+            provider: String,
+            #[serde(default)]
+            refresh: bool,
+        }
+        #[derive(Deserialize)]
         struct Answer {
             worker: u64,
             allow: bool,
@@ -1530,6 +1618,10 @@ impl Backend {
             "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
             "undo" => out(self.undo()?),
             "set_model" => out(self.set_model(&arg::<ModelArg>(&args)?.model)?),
+            "provider_models" => {
+                let a: ProviderModels = arg(&args)?;
+                self.provider_models(&a.provider, a.refresh)
+            }
             "session_activity" => out(self.session_activity()?),
             "memory_file" => {
                 #[derive(Deserialize)]

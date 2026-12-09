@@ -77,7 +77,7 @@ function savedRight(): RightPanel | null {
   return localStorage.getItem("leeway-activity") === "open" ? "activity" : null;
 }
 
-export type SettingsPane = "model" | "session" | "appearance" | "tools" | "workbenches" | "plugins";
+export type SettingsPane = "model" | "providers" | "session" | "appearance" | "tools" | "workbenches" | "plugins";
 
 interface Confirm {
   title: string;

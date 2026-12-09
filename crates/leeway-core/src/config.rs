@@ -83,6 +83,16 @@ pub struct Config {
     /// The memory folder; None = `memory` in Leeway's directory (`~/.leeway/memory`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_dir: Option<PathBuf>,
+    /// Providers defined or adjusted by the person: `{"NAME": {"type": "openai-chat", "api_base": "...",
+    /// "api_key_env": "...", "models": {...}}}` (see [`crate::catalog::ProviderEntry`]).
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub providers: Map<String, Value>,
+    /// The model a subagent runs on for each tier: `{"fast": "provider/model", "standard": ..., "deep": ...}`. A tier
+    /// left out uses the session's own model (see [`crate::catalog::ModelTiers`]).
+    #[serde(skip_serializing_if = "crate::catalog::ModelTiers::is_empty")]
+    pub model_tiers: crate::catalog::ModelTiers,
+    /// Give the model the `subagent` tool, which hands a task to a fresh session on a tier's model.
+    pub subagents: bool,
     /// Everything else: settings read by plugins.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -123,6 +133,9 @@ impl Default for Config {
             mcp_mode: "tools".into(),
             memory: true,
             memory_dir: None,
+            providers: Map::new(),
+            model_tiers: crate::catalog::ModelTiers::default(),
+            subagents: true,
             extra: Map::new(),
         }
     }

@@ -1,7 +1,12 @@
 # Providers
 
-A provider turns Leeway's transcript into one model API's request format and the reply back. Seven are built in,
-and a [plugin](extending.md#provider) can add more. `leeway providers` lists what is registered.
+A provider turns Leeway's transcript into one model API's request format and the reply back. Each has its own
+address, key variable and list of models. Seven speak an API of their own, ten more are well-known services that
+speak Chat Completions ([below](#services-that-speak-chat-completions)), you can add your own in `config.json`
+([Your own providers](#your-own-providers)), and a [plugin](extending.md#provider) can add more.
+`leeway providers` lists them all, and `leeway models PROVIDER` shows a provider's models with their context size,
+prices and abilities ([Model lists](#model-lists)). The desktop and web apps show the same under Settings >
+Providers.
 
 | `provider` | API | Signs in with | Default model |
 |------------|-----|---------------|---------------|
@@ -125,20 +130,102 @@ otherwise Leeway gets a Microsoft Entra ID token from a service principal (`AZUR
 `AZURE_CLIENT_SECRET`) or from the Azure CLI. `api` is `responses` (the default) or `chat` for deployments that only
 serve Chat Completions.
 
-## Chat Completions gateways and local models
+## Services that speak Chat Completions
 
-Any API that speaks Chat Completions works through `openai-chat` with a different base URL:
+These are `openai-chat` with the service's own address and key variable already set, so naming one is enough:
+
+| `provider` | Service | Address | Key variable | Default model |
+|------------|---------|---------|--------------|---------------|
+| `openrouter` | OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | none |
+| `gemini` | Google Gemini API | `https://generativelanguage.googleapis.com/v1beta/openai` | `GEMINI_API_KEY` | `gemini-4-carbon` |
+| `deepseek` | DeepSeek | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `xai` | xAI | `https://api.x.ai/v1` | `XAI_API_KEY` | `grok-4` |
+| `mistral` | Mistral | `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` | none |
+| `groq` | Groq | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | none |
+| `together` | Together AI | `https://api.together.xyz/v1` | `TOGETHER_API_KEY` | none |
+| `fireworks` | Fireworks AI | `https://api.fireworks.ai/inference/v1` | `FIREWORKS_API_KEY` | none |
+| `ollama` | Ollama on this computer | `http://localhost:11434/v1` | `OLLAMA_API_KEY` (optional) | none |
+| `lmstudio` | LM Studio on this computer | `http://localhost:1234/v1` | `LMSTUDIO_API_KEY` (optional) | none |
 
 ```sh
-# OpenRouter
-leeway --provider openai-chat --api-base https://openrouter.ai/api/v1 --api-key-env OPENROUTER_API_KEY \
-       --model some/model -p "..."
+export GROQ_API_KEY=...
+leeway models groq                      # see what Groq serves
+leeway --provider groq --model MODEL -p "..."
+```
 
-# Ollama on this machine
-leeway --provider openai-chat --api-base http://localhost:11434/v1 --model qwen3 -p "..."
+Where a service has no default model, pick one from `leeway models NAME`. `--api-base` and `--api-key-env` still
+override the address and key variable. Any other API that speaks Chat Completions works through `openai-chat` with
+its address, or as a provider of your own:
+
+```sh
+leeway --provider openai-chat --api-base https://example.com/v1 --api-key-env EXAMPLE_KEY --model some-model -p "..."
 ```
 
 The base URL includes the version path (`/v1`); a trailing slash is ignored.
+
+## Your own providers
+
+`providers` in `config.json` adds providers, gives them models, and fills in details about models that a provider's
+API doesn't give:
+
+```json
+{
+  "providers": {
+    "work-gateway": {
+      "type": "openai-chat",
+      "label": "Work gateway",
+      "api_base": "https://llm.example.com/v1",
+      "api_key_env": "WORK_LLM_KEY",
+      "default_model": "fast-model",
+      "models": {
+        "fast-model": {"context_window": 128000, "max_output_tokens": 16000, "tools": true,
+                       "pricing_per_million": {"input": 0.2, "output": 0.8}},
+        "smart-model": {"context_window": 400000, "reasoning": true, "tools": true}
+      }
+    },
+    "anthropic": {
+      "models": {"claude-opus-5-5": {"description": "Our default for code review."}}
+    }
+  }
+}
+```
+
+An entry with a `type` is a new provider that speaks that provider's API (`openai-chat`, `openai-responses`,
+`anthropic`, `bedrock`, `vertex`, `azure-openai`), with its own `label`, `api_base`, `api_key_env` and
+`default_model`; one with the name of a service above replaces it. An entry without a `type` adds to the provider of
+that name. `models` is an object keyed by model id (or a list of ids) with any of `name`, `description`,
+`context_window`, `max_output_tokens`, `reasoning`, `tools`, `vision`, and the price as `pricing_per_million`
+(US dollars per million tokens: `input`, `output`, `cached_input`, `cache_write`) or `pricing_per_token`.
+`"list_models": false` stops Leeway asking the provider's API for its list.
+
+What you write here wins over what the provider's API says and over Leeway's own notes. A price set here is the one
+the meter uses for that model.
+
+## Model lists
+
+`leeway models PROVIDER` and Settings > Providers show a provider's models. The list comes from, in order:
+
+1. The provider's own API, where it has one that lists models: OpenAI, Anthropic, Bedrock (foundation models and
+   inference profiles for the region), and every Chat Completions service. Lists are cached in
+   `~/.leeway/cache/models/PROVIDER.json` and fetched again when a day old, or now with `--refresh` (the Refresh
+   button in the apps). If a fetch fails, the cached list is kept and the error is shown with it.
+2. Leeway's own notes on well-known models: the context window, output limit, abilities and list price, where
+   known. Each provider's default and best-known models are in its list even when its API can't be asked.
+3. `providers` in `config.json`, which wins over both.
+
+What an API gives varies: OpenRouter gives context sizes and prices, Groq and Gemini give token limits, Anthropic
+gives limits and abilities, and OpenAI gives only names. Details nobody gives show as unknown. Vertex AI, Azure OpenAI
+and the ChatGPT plan don't list models here, so their lists are Leeway's notes and your `config.json`.
+
+```sh
+leeway models                          # the provider new sessions use
+leeway models anthropic --refresh      # fetch the list again
+leeway models anthropic claude-opus-5-5  # one model in detail
+leeway models openrouter --json        # for scripts
+```
+
+A session's meter uses what these say about its model: the context window, unless `context_window` is set, and
+the price, unless `pricing_per_token` is set.
 
 ## Model options
 
@@ -169,8 +256,10 @@ upper or lower case. `NO_PROXY` takes a comma-separated list of hosts or domain 
 
 ## Cost
 
-The meter prices each call from the model's built-in price, if Leeway knows the model. For any other model, set
-`pricing_per_token` in `config.json` (US dollars per token):
+The meter prices each call from `pricing_per_token` when it is set, else the model's price under
+[`providers`](#your-own-providers), else the price in the provider's cached list, else Leeway's built-in price for
+well-known models. For any other model, set its price under `providers`, or set `pricing_per_token` (US dollars per
+token, for whatever model the session uses):
 
 ```json
 {"pricing_per_token": {"input": 1e-6, "cached_input": 1e-7, "cache_write": 1.25e-6, "output": 8e-6}}

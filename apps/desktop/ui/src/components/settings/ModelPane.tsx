@@ -54,7 +54,7 @@ export function ModelPane({ onClearKey }: { onClearKey: () => void }) {
           <select className="field text-text" {...register("provider")}>
             {info.providers.map((x) => (
               <option key={x.name} value={x.name}>
-                {x.name}
+                {x.label && x.label !== x.name ? `${x.label} (${x.name})` : x.name}
               </option>
             ))}
           </select>

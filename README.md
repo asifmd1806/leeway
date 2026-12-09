@@ -42,7 +42,8 @@ see [Desktop and web apps](docs/desktop.md).
 |------|----------------|
 | [Getting started](docs/getting-started.md) | Install, build, first run, resuming a session |
 | [CLI reference](docs/cli.md) | Every flag and subcommand, interactive commands, JSON output, exit codes |
-| [Providers](docs/providers.md) | Built-in providers, API keys, ChatGPT and cloud sign-in, gateways such as OpenRouter and Ollama |
+| [Providers](docs/providers.md) | Built-in providers and services, your own providers, model lists, API keys, ChatGPT and cloud sign-in |
+| [Subagents](docs/subagents.md) | Handing jobs to a fresh session on a fast, standard or deep thinking model |
 | [Configuration](docs/configuration.md) | `config.json` keys, MCP servers, compaction, the shell environment, hooks, skills |
 | [Sessions](docs/sessions.md) | What a session directory holds, the editable transcript, undo, logs and results |
 | [Desktop and web apps](docs/desktop.md) | The Tauri app on Linux, macOS and Windows, `leeway serve`, settings and keys |

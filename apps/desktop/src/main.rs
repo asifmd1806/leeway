@@ -278,6 +278,13 @@ async fn workbench_panel(backend: State<'_, Backend>, workbench: String, panel: 
     backend.workbench_panel(&workbench, &panel)
 }
 
+/// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
+/// provider can take a while).
+#[tauri::command]
+async fn provider_models(backend: State<'_, Backend>, provider: String, refresh: Option<bool>) -> Res<Value> {
+    backend.provider_models(&provider, refresh.unwrap_or(false))
+}
+
 /// Settings > Plugins: marketplaces and the plugins installed from them (off the main thread: fetching can take a
 /// while). See `Backend::plugin_market` for the actions.
 #[tauri::command]
@@ -398,6 +405,7 @@ fn main() {
             session_workbenches,
             workbench_panel,
             plugin_market,
+            provider_models,
             compact,
             interrupt,
             answer_approval,

@@ -2,6 +2,7 @@
 
 mod acp;
 mod login;
+mod models_cmd;
 mod plugin_cmd;
 mod tui;
 
@@ -152,8 +153,31 @@ enum Cmd {
         #[command(subcommand)]
         action: Option<WorkbenchCmd>,
     },
-    /// Registered providers and their default models.
+    /// The providers Leeway knows: service, sign-in and default model.
     Providers,
+    /// A provider's models with context size, prices and abilities (fetched from its API, cached a day).
+    Models {
+        /// The provider (default: the one new sessions use).
+        provider: Option<String>,
+        /// Show one model in detail.
+        model: Option<String>,
+        /// Fetch the list again instead of using the cached copy.
+        #[arg(long)]
+        refresh: bool,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// The fast, standard and deep thinking models subagents run on; set or clear one.
+    Tiers {
+        /// fast, standard or deep.
+        tier: Option<String>,
+        /// PROVIDER/MODEL to use for that tier.
+        model: Option<String>,
+        /// Clear the tier so its subagents use the session's own model.
+        #[arg(long)]
+        clear: bool,
+    },
     /// Serve the Agent Client Protocol on stdio, for editors that run Leeway as their agent.
     Acp {
         /// Run tool calls without asking the editor first.
@@ -644,11 +668,18 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(Cmd::Providers) => {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
-            for name in r.provider_names() {
-                let m = r.provider_factory(&name).and_then(|f| f.default_model().map(str::to_string)).unwrap_or_default();
-                println!("{name:<18} default model: {m}");
-            }
+            models_cmd::providers(&r, &cfg);
             return Ok(0);
+        }
+        Some(Cmd::Models { provider, model, refresh, json }) => {
+            let cfg = new_config(&cli)?;
+            let r = registry(&cfg, &cwd, &cli.plugins)?;
+            return models_cmd::models(&r, &cfg, provider.as_deref(), model.as_deref(), *refresh, *json);
+        }
+        Some(Cmd::Tiers { tier, model, clear }) => {
+            let cfg = new_config(&cli)?;
+            let r = registry(&cfg, &cwd, &cli.plugins)?;
+            return models_cmd::tiers(&r, &cfg, tier.as_deref(), model.as_deref(), *clear);
         }
         Some(Cmd::Acp { allow_all, login }) => {
             if *login {
@@ -1005,7 +1036,10 @@ mod tests {
     fn registry_has_providers_and_plugins() {
         let cfg = Config::default();
         let r = registry(&cfg, Path::new("."), &["example".into()]).unwrap();
-        assert_eq!(r.provider_names(), vec!["anthropic", "azure-openai", "bedrock", "chatgpt", "openai-chat", "openai-responses", "vertex"]);
+        assert_eq!(r.provider_names(), vec![
+            "anthropic", "azure-openai", "bedrock", "chatgpt", "deepseek", "fireworks", "gemini", "groq", "lmstudio",
+            "mistral", "ollama", "openai-chat", "openai-responses", "openrouter", "together", "vertex", "xai",
+        ]);
         assert!(r.tools().iter().any(|t| t.spec().name == "clock"));
         assert!(registry(&cfg, Path::new("."), &["nope".into()]).is_err());
     }

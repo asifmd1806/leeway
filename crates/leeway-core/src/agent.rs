@@ -118,14 +118,15 @@ impl Agent {
 
     /// Build an agent with an explicit provider (tests, embedding).
     pub fn with_provider(
-        config: Config,
+        mut config: Config,
         session: Session,
-        registry: Registry,
+        mut registry: Registry,
         provider: Box<dyn Provider>,
     ) -> anyhow::Result<Agent> {
         let meta = session.load_meta()?;
         let workdir = config.workdir.clone().unwrap_or_else(|| meta.cwd.clone());
-        let pricing = config.pricing_per_token.clone().or_else(|| meter::builtin_pricing(&config.model));
+        let pricing = model_details(&mut config);
+        install_subagent(&mut registry, &config);
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
             Ok(p) => p,
             Err(_) => {
@@ -209,13 +210,19 @@ impl Agent {
             "reconfigure",
             json!({"model": config.model, "provider": provider.name(), "reasoning_effort": config.reasoning_effort}),
         );
-        self.pricing = config.pricing_per_token.clone().or_else(|| meter::builtin_pricing(&config.model));
+        self.pricing = model_details(&mut config);
         if self.pricing.is_none() {
             self.meta.meter.cost_known = false;
         }
+        install_subagent(&mut self.registry, &config);
         self.config = config;
         self.provider = provider;
         Ok(())
+    }
+
+    /// Stop this agent with `cancel` (a subagent shares the flag of the session that started it).
+    pub fn share_cancel(&mut self, cancel: Arc<AtomicBool>) {
+        self.cancel = cancel;
     }
 
     pub fn workdir(&self) -> &Path {
@@ -1002,6 +1009,26 @@ impl Agent {
         );
         self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });
         output
+    }
+}
+
+/// The price of the config's model, and its context window filled in when config.json doesn't give one: from
+/// `pricing_per_token`, else the provider's cached model list, the person's entries and Leeway's own notes.
+fn model_details(config: &mut Config) -> Option<Pricing> {
+    let info = crate::catalog::lookup(config, &config.provider, &config.model);
+    if config.context_window.is_none() {
+        config.context_window = info.context_window;
+    }
+    config.pricing_per_token.clone().or(info.pricing).or_else(|| meter::builtin_pricing(&config.model))
+}
+
+/// Give the agent the `subagent` tool when `subagents` is on (built from the registry as it is, so subagents can't
+/// start their own), or take it away when it is off.
+fn install_subagent(registry: &mut Registry, config: &Config) {
+    registry.remove_tool(crate::subagent::NAME);
+    if config.subagents {
+        let tool = crate::subagent::SubagentTool::new(registry.clone(), config);
+        registry.add_tool(Arc::new(tool));
     }
 }
 

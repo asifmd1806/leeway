@@ -75,6 +75,9 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `memory_dir` | `~/.leeway/memory` | Where the memory folder is. |
 | `workbenches` | every installed one | [Workbenches](workbenches.md) to use, by name. A new session saves its list here, so a resumed session keeps the same ones; a [project](desktop.md#projects) can narrow it. |
 | `bedrock`, `vertex`, `azure` | none | Settings for the cloud providers; see [Providers](providers.md#cloud-providers). |
+| `providers` | none | Your own providers, and details of models (context size, price, abilities); see [Your own providers](providers.md#your-own-providers). |
+| `model_tiers` | none | The models subagents run on: `fast`, `standard` and `deep`, each `"provider/model"` or `{"model": ..., "reasoning_effort": ...}`. An unset tier uses the session's own model. See [Subagents](subagents.md). |
+| `subagents` | `true` | Give the agent the `subagent` tool, to hand self-contained jobs to a fresh session on a tier's model. |
 
 Any other key is kept and passed to plugins: a plugin reads its own settings under its name, such as `"example"`
 above.

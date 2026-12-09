@@ -30,6 +30,10 @@ pub struct DesktopSettings {
     pub appearance: Appearance,
     /// How sessions are shown and kept.
     pub session: SessionPrefs,
+    /// The models subagents run on, by tier (Settings > Providers). Unset leaves config.json's `model_tiers`;
+    /// once set here, even to nothing, it replaces them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_tiers: Option<leeway_core::catalog::ModelTiers>,
 }
 
 /// Choices about sessions: how much of one the chat shows, how wide it is, whether the app suggests the next
@@ -224,14 +228,25 @@ impl DesktopSettings {
         if let Some(v) = self.max_cost_usd {
             put("max_cost_usd", json!(v));
         }
+        if let Some(t) = &self.model_tiers {
+            put("model_tiers", serde_json::to_value(t).unwrap_or_else(|_| json!({})));
+        }
         Value::Object(m)
     }
 }
 
 /// The environment variable a provider reads its key from, unless `api_key_env` names another.
 pub fn key_env(provider: &str, api_key_env: Option<&str>) -> String {
+    key_env_or(provider, api_key_env, None)
+}
+
+/// [`key_env`], with the variable the provider itself names (`own`, from its registry entry) before the guess.
+pub fn key_env_or(provider: &str, api_key_env: Option<&str>, own: Option<&str>) -> String {
     if let Some(e) = api_key_env.filter(|e| !e.trim().is_empty()) {
         return e.trim().to_string();
+    }
+    if let Some(e) = own.filter(|e| !e.trim().is_empty()) {
+        return e.to_string();
     }
     match provider {
         "anthropic" => "ANTHROPIC_API_KEY".into(),
@@ -392,5 +407,19 @@ mod tests {
         }
         assert_eq!(key_env("anthropic", None), "ANTHROPIC_API_KEY");
         assert_eq!(key_env("openai-chat", Some("OPENROUTER_API_KEY")), "OPENROUTER_API_KEY");
+        assert_eq!(key_env_or("groq", None, Some("GROQ_API_KEY")), "GROQ_API_KEY");
+        assert_eq!(key_env_or("groq", Some("MY_KEY"), Some("GROQ_API_KEY")), "MY_KEY");
+    }
+
+    #[test]
+    fn tiers_set_in_the_app_replace_config_tiers() {
+        let mut s = DesktopSettings::default();
+        assert!(s.layer().get("model_tiers").is_none());
+        s.model_tiers = Some(Default::default());
+        assert_eq!(s.layer()["model_tiers"], json!({}));
+        let t: leeway_core::catalog::ModelTiers = serde_json::from_value(json!({"fast": "groq/llama"})).unwrap();
+        s.model_tiers = Some(t);
+        let back: DesktopSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.layer()["model_tiers"]["fast"]["model"], "groq/llama");
     }
 }

@@ -10,6 +10,10 @@
 //! | `azure-openai`     | Azure OpenAI v1 (Responses or Chat)      | `AZURE_OPENAI_API_KEY` or Entra ID |
 //! | `chatgpt`          | OpenAI Responses on a ChatGPT plan       | `leeway login chatgpt` (no key) |
 //!
+//! Presets add well-known Chat Completions services under their own names (`openrouter`, `gemini`, `deepseek`,
+//! `xai`, `mistral`, `groq`, `together`, `fireworks`, `ollama`, `lmstudio`), and `providers` in config.json adds
+//! more. Each provider can list its models ([`models`]) and describes itself for displays.
+//!
 //! The conversion functions (`*_body`, `parse_*`) are pure, so they are tested without a network.
 
 pub mod anthropic;
@@ -19,31 +23,185 @@ pub mod chat;
 pub mod chatgpt;
 pub mod cloud;
 pub mod http;
+pub mod models;
 pub mod responses;
 pub mod sigv4;
 pub mod sse;
 pub mod vertex;
 
+use leeway_core::catalog::{self, ModelInfo, ProviderMeta};
 use leeway_core::config::Config;
 use leeway_core::plugin::{Plugin, Registry};
 use leeway_core::provider::{Provider, ProviderFactory};
 use std::sync::Arc;
 
+type Make = fn(&Config) -> anyhow::Result<Box<dyn Provider>>;
+type List = fn(&Config) -> Result<Vec<ModelInfo>, String>;
+
+/// A registered provider: how to build it, how to list its models, and what displays show about it. A preset or a
+/// provider from config.json is one of the built-ins with its own address and key variable, which apply when the
+/// session's config doesn't name others.
+#[derive(Clone)]
 struct Factory {
-    make: fn(&Config) -> anyhow::Result<Box<dyn Provider>>,
-    default_model: &'static str,
+    make: Make,
+    list: Option<List>,
+    api_base: Option<String>,
+    key_env: Option<String>,
+    meta: ProviderMeta,
+}
+
+impl Factory {
+    fn config(&self, config: &Config) -> Config {
+        let mut c = config.clone();
+        if c.api_base.is_none() {
+            c.api_base = self.api_base.clone();
+        }
+        if c.api_key_env.is_none() {
+            c.api_key_env = self.key_env.clone();
+        }
+        c
+    }
 }
 
 impl ProviderFactory for Factory {
     fn create(&self, config: &Config) -> anyhow::Result<Box<dyn Provider>> {
-        (self.make)(config)
+        (self.make)(&self.config(config))
     }
     fn default_model(&self) -> Option<&str> {
-        Some(self.default_model)
+        self.meta.default_model.as_deref()
+    }
+    fn meta(&self, name: &str) -> ProviderMeta {
+        ProviderMeta { name: name.to_string(), ..self.meta.clone() }
+    }
+    fn list_models(&self, config: &Config) -> Result<Vec<ModelInfo>, String> {
+        match self.list {
+            Some(list) => list(&self.config(config)),
+            None => Err("this provider's API doesn't list its models".into()),
+        }
     }
 }
 
-/// Registers the built-in providers.
+fn strings(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+const OPENAI_MODELS: &[&str] = &["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"];
+const CLAUDE_MODELS: &[&str] = &["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+
+#[allow(clippy::too_many_arguments)]
+fn builtin(kind: &str, label: &str, make: Make, list: Option<List>, base: Option<&str>, key_env: Option<&str>, auth: &str,
+           default_model: &str, featured: &[&str], note: &str) -> (String, Factory) {
+    let meta = ProviderMeta {
+        name: kind.into(),
+        label: label.into(),
+        kind: kind.into(),
+        api_base: base.map(str::to_string),
+        key_env: key_env.map(str::to_string),
+        auth: auth.into(),
+        default_model: (!default_model.is_empty()).then(|| default_model.to_string()),
+        lists_models: list.is_some(),
+        featured: strings(featured),
+        note: (!note.is_empty()).then(|| note.to_string()),
+        custom: false,
+    };
+    (kind.to_string(), Factory { make, list, api_base: None, key_env: None, meta })
+}
+
+fn list_responses(c: &Config) -> Result<Vec<ModelInfo>, String> {
+    models::list_openai(c, responses::DEFAULT_BASE, "OPENAI_API_KEY")
+}
+
+fn list_chat(c: &Config) -> Result<Vec<ModelInfo>, String> {
+    models::list_openai(c, chat::DEFAULT_BASE, "OPENAI_API_KEY")
+}
+
+/// The seven built-in providers.
+fn builtins() -> Vec<(String, Factory)> {
+    vec![
+        builtin(responses::NAME, "OpenAI", |c| Ok(Box::new(responses::Responses::new(c))), Some(list_responses),
+                Some(responses::DEFAULT_BASE), Some("OPENAI_API_KEY"), "key", "gpt-6-astra", OPENAI_MODELS,
+                "OpenAI's Responses API."),
+        builtin(chat::NAME, "OpenAI-compatible (Chat Completions)", |c| Ok(Box::new(chat::Chat::new(c))), Some(list_chat),
+                Some(chat::DEFAULT_BASE), Some("OPENAI_API_KEY"), "optional-key", "gpt-6-astra", OPENAI_MODELS,
+                "Any API that speaks Chat Completions; set its address in API base URL."),
+        builtin(anthropic::NAME, "Anthropic", |c| Ok(Box::new(anthropic::Anthropic::new(c))), Some(models::list_anthropic),
+                Some(anthropic::DEFAULT_BASE), Some("ANTHROPIC_API_KEY"), "key", "claude-opus-5-5", CLAUDE_MODELS,
+                "Anthropic's Messages API."),
+        builtin(bedrock::NAME, "Amazon Bedrock", |c| Ok(Box::new(bedrock::Bedrock::new(c))), Some(models::list_bedrock),
+                None, Some("AWS_BEARER_TOKEN_BEDROCK"), "cloud", bedrock::DEFAULT_MODEL, &[],
+                "Signs in with your AWS credentials; the list is for the configured region."),
+        builtin(vertex::NAME, "Google Cloud Vertex AI", |c| Ok(Box::new(vertex::Vertex::new(c))), None, None, None, "cloud",
+                vertex::DEFAULT_MODEL, &["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gemini-4-carbon", "gemini-2.5-pro", "gemini-2.5-flash"],
+                "Signs in with your Google Cloud credentials. Vertex doesn't list models here: type any model it serves."),
+        builtin(chatgpt::NAME, "ChatGPT plan", |c| Ok(Box::new(chatgpt::ChatGpt::new(c))), None, None, None, "account",
+                chatgpt::DEFAULT_MODEL, &["gpt-6.2-sol", "gpt-6.2-astra"], "Uses your ChatGPT plan after `leeway login`."),
+        builtin(azure::NAME, "Azure OpenAI", |c| Ok(Box::new(azure::Azure::new(c))), None, None, Some("AZURE_OPENAI_API_KEY"),
+                "cloud", azure::DEFAULT_MODEL, &[],
+                "The model is the name of your deployment; Azure doesn't list deployments here, so add them under providers in config.json."),
+    ]
+}
+
+/// Well-known Chat Completions services, each with its own address and key variable.
+/// (name, label, base URL, key variable, auth, default model, featured models)
+const PRESETS: &[(&str, &str, &str, &str, &str, &str, &[&str])] = &[
+    ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "key", "", &[]),
+    ("gemini", "Google Gemini API", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "key", "gemini-4-carbon",
+     &["gemini-4-carbon", "gemini-2.5-pro", "gemini-2.5-flash"]),
+    ("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY", "key", "deepseek-chat", &["deepseek-chat", "deepseek-reasoner"]),
+    ("xai", "xAI", "https://api.x.ai/v1", "XAI_API_KEY", "key", "grok-4", &["grok-4"]),
+    ("mistral", "Mistral", "https://api.mistral.ai/v1", "MISTRAL_API_KEY", "key", "", &[]),
+    ("groq", "Groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "key", "", &[]),
+    ("together", "Together AI", "https://api.together.xyz/v1", "TOGETHER_API_KEY", "key", "", &[]),
+    ("fireworks", "Fireworks AI", "https://api.fireworks.ai/inference/v1", "FIREWORKS_API_KEY", "key", "", &[]),
+    ("ollama", "Ollama (this computer)", "http://localhost:11434/v1", "OLLAMA_API_KEY", "optional-key", "", &[]),
+    ("lmstudio", "LM Studio (this computer)", "http://localhost:1234/v1", "LMSTUDIO_API_KEY", "optional-key", "", &[]),
+];
+
+/// A provider that speaks `base`'s API with its own address, key variable and models.
+fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_env: Option<String>, auth: Option<&str>,
+         default_model: Option<String>, featured: Vec<String>, custom: bool) -> Factory {
+    let meta = ProviderMeta {
+        name: name.into(),
+        label: label.into(),
+        kind: base.meta.kind.clone(),
+        api_base: api_base.clone().or_else(|| base.meta.api_base.clone()),
+        key_env: key_env.clone().or_else(|| base.meta.key_env.clone()),
+        auth: auth.map(str::to_string).unwrap_or_else(|| base.meta.auth.clone()),
+        default_model,
+        lists_models: base.list.is_some(),
+        featured,
+        note: None,
+        custom,
+    };
+    Factory { make: base.make, list: base.list, api_base, key_env, meta }
+}
+
+/// Every provider this plugin registers for `config`: the built-ins, the presets, then those under `providers` in
+/// config.json (which may replace a preset of the same name).
+fn all(config: &Config) -> Vec<(String, Factory)> {
+    let mut out = builtins();
+    let chat = out.iter().find(|(n, _)| n == chat::NAME).map(|(_, f)| f.clone()).expect("openai-chat is built in");
+    for (name, label, base, env, auth, default, featured) in PRESETS {
+        let mut f = alias(name, &chat, label, Some(base.to_string()), Some(env.to_string()), Some(auth),
+                          (!default.is_empty()).then(|| default.to_string()), strings(featured), false);
+        f.meta.note = Some(format!("Chat Completions at {base}, with the key in {env}."));
+        out.push((name.to_string(), f));
+    }
+    for e in catalog::provider_entries(config) {
+        let Some(kind) = e.kind.as_deref() else { continue };
+        let Some(base) = out.iter().find(|(n, _)| n == kind).map(|(_, f)| f.clone()) else { continue };
+        let featured: Vec<String> = e.models.iter().map(|m| m.id.clone()).collect();
+        let default = e.default_model.clone().or_else(|| featured.first().cloned()).or_else(|| base.meta.default_model.clone().filter(|_| e.api_base.is_none()));
+        let mut f = alias(&e.name, &base, e.label.as_deref().unwrap_or(&e.name), e.api_base.clone().or(base.api_base.clone()),
+                          e.api_key_env.clone().or(base.key_env.clone()), None, default, featured, true);
+        f.meta.note = Some(format!("Defined in config.json; speaks {}.", base.meta.kind));
+        out.retain(|(n, _)| n != &e.name);
+        out.push((e.name.clone(), f));
+    }
+    out
+}
+
+/// Registers the built-in providers, the presets for well-known services, and the providers config.json defines.
 pub struct BuiltinProviders;
 
 impl Plugin for BuiltinProviders {
@@ -52,38 +210,15 @@ impl Plugin for BuiltinProviders {
     }
 
     fn description(&self) -> &str {
-        "OpenAI Responses, OpenAI-compatible Chat Completions, Anthropic Messages, Amazon Bedrock, Google Vertex AI, Azure OpenAI and ChatGPT sign-in"
+        "OpenAI Responses, OpenAI-compatible Chat Completions (with presets for OpenRouter, Gemini, DeepSeek, xAI, \
+         Mistral, Groq, Together, Fireworks, Ollama and LM Studio), Anthropic Messages, Amazon Bedrock, Google Vertex \
+         AI, Azure OpenAI and ChatGPT sign-in"
     }
 
-    fn register(&self, r: &mut Registry, _config: &Config) -> anyhow::Result<()> {
-        r.add_provider(
-            responses::NAME,
-            Arc::new(Factory { make: |c| Ok(Box::new(responses::Responses::new(c))), default_model: "gpt-6-astra" }),
-        );
-        r.add_provider(
-            chat::NAME,
-            Arc::new(Factory { make: |c| Ok(Box::new(chat::Chat::new(c))), default_model: "gpt-6-astra" }),
-        );
-        r.add_provider(
-            anthropic::NAME,
-            Arc::new(Factory { make: |c| Ok(Box::new(anthropic::Anthropic::new(c))), default_model: "claude-opus-5-5" }),
-        );
-        r.add_provider(
-            bedrock::NAME,
-            Arc::new(Factory { make: |c| Ok(Box::new(bedrock::Bedrock::new(c))), default_model: bedrock::DEFAULT_MODEL }),
-        );
-        r.add_provider(
-            vertex::NAME,
-            Arc::new(Factory { make: |c| Ok(Box::new(vertex::Vertex::new(c))), default_model: vertex::DEFAULT_MODEL }),
-        );
-        r.add_provider(
-            chatgpt::NAME,
-            Arc::new(Factory { make: |c| Ok(Box::new(chatgpt::ChatGpt::new(c))), default_model: chatgpt::DEFAULT_MODEL }),
-        );
-        r.add_provider(
-            azure::NAME,
-            Arc::new(Factory { make: |c| Ok(Box::new(azure::Azure::new(c))), default_model: azure::DEFAULT_MODEL }),
-        );
+    fn register(&self, r: &mut Registry, config: &Config) -> anyhow::Result<()> {
+        for (name, f) in all(config) {
+            r.add_provider(name, Arc::new(f));
+        }
         Ok(())
     }
 }
@@ -100,4 +235,57 @@ pub(crate) fn merge_extra(body: &mut serde_json::Value, extra: Option<&serde_jso
 /// A `data:` URL for an image part.
 pub(crate) fn data_url(mime: &str, data: &str) -> String {
     format!("data:{mime};base64,{data}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn registry(config: &Config) -> Registry {
+        let mut r = Registry::new();
+        r.install(&BuiltinProviders, config).unwrap();
+        r
+    }
+
+    #[test]
+    fn presets_and_config_providers_are_registered() {
+        let config = Config::layered(&[json!({"providers": {
+            "work": {"type": "openai-chat", "label": "Work gateway", "api_base": "https://llm.work/v1", "api_key_env": "WORK_KEY",
+                     "models": {"big": {"context_window": 200000}}},
+            "groq": {"type": "openrouter", "api_key_env": "MY_GROQ"},
+            "anthropic": {"models": ["claude-extra"]}
+        }})])
+        .unwrap();
+        let r = registry(&config);
+        let names = r.provider_names();
+        for n in ["openai-responses", "anthropic", "openrouter", "ollama", "gemini", "work", "groq"] {
+            assert!(names.contains(&n.to_string()), "{n} in {names:?}");
+        }
+        let or = r.provider_meta("openrouter").unwrap();
+        assert_eq!((or.kind.as_str(), or.api_base.as_deref(), or.key_env.as_deref()), ("openai-chat", Some("https://openrouter.ai/api/v1"), Some("OPENROUTER_API_KEY")));
+        assert!(or.lists_models && !or.custom);
+        let work = r.provider_meta("work").unwrap();
+        assert_eq!((work.label.as_str(), work.default_model.as_deref(), work.custom), ("Work gateway", Some("big"), true));
+        // A config entry can take a preset's place and keep its address.
+        let groq = r.provider_meta("groq").unwrap();
+        assert_eq!((groq.api_base.as_deref(), groq.key_env.as_deref()), (Some("https://openrouter.ai/api/v1"), Some("MY_GROQ")));
+        // The provider is built: a model call isn't made here.
+        let mut c = config.clone();
+        c.provider = "work".into();
+        assert!(r.provider(&c).is_ok());
+        // An entry without a type only adds models (the catalog merges them).
+        let list = catalog::models(&r, &config, "anthropic", catalog::Fetch::Never).unwrap();
+        assert!(list.models.iter().any(|m| m.id == "claude-extra"));
+        assert!(list.models.iter().any(|m| m.id == "claude-opus-5-5" && m.pricing.is_some()));
+    }
+
+    #[test]
+    fn providers_that_cant_list_say_so() {
+        let r = registry(&Config::default());
+        let vertex = r.provider_meta("vertex").unwrap();
+        assert!(!vertex.lists_models && !vertex.featured.is_empty());
+        let e = r.provider_factory("vertex").unwrap().list_models(&Config::default()).unwrap_err();
+        assert!(e.contains("doesn't list"));
+    }
 }

@@ -60,7 +60,7 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway login [SERVICE]` | Signs in with a ChatGPT account (the default service). `--status` shows who is signed in, `--new` adds another account, `--account EMAIL` signs one back in, `--no-browser` prints the address. For `aws`, `gcloud`, `azure`, `anthropic`, `google` or `copilot` it explains how that service signs in, or why Leeway doesn't offer it. See [Providers](providers.md#signing-in-with-an-account). |
 | `leeway logout` | Signs out of ChatGPT: revokes the sign-in and forgets its tokens. |
 | `leeway serve [--port N] [--no-browser]` | Starts the [web app](desktop.md#web-app) on `127.0.0.1` and opens it in your browser. |
-| `leeway acp [--allow-all]` | Serves the Agent Client Protocol on stdin and stdout, for editors that run Leeway as their agent (see [below](#editors-acp)). |
+| `leeway acp [--allow-all]` | Serves the Agent Client Protocol on stdin and stdout, for editors that run Leeway as their agent (see [below](#editors-acp)). `--login` signs in with ChatGPT and exits, which is what an editor's sign-in runs. |
 
 `skills`, `providers` and `config` apply the flags you pass, so `leeway --provider anthropic config` shows the
 settings with that provider and its default model, and `leeway --plugin example skills` includes the skills the
@@ -129,13 +129,41 @@ With `-p --json`, stdout carries one JSON object per line:
 ## Editors (ACP)
 
 `leeway acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com) (version 1) on stdin and stdout, so
-an editor that supports ACP can run Leeway as its agent. Point the editor at the `leeway` binary with the argument
-`acp`. Sessions are the same as the CLI's, so one started in the editor can be resumed with `leeway --resume`.
+an editor that supports ACP can run Leeway as its agent. In the editor's setting for a custom agent, give the
+command `leeway` with the argument `acp` (and any flags, such as `--provider`).
 
-The editor can start, load (the transcript is replayed), prompt (text, images and resources) and cancel sessions,
-and pass its own MCP servers. Each tool call is reported as it starts and ends, and, unless you pass `--allow-all`,
-the editor is asked for permission first. Flags such as `--provider`, `--model` and `--plugin` apply to every
-session.
+Sessions are the same as the CLI's, so one started in the editor can be resumed with `leeway --resume`, and the
+other way round. Flags such as `--provider`, `--model` and `--plugin` apply to every session; a session's own
+settings fill in the rest when it is loaded again.
+
+What the editor gets:
+
+- **Sessions:** new, load (the conversation is replayed into the editor), resume (no replay), list (with titles,
+  filtered by folder), fork (a copy to try something else in), close and delete. Loading, resuming or forking a
+  session needs the folder it was started in. Extra folders the editor adds to the workspace are passed on to the
+  model and kept with the session.
+- **Prompts:** text, images (inline or as `file://` links), embedded files and file links. Other attached files are
+  saved in the session directory, and the model is told where. Text marked for the person only stays out of the
+  model's context.
+- **Model, effort and mode pickers:** the model list has the current model, each provider's default model, and any
+  `"provider/model"` strings in a `models` list in `config.json`. Effort sets `reasoning_effort` (`default` leaves it
+  to the provider). A change made during a turn applies at the next prompt, and is saved with the session.
+- **Modes:** "Ask" asks the editor before each tool call (allow once or always, reject once or always); "Allow all"
+  runs them. Sessions start in "Ask" unless you pass `--allow-all`.
+- **Tool calls** are reported as they wait, run and end, with the command, its folder and its output.
+- **Slash commands:** `/compact`, `/undo`, and each skill as `/<skill name>` with optional words after it.
+- **After each turn:** the tokens used, the context size against `context_window` and the cost when it is known,
+  and the session's title. Retries while the API is busy are shown in the session's details.
+- **Stopping and steering:** the editor can cancel a turn, and can send a message to a turn that is still running
+  (`_session/steering`); the model sees it before its next step.
+- **MCP servers** the editor passes (stdio and HTTP) are added to the session's own. SSE servers are refused with an
+  error, as Leeway's MCP client doesn't speak SSE.
+- **Signing in:** Leeway uses the API key or ChatGPT account your settings name. An editor that can run a terminal
+  offers "Sign in with ChatGPT", which runs `leeway acp --login`. When the API rejects the key, the prompt fails with
+  ACP's "authentication required" error.
+
+Leeway doesn't use the editor's file and terminal methods: the model works with its own tools in the session's
+folder, as in the CLI.
 
 ## Statuses and exit codes
 

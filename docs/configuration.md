@@ -92,7 +92,7 @@ a session starts, and every tool it lists becomes a tool the model can call, nam
 Optional per server: `cwd`, `startup_timeout_s` (default 30), `tool_timeout_s` (default 600), `tools` (only these
 tool names), `mode` (see below) and `enabled`. A server that fails to start is reported and the session goes on
 without it. `leeway mcp` starts each server and lists its tools, its mode and whether it is signed in, to check a
-setup. Plugin folders can bring their own servers, and editors using `leeway acp` can pass theirs.
+setup. Plugin folders can bring their own servers, and editors using `leeway acp` can pass theirs (stdio and HTTP).
 
 `${NAME}` in `env`, `headers` and `oauth` values is replaced with the environment variable NAME when the session
 starts, so secrets can stay out of `config.json` (`$${` is a literal `${`). An unset variable stops that server

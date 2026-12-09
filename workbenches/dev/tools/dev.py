@@ -221,7 +221,10 @@ def panel_changes():
     note = f"On {branch}: {len(items)} file{'s' if len(items) != 1 else ''} changed"
     if added or removed:
         note += f", +{added} −{removed}"
-    out = {"items": items, "note": note, "empty": f"On {branch}, nothing has changed since the last commit."}
+    # The app draws this button: it opens the review of the changes, where branches can be compared too.
+    actions = [{"label": "Review changes", "open": "review"}]
+    out = {"items": items, "note": note, "empty": f"On {branch}, nothing has changed since the last commit.",
+           "actions": actions}
     if has_head:
         out["review"] = {"base": "HEAD", "head": None}
     return out

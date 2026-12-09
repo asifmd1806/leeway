@@ -23,7 +23,9 @@ export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const right = useApp((s) => s.right);
   const benches = useWb((s) => s.session.length);
-  const showRight = right === "activity" || (right === "workbench" && benches > 0);
+  // The activity panel waits for the session itself: a new chat has none until its first message.
+  const session = useApp((s) => !!s.sessionId);
+  const showRight = (right === "activity" && session) || (right === "workbench" && benches > 0);
   const page = useApp((s) => s.page);
   const reduce = lookOf(useApp((s) => s.info?.settings?.appearance)).reduce_motion;
   useShortcuts();
@@ -35,7 +37,7 @@ export function App() {
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <Rail />
             <AnimatePresence initial={false}>
-              {sidebarOpen && (
+              {sidebarOpen && !page && (
                 <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
                   <Sidebar />
                 </motion.div>

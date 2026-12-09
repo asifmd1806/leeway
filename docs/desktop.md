@@ -159,30 +159,36 @@ Settings > Session has the choices about sessions:
 The activity button at the right of the title bar (Ctrl+Alt+B, Cmd+Alt+B on a Mac) shows or hides the activity panel
 on the right of the session. It shows only this session's details; the session's workbenches have a panel of their
 own (see [Workbenches](#workbenches)), and opening one panel closes the other. The app remembers which one was open.
-On a narrow window it lies over the transcript. It has five parts, each of which folds:
+A new chat has no activity until its first message starts the session, so until then the button is greyed out and
+the panel stays hidden; it comes up on its own once the session exists, if it was open before. On a narrow window it
+lies over the transcript. It has five parts, each of which folds:
 
-- **Session:** the session's ID, its working folder (by name; point at it for the whole path) and when it started. A
-  new session gets its ID with its first message.
+- **Memory files:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size.
+  Files the agent created or changed in this session are tagged, and files it removed are listed struck through.
+  The info icon after a name says what the file is and, for a changed file, in which turn. With no memory files,
+  the part says only that the agent keeps notes there that later sessions read.
+- **Session:** the session's ID, its working folder (by name; point at it for the whole path) and when it started.
 - **Sources:** the project's source folders, which the agent reads besides its working folder, each by name with
   where it is after it.
 - **Instructions:** each `AGENTS.md` sent at the start of the session, yours (`~/.leeway/AGENTS.md`), the project's
-  (the working folder, its git root and each source folder) or a workbench's, with the folder it came from and its
-  size. Click one to read all of it.
-- **Memory:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size. Files the
-  agent created or changed in this session are tagged (point at one for the turn), and files it removed are listed
-  struck through. Click a file to read all of it. Then comes the memory folder itself.
+  (the working folder, its git root and each source folder) or a workbench's, by name with a size tag such as
+  "~190 tokens". The info icon after the name says which kind it is, for example workbench instructions sent with
+  the first message.
 - **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
   tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
-  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools, memory
-  files, skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list
-  is empty.
+  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools,
+  skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list is
+  empty.
 
-Each row is one line. Folders and paths have open and copy buttons, which show when you point at the row.
+Each row is one line. Folders have open and copy buttons, which show when you point at the row.
 
-Clicking an instruction or memory file opens it in a window of its own, however long it is: formatted as Markdown,
-or as plain text, with its full path, its size and buttons to copy the text or the path and to open its folder. An
-instruction file shows what was sent with the first message. A memory file is read from the memory folder when you
-open it, so it shows the file as it is now, up to 4 MB.
+Clicking a memory or instruction file opens it in a window of its own, however long it is, as a Markdown preview
+(other files as plain text), with its kind and size and buttons to edit it, copy its text and open the folder it's
+in. **Edit** swaps the preview for the file's text; **Save** (Ctrl+S, Cmd+S on a Mac) writes the file, and Cancel or
+Escape leaves it as it was. Only the session's own memory files and the instruction files it was sent can be saved,
+and only files that are already there. An instruction file shows what was sent with the first message; an edit to it
+reaches new sessions, not this one. A memory file is read from the memory folder when you open it, so it shows the
+file as it is now, up to 4 MB, and the panel's sizes update when you save it.
 
 The sizes are estimates at about four characters a token, counted on the text Leeway sends; the provider's own count
 for the last request is shown under the bar, and it is usually somewhat higher. The auto-compact buffer is the part
@@ -212,6 +218,10 @@ a click puts one in the message box. Panels refresh when the panel opens, after 
 ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 
+Dev's **Review changes** button opens a review of the repository's changes in the main column: pick a base and a
+side to compare (a branch, a commit, the working tree or the staged changes) and read the diff file by file, unified
+or side by side. **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
+
 ## Plugins
 
 **Settings > Plugins** adds marketplaces (GitHub `owner/repo`, a git address, a folder or a `marketplace.json`
@@ -225,13 +235,18 @@ they would run, and they stay off until you press **Allow hooks**. Changes apply
 
 A thin rail of icons runs down the left edge. From the top:
 
-- **Sidebar** opens and closes the sidebar (below). It is closed when the app opens; Ctrl+B (Cmd+B on macOS) does
-  the same.
-- **New chat** starts a session in the project on screen or of the open session, or else asks for a folder to work
+- **Conversations** shows the chat. On the chat it opens and closes the sidebar (below), which is closed when the app
+  opens; Ctrl+B (Cmd+B on macOS) does the same. The sidebar shows only with the chat, not on the other pages.
+- **+** starts a new conversation in the project on screen or of the open session, or else asks for a folder to work
   in.
-- **Projects** opens the projects page in the main column. Pressing it again goes back to the open session.
-- **Commands** opens the command list (Ctrl+K, Cmd+K on a Mac), which also opens [Bookmarks](#bookmarks).
-- **Theme** and **Settings** sit at the bottom.
+- **Projects** opens the projects page in the main column.
+- **Plugins and skills** opens a page listing every skill new sessions get (yours, the project's, a workbench's or a
+  plugin's, each with **Use** to start a message with it), the plugins installed from marketplaces and Leeway's own,
+  each with a switch, and the installed workbenches.
+- **Workbench panels:** with a session open, one button for each panel of its workbenches (Changes, Tests, Files and
+  so on) opens that panel on the right; pressing it again closes it.
+- **Theme** and **Settings** sit at the bottom. The command list (Ctrl+K, Cmd+K on a Mac) opens with its keys and
+  also has [Bookmarks](#bookmarks).
 
 The sidebar lists your chats the way you file them, top to bottom:
 
@@ -287,9 +302,10 @@ files sections, and `leeway --project NAME` starts a session in one (see the [CL
 
 ## Appearance
 
-Settings (Ctrl+, or Cmd+,) has six sections: Model, Session (see [Session settings](#session-settings)),
-Appearance, Tools & plugins (plugin folders and MCP server sign-ins), Workbenches (see [Workbenches](#workbenches))
-and Plugins (see [Plugins](#plugins)).
+Settings (Ctrl+, or Cmd+,) lists its sections down the left side and shows the chosen one on the right:
+General (Default model, Session (see [Session settings](#session-settings)), Appearance), Models (Providers,
+Subagent models) and Extensions (Plugins (see [Plugins](#plugins)), MCP servers with their sign-ins, Workbenches
+(see [Workbenches](#workbenches))). On a narrow window the list shrinks to icons.
 Appearance has:
 
 - **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button near the bottom of the
@@ -445,16 +461,16 @@ to `models` in config.json, or set it in Settings for new sessions.
 
 ## Providers and models
 
-Settings > Providers lists every provider Leeway knows, with a dot for those that are ready to use. Pick one to see its
+Settings > Providers lists every provider Leeway knows, those ready to use first. Pick one to see its
 address, how it signs in, a box to save its API key, and its models: context size, output limit and price per million
 tokens in a table, and, when you open a model, everything known about it (cached and long-prompt prices, whether it
 reasons, calls tools and reads images, and where the details came from). The list comes from the provider's API and
 is kept for a day; Refresh fetches it again. See [Model lists](providers.md#model-lists) for where each detail comes
 from.
 
-From an open model, **Use for new sessions** sets it on the Model tab, and **Set as Fast**, **Set as Standard** and
-**Set as Deep thinking** pick it for a [subagent tier](subagents.md). The three tiers sit at the top of the tab, each
-with its model and reasoning effort. These picks are saved with the dialog's Save; a key is saved straight away.
+From an open model, **Use for new sessions** makes it the default model, and **Fast**, **Standard** and **Deep
+thinking** pick it for a [subagent tier](subagents.md). Settings > Subagent models shows the three tiers, each with
+its model and reasoning effort. These picks are saved with the dialog's Save; a key is saved straight away.
 
 ## Settings and keys
 
@@ -495,7 +511,7 @@ The look lives in `src/styles/index.css` as CSS variables: colours (`--bg`, `--s
 variables. Code colors are blocks of `--code-*` variables, one for each palette and theme
 (`[data-code="vivid"][data-scheme="dark"]`); a new palette is two more blocks and an entry in `CODE_THEMES` in
 `appearance.ts` and in `settings.rs`. A new Settings section is a pane in `src/components/settings/` and an entry in
-`PANES` in `SettingsDialog.tsx`.
+`SECTIONS` in `sections.ts`, with its pane added in `SettingsDialog.tsx`.
 
 The backend registers its own `Hook` (the same extension point plugins use) to report the meter and to hold tool
 calls for approval. To offer another compiled-in plugin in the desktop app, add it to `catalog()` in

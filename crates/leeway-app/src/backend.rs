@@ -270,6 +270,8 @@ pub struct Opened {
     pub workbenches: Vec<String>,
     /// The models the message box's picker offers, the session's own first.
     pub models: Vec<ModelChoice>,
+    /// The project's source folders the session was given, besides its working folder.
+    pub source_dirs: Vec<String>,
 }
 
 /// A model the message box's picker offers: `provider/model`.
@@ -329,7 +331,11 @@ struct Open {
     tx: Sender<Cmd>,
     shared: Arc<Shared>,
     workdir: PathBuf,
+    /// The session's source folders, which the review panel may also read.
+    sources: Vec<PathBuf>,
     workbenches: Vec<String>,
+    /// The session's project, by id.
+    project: Option<String>,
 }
 
 pub struct Backend {
@@ -891,7 +897,9 @@ impl Backend {
             tx,
             shared,
             workdir: PathBuf::from(&opened.workdir),
+            sources: opened.source_dirs.iter().map(PathBuf::from).collect(),
             workbenches: opened.workbenches.clone(),
+            project: opened.project.clone(),
         });
         Ok(opened)
     }
@@ -944,6 +952,7 @@ impl Backend {
                 view: None,
                 workbenches,
                 models: self.model_choices(&config.provider, &config.model, &dir),
+                source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -1006,6 +1015,39 @@ impl Backend {
         leeway_core::activity::read_memory_file(Path::new(dir), path)
     }
 
+    /// Save the user's edit of a file the activity panel shows: a file already in the open session's memory folder
+    /// (`memory`, its path inside the folder) or one of the instruction files the session was sent (`path`, exactly
+    /// as the report names it). Nothing else may be written, and no file is created. A memory file's new size goes
+    /// into the report straight away; an instruction file's entry stays as the session was sent it, since the new
+    /// text only reaches sessions that start after the edit.
+    pub fn save_activity_file(&self, memory: Option<&str>, path: Option<&str>, text: &str) -> Res<()> {
+        let activity = self.session_activity()?;
+        if let Some(rel) = memory.filter(|m| !m.is_empty()) {
+            let dir = activity["memory"]["dir"].as_str().filter(|d| !d.is_empty()).ok_or_else(|| "memory is off for this session".to_string())?;
+            leeway_core::activity::write_memory_file(Path::new(dir), rel, text)?;
+            let files = serde_json::to_value(leeway_core::activity::memory_files(Path::new(dir))).map_err(err)?;
+            if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+                if let Some(a) = open.shared.activity.lock().map_err(err)?.as_mut() {
+                    a["memory"]["files"] = files;
+                }
+            }
+            return Ok(());
+        }
+        let path = path.map(str::trim).filter(|p| !p.is_empty()).ok_or("no file given")?;
+        let sent = activity["instructions"].as_array().into_iter().flatten().any(|f| f["path"].as_str() == Some(path));
+        if !sent {
+            return Err(format!("{path} is not one of this session's instruction files"));
+        }
+        let meta = std::fs::metadata(path).map_err(|_| format!("{path} is no longer there"))?;
+        if !meta.is_file() {
+            return Err(format!("{path} is not a file"));
+        }
+        if text.len() as u64 > leeway_core::activity::FULL_TEXT_BYTES {
+            return Err(format!("the new text of {path} is too large to save here"));
+        }
+        std::fs::write(path, text).map_err(|e| format!("{path}: {e}"))
+    }
+
     /// Show one of the open session's folders in the file manager (see [`crate::reveal`]). Desktop only: it is not
     /// among [`Backend::call`]'s commands, so the web app's server can't be asked for it.
     pub fn open_folder(&self, path: &str) -> Res<()> {
@@ -1029,6 +1071,68 @@ impl Backend {
             return Err(format!("{path} is not one of {}'s folders", p.name));
         }
         crate::reveal::open(&want)
+    }
+
+    /// The open session's folders: its working folder, then its source folders. The review panel reads only these.
+    pub(crate) fn session_folders(&self) -> Res<Vec<PathBuf>> {
+        let open = self.open.lock().map_err(err)?;
+        let open = open.as_ref().ok_or("no session is open")?;
+        let mut out = vec![open.workdir.clone()];
+        out.extend(open.sources.iter().filter(|s| **s != open.workdir).cloned());
+        Ok(out)
+    }
+
+    /// The Dev workbench's review panel: branches, the files that differ between two sides and one file's diff.
+    /// See [`crate::review`] for the actions.
+    pub fn review(&self, action: &str, args: Value) -> Res<Value> {
+        crate::review::run(self, action, &args)
+    }
+
+    /// The open session's folders for the Dev workbench's Files view (see [`crate::files`]): a project's own folders,
+    /// on whichever computer they are, or the session's working folder and source folders.
+    fn file_roots(&self) -> Res<Vec<crate::files::Root>> {
+        let (workdir, project) = {
+            let open = self.open.lock().map_err(err)?;
+            let open = open.as_ref().ok_or("no session is open")?;
+            (open.workdir.clone(), open.project.clone())
+        };
+        let mut folders: Vec<(project::Folder, &str)> = vec![];
+        if let Some(p) = project.and_then(|id| Projects::load(&project::default_path()).ok()?.get(&id).cloned()) {
+            folders.push((p.workdir.clone(), "working"));
+            folders.extend(p.sources.iter().map(|f| (f.clone(), "source")));
+        } else {
+            folders.push((project::Folder::local(workdir), "working"));
+            let activity = self.session_activity().unwrap_or(Value::Null);
+            for d in activity["source_dirs"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                folders.push((project::Folder::local(d), "source"));
+            }
+        }
+        Ok(crate::files::roots(&folders))
+    }
+
+    /// The Dev workbench's Files view: `roots`, `list {root, path}`, `read {root, path}`,
+    /// `save {root, path, text, crlf, version, force}` and `find {query}`. Paths are inside a root, with `/`.
+    pub fn files(&self, action: &str, args: Value) -> Res<Value> {
+        use crate::files;
+        let roots = self.file_roots()?;
+        let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let b = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let root = args.get("root").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let to = |v: Result<Value, serde_json::Error>| v.map_err(err);
+        match action {
+            "roots" => to(serde_json::to_value(roots.iter().map(|r| &r.info).collect::<Vec<_>>())),
+            "list" => to(serde_json::to_value(files::list(&roots, root, &s("path"))?)),
+            "read" => to(serde_json::to_value(files::read(&roots, root, &s("path"))?)),
+            "save" => {
+                let text = args.get("text").and_then(Value::as_str).ok_or("save needs text")?;
+                to(serde_json::to_value(files::save(&roots, root, &s("path"), text, b("crlf"), &s("version"), b("force"))?))
+            }
+            "find" => {
+                let (found, more) = files::find(&roots, &s("query"))?;
+                to(Ok(json!({"found": found, "more": more})))
+            }
+            other => Err(format!("unknown files action {other}")),
+        }
     }
 
     /// Settings' list of workbenches: the installed ones, then the ones that ship with Leeway.
@@ -1147,6 +1251,7 @@ impl Backend {
                 view: store.view_of(sid).map(str::to_string),
                 workbenches: workbench::active(&agent.config),
                 models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
+                source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -1225,6 +1330,36 @@ impl Backend {
             "error": list.error,
             "models": list.models.iter().map(catalog::to_display).collect::<Vec<_>>(),
         }))
+    }
+
+    /// Every skill a new session in the last working folder is told about, with where each comes from: the
+    /// person's own folder, a project's, a workbench or a plugin. For the window's Plugins and skills page.
+    pub fn list_skills(&self) -> Res<Value> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        let skills: Vec<Value> = probe
+            .skills(&cwd)
+            .iter()
+            .map(|k| {
+                let (kind, from) = skill_origin(&k.path, &home(), &cwd);
+                json!({
+                    "name": k.name,
+                    "description": k.description,
+                    "path": k.path.display().to_string(),
+                    "model_invocation": k.model_invocation,
+                    "kind": kind,
+                    "from": from,
+                })
+            })
+            .collect();
+        let dirs: Vec<String> = leeway_core::skills::DirSkillSource::standard(&cwd, cfg.load_project_files)
+            .dirs
+            .iter()
+            .map(|d| d.display().to_string())
+            .collect();
+        Ok(json!({ "workdir": cwd.display().to_string(), "skills": skills, "dirs": dirs }))
     }
 
     /// Switch the open session to `value` ("provider/model"), from the next model call on. A session that has not
@@ -1735,6 +1870,7 @@ impl Backend {
                 let a: ProviderModels = arg(&args)?;
                 self.provider_models(&a.provider, a.refresh)
             }
+            "list_skills" => self.list_skills(),
             "session_activity" => out(self.session_activity()?),
             "memory_file" => {
                 #[derive(Deserialize)]
@@ -1742,6 +1878,18 @@ impl Backend {
                     path: String,
                 }
                 out(self.memory_file(&arg::<A>(&args)?.path)?)
+            }
+            "save_activity_file" => {
+                #[derive(Deserialize)]
+                struct A {
+                    #[serde(default)]
+                    memory: Option<String>,
+                    #[serde(default)]
+                    path: Option<String>,
+                    text: String,
+                }
+                let a: A = arg(&args)?;
+                out(self.save_activity_file(a.memory.as_deref(), a.path.as_deref(), &a.text)?)
             }
             "list_workbenches" => out(self.list_workbenches()),
             "install_workbench" => {
@@ -1759,6 +1907,26 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.plugin_market(&a.action, a.args)
+            }
+            "review" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.review(&a.action, a.args)
+            }
+            "files" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.files(&a.action, a.args)
             }
             "workbench_panel" => {
                 let a: PanelArgs = arg(&args)?;
@@ -1855,9 +2023,53 @@ fn check_dir(workdir: &str) -> Res<PathBuf> {
     p.canonicalize().map_err(err)
 }
 
+
+/// Where a skill's SKILL.md lives, as (kind, name): `yours` (~/.leeway/skills), `workbench`, `plugin` (installed
+/// from a marketplace, or a plugin folder) or `project` (the working folder's `.agents` or `.leeway`).
+fn skill_origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
+    let first = |base: PathBuf| path.strip_prefix(&base).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().to_string());
+    if path.starts_with(home.join("skills")) {
+        return ("yours", String::new());
+    }
+    if let Some(w) = first(home.join("workbenches")) {
+        return ("workbench", w);
+    }
+    // A plugin from a marketplace sits in .../installed-plugins/MARKETPLACE/NAME/.
+    let comps: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+    if let Some(i) = comps.iter().position(|c| c == "installed-plugins") {
+        if comps.len() > i + 2 {
+            return ("plugin", format!("{}@{}", comps[i + 2], comps[i + 1]));
+        }
+    }
+    if let Some(p) = first(home.join("plugins")) {
+        return ("plugin", p);
+    }
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if real.starts_with(&cwd) || leeway_core::skills::git_root(&cwd).is_some_and(|r| real.starts_with(r)) {
+        return ("project", String::new());
+    }
+    ("other", String::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skill_origin_names_where_a_skill_comes_from() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let cwd = tmp.path().join("work");
+        std::fs::create_dir_all(cwd.join(".agents/skills/a")).unwrap();
+        let o = |p: PathBuf| skill_origin(&p, &home, &cwd);
+        assert_eq!(o(home.join("skills/a/SKILL.md")), ("yours", String::new()));
+        assert_eq!(o(home.join("workbenches/dev/skills/a/SKILL.md")), ("workbench", "dev".into()));
+        assert_eq!(o(home.join("installed-plugins/market/review/skills/a/SKILL.md")), ("plugin", "review@market".into()));
+        assert_eq!(o(home.join("plugins/mine/skills/a/SKILL.md")), ("plugin", "mine".into()));
+        assert_eq!(o(cwd.join(".agents/skills/a/SKILL.md")), ("project", String::new()));
+        assert_eq!(o(tmp.path().join("elsewhere/a/SKILL.md")).0, "other");
+    }
 
     #[test]
     fn mcp_info_says_which_servers_take_a_sign_in() {

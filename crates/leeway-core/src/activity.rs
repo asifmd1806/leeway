@@ -108,6 +108,17 @@ pub const FULL_TEXT_BYTES: u64 = 4 * 1024 * 1024;
 /// [`memory_files`] lists it), for a display that shows a file in full. The path may not leave the folder: absolute
 /// paths, `..` and links that point outside are refused.
 pub fn read_memory_file(dir: &Path, rel: &str) -> Result<String, String> {
+    let (full, meta) = memory_file_path(dir, rel)?;
+    if meta.len() > FULL_TEXT_BYTES {
+        return Err(format!("{rel} is {} MB, too large to show here", meta.len().div_ceil(1024 * 1024)));
+    }
+    let bytes = std::fs::read(&full).map_err(|e| format!("{rel}: {e}"))?;
+    String::from_utf8(bytes).map_err(|_| format!("{rel} is not a text file"))
+}
+
+/// Where the existing file `rel` in the memory folder `dir` is, resolved, with its metadata. The path may not leave
+/// the folder: absolute paths, `..` and links that point outside are refused, and so is anything that isn't a file.
+fn memory_file_path(dir: &Path, rel: &str) -> Result<(PathBuf, std::fs::Metadata), String> {
     let inner = Path::new(rel);
     let plain = !rel.is_empty() && inner.components().all(|c| matches!(c, std::path::Component::Normal(_)));
     if !plain {
@@ -122,11 +133,18 @@ pub fn read_memory_file(dir: &Path, rel: &str) -> Result<String, String> {
     if !meta.is_file() {
         return Err(format!("{rel} is not a file"));
     }
-    if meta.len() > FULL_TEXT_BYTES {
-        return Err(format!("{rel} is {} MB, too large to show here", meta.len().div_ceil(1024 * 1024)));
+    Ok((full, meta))
+}
+
+/// Replace the text of the file `rel` in the memory folder `dir`, for the activity panel's file view, where the user
+/// edits a memory file by hand. Only a file that is already there may be written, by the same rules as
+/// [`read_memory_file`]: nothing outside the folder, and no new files.
+pub fn write_memory_file(dir: &Path, rel: &str, text: &str) -> Result<(), String> {
+    let (full, _) = memory_file_path(dir, rel)?;
+    if text.len() as u64 > FULL_TEXT_BYTES {
+        return Err(format!("the new text of {rel} is too large to save here"));
     }
-    let bytes = std::fs::read(&full).map_err(|e| format!("{rel}: {e}"))?;
-    String::from_utf8(bytes).map_err(|_| format!("{rel} is not a text file"))
+    std::fs::write(&full, text).map_err(|e| format!("{rel}: {e}"))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -611,6 +629,28 @@ mod tests {
         {
             std::os::unix::fs::symlink(tmp.path().join("secret.txt"), d.join("link.md")).unwrap();
             assert!(read_memory_file(&d, "link.md").is_err());
+        }
+    }
+
+    #[test]
+    fn writes_a_memory_file_in_place_and_nothing_else() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().join("memory");
+        std::fs::create_dir_all(d.join("notes")).unwrap();
+        std::fs::write(d.join("notes/a.md"), "old").unwrap();
+        std::fs::write(tmp.path().join("secret.txt"), "no").unwrap();
+        write_memory_file(&d, "notes/a.md", "new text").unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("notes/a.md")).unwrap(), "new text");
+        for bad in ["", "../secret.txt", "/etc/passwd", "notes/../../secret.txt", "notes", "new.md"] {
+            assert!(write_memory_file(&d, bad, "x").is_err(), "{bad} should be refused");
+        }
+        assert_eq!(std::fs::read_to_string(tmp.path().join("secret.txt")).unwrap(), "no");
+        assert!(!d.join("new.md").exists());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(tmp.path().join("secret.txt"), d.join("link.md")).unwrap();
+            assert!(write_memory_file(&d, "link.md", "x").is_err());
+            assert_eq!(std::fs::read_to_string(tmp.path().join("secret.txt")).unwrap(), "no");
         }
     }
 

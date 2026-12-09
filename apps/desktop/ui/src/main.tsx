@@ -4,6 +4,8 @@ import "./styles/index.css";
 import { applyAppearance, applyWidth, storedLook, storedSession } from "./lib/appearance";
 import { App } from "./App";
 import { start } from "./store/app";
+import { startReviewStore } from "./store/compare";
+import { startFiles } from "./store/files";
 import { startWorkbenches } from "./store/workbench";
 
 // The last look, so the window opens in it before the settings arrive.
@@ -17,4 +19,6 @@ createRoot(document.getElementById("root")!).render(
 );
 
 startWorkbenches();
+startReviewStore();
+startFiles();
 void start();

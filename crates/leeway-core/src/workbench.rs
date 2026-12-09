@@ -43,8 +43,14 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The views a panel can ask for. `list`: rows with a title, detail, status, badge and an expandable body.
-/// `markdown`: a document. `structure`: molecular structures (alpha-carbon traces) drawn in 3D.
-pub const VIEWS: &[&str] = &["list", "markdown", "structure"];
+/// `markdown`: a document. `structure`: molecular structures (alpha-carbon traces) drawn in 3D. `files`: the
+/// session's folders as a tree, with a file view to read and edit them. `review`: the app's own review of a
+/// repository's changes.
+pub const VIEWS: &[&str] = &["list", "markdown", "structure", "files", "review"];
+
+/// Views the app fills itself, from its own commands: their panels take no `command`. `review` picks two sides of
+/// the session's repository (branches, commits, the working tree) and shows the diff.
+pub const APP_VIEWS: &[&str] = &["files", "review"];
 
 /// How a workbench's panels sit in the side panel. `tabs` (the default): one panel at a time, a tab for each.
 /// `stack`: every panel at once, one under another, each under its title.
@@ -144,7 +150,7 @@ impl Workbench {
                 anyhow::bail!("{at}: panel {id}: view {view:?} is not one of {}", VIEWS.join(", "));
             }
             let command = p.get("command").cloned().unwrap_or(Value::Null);
-            let ok = match &command {
+            let ok = APP_VIEWS.contains(&view) || match &command {
                 Value::String(s) => !s.trim().is_empty(),
                 Value::Array(a) => !a.is_empty() && a.iter().all(Value::is_string),
                 _ => false,
@@ -501,7 +507,10 @@ mod tests {
                 "workbench": {
                     "title": "Chem", "requires": ["sh", "no-such-program-here"], "instructions": "I.md",
                     "starters": ["Hi"],
-                    "panels": [{"id": "a", "view": "markdown", "command": "echo '{\"markdown\": \"# hi\"}'", "poll_s": 0.1}]
+                    "panels": [
+                        {"id": "a", "view": "markdown", "command": "echo '{\"markdown\": \"# hi\"}'", "poll_s": 0.1},
+                        {"id": "r", "title": "Review", "view": "review"}
+                    ]
                 }
             }),
         );
@@ -519,6 +528,9 @@ mod tests {
         #[cfg(unix)]
         assert_eq!(w.run_panel("a", tmp.path(), None).unwrap(), json!({"markdown": "# hi"}));
         assert!(w.run_panel("b", tmp.path(), None).unwrap_err().contains("no panel"));
+        // The review view is the app's own: it needs no command, and there is none to run.
+        assert_eq!((info.panels[1].id.as_str(), info.panels[1].view.as_str()), ("r", "review"));
+        assert!(w.run_panel("r", tmp.path(), None).unwrap_err().contains("no command"));
     }
 
     #[test]
@@ -528,6 +540,7 @@ mod tests {
             (json!({"name": "x"}), "not a workbench"),
             (json!({"workbench": {"panels": [{"id": "a", "view": "html", "command": "x"}]}}), "not one of"),
             (json!({"workbench": {"panels": [{"id": "a"}]}}), "needs a \"command\""),
+            (json!({"workbench": {"panels": [{"id": "f", "view": "files"}, {"id": "a", "view": "list"}]}}), "panel a needs a \"command\""),
             (json!({"workbench": {"panels": [{"id": "a", "command": "x"}, {"id": "a", "command": "y"}]}}), "used once"),
             (json!({"workbench": {"panels": [{"id": "../a", "command": "x"}]}}), "needs an \"id\""),
             (json!({"workbench": [], "tools": []}), "must be an object"),

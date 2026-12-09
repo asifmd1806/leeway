@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { setRightPanel, useApp } from "@/store/app";
+import { setPanelWidth, usePanelWidth } from "@/store/panelWidth";
 import { Activity } from "./Activity";
 import { WorkbenchPanel } from "./Workbench";
 
@@ -15,7 +16,7 @@ export function RightPanel() {
 }
 
 // The frame both panels share: a header with the panel's title (or a workbench switcher) and a close button, and a
-// body that scrolls.
+// body that scrolls. Its left edge can be dragged to make it wider (double-click puts it back).
 export function PanelFrame({ label, title, tools, closeLabel, children }: {
   label: string;
   title: ReactNode;
@@ -24,15 +25,18 @@ export function PanelFrame({ label, title, tools, closeLabel, children }: {
   children: ReactNode;
 }) {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const width = usePanelWidth((s) => s.widths[label]);
   return (
     <aside
       aria-label={label}
       className={cn(
-        "flex h-full w-[340px] flex-col border-l border-border bg-side",
-        sidebarOpen && "max-[1100px]:w-[290px]",
+        "relative flex h-full w-[340px] flex-col border-l border-border bg-side",
+        sidebarOpen && !width && "max-[1100px]:w-[290px]",
         "max-[900px]:shadow-[0_0_24px_var(--backdrop)]",
       )}
+      style={width ? { width } : undefined}
     >
+      <EdgeHandle panel={label} />
       <div className="flex min-h-[48px] items-center gap-1.5 border-b border-border py-1.5 pl-4 pr-2.5">
         <div className="min-w-0 flex-1">{title}</div>
         {tools}
@@ -44,6 +48,38 @@ export function PanelFrame({ label, title, tools, closeLabel, children }: {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto text-[13px]">{children}</div>
     </aside>
+  );
+}
+
+// The panel's left edge: drag it to resize the panel, double-click it to put the width back.
+function EdgeHandle({ panel }: { panel: string }) {
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Drag to resize the panel"
+      title="Drag to resize; double-click to reset"
+      className="absolute -left-[3px] top-0 z-10 h-full w-[6px] cursor-col-resize hover:bg-border-strong/60"
+      onDoubleClick={() => setPanelWidth(panel, null)}
+      onPointerDown={(e) => {
+        const aside = e.currentTarget.parentElement;
+        if (!aside) return;
+        e.preventDefault();
+        const x0 = e.clientX;
+        const w0 = aside.getBoundingClientRect().width;
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const move = (ev: PointerEvent) => setPanelWidth(panel, w0 + (x0 - ev.clientX));
+        const up = () => {
+          el.removeEventListener("pointermove", move);
+          el.removeEventListener("pointerup", up);
+          el.removeEventListener("pointercancel", up);
+        };
+        el.addEventListener("pointermove", move);
+        el.addEventListener("pointerup", up);
+        el.addEventListener("pointercancel", up);
+      }}
+    />
   );
 }
 

@@ -239,6 +239,12 @@ fn memory_file(backend: State<'_, Backend>, path: String) -> Res<String> {
     backend.memory_file(&path)
 }
 
+/// Save the user's edit of a memory file or of an instruction file the open session was sent.
+#[tauri::command(rename_all = "snake_case")]
+fn save_activity_file(backend: State<'_, Backend>, memory: Option<String>, path: Option<String>, text: String) -> Res<()> {
+    backend.save_activity_file(memory.as_deref(), path.as_deref(), &text)
+}
+
 /// Show one of the open session's folders (working, source, session or memory folder) in the file manager.
 #[tauri::command(rename_all = "snake_case")]
 fn open_folder(backend: State<'_, Backend>, path: String) -> Res<()> {
@@ -279,8 +285,21 @@ async fn workbench_panel(backend: State<'_, Backend>, workbench: String, panel: 
     backend.workbench_panel(&workbench, &panel)
 }
 
+/// The Dev workbench's Files view: list, read, save and find the open session's files (off the main thread: a
+/// remote folder is reached over SSH).
+#[tauri::command]
+async fn files(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.files(&action, args.unwrap_or(Value::Null))
+}
+
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
 /// provider can take a while).
+/// The skills a new session is told about, with where each comes from (the Plugins and skills page).
+#[tauri::command]
+async fn list_skills(backend: State<'_, Backend>) -> Res<Value> {
+    backend.list_skills()
+}
+
 #[tauri::command]
 async fn provider_models(backend: State<'_, Backend>, provider: String, refresh: Option<bool>) -> Res<Value> {
     backend.provider_models(&provider, refresh.unwrap_or(false))
@@ -291,6 +310,13 @@ async fn provider_models(backend: State<'_, Backend>, provider: String, refresh:
 #[tauri::command]
 async fn plugin_market(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
     backend.plugin_market(&action, args.unwrap_or(Value::Null))
+}
+
+/// The Dev workbench's review panel: branches, the files that differ between two sides and one file's diff (off the
+/// main thread: a big diff takes a moment). See `leeway_app::review` for the actions.
+#[tauri::command]
+async fn review(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.review(&action, args.unwrap_or(Value::Null))
 }
 
 /// Summarize the older part of the conversation now.
@@ -443,14 +469,18 @@ fn main() {
             set_model,
             session_activity,
             memory_file,
+            save_activity_file,
             open_folder,
             list_workbenches,
             install_workbench,
             uninstall_workbench,
             session_workbenches,
             workbench_panel,
+            files,
             plugin_market,
+            review,
             provider_models,
+            list_skills,
             compact,
             interrupt,
             answer_approval,

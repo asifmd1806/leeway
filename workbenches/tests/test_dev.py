@@ -62,6 +62,7 @@ class DevTools(unittest.TestCase):
         self.assertEqual(by["new file.txt"]["badge"], "new")
         self.assertEqual(by["new file.txt"]["body"], "+hello")
         self.assertIn("On main: 2 files changed", p["note"])
+        self.assertEqual(p["actions"], [{"label": "Review changes", "open": "review"}])
         # Review comments: the list names its diff, each file its path in the repository.
         self.assertEqual(p["review"], {"base": "HEAD", "head": None})
         self.assertEqual(by["new file.txt"]["review"], {"path": "new file.txt"})

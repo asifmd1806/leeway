@@ -10,6 +10,9 @@ import { Markdown } from "@/lib/markdown";
 import type { WorkbenchInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
 import { choosePanel, currentWorkbench, panelKey, pickStructure, refreshPanels, showWorkbench, useWb } from "@/store/workbench";
+import { ReviewBar } from "@/components/review/ReviewBar";
+import { ReviewDiff } from "@/components/review/ReviewDiff";
+import type { DiffSpec } from "@/store/review";
 import { PanelFrame, PanelTitle } from "./SidePanel";
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="my-0.5 text-[12.5px] text-text-3">{children}</p>;
@@ -150,8 +153,10 @@ interface ListItem {
   path?: string;
   body?: string;
   format?: string;
+  review?: { path?: string; old_path?: string | null }; // a diff item with review comments (docs/review-comments.md)
 }
 interface ListData {
+  review?: DiffSpec; // the diff the items show, when they take review comments
   note?: string;
   empty?: string;
   items?: ListItem[];
@@ -185,7 +190,7 @@ function StatusDot({ status }: { status?: string }) {
   return <span className={cn("wb-dot", s)} title={s ? { ok: "Done", fail: "Failed", running: "Running" }[s] : undefined} />;
 }
 
-function ListRow({ it, pkey }: { it: ListItem; pkey: string }) {
+function ListRow({ it, pkey, review }: { it: ListItem; pkey: string; review?: DiffSpec }) {
   const id = `${pkey}/${it.title}`;
   const [open, setOpen] = useState(openRows.has(id));
   const head = (
@@ -236,7 +241,9 @@ function ListRow({ it, pkey }: { it: ListItem; pkey: string }) {
         {head}
       </div>
       {open &&
-        (it.format === "diff" ? (
+        (it.format === "diff" && review && it.review?.path ? (
+          <ReviewDiff path={it.review.path} oldPath={it.review.old_path} text={it.body} diff={review} className="border-t border-border" />
+        ) : it.format === "diff" ? (
           <Diff text={it.body} />
         ) : (
           <pre className="m-0 max-h-[260px] overflow-y-auto whitespace-pre-wrap border-t border-border p-2.5 font-code text-[11.5px] leading-normal text-text-2 [overflow-wrap:anywhere]">
@@ -250,12 +257,14 @@ function ListRow({ it, pkey }: { it: ListItem; pkey: string }) {
 function ListView({ data, pkey }: { data: ListData; pkey: string }) {
   const items = Array.isArray(data.items) ? data.items : [];
   const actions = (Array.isArray(data.actions) ? data.actions : []).filter((a) => a && a.label && a.prompt);
+  const review = data.review && typeof data.review.base === "string" ? { base: data.review.base, head: data.review.head ?? null } : undefined;
   return (
     <div className="flex flex-col gap-1.5">
       {data.note && <p className="m-0 font-code text-[12px] text-text-2">{String(data.note)}</p>}
+      {review && <ReviewBar diff={review} files={items.map((it) => it.review?.path).filter((p): p is string => !!p)} />}
       {!items.length && <Empty>{String(data.empty || "Nothing to show yet.")}</Empty>}
       {items.map((it, i) => (
-        <ListRow key={`${it.title}-${i}`} it={it} pkey={pkey} />
+        <ListRow key={`${it.title}-${i}`} it={it} pkey={pkey} review={review} />
       ))}
       {!!actions.length && (
         <div className="mt-1 flex flex-wrap gap-1.5">

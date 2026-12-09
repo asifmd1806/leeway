@@ -27,6 +27,7 @@ pub mod meter;
 pub mod plugin;
 pub mod project;
 pub mod provider;
+pub mod review;
 pub mod session;
 pub mod shellenv;
 pub mod skills;

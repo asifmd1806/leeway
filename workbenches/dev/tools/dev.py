@@ -213,12 +213,18 @@ def panel_changes():
         if len(diff) > MAX_DIFF:
             diff = diff[:MAX_DIFF] + "\n…"
         detail = " ".join(x for x in (f"+{a}" if a and a != "-" else "", f"−{d}" if d and d != "-" else "") if x)
-        items.append({"title": path, "detail": detail or None, "badge": STATUS.get(code, code), "body": diff,
-                      "format": "diff", "path": os.path.abspath(path)})
+        item = {"title": path, "detail": detail or None, "badge": STATUS.get(code, code), "body": diff,
+                "format": "diff", "path": os.path.abspath(path)}
+        if has_head:
+            item["review"] = {"path": path}  # review comments on its lines (docs/review-comments.md)
+        items.append(item)
     note = f"On {branch}: {len(items)} file{'s' if len(items) != 1 else ''} changed"
     if added or removed:
         note += f", +{added} −{removed}"
-    return {"items": items, "note": note, "empty": f"On {branch}, nothing has changed since the last commit."}
+    out = {"items": items, "note": note, "empty": f"On {branch}, nothing has changed since the last commit."}
+    if has_head:
+        out["review"] = {"base": "HEAD", "head": None}
+    return out
 
 
 def ago(t):

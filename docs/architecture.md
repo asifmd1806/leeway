@@ -31,7 +31,7 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 
 | Crate | Path | What it holds |
 |-------|------|---------------|
-| `leeway-core` | `crates/leeway-core` | The `Agent` loop, `Session`, `Config`, the meter, the `bash` tool, command hooks, skill discovery, plugin folders, the project store, undo checkpoints, compaction, the memory folder (`memory`), the activity report (`activity`), every extension trait, the `Registry`, and `ScriptedProvider` for tests. No network code. |
+| `leeway-core` | `crates/leeway-core` | The `Agent` loop, `Session`, `Config`, the meter, the `bash` tool, command hooks, skill discovery, plugin folders, the project store, undo checkpoints, compaction, the memory folder (`memory`), the activity report (`activity`), review comments on diffs (`review`), every extension trait, the `Registry`, and `ScriptedProvider` for tests. No network code. |
 | `leeway-providers` | `crates/leeway-providers` | The built-in providers as one plugin (`BuiltinProviders`), the cloud and ChatGPT sign-ins, the HTTP client and streaming, proxies and in-memory keys. |
 | `leeway-mcp` | `crates/leeway-mcp` | The MCP client: starts or reaches servers, wraps their tools as Leeway tools, signs in to remote servers (`auth`), and serves code mode's `mcp` command (`code`). |
 | `leeway-market` | `crates/leeway-market` | Plugin marketplaces and plugins written for Claude Code, Codex, Cursor, OpenCode and the Agent Plugins format: reads their marketplaces and manifests, fetches plugins (git, https, `npm pack --ignore-scripts`), keeps what is installed under `~/.leeway`, runs their command hooks once allowed, and registers each installed plugin as a `Plugin`. |
@@ -48,7 +48,8 @@ The front ends are thin: each builds a `Registry`, creates or opens a `Session`,
 A `Registry` holds everything the agent can use: tools, hooks, skill sources, provider factories, context managers,
 environments and evaluators. It is built in three steps:
 
-1. `Registry::core(&config, &cwd)` adds the `bash` tool, the command hooks from `config.json` and the standard skill
+1. `Registry::core(&config, &cwd)` adds the `bash` tool, the `review_comments` tool when `cwd` is in a git
+   repository (see [Review comments](review-comments.md)), the command hooks from `config.json` and the standard skill
    directories.
 2. `registry.install(&leeway_providers::BuiltinProviders, &config)` adds the built-in providers.
 3. Each enabled plugin's `register` adds what it provides: compiled-in plugins first, then plugin folders. A plugin

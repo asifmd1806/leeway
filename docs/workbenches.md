@@ -117,9 +117,11 @@ app's window.
       "badge": "changed",
       "body": "@@ -2,6 +2,7 @@ ...",
       "format": "diff",
-      "path": "/home/me/app/src/parse.py"
+      "path": "/home/me/app/src/parse.py",
+      "review": {"path": "src/parse.py"}
     }
   ],
+  "review": {"base": "HEAD", "head": null},
   "note": "On main: 3 files changed, +2 −1",
   "empty": "Nothing has changed since the last commit.",
   "actions": [{"label": "Run the tests", "prompt": "Run the tests and fix what fails."}]
@@ -129,6 +131,11 @@ app's window.
 Every item key but `title` is optional. `status` is `ok`, `fail` or `running` and draws a dot. An item with a
 `body` can be expanded; `"format": "diff"` styles added and removed lines. `path` adds a copy button. `actions` are
 buttons that put their `prompt` in the message box. `empty` is shown when there are no items.
+
+`review` turns on [review comments](review-comments.md): on the list, it names the diff the items show (`base`, and
+`head`, null for the working tree), and adds a bar with the open threads and **Send to agent**; on a diff item, it
+names the file (`path`, relative to the repository root, and `old_path` for a rename), and the diff gets line numbers,
+a comment button on each line and the threads under their lines.
 
 ### `markdown`
 

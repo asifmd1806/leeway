@@ -93,6 +93,8 @@ pub struct Config {
     pub model_tiers: crate::catalog::ModelTiers,
     /// Give the model the `subagent` tool, which hands a task to a fresh session on a tier's model.
     pub subagents: bool,
+    /// Give the model the `review_comments` tool in a git repository, to answer review comments on diffs.
+    pub review_comments: bool,
     /// Everything else: settings read by plugins.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -136,6 +138,7 @@ impl Default for Config {
             providers: Map::new(),
             model_tiers: crate::catalog::ModelTiers::default(),
             subagents: true,
+            review_comments: true,
             extra: Map::new(),
         }
     }

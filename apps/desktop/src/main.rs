@@ -7,13 +7,14 @@
 mod shellpath;
 
 use leeway_app::backend::{
-    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, SessionQuery, SessionRow,
+    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ReviewList, SessionQuery, SessionRow,
 };
 use leeway_app::bookmarks::Bookmark;
 use leeway_app::settings::DesktopSettings;
 use leeway_app::{Backend, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
 use leeway_core::project::{Draft, Edit};
+use leeway_core::review::{Anchor, DiffRef, Thread};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -342,6 +343,43 @@ async fn pick_folder(app: AppHandle, start: Option<String>, title: Option<String
     Ok(d.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
+// Review comments on diffs (docs/review-comments.md). `workdir` is optional: the open session's working folder.
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_threads(backend: State<'_, Backend>, workdir: Option<String>, diff: Option<DiffRef>, include_resolved: Option<bool>) -> Res<ReviewList> {
+    backend.review_threads(workdir.as_deref(), diff.as_ref(), include_resolved.unwrap_or(false))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_add(backend: State<'_, Backend>, workdir: Option<String>, anchor: Anchor, body: String) -> Res<Thread> {
+    backend.review_add(workdir.as_deref(), anchor, &body)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_reply(backend: State<'_, Backend>, workdir: Option<String>, thread: String, body: String) -> Res<Thread> {
+    backend.review_reply(workdir.as_deref(), &thread, &body)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_edit(backend: State<'_, Backend>, workdir: Option<String>, thread: String, comment: String, body: String) -> Res<Thread> {
+    backend.review_edit(workdir.as_deref(), &thread, &comment, &body)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_delete(backend: State<'_, Backend>, workdir: Option<String>, thread: String, comment: String) -> Res<Option<Thread>> {
+    backend.review_delete(workdir.as_deref(), &thread, &comment)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_resolve(backend: State<'_, Backend>, workdir: Option<String>, thread: String, resolved: bool) -> Res<Thread> {
+    backend.review_resolve(workdir.as_deref(), &thread, resolved)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_send(backend: State<'_, Backend>, workdir: Option<String>, threads: Option<Vec<String>>, diff: Option<DiffRef>) -> Res<usize> {
+    backend.review_send(workdir.as_deref(), threads.as_deref(), diff.as_ref())
+}
+
 fn main() {
     // An app opened from Finder or the Dock gets a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin), so the agent's bash
     // would miss Homebrew, cargo and the rest. Take PATH from the person's login shell, before any thread starts.
@@ -393,6 +431,13 @@ fn main() {
             list_bookmarks,
             add_bookmark,
             remove_bookmark,
+            review_threads,
+            review_add,
+            review_reply,
+            review_edit,
+            review_delete,
+            review_resolve,
+            review_send,
             send_message,
             undo,
             set_model,

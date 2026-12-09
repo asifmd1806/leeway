@@ -11,6 +11,7 @@ use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
 use leeway_core::project::{self, Draft, Edit, Project, Projects, Section};
+use leeway_core::review::{self, Anchor, Author, DiffRef, Place, Reviews, Thread};
 use leeway_core::session::Session;
 use leeway_core::workbench::{self, Workbench};
 use leeway_core::title::TitleSource;
@@ -283,6 +284,44 @@ impl ModelChoice {
     pub fn new(provider: &str, model: &str) -> ModelChoice {
         ModelChoice { value: format!("{provider}/{model}"), provider: provider.into(), model: model.into() }
     }
+}
+
+/// The review threads of a repository, as `review_threads` lists them.
+#[derive(Serialize)]
+pub struct ReviewList {
+    /// The repository's root folder.
+    pub repo: String,
+    pub threads: Vec<PlacedThread>,
+}
+
+/// A review thread and where it sits in the diff the window shows.
+#[derive(Serialize)]
+pub struct PlacedThread {
+    pub thread: Thread,
+    pub place: Place,
+}
+
+/// `review_threads`' arguments.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct ReviewQuery {
+    #[serde(default)]
+    pub workdir: Option<String>,
+    #[serde(default)]
+    pub diff: Option<DiffRef>,
+    #[serde(default)]
+    pub include_resolved: bool,
+}
+
+/// `review_reply`, `review_edit` and `review_delete`'s arguments.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ReviewComment {
+    #[serde(default)]
+    pub workdir: Option<String>,
+    pub thread: String,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub body: String,
 }
 
 struct Open {
@@ -1364,6 +1403,80 @@ impl Backend {
         self.mcp_status()
     }
 
+    // ---- review comments on diffs (docs/review-comments.md) -----------------------------------------------------------
+
+    /// The review store of `workdir`'s repository, or of the open session's working folder; with the open session's
+    /// id and project, which a new thread records.
+    fn reviews(&self, workdir: Option<&str>) -> Res<(Reviews, Option<String>, Option<String>)> {
+        let open = self.open.lock().map_err(err)?;
+        let (session, project) = match open.as_ref() {
+            Some(o) => {
+                let id = o.shared.session_id.lock().map_err(err)?.clone();
+                let activity = o.shared.activity.lock().map_err(err)?.clone().unwrap_or(Value::Null);
+                let project = activity["session"]["project"]["id"].as_str().map(str::to_string);
+                (id, project)
+            }
+            None => (None, None),
+        };
+        let dir = match workdir.map(str::trim).filter(|w| !w.is_empty()) {
+            Some(w) => check_dir(w)?,
+            None => open.as_ref().map(|o| o.workdir.clone()).ok_or("no session is open")?,
+        };
+        Ok((Reviews::for_folder(&dir), session, project))
+    }
+
+    /// The review threads of the repository, each with where it sits in `diff` (the diff it was made on when None).
+    pub fn review_threads(&self, workdir: Option<&str>, diff: Option<&DiffRef>, include_resolved: bool) -> Res<ReviewList> {
+        let (r, _, _) = self.reviews(workdir)?;
+        let threads = r.placed(diff, include_resolved).map_err(err)?;
+        Ok(ReviewList {
+            repo: r.repo.display().to_string(),
+            threads: threads.into_iter().map(|(thread, place)| PlacedThread { thread, place }).collect(),
+        })
+    }
+
+    /// Start a thread on the lines `anchor` names, with the person's first comment.
+    pub fn review_add(&self, workdir: Option<&str>, anchor: Anchor, body: &str) -> Res<Thread> {
+        let (r, session, project) = self.reviews(workdir)?;
+        r.add(anchor, body, session.as_deref(), project.as_deref()).map_err(err)
+    }
+
+    pub fn review_reply(&self, workdir: Option<&str>, thread: &str, body: &str) -> Res<Thread> {
+        let (r, _, _) = self.reviews(workdir)?;
+        r.reply(thread, Author::User, body, None).map_err(err)
+    }
+
+    pub fn review_edit(&self, workdir: Option<&str>, thread: &str, comment: &str, body: &str) -> Res<Thread> {
+        let (r, _, _) = self.reviews(workdir)?;
+        r.edit(thread, comment, body).map_err(err)
+    }
+
+    /// Delete one of the person's comments; None when that was the thread's last and the thread went with it.
+    pub fn review_delete(&self, workdir: Option<&str>, thread: &str, comment: &str) -> Res<Option<Thread>> {
+        let (r, _, _) = self.reviews(workdir)?;
+        r.delete(thread, comment).map_err(err)
+    }
+
+    pub fn review_resolve(&self, workdir: Option<&str>, thread: &str, resolved: bool) -> Res<Thread> {
+        let (r, _, _) = self.reviews(workdir)?;
+        r.resolve(thread, Author::User, resolved, None, None).map_err(err)
+    }
+
+    /// Send open threads to the open session as one message: `threads` when given, else the ones with something new
+    /// from the person. Returns how many went.
+    pub fn review_send(&self, workdir: Option<&str>, threads: Option<&[String]>, diff: Option<&DiffRef>) -> Res<usize> {
+        let (r, _, _) = self.reviews(workdir)?;
+        let list = r.to_send(threads, diff).map_err(err)?;
+        if list.is_empty() {
+            return Err("there are no open review comments to send".into());
+        }
+        let shown = diff.cloned().unwrap_or_else(|| list[0].0.anchor.diff.clone());
+        self.send_message(&review::message(&list, &shown))?;
+        let ids: Vec<String> = list.iter().map(|(t, _)| t.id.clone()).collect();
+        r.mark_sent(&ids).map_err(err)?;
+        Ok(ids.len())
+    }
+
     // ---- replies: hook stats, forks and bookmarks -------------------------------------------------------------------
 
     /// The hooks that ran in the turn that ended with the reply whose key is `reply_key` (see
@@ -1671,6 +1784,57 @@ impl Backend {
                 out(self.add_bookmark(&a.session_id, a.turn, &a.text, &a.message)?)
             }
             "remove_bookmark" => out(self.remove_bookmark(&arg::<Id>(&args)?.id)?),
+            "review_threads" => {
+                let a: ReviewQuery = arg(&args)?;
+                out(self.review_threads(a.workdir.as_deref(), a.diff.as_ref(), a.include_resolved)?)
+            }
+            "review_add" => {
+                #[derive(Deserialize)]
+                struct A {
+                    #[serde(default)]
+                    workdir: Option<String>,
+                    anchor: Anchor,
+                    body: String,
+                }
+                let a: A = arg(&args)?;
+                out(self.review_add(a.workdir.as_deref(), a.anchor, &a.body)?)
+            }
+            "review_reply" => {
+                let a: ReviewComment = arg(&args)?;
+                out(self.review_reply(a.workdir.as_deref(), &a.thread, &a.body)?)
+            }
+            "review_edit" => {
+                let a: ReviewComment = arg(&args)?;
+                out(self.review_edit(a.workdir.as_deref(), &a.thread, a.comment.as_deref().unwrap_or(""), &a.body)?)
+            }
+            "review_delete" => {
+                let a: ReviewComment = arg(&args)?;
+                out(self.review_delete(a.workdir.as_deref(), &a.thread, a.comment.as_deref().unwrap_or(""))?)
+            }
+            "review_resolve" => {
+                #[derive(Deserialize)]
+                struct A {
+                    #[serde(default)]
+                    workdir: Option<String>,
+                    thread: String,
+                    resolved: bool,
+                }
+                let a: A = arg(&args)?;
+                out(self.review_resolve(a.workdir.as_deref(), &a.thread, a.resolved)?)
+            }
+            "review_send" => {
+                #[derive(Deserialize)]
+                struct A {
+                    #[serde(default)]
+                    workdir: Option<String>,
+                    #[serde(default)]
+                    threads: Option<Vec<String>>,
+                    #[serde(default)]
+                    diff: Option<DiffRef>,
+                }
+                let a: A = arg(&args)?;
+                out(self.review_send(a.workdir.as_deref(), a.threads.as_deref(), a.diff.as_ref())?)
+            }
             "chatgpt_login" => out(self.chatgpt_login()?),
             "chatgpt_logout" => out(self.chatgpt_logout()?),
             "mcp_login" => out(self.mcp_login(&arg::<Server>(&args)?.server)?),

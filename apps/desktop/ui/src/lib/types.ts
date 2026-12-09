@@ -91,6 +91,19 @@ export interface Project {
   archived_chats: number;
   last_active: number;
   workbenches?: string[] | null;
+  section?: string | null;
+}
+
+// A named group of projects in the sidebar.
+export interface Section {
+  id: string;
+  name: string;
+  created: number;
+}
+
+export interface Deleted {
+  deleted: string[];
+  failed: [string, string][];
 }
 
 export interface SessionRow {

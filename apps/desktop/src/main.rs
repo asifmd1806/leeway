@@ -108,8 +108,9 @@ fn create_project(
     workdir: Option<leeway_core::project::Folder>,
     sources: Option<Vec<leeway_core::project::Folder>>,
     workbenches: Option<Vec<String>>,
+    section: Option<String>,
 ) -> Res<ProjectRow> {
-    backend.create_project(Draft { name, workdir, sources: sources.unwrap_or_default(), workbenches })
+    backend.create_project(Draft { name, workdir, sources: sources.unwrap_or_default(), workbenches, section })
 }
 
 /// Rename, move, pin or archive a project; fields left out stay as they are.
@@ -128,6 +129,51 @@ fn remove_project(backend: State<'_, Backend>, id: String) -> Res<()> {
 #[tauri::command(rename_all = "snake_case")]
 fn archive_project_chats(backend: State<'_, Backend>, id: String) -> Res<usize> {
     backend.archive_project_chats(&id)
+}
+
+/// Archive or bring back several sessions at once.
+#[tauri::command(rename_all = "snake_case")]
+fn archive_sessions(backend: State<'_, Backend>, ids: Vec<String>, archived: bool) -> Res<usize> {
+    backend.archive_sessions(&ids, archived)
+}
+
+/// Delete several sessions for good (the window asks first).
+#[tauri::command(rename_all = "snake_case")]
+fn delete_sessions(backend: State<'_, Backend>, ids: Vec<String>) -> Res<leeway_app::backend::Deleted> {
+    backend.delete_sessions(&ids)
+}
+
+/// The sidebar's sections, in order.
+#[tauri::command(rename_all = "snake_case")]
+fn list_sections(backend: State<'_, Backend>) -> Res<Vec<leeway_core::project::Section>> {
+    backend.list_sections()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn create_section(backend: State<'_, Backend>, name: String) -> Res<leeway_core::project::Section> {
+    backend.create_section(&name)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn rename_section(backend: State<'_, Backend>, id: String, name: String) -> Res<leeway_core::project::Section> {
+    backend.rename_section(&id, &name)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn move_section(backend: State<'_, Backend>, id: String, to: usize) -> Res<()> {
+    backend.move_section(&id, to)
+}
+
+/// Open one of a project's folders in the file manager.
+#[tauri::command(rename_all = "snake_case")]
+fn open_project_folder(backend: State<'_, Backend>, id: String, path: String) -> Res<()> {
+    backend.open_project_folder(&id, &path)
+}
+
+/// Take a section off the list; its projects stay, without a section.
+#[tauri::command(rename_all = "snake_case")]
+fn remove_section(backend: State<'_, Backend>, id: String) -> Res<usize> {
+    backend.remove_section(&id)
 }
 
 /// The hooks that ran in the turn that ended with a reply.
@@ -320,6 +366,14 @@ fn main() {
             update_project,
             remove_project,
             archive_project_chats,
+            archive_sessions,
+            delete_sessions,
+            list_sections,
+            create_section,
+            rename_section,
+            move_section,
+            remove_section,
+            open_project_folder,
             resume_session,
             hook_stats,
             fork_session,

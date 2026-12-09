@@ -1,133 +1,434 @@
-import { Folder, Plus } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, Layers, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { openProjectDialog, ProjectMenu } from "@/components/pages/ProjectMenu";
 import { Button } from "@/components/ui/button";
-import { Caption } from "@/components/ui/misc";
+import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { ago } from "@/lib/format";
+import type { Project, Section, SessionRow } from "@/lib/types";
 import {
-  newSession,
-  pickWorkdir,
-  projectName,
-  refreshSessions,
+  createSection,
+  moveSection,
+  newChatIn,
+  newChatInFolder,
+  removeSection,
+  renameRow,
+  renameSection,
   resume,
-  setSessionFilter,
-  setWorkdirInput,
+  setProjectSection,
+  showPage,
+  toggleCollapsed,
   useApp,
 } from "@/store/app";
-import { ArchiveRowButton, PinMark } from "./SessionRow";
 import { Mark } from "./Mark";
+import { ChatMenu, InlineName } from "./SessionRow";
 
-// The sessions sidebar: opened from the rail, closed when the window opens.
+// How many of a project's chats show before "Show more".
+const FIRST = 5;
+const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
+
+// The sidebar: pinned chats, then the person's sections with their projects, the projects in no section, and the
+// chats in no project. Each project lists its chats under it; every row shows only its name, with a ⋯ menu.
 export function Sidebar() {
   const version = useApp((s) => s.info?.version);
-  const workdir = useApp((s) => s.workdirInput);
-  const focusWorkdir = useApp((s) => s.focusWorkdir);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (focusWorkdir) input.current?.focus();
-  }, [focusWorkdir]);
+  const projects = useApp((s) => s.projects);
+  const sections = useApp((s) => s.sections);
+  const chats = useApp((s) => s.chats);
+  const withArchived = useApp((s) => s.sidebarArchived);
+  const editing = useApp((s) => s.editing);
+  const [query, setQuery] = useState("");
+  const [dragging, setDragging] = useState<Project | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const q = query.trim().toLowerCase();
+
+  const known = new Set(projects.map((p) => p.id));
+  const shown = chats.filter((c) => withArchived || !c.archived);
+  const pinned = shown.filter((c) => c.pinned && (!q || has(c.title || c.id, q)));
+  // A project's chats (pinned ones are listed under Pinned instead); with a search, those that match, or all of them
+  // when the project's own name matches.
+  const chatsOf = (p: Project) => {
+    const mine = shown.filter((c) => c.project === p.id && !c.pinned);
+    return !q || has(p.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
+  };
+  const live = projects.filter((p) => !p.archived && (!q || has(p.name, q) || chatsOf(p).length));
+  const inSection = (id: string | null) => live.filter((p) => (id ? p.section === id : !p.section || !sections.some((s) => s.id === p.section)));
+  const loose = shown.filter((c) => !c.pinned && !(c.project && known.has(c.project)) && (!q || has(c.title || c.id, q)));
+  const nothing = !projects.length && !chats.length;
+
+  const onDragStart = (e: DragStartEvent) => setDragging(projects.find((p) => p.id === e.active.id) || null);
+  const onDragEnd = (e: DragEndEvent) => {
+    setDragging(null);
+    const p = projects.find((x) => x.id === e.active.id);
+    const to = e.over?.id;
+    if (!p || typeof to !== "string" || !to.startsWith("sec:")) return;
+    void setProjectSection(p, to === "sec:" ? null : to.slice(4));
+  };
+
   return (
-    <aside aria-label="Sessions" className="flex h-full w-[272px] flex-col gap-3.5 border-r border-border bg-side px-3.5 pb-3 pt-4 max-[860px]:w-[230px]">
-      <div className="flex items-center gap-[9px] px-1 py-0.5">
+    <aside aria-label="Chats and projects" className="flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2 pt-4 max-[860px]:w-[236px]">
+      <div className="flex items-center gap-[9px] px-[18px] py-0.5">
         <Mark />
         <span className="text-[15px] font-semibold tracking-[-.01em]">Leeway</span>
-        <span className="ml-auto font-code text-[11px] text-text-3">{version ? `v${version}` : ""}</span>
+        <span className="font-code text-[11px] text-text-3">{version ? `v${version}` : ""}</span>
+        <span className="flex-1" />
+        <NewMenu />
+        <ViewMenu />
       </div>
-      <Button variant="primary" className="w-full" onClick={() => void newSession()}>
-        <Plus />
-        New session
-      </Button>
-      <section className="flex flex-col gap-[7px]">
-        <label className="text-[11px] font-semibold uppercase tracking-[.07em] text-text-3" htmlFor="workdir">
-          Working folder
-        </label>
-        <div className="flex gap-1.5">
-          <input
-            ref={input}
-            id="workdir"
-            className="field flex-1 font-code text-[12px]"
-            placeholder="/path/to/project"
-            spellCheck={false}
-            value={workdir}
-            onChange={(e) => setWorkdirInput(e.target.value)}
-            onBlur={() => void refreshSessions()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void refreshSessions();
-            }}
-          />
-          <Tip label="Choose a folder">
-            <Button size="icon" aria-label="Choose a folder" onClick={() => void pickWorkdir()}>
-              <Folder />
-            </Button>
-          </Tip>
-        </div>
-      </section>
-      <SessionList />
+      <label className="mx-3.5 flex items-center gap-1.5 rounded-sm border border-border bg-bg px-2 text-text-3 focus-within:border-text">
+        <Search className="size-[14px] shrink-0" />
+        <input
+          type="search"
+          value={query}
+          placeholder="Search chats"
+          aria-label="Search chats and projects"
+          spellCheck={false}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              setQuery("");
+            }
+          }}
+          className="min-w-0 flex-1 border-0 bg-transparent py-[5px] text-[13px] text-text outline-none"
+        />
+      </label>
+      <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+        <nav aria-label="Chats" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
+          {nothing && <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">No chats yet. Start one with the + button, or make a project for a folder you work in.</p>}
+          {q && !pinned.length && !live.length && !loose.length && !nothing && <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Nothing matches.</p>}
+          {!!pinned.length && (
+            <Group id="pinned" title="Pinned" forceOpen={!!q}>
+              {pinned.map((c) => (
+                <ChatRow key={c.id} row={c} />
+              ))}
+            </Group>
+          )}
+          {editing === "new-section" && (
+            <div className="px-1.5">
+              <InlineName value="" label="Name of the new section" onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : createSection(v))} />
+            </div>
+          )}
+          {sections.map((s, i) => (
+            <SectionBlock key={s.id} s={s} index={i} count={sections.length} projects={inSection(s.id)} chatsOf={chatsOf} search={!!q} hidden={!!q && !inSection(s.id).length} />
+          ))}
+          {(!!inSection(null).length || (!!sections.length && !!dragging)) && (
+            <DropGroup id="sec:" title="Projects" groupKey="projects" search={!!q}>
+              {inSection(null).map((p) => (
+                <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={!!q} />
+              ))}
+              {!inSection(null).length && <Hint>Drop a project here to take it out of its section.</Hint>}
+            </DropGroup>
+          )}
+          {!!loose.length && (
+            <Group id="loose" title={projects.length ? "Other chats" : "Chats"} forceOpen={!!q}>
+              {loose.slice(0, q ? undefined : 30).map((c) => (
+                <ChatRow key={c.id} row={c} />
+              ))}
+            </Group>
+          )}
+        </nav>
+        <DragOverlay dropAnimation={null}>
+          {dragging && (
+            <div className="flex items-center gap-2 rounded-sm border border-border-strong bg-bg px-2.5 py-1.5 text-[13px] font-medium shadow-pop">
+              <Folder className="size-[14px] text-text-3" />
+              {dragging.name}
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
     </aside>
   );
 }
 
-function SessionList() {
-  const rows = useApp((s) => s.sessions);
-  const all = useApp((s) => s.allFolders);
-  const archived = useApp((s) => s.archivedOnly);
-  const open = useApp((s) => s.sessionId);
-  const projects = useApp((s) => s.projects);
-  const none = archived ? "No archived sessions." : all ? "No sessions yet." : "No sessions in this folder.";
+function NewMenu() {
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-1.5">
-      <div className="flex items-center justify-between px-0.5">
-        <Caption>Sessions</Caption>
-        <span className="flex gap-2.5">
-          <label className="flex cursor-pointer items-center gap-[5px] text-[12px] text-text-3">
-            <input type="checkbox" className="m-0" checked={all} onChange={(e) => setSessionFilter({ allFolders: e.target.checked })} /> All folders
-          </label>
-          <label className="flex cursor-pointer items-center gap-[5px] text-[12px] text-text-3">
-            <input type="checkbox" className="m-0" checked={archived} onChange={(e) => setSessionFilter({ archivedOnly: e.target.checked })} /> Archived
-          </label>
+    <Menu>
+      <Tip label="New">
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="New chat, project or section" className="p-[5px]">
+            <Plus />
+          </Button>
+        </MenuTrigger>
+      </Tip>
+      <MenuContent>
+        <MenuItem onSelect={() => void newChatInFolder()}>
+          <Folder />
+          New chat in a folder…
+        </MenuItem>
+        <MenuItem onSelect={() => openProjectDialog(null)}>
+          <FolderPlus />
+          New project
+        </MenuItem>
+        <MenuItem onSelect={() => useApp.setState({ editing: "new-section" })}>
+          <Layers />
+          New section
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+function ViewMenu() {
+  const withArchived = useApp((s) => s.sidebarArchived);
+  return (
+    <Menu>
+      <Tip label="View">
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="Sidebar view" className="-mr-1.5 p-[5px]">
+            <Ellipsis />
+          </Button>
+        </MenuTrigger>
+      </Tip>
+      <MenuContent>
+        <MenuCheck checked={withArchived} onSelect={() => useApp.setState({ sidebarArchived: !withArchived })}>
+          Show archived chats
+        </MenuCheck>
+        <MenuSep />
+        <MenuItem onSelect={() => showPage({ kind: "all" })}>
+          <FolderKanban />
+          All projects
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+const Hint = ({ children }: { children: ReactNode }) => <p className="m-0 py-1 pl-7 pr-2 text-[12px] text-text-3">{children}</p>;
+
+// A heading that folds its rows away: Pinned, Other chats.
+function Group({ id, title, children, forceOpen, actions }: { id: string; title: ReactNode; children: ReactNode; forceOpen?: boolean; actions?: ReactNode }) {
+  const shut = useApp((s) => !!s.collapsed[id]) && !forceOpen;
+  return (
+    <section className="flex flex-col">
+      <Heading title={title} open={!shut} onToggle={() => toggleCollapsed(id)} actions={actions} />
+      {!shut && <div className="flex flex-col gap-px">{children}</div>}
+    </section>
+  );
+}
+
+function Heading({ title, open, onToggle, actions, className }: { title: ReactNode; open: boolean; onToggle: () => void; actions?: ReactNode; className?: string }) {
+  return (
+    <div className={cn("group/h flex items-center rounded-sm pr-1 hover:bg-surface-2/60", className)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex min-w-0 flex-1 items-center gap-1 py-[5px] pl-1.5 text-left text-[11px] font-semibold uppercase tracking-[.07em] text-text-3 hover:text-text-2"
+      >
+        <ChevronRight className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")} />
+        <span className="truncate">{title}</span>
+      </button>
+      {actions && <span className="flex opacity-0 focus-within:opacity-100 group-hover/h:opacity-100 has-[[data-state=open]]:opacity-100">{actions}</span>}
+    </div>
+  );
+}
+
+// The projects in no section; projects dropped here leave their section.
+function DropGroup({ id, title, groupKey, children, search }: { id: string; title: string; groupKey: string; children: ReactNode; search: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  const shut = useApp((s) => !!s.collapsed[groupKey]) && !search;
+  return (
+    <section ref={setNodeRef} className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}>
+      <Heading title={title} open={!shut} onToggle={() => toggleCollapsed(groupKey)} />
+      {!shut && <div className="flex flex-col gap-px">{children}</div>}
+    </section>
+  );
+}
+
+function SectionBlock({
+  s,
+  index,
+  count,
+  projects,
+  chatsOf,
+  search,
+  hidden,
+}: {
+  s: Section;
+  index: number;
+  count: number;
+  projects: Project[];
+  chatsOf: (p: Project) => SessionRow[];
+  search: boolean;
+  hidden: boolean;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: `sec:${s.id}` });
+  const key = `s:${s.id}`;
+  const shut = useApp((st) => !!st.collapsed[key]) && !search;
+  const renaming = useApp((st) => st.editing === `section:${s.id}`);
+  if (hidden) return null;
+  return (
+    <section ref={setNodeRef} aria-label={s.name} className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}>
+      {renaming ? (
+        <div className="px-1.5 py-0.5">
+          <InlineName value={s.name} label={`New name for ${s.name}`} onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameSection(s, v))} />
+        </div>
+      ) : (
+        <Heading
+          title={s.name}
+          open={!shut}
+          onToggle={() => toggleCollapsed(key)}
+          actions={
+            <>
+              <Tip label={`New project in ${s.name}`}>
+                <Button variant="ghost" size="icon" aria-label={`New project in ${s.name}`} className="p-[3px] [&_svg]:size-[14px]" onClick={() => openProjectDialog(null, s.id)}>
+                  <Plus />
+                </Button>
+              </Tip>
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={`More for the section ${s.name}`} className="p-[3px] [&_svg]:size-[14px]">
+                    <Ellipsis />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent>
+                  <MenuItem onSelect={() => openProjectDialog(null, s.id)}>
+                    <FolderPlus />
+                    New project here
+                  </MenuItem>
+                  <MenuItem onSelect={() => useApp.setState({ editing: `section:${s.id}` })}>
+                    <Pencil />
+                    Rename
+                  </MenuItem>
+                  <MenuItem disabled={index === 0} onSelect={() => void moveSection(s, index - 1)}>
+                    <ArrowUp />
+                    Move up
+                  </MenuItem>
+                  <MenuItem disabled={index === count - 1} onSelect={() => void moveSection(s, index + 1)}>
+                    <ArrowDown />
+                    Move down
+                  </MenuItem>
+                  <MenuSep />
+                  <MenuItem danger onSelect={() => void removeSection(s)}>
+                    <Trash2 />
+                    Remove section
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            </>
+          }
+        />
+      )}
+      {!shut && (
+        <div className="flex flex-col gap-px">
+          {projects.map((p) => (
+            <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={search} />
+          ))}
+          {!projects.length && <Hint>Drag a project here, or use its ⋯ menu to move it.</Hint>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// A project and the chats in it.
+function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; search: boolean }) {
+  const key = `p:${p.id}`;
+  const shut = useApp((s) => !!s.collapsed[key]) && !search;
+  const onPage = useApp((s) => s.page?.kind === "project" && s.page.id === p.id);
+  const [more, setMore] = useState(false);
+  const { setNodeRef, listeners, isDragging } = useDraggable({ id: p.id });
+  const rows = search || more ? chats : chats.slice(0, FIRST);
+  return (
+    <div className="flex flex-col gap-px">
+      <div
+        ref={setNodeRef}
+        {...listeners}
+        role="button"
+        tabIndex={0}
+        aria-expanded={!shut}
+        title={`${p.name}\nDrag onto a section to move it there`}
+        onClick={() => toggleCollapsed(key)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            toggleCollapsed(key);
+          }
+        }}
+        className={cn(
+          "group/p flex cursor-pointer items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2",
+          onPage && "bg-surface-2",
+          isDragging && "opacity-40",
+        )}
+      >
+        <ChevronRight className={cn("size-3 shrink-0 text-text-3 transition-transform", !shut && "rotate-90")} />
+        <Folder className="size-[14px] shrink-0 text-text-2" />
+        <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+        <span className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100" onPointerDown={(e) => e.stopPropagation()}>
+          <Tip label={`New chat in ${p.name}`}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`New chat in ${p.name}`}
+              className="p-[3px] [&_svg]:size-[14px]"
+              onClick={(e) => {
+                e.stopPropagation();
+                void newChatIn(p.id);
+              }}
+            >
+              <Plus />
+            </Button>
+          </Tip>
+          <ProjectMenu p={p} inSidebar />
         </span>
       </div>
-      <ul className="-mx-1.5 flex-1 overflow-y-auto px-1.5">
-        {!rows.length && <li className="px-2.5 py-2 text-text-3">{none}</li>}
-        {rows.map((r) => {
-          const cost = r.cost == null ? "" : ` · $${r.cost.toFixed(2)}`;
-          const where = all ? ` · ${r.cwd}` : "";
-          const project = r.project ? `${projectName(r.project, projects)} · ` : "";
-          const active = r.id === open;
-          return (
-            <li
-              key={r.id}
-              role="button"
-              tabIndex={0}
-              title={`${r.id}\n${r.cwd}`}
-              onClick={() => void resume(r.id)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  void resume(r.id);
-                }
-              }}
-              aria-current={active || undefined}
-              className={cn(
-                "group relative flex cursor-pointer flex-col gap-0.5 rounded-sm py-2 pl-2.5 pr-[34px] hover:bg-surface-2",
-                active && "bg-surface-2 before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-sm before:bg-text",
-              )}
-            >
-              <span className="truncate font-medium">
-                {r.pinned && <PinMark className="mr-[5px]" />}
-                {r.title || r.id}
-              </span>
-              <span className="truncate text-[11.5px] text-text-3">
-                {project}
-                {ago(r.updated)} · {r.turns} turns{cost} · {r.status}
-                {where}
-              </span>
-              <ArchiveRowButton row={r} />
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+      {!shut && (
+        <>
+          {rows.map((c) => (
+            <ChatRow key={c.id} row={c} indent />
+          ))}
+          {!chats.length && !search && (
+            <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => void newChatIn(p.id)}>
+              No chats yet. Start one
+            </button>
+          )}
+          {!search && chats.length > FIRST && (
+            <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
+              {more ? "Show fewer" : `Show ${chats.length - FIRST} more`}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// One chat: its name only; the ⋯ menu on the right renames, pins, archives or deletes it.
+function ChatRow({ row, indent }: { row: SessionRow; indent?: boolean }) {
+  const open = useApp((s) => s.sessionId === row.id && !s.page);
+  const renaming = useApp((s) => s.editing === `chat:${row.id}`);
+  const title = row.title || row.id;
+  if (renaming)
+    return (
+      <div className={cn("flex py-0.5 pr-1", indent ? "pl-[42px]" : "pl-1.5")}>
+        <InlineName value={title} label={`New name for ${title}`} onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameRow(row, v))} />
+      </div>
+    );
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      title={row.archived ? `${title} (archived)` : title}
+      aria-current={open || undefined}
+      onClick={() => void resume(row.id)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          void resume(row.id);
+        }
+      }}
+      className={cn(
+        "group/c relative flex cursor-pointer items-center rounded-sm py-[5px] pr-8 text-[13px] text-text-2 hover:bg-surface-2 hover:text-text",
+        indent ? "pl-[46px]" : "pl-2.5",
+        open && "bg-surface-2 font-medium text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-text",
+        row.archived && "text-text-3",
+      )}
+    >
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="absolute right-1 top-1/2 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/c:opacity-100 has-[[data-state=open]]:opacity-100">
+        <ChatMenu row={row} />
+      </span>
+    </div>
   );
 }

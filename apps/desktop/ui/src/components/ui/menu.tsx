@@ -1,5 +1,5 @@
 import { DropdownMenu } from "radix-ui";
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
@@ -60,3 +60,25 @@ export const MenuHeading = ({ children }: { children: ReactNode }) => (
 );
 
 export const MenuGroup = DropdownMenu.Group;
+
+// A menu item that opens a second menu beside it (a project's "Move to section").
+export function MenuSub({ label, icon, children, disabled }: { label: ReactNode; icon?: ReactNode; children: ReactNode; disabled?: boolean }) {
+  return (
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger disabled={disabled} className={cn(itemClass, "data-[state=open]:bg-surface-2")}>
+        {icon}
+        <span className="flex-1">{label}</span>
+        <ChevronRight className="text-text-3" />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-40 flex min-w-[170px] max-h-[var(--radix-dropdown-menu-content-available-height)] flex-col overflow-y-auto rounded-md border border-border-strong bg-bg p-[5px] shadow-pop"
+        >
+          {children}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}

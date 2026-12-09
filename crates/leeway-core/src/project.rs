@@ -1,7 +1,8 @@
 //! Projects: a name, one working folder where a project's sessions start, and the source folders its code lives in.
-//! They are kept in `~/.leeway/projects.json`, with the app's choices about single sessions: which are archived (put
-//! away: hidden from the lists, still on disk and still resumable), which are pinned (listed first), and the
-//! transcript view a session was switched to (the app's default otherwise).
+//! They are kept in `~/.leeway/projects.json`, with the sections they are filed under in the sidebar (named groups the
+//! person makes, in their order; a project is in one section or in none), and the app's choices about single
+//! sessions: which are archived (put away: hidden from the lists, still on disk and still resumable), which are pinned
+//! (listed first), and the transcript view a session was switched to (the app's default otherwise).
 //!
 //! ```json
 //! {
@@ -12,9 +13,11 @@
 //!     "sources": [{"kind": "local", "path": "/home/me/src/billing-api"}, {"kind": "local", "path": "/home/me/src/ui"}],
 //!     "pinned": true,
 //!     "archived": false,
+//!     "section": "s-20261209-062000-9a8b7c",
 //!     "created": 1765261331.0,
 //!     "updated": 1765261331.0
 //!   }],
+//!   "sections": [{"id": "s-20261209-062000-9a8b7c", "name": "Work", "created": 1765261200.0}],
 //!   "archived_sessions": ["20261209-063015-a1b2c3"],
 //!   "pinned_sessions": ["20261209-071502-9d8e7f"],
 //!   "session_views": {"20261209-071502-9d8e7f": "verbose"}
@@ -105,6 +108,9 @@ pub struct Project {
     /// The installed workbenches its sessions use; None: every installed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workbenches: Option<Vec<String>>,
+    /// The section it is filed under in the sidebar, by id; None: no section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
     pub created: f64,
     pub updated: f64,
 }
@@ -126,6 +132,17 @@ pub struct Draft {
     /// The workbenches its sessions use; None or left out: every installed one.
     #[serde(default)]
     pub workbenches: Option<Vec<String>>,
+    /// The section to file it under, by id or name; None or left out: no section.
+    #[serde(default)]
+    pub section: Option<String>,
+}
+
+/// A named group of projects in the sidebar, such as "Work" or "Side projects".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Section {
+    pub id: String,
+    pub name: String,
+    pub created: f64,
 }
 
 /// A change to a project: fields left out stay as they are.
@@ -139,6 +156,9 @@ pub struct Edit {
     /// Left out: unchanged; `null`: every installed workbench; a list: just those.
     #[serde(default, deserialize_with = "present")]
     pub workbenches: Option<Option<Vec<String>>>,
+    /// Left out: unchanged; `null`: no section; a section's id or name: that section.
+    #[serde(default, deserialize_with = "present")]
+    pub section: Option<Option<String>>,
 }
 
 /// A field that may be `null`: given (even as `null`) is `Some`, left out is `None`.
@@ -164,6 +184,9 @@ fn checked_workbenches(list: Option<Vec<String>>) -> Option<Vec<String>> {
 pub struct Projects {
     #[serde(default)]
     pub projects: Vec<Project>,
+    /// The sidebar's sections, in the order they are shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
     /// Ids of archived sessions.
     #[serde(default)]
     pub archived_sessions: BTreeSet<String>,
@@ -185,6 +208,10 @@ pub fn default_path() -> PathBuf {
 
 fn new_id() -> String {
     format!("p-{}", crate::util::new_session_id())
+}
+
+fn new_section_id() -> String {
+    format!("s-{}", crate::util::new_session_id())
 }
 
 impl Projects {
@@ -261,7 +288,22 @@ impl Projects {
         let sources = Self::checked_sources(&draft.sources)?;
         let t = now();
         let workbenches = checked_workbenches(draft.workbenches);
-        let p = Project { id: new_id(), name, workdir, sources, pinned: false, archived: false, workbenches, created: t, updated: t };
+        let section = match draft.section.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => Some(self.find_section(s)?.id.clone()),
+            None => None,
+        };
+        let p = Project {
+            id: new_id(),
+            name,
+            workdir,
+            sources,
+            pinned: false,
+            archived: false,
+            workbenches,
+            section,
+            created: t,
+            updated: t,
+        };
         self.projects.push(p.clone());
         Ok(p)
     }
@@ -274,6 +316,11 @@ impl Projects {
         };
         let workdir = edit.workdir.as_ref().map(Folder::checked).transpose()?;
         let sources = edit.sources.as_deref().map(Self::checked_sources).transpose()?;
+        let section = match &edit.section {
+            Some(Some(s)) if !s.trim().is_empty() => Some(Some(self.find_section(s)?.id.clone())),
+            Some(_) => Some(None),
+            None => None,
+        };
         let p = &mut self.projects[i];
         if let Some(n) = name {
             p.name = n;
@@ -293,6 +340,9 @@ impl Projects {
         if let Some(w) = edit.workbenches {
             p.workbenches = checked_workbenches(w);
         }
+        if let Some(s) = section {
+            p.section = s;
+        }
         p.updated = now();
         Ok(p.clone())
     }
@@ -302,6 +352,83 @@ impl Projects {
         let i = self.index(id)?;
         Ok(self.projects.remove(i))
     }
+
+    // ---- sections ----------------------------------------------------------------------------------------------------
+
+    /// A section by id, or by name (ignoring case).
+    pub fn find_section(&self, id_or_name: &str) -> anyhow::Result<&Section> {
+        let want = id_or_name.trim();
+        self.sections
+            .iter()
+            .find(|s| s.id == want)
+            .or_else(|| self.sections.iter().find(|s| s.name.eq_ignore_ascii_case(want)))
+            .ok_or_else(|| anyhow::anyhow!("no section {want:?}"))
+    }
+
+    fn section_index(&self, id_or_name: &str) -> anyhow::Result<usize> {
+        let id = self.find_section(id_or_name)?.id.clone();
+        Ok(self.sections.iter().position(|s| s.id == id).expect("found"))
+    }
+
+    /// A trimmed section name no other section has.
+    fn checked_section_name(&self, name: &str, except: Option<&str>) -> anyhow::Result<String> {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.is_empty() {
+            anyhow::bail!("give the section a name");
+        }
+        if name.chars().count() > 60 {
+            anyhow::bail!("the name is longer than 60 characters");
+        }
+        if self.sections.iter().any(|s| Some(s.id.as_str()) != except && s.name.eq_ignore_ascii_case(&name)) {
+            anyhow::bail!("there is already a section called {name:?}");
+        }
+        Ok(name)
+    }
+
+    /// Add a section at the end of the list.
+    pub fn create_section(&mut self, name: &str) -> anyhow::Result<Section> {
+        let name = self.checked_section_name(name, None)?;
+        let s = Section { id: new_section_id(), name, created: now() };
+        self.sections.push(s.clone());
+        Ok(s)
+    }
+
+    pub fn rename_section(&mut self, id_or_name: &str, name: &str) -> anyhow::Result<Section> {
+        let i = self.section_index(id_or_name)?;
+        let id = self.sections[i].id.clone();
+        let name = self.checked_section_name(name, Some(&id))?;
+        self.sections[i].name = name;
+        Ok(self.sections[i].clone())
+    }
+
+    /// Put a section at `to` in the list (0 is the top; past the end is the bottom).
+    pub fn move_section(&mut self, id_or_name: &str, to: usize) -> anyhow::Result<()> {
+        let i = self.section_index(id_or_name)?;
+        let s = self.sections.remove(i);
+        let to = to.min(self.sections.len());
+        self.sections.insert(to, s);
+        Ok(())
+    }
+
+    /// Take a section off the list. Its projects stay, without a section. Returns how many there were.
+    pub fn remove_section(&mut self, id_or_name: &str) -> anyhow::Result<usize> {
+        let i = self.section_index(id_or_name)?;
+        let s = self.sections.remove(i);
+        let mut n = 0;
+        for p in self.projects.iter_mut().filter(|p| p.section.as_deref() == Some(s.id.as_str())) {
+            p.section = None;
+            n += 1;
+        }
+        Ok(n)
+    }
+
+    /// The section a project is in, if it is in one that still exists.
+    pub fn section_of(&self, p: &Project) -> Option<&Section> {
+        let id = p.section.as_deref()?;
+        self.sections.iter().find(|s| s.id == id)
+    }
+
+    // ---- sessions ----------------------------------------------------------------------------------------------------
 
     /// Archive or bring back sessions. Returns how many changed.
     pub fn set_archived<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>, archived: bool) -> usize {
@@ -377,6 +504,7 @@ mod tests {
                 workdir: Some(Folder::local(&work)),
                 sources: vec![Folder::local(&src), Folder::local(""), Folder::local(&src), Folder::local(&work)],
                 workbenches: None,
+                section: None,
             })
             .unwrap();
         assert_eq!(p.name, "Billing api");
@@ -474,5 +602,58 @@ mod tests {
         assert_eq!(back.remove(&a.id).unwrap().id, a.id);
         assert!(back.remove(&a.id).is_err());
         assert_eq!(back.projects.len(), 1);
+    }
+
+    #[test]
+    fn sections_file_projects() {
+        let (t, work, src) = dirs();
+        let path = t.path().join("projects.json");
+        let mut ps = Projects::default();
+        let work_s = ps.create_section("  Work ").unwrap();
+        assert_eq!(work_s.name, "Work");
+        assert!(work_s.id.starts_with("s-"));
+        assert!(ps.create_section("work").unwrap_err().to_string().contains("already"));
+        assert!(ps.create_section("   ").is_err());
+        let side = ps.create_section("Side").unwrap();
+
+        // Filed by name when made, moved by id, taken out with null.
+        let draft = |name: &str, dir: &Path, section: Option<&str>| Draft {
+            name: name.into(),
+            workdir: Some(Folder::local(dir)),
+            section: section.map(str::to_string),
+            ..Draft::default()
+        };
+        let a = ps.create(draft("A", &work, Some("work"))).unwrap();
+        assert_eq!(a.section.as_deref(), Some(work_s.id.as_str()));
+        assert!(ps.create(draft("C", &work, Some("nowhere"))).unwrap_err().to_string().contains("no section"));
+        let b = ps.create(draft("B", &src, None)).unwrap();
+        assert_eq!(b.section, None);
+        let edit = |v: serde_json::Value| -> Edit { serde_json::from_value(v).unwrap() };
+        let b = ps.update(&b.id, edit(serde_json::json!({"section": side.id}))).unwrap();
+        assert_eq!(ps.section_of(&b).unwrap().name, "Side");
+        let b = ps.update(&b.id, edit(serde_json::json!({"pinned": true}))).unwrap();
+        assert_eq!(b.section.as_deref(), Some(side.id.as_str()));
+        let b = ps.update(&b.id, edit(serde_json::json!({"section": null}))).unwrap();
+        assert_eq!(b.section, None);
+
+        // Rename, reorder, remove (its projects stay, without a section).
+        ps.rename_section(&side.id, "Later").unwrap();
+        assert!(ps.rename_section("later", "WORK").is_err());
+        ps.rename_section("later", "later").unwrap();
+        ps.move_section("later", 0).unwrap();
+        assert_eq!(ps.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["later", "Work"]);
+        ps.move_section("later", 99).unwrap();
+        assert_eq!(ps.sections[1].name, "later");
+        ps.save(&path).unwrap();
+        let mut back = Projects::load(&path).unwrap();
+        assert_eq!(back.sections, ps.sections);
+        assert_eq!(back.remove_section("work").unwrap(), 1);
+        assert_eq!(back.get(&a.id).unwrap().section, None);
+        assert!(back.remove_section("work").is_err());
+        assert_eq!(back.sections.len(), 1);
+
+        // A file from before sections reads and writes without them.
+        let old = Projects::default();
+        assert!(!serde_json::to_string(&old).unwrap().contains("sections"));
     }
 }

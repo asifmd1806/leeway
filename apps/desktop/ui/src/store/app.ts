@@ -23,7 +23,9 @@ import type {
   HistoryEntry,
   ModelChoice,
   Opened,
+  Deleted,
   Project,
+  Section,
   SessionPrefs,
   SessionRow,
   Settings,
@@ -102,8 +104,12 @@ export interface AppState {
   allFolders: boolean;
   archivedOnly: boolean;
   sessions: SessionRow[];
-  // projects and the pages in the main column
+  // projects, the sections the sidebar files them under, and the pages in the main column
   projects: Project[];
+  sections: Section[];
+  collapsed: Record<string, boolean>; // sidebar groups folded shut: "pinned", "loose", "s:<section id>", "p:<project id>"
+  sidebarArchived: boolean; // the sidebar also lists archived chats
+  editing: string | null; // what the sidebar is renaming inline: "chat:<id>", "section:<id>" or "new-section"
   chats: SessionRow[];
   page: Page | null;
   projectFilter: "active" | "pinned" | "archived" | "all";
@@ -115,7 +121,7 @@ export interface AppState {
   activityOpen: boolean;
   activity: Activity | null;
   settings: SettingsPane | null;
-  projectDialog: { project: Project | null } | null;
+  projectDialog: { project: Project | null; section?: string | null } | null;
   palette: boolean;
   confirm: Confirm | null;
 }
@@ -149,6 +155,10 @@ export const useApp = create<AppState>(() => ({
   archivedOnly: false,
   sessions: [],
   projects: [],
+  sections: [],
+  collapsed: readCollapsed(),
+  sidebarArchived: false,
+  editing: null,
   chats: [],
   page: null,
   projectFilter: "active",
@@ -163,6 +173,14 @@ export const useApp = create<AppState>(() => ({
   palette: false,
   confirm: null,
 }));
+
+function readCollapsed(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem("leeway-collapsed") || "{}") || {};
+  } catch {
+    return {};
+  }
+}
 
 const set = useApp.setState;
 const get = useApp.getState;
@@ -558,8 +576,15 @@ export async function railNew() {
   const id = s.page?.kind === "project" ? s.page.id : s.projectId;
   if (id && byId(id)) return newChatIn(id);
   if (s.workdirInput.trim()) return newSession();
-  set((st) => ({ sidebarOpen: true, focusWorkdir: st.focusWorkdir + 1 }));
-  toast("Choose a working folder, or open a project.");
+  return newChatInFolder();
+}
+
+// A chat outside any project: choose the folder it works in, then start it there.
+export async function newChatInFolder() {
+  const dir = await call<string | null>("pick_folder", { start: get().workdirInput.trim() || null, title: "Folder for the new chat" }).catch(() => null);
+  if (!dir) return;
+  set({ workdirInput: dir });
+  await newSession();
 }
 
 export async function send() {
@@ -782,14 +807,15 @@ export async function refreshSessions() {
 }
 
 export async function refreshProjects() {
-  const [list, chats] = await Promise.all([
+  const [list, chats, sections] = await Promise.all([
     invoke<Project[]>("list_projects").catch(() => get().projects),
     invoke<SessionRow[]>("list_sessions", { include_archived: true, limit: 5000 }).catch(() => get().chats),
+    invoke<Section[]>("list_sections").catch(() => get().sections),
   ]);
   set((s) => {
     // A project page whose project is gone goes back to all projects.
     const page = s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id) ? { kind: "all" as const } : s.page;
-    return { projects: list, chats, page };
+    return { projects: list, chats, sections, page };
   });
 }
 
@@ -837,6 +863,124 @@ export async function removeProject(p: Project) {
   if (page?.kind === "project" && page.id === p.id) set({ page: { kind: "all" } });
   toast(`Removed ${p.name}.`);
   void refreshSessions();
+}
+
+// ---- sections and the sidebar's groups -----------------------------------------------------------------------------
+
+export function toggleCollapsed(key: string, open?: boolean) {
+  set((s) => {
+    const collapsed = { ...s.collapsed, [key]: open === undefined ? !s.collapsed[key] : !open };
+    if (!collapsed[key]) delete collapsed[key];
+    localStorage.setItem("leeway-collapsed", JSON.stringify(collapsed));
+    return { collapsed };
+  });
+}
+
+export async function createSection(name: string) {
+  set({ editing: null });
+  if (!name.trim()) return;
+  try {
+    await call("create_section", { name });
+    await refreshProjects();
+  } catch {
+    // call() showed the error
+  }
+}
+
+export async function renameSection(s: Section, name: string) {
+  set({ editing: null });
+  if (!name.trim() || name.trim() === s.name) return;
+  try {
+    await call("rename_section", { id: s.id, name });
+    await refreshProjects();
+  } catch {
+    // shown
+  }
+}
+
+export async function moveSection(s: Section, to: number) {
+  await call("move_section", { id: s.id, to: Math.max(0, to) });
+  await refreshProjects();
+}
+
+export async function removeSection(s: Section) {
+  const n = get().projects.filter((p) => p.section === s.id).length;
+  const text = n
+    ? `The section leaves the sidebar. Its ${plural(n, "project stays", "projects stay")}, listed under Projects. No chats or files are touched.`
+    : "The section leaves the sidebar. No chats or files are touched.";
+  if (!(await ask(`Remove the section ${s.name}?`, text, "Remove"))) return;
+  await call("remove_section", { id: s.id });
+  toast(`Removed the section ${s.name}.`);
+  await refreshProjects();
+}
+
+// File a project under a section, or under none.
+export async function setProjectSection(p: Project, section: string | null) {
+  if ((p.section || null) === section) return;
+  await updateProject(p, { section });
+  const name = get().sections.find((s) => s.id === section)?.name;
+  toast(name ? `Moved ${p.name} to ${name}.` : `${p.name} is in no section now.`, 2200);
+}
+
+// ---- one chat's ⋯ menu, and many chats at once --------------------------------------------------------------------
+
+export async function renameRow(r: SessionRow, text: string) {
+  set({ editing: null });
+  const t = text.trim();
+  if (!t || t === (r.title || r.id)) return;
+  try {
+    const title = await call<string>("rename_session", { id: r.id, title: t });
+    if (r.id === get().sessionId) set({ title });
+    void refreshSessions();
+  } catch {
+    // shown
+  }
+}
+
+export async function pinRow(r: SessionRow) {
+  await call("pin_session", { id: r.id, pinned: !r.pinned });
+  if (r.id === get().sessionId) set({ pinned: !r.pinned });
+  toast(r.pinned ? "Unpinned the chat." : "Pinned. The chat is listed under Pinned at the top of the sidebar.", 2200);
+  void refreshSessions();
+}
+
+// The open session was deleted: nothing is open any more (the page in the main column stays).
+function closeDeleted() {
+  resetStream();
+  set({ sessionId: null, worker: 0, items: [], title: null, projectId: null, busy: false, waiting: null, activity: null });
+}
+
+export async function deleteRow(r: SessionRow) {
+  if (r.id === get().sessionId && !get().page) return deleteOpenSession();
+  const title = r.title || r.id;
+  const text = "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed stay as they are.";
+  if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
+  await call("delete_session", { id: r.id });
+  if (r.id === get().sessionId) closeDeleted();
+  toast(`Deleted “${title}”.`);
+  void refreshSessions();
+}
+
+export async function archiveChats(ids: string[], archived: boolean) {
+  if (!ids.length) return 0;
+  const n = await call<number>("archive_sessions", { ids, archived });
+  if (ids.includes(get().sessionId || "")) set({ archived });
+  toast(archived ? `Archived ${plural(n, "chat", "chats")}.` : `Brought back ${plural(n, "chat", "chats")}.`, 2200);
+  void refreshSessions();
+  return n;
+}
+
+// Delete chats for good, after asking. Returns the ids that were deleted.
+export async function deleteChats(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const text = `${plural(ids.length, "chat", "chats")}, with ${ids.length === 1 ? "its transcript and undo history, is" : "their transcripts and undo histories, are"} deleted from this computer for good. Files the agent changed stay as they are.`;
+  if (!(await ask(`Delete ${plural(ids.length, "chat", "chats")}?`, text, "Delete"))) return [];
+  const out = await call<Deleted>("delete_sessions", { ids });
+  if (out.deleted.includes(get().sessionId || "")) closeDeleted();
+  if (out.failed.length) toast(`Deleted ${out.deleted.length}; ${out.failed.length} couldn't be: ${out.failed[0][1]}`, 6000);
+  else toast(`Deleted ${plural(out.deleted.length, "chat", "chats")}.`);
+  void refreshSessions();
+  return out.deleted;
 }
 
 // ---- pages ---------------------------------------------------------------------------------------------------------

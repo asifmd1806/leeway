@@ -51,7 +51,10 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | Command | What it prints |
 |---------|----------------|
 | `leeway sessions [--all] [--limit N]` | Sessions started in this directory, newest first: id, status, turns, cost and title. `--all` lists every directory's sessions and shows each one's directory. `--limit` defaults to 30. |
-| `leeway projects [--all]` | Projects made in the desktop or web app: name, id, pinned or archived, the number of chats, the working folder and the source folders. `--all` includes archived projects. |
+| `leeway projects [--all]` | Projects made in the desktop or web app: name, id, pinned or archived, the number of chats, the working folder and the source folders, grouped by section. `--all` includes archived projects. |
+| `leeway sections [list]` | The sidebar's sections, in order, with the projects in each. |
+| `leeway sections add NAME` / `rename SECTION NAME` / `move SECTION POSITION` / `remove SECTION` | Make, rename, reorder (1 is the top) or remove a section, by name or id. Removing one keeps its projects, in no section. |
+| `leeway sections file PROJECT [SECTION]` | File a project under a section, or take it out of its section when SECTION is left out. |
 | `leeway skills` | The skills a session started here would be told about, or, if there are none, the directories searched. |
 | `leeway plugins` | The plugins compiled into this binary, the plugin folders found, each marked when it is on, and the plugins installed from marketplaces. |
 | `leeway plugin [list]` | The plugins installed from marketplaces or folders (see [Plugins from other harnesses](plugins.md)): on or off, version, format, and whether their hooks are allowed. |

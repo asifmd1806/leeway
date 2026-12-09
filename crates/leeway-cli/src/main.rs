@@ -47,6 +47,10 @@ struct Cli {
     /// Working directory for commands (default: the current directory).
     #[arg(long, short = 'C')]
     workdir: Option<PathBuf>,
+    /// Start the session in a project (its name or id): in its working folder, told about its source folders.
+    /// `leeway projects` lists them; the desktop and web apps make them.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["resume", "cont", "workdir"])]
+    project: Option<String>,
     #[arg(long)]
     max_turns: Option<u64>,
     #[arg(long, value_name = "USD")]
@@ -89,6 +93,12 @@ enum Cmd {
         all: bool,
         #[arg(long, default_value_t = 30)]
         limit: usize,
+    },
+    /// Projects: a name, a working folder and source folders (made in the desktop or web app).
+    Projects {
+        /// Include archived projects.
+        #[arg(long)]
+        all: bool,
     },
     /// The skills a session started here is told about.
     Skills,
@@ -390,6 +400,30 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             }
             return Ok(0);
         }
+        Some(Cmd::Projects { all }) => {
+            let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
+            let shown: Vec<_> = store.projects.iter().filter(|p| *all || !p.archived).collect();
+            if shown.is_empty() {
+                println!("No projects{}. Make one in the desktop app or `leeway serve`.", if *all { "" } else { " (try --all)" });
+            }
+            let sessions = Session::list(&root);
+            for p in shown {
+                let chats = sessions
+                    .iter()
+                    .filter(|(_, m)| m.project.as_ref() == Some(&p.id) && !store.is_archived(&m.session_id))
+                    .count();
+                let marks = [(p.pinned, " pinned"), (p.archived, " archived")]
+                    .iter()
+                    .filter(|(on, _)| *on)
+                    .map(|(_, t)| *t)
+                    .collect::<String>();
+                println!("{}  ({}){marks}  {chats} chat(s)\n  working folder: {}", p.name, p.id, p.workdir.label());
+                for f in &p.sources {
+                    println!("  source: {}", f.label());
+                }
+            }
+            return Ok(0);
+        }
         Some(Cmd::Skills) => {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
@@ -517,11 +551,29 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let cfg = Config::layered(&[home, own, flag_layer(&cli)])?;
             (s, cfg)
         }
-        None => {
-            let cfg = new_config(&cli)?;
-            let s = Session::create_with(&root, &cwd, &cfg, cli.task.is_none())?;
-            (s, cfg)
-        }
+        None => match &cli.project {
+            Some(name) => {
+                let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
+                let p = store.find(name)?;
+                let dir = p.workdir.local_path().ok_or_else(|| {
+                    anyhow::anyhow!("{}'s working folder is on another computer; sessions over SSH are not supported yet", p.name)
+                })?;
+                if !dir.is_dir() {
+                    anyhow::bail!("{}'s working folder {} is not there", p.name, dir.display());
+                }
+                let mut cfg = new_config(&cli)?;
+                cfg.workdir = Some(dir.to_path_buf());
+                cfg.source_dirs = p.source_dirs();
+                let s = Session::create_with(&root, dir, &cfg, cli.task.is_none())?;
+                s.save_meta(&leeway_core::session::Meta { project: Some(p.id.clone()), ..s.load_meta()? })?;
+                (s, cfg)
+            }
+            None => {
+                let cfg = new_config(&cli)?;
+                let s = Session::create_with(&root, &cwd, &cfg, cli.task.is_none())?;
+                (s, cfg)
+            }
+        },
     };
     let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
     let mut reg = registry(&config, &workdir, &cli.plugins)?;
@@ -752,6 +804,15 @@ mod tests {
         assert!(login::other_service("anthropic").unwrap().contains("does not allow"));
         assert!(login::other_service("gcloud").unwrap().contains("application-default login"));
         assert!(login::other_service("nope").is_none());
+    }
+
+    #[test]
+    fn project_flag_starts_a_new_session_only() {
+        let cli = Cli::try_parse_from(["leeway", "--project", "Billing", "-p", "hi"]).unwrap();
+        assert_eq!(cli.project.as_deref(), Some("Billing"));
+        assert!(Cli::try_parse_from(["leeway", "--project", "Billing", "--continue"]).is_err());
+        assert!(Cli::try_parse_from(["leeway", "--project", "Billing", "-C", "/tmp"]).is_err());
+        assert!(matches!(Cli::parse_from(["leeway", "projects", "--all"]).command, Some(Cmd::Projects { all: true })));
     }
 
     #[test]

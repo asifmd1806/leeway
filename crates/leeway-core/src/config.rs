@@ -55,6 +55,10 @@ pub struct Config {
     pub plugins: Vec<String>,
     /// Load AGENTS.md and project skills from the working directory's repository.
     pub load_project_files: bool,
+    /// Folders the project's code lives in besides the working directory (a project's source folders). The agent is
+    /// told about them, and reads their AGENTS.md when `load_project_files` is on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub source_dirs: Vec<PathBuf>,
     /// Show the reply as it arrives (providers that cannot stream answer in one piece).
     pub stream: bool,
     /// Snapshot the working directory before every message, so `/undo` can restore files too (needs `git`).
@@ -100,6 +104,7 @@ impl Default for Config {
             hooks: None,
             plugins: Vec::new(),
             load_project_files: true,
+            source_dirs: Vec::new(),
             stream: true,
             undo_files: true,
             compaction: None,

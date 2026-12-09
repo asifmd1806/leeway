@@ -1,0 +1,375 @@
+//! Projects: a name, one working folder where a project's sessions start, and the source folders its code lives in.
+//! They are kept in `~/.leeway/projects.json`, with the list of archived sessions (sessions put away: hidden from the
+//! lists, still on disk and still resumable).
+//!
+//! ```json
+//! {
+//!   "projects": [{
+//!     "id": "p-20261209-062211-3fa2c1",
+//!     "name": "Billing",
+//!     "workdir": {"kind": "local", "path": "/home/me/work/billing"},
+//!     "sources": [{"kind": "local", "path": "/home/me/src/billing-api"}, {"kind": "local", "path": "/home/me/src/ui"}],
+//!     "pinned": true,
+//!     "archived": false,
+//!     "created": 1765261331.0,
+//!     "updated": 1765261331.0
+//!   }],
+//!   "archived_sessions": ["20261209-063015-a1b2c3"]
+//! }
+//! ```
+//!
+//! A session belongs to a project through its meta (`.state/meta.json` `project`), written when it is created; its
+//! settings carry the source folders (`source_dirs`) so the agent is told about them, also when resumed elsewhere.
+//!
+//! A folder is tagged with its kind so folders on another computer can be added later: `{"kind": "ssh", "host":
+//! "me@build-box", "path": "/srv/billing"}` is already understood, and refused with a clear message until sessions can
+//! run over SSH.
+
+use crate::util::now;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// A folder a project uses.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Folder {
+    /// A folder on this computer.
+    Local { path: PathBuf },
+    /// A folder on another computer, reached over SSH (`host` as `ssh` takes it). Not supported yet.
+    Ssh { host: String, path: String },
+}
+
+impl Folder {
+    pub fn local(path: impl Into<PathBuf>) -> Folder {
+        Folder::Local { path: path.into() }
+    }
+
+    /// The path on this computer, for a local folder.
+    pub fn local_path(&self) -> Option<&Path> {
+        match self {
+            Folder::Local { path } => Some(path),
+            Folder::Ssh { .. } => None,
+        }
+    }
+
+    /// How the folder reads to a person: a path, or `host:path`.
+    pub fn label(&self) -> String {
+        match self {
+            Folder::Local { path } => path.display().to_string(),
+            Folder::Ssh { host, path } => format!("{host}:{path}"),
+        }
+    }
+
+    /// The folder as it is kept: a local folder must exist and is stored as its absolute, resolved path.
+    pub fn checked(&self) -> anyhow::Result<Folder> {
+        match self {
+            Folder::Local { path } => {
+                let raw = path.to_string_lossy();
+                let p = PathBuf::from(raw.trim());
+                if p.as_os_str().is_empty() {
+                    anyhow::bail!("a folder is empty");
+                }
+                if !p.is_absolute() {
+                    anyhow::bail!("{} is not an absolute path", p.display());
+                }
+                if !p.is_dir() {
+                    anyhow::bail!("{} is not a folder", p.display());
+                }
+                Ok(Folder::Local { path: p.canonicalize()? })
+            }
+            Folder::Ssh { host, path } => {
+                anyhow::bail!("{host}:{path} is on another computer; folders over SSH are not supported yet")
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    /// Where the project's sessions start: the agent's working directory.
+    pub workdir: Folder,
+    /// Where the project's code lives. The agent is told about them; the working folder may be one of them.
+    #[serde(default)]
+    pub sources: Vec<Folder>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub archived: bool,
+    pub created: f64,
+    pub updated: f64,
+}
+
+impl Project {
+    /// The local source folders, for a session's `source_dirs`.
+    pub fn source_dirs(&self) -> Vec<PathBuf> {
+        self.sources.iter().filter_map(|f| f.local_path().map(Path::to_path_buf)).collect()
+    }
+}
+
+/// What a person enters for a project.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Draft {
+    pub name: String,
+    pub workdir: Option<Folder>,
+    #[serde(default)]
+    pub sources: Vec<Folder>,
+}
+
+/// A change to a project: fields left out stay as they are.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Edit {
+    pub name: Option<String>,
+    pub workdir: Option<Folder>,
+    pub sources: Option<Vec<Folder>>,
+    pub pinned: Option<bool>,
+    pub archived: Option<bool>,
+}
+
+/// `~/.leeway/projects.json`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Projects {
+    #[serde(default)]
+    pub projects: Vec<Project>,
+    /// Ids of archived sessions.
+    #[serde(default)]
+    pub archived_sessions: BTreeSet<String>,
+    /// Keys written by a newer Leeway, kept as they are.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Where projects are kept: `~/.leeway/projects.json`.
+pub fn default_path() -> PathBuf {
+    crate::config::home().join("projects.json")
+}
+
+fn new_id() -> String {
+    format!("p-{}", crate::util::new_session_id())
+}
+
+impl Projects {
+    /// Read `path`; a missing file is no projects.
+    pub fn load(path: &Path) -> anyhow::Result<Projects> {
+        match std::fs::read_to_string(path) {
+            Ok(s) => serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Projects::default()),
+            Err(e) => Err(anyhow::anyhow!("{}: {e}", path.display())),
+        }
+    }
+
+    /// Write `path` whole, through a temporary file so a crash never leaves half a file.
+    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Project> {
+        self.projects.iter().find(|p| p.id == id)
+    }
+
+    /// A project by id, or by name (ignoring case).
+    pub fn find(&self, id_or_name: &str) -> anyhow::Result<&Project> {
+        let want = id_or_name.trim();
+        self.get(want)
+            .or_else(|| self.projects.iter().find(|p| p.name.eq_ignore_ascii_case(want)))
+            .ok_or_else(|| anyhow::anyhow!("no project {want:?}"))
+    }
+
+    fn index(&self, id: &str) -> anyhow::Result<usize> {
+        self.projects.iter().position(|p| p.id == id).ok_or_else(|| anyhow::anyhow!("no project {id:?}"))
+    }
+
+    /// A trimmed name no other project has.
+    fn checked_name(&self, name: &str, except: Option<&str>) -> anyhow::Result<String> {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.is_empty() {
+            anyhow::bail!("give the project a name");
+        }
+        if name.chars().count() > 100 {
+            anyhow::bail!("the name is longer than 100 characters");
+        }
+        if self.projects.iter().any(|p| Some(p.id.as_str()) != except && p.name.eq_ignore_ascii_case(&name)) {
+            anyhow::bail!("there is already a project called {name:?}");
+        }
+        Ok(name)
+    }
+
+    /// Checked source folders, each once, in the order given.
+    fn checked_sources(sources: &[Folder]) -> anyhow::Result<Vec<Folder>> {
+        let mut out: Vec<Folder> = Vec::new();
+        for f in sources {
+            if matches!(f, Folder::Local { path } if path.as_os_str().is_empty() || path.to_string_lossy().trim().is_empty()) {
+                continue;
+            }
+            let f = f.checked()?;
+            if !out.contains(&f) {
+                out.push(f);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Add a project. Folders must exist on this computer.
+    pub fn create(&mut self, draft: Draft) -> anyhow::Result<Project> {
+        let name = self.checked_name(&draft.name, None)?;
+        let workdir = draft.workdir.ok_or_else(|| anyhow::anyhow!("choose the working folder"))?.checked()?;
+        let sources = Self::checked_sources(&draft.sources)?;
+        let t = now();
+        let p = Project { id: new_id(), name, workdir, sources, pinned: false, archived: false, created: t, updated: t };
+        self.projects.push(p.clone());
+        Ok(p)
+    }
+
+    pub fn update(&mut self, id: &str, edit: Edit) -> anyhow::Result<Project> {
+        let i = self.index(id)?;
+        let name = match &edit.name {
+            Some(n) => Some(self.checked_name(n, Some(id))?),
+            None => None,
+        };
+        let workdir = edit.workdir.as_ref().map(Folder::checked).transpose()?;
+        let sources = edit.sources.as_deref().map(Self::checked_sources).transpose()?;
+        let p = &mut self.projects[i];
+        if let Some(n) = name {
+            p.name = n;
+        }
+        if let Some(w) = workdir {
+            p.workdir = w;
+        }
+        if let Some(s) = sources {
+            p.sources = s;
+        }
+        if let Some(v) = edit.pinned {
+            p.pinned = v;
+        }
+        if let Some(v) = edit.archived {
+            p.archived = v;
+        }
+        p.updated = now();
+        Ok(p.clone())
+    }
+
+    /// Take a project off the list. Its sessions stay, as sessions without a project.
+    pub fn remove(&mut self, id: &str) -> anyhow::Result<Project> {
+        let i = self.index(id)?;
+        Ok(self.projects.remove(i))
+    }
+
+    /// Archive or bring back sessions. Returns how many changed.
+    pub fn set_archived<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>, archived: bool) -> usize {
+        let mut n = 0;
+        for id in ids {
+            let changed =
+                if archived { self.archived_sessions.insert(id.to_string()) } else { self.archived_sessions.remove(id) };
+            n += changed as usize;
+        }
+        n
+    }
+
+    pub fn is_archived(&self, session_id: &str) -> bool {
+        self.archived_sessions.contains(session_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dirs() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("work");
+        let b = t.path().join("src");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let (a, b) = (a.canonicalize().unwrap(), b.canonicalize().unwrap());
+        (t, a, b)
+    }
+
+    #[test]
+    fn create_checks_and_keeps_folders() {
+        let (t, work, src) = dirs();
+        let mut ps = Projects::default();
+        let p = ps
+            .create(Draft {
+                name: "  Billing   api ".into(),
+                workdir: Some(Folder::local(&work)),
+                sources: vec![Folder::local(&src), Folder::local(""), Folder::local(&src), Folder::local(&work)],
+            })
+            .unwrap();
+        assert_eq!(p.name, "Billing api");
+        assert!(p.id.starts_with("p-"));
+        assert_eq!(p.workdir, Folder::local(&work));
+        assert_eq!(p.sources, vec![Folder::local(&src), Folder::local(&work)]);
+        assert_eq!(p.source_dirs(), vec![src.clone(), work.clone()]);
+
+        // Names are unique, ignoring case; folders must exist and be absolute.
+        let again = Draft { name: "billing API".into(), workdir: Some(Folder::local(&work)), sources: vec![] };
+        assert!(ps.create(again).unwrap_err().to_string().contains("already"));
+        let missing = Draft { name: "x".into(), workdir: Some(Folder::local(t.path().join("nope"))), sources: vec![] };
+        assert!(ps.create(missing).unwrap_err().to_string().contains("not a folder"));
+        let relative = Draft { name: "x".into(), workdir: Some(Folder::local("rel")), sources: vec![] };
+        assert!(ps.create(relative).unwrap_err().to_string().contains("absolute"));
+        assert!(ps.create(Draft { name: "x".into(), ..Draft::default() }).is_err());
+        assert!(ps.create(Draft { name: " ".into(), workdir: Some(Folder::local(&work)), sources: vec![] }).is_err());
+        assert_eq!(ps.projects.len(), 1);
+    }
+
+    #[test]
+    fn ssh_folders_are_understood_and_refused_for_now() {
+        let (_t, work, _) = dirs();
+        let raw = r#"{"kind": "ssh", "host": "me@box", "path": "/srv/app"}"#;
+        let f: Folder = serde_json::from_str(raw).unwrap();
+        assert_eq!(f.label(), "me@box:/srv/app");
+        assert!(f.local_path().is_none());
+        let mut ps = Projects::default();
+        let err = ps.create(Draft { name: "remote".into(), workdir: Some(f.clone()), sources: vec![] }).unwrap_err();
+        assert!(err.to_string().contains("not supported yet"));
+        let err = ps.create(Draft { name: "mixed".into(), workdir: Some(Folder::local(&work)), sources: vec![f] }).unwrap_err();
+        assert!(err.to_string().contains("SSH"));
+    }
+
+    #[test]
+    fn edit_pin_archive_remove_and_round_trip() {
+        let (t, work, src) = dirs();
+        let path = t.path().join("home").join("projects.json");
+        let mut ps = Projects::load(&path).unwrap();
+        let a = ps.create(Draft { name: "A".into(), workdir: Some(Folder::local(&work)), sources: vec![] }).unwrap();
+        let b = ps.create(Draft { name: "B".into(), workdir: Some(Folder::local(&src)), sources: vec![] }).unwrap();
+        let a2 = ps
+            .update(&a.id, Edit { pinned: Some(true), sources: Some(vec![Folder::local(&src)]), ..Edit::default() })
+            .unwrap();
+        assert!(a2.pinned && !a2.archived);
+        assert_eq!(a2.name, "A");
+        assert_eq!(a2.sources, vec![Folder::local(&src)]);
+        assert!(ps.update(&a.id, Edit { name: Some("b".into()), ..Edit::default() }).is_err());
+        ps.update(&b.id, Edit { archived: Some(true), name: Some("Bee".into()), ..Edit::default() }).unwrap();
+        assert_eq!(ps.set_archived(["s1", "s2", "s1"], true), 2);
+        assert_eq!(ps.set_archived(["s2", "s3"], false), 1);
+        ps.extra.insert("future".into(), Value::Bool(true));
+        ps.save(&path).unwrap();
+
+        let back = Projects::load(&path).unwrap();
+        let shape = |ps: &Projects| -> Vec<(String, String, Folder, Vec<Folder>, bool, bool)> {
+            ps.projects.iter().map(|p| (p.id.clone(), p.name.clone(), p.workdir.clone(), p.sources.clone(), p.pinned, p.archived)).collect()
+        };
+        assert_eq!(shape(&back), shape(&ps));
+        assert!(back.is_archived("s1") && !back.is_archived("s2"));
+        assert_eq!(back.extra.get("future"), Some(&Value::Bool(true)));
+        assert_eq!(back.find("bee").unwrap().id, b.id);
+        assert_eq!(back.find(&a.id).unwrap().name, "A");
+        assert!(back.find("nobody").is_err());
+
+        let mut back = back;
+        assert_eq!(back.remove(&a.id).unwrap().id, a.id);
+        assert!(back.remove(&a.id).is_err());
+        assert_eq!(back.projects.len(), 1);
+    }
+}

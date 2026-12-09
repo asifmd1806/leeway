@@ -35,6 +35,9 @@ pub struct Meta {
     /// The session this one was copied from, for a fork.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<String>,
+    /// The project the session belongs to (an id in `~/.leeway/projects.json`, see [`crate::project`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 impl Default for Meta {
@@ -51,6 +54,7 @@ impl Default for Meta {
             transcript_edits: 0,
             version: crate::VERSION.into(),
             forked_from: None,
+            project: None,
         }
     }
 }

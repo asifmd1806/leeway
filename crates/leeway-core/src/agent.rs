@@ -326,6 +326,12 @@ impl Agent {
             self.workdir.display(),
             std::env::consts::OS
         );
+        if !self.config.source_dirs.is_empty() {
+            env.push_str("\nsource folders (where this project's code lives; read and change them as the task needs):");
+            for d in &self.config.source_dirs {
+                env.push_str(&format!("\n  {}", d.display()));
+            }
+        }
         for e in self.registry.environments() {
             if let Some(text) = e.describe() {
                 env.push_str(&format!("\n{text}"));
@@ -345,6 +351,13 @@ impl Agent {
             }
             if !bases.contains(&cwd) {
                 bases.push(cwd);
+            }
+            for d in &self.config.source_dirs {
+                let d = d.canonicalize().unwrap_or_else(|_| d.clone());
+                let root = crate::skills::git_root(&d).unwrap_or(d);
+                if !bases.contains(&root) {
+                    bases.push(root);
+                }
             }
             for b in bases {
                 let f = b.join("AGENTS.md");

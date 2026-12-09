@@ -104,7 +104,7 @@ function webTransport(token) {
     async invoke(cmd, args) {
       if (cmd === "pick_folder") {
         // A browser can't show this computer's folder picker for the server, so ask for the path.
-        const p = prompt("Working folder (an absolute path on this computer):", args?.start || "");
+        const p = prompt(`${args?.title || "Working folder"} (an absolute path on this computer):`, args?.start || "");
         return p && p.trim() ? p.trim() : null;
       }
       const r = await fetch(`/api/${cmd}`, { method: "POST", headers, body: JSON.stringify(args ?? {}) });
@@ -153,6 +153,7 @@ const state = {
   info: null,
   worker: 0,        // id of the open session's thread; events from older ones are ignored
   sessionId: null,
+  projectId: null,  // the project of the open session
   busy: false,
   openTool: null,   // the tool card waiting for its result
   thinking: null,
@@ -797,13 +798,16 @@ function showApproval(ev) {
 
 async function refreshSessions() {
   const all = $("all-sessions").checked;
+  const archived = $("archived-sessions").checked;
   const workdir = $("workdir").value.trim();
-  const rows = await invoke("list_sessions", { workdir: all || !workdir ? null : workdir, limit: 200 }).catch(() => []);
+  const query = { workdir: all || !workdir ? null : workdir, include_archived: archived, limit: 200 };
+  let rows = await invoke("list_sessions", query).catch(() => []);
+  if (archived) rows = rows.filter((r) => r.archived);
   const list = $("session-list");
   list.replaceChildren();
   if (!rows.length) {
-    list.appendChild(el("li", "empty-row", all ? "No sessions yet." : "No sessions in this folder."));
-    return;
+    const none = archived ? "No archived sessions." : all ? "No sessions yet." : "No sessions in this folder.";
+    list.appendChild(el("li", "empty-row", none));
   }
   for (const r of rows) {
     const li = el("li");
@@ -811,30 +815,36 @@ async function refreshSessions() {
     li.appendChild(el("span", "t", r.title || r.id));
     const cost = r.cost == null ? "" : ` · $${r.cost.toFixed(2)}`;
     const where = all ? ` · ${r.cwd}` : "";
-    li.appendChild(el("span", "m", `${ago(r.updated)} · ${r.turns} turns${cost} · ${r.status}${where}`));
+    const project = r.project ? projectName(r.project) : "";
+    li.appendChild(el("span", "m", `${project ? `${project} · ` : ""}${ago(r.updated)} · ${r.turns} turns${cost} · ${r.status}${where}`));
     li.title = `${r.id}\n${r.cwd}`;
     li.addEventListener("click", () => resume(r.id));
+    li.appendChild(archiveButton(r));
     list.appendChild(li);
   }
+  refreshProjects();
 }
 
 function showOpened(o) {
+  showChatView();
   state.worker = o.worker;
   state.sessionId = o.session_id;
+  state.projectId = o.project || null;
   state.openTool = null;
   state.approvalCard = null;
   $("title").textContent = o.title || (o.session_id ? o.session_id : "New session");
   const sub = $("subtitle");
-  sub.dataset.workdir = o.workdir;
+  sub.dataset.workdir = o.project ? `${projectName(o.project)}  ·  ${o.workdir}` : o.workdir;
   sub.classList.add("path");
-  sub.textContent = o.session_id ? `${o.workdir}  ·  ${o.session_id}` : o.workdir;
+  sub.textContent = o.session_id ? `${sub.dataset.workdir}  ·  ${o.session_id}` : sub.dataset.workdir;
   const badge = $("model-badge");
   badge.textContent = `${o.model} · ${o.provider}`;
   badge.classList.remove("hidden");
   $("meter").textContent = meterText(o.meter);
   renderHistory(o.history || []);
   if (!o.session_id) {
-    addMessage("note", "New session. The agent works in this folder with bash, under your user. The session is saved when you send the first message.");
+    const where = o.project ? `in ${projectName(o.project)}'s working folder` : "in this folder";
+    addMessage("note", `New session. The agent works ${where} with bash, under your user. The session is saved when you send the first message.`);
   }
   setBusy(false);
   $("input").focus();
@@ -1156,6 +1166,7 @@ async function init() {
   });
   $("workdir").addEventListener("change", refreshSessions);
   $("all-sessions").addEventListener("change", refreshSessions);
+  $("archived-sessions").addEventListener("change", refreshSessions);
   $("new-session").addEventListener("click", newSession);
   $("composer").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1196,6 +1207,8 @@ async function init() {
     saveSettings(key ? { [keyEnvFor($("s-provider").value)]: key } : {});
   });
   $("s-clear-key").addEventListener("click", () => saveSettings({ [keyEnvFor($("s-provider").value)]: "" }));
+
+  initProjects();
 
   const noKey = !state.info.chatgpt?.signed_in && !state.info.providers.some((p) => p.key !== "missing");
   if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");

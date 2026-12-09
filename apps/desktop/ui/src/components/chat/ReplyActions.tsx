@@ -1,0 +1,167 @@
+import { Bookmark, BookmarkCheck, ChevronDown, Copy, FileText, Gauge, GitFork, MessagesSquare, Type } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { Tip } from "@/components/ui/tip";
+import { cn } from "@/lib/cn";
+import { ago, copyText, markdownToText, ms, plural, replyKey } from "@/lib/format";
+import type { HookStats as Stats } from "@/lib/types";
+import { bookmarkId, call, forkAt, toggleBookmark, useApp } from "@/store/app";
+import { toast } from "@/store/toast";
+
+const btn = "inline-flex items-center justify-center rounded-sm p-[5px] text-text-3 hover:bg-surface-2 hover:text-text [&_svg]:size-4";
+
+function Act({ label, onClick, on, pressed, expanded, children, className }: {
+  label: string;
+  onClick: () => void;
+  on?: boolean;
+  pressed?: boolean;
+  expanded?: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <Tip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={pressed}
+        aria-expanded={expanded}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        className={cn(btn, (on || pressed) && "text-text", on && "bg-surface-2", className)}
+      >
+        {children}
+      </button>
+    </Tip>
+  );
+}
+
+// Under the last reply of each finished turn: copy it, see the turn's hook stats, fork the session there, bookmark it.
+export function ReplyActions({ text, turn, message }: { text: string; turn: number; message: string }) {
+  const sessionId = useApp((s) => s.sessionId);
+  const marked = !!bookmarkId(useApp((s) => s.bookmarks), sessionId, replyKey(text));
+  const [stats, setStats] = useState(false);
+  const done = (what: string) => toast(what, 2000);
+  return (
+    <>
+      <div role="toolbar" aria-label="Reply actions" className="-ml-[7px] mt-1.5 flex items-center gap-0.5 font-ui text-text-3">
+        <span className="inline-flex">
+          <Act label="Copy the reply (Markdown)" onClick={() => void copyText(text).then(() => done("Copied the reply as Markdown."))}>
+            <Copy />
+          </Act>
+          <Menu>
+            <Tip label="More ways to copy">
+              <MenuTrigger asChild>
+                <button type="button" aria-label="More ways to copy" className={cn(btn, "-ml-0.5 px-0.5 [&_svg]:size-[11px]")}>
+                  <ChevronDown />
+                </button>
+              </MenuTrigger>
+            </Tip>
+            <MenuContent align="start">
+              <MenuItem onSelect={() => void copyText(text).then(() => done("Copied the reply as Markdown."))}>
+                <FileText />
+                Copy as Markdown
+              </MenuItem>
+              <MenuItem onSelect={() => void copyText(markdownToText(text)).then(() => done("Copied the reply as plain text."))}>
+                <Type />
+                Copy as plain text
+              </MenuItem>
+              <MenuItem
+                disabled={!message}
+                onSelect={() => void copyText(`You:\n${message}\n\nAgent:\n${text}`).then(() => done("Copied your message and the reply."))}
+              >
+                <MessagesSquare />
+                Copy message and reply
+              </MenuItem>
+            </MenuContent>
+          </Menu>
+        </span>
+        <Act label="Hook stats for this turn" on={stats} expanded={stats} onClick={() => setStats(!stats)}>
+          <Gauge />
+        </Act>
+        <Act label="Fork the session from here" onClick={() => void forkAt(text, turn).catch(() => {})}>
+          <GitFork />
+        </Act>
+        <Act
+          label={marked ? "Remove the bookmark" : "Bookmark this reply"}
+          pressed={marked}
+          onClick={() => void toggleBookmark(text, turn, message).catch(() => {})}
+        >
+          {marked ? <BookmarkCheck /> : <Bookmark />}
+        </Act>
+      </div>
+      {stats && sessionId && <HookStats sessionId={sessionId} text={text} />}
+    </>
+  );
+}
+
+const EVENT_NAMES: Record<string, string> = {
+  on_session_start: "session start",
+  pre_tool: "before a tool",
+  post_tool: "after a tool",
+  post_turn: "after a model call",
+};
+
+function HookStats({ sessionId, text }: { sessionId: string; text: string }) {
+  const [r, setR] = useState<Stats | null>(null);
+  useEffect(() => {
+    let live = true;
+    call<Stats>("hook_stats", { session_id: sessionId, reply_key: replyKey(text) }).then(
+      (v) => live && setR(v),
+      () => live && setR({ found: false, rows: [] }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [sessionId, text]);
+  const total = r?.rows.reduce((n, row) => n + row.total_ms, 0) || 0;
+  const runs = r?.rows.reduce((n, row) => n + row.runs, 0) || 0;
+  return (
+    <div className="mt-2 flex max-w-[640px] flex-col gap-2 rounded-md border border-border px-3 py-2.5 font-ui text-[12.5px]">
+      {!r ? (
+        <p className="m-0 text-text-3">Loading hook stats…</p>
+      ) : (
+        <>
+          <div className="flex items-baseline gap-2">
+            <span className="font-semibold">Hooks in this turn</span>
+            {r.recorded ? <span className="text-text-3">{ago(r.recorded)}</span> : null}
+          </div>
+          {!r.found ? (
+            <p className="m-0 text-text-3">No hook stats were kept for this reply. Leeway keeps them for turns from this version on.</p>
+          ) : !r.rows.length ? (
+            <p className="m-0 text-text-3">No hooks ran in this turn.</p>
+          ) : (
+            <>
+              <table className="w-full border-collapse [&_td]:border-b [&_td]:border-border [&_td]:py-1 [&_td]:pr-2.5 [&_td]:whitespace-nowrap [&_th]:border-b [&_th]:border-border [&_th]:py-1 [&_th]:pr-2.5 [&_th]:text-left [&_th]:text-[11.5px] [&_th]:font-[550] [&_th]:text-text-3 [&_tr:last-child_td]:border-b-0">
+                <thead>
+                  <tr>
+                    {["Hook", "When", "Runs", "Time", "Longest", "Blocked"].map((h) => (
+                      <th key={h}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.rows.map((row, i) => (
+                    <tr key={i}>
+                      <td className="!whitespace-normal">{row.hook}</td>
+                      <td>{EVENT_NAMES[row.event] || row.event}</td>
+                      <td className="text-right tabular-nums">{row.runs}</td>
+                      <td className="text-right tabular-nums">{ms(row.total_ms)}</td>
+                      <td className="text-right tabular-nums">{ms(row.max_ms)}</td>
+                      <td className="text-right tabular-nums">{row.blocked ? row.blocked : "–"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="m-0 text-text-3">
+                {plural(runs, "run", "runs")}, {ms(total)} in all.
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

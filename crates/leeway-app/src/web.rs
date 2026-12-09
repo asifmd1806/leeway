@@ -4,8 +4,8 @@
 //! so other people on the network, and web pages open in the same browser, cannot drive the agent. It also refuses
 //! requests whose `Host` or `Origin` is not this server, which stops a site from reaching it through DNS rebinding.
 //!
-//! * `GET /`, `/app.js`, `/projects.js`, `/activity.js`, `/workbenches.js`, `/replies.js`, `/style.css`: the window,
-//!   the same files the desktop app shows.
+//! * `GET /` and the files beside it (`/assets/…`, `/fonts/…`): the window, the same build of apps/desktop/ui the desktop
+//!   app shows, embedded in the binary (see build.rs).
 //! * `POST /api/<command>`: run a command (see [`Backend::call`]); the body is its arguments as JSON.
 //! * `POST /api/events`: the session's events as a stream (`text/event-stream`), one JSON object per `data:` line.
 
@@ -17,31 +17,30 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const INDEX: &str = include_str!("../../../apps/desktop/ui/index.html");
-const APP_JS: &str = include_str!("../../../apps/desktop/ui/app.js");
-const STYLE: &str = include_str!("../../../apps/desktop/ui/style.css");
-const PROJECTS_JS: &str = include_str!("../../../apps/desktop/ui/projects.js");
-const ACTIVITY_JS: &str = include_str!("../../../apps/desktop/ui/activity.js");
-const WORKBENCHES_JS: &str = include_str!("../../../apps/desktop/ui/workbenches.js");
-const REPLIES_JS: &str = include_str!("../../../apps/desktop/ui/replies.js");
+// The window's built front end (apps/desktop/ui/dist), embedded by build.rs.
+include!(concat!(env!("OUT_DIR"), "/ui_assets.rs"));
 
-/// The fonts the window offers, served from the binary like the page itself.
-macro_rules! fonts {
-    ($($name:literal),* $(,)?) => {
-        &[$(($name, include_bytes!(concat!("../../../apps/desktop/ui/fonts/", $name)) as &[u8])),*]
-    };
+/// A built file by the path it is served at; `/` is the page itself. Only exact paths match, so `..` finds nothing.
+fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
+    let path = if path == "/" { "/index.html" } else { path };
+    let bytes = UI_ASSETS.binary_search_by(|(p, _)| (*p).cmp(path)).ok().map(|i| UI_ASSETS[i].1)?;
+    Some((content_type(path), bytes))
 }
-const FONTS: &[(&str, &[u8])] = fonts![
-    "inter-latin-wght-normal.woff2",
-    "inter-latin-wght-italic.woff2",
-    "ibm-plex-sans-latin-wght-normal.woff2",
-    "ibm-plex-sans-latin-wght-italic.woff2",
-    "source-serif-4-latin-wght-normal.woff2",
-    "source-serif-4-latin-wght-italic.woff2",
-    "jetbrains-mono-latin-wght-normal.woff2",
-    "ibm-plex-mono-latin-400-normal.woff2",
-    "ibm-plex-mono-latin-600-normal.woff2",
-];
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
+        Some("txt") => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
 
 /// The largest request body accepted.
 const MAX_BODY: usize = 4 << 20;
@@ -145,15 +144,8 @@ impl Server {
         }
         let path = req.path.split(['?', '#']).next().unwrap_or("");
         match (req.method.as_str(), path) {
-            ("GET", "/") | ("GET", "/index.html") => respond(&mut out, 200, "text/html; charset=utf-8", INDEX.as_bytes()),
-            ("GET", "/app.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", APP_JS.as_bytes()),
-            ("GET", "/projects.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", PROJECTS_JS.as_bytes()),
-            ("GET", "/activity.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", ACTIVITY_JS.as_bytes()),
-            ("GET", "/workbenches.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", WORKBENCHES_JS.as_bytes()),
-            ("GET", "/replies.js") => respond(&mut out, 200, "text/javascript; charset=utf-8", REPLIES_JS.as_bytes()),
-            ("GET", "/style.css") => respond(&mut out, 200, "text/css; charset=utf-8", STYLE.as_bytes()),
-            ("GET", p) if p.starts_with("/fonts/") => match FONTS.iter().find(|(n, _)| p["/fonts/".len()..] == **n) {
-                Some((_, bytes)) => respond(&mut out, 200, "font/woff2", bytes),
+            ("GET", p) => match asset(p) {
+                Some((ctype, bytes)) => respond(&mut out, 200, ctype, bytes),
                 None => respond(&mut out, 404, "text/plain", b"not found"),
             },
             ("POST", p) if p.starts_with("/api/") => {
@@ -179,7 +171,7 @@ impl Server {
                     Err(e) => respond(&mut out, 400, "application/json", json!({ "error": e }).to_string().as_bytes()),
                 }
             }
-            ("GET", _) | ("POST", _) => respond(&mut out, 404, "text/plain", b"not found"),
+            ("POST", _) => respond(&mut out, 404, "text/plain", b"not found"),
             _ => respond(&mut out, 405, "text/plain", b"method not allowed"),
         }
     }

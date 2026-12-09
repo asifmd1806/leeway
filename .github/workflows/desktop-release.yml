@@ -88,6 +88,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev
+      # The window's front end (React, built with Vite) is compiled into the app and into `leeway serve`, so it is built
+      # before any Rust: npm ci installs the exact versions in package-lock.json.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build the window's front end
+        working-directory: apps/desktop/ui
+        run: |
+          npm ci
+          npm run build
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -135,6 +147,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev
+
+      # The window's front end (React, built with Vite) is compiled into the app and into `leeway serve`, so it is built
+      # before any Rust: npm ci installs the exact versions in package-lock.json.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build the window's front end
+        working-directory: apps/desktop/ui
+        run: |
+          npm ci
+          npm run build
 
       - uses: dtolnay/rust-toolchain@stable
         with:

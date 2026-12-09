@@ -1,0 +1,291 @@
+// The shapes the backend (crates/leeway-app) sends. Only what the window reads is typed; the rest passes through.
+
+export type Detail = "normal" | "thinking" | "verbose";
+export type Width = "narrow" | "medium" | "wide";
+export type Theme = "system" | "light" | "dark";
+export type Leading = "compact" | "normal" | "relaxed";
+
+export interface Appearance {
+  theme: Theme;
+  chat_font: string;
+  chat_size: number;
+  code_font: string;
+  code_size: number;
+  code_light: string;
+  code_dark: string;
+  line_spacing: Leading;
+  reduce_motion: boolean;
+  high_contrast: boolean;
+}
+
+export interface SessionPrefs {
+  transcript: Detail;
+  width: Width;
+  suggestions: boolean;
+  titles: boolean;
+  archive_after_days: number;
+}
+
+export interface Settings {
+  provider?: string | null;
+  model?: string | null;
+  api_base?: string | null;
+  api_key_env?: string | null;
+  reasoning_effort?: string | null;
+  max_cost_usd?: number | null;
+  plugins?: string[];
+  approve_tools?: boolean;
+  last_workdir?: string | null;
+  appearance?: Partial<Appearance>;
+  session?: Partial<SessionPrefs>;
+  [k: string]: unknown;
+}
+
+export interface ProviderInfo {
+  name: string;
+  key_env?: string;
+  default_model?: string;
+  auth?: "key" | "account" | "cloud" | string;
+  key?: string;
+}
+
+export interface McpInfo {
+  name: string;
+  signs_in?: boolean;
+  signed_in?: boolean;
+  signing_in?: boolean;
+}
+
+export interface ChatgptAccount {
+  signed_in?: boolean;
+  signing_in?: boolean;
+  label?: string;
+}
+
+export interface AppInfo {
+  version: string;
+  home: string;
+  settings: Settings;
+  effective: { provider: string; model?: string };
+  providers: ProviderInfo[];
+  plugins: { name: string; description: string }[];
+  keys: Record<string, string>;
+  chatgpt?: ChatgptAccount;
+  mcp?: McpInfo[];
+}
+
+export interface Folder {
+  kind: "local" | "ssh" | string;
+  path: string;
+  host?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  workdir: Folder;
+  sources: Folder[];
+  pinned: boolean;
+  archived: boolean;
+  chats: number;
+  archived_chats: number;
+  last_active: number;
+  workbenches?: string[] | null;
+}
+
+export interface SessionRow {
+  id: string;
+  title?: string | null;
+  cwd: string;
+  updated: number;
+  turns: number;
+  cost?: number | null;
+  status: string;
+  project?: string | null;
+  pinned?: boolean;
+  archived?: boolean;
+}
+
+export interface ModelChoice {
+  value: string;
+  provider: string;
+  model: string;
+}
+
+export interface HistoryEntry {
+  kind: "user" | "assistant" | "thinking" | "note" | "status" | "tool";
+  text?: string;
+  verbose?: boolean;
+  name?: string;
+  args?: unknown;
+  output?: string;
+}
+
+export interface Opened {
+  worker: number;
+  session_id?: string | null;
+  workdir: string;
+  project?: string | null;
+  title?: string | null;
+  pinned?: boolean;
+  archived?: boolean;
+  view?: Detail | null;
+  provider: string;
+  model: string;
+  models?: ModelChoice[];
+  history?: HistoryEntry[];
+  workbenches?: string[];
+}
+
+export interface Bookmark {
+  id: string;
+  session_id: string;
+  reply_key: string;
+  turn: number;
+  text: string;
+  message?: string;
+  title?: string | null;
+  project?: string | null;
+  created: number;
+  exists: boolean;
+}
+
+export interface HookStats {
+  found: boolean;
+  recorded?: number;
+  rows: { hook: string; event: string; runs: number; total_ms: number; max_ms: number; blocked: number }[];
+}
+
+// ---- activity (leeway_core::activity) ------------------------------------------------------------------------------
+
+export interface Piece {
+  name: string;
+  detail?: string;
+  tokens: number;
+}
+
+export interface InstructionFile {
+  path: string;
+  kind: "user" | "project" | string;
+  tokens: number;
+  text: string;
+}
+
+export interface MemoryChange {
+  path: string;
+  action: "created" | "updated" | "deleted" | string;
+  turn: number;
+  tokens?: number | null;
+}
+
+export interface MemoryFile {
+  path: string;
+  bytes: number;
+  tokens: number;
+  text?: string;
+}
+
+export interface Activity {
+  session_id?: string | null;
+  note?: string | null;
+  workdir: string;
+  source_dirs: string[];
+  session?: {
+    id?: string | null;
+    project?: { id: string; name?: string } | null;
+    created?: number | null;
+    forked_from?: string | null;
+    dir?: string | null;
+  };
+  instructions: InstructionFile[];
+  memory: {
+    enabled: boolean;
+    dir?: string | null;
+    index?: { tokens: number } | null;
+    changes: MemoryChange[];
+    files?: MemoryFile[];
+  };
+  context: {
+    used: number;
+    window?: number | null;
+    free?: number;
+    autocompact_buffer?: number;
+    compaction?: boolean;
+    last_request?: number | null;
+    categories: { key: string; label: string; tokens: number }[];
+    mcp_tools: Piece[];
+    memory_files: Piece[];
+    skills: Piece[];
+    system_tools: Piece[];
+    custom_agents: Piece[];
+  };
+}
+
+// ---- workbenches ---------------------------------------------------------------------------------------------------
+
+export interface PanelInfo {
+  id: string;
+  title: string;
+  view: "list" | "markdown" | "structure" | string;
+  poll_s?: number;
+}
+
+export interface WorkbenchInfo {
+  name: string;
+  title: string;
+  summary?: string;
+  starters?: string[];
+  panels: PanelInfo[];
+  requires?: { program: string; found: boolean }[];
+}
+
+export interface CatalogRow {
+  name: string;
+  title?: string;
+  version?: string;
+  installed: boolean;
+  update?: boolean;
+  bundled?: boolean;
+  summary?: string;
+  description?: string;
+  tools?: string[];
+  skills?: string[];
+  panels?: { title: string }[];
+  mcp_servers?: string[];
+  requires?: { program: string; found: boolean }[];
+  network?: string[];
+}
+
+export interface Catalog {
+  dir: string;
+  workbenches: CatalogRow[];
+  errors?: string[];
+}
+
+// ---- events (leeway://event) ---------------------------------------------------------------------------------------
+
+export type BackendEvent =
+  | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
+  | { kind: "mcp_account"; server: string; error?: string }
+  | ({ worker: number } & (
+      | { kind: "model_call"; turn: number | string }
+      | { kind: "delta"; text: string; reasoning?: boolean }
+      | { kind: "assistant"; text: string }
+      | { kind: "tool_start"; name: string; args: unknown }
+      | { kind: "tool_end"; name: string; ok: boolean; output: string }
+      | { kind: "approval"; tool: string; args: unknown }
+      | { kind: "approval_done" }
+      | { kind: "note"; text: string; verbose?: boolean }
+      | { kind: "retry"; attempt: number; wait_s: number; reason: string }
+      | { kind: "transcript_edit"; before: number; after: number }
+      | { kind: "meter"; line: string }
+      | { kind: "session"; id: string; title?: string }
+      | { kind: "title"; id: string; title: string }
+      | { kind: "history"; entries: HistoryEntry[] }
+      | { kind: "activity"; activity: Activity }
+      | { kind: "model"; provider: string; model: string }
+      | { kind: "idle" }
+      | { kind: "suggestion"; text: string }
+      | { kind: "turn_end"; ok: boolean; status: string; summary?: string }
+      | { kind: "error"; message: string }
+    ));

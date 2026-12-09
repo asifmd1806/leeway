@@ -1,0 +1,115 @@
+// The one place the window talks to the backend. In the desktop app that is Tauri's global API (withGlobalTauri); in a
+// browser it is the local server `leeway serve` runs, with the key from the address it printed. Commands go out with
+// `invoke`; the session's events come back through `listen`, which the store feeds into its state.
+
+import type { BackendEvent } from "./types";
+
+interface TauriGlobal {
+  core: { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
+  event: { listen: (name: string, cb: (e: { payload: unknown }) => void) => Promise<() => void> };
+}
+
+declare global {
+  interface Window {
+    __TAURI__?: TauriGlobal;
+  }
+}
+
+export const WEB = typeof window === "undefined" || !window.__TAURI__;
+
+// Opening folders in the file manager is the desktop app's: the web app's server may be on another computer.
+export const CAN_OPEN_FOLDERS = !WEB;
+
+// The web app's key: from the address (after #token=), then kept for this tab only and taken out of the address bar.
+function webToken(): string {
+  const m = /[#&]token=([0-9a-f]+)/.exec(location.hash);
+  if (m) {
+    sessionStorage.setItem("leeway-token", m[1]);
+    history.replaceState(null, "", location.pathname);
+  }
+  return sessionStorage.getItem("leeway-token") || "";
+}
+
+type Args = Record<string, unknown> | undefined;
+
+let unauthorized: (() => void) | null = null;
+
+// The store says what to do when the server turns the key away (a toast).
+export function onUnauthorized(fn: () => void) {
+  unauthorized = fn;
+}
+
+function webTransport() {
+  const headers = { "Content-Type": "application/json", "X-Leeway-Token": webToken() };
+  return {
+    async invoke<T>(cmd: string, args?: Args): Promise<T> {
+      if (cmd === "pick_folder") {
+        // A browser can't show this computer's folder picker for the server, so ask for the path.
+        const a = (args || {}) as { title?: string; start?: string | null };
+        const p = prompt(`${a.title || "Working folder"} (an absolute path on this computer):`, a.start || "");
+        return (p && p.trim() ? p.trim() : null) as T;
+      }
+      const r = await fetch(`/api/${cmd}`, { method: "POST", headers, body: JSON.stringify(args ?? {}) });
+      const v = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
+      if (!r.ok) throw (v && v.error) || `${r.status} ${r.statusText}`;
+      return v as T;
+    },
+    // Server-sent events over a POST, so the key travels in a header and not in the address.
+    listen(cb: (ev: BackendEvent) => void) {
+      const run = async () => {
+        for (;;) {
+          try {
+            const r = await fetch("/api/events", { method: "POST", headers });
+            if (r.status === 401) {
+              unauthorized?.();
+              return;
+            }
+            if (!r.body) throw new Error("no body");
+            const reader = r.body.getReader();
+            const dec = new TextDecoder();
+            let buf = "";
+            for (;;) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += dec.decode(value, { stream: true });
+              let i;
+              while ((i = buf.indexOf("\n\n")) >= 0) {
+                const chunk = buf.slice(0, i);
+                buf = buf.slice(i + 2);
+                for (const line of chunk.split("\n")) {
+                  if (line.startsWith("data: ")) cb(JSON.parse(line.slice(6)) as BackendEvent);
+                }
+              }
+            }
+          } catch {
+            // the server went away; try again shortly
+          }
+          await new Promise((res) => setTimeout(res, 2000));
+        }
+      };
+      void run();
+      return Promise.resolve();
+    },
+  };
+}
+
+function tauriTransport(t: TauriGlobal) {
+  return {
+    invoke<T>(cmd: string, args?: Args): Promise<T> {
+      return t.core.invoke<T>(cmd, args);
+    },
+    async listen(cb: (ev: BackendEvent) => void) {
+      await t.event.listen("leeway://event", (e) => cb(e.payload as BackendEvent));
+    },
+  };
+}
+
+const transport = WEB ? webTransport() : tauriTransport(window.__TAURI__!);
+
+export function invoke<T = unknown>(cmd: string, args?: Args): Promise<T> {
+  return transport.invoke<T>(cmd, args);
+}
+
+export function listen(cb: (ev: BackendEvent) => void): Promise<void> {
+  return transport.listen(cb);
+}

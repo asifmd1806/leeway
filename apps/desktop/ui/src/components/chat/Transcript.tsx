@@ -1,0 +1,301 @@
+import { ChevronRight } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Mark } from "@/components/shell/Mark";
+import { Button } from "@/components/ui/button";
+import { RANK } from "@/lib/appearance";
+import { cn } from "@/lib/cn";
+import { describeArgs, extraArgs, replyKey } from "@/lib/format";
+import { Markdown, PlainText } from "@/lib/markdown";
+import type { Detail } from "@/lib/types";
+import { answerApproval, useApp, useDetail, type Item, type ReasoningItem, type TextItem, type ToolItem } from "@/store/app";
+import { toast } from "@/store/toast";
+import { ReplyActions } from "./ReplyActions";
+
+// What is drawn: each visible item, with runs of tool calls folded into one row in Normal and Thinking.
+type Block = { kind: "item"; item: Item } | { kind: "group"; id: number; tools: ToolItem[] };
+
+function layout(items: Item[], detail: Detail): Block[] {
+  const out: Block[] = [];
+  for (const it of items) {
+    if (RANK[detail] < RANK[it.level]) continue; // kept, and drawn when the view allows
+    if (it.kind === "tool" && detail !== "verbose") {
+      const last = out[out.length - 1];
+      if (last?.kind === "group") last.tools.push(it);
+      else out.push({ kind: "group", id: it.id, tools: [it] });
+    } else out.push({ kind: "item", item: it });
+  }
+  return out;
+}
+
+// Under the last reply of each finished turn: which turn it ends and the message it answers.
+function replyTurns(items: Item[], busy: boolean) {
+  const turns: { message: string; last: TextItem | null }[] = [];
+  for (const it of items) {
+    if (it.kind === "user") turns.push({ message: it.text, last: null });
+    else if (it.kind === "assistant" && !it.streaming && it.text.trim() && turns.length) turns[turns.length - 1].last = it;
+  }
+  const map = new Map<number, { turn: number; message: string }>();
+  turns.forEach((t, i) => {
+    if (!t.last || (busy && i === turns.length - 1)) return;
+    map.set(t.last.id, { turn: i, message: t.message });
+  });
+  return map;
+}
+
+export function Transcript() {
+  const worker = useApp((s) => s.worker);
+  const items = useApp((s) => s.items);
+  const busy = useApp((s) => s.busy);
+  const waiting = useApp((s) => s.waiting);
+  const scrollDown = useApp((s) => s.scrollDown);
+  const flash = useApp((s) => s.flash);
+  const detail = useDetail();
+  const blocks = useMemo(() => layout(items, detail), [items, detail]);
+  const replies = useMemo(() => replyTurns(items, busy), [items, busy]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+
+  // Follow the end of the chat while it is in view; leave it alone when the person has scrolled up to read.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  });
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    stick.current = true;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [scrollDown, detail]);
+
+  // A bookmark opened: bring its reply into view and flash it.
+  useEffect(() => {
+    if (!flash || !scroller.current) return;
+    const nodes = [...scroller.current.querySelectorAll<HTMLElement>(`[data-reply-key="${flash.key}"]`)];
+    const node = nodes.find((n) => n.dataset.turn === String(flash.turn)) || nodes[nodes.length - 1];
+    if (!node) {
+      toast("That reply is no longer in the session: it was undone, or compaction folded it into a summary.", 6000);
+      return;
+    }
+    stick.current = false;
+    node.scrollIntoView({ block: "center" });
+    node.classList.remove("flash");
+    void node.offsetWidth;
+    node.classList.add("flash");
+  }, [flash]);
+
+  if (!worker) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 text-center text-[14px] text-text-3">
+        <Mark big />
+        <h1 className="m-0 mt-3.5 text-[24px] font-semibold tracking-[-.02em] text-text">Leeway</h1>
+        <p className="m-0 max-w-[30em]">Open a project or a session from the sidebar on the left, or start a new one.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={scroller}
+      aria-live="polite"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      }}
+      className="flex flex-1 flex-col gap-[18px] overflow-y-auto px-6 pb-3 pt-7 font-chat text-chat leading-[var(--leading)] [&>*]:w-full [&>*]:max-w-[calc(var(--measure)*var(--size-chat))] [&>*]:self-center"
+    >
+      {blocks.map((b) =>
+        b.kind === "group" ? (
+          <StepsGroup key={`g${b.id}`} tools={b.tools} />
+        ) : (
+          <Message key={b.item.id} item={b.item} detail={detail} reply={replies.get(b.item.id)} />
+        ),
+      )}
+      {waiting && <div className="wait-dots flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
+    </div>
+  );
+}
+
+function Message({ item, detail, reply }: { item: Item; detail: Detail; reply?: { turn: number; message: string } }) {
+  switch (item.kind) {
+    case "user":
+      return (
+        <div className="flex justify-end">
+          <div className="max-w-[85%] whitespace-pre-wrap rounded-[14px_14px_4px_14px] border border-border bg-surface px-4 py-2.5 [overflow-wrap:anywhere] [&_.code]:my-2 [&_.code]:whitespace-normal">
+            <PlainText text={item.text} />
+          </div>
+        </div>
+      );
+    case "assistant":
+      return (
+        <div
+          className={cn(item.streaming && "streaming")}
+          data-reply-key={reply ? replyKey(item.text) : undefined}
+          data-turn={reply ? reply.turn : undefined}
+        >
+          <Markdown text={item.text} />
+          {reply && <ReplyActions text={item.text} turn={reply.turn} message={reply.message} />}
+        </div>
+      );
+    case "note":
+    case "status":
+      return (
+        <div
+          className={cn(
+            "whitespace-pre-wrap border-l-2 border-border-strong pl-3 font-ui text-[12.5px] leading-normal text-text-3",
+            item.kind === "status" && "border-dotted font-code text-[11.5px]",
+          )}
+        >
+          {item.text}
+        </div>
+      );
+    case "error":
+      return (
+        <div className="whitespace-pre-wrap rounded-sm border border-l-[3px] border-border-strong border-l-text bg-surface px-3 py-[9px] font-ui text-[13px] leading-normal">
+          <b className="font-semibold">Error </b> {item.text}
+        </div>
+      );
+    case "reasoning":
+      return <Reasoning item={item} />;
+    case "tool":
+      return <ToolCard tool={item} detail={detail} />;
+  }
+}
+
+function Chevron({ open }: { open: boolean }) {
+  return <ChevronRight className={cn("size-3.5 shrink-0 text-text-3 transition-transform duration-150", open && "rotate-90")} />;
+}
+
+function Reasoning({ item }: { item: ReasoningItem }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className={cn("font-ui", item.live && "streaming")}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex select-none items-center gap-2 py-0.5 text-[12.5px] font-[550] text-text-3 hover:text-text-2"
+      >
+        <Chevron open={open} />
+        {item.live ? "Thinking…" : "Thought"}
+      </button>
+      {open && (
+        <div className="ml-1.5 mt-1.5 border-l-2 border-border-strong pl-3.5 font-chat text-[calc(var(--size-chat)*.92)] italic text-text-2 [&_code]:not-italic [&_pre]:not-italic">
+          <Markdown text={item.text} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boolean } {
+  if (t.waiting) return { text: "waiting for you" };
+  if (t.declined && !t.done) return { text: "declined" };
+  if (!t.done) return { text: "running", running: true };
+  if (!t.ok) return { text: "failed", fail: true };
+  const lines = (t.output || "").split("\n").length;
+  return { text: `${lines} line${lines === 1 ? "" : "s"}` };
+}
+
+function StateLabel({ s }: { s: { text: string; running?: boolean; fail?: boolean } }) {
+  if (!s.text) return null;
+  return (
+    <span className={cn("ml-auto flex shrink-0 items-center gap-1.5 text-[11.5px] text-text-3", s.running && "live-dot", s.fail && "font-semibold text-text")}>
+      {s.text}
+    </span>
+  );
+}
+
+// One tool call: a quiet row, opened for the command and its output.
+function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
+  const [open, setOpen] = useState(detail === "verbose" || tool.waiting);
+  useEffect(() => {
+    if (tool.waiting) setOpen(true);
+  }, [tool.waiting]);
+  const command = tool.args && typeof tool.args === "object" ? (tool.args as { command?: unknown }).command : undefined;
+  const extra = extraArgs(tool.args);
+  const allow = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (tool.waiting) allow.current?.focus();
+  }, [tool.waiting]);
+  return (
+    <div className={cn("overflow-hidden rounded-md border border-border bg-bg font-ui text-[13px] leading-[1.45]", tool.done && !tool.ok && "border-dashed border-text-3")}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full select-none items-center gap-2.5 px-3 py-2 text-left hover:bg-surface"
+      >
+        <Chevron open={open} />
+        <span className="shrink-0 font-code text-[12px] font-semibold">{tool.name}</span>
+        <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-2">{describeArgs(tool.args)}</span>
+        <StateLabel s={toolState(tool)} />
+      </button>
+      {open && (
+        <div className="[&>pre]:m-0 [&>pre]:max-h-[380px] [&>pre]:overflow-auto [&>pre]:whitespace-pre-wrap [&>pre]:break-words [&>pre]:border-t [&>pre]:border-border [&>pre]:bg-surface [&>pre]:px-3.5 [&>pre]:py-3 [&>pre]:text-code [&>pre]:leading-[1.6]">
+          {typeof command === "string" && <pre className="font-medium text-text">$ {command}</pre>}
+          {extra && <pre className="text-text-2">{extra}</pre>}
+          {tool.done && <pre>{tool.output}</pre>}
+        </div>
+      )}
+      {tool.waiting && (
+        <div className="flex items-center gap-2 border-t border-border bg-surface px-3 py-2.5">
+          <span className="font-semibold">Run this?</span>
+          <span className="flex-1" />
+          <Button onClick={() => void answerApproval(tool.id, false)}>Decline</Button>
+          <Button ref={allow} variant="primary" onClick={() => void answerApproval(tool.id, true)}>
+            Allow
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function summarize(tools: ToolItem[]): string {
+  const counts = new Map<string, number>();
+  for (const t of tools) counts.set(t.name, (counts.get(t.name) || 0) + 1);
+  const parts: string[] = [];
+  for (const [name, n] of counts) {
+    if (name === "bash") parts.push(n === 1 ? "ran a command" : `ran ${n} commands`);
+    else parts.push(n === 1 ? `used ${name}` : `used ${name} ${n} times`);
+  }
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// A run of tool calls in Normal and Thinking: one row ("Ran 3 commands"), opened to show each call.
+function StepsGroup({ tools }: { tools: ToolItem[] }) {
+  const [open, setOpen] = useState(false);
+  const live = tools.find((t) => !t.done);
+  const waiting = tools.some((t) => t.waiting);
+  const done = tools.filter((t) => t.done);
+  const failed = done.filter((t) => !t.ok).length;
+  const label = done.length ? summarize(done) : waiting ? "Asking to run" : "Running";
+  const state = waiting ? { text: "waiting for you" } : live ? { text: "running", running: true } : failed ? { text: `${failed} failed`, fail: true } : { text: "" };
+  const shown = open || waiting;
+  return (
+    <div className="font-ui text-[13px] leading-[1.45]">
+      <button
+        type="button"
+        aria-expanded={shown}
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-2.5 rounded-sm px-0.5 py-1.5 text-left text-text-2 hover:text-text"
+      >
+        <Chevron open={shown} />
+        <span className="shrink-0 font-[550]">{label}</span>
+        <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">{live ? describeArgs(live.args) : ""}</span>
+        <StateLabel s={state} />
+      </button>
+      {shown && <StepsBody tools={tools} />}
+    </div>
+  );
+}
+
+function StepsBody({ tools }: { tools: ToolItem[] }): ReactNode {
+  return (
+    <div className="ml-2 flex flex-col gap-2 border-l border-border-strong pb-0.5 pl-6 pt-1.5">
+      {tools.map((t) => (
+        <ToolCard key={t.id} tool={t} detail="normal" />
+      ))}
+    </div>
+  );
+}

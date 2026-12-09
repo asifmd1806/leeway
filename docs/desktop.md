@@ -5,7 +5,8 @@ same window in your browser. Both run the backend in `crates/leeway-app`, and th
 under `~/.leeway/sessions/`, so the CLI can resume a session started in either (`leeway --resume <id>`) and the
 other way round.
 
-The window is plain HTML, CSS and JavaScript in `apps/desktop/ui`, built into both binaries. No Node.js is needed.
+The window is a React app in `apps/desktop/ui` (TypeScript, built with Vite), compiled into both binaries. Building
+Leeway from source needs Node.js 22 or newer for that step; the installers and the `leeway` binary don't.
 It has one monochrome look, in light and dark, built for long reading: a real type scale, lines kept to a comfortable
 length, and code in its own font.
 
@@ -42,6 +43,8 @@ length, and code in its own font.
   takes it.
 - **Appearance:** theme, fonts and sizes for chat text and code, code colors for the light and dark themes, line
   spacing, and accessibility choices. See [Appearance](#appearance).
+- **Commands (Ctrl+K, Cmd+K on a Mac):** type to find any action (new session, undo, compact, stop, transcript
+  view, theme, a Settings section, the panels), a recent session, a project, a new chat in a project, or a bookmark.
 
 ## Transcript view
 
@@ -194,6 +197,7 @@ A thin rail of icons runs down the left edge. From the top:
 - **New chat** starts a session in the project on screen or of the open session, or else in the working folder.
 - **Projects** opens the projects page in the main column. Pressing it again goes back to the open session.
 - **Bookmarks** opens your saved replies the same way. See [Bookmarks](#bookmarks).
+- **Commands** opens the command list (Ctrl+K, Cmd+K on a Mac).
 - **Theme** and **Settings** sit at the bottom.
 
 ## Projects
@@ -229,8 +233,9 @@ starts a session in one (see the [CLI reference](cli.md)).
 
 ## Appearance
 
-Settings (Ctrl+, or Cmd+,) has four sections: Model, Session (see [Session settings](#session-settings)),
-Appearance, and Tools & plugins (plugins and MCP server sign-ins). Appearance has:
+Settings (Ctrl+, or Cmd+,) has five sections: Model, Session (see [Session settings](#session-settings)),
+Appearance, Tools & plugins (plugins and MCP server sign-ins) and Workbenches (see [Workbenches](#workbenches)).
+Appearance has:
 
 - **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button near the bottom of the
   rail steps through the three.
@@ -274,9 +279,11 @@ with ChatGPT" opens the browser on the computer running `leeway serve`.
 ## Build and run
 
 The app is a workspace member, but it needs a system webview, so a plain `cargo build` or `cargo test` at the root
-leaves it out. Build it by name:
+leaves it out. Build the window's front end first (it is compiled into the app and into `leeway serve`; without it
+`leeway serve` shows a page that says to build it), then the app by name:
 
 ```sh
+(cd apps/desktop/ui && npm ci && npm run build)   # the front end, into apps/desktop/ui/dist
 cargo run -p leeway-desktop                     # debug build, opens the window
 cargo build --release -p leeway-desktop         # binary: target/release/leeway-desktop
 cargo test -p leeway-desktop                    # the app's own tests
@@ -293,6 +300,13 @@ Install what Tauri needs on your system first ([full list](https://tauri.app/sta
 
 - **macOS:** the Xcode command line tools (`xcode-select --install`).
 - **Windows:** the WebView2 runtime (preinstalled on Windows 11) and the MSVC build tools.
+- **Everywhere:** Node.js 22 or newer, for the front end.
+
+While working on the window, `cargo tauri dev` in `apps/desktop` starts Vite's dev server (`npm run dev` in
+`apps/desktop/ui`, on port 5173) and opens the app on it, so changes to the front end show without a rebuild. For the
+web app, run `leeway serve --port 4870 --no-browser` in one terminal and `npm run dev` there in another, then open
+`http://localhost:5173/` with the `#token=...` part of the address `leeway serve` printed. Vite passes `/api` on to
+`leeway serve` (another port: set `LEEWAY_PORT` for `npm run dev`).
 
 ## Installers
 
@@ -396,17 +410,23 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/src/web.rs` | The local web server behind `leeway serve` |
 | `apps/desktop/src/main.rs` | Tauri commands that call the backend, and the plugin `catalog()` |
 | `apps/desktop/src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
-| `apps/desktop/ui/` | The window: `index.html`, `style.css`, `app.js`, `projects.js` (the rail and projects) and `replies.js` (reply actions and bookmarks). It calls Tauri in the app and the server in a browser. |
-| `apps/desktop/ui/fonts/` | The bundled fonts, each with its SIL Open Font License |
+| `crates/leeway-app/build.rs` | Embeds the built front end (`apps/desktop/ui/dist`) in the binary for `leeway serve` |
+| `apps/desktop/ui/` | The window: a React 19 app in TypeScript, built with Vite (`package.json`, with exact versions in `package-lock.json`) |
+| `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
+| `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app.ts` (sessions, transcript, pages, panels; backend events land here), `workbench.ts` (the side panel's workbench tabs) and `toast.ts` |
+| `apps/desktop/ui/src/components/` | The screens: `shell/` (rail, sidebar), `chat/` (header, transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity panel, workbench views), `settings/` (one file per section; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
+| `apps/desktop/ui/src/styles/index.css` | Tailwind CSS, the colour variables for each theme, Markdown and code styles |
+| `apps/desktop/ui/public/fonts/` | The bundled fonts, each with its SIL Open Font License |
 | `apps/desktop/tauri.conf.json` | Window, security policy and bundle settings |
 
-The look lives in `style.css` as CSS variables: colours (`--bg`, `--surface`, `--text`, `--text-2`, `--text-3`,
-`--border`...) for each theme, and `--font-chat`, `--font-code`, `--size-chat`, `--size-code`, `--leading` and
-`--measure` (the chat width), which `app.js` sets from the Appearance and Session settings. A new theme is another
-block of colour variables. Code colors are blocks of `--code-*` variables, one for each palette and theme
+The look lives in `src/styles/index.css` as CSS variables: colours (`--bg`, `--surface`, `--text`, `--text-2`,
+`--text-3`, `--border`...) for each theme, which Tailwind's `bg-surface`, `text-text-2` and so on refer to, and
+`--font-chat`, `--font-code`, `--size-chat`, `--size-code`, `--leading` and `--measure` (the chat width), which
+`src/lib/appearance.ts` sets from the Appearance and Session settings. A new theme is another block of colour
+variables. Code colors are blocks of `--code-*` variables, one for each palette and theme
 (`[data-code="vivid"][data-scheme="dark"]`); a new palette is two more blocks and an entry in `CODE_THEMES` in
-`app.js` and in `settings.rs`. The Settings panel's sections are
-tabs in `index.html`, so a new section is a tab and a pane.
+`appearance.ts` and in `settings.rs`. A new Settings section is a pane in `src/components/settings/` and an entry in
+`PANES` in `SettingsDialog.tsx`.
 
 The backend registers its own `Hook` (the same extension point plugins use) to report the meter and to hold tool
 calls for approval. To offer another compiled-in plugin in the desktop app, add it to `catalog()` in

@@ -67,11 +67,21 @@ fn serve_a_session_over_http() {
     let (st, page) = fetch(addr, "GET", "/", &[("Host", &host)], "");
     assert_eq!(st, 200);
     assert!(page.contains("<title>Leeway</title>"));
-    for script in ["/app.js", "/projects.js", "/replies.js"] {
-        assert!(page.contains(&format!("src=\"{}\"", &script[1..])), "{script} not in the page");
-        let (st, js) = fetch(addr, "GET", script, &[("Host", &host)], "");
-        assert_eq!(st, 200, "{script}");
-        assert!(js.contains("\"use strict\""), "{script}");
+    if leeway_app::web::UI_BUILT {
+        // The built page loads its script and styles from /assets/, which are served with their types.
+        assert!(page.contains("<div id=\"root\">"));
+        let refs: Vec<&str> = page.split('"').filter(|p| p.starts_with("/assets/")).collect();
+        assert!(refs.iter().any(|r| r.ends_with(".js")), "no script in the page");
+        assert!(refs.iter().any(|r| r.ends_with(".css")), "no styles in the page");
+        for r in refs {
+            let mut raw = Vec::new();
+            request(addr, "GET", r, &[("Host", &host)], "").read_to_end(&mut raw).unwrap();
+            assert!(raw.starts_with(b"HTTP/1.1 200"), "{r}");
+            let ctype = if r.ends_with(".js") { &b"text/javascript"[..] } else { &b"text/css"[..] };
+            assert!(raw.windows(ctype.len()).any(|w| w == ctype), "{r}");
+        }
+    } else {
+        assert!(page.contains("npm run build"));
     }
     assert_eq!(fetch(addr, "POST", "/api/get_app_info", &[("Host", &host)], "").0, 401);
     assert_eq!(fetch(addr, "POST", "/api/get_app_info", &[("Host", &host), ("X-Leeway-Token", "nope")], "").0, 401);
@@ -86,11 +96,15 @@ fn serve_a_session_over_http() {
     assert_eq!(info["plugins"][0]["name"], "none");
 
     // The window's own fonts are served without the token; anything else under /fonts/ is not.
-    let mut raw = Vec::new();
-    request(addr, "GET", "/fonts/inter-latin-wght-normal.woff2", &[("Host", &host)], "").read_to_end(&mut raw).unwrap();
-    assert!(raw.starts_with(b"HTTP/1.1 200"));
-    assert!(raw.windows(10).any(|w| w == b"font/woff2"));
-    assert_eq!(fetch(addr, "GET", "/fonts/../style.css", &[("Host", &host)], "").0, 404);
+    if leeway_app::web::UI_BUILT {
+        let mut raw = Vec::new();
+        request(addr, "GET", "/fonts/inter-latin-wght-normal.woff2", &[("Host", &host)], "").read_to_end(&mut raw).unwrap();
+        assert!(raw.starts_with(b"HTTP/1.1 200"));
+        assert!(raw.windows(10).any(|w| w == b"font/woff2"));
+    }
+    assert_eq!(fetch(addr, "GET", "/fonts/../index.html", &[("Host", &host)], "").0, 404);
+    assert_eq!(fetch(addr, "GET", "/assets/../../Cargo.toml", &[("Host", &host)], "").0, 404);
+    assert_eq!(fetch(addr, "GET", "/app.js", &[("Host", &host)], "").0, 404);
 
     // Appearance is saved with the settings, cleaned.
     let save = json!({"settings": {"appearance": {"theme": "dark", "chat_font": "inter", "chat_size": 16, "code_font": "My Mono;}", "code_size": 14, "code_dark": "vivid"}, "session": {"transcript": "verbose", "width": "wide"}}});
@@ -131,6 +145,9 @@ fn serve_a_session_over_http() {
         kinds.push(ev["kind"].as_str().unwrap().to_string());
         if ev["kind"] == "turn_end" {
             assert_eq!(ev["ok"], true, "{ev}");
+        }
+        // The activity report is worked out just after turn_end, so wait for it before asking for it below.
+        if ev["kind"] == "activity" && kinds.iter().any(|k| k == "turn_end") {
             break;
         }
     }
@@ -151,12 +168,14 @@ fn serve_a_session_over_http() {
     let cats: Vec<&str> = a["context"]["categories"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap()).collect();
     assert_eq!(cats, ["system_prompt", "system_tools", "mcp_tools", "mcp_instructions", "memory_files", "skills", "environment", "messages"]);
     assert_eq!(a["context"]["system_tools"][0]["name"], "bash");
-    let (st, js) = fetch(addr, "GET", "/activity.js", &[("Host", &host)], "");
-    assert_eq!(st, 200);
-    assert!(js.contains("function renderActivity"));
-    let (st, js) = fetch(addr, "GET", "/workbenches.js", &[("Host", &host)], "");
-    assert_eq!(st, 200);
-    assert!(js.contains("function drawStructure"));
+    // The window's script draws that report and the workbenches' structure viewer.
+    if leeway_app::web::UI_BUILT {
+        let script = page.split('"').find(|p| p.starts_with("/assets/index-") && p.ends_with(".js")).expect("the page's script");
+        let (st, js) = fetch(addr, "GET", script, &[("Host", &host)], "");
+        assert_eq!(st, 200);
+        assert!(js.contains("Sizes are estimates, at about four characters a token."));
+        assert!(js.contains("alpha-carbon trace"));
+    }
 
     // Undo takes the message back, and the file with it.
     let (st, _) = fetch(addr, "POST", "/api/undo", &ok, "");

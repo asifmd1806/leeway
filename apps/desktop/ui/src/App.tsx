@@ -1,0 +1,104 @@
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { useEffect } from "react";
+import { Composer } from "@/components/chat/Composer";
+import { Header } from "@/components/chat/Header";
+import { Transcript } from "@/components/chat/Transcript";
+import { CommandPalette } from "@/components/dialogs/CommandPalette";
+import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
+import { ProjectDialog } from "@/components/dialogs/ProjectDialog";
+import { Pages } from "@/components/pages/Pages";
+import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { Rail } from "@/components/shell/Rail";
+import { Sidebar } from "@/components/shell/Sidebar";
+import { Toast } from "@/components/shell/Toast";
+import { SidePanel } from "@/components/side/SidePanel";
+import { TipProvider } from "@/components/ui/tip";
+import { lookOf } from "@/lib/appearance";
+import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
+
+const slide = { type: "tween", duration: 0.18, ease: [0.2, 0, 0, 1] } as const;
+
+export function App() {
+  const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const activityOpen = useApp((s) => s.activityOpen);
+  const page = useApp((s) => s.page);
+  const reduce = lookOf(useApp((s) => s.info?.settings?.appearance)).reduce_motion;
+  useShortcuts();
+  return (
+    <TipProvider>
+      <MotionConfig reducedMotion={reduce ? "always" : "user"} transition={slide}>
+        <div className="flex h-screen overflow-hidden bg-bg font-ui text-text">
+          <Rail />
+          <AnimatePresence initial={false}>
+            {sidebarOpen && (
+              <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
+                <Sidebar />
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <main className="flex min-w-0 flex-1 flex-col">
+            {page ? (
+              <Pages />
+            ) : (
+              <>
+                <Header />
+                <Transcript />
+                <Composer />
+              </>
+            )}
+          </main>
+          <AnimatePresence initial={false}>
+            {activityOpen && !page && (
+              <motion.div
+                key="side"
+                className="shrink-0 overflow-hidden max-[900px]:fixed max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-30"
+                initial={{ width: 0 }}
+                animate={{ width: "auto" }}
+                exit={{ width: 0 }}
+              >
+                <SidePanel />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+        <SettingsDialog />
+        <ProjectDialog />
+        <ConfirmDialog />
+        <CommandPalette />
+        <Toast />
+      </MotionConfig>
+    </TipProvider>
+  );
+}
+
+// The window's keys: Ctrl+K commands, Ctrl+, settings, Ctrl+O transcript view, Ctrl+B sessions, Ctrl+Alt+B the side
+// panel (Cmd on a Mac).
+function useShortcuts() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const s = useApp.getState();
+      const dialog = !!(s.settings || s.projectDialog || s.confirm);
+      const key = e.key.toLowerCase();
+      if (!e.shiftKey && !e.altKey && key === "k") {
+        e.preventDefault();
+        useApp.setState({ palette: !s.palette });
+      } else if (key === "," && !dialog) {
+        e.preventDefault();
+        void openSettings();
+      } else if (!e.shiftKey && !e.altKey && key === "o" && !dialog) {
+        e.preventDefault();
+        cycleDetail();
+      } else if (!e.shiftKey && !e.altKey && key === "b" && !dialog) {
+        e.preventDefault();
+        toggleSidebar();
+      } else if (e.altKey && !e.shiftKey && e.code === "KeyB") {
+        e.preventDefault();
+        toggleActivity();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+}

@@ -1,0 +1,501 @@
+import { RotateCw } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
+import { Tip } from "@/components/ui/tip";
+import { cn } from "@/lib/cn";
+import { parentDir } from "@/lib/format";
+import { Markdown } from "@/lib/markdown";
+import { fillInput, useApp } from "@/store/app";
+import { choosePanel, currentPanel, panelKey, pickStructure, refreshPanel, useWb } from "@/store/workbench";
+
+const Empty = ({ children }: { children: ReactNode }) => <p className="my-0.5 text-[12.5px] text-text-3">{children}</p>;
+
+// Label and value pairs on a two-column grid (a structure's facts, a workbench's card in Settings).
+export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: boolean }) {
+  const shown = rows.filter(([, v]) => v != null && v !== "");
+  if (!shown.length) return null;
+  return (
+    <div className="mb-1 mt-0.5 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-[3px] text-[12px]">
+      {shown.map(([k, v]) => (
+        <div key={k} className="contents">
+          <span className="whitespace-nowrap text-text-3">{k}</span>
+          <span className={cn("min-w-0 text-text [overflow-wrap:anywhere]", mono && "font-code text-[11.5px] text-text-2")}>{v}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function WorkbenchTab({ name }: { name: string }) {
+  const w = useWb((s) => s.session.find((x) => x.name === name));
+  useWb((s) => s.panel[name]);
+  if (!w) return null;
+  const cur = currentPanel();
+  const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
+  return (
+    <div className="flex flex-col gap-2.5 px-4 pb-[18px] pt-3">
+      {w.summary && <p className="m-0 text-[12.5px] text-text-2">{w.summary}</p>}
+      {!!w.starters?.length && (
+        <div className="flex flex-col gap-1">
+          {w.starters.map((s) => (
+            <button
+              key={s}
+              type="button"
+              title="Put this in the message box"
+              onClick={() => fillInput(s)}
+              className="rounded-sm border border-border bg-bg px-2.5 py-1.5 text-left text-[12.5px] leading-[1.35] text-text-2 hover:border-border-strong hover:text-text"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+      {!!missing.length && (
+        <p className="m-0 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">
+          This workbench needs {missing.join(", ")}, which is not on this computer's PATH, so its tools and panels may fail.
+        </p>
+      )}
+      {cur && (
+        <>
+          <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 flex-1 gap-0.5 rounded-sm bg-surface p-0.5" role="tablist" aria-label="Panels">
+              {w.panels.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={p.id === cur.p.id}
+                  onClick={() => choosePanel(w.name, p.id)}
+                  className={cn(
+                    "flex-1 truncate rounded-[4px] px-2 py-1 text-[12.5px] text-text-2",
+                    p.id === cur.p.id && "bg-bg font-semibold text-text shadow-[0_0_0_1px_var(--border)]",
+                  )}
+                >
+                  {p.title}
+                </button>
+              ))}
+            </div>
+            <Tip label="Refresh">
+              <Button variant="ghost" size="icon" aria-label="Refresh the panel" onClick={() => void refreshPanel()}>
+                <RotateCw />
+              </Button>
+            </Tip>
+          </div>
+          <Panel workbench={w.name} panel={cur.p.id} view={cur.p.view} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Panel({ workbench, panel, view }: { workbench: string; panel: string; view: string }) {
+  const key = panelKey(workbench, panel);
+  const data = useWb((s) => s.data[key]) as Record<string, unknown> | string | undefined;
+  const error = useWb((s) => s.errors[key]);
+  if (error) return <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-2.5 py-2 font-code text-[11.5px]">{error}</p>;
+  if (data == null) return <Empty>Loading…</Empty>;
+  if (view === "structure") return <StructureView data={data as StructureData} pkey={key} />;
+  if (view === "markdown") return <MarkdownView data={data} />;
+  return <ListView data={data as ListData} pkey={key} />;
+}
+
+// ---- view: list ----------------------------------------------------------------------------------------------------
+
+interface ListItem {
+  title?: string;
+  detail?: string;
+  badge?: string;
+  status?: string;
+  path?: string;
+  body?: string;
+  format?: string;
+}
+interface ListData {
+  note?: string;
+  empty?: string;
+  items?: ListItem[];
+  actions?: { label?: string; prompt?: string }[];
+}
+
+const openRows = new Set<string>();
+
+function Diff({ text }: { text: string }) {
+  return (
+    <pre className="m-0 max-h-[260px] overflow-auto border-t border-border p-2.5 font-code text-[11.5px] leading-normal">
+      {String(text)
+        .split("\n")
+        .map((line, i) => (
+          <span
+            key={i}
+            className={cn(
+              "block min-h-[1.5em] whitespace-pre-wrap",
+              line.startsWith("@@") ? "italic text-text-3" : line.startsWith("+") ? "bg-surface-2 text-text" : line.startsWith("-") ? "text-text-3 line-through decoration-border-strong" : "text-text-2",
+            )}
+          >
+            {line}
+          </span>
+        ))}
+    </pre>
+  );
+}
+
+function StatusDot({ status }: { status?: string }) {
+  const s = status && ["ok", "fail", "running"].includes(status) ? status : null;
+  return <span className={cn("wb-dot", s)} title={s ? { ok: "Done", fail: "Failed", running: "Running" }[s] : undefined} />;
+}
+
+function ListRow({ it, pkey }: { it: ListItem; pkey: string }) {
+  const id = `${pkey}/${it.title}`;
+  const [open, setOpen] = useState(openRows.has(id));
+  const head = (
+    <div className="group/row flex min-w-0 items-start gap-2 py-1.5 pl-2.5 pr-1.5">
+      {it.status && <StatusDot status={it.status} />}
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 truncate font-code text-[12px] font-medium" title={String(it.title ?? "")}>
+            {String(it.title ?? "")}
+          </span>
+          {it.badge && <Tag>{String(it.badge)}</Tag>}
+        </div>
+        {it.detail && <div className="mt-px text-[11.5px] text-text-3">{String(it.detail)}</div>}
+      </div>
+      {it.path && (
+        <span className="inline-flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
+          <OpenFolderButton path={parentDir(it.path)} label="Open the folder it's in" />
+          <CopyButton value={it.path} />
+        </span>
+      )}
+    </div>
+  );
+  if (!it.body) return <div className="min-w-0 rounded-sm border border-border bg-bg">{head}</div>;
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) openRows.add(id);
+    else openRows.delete(id);
+  };
+  return (
+    <div className="min-w-0 rounded-sm border border-border bg-bg">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={toggle}
+        onKeyDown={(e) => {
+          if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+            e.preventDefault();
+            toggle();
+          }
+        }}
+        className="cursor-pointer rounded-sm hover:bg-surface"
+      >
+        {head}
+      </div>
+      {open &&
+        (it.format === "diff" ? (
+          <Diff text={it.body} />
+        ) : (
+          <pre className="m-0 max-h-[260px] overflow-y-auto whitespace-pre-wrap border-t border-border p-2.5 font-code text-[11.5px] leading-normal text-text-2 [overflow-wrap:anywhere]">
+            {String(it.body)}
+          </pre>
+        ))}
+    </div>
+  );
+}
+
+function ListView({ data, pkey }: { data: ListData; pkey: string }) {
+  const items = Array.isArray(data.items) ? data.items : [];
+  const actions = (Array.isArray(data.actions) ? data.actions : []).filter((a) => a && a.label && a.prompt);
+  return (
+    <div className="flex flex-col gap-1.5">
+      {data.note && <p className="m-0 font-code text-[12px] text-text-2">{String(data.note)}</p>}
+      {!items.length && <Empty>{String(data.empty || "Nothing to show yet.")}</Empty>}
+      {items.map((it, i) => (
+        <ListRow key={`${it.title}-${i}`} it={it} pkey={pkey} />
+      ))}
+      {!!actions.length && (
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {actions.map((a, i) => (
+            <Button key={i} size="sm" title="Put this in the message box" onClick={() => fillInput(String(a.prompt))}>
+              {String(a.label)}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---- view: markdown ------------------------------------------------------------------------------------------------
+
+function MarkdownView({ data }: { data: unknown }) {
+  const d = data as { markdown?: string; empty?: string } | string;
+  const text = typeof d === "string" ? d : d.markdown;
+  if (!text) return <Empty>{String((typeof d === "object" && d.empty) || "Nothing to show yet.")}</Empty>;
+  return (
+    <div className="text-[13px]">
+      <Markdown text={String(text)} />
+    </div>
+  );
+}
+
+// ---- view: structure -----------------------------------------------------------------------------------------------
+// Alpha-carbon traces drawn on a canvas: drag to turn, scroll or pinch to zoom, double-click to reset. Predicted
+// structures are coloured by pLDDT in the bands AlphaFold DB uses; experimental ones in grey by depth. Each
+// structure is [[chain, residue number, residue name, x, y, z, pLDDT or B-factor], ...].
+
+type AtomRow = [string, number, string, number, number, number, number];
+interface Structure {
+  name: string;
+  title?: string;
+  source?: string;
+  path?: string;
+  confidence?: string;
+  atoms: AtomRow[];
+  summary?: {
+    residues?: number;
+    chains?: string[];
+    mean_plddt?: number;
+    share_below_70?: number;
+    low_confidence?: string[];
+    radius_of_gyration?: number;
+  };
+}
+interface StructureData {
+  empty?: string;
+  structures?: Structure[];
+}
+
+const PLDDT_BANDS = [
+  { min: 90, color: "#0053d6", label: "Very high (≥ 90)" },
+  { min: 70, color: "#65cbf3", label: "Confident (70–90)" },
+  { min: 50, color: "#ffdb13", label: "Low (50–70)" },
+  { min: -Infinity, color: "#ff7d45", label: "Very low (< 50)" },
+];
+const plddtColor = (b: number) => PLDDT_BANDS.find((x) => b >= x.min)!.color;
+
+function StructureView({ data, pkey }: { data: StructureData; pkey: string }) {
+  const picked = useWb((s) => s.picked[pkey]);
+  const list = Array.isArray(data.structures) ? data.structures.filter((s) => Array.isArray(s.atoms) && s.atoms.length) : [];
+  if (!list.length) return <Empty>{String(data.empty || "No structures yet.")}</Empty>;
+  const name = list.some((s) => s.name === picked) ? picked : list[0].name;
+  const s = list.find((x) => x.name === name)!;
+  const sum = s.summary || {};
+  return (
+    <div className="flex flex-col gap-2">
+      {list.length > 1 ? (
+        <select aria-label="Structure" className="field py-1.5 text-[13px]" value={name} onChange={(e) => pickStructure(pkey, e.target.value)}>
+          {list.map((x) => (
+            <option key={x.name} value={x.name}>
+              {x.title && x.title !== x.name ? `${x.title} (${x.name})` : x.name}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <div className="text-[13px] font-semibold">{s.title || s.name}</div>
+      )}
+      <Viewer s={s} />
+      <p className="m-0 text-[11.5px] text-text-3">Drag to turn, scroll to zoom, double-click to reset.</p>
+      {s.confidence === "plddt" && (
+        <div className="grid grid-cols-2 gap-x-2.5 gap-y-[3px] text-[11.5px] text-text-2">
+          {PLDDT_BANDS.map((b) => (
+            <span key={b.label} className="flex items-center gap-1.5">
+              <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: b.color }} />
+              {b.label}
+            </span>
+          ))}
+        </div>
+      )}
+      <div>
+        <Facts
+          rows={[
+            ["Source", s.source],
+            ["Residues", sum.residues],
+            ["Chains", (sum.chains || []).join(", ")],
+            ["Mean pLDDT", sum.mean_plddt != null ? `${sum.mean_plddt} (${Math.round(100 * (sum.share_below_70 || 0))}% below 70)` : null],
+            ["Low confidence", sum.low_confidence ? (sum.low_confidence.length ? sum.low_confidence.join(", ") : "none") : null],
+            ["Radius of gyration", sum.radius_of_gyration != null ? `${sum.radius_of_gyration} Å` : null],
+          ]}
+        />
+        {s.path && (
+          <div className="group/row flex min-w-0 items-center gap-1">
+            <code className="tail-cut min-w-0 flex-1 font-code text-[11.5px]" title={s.path}>
+              <bdi>{s.path}</bdi>
+            </code>
+            <OpenFolderButton path={parentDir(s.path)} label="Open the folder it's in" />
+            <CopyButton value={s.path} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Viewer({ s }: { s: Structure }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
+  const theme = useApp((st) => st.info?.settings.appearance);
+  useEffect(() => {
+    const c = canvas.current;
+    const t = tip.current;
+    if (!c || !t) return;
+    return drawStructure(c, t, s);
+  }, [s, theme]);
+  return (
+    <div className="relative rounded-sm border border-border bg-bg">
+      <canvas ref={canvas} role="img" aria-label={`${s.title || s.name}: alpha-carbon trace`} className="block h-[280px] w-full cursor-grab touch-none active:cursor-grabbing" />
+      <div ref={tip} hidden className="pointer-events-none absolute whitespace-nowrap rounded bg-text px-1.5 py-0.5 font-code text-[11px] text-bg" />
+    </div>
+  );
+}
+
+// Draws the trace and wires its pointer handlers; returns a function that takes them off again.
+function drawStructure(canvas: HTMLCanvasElement, tip: HTMLDivElement, s: Structure) {
+  const atoms = s.atoms.map((a) => ({ chain: a[0], resi: a[1], resn: a[2], x: a[3], y: a[4], z: a[5], b: a[6] }));
+  const n = atoms.length;
+  const cx = atoms.reduce((t, a) => t + a.x, 0) / n;
+  const cy = atoms.reduce((t, a) => t + a.y, 0) / n;
+  const cz = atoms.reduce((t, a) => t + a.z, 0) / n;
+  for (const a of atoms) {
+    a.x -= cx;
+    a.y -= cy;
+    a.z -= cz;
+  }
+  // Fit the bulk of the structure, not a stray tail: the distance that 95% of residues are within.
+  const dists = atoms.map((a) => Math.hypot(a.x, a.y, a.z)).sort((p, q) => p - q);
+  const radius = Math.max(1, dists[Math.min(n - 1, Math.floor(0.95 * n))]);
+  // Bonds between neighbouring residues of a chain; a gap in the model breaks the trace.
+  const bonds: [number, number][] = [];
+  for (let i = 1; i < n; i++) {
+    const p = atoms[i - 1];
+    const q = atoms[i];
+    if (p.chain === q.chain && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 4.6) bonds.push([i - 1, i]);
+  }
+  const chains = [...new Set(atoms.map((a) => a.chain))];
+  const plddt = s.confidence === "plddt";
+  const view = { yaw: 0.6, pitch: -0.35, zoom: 1 };
+  let shown: { i: number; sx: number; sy: number; z: number }[] = [];
+
+  function draw() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || 280;
+    const h = canvas.clientHeight || 280;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const g = canvas.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const text = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#111";
+    const cyaw = Math.cos(view.yaw),
+      syaw = Math.sin(view.yaw);
+    const cp = Math.cos(view.pitch),
+      sp = Math.sin(view.pitch);
+    const scale = (0.46 * Math.min(w, h) * view.zoom) / radius;
+    shown = atoms.map((a, i) => {
+      const x1 = a.x * cyaw + a.z * syaw;
+      const z1 = -a.x * syaw + a.z * cyaw;
+      const y2 = a.y * cp - z1 * sp;
+      const z2 = a.y * sp + z1 * cp;
+      return { i, sx: w / 2 + x1 * scale, sy: h / 2 - y2 * scale, z: z2 };
+    });
+    const segs = bonds.map(([i, j]) => ({ i, j, z: (shown[i].z + shown[j].z) / 2 }));
+    segs.sort((p, q) => p.z - q.z);
+    g.lineCap = "round";
+    for (const seg of segs) {
+      const a = shown[seg.i];
+      const b = shown[seg.j];
+      const depth = (seg.z / radius + 1) / 2; // 0 far .. 1 near
+      g.globalAlpha = 0.35 + 0.65 * Math.max(0, Math.min(1, depth));
+      g.lineWidth = Math.max(1.2, (1.4 + 2.2 * depth) * Math.min(1.6, Math.sqrt(view.zoom)));
+      if (plddt) {
+        g.strokeStyle = plddtColor(Math.min(atoms[seg.i].b, atoms[seg.j].b));
+      } else {
+        // Chains in steps of grey; the theme's text colour for the first.
+        const k = chains.indexOf(atoms[seg.i].chain);
+        g.strokeStyle = text;
+        g.globalAlpha *= 1 - 0.45 * ((k % 3) / 2);
+      }
+      g.beginPath();
+      g.moveTo(a.sx, a.sy);
+      g.lineTo(b.sx, b.sy);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    // A lone residue (or a structure with no bonds) still shows as dots.
+    if (!bonds.length) {
+      g.fillStyle = text;
+      for (const a of shown) {
+        g.beginPath();
+        g.arc(a.sx, a.sy, 2, 0, 2 * Math.PI);
+        g.fill();
+      }
+    }
+  }
+
+  let drag: { x: number; y: number; yaw: number; pitch: number } | null = null;
+  const down = (e: PointerEvent) => {
+    drag = { x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch };
+    canvas.setPointerCapture(e.pointerId);
+    tip.hidden = true;
+  };
+  const move = (e: PointerEvent) => {
+    if (drag) {
+      view.yaw = drag.yaw + (e.clientX - drag.x) * 0.01;
+      view.pitch = Math.max(-1.55, Math.min(1.55, drag.pitch + (e.clientY - drag.y) * 0.01));
+      draw();
+      return;
+    }
+    const r = canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left;
+    const my = e.clientY - r.top;
+    let best: (typeof shown)[number] | null = null;
+    for (const p of shown) {
+      const d = Math.hypot(p.sx - mx, p.sy - my);
+      if (d < 7 && (!best || p.z > best.z)) best = p;
+    }
+    if (!best) {
+      tip.hidden = true;
+      return;
+    }
+    const a = atoms[best.i];
+    tip.textContent = `${a.chain}:${a.resn} ${a.resi}  ·  ${plddt ? "pLDDT" : "B"} ${a.b}`;
+    tip.style.left = `${Math.min(best.sx + 10, r.width - 140)}px`;
+    tip.style.top = `${Math.max(best.sy - 26, 2)}px`;
+    tip.hidden = false;
+  };
+  const end = () => (drag = null);
+  const leave = () => (tip.hidden = true);
+  const wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    view.zoom = Math.max(0.3, Math.min(8, view.zoom * Math.exp(-e.deltaY * 0.0015)));
+    draw();
+  };
+  const reset = () => {
+    Object.assign(view, { yaw: 0.6, pitch: -0.35, zoom: 1 });
+    draw();
+  };
+  canvas.addEventListener("pointerdown", down);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("pointerleave", leave);
+  canvas.addEventListener("wheel", wheel, { passive: false });
+  canvas.addEventListener("dblclick", reset);
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(draw) : null;
+  ro?.observe(canvas);
+  draw();
+  return () => {
+    canvas.removeEventListener("pointerdown", down);
+    canvas.removeEventListener("pointermove", move);
+    canvas.removeEventListener("pointerup", end);
+    canvas.removeEventListener("pointercancel", end);
+    canvas.removeEventListener("pointerleave", leave);
+    canvas.removeEventListener("wheel", wheel);
+    canvas.removeEventListener("dblclick", reset);
+    ro?.disconnect();
+  };
+}

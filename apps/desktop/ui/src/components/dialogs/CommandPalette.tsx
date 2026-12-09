@@ -1,0 +1,213 @@
+import { Command } from "cmdk";
+import { Dialog as D } from "radix-ui";
+import {
+  Archive,
+  Bookmark,
+  CircleStop,
+  Contrast,
+  FoldVertical,
+  Folder,
+  FolderKanban,
+  Gauge,
+  MessageSquare,
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Sun,
+  Type,
+  Undo2,
+} from "lucide-react";
+import { useEffect, type ReactNode } from "react";
+import { openProjectDialog } from "@/components/pages/ProjectMenu";
+import { ago, cap } from "@/lib/format";
+import { DETAILS } from "@/lib/appearance";
+import {
+  chooseDetail,
+  interrupt,
+  newChatIn,
+  newSession,
+  openBookmark,
+  openSettings,
+  projectName,
+  refreshProjects,
+  resume,
+  runCommand,
+  setTheme,
+  showPage,
+  toggleActivity,
+  toggleSidebar,
+  useApp,
+  type SettingsPane,
+} from "@/store/app";
+
+// Ctrl/Cmd+K: everything the window can do, and every recent session, project and bookmark, by typing.
+
+const PANES: [SettingsPane, string][] = [
+  ["model", "Model"],
+  ["session", "Session"],
+  ["appearance", "Appearance"],
+  ["tools", "Tools & plugins"],
+  ["workbenches", "Workbenches"],
+];
+
+export function CommandPalette() {
+  const open = useApp((s) => s.palette);
+  const close = () => useApp.setState({ palette: false });
+  return (
+    <D.Root open={open} onOpenChange={(o) => useApp.setState({ palette: o })}>
+      <D.Portal>
+        <D.Overlay className="fixed inset-0 z-40 bg-[var(--backdrop)] data-[state=open]:animate-[fade-in_.1s_ease-out]" />
+        <D.Content
+          aria-describedby={undefined}
+          className="fixed left-1/2 top-[14vh] z-40 w-[min(600px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-lg border border-border-strong bg-bg shadow-pop outline-none data-[state=open]:animate-[pop-in_.12s_ease-out]"
+        >
+          <D.Title className="sr-only">Commands</D.Title>
+          {open && <Palette close={close} />}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+function Item({ value, icon, onSelect, hint, children, keywords }: { value: string; icon?: ReactNode; onSelect: () => void; hint?: string; children: ReactNode; keywords?: string[] }) {
+  return (
+    <Command.Item
+      value={value}
+      keywords={keywords}
+      onSelect={onSelect}
+      className="flex cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-2 text-[13.5px] text-text-2 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-text-3"
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate text-text">{children}</span>
+      {hint && <span className="shrink-0 font-code text-[11.5px] text-text-3">{hint}</span>}
+    </Command.Item>
+  );
+}
+
+function Palette({ close }: { close: () => void }) {
+  const s = useApp();
+  const run = (fn: () => unknown) => () => {
+    close();
+    void fn();
+  };
+  useEffect(() => void refreshProjects(), []);
+  const sessions = s.sessions.slice(0, 30);
+  const projects = s.projects.filter((p) => !p.archived);
+  return (
+    <Command label="Commands" loop className="flex max-h-[min(70vh,520px)] flex-col">
+      <div className="flex items-center gap-2.5 border-b border-border px-3.5">
+        <Search className="size-4 shrink-0 text-text-3" />
+        <Command.Input autoFocus placeholder="Type a command, a session or a project" className="h-12 flex-1 bg-transparent text-[14.5px] outline-none" />
+      </div>
+      <Command.List className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        <Command.Empty className="px-3 py-6 text-center text-[13px] text-text-3">Nothing matches.</Command.Empty>
+        <Command.Group heading="Session">
+          <Item value="New session" icon={<Plus />} onSelect={run(newSession)}>
+            New session
+          </Item>
+          {s.worker && !s.busy && (
+            <>
+              <Item value="Undo the last turn" icon={<Undo2 />} onSelect={run(() => runCommand("undo"))}>
+                Undo the last turn
+              </Item>
+              <Item value="Compact the conversation" icon={<FoldVertical />} onSelect={run(() => runCommand("compact"))}>
+                Compact the conversation
+              </Item>
+            </>
+          )}
+          {s.worker && s.busy && (
+            <Item value="Stop the agent" icon={<CircleStop />} onSelect={run(interrupt)}>
+              Stop the agent
+            </Item>
+          )}
+          {DETAILS.map((d) => (
+            <Item key={d} value={`Transcript view: ${cap(d)}`} icon={<Gauge />} onSelect={run(() => chooseDetail(d))} hint={d === "normal" ? "Ctrl+O" : undefined}>
+              Transcript view: {cap(d)}
+            </Item>
+          ))}
+        </Command.Group>
+        <Command.Group heading="Window">
+          <Item value="Show or hide the sessions" icon={<PanelLeft />} onSelect={run(toggleSidebar)} hint="Ctrl+B">
+            Show or hide the sessions
+          </Item>
+          <Item value="Show or hide the activity panel" icon={<PanelRight />} onSelect={run(toggleActivity)} hint="Ctrl+Alt+B">
+            Show or hide the activity panel
+          </Item>
+          <Item value="Projects" icon={<FolderKanban />} onSelect={run(() => showPage({ kind: "all" }))}>
+            Projects
+          </Item>
+          <Item value="New project" icon={<Plus />} onSelect={run(() => openProjectDialog(null))}>
+            New project
+          </Item>
+          <Item value="Bookmarks" icon={<Bookmark />} onSelect={run(() => showPage({ kind: "bookmarks" }))}>
+            Bookmarks
+          </Item>
+          <Item value="Theme: System" icon={<Contrast />} onSelect={run(() => setTheme("system"))}>
+            Theme: System
+          </Item>
+          <Item value="Theme: Light" icon={<Sun />} onSelect={run(() => setTheme("light"))}>
+            Theme: Light
+          </Item>
+          <Item value="Theme: Dark" icon={<Moon />} onSelect={run(() => setTheme("dark"))}>
+            Theme: Dark
+          </Item>
+        </Command.Group>
+        <Command.Group heading="Settings">
+          {PANES.map(([id, title]) => (
+            <Item key={id} value={`Settings: ${title}`} icon={id === "appearance" ? <Type /> : <SlidersHorizontal />} onSelect={run(() => openSettings(id))} hint={id === "model" ? "Ctrl+," : undefined}>
+              Settings: {title}
+            </Item>
+          ))}
+        </Command.Group>
+        {!!projects.length && (
+          <Command.Group heading="Projects">
+            {projects.map((p) => (
+              <Item key={p.id} value={`project ${p.id} ${p.name}`} keywords={[p.name]} icon={<Folder />} onSelect={run(() => showPage({ kind: "project", id: p.id }))}>
+                {p.name}
+              </Item>
+            ))}
+            {projects.map((p) => (
+              <Item key={`new-${p.id}`} value={`new chat ${p.id} ${p.name}`} keywords={["new chat", p.name]} icon={<Plus />} onSelect={run(() => newChatIn(p.id))}>
+                New chat in {p.name}
+              </Item>
+            ))}
+          </Command.Group>
+        )}
+        {!!sessions.length && (
+          <Command.Group heading="Recent sessions">
+            {sessions.map((r) => (
+              <Item
+                key={r.id}
+                value={`session ${r.id} ${r.title || ""}`}
+                keywords={[r.title || r.id, r.project ? projectName(r.project) : ""]}
+                icon={r.archived ? <Archive /> : <MessageSquare />}
+                hint={ago(r.updated)}
+                onSelect={run(() => resume(r.id))}
+              >
+                {r.title || r.id}
+              </Item>
+            ))}
+          </Command.Group>
+        )}
+        {!!s.bookmarks.length && (
+          <Command.Group heading="Bookmarks">
+            {s.bookmarks.slice(0, 20).map((b) => (
+              <Item
+                key={b.id}
+                value={`bookmark ${b.id} ${b.text.slice(0, 120)}`}
+                keywords={[b.title || ""]}
+                icon={<Bookmark />}
+                onSelect={run(() => openBookmark(b))}
+              >
+                {b.text.replace(/\s+/g, " ").slice(0, 100)}
+              </Item>
+            ))}
+          </Command.Group>
+        )}
+      </Command.List>
+    </Command>
+  );
+}

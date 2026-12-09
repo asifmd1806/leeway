@@ -3,6 +3,7 @@
 ## Build and test
 
 ```sh
+(cd apps/desktop/ui && npm ci && npm run build)   # the window's front end, embedded by leeway serve and the app
 cargo build                          # library, providers, CLI and example plugin
 cargo test                           # their unit and integration tests, no network needed
 cargo clippy --workspace --all-targets
@@ -12,6 +13,10 @@ cargo test -p leeway-desktop         # the desktop app's own tests
 
 The workspace's default members leave out `apps/desktop`, because it needs a system webview, so `cargo build` and
 `cargo test` at the root work on a machine without one. `--workspace` includes it.
+
+The front end in `apps/desktop/ui` needs Node.js 22 or newer. Without a build there, `cargo build` still works and
+prints a warning, and `leeway serve` shows a page that says to build it; the desktop app needs the build. `npm run
+build` type-checks (`tsc`) before it bundles, and `npm run typecheck` does only that.
 
 Two integration tests in `crates/leeway-core/tests/agent_loop.rs` run `python3` inside the commands they script,
 so `cargo test` expects `python3` on the `PATH`.
@@ -62,7 +67,8 @@ If several pushes land while a run is going, the newest one runs next and the on
 
 **What it does**
 
-1. Runs the tests (`cargo test` and `cargo test -p leeway-desktop`) on Linux.
+1. Builds the front end (`npm ci` and `npm run build` in `apps/desktop/ui`, Node 22), then runs the tests (`cargo test`
+   and `cargo test -p leeway-desktop`) on Linux.
 2. Builds the installers on three runners at once:
    - Linux (Ubuntu 22.04): `.deb` and AppImage;
    - macOS: one universal (Apple silicon and Intel) `.dmg`, checked to hold both architectures;

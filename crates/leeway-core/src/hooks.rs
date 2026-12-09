@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn reply_keys_match_the_window() {
-        // The same values as replyKey() in apps/desktop/ui/replies.js.
+        // The same values as replyKey() in apps/desktop/ui/src/lib/format.ts.
         assert_eq!(reply_key(""), "811c9dc5");
         assert_eq!(reply_key("Done."), reply_key("Done."));
         assert_ne!(reply_key("Done."), reply_key("Done!"));

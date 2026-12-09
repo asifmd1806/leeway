@@ -1,3 +1,5 @@
 /target
 /apps/desktop/gen
 __pycache__/
+/apps/desktop/ui/node_modules
+/apps/desktop/ui/dist

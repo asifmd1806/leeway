@@ -1,0 +1,947 @@
+// The window's state: the open session and its transcript, the lists in the sidebar and on the pages, and which
+// panels and dialogs are open. Backend events come in through `onEvent` (fed by the transport in `start`) and change it
+// here; the components only read it and call the actions below.
+
+import { create } from "zustand";
+import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
+import { toast } from "./toast";
+import {
+  applyAppearance,
+  applyWidth,
+  DETAILS,
+  lookOf,
+  sessionOf,
+  storedSession,
+} from "../lib/appearance";
+import { cap, meterText, plural, replyKey } from "../lib/format";
+import type {
+  Activity,
+  AppInfo,
+  BackendEvent,
+  Bookmark,
+  Detail,
+  HistoryEntry,
+  ModelChoice,
+  Opened,
+  Project,
+  SessionPrefs,
+  SessionRow,
+  Settings,
+  Theme,
+} from "../lib/types";
+
+// ---- the transcript ------------------------------------------------------------------------------------------------
+// Everything the session produces is kept as an item; the transcript view (Normal, Thinking, Verbose) only decides
+// which items are drawn and how tool calls are grouped, so switching views re-lays the chat without asking again.
+
+export interface TextItem {
+  id: number;
+  kind: "user" | "assistant" | "note" | "status" | "error";
+  text: string;
+  level: Detail;
+  streaming?: boolean;
+}
+export interface ReasoningItem {
+  id: number;
+  kind: "reasoning";
+  text: string;
+  level: "thinking";
+  live: boolean;
+}
+export interface ToolItem {
+  id: number;
+  kind: "tool";
+  level: "normal";
+  name: string;
+  args: unknown;
+  output?: string;
+  ok: boolean;
+  done: boolean;
+  waiting: boolean;
+  declined?: boolean;
+}
+export type Item = TextItem | ReasoningItem | ToolItem;
+
+export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" };
+export type SettingsPane = "model" | "session" | "appearance" | "tools" | "workbenches";
+
+interface Confirm {
+  title: string;
+  text: string;
+  ok: string;
+  resolve: (yes: boolean) => void;
+}
+
+export interface AppState {
+  info: AppInfo | null;
+  // the open session
+  worker: number; // id of the open session's thread; events from older ones are ignored
+  sessionId: string | null;
+  projectId: string | null;
+  workdir: string | null;
+  title: string | null;
+  pinned: boolean;
+  archived: boolean;
+  renaming: boolean;
+  busy: boolean;
+  switching: boolean; // a model switch is on its way to the session
+  models: ModelChoice[];
+  model: { provider: string; model: string } | null;
+  items: Item[];
+  own: Detail | null; // the view picked for the open session, or null to follow Settings > Session
+  sessionPreview: SessionPrefs | null; // Settings > Session while its dialog is open
+  waiting: string | null; // the "waiting for the model" line under the transcript
+  suggestion: string | null;
+  draft: string;
+  focusInput: number;
+  scrollDown: number; // bumped to put the transcript at its end
+  flash: { key: string; turn: number; nonce: number } | null;
+  // the sidebar
+  workdirInput: string;
+  focusWorkdir: number;
+  allFolders: boolean;
+  archivedOnly: boolean;
+  sessions: SessionRow[];
+  // projects and the pages in the main column
+  projects: Project[];
+  chats: SessionRow[];
+  page: Page | null;
+  projectFilter: "active" | "pinned" | "archived" | "all";
+  showArchivedChats: boolean;
+  bookmarks: Bookmark[];
+  bookmarksLoaded: boolean;
+  // panels and dialogs
+  sidebarOpen: boolean;
+  activityOpen: boolean;
+  activity: Activity | null;
+  settings: SettingsPane | null;
+  projectDialog: { project: Project | null } | null;
+  palette: boolean;
+  confirm: Confirm | null;
+}
+
+export const useApp = create<AppState>(() => ({
+  info: null,
+  worker: 0,
+  sessionId: null,
+  projectId: null,
+  workdir: null,
+  title: null,
+  pinned: false,
+  archived: false,
+  renaming: false,
+  busy: false,
+  switching: false,
+  models: [],
+  model: null,
+  items: [],
+  own: null,
+  sessionPreview: null,
+  waiting: null,
+  suggestion: null,
+  draft: "",
+  focusInput: 0,
+  scrollDown: 0,
+  flash: null,
+  workdirInput: "",
+  focusWorkdir: 0,
+  allFolders: false,
+  archivedOnly: false,
+  sessions: [],
+  projects: [],
+  chats: [],
+  page: null,
+  projectFilter: "active",
+  showArchivedChats: false,
+  bookmarks: [],
+  bookmarksLoaded: false,
+  sidebarOpen: false,
+  activityOpen: localStorage.getItem("leeway-activity") === "open",
+  activity: null,
+  settings: null,
+  projectDialog: null,
+  palette: false,
+  confirm: null,
+}));
+
+const set = useApp.setState;
+const get = useApp.getState;
+
+// ---- derived values ------------------------------------------------------------------------------------------------
+
+export function sessionPrefs(s: AppState = get()): SessionPrefs {
+  return sessionOf(s.sessionPreview || s.info?.settings?.session || storedSession());
+}
+
+export function currentDetail(s: AppState = get()): Detail {
+  const d = s.own || sessionPrefs(s).transcript;
+  return DETAILS.includes(d) ? d : "normal";
+}
+
+export const useDetail = () => useApp((s) => currentDetail(s));
+
+export function projectName(id: string | null | undefined, projects = get().projects): string {
+  return projects.find((p) => p.id === id)?.name || "a removed project";
+}
+
+export const byId = (id: string | null | undefined) => get().projects.find((p) => p.id === id);
+
+// ---- small helpers -------------------------------------------------------------------------------------------------
+
+// A command whose failure is shown as a toast (and still thrown, so callers can stop).
+export async function call<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    toast(String(e), 6000);
+    throw e;
+  }
+}
+
+// A yes or no in a small dialog (the desktop app's webview has no window.confirm on every system).
+export function ask(title: string, text: string, ok: string): Promise<boolean> {
+  return new Promise((resolve) => set({ confirm: { title, text, ok, resolve } }));
+}
+
+export function answerConfirm(yes: boolean) {
+  const c = get().confirm;
+  set({ confirm: null });
+  c?.resolve(yes);
+}
+
+let nextId = 1;
+
+function addItem(item: Omit<TextItem, "id"> | Omit<ReasoningItem, "id"> | Omit<ToolItem, "id">): number {
+  const id = nextId++;
+  set((s) => ({ items: [...s.items, { ...item, id } as Item] }));
+  return id;
+}
+
+function patchItem(id: number, patch: Partial<Item>) {
+  set((s) => ({ items: s.items.map((it) => (it.id === id ? ({ ...it, ...patch } as Item) : it)) }));
+}
+
+export function addMessage(kind: TextItem["kind"], text: string, level: Detail = "normal") {
+  return addItem({ kind, text, level });
+}
+
+function addTool(name: string, args: unknown, output?: string, ok = true): number {
+  const done = output !== undefined;
+  return addItem({ kind: "tool", level: "normal", name, args, output: done ? output || "(no output)" : undefined, ok, done, waiting: false });
+}
+
+function finishTool(id: number, ok: boolean, output: string) {
+  patchItem(id, { output: output || "(no output)", ok, done: true, waiting: false } as Partial<ToolItem>);
+}
+
+// Omit over each kind of item, not over their union (which keeps only the fields they share).
+type NewItem = Item extends infer T ? (T extends Item ? Omit<T, "id"> : never) : never;
+
+function renderHistory(entries: HistoryEntry[]) {
+  const items: Item[] = [];
+  const push = (it: NewItem) => items.push({ ...it, id: nextId++ } as Item);
+  for (const e of entries) {
+    if (e.kind === "user") push({ kind: "user", text: e.text || "", level: "normal" });
+    else if (e.kind === "assistant") push({ kind: "assistant", text: e.text || "", level: "normal" });
+    else if (e.kind === "thinking") push({ kind: "reasoning", text: e.text || "", level: "thinking", live: false });
+    else if (e.kind === "note") push({ kind: "note", text: e.text || "", level: e.verbose ? "verbose" : "normal" });
+    else if (e.kind === "status") push({ kind: "status", text: meterText(e.text || ""), level: "verbose" });
+    else if (e.kind === "tool")
+      push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: true, done: true, waiting: false });
+  }
+  set((s) => ({ items, scrollDown: s.scrollDown + 1 }));
+}
+
+// ---- streaming -----------------------------------------------------------------------------------------------------
+// Streamed text is shown as it arrives, put in the transcript once per frame; the final `assistant` event replaces it.
+
+const stream = {
+  openTool: null as number | null,
+  live: null as number | null,
+  liveText: "",
+  thought: null as number | null,
+  thoughtText: "",
+  frame: 0,
+};
+
+function flushStream() {
+  stream.frame = 0;
+  set((s) => ({
+    items: s.items.map((it) => {
+      if (it.id === stream.live) return { ...it, text: stream.liveText } as Item;
+      if (it.id === stream.thought) return { ...it, text: stream.thoughtText } as Item;
+      return it;
+    }),
+  }));
+}
+
+function scheduleFlush() {
+  if (!stream.frame) stream.frame = requestAnimationFrame(flushStream);
+}
+
+function cancelFlush() {
+  if (stream.frame) cancelAnimationFrame(stream.frame);
+  stream.frame = 0;
+}
+
+function streamDelta(text: string) {
+  set({ waiting: null });
+  endThought();
+  if (!stream.live) {
+    stream.live = addItem({ kind: "assistant", text: "", level: "normal", streaming: true });
+    stream.liveText = "";
+  }
+  stream.liveText += text;
+  scheduleFlush();
+}
+
+function endStream() {
+  cancelFlush();
+  if (stream.live) patchItem(stream.live, { text: stream.liveText, streaming: false } as Partial<TextItem>);
+  stream.live = null;
+  stream.liveText = "";
+  endThought();
+}
+
+function streamThought(text: string) {
+  if (!stream.thought) {
+    stream.thought = addItem({ kind: "reasoning", text: "", level: "thinking", live: true });
+    stream.thoughtText = "";
+  }
+  stream.thoughtText += text;
+  scheduleFlush();
+}
+
+function endThought() {
+  const id = stream.thought;
+  stream.thought = null;
+  if (!id) return;
+  const text = stream.thoughtText.trim();
+  stream.thoughtText = "";
+  // Nothing readable came (only a marker): drop the empty block.
+  if (!text) set((s) => ({ items: s.items.filter((it) => it.id !== id) }));
+  else patchItem(id, { text, live: false } as Partial<ReasoningItem>);
+}
+
+function resetStream() {
+  cancelFlush();
+  stream.openTool = null;
+  stream.live = null;
+  stream.liveText = "";
+  stream.thought = null;
+  stream.thoughtText = "";
+}
+
+// ---- busy ----------------------------------------------------------------------------------------------------------
+
+const busyListeners = new Set<(kind: "busy" | "idle" | "tool_end") => void>();
+export function onSessionActivity(fn: (kind: "busy" | "idle" | "tool_end") => void) {
+  busyListeners.add(fn);
+  return () => void busyListeners.delete(fn);
+}
+
+function setBusy(b: boolean) {
+  set(b ? { busy: true } : { busy: false, waiting: null });
+  for (const fn of busyListeners) fn(b ? "busy" : "idle");
+}
+
+// ---- events from the session thread --------------------------------------------------------------------------------
+
+export function onEvent(ev: BackendEvent) {
+  if (ev.kind === "account") {
+    const info = get().info;
+    if (info) set({ info: { ...info, chatgpt: ev.account } });
+    if (ev.error) toast(`ChatGPT sign-in: ${ev.error}`, 8000);
+    else toast(`Signed in to ChatGPT as ${ev.account.label}.`);
+    return;
+  }
+  if (ev.kind === "mcp_account") {
+    if (ev.error) toast(`Sign-in to ${ev.server}: ${ev.error}`, 8000);
+    else toast(`Signed in to ${ev.server}. New sessions use it.`);
+    void refreshInfo();
+    return;
+  }
+  if (ev.worker !== get().worker) return;
+  switch (ev.kind) {
+    case "model_call":
+      endStream();
+      set({ waiting: ev.turn === "…" ? "Waiting for the model" : `Turn ${ev.turn}, waiting for the model` });
+      break;
+    case "delta":
+      if (ev.reasoning) {
+        if (get().waiting) set({ waiting: "Thinking" });
+        streamThought(ev.text);
+      } else streamDelta(ev.text);
+      break;
+    case "assistant":
+      set({ waiting: null });
+      endThought();
+      if (stream.live) {
+        const id = stream.live;
+        cancelFlush();
+        stream.live = null;
+        stream.liveText = "";
+        patchItem(id, { text: ev.text, streaming: false } as Partial<TextItem>);
+      } else addMessage("assistant", ev.text);
+      break;
+    case "tool_start":
+      set({ waiting: null });
+      endStream();
+      stream.openTool = addTool(ev.name, ev.args);
+      break;
+    case "tool_end":
+      if (stream.openTool) finishTool(stream.openTool, ev.ok, ev.output);
+      else addTool(ev.name, {}, ev.output, ev.ok);
+      stream.openTool = null;
+      for (const fn of busyListeners) fn("tool_end");
+      break;
+    case "approval": {
+      set({ waiting: null });
+      // The tool's card is already up (the loop announces a call before hooks see it): the question goes under it.
+      if (!stream.openTool) stream.openTool = addTool(ev.tool, ev.args);
+      patchItem(stream.openTool, { waiting: true } as Partial<ToolItem>);
+      break;
+    }
+    case "approval_done":
+      if (stream.openTool) patchItem(stream.openTool, { waiting: false } as Partial<ToolItem>);
+      break;
+    case "note":
+      addMessage("note", ev.text, ev.verbose ? "verbose" : "normal");
+      break;
+    case "retry":
+      if (get().waiting) set({ waiting: `Retrying in ${ev.wait_s.toFixed(0)}s` });
+      addMessage("note", `Retry ${ev.attempt} in ${ev.wait_s.toFixed(1)}s: ${ev.reason}`, "verbose");
+      break;
+    case "transcript_edit":
+      addMessage("note", `The agent edited its own context: ${ev.before} → ${ev.after} items.`);
+      break;
+    case "meter":
+      addMessage("status", meterText(ev.line), "verbose");
+      break;
+    case "session": {
+      set({ sessionId: ev.id, title: ev.title || ev.id });
+      // A view picked before the first message is kept now that the session exists.
+      const own = get().own;
+      if (own) invoke("set_session_view", { id: ev.id, view: own }).catch(() => {});
+      void refreshSessions();
+      break;
+    }
+    case "title":
+      if (ev.id === get().sessionId && !get().renaming) set({ title: ev.title });
+      void refreshSessions();
+      break;
+    case "history":
+      endStream();
+      renderHistory(ev.entries);
+      break;
+    case "activity":
+      set({ activity: ev.activity });
+      break;
+    case "model":
+      showModel(ev.provider, ev.model);
+      break;
+    case "idle":
+      setBusy(false);
+      void refreshSessions();
+      break;
+    case "suggestion":
+      showSuggestion(ev.text);
+      break;
+    case "turn_end":
+      endStream();
+      setBusy(false);
+      if (!ev.ok) {
+        const what = ev.status === "interrupted" ? "Stopped." : `${ev.status}: ${ev.summary}`;
+        addMessage(ev.status === "interrupted" ? "note" : "error", what);
+      }
+      void refreshSessions();
+      break;
+    case "error":
+      endStream();
+      setBusy(false);
+      addMessage("error", ev.message);
+      break;
+  }
+}
+
+export async function answerApproval(id: number, allow: boolean) {
+  patchItem(id, { waiting: false, declined: !allow } as Partial<ToolItem>);
+  await call("answer_approval", { worker: get().worker, allow });
+}
+
+// ---- the open session ----------------------------------------------------------------------------------------------
+
+export function showOpened(o: Opened) {
+  resetStream();
+  set((s) => ({
+    page: null,
+    suggestion: null,
+    worker: o.worker,
+    sessionId: o.session_id || null,
+    projectId: o.project || null,
+    workdir: o.workdir,
+    pinned: !!o.pinned,
+    archived: !!o.archived,
+    renaming: false,
+    own: o.view || null,
+    title: o.title || o.session_id || "New session",
+    models: o.models || [],
+    items: [],
+    waiting: null,
+    activity: null,
+    focusInput: s.focusInput + 1,
+  }));
+  showModel(o.provider, o.model);
+  renderHistory(o.history || []);
+  if (!o.session_id) {
+    const where = o.project ? `in ${projectName(o.project)}'s working folder` : "in this folder";
+    addMessage("note", `New session. The agent works ${where} with bash, under your user. The session is saved when you send the first message.`);
+  }
+  setBusy(false);
+  void refreshSessions();
+  void refreshActivity();
+  for (const fn of openListeners) fn(o);
+}
+
+const openListeners = new Set<(o: Opened) => void>();
+export function onSessionOpened(fn: (o: Opened) => void) {
+  openListeners.add(fn);
+  return () => void openListeners.delete(fn);
+}
+
+// The model this session's next message goes to. The list comes with the opened session.
+function showModel(provider: string, model: string) {
+  const value = `${provider}/${model}`;
+  set((s) => ({
+    model: { provider, model },
+    models: s.models.some((m) => m.value === value) ? s.models : [{ value, provider, model }, ...s.models],
+    switching: false,
+  }));
+}
+
+export async function pickModel(value: string) {
+  const cur = get().model;
+  if (!value || (cur && value === `${cur.provider}/${cur.model}`)) return;
+  set({ switching: true });
+  try {
+    await invoke("set_model", { model: value });
+  } catch (e) {
+    set({ switching: false });
+    addMessage("error", String(e));
+  }
+}
+
+export async function newSession() {
+  const workdir = get().workdirInput.trim();
+  if (!workdir) {
+    toast("Choose a working folder first.");
+    return;
+  }
+  showOpened(await call<Opened>("new_session", { workdir }));
+}
+
+export async function resume(id: string) {
+  const o = await call<Opened>("resume_session", { id });
+  set({ workdirInput: o.workdir });
+  showOpened(o);
+}
+
+export async function newChatIn(id: string) {
+  const o = await call<Opened>("new_session", { project: id });
+  set({ workdirInput: o.workdir });
+  showOpened(o);
+}
+
+// The rail's New chat: in the project on screen or of the open session, else in the working folder.
+export async function railNew() {
+  const s = get();
+  const id = s.page?.kind === "project" ? s.page.id : s.projectId;
+  if (id && byId(id)) return newChatIn(id);
+  if (s.workdirInput.trim()) return newSession();
+  set((st) => ({ sidebarOpen: true, focusWorkdir: st.focusWorkdir + 1 }));
+  toast("Choose a working folder, or open a project.");
+}
+
+export async function send() {
+  const s = get();
+  const text = s.draft.trim();
+  if (!text || s.busy || !s.worker) return;
+  set({ draft: "", suggestion: null });
+  if (text === "/undo" || text === "/compact") return runCommand(text.slice(1) as "undo" | "compact");
+  addMessage("user", text);
+  set((st) => ({ scrollDown: st.scrollDown + 1 }));
+  setBusy(true);
+  set({ waiting: "Waiting for the model" });
+  try {
+    await invoke("send_message", { text });
+  } catch (e) {
+    setBusy(false);
+    addMessage("error", String(e));
+  }
+}
+
+export async function runCommand(cmd: "undo" | "compact") {
+  const s = get();
+  if (s.busy || !s.worker) return;
+  setBusy(true);
+  try {
+    await invoke(cmd);
+  } catch (e) {
+    setBusy(false);
+    addMessage("error", String(e));
+  }
+}
+
+export const interrupt = () => call("interrupt").catch(() => {});
+
+// ---- prompt suggestions ----------------------------------------------------------------------------------------------
+// With Settings > Session > Prompt suggestions on, the backend sends a likely next message after each turn. It shows
+// in the empty message box as its placeholder; Tab takes it, typing anything else ignores it.
+
+function showSuggestion(text: string) {
+  const s = get();
+  if (s.busy || !s.worker || s.draft.trim() || !text) return;
+  set({ suggestion: text });
+}
+
+export function takeSuggestion(): boolean {
+  const s = get();
+  if (!s.suggestion || s.draft) return false;
+  set({ draft: s.suggestion, suggestion: null });
+  return true;
+}
+
+export function setDraft(text: string) {
+  set(text ? { draft: text, suggestion: null } : { draft: text });
+}
+
+// Puts text in the message box (a workbench's starter prompts and actions).
+export function fillInput(text: string) {
+  const s = get();
+  if (!s.worker) return;
+  set({ draft: text, suggestion: null, focusInput: s.focusInput + 1 });
+}
+
+// ---- the session header's actions ------------------------------------------------------------------------------------
+
+export async function rename(text: string) {
+  const s = get();
+  set({ renaming: false });
+  const t = text.trim();
+  if (!t || t === s.title || !s.sessionId) return;
+  try {
+    const title = await call<string>("rename_session", { id: s.sessionId, title: t });
+    set({ title });
+    void refreshSessions();
+  } catch {
+    // call() showed the error
+  }
+}
+
+export async function togglePin() {
+  const s = get();
+  if (!s.sessionId) return;
+  const pinned = !s.pinned;
+  await call("pin_session", { id: s.sessionId, pinned });
+  set({ pinned });
+  toast(pinned ? "Pinned. The chat stays at the top of the sessions list." : "Unpinned the chat.");
+  void refreshSessions();
+}
+
+export async function toggleArchive() {
+  const s = get();
+  if (!s.sessionId) return;
+  const archived = !s.archived;
+  await call("archive_session", { id: s.sessionId, archived });
+  set({ archived });
+  toast(archived ? "Archived the chat. It stays open here; find it again under Archived in the sidebar." : "Brought the chat back.");
+  void refreshSessions();
+}
+
+export async function deleteOpenSession() {
+  const s = get();
+  if (!s.sessionId) return;
+  const title = s.title || s.sessionId;
+  const text =
+    "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed in the working folder stay as they are.";
+  if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
+  await call("delete_session", { id: s.sessionId });
+  const project = s.projectId;
+  set({ sessionId: null });
+  toast(`Deleted “${title}”.`);
+  // Carry on in a new chat in the same place, as after closing a tab.
+  if (project && byId(project)) await newChatIn(project);
+  else if (get().workdirInput.trim()) await newSession();
+  else void refreshSessions();
+}
+
+export async function archiveRow(r: SessionRow) {
+  await call("archive_session", { id: r.id, archived: !r.archived });
+  toast(r.archived ? "Brought the chat back." : "Archived the chat.");
+  void refreshSessions();
+}
+
+// ---- transcript view -------------------------------------------------------------------------------------------------
+
+// The session menu and Ctrl+O: a transcript view for the open session, kept for it. With no session open, Ctrl+O
+// changes the default (Settings > Session) instead.
+export async function chooseSessionView(d: Detail) {
+  set({ own: d });
+  toast(`Transcript view for this session: ${cap(d)}`, 1600);
+  const id = get().sessionId;
+  if (!id) return; // kept once the session is saved (see the "session" event)
+  try {
+    await invoke("set_session_view", { id, view: d });
+  } catch (e) {
+    toast(`Couldn't keep the transcript view: ${e}`, 6000);
+  }
+}
+
+export async function chooseDetail(d: Detail) {
+  if (get().worker) return chooseSessionView(d);
+  const info = get().info;
+  const session = { ...sessionOf(info?.settings?.session), transcript: d };
+  toast(`Transcript view: ${cap(d)}`, 1600);
+  if (!info) return;
+  try {
+    await saveSettingsQuietly({ ...info.settings, session });
+  } catch (e) {
+    toast(`Couldn't save the transcript view: ${e}`, 6000);
+  }
+}
+
+export function cycleDetail() {
+  const d = currentDetail();
+  void chooseDetail(DETAILS[(DETAILS.indexOf(d) + 1) % DETAILS.length]);
+}
+
+// ---- settings ------------------------------------------------------------------------------------------------------
+
+export async function refreshInfo() {
+  try {
+    set({ info: await invoke<AppInfo>("get_app_info") });
+  } catch {
+    // keep what we have
+  }
+}
+
+async function saveSettingsQuietly(settings: Settings) {
+  const info = await invoke<AppInfo>("save_settings", { settings, keys: {} });
+  set({ info });
+  applyAppearance(info.settings.appearance);
+  applyWidth(info.settings.session);
+}
+
+export async function saveSettings(settings: Settings, keys: Record<string, string>): Promise<void> {
+  const info = await invoke<AppInfo>("save_settings", { settings, keys });
+  set({ info, sessionPreview: null });
+  applyAppearance(info.settings.appearance);
+  applyWidth(info.settings.session);
+  if (!info.settings.session?.suggestions) set({ suggestion: null });
+  void refreshSessions(); // archiving may have taken some off the list
+}
+
+// The rail button: System, Light, Dark in turn, saved straight away.
+export async function setTheme(theme: Theme) {
+  const info = get().info;
+  if (!info) return;
+  const look = { ...lookOf(info.settings.appearance), theme };
+  applyAppearance(look);
+  try {
+    await saveSettingsQuietly({ ...info.settings, appearance: look });
+  } catch (e) {
+    toast(`Couldn't save the theme: ${e}`, 6000);
+  }
+}
+
+export function cycleTheme() {
+  const order: Theme[] = ["system", "light", "dark"];
+  const now = lookOf(get().info?.settings?.appearance).theme;
+  void setTheme(order[(order.indexOf(now) + 1) % order.length]);
+}
+
+export async function openSettings(pane: SettingsPane = "model") {
+  await refreshInfo();
+  set({ settings: pane });
+}
+
+// ---- sessions and projects -------------------------------------------------------------------------------------------
+
+export async function refreshSessions() {
+  const s = get();
+  const workdir = s.workdirInput.trim();
+  const query = { workdir: s.allFolders || !workdir ? null : workdir, include_archived: s.archivedOnly, limit: 200 };
+  let rows = await invoke<SessionRow[]>("list_sessions", query).catch(() => [] as SessionRow[]);
+  if (s.archivedOnly) rows = rows.filter((r) => r.archived);
+  const open = rows.find((r) => r.id === get().sessionId);
+  set({ sessions: rows });
+  if (open) {
+    set((st) => ({ pinned: !!open.pinned, archived: !!open.archived, title: st.renaming ? st.title : open.title || open.id }));
+  }
+  void refreshProjects();
+}
+
+export async function refreshProjects() {
+  const [list, chats] = await Promise.all([
+    invoke<Project[]>("list_projects").catch(() => get().projects),
+    invoke<SessionRow[]>("list_sessions", { include_archived: true, limit: 5000 }).catch(() => get().chats),
+  ]);
+  set((s) => {
+    // A project page whose project is gone goes back to all projects.
+    const page = s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id) ? { kind: "all" as const } : s.page;
+    return { projects: list, chats, page };
+  });
+}
+
+export function setWorkdirInput(v: string) {
+  set({ workdirInput: v });
+}
+
+export async function pickWorkdir() {
+  const dir = await call<string | null>("pick_folder", { start: get().workdirInput.trim() || null });
+  if (dir) {
+    set({ workdirInput: dir });
+    void refreshSessions();
+  }
+}
+
+export function setSessionFilter(patch: Partial<Pick<AppState, "allFolders" | "archivedOnly">>) {
+  set(patch);
+  void refreshSessions();
+}
+
+export async function updateProject(p: Project, edit: Partial<Project>) {
+  await call("update_project", { id: p.id, edit });
+  await refreshProjects();
+}
+
+export async function setProjectArchived(p: Project, archived: boolean) {
+  await updateProject(p, { archived });
+  toast(archived ? `Archived ${p.name}. Find it under Archived on the projects page.` : `${p.name} is back with the active projects.`);
+}
+
+export async function archiveProjectChats(p: Project) {
+  const n = await call<number>("archive_project_chats", { id: p.id });
+  toast(n ? `Archived ${plural(n, "chat", "chats")} in ${p.name}.` : `${p.name} has no chats to archive.`);
+  void refreshSessions();
+}
+
+export async function removeProject(p: Project) {
+  const kept = p.chats + p.archived_chats;
+  const text = kept
+    ? `The project leaves the list. Its ${plural(kept, "chat stays", "chats stay")} on this computer, as ${kept === 1 ? "a session" : "sessions"} without a project. No files are touched.`
+    : "The project leaves the list. No files are touched.";
+  if (!(await ask(`Remove ${p.name}?`, text, "Remove"))) return;
+  await call("remove_project", { id: p.id });
+  const page = get().page;
+  if (page?.kind === "project" && page.id === p.id) set({ page: { kind: "all" } });
+  toast(`Removed ${p.name}.`);
+  void refreshSessions();
+}
+
+// ---- pages ---------------------------------------------------------------------------------------------------------
+
+export function showPage(page: Page | null) {
+  const s = get();
+  if (page?.kind === "project" && !(s.page?.kind === "project" && s.page.id === page.id)) set({ showArchivedChats: false });
+  set({ page });
+  if (page?.kind === "bookmarks") void loadBookmarks();
+}
+
+// The rail's Projects and Bookmarks buttons: the page, or back to the session from it.
+export function railPage(kind: "all" | "bookmarks") {
+  const s = get();
+  if (s.page?.kind === kind && s.worker) return showPage(null);
+  showPage({ kind } as Page);
+}
+
+// ---- reply actions and bookmarks -----------------------------------------------------------------------------------
+
+export async function loadBookmarks() {
+  try {
+    set({ bookmarks: await invoke<Bookmark[]>("list_bookmarks"), bookmarksLoaded: true });
+  } catch {
+    // keep the old list
+  }
+}
+
+export const bookmarkId = (bookmarks: Bookmark[], sessionId: string | null, key: string) =>
+  bookmarks.find((b) => b.session_id === sessionId && b.reply_key === key)?.id;
+
+export async function toggleBookmark(text: string, turn: number, message: string) {
+  const s = get();
+  const id = bookmarkId(s.bookmarks, s.sessionId, replyKey(text));
+  if (id) {
+    await call("remove_bookmark", { id });
+    toast("Bookmark removed.", 2000);
+  } else {
+    await call("add_bookmark", { session_id: s.sessionId, turn, text, message });
+    toast("Bookmarked. Open your bookmarks from the rail.", 3000);
+  }
+  await loadBookmarks();
+}
+
+export async function removeBookmark(id: string) {
+  await call("remove_bookmark", { id });
+  await loadBookmarks();
+}
+
+export async function forkAt(text: string, turn: number) {
+  const s = get();
+  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then fork.");
+  const o = await call<Opened>("fork_session", { session_id: s.sessionId, turn, reply_key: replyKey(text) });
+  set({ workdirInput: o.workdir });
+  showOpened(o);
+  toast("Forked into a new session that ends at that reply. The original is unchanged.", 5000);
+}
+
+// Open the bookmark's session and bring its reply into view (the transcript finds it and flashes it).
+export async function openBookmark(b: Bookmark) {
+  const s = get();
+  if (s.sessionId === b.session_id && s.worker) showPage(null);
+  else {
+    try {
+      await resume(b.session_id);
+    } catch {
+      return;
+    }
+  }
+  set({ flash: { key: b.reply_key, turn: b.turn, nonce: Date.now() } });
+}
+
+// ---- the activity panel --------------------------------------------------------------------------------------------
+
+export async function refreshActivity() {
+  if (!get().worker) return;
+  try {
+    const a = await invoke<Activity | null>("session_activity");
+    if (a) set({ activity: a });
+  } catch {
+    // no session is open
+  }
+}
+
+export function setActivityOpen(open: boolean, keep = true) {
+  set({ activityOpen: open });
+  if (keep) localStorage.setItem("leeway-activity", open ? "open" : "closed");
+  if (open) void refreshActivity();
+}
+
+export const toggleActivity = () => setActivityOpen(!get().activityOpen);
+export const toggleSidebar = () => set((s) => ({ sidebarOpen: !s.sidebarOpen }));
+
+// ---- start ---------------------------------------------------------------------------------------------------------
+
+export async function start() {
+  onUnauthorized(() => toast("This page needs the address leeway serve printed (it carries the key).", 15000));
+  await listen(onEvent);
+  const info = await call<AppInfo>("get_app_info");
+  set({ info, workdirInput: info.settings.last_workdir || "" });
+  applyAppearance(info.settings.appearance);
+  applyWidth(info.settings.session);
+  if (WEB) document.title = "Leeway (web)";
+  void refreshSessions();
+  void loadBookmarks();
+  const noKey = !info.chatgpt?.signed_in && !info.providers.some((p) => p.key !== "missing");
+  if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");
+}

@@ -30,6 +30,10 @@ pub trait Plugin: Send + Sync {
 pub struct Registry {
     tools: Vec<Arc<dyn Tool>>,
     hooks: Vec<Arc<dyn Hook>>,
+    /// The name of each hook in `hooks`, for hook stats.
+    hook_names: Vec<String>,
+    /// The plugin being installed, which names the hooks it adds.
+    installing: Option<String>,
     skill_sources: Vec<Arc<dyn SkillSource>>,
     providers: BTreeMap<String, Arc<dyn ProviderFactory>>,
     context_managers: Vec<Arc<dyn ContextManager>>,
@@ -47,8 +51,9 @@ impl Registry {
     pub fn core(config: &Config, cwd: &Path) -> Registry {
         let mut r = Registry::new();
         r.add_tool(Arc::new(crate::bash::BashTool::default()));
-        let hooks = CommandHooks::from_setting(config.hooks.as_ref());
+        let mut hooks = CommandHooks::from_setting(config.hooks.as_ref());
         if !hooks.is_empty() {
+            hooks.label = "config.json hooks".into();
             r.add_hook(Arc::new(hooks));
         }
         r.add_skill_source(Arc::new(DirSkillSource::standard(cwd, config.load_project_files)));
@@ -68,8 +73,18 @@ impl Registry {
         self
     }
 
+    /// Add a hook. Its stats go under [`Hook::name`], or else the name of the plugin adding it.
     pub fn add_hook(&mut self, hook: Arc<dyn Hook>) -> &mut Self {
+        let name = hook.name();
+        let name = if !name.trim().is_empty() {
+            name.trim().to_string()
+        } else if let Some(p) = &self.installing {
+            format!("plugin {p}")
+        } else {
+            "unnamed hook".to_string()
+        };
         self.hooks.push(hook);
+        self.hook_names.push(name);
         self
     }
 
@@ -100,7 +115,10 @@ impl Registry {
 
     /// Let `plugin` register its parts.
     pub fn install(&mut self, plugin: &dyn Plugin, config: &Config) -> anyhow::Result<()> {
-        plugin.register(self, config)?;
+        let outer = self.installing.replace(plugin.name().to_string());
+        let done = plugin.register(self, config);
+        self.installing = outer;
+        done?;
         self.installed.push(plugin.name().to_string());
         Ok(())
     }
@@ -110,6 +128,10 @@ impl Registry {
     }
     pub fn hooks(&self) -> &[Arc<dyn Hook>] {
         &self.hooks
+    }
+    /// The hooks with the names their stats go under.
+    pub fn named_hooks(&self) -> Vec<(String, Arc<dyn Hook>)> {
+        self.hook_names.iter().cloned().zip(self.hooks.iter().cloned()).collect()
     }
     pub fn skill_sources(&self) -> &[Arc<dyn SkillSource>] {
         &self.skill_sources

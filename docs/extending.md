@@ -212,6 +212,21 @@ impl Hook for NoRm {
 Returning `Some(reason)` from `pre_tool` blocks the call and gives the model the reason. Hooks never change the
 model's tools or prompt. Shell-command hooks from config.json are the same trait, built by `CommandHooks`.
 
+The agent times every hook and keeps the stats of each turn in the session's `log/hooks.jsonl`, which the apps show
+under each reply (see [Reply actions](desktop.md#reply-actions)). Two optional methods make those stats readable:
+`name()` labels the hook (a hook a plugin registers without a name is listed under the plugin's name), and
+`handles(event)` says whether the hook does anything for an event (`"on_session_start"`, `"pre_tool"`,
+`"post_tool"`, `"post_turn"`), so a hook that only watches tool calls isn't counted after every turn. Both have
+defaults, so existing hooks need no change.
+
+```rust
+impl Hook for NoRm {
+    fn name(&self) -> String { "no rm -rf /".into() }
+    fn handles(&self, event: &str) -> bool { event == "pre_tool" }
+    // ...
+}
+```
+
 ## Skill source
 
 ```rust

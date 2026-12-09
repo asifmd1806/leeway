@@ -3,9 +3,11 @@
 //!
 //! * [`backend`]: the commands the window calls (open a session, send a message, undo, settings, sign-in).
 //! * [`worker`]: the thread an open session runs on, and the events it sends to the window.
+//! * [`bookmarks`]: replies the person bookmarked, across sessions.
 //! * [`web`]: the local web server for `leeway serve`.
 
 pub mod backend;
+pub mod bookmarks;
 pub mod history;
 pub mod settings;
 pub mod web;

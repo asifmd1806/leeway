@@ -3,7 +3,7 @@
 
 use crate::config::Config;
 use crate::eval::{Evaluation, RunOutcome};
-use crate::hooks::{ToolEvent, ToolOutcome, TurnEvent};
+use crate::hooks::{HookStats, ToolEvent, ToolOutcome, TurnEvent};
 use crate::item::{self, Item, Part};
 use crate::meter::{self, Pricing};
 use crate::plugin::Registry;
@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Result text for a tool call whose process stopped before it returned.
 pub const NO_RESULT: &str = "[harness] this tool call has no result: the agent process stopped before it returned";
@@ -94,6 +94,8 @@ pub struct Agent {
     started: f64,
     /// Why working-directory snapshots are off, once known.
     snapshots_off: Option<String>,
+    /// The hooks that ran in the current (or last) turn.
+    hook_stats: HookStats,
 }
 
 /// What [`Agent::undo`] did.
@@ -157,6 +159,7 @@ impl Agent {
             elapsed_base,
             started: now(),
             snapshots_off: None,
+            hook_stats: HookStats::default(),
         };
         if agent.meta.meter.cost_known && agent.pricing.is_none() {
             agent.meta.meter.cost_known = agent.meta.meter.turn > 0 && agent.meta.meter.cost_usd > 0.0;
@@ -386,8 +389,12 @@ impl Agent {
             e.prepare(&self.workdir).map_err(|err| anyhow::anyhow!("environment {}: {err}", e.name()))?;
         }
         let sid = self.meta.session_id.clone();
-        for h in self.registry.hooks().to_vec() {
+        for (name, h) in self.registry.named_hooks() {
+            let t0 = Instant::now();
             h.on_session_start(&sid, &self.workdir);
+            if h.handles("on_session_start") {
+                    self.hook_stats.record(&name, "on_session_start", t0.elapsed(), false);
+                }
         }
         std::fs::write(self.session.task_path(), task)?;
         if self.meta.title.is_none() {
@@ -406,6 +413,7 @@ impl Agent {
     /// Headless: work on `task` until the model replies without a tool call or a stop condition is reached. A
     /// resumed session continues where it stopped (with `task` added as a message when it is not empty).
     pub fn run(&mut self, task: &str) -> anyhow::Result<(RunStatus, String)> {
+        self.hook_stats = HookStats::default();
         if self.items.is_empty() {
             self.begin(task, vec![])?;
         } else if !task.trim().is_empty() {
@@ -415,6 +423,7 @@ impl Agent {
         }
         self.meta.status = "running".into();
         let (status, summary) = self.run_turn(false)?;
+        self.log_hook_stats(task);
         let evals = self.evaluate(task, status, &summary);
         self.finish(status, &summary, &evals)?;
         Ok((status, summary))
@@ -423,6 +432,7 @@ impl Agent {
     /// Interactive: add the person's message and run one turn.
     pub fn submit(&mut self, text: &str, images: Vec<Part>) -> anyhow::Result<(RunStatus, String)> {
         self.cancel.store(false, Ordering::SeqCst);
+        self.hook_stats = HookStats::default();
         if !self.items.is_empty() {
             self.load_transcript_if_edited("between turns");
         }
@@ -442,6 +452,7 @@ impl Agent {
         self.meta.status = if status.ok() { "idle".into() } else { status.as_str().into() };
         self.meta.finish_summary = if status.ok() { None } else { Some(summary.clone()) };
         self.save_meta();
+        self.log_hook_stats(text);
         Ok((status, summary))
     }
 
@@ -457,6 +468,22 @@ impl Agent {
             turns: self.meta.meter.turn,
         };
         self.registry.evaluators().iter().map(|e| e.evaluate(&outcome)).collect()
+    }
+
+    /// The hooks that ran in the last turn: each hook's runs, time and blocked calls per event.
+    pub fn hook_stats(&self) -> &HookStats {
+        &self.hook_stats
+    }
+
+    /// Keep the last turn's hook stats with its reply (see [`Session::hook_stats`]), when the turn ended in one.
+    fn log_hook_stats(&self, message: &str) {
+        let reply = self.items.iter().rev().take_while(|i| !matches!(i, Item::User { .. })).find_map(|i| match i {
+            Item::Assistant { text } => Some(text.as_str()),
+            _ => None,
+        });
+        if let Some(reply) = reply {
+            self.session.log_hook_stats(reply, message, &self.hook_stats);
+        }
     }
 
     // ---- undo and compaction --------------------------------------------------------------------------------------
@@ -725,7 +752,8 @@ impl Agent {
             self.save_transcript(true)?;
             self.save_meta();
             let sid = self.meta.session_id.clone();
-            for h in self.registry.hooks().to_vec() {
+            for (name, h) in self.registry.named_hooks() {
+                let t0 = Instant::now();
                 h.post_turn(&TurnEvent {
                     session: &sid,
                     cwd: &self.workdir,
@@ -733,6 +761,9 @@ impl Agent {
                     status_line: &line,
                     tool_calls: calls.len(),
                 });
+                if h.handles("post_turn") {
+                    self.hook_stats.record(&name, "post_turn", t0.elapsed(), false);
+                }
             }
             // A reply cut off by the output limit is not the model's decision to stop: it gets another call.
             if calls.is_empty() && resp.incomplete.is_none() {
@@ -915,10 +946,15 @@ impl Agent {
         let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
         self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
         let sid = self.meta.session_id.clone();
-        let hooks = self.registry.hooks().to_vec();
+        let hooks = self.registry.named_hooks();
         let ev = ToolEvent { session: &sid, cwd: &self.workdir, tool: name, args: &args };
-        for h in &hooks {
-            if let Some(reason) = h.pre_tool(&ev) {
+        for (hook, h) in &hooks {
+            let t0 = Instant::now();
+            let blocked = h.pre_tool(&ev);
+            if h.handles("pre_tool") || blocked.is_some() {
+                self.hook_stats.record(hook, "pre_tool", t0.elapsed(), blocked.is_some());
+            }
+            if let Some(reason) = blocked {
                 let out = format!("{name}: blocked by hook: {reason}");
                 self.session.journal("tool_blocked", json!({"tool": name, "reason": reason}));
                 self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
@@ -952,8 +988,12 @@ impl Agent {
             let _ = std::fs::write(&output_path, &output);
         }
         let ev = ToolEvent { session: &sid, cwd: &self.workdir, tool: name, args: &args };
-        for h in &hooks {
+        for (hook, h) in &hooks {
+            let t0 = Instant::now();
             h.post_tool(&ev, &ToolOutcome { ok, output: &output, duration_s: dur });
+            if h.handles("post_tool") {
+                self.hook_stats.record(hook, "post_tool", t0.elapsed(), false);
+            }
         }
         self.session.journal(
             "tool_result",

@@ -727,6 +727,7 @@ function addMessage(kind, text, who, level = "normal") {
   else if (kind === "user") body.appendChild(plainText(text));
   else body.textContent = text;
   m.appendChild(body);
+  if (kind === "assistant") m._text = text; // the reply as the model wrote it, for the reply actions (replies.js)
   addItem({ kind, level, node: m });
   if (stick) scrollDown();
   return m;
@@ -835,6 +836,7 @@ function renderHistory(entries) {
     else if (e.kind === "status") addMessage("status", meterText(e.text), null, "verbose");
     else if (e.kind === "tool") addTool(e.name, e.args, e.output ?? "(no result)", true);
   }
+  if (typeof markReplies === "function") markReplies();
   scrollDown();
 }
 
@@ -956,6 +958,7 @@ function onEvent(ev) {
         const stick = nearBottom();
         const live = state.live;
         endStream();
+        live._text = ev.text;
         live.querySelector(".body").replaceChildren(renderMarkdown(ev.text));
         if (stick) scrollDown();
       } else addMessage("assistant", ev.text, "Agent");
@@ -1025,6 +1028,7 @@ function onEvent(ev) {
         const what = ev.status === "interrupted" ? "Stopped." : `${ev.status}: ${ev.summary}`;
         addMessage(ev.status === "interrupted" ? "note" : "error", what);
       }
+      markReplies();
       refreshSessions();
       break;
     case "error":
@@ -1594,6 +1598,7 @@ async function init() {
   $("s-clear-key").addEventListener("click", () => saveSettings({ [keyEnvFor($("s-provider").value)]: "" }));
 
   initProjects();
+  initReplies();
 
   const noKey = !state.info.chatgpt?.signed_in && !state.info.providers.some((p) => p.key !== "missing");
   if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");

@@ -67,6 +67,12 @@ fn serve_a_session_over_http() {
     let (st, page) = fetch(addr, "GET", "/", &[("Host", &host)], "");
     assert_eq!(st, 200);
     assert!(page.contains("<title>Leeway</title>"));
+    for script in ["/app.js", "/projects.js", "/replies.js"] {
+        assert!(page.contains(&format!("src=\"{}\"", &script[1..])), "{script} not in the page");
+        let (st, js) = fetch(addr, "GET", script, &[("Host", &host)], "");
+        assert_eq!(st, 200, "{script}");
+        assert!(js.contains("\"use strict\""), "{script}");
+    }
     assert_eq!(fetch(addr, "POST", "/api/get_app_info", &[("Host", &host)], "").0, 401);
     assert_eq!(fetch(addr, "POST", "/api/get_app_info", &[("Host", &host), ("X-Leeway-Token", "nope")], "").0, 401);
     assert_eq!(fetch(addr, "GET", "/", &[("Host", "evil.example:80")], "").0, 403);

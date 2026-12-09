@@ -202,6 +202,10 @@ impl AskHook {
 }
 
 impl Hook for AskHook {
+    fn name(&self) -> String {
+        "editor (tool approval)".into()
+    }
+
     fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
         let id = self.current.lock().ok()?.id.clone()?;
         if !self.ask.load(Ordering::SeqCst) || self.always.lock().ok()?.contains(ev.tool) {

@@ -8,10 +8,12 @@
 //! log/journal.jsonl  every call, tool call, note and edit
 //! log/outputs/       full output of every tool call
 //! log/result.md      how the run ended
+//! log/hooks.jsonl    the hooks that ran in each turn, kept with a key for the turn's reply
 //! .state/meta.json   counters, status, and the directory the session belongs to
 //! .state/transcript.last_good.json   the last transcript the API accepted
 //! ```
 
+use crate::hooks::{reply_key, HookStats};
 use crate::meter::Meter;
 use crate::util::now;
 use serde::{Deserialize, Serialize};
@@ -115,6 +117,9 @@ impl Session {
     pub fn outputs_dir(&self) -> PathBuf {
         self.log_dir().join("outputs")
     }
+    pub fn hooks_log_path(&self) -> PathBuf {
+        self.log_dir().join("hooks.jsonl")
+    }
     pub fn result_path(&self) -> PathBuf {
         self.log_dir().join("result.md")
     }
@@ -152,6 +157,31 @@ impl Session {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.journal_path()) {
             let _ = writeln!(f, "{obj}");
         }
+    }
+
+    /// Keep a turn's hook stats with its reply, so the window can show them later. Failures are ignored, as for the
+    /// journal.
+    pub fn log_hook_stats(&self, reply: &str, message: &str, stats: &HookStats) {
+        let line = json!({
+            "t": (now() * 1000.0).round() / 1000.0,
+            "reply": reply_key(reply),
+            "message": message.lines().next().unwrap_or("").chars().take(120).collect::<String>(),
+            "hooks": stats.clone().rounded().rows,
+        });
+        let _ = std::fs::create_dir_all(self.log_dir());
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.hooks_log_path()) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+
+    /// The hook stats of the turn whose reply has `key` (see [`reply_key`]), with when they were recorded: the latest,
+    /// when the same reply ended more than one turn.
+    pub fn hook_stats(&self, key: &str) -> Option<(HookStats, f64)> {
+        let raw = std::fs::read_to_string(self.hooks_log_path()).ok()?;
+        raw.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["reply"] == key).map(|v| {
+            let rows = serde_json::from_value(v["hooks"].clone()).unwrap_or_default();
+            (HookStats { rows }, v["t"].as_f64().unwrap_or(0.0))
+        })
     }
 
     /// Every session under `root`, newest first.
@@ -197,6 +227,28 @@ impl Session {
         let meta = Meta { session_id: id, created: now(), status: "idle".into(), forked_from: Some(old.session_id.clone()), ..old };
         s.save_meta(&meta)?;
         s.journal("fork", json!({"from": meta.forked_from}));
+        Ok(s)
+    }
+
+    /// A fork that keeps only the first `keep` items of the transcript: the conversation up to a reply, to go on from
+    /// there in a new session. The fork is titled after the original, and keeps its hook stats.
+    pub fn fork_at(&self, root: &Path, keep: usize) -> anyhow::Result<Session> {
+        let items = crate::agent::parse_transcript(&std::fs::read(self.transcript_path())?)
+            .map_err(|e| anyhow::anyhow!("{}: {e}", self.transcript_path().display()))?;
+        anyhow::ensure!(keep > 0 && keep <= items.len(), "the transcript has {} items; cannot keep {keep}", items.len());
+        let s = self.fork(root)?;
+        let raw = serde_json::to_vec_pretty(&json!({"items": items[..keep]}))?;
+        std::fs::write(s.transcript_path(), &raw)?;
+        std::fs::write(s.last_good_path(), &raw)?;
+        std::fs::create_dir_all(s.log_dir())?;
+        if self.hooks_log_path().is_file() {
+            std::fs::copy(self.hooks_log_path(), s.hooks_log_path())?;
+        }
+        let mut meta = s.load_meta()?;
+        let title = meta.title.take().unwrap_or_else(|| "Session".into());
+        meta.title = Some(if title.ends_with(" (fork)") { title } else { format!("{title} (fork)") });
+        s.save_meta(&meta)?;
+        s.journal("fork_at", json!({"items": keep, "of": items.len()}));
         Ok(s)
     }
 

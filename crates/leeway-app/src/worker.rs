@@ -108,6 +108,15 @@ pub struct AppHook {
 }
 
 impl Hook for AppHook {
+    fn name(&self) -> String {
+        "Leeway app (tool approval)".into()
+    }
+
+    /// Only "Ask before each tool call" holds anything up; the meter after each model turn is the app's own.
+    fn handles(&self, event: &str) -> bool {
+        event == "pre_tool" && self.shared.approve.load(Ordering::SeqCst)
+    }
+
     fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
         if !self.shared.approve.load(Ordering::SeqCst) {
             return None;

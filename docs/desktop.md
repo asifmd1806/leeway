@@ -32,14 +32,14 @@ length, and code in its own font.
 
 ## The sidebar
 
-A thin rail runs down the left edge. Its buttons, from the top: show or hide the sidebar, new chat (in the open
-project, if there is one), Projects and Sessions, and at the bottom the theme and Settings. The sidebar itself is
-collapsed when the app opens; Ctrl+B (Cmd+B on macOS) or the top button opens and closes it.
+A thin rail of icons runs down the left edge. From the top:
 
-- **Projects** lists your projects, pinned ones first, then the most recently used. Each one opens to show its
-  latest chats and a New chat button. The + at the top makes a project, the search box finds projects by name or
-  folder and chats by title, and "See all projects" at the bottom opens the full list.
-- **Sessions** is the list of sessions by working folder, as before, with a switch to show archived ones.
+- **Sessions** (the sidebar icon) opens and closes the sessions sidebar: New session, the working folder and the list
+  of sessions, with switches for every folder's sessions and archived ones. It is closed when the app opens; Ctrl+B
+  (Cmd+B on macOS) does the same.
+- **New chat** starts a session in the project on screen or of the open session, or else in the working folder.
+- **Projects** opens the projects page in the main column. Pressing it again goes back to the open session.
+- **Theme** and **Settings** sit at the bottom.
 
 ## Projects
 
@@ -51,17 +51,19 @@ A project has a name, one **working folder** and any number of **source folders*
   can be one of them, or a separate scratch folder.
 
 A project's page shows its folders and its chats, with New chat, Edit and a menu. The menu on a project, there or
-in the sidebar, has:
+on its card, has:
 
 - **New chat:** a session in the project's working folder, told about its source folders.
 - **Edit:** change the name or the folders. Sessions already started keep the folders they started with.
-- **Pin** or **Unpin:** pinned projects stay at the top of the sidebar.
+- **Pin** or **Unpin:** pinned projects come first on the projects page, and show under Pinned.
 - **Archive all chats:** hides the project's chats from the lists. Nothing is deleted, and "Show archived" brings
   them back.
-- **Archive** or **Restore:** an archived project leaves the sidebar and shows under Archived on the projects page.
+- **Archive** or **Restore:** an archived project leaves the active list and shows under Archived.
 - **Remove:** deletes the project, after asking. Its chats are kept as ordinary sessions.
 
-"See all projects" shows every project as a card, with a search box and Active, Pinned, Archived and All views.
+The projects page shows every project as a card, with New project, a search box and Active, Pinned, Archived and
+All views. The search matches project names and folders, and the titles of their chats; a card lists the chats that
+match, and clicking one opens it.
 
 Projects are kept in `~/.leeway/projects.json` (or `$LEEWAY_HOME/projects.json`), with the list of archived
 sessions; each session's `.state/meta.json` records the project it belongs to. Folders are stored with their kind

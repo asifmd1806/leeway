@@ -1,14 +1,13 @@
-// Projects and the sidebar. A project is a name, one working folder (where its sessions start) and any number of
-// source folders (where its code lives); its sessions are listed under it as chats. The sidebar is a rail of icons
-// with a panel beside it, closed when the window opens. Loaded after app.js, whose helpers it uses ($, el, call,
+// Projects and the rail. A project is a name, one working folder (where its sessions start) and any number of
+// source folders (where its code lives); its sessions are listed under it as chats. The rail of icons is always on
+// the left: its top button opens the sessions sidebar (closed when the window opens), and Projects opens the projects
+// page in the main column. Loaded after app.js, whose helpers it uses ($, el, call,
 // invoke, toast, ago, svgIcon, state, showOpened, refreshSessions).
 "use strict";
 
 const proj = {
   list: [],             // list_projects rows, archived ones included
   chats: [],            // every session, archived ones included
-  expanded: new Set(),  // projects opened in the sidebar
-  panel: "projects",    // the sidebar panel last shown
   page: null,           // the page in the main column: {kind: "all"} or {kind: "project", id}; null for the chat
   filter: "active",     // All projects: active, pinned, archived or all
   showArchived: false,  // a project page: list its archived chats too
@@ -16,8 +15,7 @@ const proj = {
   menuFor: null,        // the button whose menu is open
 };
 
-const SIDEBAR_RECENT = 8;  // projects shown in the sidebar besides the pinned ones
-const SIDEBAR_CHATS = 5;   // chats shown under an opened project
+const CARD_HITS = 3;  // chats shown on a project's card when a search matches them
 
 const byId = (id) => proj.list.find((p) => p.id === id);
 const folderLabel = (f) => (!f ? "" : f.kind === "ssh" ? `${f.host}:${f.path}` : f.path);
@@ -38,19 +36,14 @@ async function refreshProjects() {
   ]);
   proj.list = list;
   proj.chats = chats;
-  renderProjectList();
   renderPage();
 }
 
-// ---- rail and panel ------------------------------------------------------------------------------------------------
+// ---- rail and sidebar ----------------------------------------------------------------------------------------------
 
-function openSidebar(panel) {
-  proj.panel = panel || proj.panel;
+function openSidebar() {
   document.body.classList.add("side-open");
-  $("panel-projects").classList.toggle("hidden", proj.panel !== "projects");
-  $("panel-chats").classList.toggle("hidden", proj.panel !== "chats");
   syncRail();
-  if (proj.panel === "projects") renderProjectList();
 }
 
 function closeSidebar() {
@@ -58,138 +51,32 @@ function closeSidebar() {
   syncRail();
 }
 
-function toggleSidebar(panel) {
-  const open = document.body.classList.contains("side-open");
-  if (open && (!panel || panel === proj.panel)) closeSidebar();
-  else openSidebar(panel);
+function toggleSidebar() {
+  if (document.body.classList.contains("side-open")) closeSidebar();
+  else openSidebar();
 }
 
 function syncRail() {
   const open = document.body.classList.contains("side-open");
   const t = $("rail-toggle");
   t.setAttribute("aria-expanded", String(open));
-  t.title = open ? "Hide the sidebar (Ctrl+B)" : "Show the sidebar (Ctrl+B)";
-  t.setAttribute("aria-label", open ? "Hide the sidebar" : "Show the sidebar");
-  for (const b of document.querySelectorAll(".rail-btn[data-panel]")) {
-    b.classList.toggle("active", open && b.dataset.panel === proj.panel);
-  }
+  t.title = open ? "Hide sessions (Ctrl+B)" : "Show sessions (Ctrl+B)";
+  t.setAttribute("aria-label", open ? "Hide sessions" : "Show sessions");
   t.classList.toggle("active", open);
+  const onPage = document.body.dataset.view === "page";
+  $("rail-projects").classList.toggle("active", onPage);
+  if (onPage) $("rail-projects").setAttribute("aria-current", "page");
+  else $("rail-projects").removeAttribute("aria-current");
 }
 
-// ---- the sidebar's project list ------------------------------------------------------------------------------------
+// The rail's Projects button: the projects page, or back to the session from it.
+function railProjects() {
+  if (proj.page?.kind === "all" && state.worker) return showChatView();
+  showPage({ kind: "all" });
+}
 
 function matches(text, q) {
   return (text || "").toLowerCase().includes(q);
-}
-
-function renderProjectList() {
-  const box = $("project-list");
-  if (!box) return;
-  const q = $("project-search").value.trim().toLowerCase();
-  box.replaceChildren();
-
-  if (q) {
-    let found = 0;
-    for (const p of proj.list) {
-      const own = matches(p.name, q) || matches(folderLabel(p.workdir), q) || p.sources.some((f) => matches(folderLabel(f), q));
-      const hits = chatsOf(p.id).filter((c) => matches(c.title || c.id, q));
-      if (!own && !hits.length) continue;
-      found++;
-      box.appendChild(projectItem(p, own ? null : hits));
-    }
-    const loose = proj.chats.filter((c) => !c.archived && !byId(c.project) && matches(c.title || c.id, q));
-    if (loose.length) {
-      box.appendChild(el("div", "group-caption caption", "Other sessions"));
-      const ul = el("ul", "pj-chats loose");
-      for (const c of loose.slice(0, 20)) ul.appendChild(chatItem(c));
-      box.appendChild(ul);
-      found++;
-    }
-    if (!found) box.appendChild(el("p", "side-empty", "Nothing matches."));
-    return;
-  }
-
-  const live = proj.list.filter((p) => !p.archived);
-  if (!live.length) {
-    const empty = el("div", "side-empty");
-    empty.appendChild(el("p", null, proj.list.length ? "Every project is archived." : "No projects yet."));
-    empty.appendChild(el("p", "help", "A project keeps a working folder, its source folders and its chats together."));
-    box.appendChild(empty);
-    return;
-  }
-  const pinned = live.filter((p) => p.pinned);
-  const rest = live.filter((p) => !p.pinned);
-  if (pinned.length) {
-    box.appendChild(el("div", "group-caption caption", "Pinned"));
-    for (const p of pinned) box.appendChild(projectItem(p));
-  }
-  if (rest.length) {
-    if (pinned.length) box.appendChild(el("div", "group-caption caption", "Recent"));
-    for (const p of rest.slice(0, SIDEBAR_RECENT)) box.appendChild(projectItem(p));
-  }
-}
-
-// One project in the sidebar; `only` limits its chats to search hits (and opens it).
-function projectItem(p, only = null) {
-  const item = el("div", "pj");
-  const current = proj.page?.kind === "project" ? proj.page.id : state.projectId;
-  const open = only !== null || proj.expanded.has(p.id);
-
-  const row = el("div", "pj-row");
-  if (p.id === current) row.classList.add("active");
-  const caret = el("button", "pj-caret icon ghost");
-  caret.appendChild(svgIcon("chevron"));
-  caret.setAttribute("aria-expanded", String(open));
-  caret.setAttribute("aria-label", open ? `Hide ${p.name}'s chats` : `Show ${p.name}'s chats`);
-  caret.addEventListener("click", () => {
-    if (proj.expanded.has(p.id)) proj.expanded.delete(p.id);
-    else proj.expanded.add(p.id);
-    renderProjectList();
-  });
-  const name = el("button", "pj-name", p.name);
-  name.title = `${p.name}\n${folderLabel(p.workdir)}`;
-  name.addEventListener("click", () => {
-    proj.expanded.add(p.id);
-    showProject(p.id);
-  });
-  row.append(caret, name);
-  if (p.archived) row.appendChild(el("span", "tag", "archived"));
-  if (p.pinned) {
-    const pin = svgIcon("pin");
-    pin.classList.add("pin-mark");
-    row.appendChild(pin);
-  }
-  row.appendChild(moreButton(p));
-  item.appendChild(row);
-
-  if (open) {
-    const ul = el("ul", "pj-chats");
-    const all = only || chatsOf(p.id);
-    for (const c of all.slice(0, SIDEBAR_CHATS)) ul.appendChild(chatItem(c));
-    if (all.length > SIDEBAR_CHATS) {
-      const more = el("li", "chat-link", `Show all ${all.length}`);
-      more.addEventListener("click", () => showProject(p.id));
-      ul.appendChild(more);
-    }
-    if (!only) {
-      const add = el("li", "chat-link");
-      add.append(svgIcon("plus"), el("span", null, "New chat"));
-      add.addEventListener("click", () => newChatIn(p.id));
-      ul.appendChild(add);
-    }
-    item.appendChild(ul);
-  }
-  return item;
-}
-
-function chatItem(c) {
-  const li = el("li", "chat-row");
-  if (c.id === state.sessionId) li.classList.add("active");
-  li.appendChild(el("span", "t", c.title || c.id));
-  li.appendChild(el("span", "m", ago(c.updated)));
-  li.title = `${c.title || c.id}\n${c.cwd}`;
-  li.addEventListener("click", () => resume(c.id));
-  return li;
 }
 
 function moreButton(p) {
@@ -290,7 +177,6 @@ function ask(title, text, ok) {
 async function newChatIn(id) {
   const o = await call("new_session", { project: id });
   $("workdir").value = o.workdir;
-  proj.expanded.add(id);
   showOpened(o);
 }
 
@@ -301,7 +187,7 @@ async function updateProject(p, edit) {
 
 async function setArchived(p, archived) {
   await updateProject(p, { archived });
-  toast(archived ? `Archived ${p.name}. Find it under All projects.` : `${p.name} is back in the sidebar.`);
+  toast(archived ? `Archived ${p.name}. Find it under Archived on the projects page.` : `${p.name} is back with the active projects.`);
 }
 
 async function archiveChats(p) {
@@ -317,7 +203,6 @@ async function removeProject(p) {
     : "The project leaves the list. No files are touched.";
   if (!(await ask(`Remove ${p.name}?`, text, "Remove"))) return;
   await call("remove_project", { id: p.id });
-  proj.expanded.delete(p.id);
   if (proj.page?.kind === "project" && proj.page.id === p.id) proj.page = { kind: "all" };
   toast(`Removed ${p.name}.`);
   refreshSessions();
@@ -343,7 +228,7 @@ async function railNew() {
   const id = proj.page?.kind === "project" ? proj.page.id : state.projectId;
   if (id && byId(id)) return newChatIn(id);
   if ($("workdir").value.trim()) return newSession();
-  openSidebar("chats");
+  openSidebar();
   toast("Choose a working folder, or open a project.");
   $("workdir").focus();
 }
@@ -410,7 +295,6 @@ async function saveProject() {
       row = await invoke("create_project", { name, workdir: local(workdir), sources });
     }
     $("project-dlg").close();
-    proj.expanded.add(row.id);
     toast(proj.editing ? `Saved ${row.name}.` : `Created ${row.name}.`);
     await refreshProjects();
     showProject(row.id);
@@ -423,10 +307,8 @@ async function saveProject() {
 
 function showChatView() {
   document.body.dataset.view = "chat";
-  if (proj.page) {
-    proj.page = null;
-    renderProjectList();
-  }
+  proj.page = null;
+  syncRail();
 }
 
 function showPage(page) {
@@ -434,7 +316,7 @@ function showPage(page) {
   document.body.dataset.view = "page";
   $("page").replaceChildren();
   renderPage();
-  renderProjectList();
+  syncRail();
 }
 
 function showProject(id) {
@@ -491,10 +373,17 @@ function allProjectsPage() {
   const input = el("input");
   input.id = "ap-search";
   input.type = "search";
-  input.placeholder = "Search projects";
+  input.placeholder = "Search projects and chats";
   input.spellcheck = false;
-  input.setAttribute("aria-label", "Search projects");
+  input.setAttribute("aria-label", "Search projects and chats");
   input.addEventListener("input", fillAllProjects);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && input.value) {
+      e.preventDefault();
+      input.value = "";
+      fillAllProjects();
+    }
+  });
   search.append(svgIcon("search"), input);
   const seg = el("div", "segmented");
   seg.setAttribute("role", "radiogroup");
@@ -531,9 +420,17 @@ function fillAllProjects() {
     archived: (p) => p.archived,
     all: () => true,
   }[proj.filter];
-  const rows = proj.list
-    .filter(keep)
-    .filter((p) => !q || matches(p.name, q) || matches(folderLabel(p.workdir), q) || p.sources.some((f) => matches(folderLabel(f), q)));
+  // A search matches a project's name or folders, or the titles of its chats (shown on its card).
+  const rows = [];
+  for (const p of proj.list.filter(keep)) {
+    if (!q) {
+      rows.push([p, null]);
+      continue;
+    }
+    const own = matches(p.name, q) || matches(folderLabel(p.workdir), q) || p.sources.some((f) => matches(folderLabel(f), q));
+    const hits = chatsOf(p.id).filter((c) => matches(c.title || c.id, q));
+    if (own || hits.length) rows.push([p, hits]);
+  }
   const count = document.querySelector("#page .page-title .help");
   if (count) count.textContent = `${plural(proj.list.length, "project", "projects")}, ${proj.list.filter((p) => p.archived).length} archived`;
   list.replaceChildren();
@@ -541,10 +438,10 @@ function fillAllProjects() {
     list.appendChild(el("p", "side-empty", proj.list.length ? "No projects match." : "No projects yet. Make one with New project."));
     return;
   }
-  for (const p of rows) list.appendChild(projectCard(p));
+  for (const [p, hits] of rows) list.appendChild(projectCard(p, hits));
 }
 
-function projectCard(p) {
+function projectCard(p, hits = null) {
   const card = el("div", "card");
   card.tabIndex = 0;
   card.setAttribute("role", "link");
@@ -571,6 +468,26 @@ function projectCard(p) {
   if (p.archived_chats) bits.push(`${p.archived_chats} archived`);
   bits.push(`active ${ago(p.last_active)}`);
   card.appendChild(el("div", "card-meta", bits.join(" · ")));
+  if (hits?.length) {
+    const ul = el("ul", "card-hits");
+    for (const c of hits.slice(0, CARD_HITS)) {
+      const li = el("li");
+      li.append(el("span", "t", c.title || c.id), el("span", "m", ago(c.updated)));
+      li.tabIndex = 0;
+      li.setAttribute("role", "link");
+      const go = (e) => {
+        e.stopPropagation();
+        resume(c.id);
+      };
+      li.addEventListener("click", go);
+      li.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") go(e);
+      });
+      ul.appendChild(li);
+    }
+    if (hits.length > CARD_HITS) ul.appendChild(el("li", "more", `and ${hits.length - CARD_HITS} more`));
+    card.appendChild(ul);
+  }
   return card;
 }
 
@@ -658,20 +575,9 @@ function projectPage(p) {
 
 function initProjects() {
   document.body.dataset.view = "chat";
-  $("rail-toggle").addEventListener("click", () => toggleSidebar());
-  $("rail-projects").addEventListener("click", () => toggleSidebar("projects"));
-  $("rail-chats").addEventListener("click", () => toggleSidebar("chats"));
+  $("rail-toggle").addEventListener("click", toggleSidebar);
+  $("rail-projects").addEventListener("click", railProjects);
   $("rail-new").addEventListener("click", railNew);
-  $("add-project").addEventListener("click", () => openProjectDialog());
-  $("all-projects").addEventListener("click", () => showPage({ kind: "all" }));
-  $("project-search").addEventListener("input", renderProjectList);
-  $("project-search").addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && e.target.value) {
-      e.preventDefault();
-      e.target.value = "";
-      renderProjectList();
-    }
-  });
   $("pj-pick").addEventListener("click", async () => {
     const dir = await call("pick_folder", { start: $("pj-workdir").value.trim() || null, title: "Working folder for the project" });
     if (dir) $("pj-workdir").value = dir;

@@ -101,6 +101,34 @@ pub fn memory_files(dir: &Path) -> Vec<MemoryFile> {
     out
 }
 
+/// The largest memory file [`read_memory_file`] reads.
+pub const FULL_TEXT_BYTES: u64 = 4 * 1024 * 1024;
+
+/// The whole text of the file `rel` (a path inside the memory folder `dir`, with `/` between parts, as
+/// [`memory_files`] lists it), for a display that shows a file in full. The path may not leave the folder: absolute
+/// paths, `..` and links that point outside are refused.
+pub fn read_memory_file(dir: &Path, rel: &str) -> Result<String, String> {
+    let inner = Path::new(rel);
+    let plain = !rel.is_empty() && inner.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !plain {
+        return Err(format!("{rel:?} is not a file in the memory folder"));
+    }
+    let root = std::fs::canonicalize(dir).map_err(|_| format!("the memory folder {} doesn't exist", dir.display()))?;
+    let full = std::fs::canonicalize(root.join(inner)).map_err(|_| format!("{rel} is no longer in the memory folder"))?;
+    if !full.starts_with(&root) {
+        return Err(format!("{rel} is not a file in the memory folder"));
+    }
+    let meta = std::fs::metadata(&full).map_err(|e| format!("{rel}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{rel} is not a file"));
+    }
+    if meta.len() > FULL_TEXT_BYTES {
+        return Err(format!("{rel} is {} MB, too large to show here", meta.len().div_ceil(1024 * 1024)));
+    }
+    let bytes = std::fs::read(&full).map_err(|e| format!("{rel}: {e}"))?;
+    String::from_utf8(bytes).map_err(|_| format!("{rel} is not a text file"))
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct MemoryItem {
     #[serde(flatten)]
@@ -563,6 +591,27 @@ mod tests {
         assert_eq!((files[1].tokens, files[1].text.is_none()), ((PREVIEW_BYTES + 1).div_ceil(4), true));
         assert_eq!(files[2].tokens, 4);
         assert!(memory_files(&d.join("missing")).is_empty());
+    }
+
+    #[test]
+    fn reads_a_memory_file_in_full_and_nothing_outside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().join("memory");
+        std::fs::create_dir_all(d.join("billing")).unwrap();
+        let long = "y".repeat(PREVIEW_BYTES as usize * 3);
+        std::fs::write(d.join("billing/long.md"), &long).unwrap();
+        std::fs::write(tmp.path().join("secret.txt"), "no").unwrap();
+        std::fs::write(d.join("bin.dat"), [0xff, 0xfe, 0x00]).unwrap();
+        assert_eq!(read_memory_file(&d, "billing/long.md").unwrap(), long);
+        for bad in ["", "../secret.txt", "/etc/passwd", "billing/../../secret.txt", "billing", "gone.md"] {
+            assert!(read_memory_file(&d, bad).is_err(), "{bad} should be refused");
+        }
+        assert!(read_memory_file(&d, "bin.dat").unwrap_err().contains("not a text file"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(tmp.path().join("secret.txt"), d.join("link.md")).unwrap();
+            assert!(read_memory_file(&d, "link.md").is_err());
+        }
     }
 
     #[test]

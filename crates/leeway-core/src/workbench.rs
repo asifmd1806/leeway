@@ -20,6 +20,7 @@
 //!     "network": ["api.esmatlas.com"],
 //!     "instructions": "INSTRUCTIONS.md",
 //!     "starters": ["Fetch PDB 1UBQ and describe its structure."],
+//!     "layout": "tabs",
 //!     "panels": [
 //!       {"id": "structure", "title": "Structure", "view": "structure", "command": ["python3", "./tools/protein.py", "panel-structures"]},
 //!       {"id": "jobs", "title": "Jobs", "view": "list", "command": ["python3", "./tools/protein.py", "panel-jobs"], "poll_s": 3}
@@ -44,6 +45,10 @@ use std::time::{Duration, Instant};
 /// The views a panel can ask for. `list`: rows with a title, detail, status, badge and an expandable body.
 /// `markdown`: a document. `structure`: molecular structures (alpha-carbon traces) drawn in 3D.
 pub const VIEWS: &[&str] = &["list", "markdown", "structure"];
+
+/// How a workbench's panels sit in the side panel. `tabs` (the default): one panel at a time, a tab for each.
+/// `stack`: every panel at once, one under another, each under its title.
+pub const LAYOUTS: &[&str] = &["tabs", "stack"];
 
 /// Seconds a panel command may run before it is stopped.
 pub const PANEL_TIMEOUT_S: u64 = 30;
@@ -80,6 +85,8 @@ pub struct Workbench {
     pub instructions: Option<PathBuf>,
     pub starters: Vec<String>,
     pub panels: Vec<Panel>,
+    /// How the side panel lays its panels out (see [`LAYOUTS`]).
+    pub layout: String,
 }
 
 /// What a person sees of a workbench: in Settings, and beside a session.
@@ -100,6 +107,7 @@ pub struct Info {
     pub instructions: Option<String>,
     pub starters: Vec<String>,
     pub panels: Vec<Panel>,
+    pub layout: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -152,8 +160,13 @@ impl Workbench {
                 command,
             });
         }
+        let layout = w.get("layout").and_then(Value::as_str).unwrap_or("tabs");
+        if !LAYOUTS.contains(&layout) {
+            anyhow::bail!("{at}: layout {layout:?} is not one of {}", LAYOUTS.join(", "));
+        }
         let instructions = plugin.instructions_file();
         Ok(Some(Workbench {
+            layout: layout.to_string(),
             title: w.get("title").and_then(Value::as_str).unwrap_or(&plugin.name).to_string(),
             summary: w.get("summary").and_then(Value::as_str).unwrap_or(&plugin.description).to_string(),
             version: w.get("version").and_then(Value::as_str).map(str::to_string),
@@ -204,6 +217,7 @@ impl Workbench {
             instructions: self.instructions.as_ref().map(|p| p.display().to_string()),
             starters: self.starters.clone(),
             panels: self.panels.clone(),
+            layout: self.layout.clone(),
         }
     }
 
@@ -498,6 +512,7 @@ mod tests {
         let info = w.info();
         assert_eq!(info.tools, ["t"]);
         assert_eq!(info.panels[0].poll_s, Some(1.0));
+        assert_eq!(info.layout, "tabs");
         #[cfg(unix)]
         assert!(info.requires[0].found);
         assert!(!info.requires[1].found);
@@ -516,6 +531,7 @@ mod tests {
             (json!({"workbench": {"panels": [{"id": "a", "command": "x"}, {"id": "a", "command": "y"}]}}), "used once"),
             (json!({"workbench": {"panels": [{"id": "../a", "command": "x"}]}}), "needs an \"id\""),
             (json!({"workbench": [], "tools": []}), "must be an object"),
+            (json!({"workbench": {"layout": "grid"}}), "layout"),
         ];
         for (i, (m, want)) in cases.into_iter().enumerate() {
             let d = tmp.path().join(format!("w{i}"));

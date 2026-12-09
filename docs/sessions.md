@@ -90,7 +90,7 @@ folders even if the project has changed since.
 The desktop and web apps can archive, pin and rename a session. Archiving only hides it from their lists and pinning
 puts it first (the ids are kept in `~/.leeway/projects.json`); the directory is untouched, and `--resume` still opens
 it. A rename sets `title` in `.state/meta.json` with `"title_by": "person"`, and a running session keeps it. The apps
-can also delete a session, which removes its directory. See [The session header](desktop.md#the-session-header).
+can also delete a session, which removes its directory. See [The title bar](desktop.md#the-title-bar).
 
 ## Forking at a reply
 

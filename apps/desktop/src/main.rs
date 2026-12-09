@@ -186,6 +186,12 @@ fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
     backend.session_activity()
 }
 
+/// The whole text of a file in the open session's memory folder, by its path inside the folder.
+#[tauri::command(rename_all = "snake_case")]
+fn memory_file(backend: State<'_, Backend>, path: String) -> Res<String> {
+    backend.memory_file(&path)
+}
+
 /// Show one of the open session's folders (working, source, session or memory folder) in the file manager.
 #[tauri::command(rename_all = "snake_case")]
 fn open_folder(backend: State<'_, Backend>, path: String) -> Res<()> {
@@ -330,6 +336,7 @@ fn main() {
             undo,
             set_model,
             session_activity,
+            memory_file,
             open_folder,
             list_workbenches,
             install_workbench,

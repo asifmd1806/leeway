@@ -236,6 +236,7 @@ export interface WorkbenchInfo {
   summary?: string;
   starters?: string[];
   panels: PanelInfo[];
+  layout?: "tabs" | "stack" | string; // how the workbench panel lays its panels out
   requires?: { program: string; found: boolean }[];
 }
 

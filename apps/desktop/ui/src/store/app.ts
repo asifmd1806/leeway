@@ -63,6 +63,18 @@ export interface ToolItem {
 export type Item = TextItem | ReasoningItem | ToolItem;
 
 export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" };
+// The two panels on the right of a session: the session's activity (its folders, instructions, memory and context)
+// and the workbench panel (the views of the session's workbenches). Opening one closes the other.
+export type RightPanel = "activity" | "workbench";
+const RIGHT_KEY = "leeway-right-panel";
+
+function savedRight(): RightPanel | null {
+  const v = localStorage.getItem(RIGHT_KEY);
+  if (v === "activity" || v === "workbench") return v;
+  // Before the split, one panel held both.
+  return localStorage.getItem("leeway-activity") === "open" ? "activity" : null;
+}
+
 export type SettingsPane = "model" | "session" | "appearance" | "tools" | "workbenches" | "plugins";
 
 interface Confirm {
@@ -112,7 +124,7 @@ export interface AppState {
   bookmarksLoaded: boolean;
   // panels and dialogs
   sidebarOpen: boolean;
-  activityOpen: boolean;
+  right: RightPanel | null; // the panel on the right of the session: one at a time
   activity: Activity | null;
   settings: SettingsPane | null;
   projectDialog: { project: Project | null } | null;
@@ -156,7 +168,7 @@ export const useApp = create<AppState>(() => ({
   bookmarks: [],
   bookmarksLoaded: false,
   sidebarOpen: false,
-  activityOpen: localStorage.getItem("leeway-activity") === "open",
+  right: savedRight(),
   activity: null,
   settings: null,
   projectDialog: null,
@@ -876,7 +888,7 @@ export async function toggleBookmark(text: string, turn: number, message: string
     toast("Bookmark removed.", 2000);
   } else {
     await call("add_bookmark", { session_id: s.sessionId, turn, text, message });
-    toast("Bookmarked. Open your bookmarks from the rail.", 3000);
+    toast("Bookmarked. Find it under the bookmark button beside the session title.", 3000);
   }
   await loadBookmarks();
 }
@@ -909,7 +921,7 @@ export async function openBookmark(b: Bookmark) {
   set({ flash: { key: b.reply_key, turn: b.turn, nonce: Date.now() } });
 }
 
-// ---- the activity panel --------------------------------------------------------------------------------------------
+// ---- the panels on the right ----------------------------------------------------------------------------------------
 
 export async function refreshActivity() {
   if (!get().worker) return;
@@ -921,13 +933,14 @@ export async function refreshActivity() {
   }
 }
 
-export function setActivityOpen(open: boolean, keep = true) {
-  set({ activityOpen: open });
-  if (keep) localStorage.setItem("leeway-activity", open ? "open" : "closed");
-  if (open) void refreshActivity();
+export function setRightPanel(right: RightPanel | null, keep = true) {
+  set({ right });
+  if (keep) localStorage.setItem(RIGHT_KEY, right || "closed");
+  if (right === "activity") void refreshActivity();
 }
 
-export const toggleActivity = () => setActivityOpen(!get().activityOpen);
+export const toggleActivity = () => setRightPanel(get().right === "activity" ? null : "activity");
+export const toggleWorkbench = () => setRightPanel(get().right === "workbench" ? null : "workbench");
 export const toggleSidebar = () => set((s) => ({ sidebarOpen: !s.sidebarOpen }));
 
 // ---- start ---------------------------------------------------------------------------------------------------------

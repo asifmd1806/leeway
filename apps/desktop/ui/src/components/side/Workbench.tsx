@@ -1,13 +1,16 @@
-import { RotateCw } from "lucide-react";
+import { ChevronDown, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
+import { Menu, MenuCheck, MenuContent, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
+import type { WorkbenchInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
-import { choosePanel, currentPanel, panelKey, pickStructure, refreshPanel, useWb } from "@/store/workbench";
+import { choosePanel, currentWorkbench, panelKey, pickStructure, refreshPanels, showWorkbench, useWb } from "@/store/workbench";
+import { PanelFrame, PanelTitle } from "./SidePanel";
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="my-0.5 text-[12.5px] text-text-3">{children}</p>;
 
@@ -27,64 +30,101 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
   );
 }
 
-export function WorkbenchTab({ name }: { name: string }) {
-  const w = useWb((s) => s.session.find((x) => x.name === name));
-  useWb((s) => s.panel[name]);
-  if (!w) return null;
-  const cur = currentPanel();
-  const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
+// The workbench panel: one of the session's workbenches at a time, with a switcher in the header when there are
+// several. Only the workbench's own panels show, laid out as its `layout` asks: `tabs` (one panel at a time) or
+// `stack` (all of them, one under another).
+export function WorkbenchPanel() {
+  const list = useWb((s) => s.session);
+  useWb((s) => s.current);
+  const w = currentWorkbench();
   return (
-    <div className="flex flex-col gap-2.5 px-4 pb-[18px] pt-3">
-      {w.summary && <p className="m-0 text-[12.5px] text-text-2">{w.summary}</p>}
-      {!!w.starters?.length && (
-        <div className="flex flex-col gap-1">
-          {w.starters.map((s) => (
-            <button
-              key={s}
-              type="button"
-              title="Put this in the message box"
-              onClick={() => fillInput(s)}
-              className="rounded-sm border border-border bg-bg px-2.5 py-1.5 text-left text-[12.5px] leading-[1.35] text-text-2 hover:border-border-strong hover:text-text"
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
+    <PanelFrame
+      label="Workbench"
+      title={list.length > 1 && w ? <Switcher current={w} list={list} /> : <PanelTitle>{w ? w.title : "Workbench"}</PanelTitle>}
+      tools={
+        w?.panels.length ? (
+          <Tip label="Refresh">
+            <Button variant="ghost" size="icon" aria-label="Refresh the panels" onClick={() => void refreshPanels()}>
+              <RotateCw />
+            </Button>
+          </Tip>
+        ) : null
+      }
+      closeLabel="Hide the workbench panel"
+    >
+      {w ? <Body w={w} /> : <div className="px-4 py-3"><Empty>This session has no workbench. Add one in Settings, under Workbenches.</Empty></div>}
+    </PanelFrame>
+  );
+}
+
+function Switcher({ current, list }: { current: WorkbenchInfo; list: WorkbenchInfo[] }) {
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Workbench: ${current.title}. Choose another`}
+          className="-ml-1.5 flex max-w-full items-center gap-1 rounded-sm px-1.5 py-1 text-[14px] font-semibold hover:bg-surface-2"
+        >
+          <span className="truncate">{current.title}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-text-3" />
+        </button>
+      </MenuTrigger>
+      <MenuContent align="start">
+        {list.map((x) => (
+          <MenuCheck key={x.name} checked={x.name === current.name} onSelect={() => showWorkbench(x.name)}>
+            {x.title}
+          </MenuCheck>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+function Body({ w }: { w: WorkbenchInfo }) {
+  const picked = useWb((s) => s.panel[w.name]);
+  const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
+  const stack = w.layout === "stack";
+  const tab = w.panels.find((p) => p.id === picked) || w.panels[0];
+  return (
+    <div className="flex flex-col gap-3 px-4 pb-[18px] pt-3">
       {!!missing.length && (
         <p className="m-0 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">
-          This workbench needs {missing.join(", ")}, which is not on this computer's PATH, so its tools and panels may fail.
+          {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
         </p>
       )}
-      {cur && (
-        <>
-          <div className="flex items-center gap-1.5">
-            <div className="flex min-w-0 flex-1 gap-0.5 rounded-sm bg-surface p-0.5" role="tablist" aria-label="Panels">
-              {w.panels.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={p.id === cur.p.id}
-                  onClick={() => choosePanel(w.name, p.id)}
-                  className={cn(
-                    "flex-1 truncate rounded-[4px] px-2 py-1 text-[12.5px] text-text-2",
-                    p.id === cur.p.id && "bg-bg font-semibold text-text shadow-[0_0_0_1px_var(--border)]",
-                  )}
-                >
-                  {p.title}
-                </button>
-              ))}
-            </div>
-            <Tip label="Refresh">
-              <Button variant="ghost" size="icon" aria-label="Refresh the panel" onClick={() => void refreshPanel()}>
-                <RotateCw />
-              </Button>
-            </Tip>
-          </div>
-          <Panel workbench={w.name} panel={cur.p.id} view={cur.p.view} />
-        </>
-      )}
+      {!w.panels.length && <Empty>{w.title} has no panels to show.</Empty>}
+      {stack
+        ? w.panels.map((p) => (
+            <section key={p.id} className="flex flex-col gap-1.5">
+              <h3 className="m-0 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{p.title}</h3>
+              <Panel workbench={w.name} panel={p.id} view={p.view} />
+            </section>
+          ))
+        : tab && (
+            <>
+              {w.panels.length > 1 && (
+                <div className="flex gap-0.5 rounded-sm bg-surface p-0.5" role="tablist" aria-label="Panels">
+                  {w.panels.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={p.id === tab.id}
+                      onClick={() => choosePanel(w.name, p.id)}
+                      className={cn(
+                        "flex-1 truncate rounded-[4px] px-2 py-1 text-[12.5px] text-text-2",
+                        p.id === tab.id && "bg-bg font-semibold text-text shadow-[0_0_0_1px_var(--border)]",
+                      )}
+                    >
+                      {p.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <Panel workbench={w.name} panel={tab.id} view={tab.view} />
+            </>
+          )}
     </div>
   );
 }
@@ -161,7 +201,10 @@ function ListRow({ it, pkey }: { it: ListItem; pkey: string }) {
         {it.detail && <div className="mt-px text-[11.5px] text-text-3">{String(it.detail)}</div>}
       </div>
       {it.path && (
-        <span className="inline-flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
+        <span
+          className="inline-flex shrink-0 items-center opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [&_button]:opacity-100"
+          onClick={(e) => e.stopPropagation()}
+        >
           <OpenFolderButton path={parentDir(it.path)} label="Open the folder it's in" />
           <CopyButton value={it.path} />
         </span>
@@ -323,8 +366,10 @@ function StructureView({ data, pkey }: { data: StructureData; pkey: string }) {
             <code className="tail-cut min-w-0 flex-1 font-code text-[11.5px]" title={s.path}>
               <bdi>{s.path}</bdi>
             </code>
-            <OpenFolderButton path={parentDir(s.path)} label="Open the folder it's in" />
-            <CopyButton value={s.path} />
+            <span className="inline-flex shrink-0 items-center opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [&_button]:opacity-100">
+              <OpenFolderButton path={parentDir(s.path)} label="Open the folder it's in" />
+              <CopyButton value={s.path} />
+            </span>
           </div>
         )}
       </div>

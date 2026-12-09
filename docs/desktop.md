@@ -28,8 +28,9 @@ length, and code in its own font.
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it, and
   sessions can be archived by themselves after a quiet spell. See [Session settings](#session-settings).
-- **Session header:** the open session's title, written by the model after the first reply, and a ⋯ menu to rename,
-  pin, archive or delete the session and to pick its transcript view. See [The session header](#the-session-header).
+- **Title bar:** the window's own bar, in place of the system's: the open session's title, written by the model after
+  the first reply, a ⋯ menu to rename, pin, archive or delete the session and to pick its transcript view, the
+  session's bookmarks, and the buttons for the activity and workbench panels. See [The title bar](#the-title-bar).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
@@ -64,20 +65,35 @@ Reasoning shows when the provider sends readable text: Anthropic, Vertex and Bed
 summaries. Encrypted or redacted reasoning has nothing to show. `openai-chat` servers that stream reasoning (DeepSeek, OpenRouter) show it while it streams, but don't keep it in the transcript, so a resumed session shows none. Resumed sessions show their reasoning too, as long
 as `keep_reasoning` is on (the default). Switching views only changes what is shown; nothing is sent again.
 
-## The session header
+## The title bar
 
-The bar above the chat shows the open session's title. Its folder, id, project and source folders are in the
-activity panel, and its model is in the message box (see [Picking the model](#picking-the-model)). The title starts as the
+The app draws its own title bar across the top of the window, in place of the system's. On a Mac the window's red,
+yellow and green buttons sit at its left end; on Windows and Linux its right end has minimise, maximise and close
+buttons. Drag any empty part of the bar to move the window, and double-click it to maximise. The web app
+(`leeway serve`) has the same bar at the top of the page, without the window buttons.
+
+With a session open, the bar shows, from the left:
+
+- the session's **title**;
+- the **⋯** button with the session's menu (below);
+- the **bookmark** button: this session's bookmarked replies, in the order they came. Pick one and the chat scrolls
+  to that reply and highlights it. See [Bookmarks](#bookmarks);
+- at the right end, the **activity panel** and **workbench panel** buttons. Each shows or hides its panel on the right
+  of the session, and opening one closes the other. See [Activity panel](#activity-panel) and
+  [Workbenches](#workbenches).
+
+The session's folder, id and source folders are in the activity panel, and its model is in the message box (see
+[Picking the model](#picking-the-model)). The title starts as the
 first line of your first message; after the first reply, one small call on the session's model writes a short title
 ("Fix flaky login test") in its place, once per session, counted in the session's cost. If that call fails, the first
 line stays and the next turn tries again. Turn it off in Settings > Session > Session titles. Older sessions get a
 title the next time you talk in them.
 
-The ⋯ button at the right end of the bar opens the session's menu:
+The ⋯ button beside the title opens the session's menu:
 
-- **Rename:** edit the title in place; Enter keeps it, Escape leaves it as it was. Double-clicking the title does the
-  same. A title you type is never replaced by the model's, also when you rename a session while a turn is running.
-- **Pin** or **Unpin:** pinned sessions are listed under Pinned at the top of the sidebar, and the header shows the
+- **Rename:** edit the title in place; Enter keeps it, Escape leaves it as it was. A title you type is never replaced
+  by the model's, also when you rename a session while a turn is running.
+- **Pin** or **Unpin:** pinned sessions are listed under Pinned at the top of the sidebar, and the title bar shows the
   pin too.
 - **Transcript view:** Normal, Thinking or Verbose for this session; the default from Settings is marked. See
   [Transcript view](#transcript-view).
@@ -125,7 +141,7 @@ Settings > Session has the choices about sessions:
 
 - **Default transcript view:** Normal, Thinking or Verbose, as above. A session with a view of its own keeps it.
 - **Session titles:** on by default: after the first reply, the model names the session (see
-  [The session header](#the-session-header)). Off keeps the first line of the first message as the title.
+  [The title bar](#the-title-bar)). Off keeps the first line of the first message as the title.
 - **Transcript width:** Narrow, Medium (the default) or Wide: how wide messages and the message box run. Wide suits
   long code lines and tables.
 - **Prompt suggestions:** off by default. When on, after each finished turn the model is asked for a likely next
@@ -140,28 +156,33 @@ Settings > Session has the choices about sessions:
 
 ## Activity panel
 
-The panel button at the right of a session's header (Ctrl+Alt+B, Cmd+Alt+B on a Mac) shows or hides the activity
-panel on the right. The app remembers whether it was open. On a narrow window it lies over the transcript. It has
-five parts, each of which folds:
+The activity button at the right of the title bar (Ctrl+Alt+B, Cmd+Alt+B on a Mac) shows or hides the activity panel
+on the right of the session. It shows only this session's details; the session's workbenches have a panel of their
+own (see [Workbenches](#workbenches)), and opening one panel closes the other. The app remembers which one was open.
+On a narrow window it lies over the transcript. It has five parts, each of which folds:
 
-- **Session:** a line each, with an icon in place of the label (point at it for the name): the session's id, its
-  working folder and when it started. The id has a copy button; the folder has an open button, which shows it in
-  your file manager, and a copy button. A long path is cut from the start so its end stays in view, and the whole of
-  it shows when you point at it. A new session gets its id with its first message.
-- **Sources:** the project's source folders, which the agent reads besides its working folder, each with open and
-  copy buttons.
-- **Instructions:** each `AGENTS.md` sent at the start of the session, yours (`~/.leeway/AGENTS.md`) or the
-  project's (the working folder, its git root and each source folder), with the folder it came from and its size,
-  and buttons to copy its path or open its folder. Open one to read what was sent.
+- **Session:** the session's ID, its working folder (by name; point at it for the whole path) and when it started. A
+  new session gets its ID with its first message.
+- **Sources:** the project's source folders, which the agent reads besides its working folder, each by name with
+  where it is after it.
+- **Instructions:** each `AGENTS.md` sent at the start of the session, yours (`~/.leeway/AGENTS.md`), the project's
+  (the working folder, its git root and each source folder) or a workbench's, with the folder it came from and its
+  size. Click one to read all of it.
 - **Memory:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size. Files the
   agent created or changed in this session are tagged (point at one for the turn), and files it removed are listed
-  struck through. Open a file to read it (files over 16 KB show only their size). Then comes the memory folder
-  itself, to open or copy.
+  struck through. Click a file to read all of it. Then comes the memory folder itself.
 - **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
   tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
   note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools, memory
   files, skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list
   is empty.
+
+Each row is one line. Folders and paths have open and copy buttons, which show when you point at the row.
+
+Clicking an instruction or memory file opens it in a window of its own, however long it is: formatted as Markdown,
+or as plain text, with its full path, its size and buttons to copy the text or the path and to open its folder. An
+instruction file shows what was sent with the first message. A memory file is read from the memory folder when you
+open it, so it shows the file as it is now, up to 4 MB.
 
 The sizes are estimates at about four characters a token, counted on the text Leeway sends; the provider's own count
 for the last request is shown under the bar, and it is usually somewhat higher. The auto-compact buffer is the part
@@ -172,8 +193,8 @@ the first message of a new session, MCP servers haven't started, so their tools 
 
 Opening a folder is the desktop app's: the web app (`leeway serve`) may be used from another computer, so there the
 buttons copy paths only. The app opens only the open session's own folders (the working, source, session and memory
-folders, those holding the instructions sent, and folders inside them). Workbench tabs have the same buttons on the
-files their panels list.
+folders, those holding the instructions sent, and folders inside them). Workbench panels have the same buttons on the
+files they list.
 
 ## Workbenches
 
@@ -182,10 +203,13 @@ installed, with the tools, skills, panels and MCP servers each adds, the program
 Install, Update and Uninstall are on each card, and **Install from a folder…** installs your own. An installed
 workbench is on in new sessions; a project can pick which ones its sessions get, in its Edit dialog.
 
-Each workbench the open session uses gets a tab in the panel on the right, next to Activity. The tab shows the
-workbench's summary, its starter prompts (a click puts one in the message box) and its panels, such as Dev's Changes
-and Tests or Protein's Structure viewer and Jobs. Panels refresh when the tab opens, after each tool call and when a
-turn ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
+The workbench button at the right of the title bar shows or hides the workbench panel on the right of the session.
+It shows one workbench at a time; when the session has several, the name at the top of the panel switches between
+them. The panel holds only the workbench's own views, such as Dev's Changes and Tests or Protein's Structure viewer
+and Jobs, laid out as the workbench asks: one at a time with a tab each, or all of them one under another. The button
+is greyed out when the session has no workbench. A new session's empty chat lists its workbenches' starter prompts;
+a click puts one in the message box. Panels refresh when the panel opens, after each tool call and when a turn
+ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 
 ## Plugins
@@ -444,8 +468,8 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/build.rs` | Embeds the built front end (`apps/desktop/ui/dist`) in the binary for `leeway serve` |
 | `apps/desktop/ui/` | The window: a React 19 app in TypeScript, built with Vite (`package.json`, with exact versions in `package-lock.json`) |
 | `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
-| `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app.ts` (sessions, transcript, pages, panels; backend events land here), `workbench.ts` (the side panel's workbench tabs) and `toast.ts` |
-| `apps/desktop/ui/src/components/` | The screens: `shell/` (rail, sidebar), `chat/` (header, transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity panel, workbench views), `settings/` (one file per section, Plugins included; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
+| `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app.ts` (sessions, transcript, pages, panels; backend events land here), `workbench.ts` (the workbench panel) and `toast.ts` |
+| `apps/desktop/ui/src/components/` | The screens: `shell/` (title bar, rail, sidebar), `chat/` (transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity panel and its file window, workbench panel and views), `settings/` (one file per section, Plugins included; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
 | `apps/desktop/ui/src/styles/index.css` | Tailwind CSS, the colour variables for each theme, Markdown and code styles |
 | `apps/desktop/ui/public/fonts/` | The bundled fonts, each with its SIL Open Font License |
 | `apps/desktop/tauri.conf.json` | Window, security policy and bundle settings |

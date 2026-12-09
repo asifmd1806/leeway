@@ -910,6 +910,14 @@ impl Backend {
         Ok(a.clone().unwrap_or(Value::Null))
     }
 
+    /// The whole text of one file in the open session's memory folder, by its path inside the folder, for the
+    /// activity panel's file view (the report itself carries only short files' text).
+    pub fn memory_file(&self, path: &str) -> Res<String> {
+        let activity = self.session_activity()?;
+        let dir = activity["memory"]["dir"].as_str().filter(|d| !d.is_empty()).ok_or_else(|| "memory is off for this session".to_string())?;
+        leeway_core::activity::read_memory_file(Path::new(dir), path)
+    }
+
     /// Show one of the open session's folders in the file manager (see [`crate::reveal`]). Desktop only: it is not
     /// among [`Backend::call`]'s commands, so the web app's server can't be asked for it.
     pub fn open_folder(&self, path: &str) -> Res<()> {
@@ -1523,6 +1531,13 @@ impl Backend {
             "undo" => out(self.undo()?),
             "set_model" => out(self.set_model(&arg::<ModelArg>(&args)?.model)?),
             "session_activity" => out(self.session_activity()?),
+            "memory_file" => {
+                #[derive(Deserialize)]
+                struct A {
+                    path: String,
+                }
+                out(self.memory_file(&arg::<A>(&args)?.path)?)
+            }
             "list_workbenches" => out(self.list_workbenches()),
             "install_workbench" => {
                 let a: InstallWorkbench = arg(&args)?;

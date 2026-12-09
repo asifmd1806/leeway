@@ -1,6 +1,7 @@
 import { Command } from "cmdk";
 import { Dialog as D } from "radix-ui";
 import {
+  Activity,
   Archive,
   Bookmark,
   CircleStop,
@@ -38,10 +39,12 @@ import {
   setTheme,
   showPage,
   toggleActivity,
+  toggleWorkbench,
   toggleSidebar,
   useApp,
   type SettingsPane,
 } from "@/store/app";
+import { useWb } from "@/store/workbench";
 
 // Ctrl/Cmd+K: everything the window can do, and every recent session, project and bookmark, by typing.
 
@@ -90,6 +93,7 @@ function Item({ value, icon, onSelect, hint, children, keywords }: { value: stri
 
 function Palette({ close }: { close: () => void }) {
   const s = useApp();
+  const hasBench = useWb((w) => w.session.length > 0);
   const run = (fn: () => unknown) => () => {
     close();
     void fn();
@@ -134,9 +138,14 @@ function Palette({ close }: { close: () => void }) {
           <Item value="Show or hide the sessions" icon={<PanelLeft />} onSelect={run(toggleSidebar)} hint="Ctrl+B">
             Show or hide the sessions
           </Item>
-          <Item value="Show or hide the activity panel" icon={<PanelRight />} onSelect={run(toggleActivity)} hint="Ctrl+Alt+B">
+          <Item value="Show or hide the activity panel" icon={<Activity />} onSelect={run(toggleActivity)} hint="Ctrl+Alt+B">
             Show or hide the activity panel
           </Item>
+          {s.worker && hasBench && (
+            <Item value="Show or hide the workbench panel" icon={<PanelRight />} onSelect={run(toggleWorkbench)}>
+              Show or hide the workbench panel
+            </Item>
+          )}
           <Item value="Projects" icon={<FolderKanban />} onSelect={run(() => showPage({ kind: "all" }))}>
             Projects
           </Item>

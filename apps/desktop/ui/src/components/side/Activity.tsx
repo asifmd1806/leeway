@@ -1,14 +1,17 @@
-import { ChevronRight, Clock, Folder, FolderGit2, Hash } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { ago, baseName, parentDir, pct, tokens, when } from "@/lib/format";
 import type { Activity as Report, Piece } from "@/lib/types";
 import { useApp } from "@/store/app";
+import { FileDialog, type OpenFile } from "./FileDialog";
+import { PanelFrame, PanelTitle } from "./SidePanel";
 
-// The activity panel: the session's id and folders, the instruction files sent (AGENTS.md), the memory files and what
-// this session changed in them, and how the context is spent. The backend works the report out (leeway_core::activity)
-// when a session opens and after every turn, undo and compaction.
+// The activity panel: the session's id and folders, its source folders, the instruction files sent (AGENTS.md), the
+// memory files and what this session changed in them, and how the context is spent. Each instruction and memory file
+// opens in a dialog that shows all of it. The backend works the report out (leeway_core::activity) when a session
+// opens and after every turn, undo and compaction.
 
 // Sections shown expanded; kept while the window is open.
 const openParts = new Set(["session", "sources", "instructions", "memory", "context"]);
@@ -30,18 +33,29 @@ const Foot = ({ children }: { children: ReactNode }) => <p className="mb-0 mt-1 
 const Num = ({ children, className }: { children: ReactNode; className?: string }) => (
   <span className={cn("ml-auto whitespace-nowrap font-code text-[11.5px] text-text-2", className)}>{children}</span>
 );
+// A row's buttons: out of sight until the row is hovered or a button has keyboard focus, so a list reads as names.
 const Actions = ({ children }: { children: ReactNode }) => (
-  <span className="inline-flex shrink-0 items-center [&_button]:opacity-55 group-hover/row:[&_button]:opacity-100 group-focus-within/row:[&_button]:opacity-100">
+  <span className="inline-flex shrink-0 items-center opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [&_button]:opacity-100">
     {children}
   </span>
 );
 
 export function Activity() {
+  const [file, setFile] = useState<OpenFile | null>(null);
+  return (
+    <PanelFrame label="Activity" title={<PanelTitle>Activity</PanelTitle>} closeLabel="Hide the activity panel">
+      <Report open={setFile} />
+      <FileDialog file={file} onClose={() => setFile(null)} />
+    </PanelFrame>
+  );
+}
+
+function Report({ open }: { open: (f: OpenFile) => void }) {
   const a = useApp((s) => s.activity);
   const worker = useApp((s) => s.worker);
-  if (!a) return <div className="px-4 py-2"><Empty>{worker ? "Loading…" : "Open a session to see its instructions, memory and context."}</Empty></div>;
+  if (!a) return <div className="px-4 py-3"><Empty>{worker ? "Loading…" : "Open a session to see its folders, instructions, memory and context."}</Empty></div>;
   return (
-    <div className="pb-[18px] pt-1.5">
+    <div className="pb-[18px] pt-1">
       {a.note && <Note>{a.note}</Note>}
       {!a.session_id && <Note>Nothing has been sent yet: this is what the first message will hold.</Note>}
       <Section id="session" title="Session">
@@ -51,10 +65,10 @@ export function Activity() {
         <Sources a={a} />
       </Section>
       <Section id="instructions" title="Instructions" count={a.instructions.length || null}>
-        <Instructions a={a} />
+        <Instructions a={a} open={open} />
       </Section>
       <Section id="memory" title="Memory" count={(a.memory.files || []).length || null}>
-        <Memory a={a} />
+        <Memory a={a} open={open} />
       </Section>
       <Section id="context" title="Context">
         <Context a={a} />
@@ -84,70 +98,66 @@ function Section({ id, title, count, children }: { id: string; title: string; co
       >
         <ChevronRight className={cn("size-3 text-text-3 transition-transform duration-100", open && "rotate-90")} />
         <span className="flex-1">{title}</span>
-        {count != null && <span className="rounded-full border border-border-strong px-[7px] text-[11px] font-semibold text-text-3">{count}</span>}
+        {count != null && <span className="font-code text-[11.5px] font-normal text-text-3">{count}</span>}
       </button>
-      {open && <div className="flex flex-col gap-1.5 px-4 pb-3.5">{children}</div>}
+      {open && <div className="flex flex-col px-4 pb-3">{children}</div>}
     </section>
   );
 }
 
-// One line of the Session part: an icon that says what the value is (its name is the tooltip, and read out), the
-// value cut to fit, and its actions.
-function Kv({ icon, label, value, path, mono, muted, tip, actions }: {
-  icon: ReactNode;
+// One fact: a short label on the left, the value beside it, and its buttons on hover.
+function Fact({ label, value, tip, mono, muted, actions }: {
   label: string;
   value: string;
-  path?: boolean;
+  tip?: string;
   mono?: boolean;
   muted?: boolean;
-  tip?: string;
   actions?: ReactNode;
 }) {
   return (
-    <div className="group/row flex min-h-[26px] min-w-0 items-center gap-2 rounded-sm pl-0.5 hover:bg-surface">
-      <span className="inline-flex shrink-0 cursor-default text-text-3 [&_svg]:size-3.5" title={label}>
-        {icon}
+    <div className="group/row grid min-h-[28px] grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-2">
+      <span className="text-[12px] text-text-3">{label}</span>
+      <span className={cn("truncate text-[12.5px]", mono && "font-code text-[11.5px]", muted && "text-text-3")} title={tip || value}>
+        {value}
       </span>
-      <span className="sr-only">{label}: </span>
-      {path ? (
-        <code className="tail-cut min-w-0 flex-1 font-code text-[11.5px]" title={`${label}: ${tip || value}`}>
-          <bdi>{value}</bdi>
-        </code>
-      ) : (
-        <span
-          className={cn("min-w-0 flex-1 truncate text-[12.5px]", mono && "font-code text-[11.5px]", muted && "text-text-3")}
-          title={`${label}: ${tip || value}`}
-        >
-          {value}
-        </span>
-      )}
-      {actions && <Actions>{actions}</Actions>}
+      {actions ? <Actions>{actions}</Actions> : <span />}
     </div>
   );
 }
 
+const FolderActions = ({ path }: { path: string }) => (
+  <>
+    <OpenFolderButton path={path} />
+    <CopyButton value={path} />
+  </>
+);
+
 function SessionPart({ a }: { a: Report }) {
   const s = a.session || {};
   return (
-    <div className="flex flex-col gap-px">
+    <div className="flex flex-col">
       {s.id ? (
-        <Kv icon={<Hash />} label="Session ID" value={s.id} mono actions={<CopyButton value={s.id} what="session ID" />} />
+        <Fact label="ID" value={s.id} mono actions={<CopyButton value={s.id} what="session ID" />} />
       ) : (
-        <Kv icon={<Hash />} label="Session ID" value="Given with the first message" muted />
+        <Fact label="ID" value="Given with the first message" muted />
       )}
-      <Kv
-        icon={<Folder />}
-        label="Working folder"
-        value={a.workdir}
-        path
-        actions={
-          <>
-            <OpenFolderButton path={a.workdir} />
-            <CopyButton value={a.workdir} />
-          </>
-        }
-      />
-      {s.created ? <Kv icon={<Clock />} label="Started" value={ago(s.created)} tip={when(s.created)} /> : null}
+      <Fact label="Folder" value={baseName(a.workdir)} tip={a.workdir} actions={<FolderActions path={a.workdir} />} />
+      {s.created ? <Fact label="Started" value={ago(s.created)} tip={when(s.created)} /> : null}
+    </div>
+  );
+}
+
+// A folder by its name, with where it is in a quieter line-end, and its buttons on hover.
+function FolderRow({ path }: { path: string }) {
+  return (
+    <div className="group/row flex min-h-[28px] min-w-0 items-center gap-2" title={path}>
+      <span className="shrink-0 text-[12.5px] font-medium">{baseName(path)}</span>
+      <span className="tail-cut min-w-0 flex-1 font-code text-[11px] text-text-3">
+        <bdi>{parentDir(path)}</bdi>
+      </span>
+      <Actions>
+        <FolderActions path={path} />
+      </Actions>
     </div>
   );
 }
@@ -155,123 +165,82 @@ function SessionPart({ a }: { a: Report }) {
 function Sources({ a }: { a: Report }) {
   if (!a.source_dirs.length) return <Empty>No source folders. A project can add folders the agent reads besides its working folder.</Empty>;
   return (
-    <div className="flex flex-col gap-px">
+    <div className="flex flex-col">
       {a.source_dirs.map((d) => (
-        <Kv
-          key={d}
-          icon={<FolderGit2 />}
-          label="Source folder"
-          value={d}
-          path
-          actions={
-            <>
-              <OpenFolderButton path={d} />
-              <CopyButton value={d} />
-            </>
-          }
-        />
+        <FolderRow key={d} path={d} />
       ))}
     </div>
   );
 }
 
-// One line of a list: a name (cut to fit, its full text and `tip` on hover), a tag, a figure on the right and icon
-// buttons after it. Paths are cut from the start, so the file's own name stays in view.
-function Row({ name, tip, sub, tag, right, actions, path, mono }: {
+// A file in a list: its name, a tag, its size; the whole row opens it.
+function FileRow({ name, where, tag, size, tip, onOpen, gone, path }: {
   name: string;
-  tip?: string;
-  sub?: string;
+  where?: string;
   tag?: string | null;
-  right?: string;
-  actions?: ReactNode;
+  size?: string;
+  tip?: string;
+  onOpen?: () => void;
+  gone?: boolean;
   path?: boolean;
-  mono?: boolean;
 }) {
-  const title = tip ? `${name}\n${tip}` : name;
-  return (
-    <div className="group/row flex min-h-[26px] min-w-0 items-center gap-2 py-[3px]">
-      {path ? (
-        <span className="tail-cut min-w-0 flex-1 font-medium" title={title}>
-          <bdi>{name}</bdi>
-        </span>
-      ) : (
-        <span className={cn("min-w-0 flex-1 truncate font-medium", mono && "font-code text-[11.5px] font-normal")} title={title}>
-          {name}
-          {sub && <span className="ml-1.5 font-code text-[11px] font-normal text-text-3">{sub}</span>}
-        </span>
-      )}
+  const body = (
+    <>
+      <span className={cn("min-w-0 truncate text-[12.5px] font-medium", path && "tail-cut", gone && "text-text-3 line-through")}>
+        {path ? <bdi>{name}</bdi> : name}
+      </span>
+      {where && <span className="min-w-0 shrink truncate text-[12px] text-text-3">{where}</span>}
+      <span className="flex-1" />
       {tag && <Tag>{tag}</Tag>}
-      {right != null && <Num className="ml-0">{right}</Num>}
-      {actions && <Actions>{actions}</Actions>}
-    </div>
+      {size != null && <Num className="ml-0">{size}</Num>}
+    </>
   );
-}
-
-// A file that opens to show its text.
-function FileBox({ head, text, gone }: { head: ReactNode; text?: string | null; gone?: boolean }) {
-  const [open, setOpen] = useState(false);
+  if (!onOpen)
+    return (
+      <div className="flex min-h-[28px] min-w-0 items-center gap-2 px-2" title={tip}>
+        {body}
+      </div>
+    );
   return (
-    <div className={cn("rounded-sm border border-border bg-bg", gone && "[&_.font-medium]:text-text-3 [&_.font-medium]:line-through")}>
-      {text != null ? (
-        <div
-          role="button"
-          tabIndex={0}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          onKeyDown={(e) => {
-            if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
-              e.preventDefault();
-              setOpen(!open);
-            }
-          }}
-          className="cursor-pointer rounded-sm py-px pl-2.5 pr-1 hover:bg-surface"
-        >
-          {head}
-        </div>
-      ) : (
-        <div className="py-1 pl-2.5 pr-1">{head}</div>
-      )}
-      {open && text != null && (
-        <pre className="m-0 max-h-[260px] overflow-y-auto whitespace-pre-wrap border-t border-border p-2.5 font-code text-[11.5px] leading-normal text-text-2 [overflow-wrap:anywhere]">
-          {text}
-        </pre>
-      )}
-    </div>
+    <button
+      type="button"
+      onClick={onOpen}
+      title={tip}
+      className="-mx-0 flex min-h-[28px] w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left hover:bg-surface-2 focus-visible:bg-surface-2"
+    >
+      {body}
+    </button>
   );
 }
 
-const stop = (n: ReactNode) => <span onClick={(e) => e.stopPropagation()} className="contents">{n}</span>;
+const KINDS: Record<string, string> = { user: "yours", project: "project", workbench: "workbench" };
+// How the dialog names an instruction file's kind.
+const KIND_FACTS: Record<string, string> = { user: "Your instructions", project: "Project instructions", workbench: "Workbench instructions" };
 
-function Instructions({ a }: { a: Report }) {
+function Instructions({ a, open }: { a: Report; open: (f: OpenFile) => void }) {
   if (!a.instructions.length)
     return <Empty>No AGENTS.md was sent. One in the working folder, a source folder or ~/.leeway gives the agent standing instructions.</Empty>;
   return (
-    <>
-      {a.instructions.map((f) => (
-        <FileBox
-          key={f.path}
-          text={f.text}
-          head={
-            <Row
-              name={baseName(f.path)}
-              tip={`${f.path}\nAbout ${tokens(f.tokens)} tokens`}
-              sub={baseName(parentDir(f.path))}
-              tag={f.kind === "user" ? "yours" : "project"}
-              right={tokens(f.tokens)}
-              actions={stop(
-                <>
-                  <OpenFolderButton path={parentDir(f.path)} label="Open the folder it's in" />
-                  <CopyButton value={f.path} />
-                </>,
-              )}
-            />
-          }
-        />
-      ))}
-    </>
+    <div className="-mx-2 flex flex-col">
+      {a.instructions.map((f) => {
+        const kind = KINDS[f.kind] || f.kind;
+        return (
+          <FileRow
+            key={f.path}
+            name={baseName(f.path)}
+            where={baseName(parentDir(f.path))}
+            tag={kind}
+            size={tokens(f.tokens)}
+            tip={`${f.path}\nAbout ${tokens(f.tokens)} tokens. Click to read it all.`}
+            onOpen={() => open({ name: baseName(f.path), path: f.path, text: f.text, facts: `${KIND_FACTS[f.kind] || `${cap1(kind)} instructions`}, sent with the first message · about ${tokens(f.tokens)} tokens` })}
+          />
+        );
+      })}
+    </div>
   );
 }
 
+const cap1 = (w: string) => (w ? w[0].toUpperCase() + w.slice(1) : w);
 const ACTIONS: Record<string, string> = { created: "new", updated: "changed", deleted: "removed" };
 
 // A file inside the memory folder, as a full path.
@@ -282,8 +251,8 @@ function memoryPath(dir: string | null | undefined, rel: string) {
 }
 
 // Every file in the memory folder, MEMORY.md first, with its size; a file the agent created or changed in this session
-// is tagged, and one it removed is listed too. Open one to read it.
-function Memory({ a }: { a: Report }) {
+// is tagged, and one it removed is listed too, struck through. Click a file to read all of it.
+function Memory({ a, open }: { a: Report; open: (f: OpenFile) => void }) {
   const m = a.memory;
   if (!m.enabled) return <Empty>Memory is off. Remove "memory": false from config.json to turn it on.</Empty>;
   const changed = new Map(m.changes.map((c) => [c.path, c]));
@@ -291,53 +260,40 @@ function Memory({ a }: { a: Report }) {
   const dir = m.dir || "~/.leeway/memory";
   return (
     <>
-      {files.map((f) => {
-        const c = changed.get(f.path);
-        const full = memoryPath(m.dir, f.path);
-        const tip = `${full}\nAbout ${tokens(f.tokens)} tokens${c ? `\n${c.action === "created" ? "Created" : "Changed"} in turn ${c.turn}` : ""}`;
-        return (
-          <FileBox
-            key={f.path}
-            text={f.text}
-            head={
-              <Row
-                name={f.path}
-                tip={tip}
-                tag={c ? ACTIONS[c.action] || c.action : null}
-                right={tokens(f.tokens)}
-                path
-                actions={stop(
-                  <>
-                    <OpenFolderButton path={parentDir(full)} label="Open the folder it's in" />
-                    <CopyButton value={full} />
-                  </>,
-                )}
-              />
-            }
-          />
-        );
-      })}
-      {m.changes
-        .filter((c) => c.action === "deleted")
-        .map((c) => (
-          <FileBox key={`gone-${c.path}`} gone head={<Row name={c.path} tip={`Removed in turn ${c.turn}`} tag="removed" path />} />
-        ))}
+      <div className="-mx-2 flex flex-col">
+        {files.map((f) => {
+          const c = changed.get(f.path);
+          const full = memoryPath(m.dir, f.path);
+          const did = c ? `${c.action === "created" ? "created" : "changed"} in turn ${c.turn}` : null;
+          return (
+            <FileRow
+              key={f.path}
+              name={f.path}
+              path
+              tag={c ? ACTIONS[c.action] || c.action : null}
+              size={tokens(f.tokens)}
+              tip={`${full}\nAbout ${tokens(f.tokens)} tokens${did ? `, ${did}` : ""}. Click to read it all.`}
+              onOpen={() =>
+                open({
+                  name: baseName(f.path),
+                  path: full,
+                  text: f.text,
+                  memory: f.path,
+                  facts: ["Memory file", `about ${tokens(f.tokens)} tokens`, did ? cap1(did) : null].filter(Boolean).join(" · "),
+                })
+              }
+            />
+          );
+        })}
+        {m.changes
+          .filter((c) => c.action === "deleted")
+          .map((c) => (
+            <FileRow key={`gone-${c.path}`} name={c.path} path gone tag="removed" tip={`Removed in turn ${c.turn}`} />
+          ))}
+      </div>
       {!files.length && !m.changes.length && <Empty>No memory files yet. The agent keeps notes here that later sessions read.</Empty>}
-      <div className="mt-1">
-        <Kv
-          icon={<Folder />}
-          label="Memory folder"
-          value={dir}
-          path
-          actions={
-            m.dir ? (
-              <>
-                <OpenFolderButton path={m.dir} />
-                <CopyButton value={m.dir} />
-              </>
-            ) : undefined
-          }
-        />
+      <div className="mt-1.5">
+        <Fact label="Folder" value={m.dir ? baseName(m.dir) : dir} tip={dir} actions={m.dir ? <FolderActions path={m.dir} /> : undefined} />
       </div>
       <Foot>{m.index ? "Its MEMORY.md was read at the start of this session." : "A MEMORY.md there is read at the start of each session."}</Foot>
     </>
@@ -390,14 +346,15 @@ function PieceList({ title, items, none }: { title: string; items: Piece[]; none
           {[...items]
             .sort((x, y) => y.tokens - x.tokens)
             .map((i, k) => (
-              <Row
-                key={`${i.name}-${k}`}
-                name={i.name}
-                tip={i.detail}
-                right={tokens(i.tokens)}
-                mono
-                actions={i.detail && /[\\/]/.test(i.detail) ? <CopyButton value={i.detail} /> : undefined}
-              />
+              <div key={`${i.name}-${k}`} className="group/row flex min-h-[26px] min-w-0 items-center gap-2" title={i.detail ? `${i.name}\n${i.detail}` : i.name}>
+                <span className="min-w-0 flex-1 truncate font-code text-[11.5px]">{i.name}</span>
+                <Num className="ml-0">{tokens(i.tokens)}</Num>
+                {i.detail && /[\\/]/.test(i.detail) ? (
+                  <Actions>
+                    <CopyButton value={i.detail} />
+                  </Actions>
+                ) : null}
+              </div>
             ))}
         </div>
       )}

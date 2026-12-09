@@ -1,20 +1,22 @@
-// Workbenches in the window: the side panel on the right gets a tab for each workbench the open session uses, next to
-// Activity. A tab shows the workbench's starter prompts and its panels. A panel is a command in the workbench folder
-// that prints JSON (leeway_core::workbench); the window draws it with one of three views it already has: `list`,
-// `markdown` and `structure`. Workbench code never runs in the window.
+// Workbenches in the window: the workbench panel on the right of a session shows the views of one of the session's
+// workbenches at a time, laid out as the workbench asks (`layout`: tabs or stacked), with a switcher when the session
+// has several. A panel is a command in the workbench folder that prints JSON (leeway_core::workbench); the window
+// draws it with one of three views it already has: `list`, `markdown` and `structure`. Workbench code never runs in
+// the window. The workbenches' starter prompts show in a new session's empty chat.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { Opened, PanelInfo, WorkbenchInfo } from "@/lib/types";
-import { onSessionActivity, onSessionOpened, refreshActivity, setActivityOpen, useApp } from "./app";
+import { onSessionActivity, onSessionOpened, setRightPanel, useApp } from "./app";
 
-const TAB_KEY = "leeway-side-tab";
+const CURRENT_KEY = "leeway-workbench";
+const OLD_TAB_KEY = "leeway-side-tab"; // before the split: "activity" or a workbench's name
 export const SHOW_KEY = "leeway-workbench-show";
 
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbenches
   opened: Opened | null; // the open session as new_session or resume_session returned it
-  tab: string; // "activity" or a workbench's name
+  current: string; // the workbench shown in the panel
   panel: Record<string, string>; // workbench name -> the panel shown in its tab
   data: Record<string, unknown>; // "workbench/panel" -> the panel's last output
   errors: Record<string, string>;
@@ -25,7 +27,7 @@ interface Wb {
 export const useWb = create<Wb>(() => ({
   session: [],
   opened: null,
-  tab: localStorage.getItem(TAB_KEY) || "activity",
+  current: localStorage.getItem(CURRENT_KEY) || localStorage.getItem(OLD_TAB_KEY) || "",
   panel: {},
   data: {},
   errors: {},
@@ -42,25 +44,32 @@ let timer = 0;
 export const panelKey = (w: string, p: string) => `${w}/${p}`;
 const wbInfo = (name: string) => get().session.find((w) => w.name === name);
 
-export function currentPanel(): { w: WorkbenchInfo; p: PanelInfo } | null {
+// The workbench the panel shows: the one picked, or the session's first.
+export function currentWorkbench(): WorkbenchInfo | null {
   const s = get();
-  const w = wbInfo(s.tab);
-  if (!w || !w.panels.length) return null;
-  const id = s.panel[w.name] && w.panels.some((p) => p.id === s.panel[w.name]) ? s.panel[w.name] : w.panels[0].id;
-  return { w, p: w.panels.find((p) => p.id === id)! };
+  return wbInfo(s.current) || s.session[0] || null;
 }
 
-export function showSideTab(name: string, keep = true) {
-  set({ tab: name });
-  if (keep) localStorage.setItem(TAB_KEY, name);
-  if (name === "activity") void refreshActivity();
-  else void refreshPanel();
+// The panels on screen: every panel of a stacked workbench, or the chosen tab's.
+export function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
+  const w = currentWorkbench();
+  if (!w || !w.panels.length) return null;
+  if (w.layout === "stack") return { w, panels: w.panels };
+  const picked = get().panel[w.name];
+  const p = w.panels.find((x) => x.id === picked) || w.panels[0];
+  return { w, panels: [p] };
+}
+
+export function showWorkbench(name: string, keep = true) {
+  set({ current: name });
+  if (keep) localStorage.setItem(CURRENT_KEY, name);
+  void refreshPanels();
   schedulePoll();
 }
 
 export function choosePanel(workbench: string, panel: string) {
   set((s) => ({ panel: { ...s.panel, [workbench]: panel } }));
-  void refreshPanel();
+  void refreshPanels();
   schedulePoll();
 }
 
@@ -83,30 +92,33 @@ async function opened(o: Opened) {
   }
   set({ session: list });
   const wanted = localStorage.getItem(SHOW_KEY);
-  const saved = localStorage.getItem(TAB_KEY);
   if (wanted && wbInfo(wanted)) {
     // Just installed from Settings: show it.
     localStorage.removeItem(SHOW_KEY);
-    set({ tab: wanted });
-    if (!useApp.getState().activityOpen) setActivityOpen(true);
-  } else if (saved && (saved === "activity" || wbInfo(saved))) {
-    set({ tab: saved });
-  } else {
-    set({ tab: "activity" });
+    set({ current: wanted });
+    if (useApp.getState().right !== "workbench") setRightPanel("workbench");
   }
-  if (get().tab !== "activity") void refreshPanel();
+  // A session with no workbench shows no workbench panel; the choice stays for the next session that has one.
+  void refreshPanels();
   schedulePoll();
 }
 
-export async function refreshPanel() {
-  const cur = currentPanel();
-  if (!cur || !useApp.getState().activityOpen) return;
-  const key = panelKey(cur.w.name, cur.p.id);
+const panelShown = () => useApp.getState().right === "workbench";
+
+// Runs the panels on screen again.
+export async function refreshPanels() {
+  const cur = shownPanels();
+  if (!cur || !panelShown()) return;
+  await Promise.all(cur.panels.map((p) => runPanel(cur.w.name, p.id)));
+}
+
+async function runPanel(workbench: string, panel: string) {
+  const key = panelKey(workbench, panel);
   if (get().loading[key]) return;
   set((s) => ({ loading: { ...s.loading, [key]: true } }));
   const mine = gen;
   try {
-    const data = await invoke("workbench_panel", { workbench: cur.w.name, panel: cur.p.id });
+    const data = await invoke("workbench_panel", { workbench, panel });
     if (mine !== gen) return;
     set((s) => {
       const errors = { ...s.errors };
@@ -126,18 +138,19 @@ export async function refreshPanel() {
   }
 }
 
-// A panel with poll_s is run again every few seconds while the agent works, so a job queue moves as jobs do.
+// A panel with poll_s is run again every few seconds while the agent works, so a job queue moves as jobs do. With
+// several panels on screen, the shortest poll_s sets the pace.
 function schedulePoll() {
   clearInterval(timer);
   timer = 0;
-  const cur = currentPanel();
+  const cur = shownPanels();
   const app = useApp.getState();
-  if (!cur || !app.activityOpen || !app.busy || !cur.p.poll_s) return;
+  const polls = (cur?.panels || []).map((p) => p.poll_s || 0).filter((n) => n > 0);
+  if (!cur || !panelShown() || !app.busy || !polls.length) return;
   timer = window.setInterval(() => {
-    const a = useApp.getState();
-    if (!a.busy || !a.activityOpen) return schedulePoll();
-    void refreshPanel();
-  }, Math.max(1, cur.p.poll_s) * 1000);
+    if (!useApp.getState().busy || !panelShown()) return schedulePoll();
+    void refreshPanels();
+  }, Math.max(1, Math.min(...polls)) * 1000);
 }
 
 let started = false;
@@ -146,14 +159,14 @@ export function startWorkbenches() {
   started = true;
   onSessionOpened((o) => void opened(o));
   onSessionActivity((kind) => {
-    if (!useApp.getState().activityOpen || get().tab === "activity") return;
-    if (kind === "tool_end" || kind === "idle") void refreshPanel();
+    if (!panelShown()) return;
+    if (kind === "tool_end" || kind === "idle") void refreshPanels();
     schedulePoll();
   });
-  // The side panel opening runs a workbench tab's panel again.
+  // The workbench panel opening runs its panels again.
   useApp.subscribe((s, prev) => {
-    if (s.activityOpen === prev.activityOpen) return;
-    if (s.activityOpen && get().tab !== "activity") void refreshPanel();
+    if (s.right === prev.right) return;
+    if (s.right === "workbench") void refreshPanels();
     schedulePoll();
   });
 }

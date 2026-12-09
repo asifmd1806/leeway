@@ -1,7 +1,6 @@
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useEffect } from "react";
 import { Composer } from "@/components/chat/Composer";
-import { Header } from "@/components/chat/Header";
 import { Transcript } from "@/components/chat/Transcript";
 import { CommandPalette } from "@/components/dialogs/CommandPalette";
 import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
@@ -10,56 +9,62 @@ import { Pages } from "@/components/pages/Pages";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { Rail } from "@/components/shell/Rail";
 import { Sidebar } from "@/components/shell/Sidebar";
+import { TitleBar } from "@/components/shell/TitleBar";
 import { Toast } from "@/components/shell/Toast";
-import { SidePanel } from "@/components/side/SidePanel";
+import { RightPanel } from "@/components/side/SidePanel";
 import { TipProvider } from "@/components/ui/tip";
 import { lookOf } from "@/lib/appearance";
+import { useWb } from "@/store/workbench";
 import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
 
 const slide = { type: "tween", duration: 0.18, ease: [0.2, 0, 0, 1] } as const;
 
 export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
-  const activityOpen = useApp((s) => s.activityOpen);
+  const right = useApp((s) => s.right);
+  const benches = useWb((s) => s.session.length);
+  const showRight = right === "activity" || (right === "workbench" && benches > 0);
   const page = useApp((s) => s.page);
   const reduce = lookOf(useApp((s) => s.info?.settings?.appearance)).reduce_motion;
   useShortcuts();
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "user"} transition={slide}>
-        <div className="flex h-screen overflow-hidden bg-bg font-ui text-text">
-          <Rail />
-          <AnimatePresence initial={false}>
-            {sidebarOpen && (
-              <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
-                <Sidebar />
-              </motion.div>
-            )}
-          </AnimatePresence>
-          <main className="flex min-w-0 flex-1 flex-col">
-            {page ? (
-              <Pages />
-            ) : (
-              <>
-                <Header />
-                <Transcript />
-                <Composer />
-              </>
-            )}
-          </main>
-          <AnimatePresence initial={false}>
-            {activityOpen && !page && (
-              <motion.div
-                key="side"
-                className="shrink-0 overflow-hidden max-[900px]:fixed max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-30"
-                initial={{ width: 0 }}
-                animate={{ width: "auto" }}
-                exit={{ width: 0 }}
-              >
-                <SidePanel />
-              </motion.div>
-            )}
-          </AnimatePresence>
+        <div className="flex h-screen flex-col overflow-hidden bg-bg font-ui text-text">
+          <TitleBar />
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <Rail />
+            <AnimatePresence initial={false}>
+              {sidebarOpen && (
+                <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
+                  <Sidebar />
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <main className="flex min-w-0 flex-1 flex-col">
+              {page ? (
+                <Pages />
+              ) : (
+                <>
+                  <Transcript />
+                  <Composer />
+                </>
+              )}
+            </main>
+            <AnimatePresence initial={false}>
+              {showRight && !page && (
+                <motion.div
+                  key="side"
+                  className="shrink-0 overflow-hidden max-[900px]:fixed max-[900px]:bottom-0 max-[900px]:right-0 max-[900px]:top-11 max-[900px]:z-30"
+                  initial={{ width: 0 }}
+                  animate={{ width: "auto" }}
+                  exit={{ width: 0 }}
+                >
+                  <RightPanel />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
         <SettingsDialog />
         <ProjectDialog />
@@ -71,8 +76,8 @@ export function App() {
   );
 }
 
-// The window's keys: Ctrl+K commands, Ctrl+, settings, Ctrl+O transcript view, Ctrl+B sessions, Ctrl+Alt+B the side
-// panel (Cmd on a Mac).
+// The window's keys: Ctrl+K commands, Ctrl+, settings, Ctrl+O transcript view, Ctrl+B sessions, Ctrl+Alt+B the
+// activity panel (Cmd on a Mac).
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

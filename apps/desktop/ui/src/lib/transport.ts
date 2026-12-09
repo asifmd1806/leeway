@@ -4,9 +4,18 @@
 
 import type { BackendEvent } from "./types";
 
+export interface AppWindow {
+  minimize: () => Promise<void>;
+  toggleMaximize: () => Promise<void>;
+  close: () => Promise<void>;
+  isMaximized: () => Promise<boolean>;
+  onResized: (cb: () => void) => Promise<() => void>;
+}
+
 interface TauriGlobal {
   core: { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
   event: { listen: (name: string, cb: (e: { payload: unknown }) => void) => Promise<() => void> };
+  window?: { getCurrentWindow: () => AppWindow };
 }
 
 declare global {
@@ -16,6 +25,14 @@ declare global {
 }
 
 export const WEB = typeof window === "undefined" || !window.__TAURI__;
+
+// The desktop app draws its own title bar. On a Mac the window keeps its traffic lights, over the bar's left end; on
+// Windows and Linux the bar has its own minimise, maximise and close buttons.
+export const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+export function appWindow(): AppWindow | null {
+  return WEB ? null : window.__TAURI__?.window?.getCurrentWindow() ?? null;
+}
 
 // Opening folders in the file manager is the desktop app's: the web app's server may be on another computer.
 export const CAN_OPEN_FOLDERS = !WEB;

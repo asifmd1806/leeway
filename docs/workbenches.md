@@ -5,11 +5,13 @@ A workbench sets Leeway up for one kind of work, such as coding, protein design 
 plugin's tools, skills, hooks and MCP servers, a workbench brings:
 
 - instructions that are added to the system prompt;
-- starter prompts;
+- starter prompts, listed in a new session's empty chat;
 - panels: views beside the chat that show the workbench's own data, such as test runs, a diff or a 3D structure.
 
-You install and uninstall workbenches in **Settings > Workbenches**, or with `leeway workbench`. An installed
-workbench gets its own tab in the panel on the right of the session view, next to Activity.
+You install and uninstall workbenches in **Settings > Workbenches**, or with `leeway workbench`. The workbench button
+in the title bar opens the workbench panel on the right of the session, which shows one of the session's workbenches
+at a time (a switcher at its top picks another) and nothing but that workbench's panels. It is separate from the
+activity panel; opening one closes the other.
 
 Leeway ships two workbenches:
 
@@ -62,6 +64,7 @@ workbench's instructions file.
     "network": ["api.esmatlas.com", "files.rcsb.org", "alphafold.ebi.ac.uk", "rest.uniprot.org"],
     "instructions": "INSTRUCTIONS.md",
     "starters": ["Fetch PDB 1UBQ and describe its structure."],
+    "layout": "tabs",
     "panels": [
       {"id": "structure", "title": "Structure", "view": "structure", "command": ["python3", "./tools/protein.py", "panel-structures"]},
       {"id": "jobs", "title": "Jobs", "view": "list", "command": ["python3", "./tools/protein.py", "panel-jobs"], "poll_s": 3}
@@ -74,18 +77,19 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 
 | Key | Meaning |
 |---|---|
-| `title` | Name shown in Settings and on the side-panel tab. Defaults to `name`. |
-| `summary` | One or two sentences shown in Settings and at the top of the tab. Defaults to `description`. |
+| `title` | Name shown in Settings and at the top of the workbench panel. Defaults to `name`. |
+| `summary` | One or two sentences shown in Settings. Defaults to `description`. |
 | `version` | Shown in Settings. Optional. |
 | `requires` | Programs the workbench needs on `PATH`. Settings shows any that are missing. Optional. |
 | `network` | Hosts the tools reach, shown in Settings so you know what leaves your computer. Optional. |
 | `instructions` | A Markdown file, relative to the folder, added to the system prompt of sessions that use the workbench. Optional. |
-| `starters` | Starter prompts. Clicking one puts it in the message box; it is not sent. Optional. |
-| `panels` | Views for the side panel, in tab order. Optional. |
+| `starters` | Starter prompts, shown in a new session's empty chat. Clicking one puts it in the message box; it is not sent. Optional. |
+| `layout` | How the workbench panel lays the panels out: `tabs` (the default) shows one at a time with a tab for each; `stack` shows all of them, one under another, each under its title. Optional. |
+| `panels` | Views for the workbench panel, in order. Optional. |
 
 A panel has an `id`, a `title`, a `view` (one of the views below), a `command`, and an optional `poll_s`: while the
-agent is working, the app runs the command again every `poll_s` seconds. Every panel also refreshes when the tab is
-opened, after each tool call and when a turn ends.
+agent is working, the app runs the command again every `poll_s` seconds. Every panel on screen also refreshes when
+the workbench panel opens, after each tool call and when a turn ends.
 
 ## Panels
 

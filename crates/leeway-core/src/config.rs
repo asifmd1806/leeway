@@ -73,6 +73,12 @@ pub struct Config {
     /// the `mcp` command or over local HTTP, so their schemas stay out of the context), or `both`. A server's own
     /// `"mode"` overrides it.
     pub mcp_mode: String,
+    /// Tell the model about a memory folder that lasts across sessions, and read the `MEMORY.md` in it at the start
+    /// of each session (see [`crate::memory`]).
+    pub memory: bool,
+    /// The memory folder; None = `memory` in Leeway's directory (`~/.leeway/memory`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_dir: Option<PathBuf>,
     /// Everything else: settings read by plugins.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -110,6 +116,8 @@ impl Default for Config {
             compaction: None,
             mcp_servers: Map::new(),
             mcp_mode: "tools".into(),
+            memory: true,
+            memory_dir: None,
             extra: Map::new(),
         }
     }
@@ -142,6 +150,11 @@ impl Config {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Object(Map::new())),
             Err(e) => Err(anyhow::anyhow!("{}: {e}", path.display())),
         }
+    }
+
+    /// The memory folder when memory is on.
+    pub fn memory_folder(&self) -> Option<PathBuf> {
+        self.memory.then(|| self.memory_dir.clone().unwrap_or_else(|| home().join("memory")))
     }
 
     /// A plugin's own setting.

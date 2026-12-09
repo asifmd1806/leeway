@@ -374,3 +374,42 @@ fn manual_compaction_and_nothing_to_compact() {
     assert!(after < before);
     assert!(a.items[1].text().contains("Summary of one."));
 }
+
+#[test]
+fn memory_is_read_and_its_changes_are_kept_with_the_session() {
+    let f = fixture();
+    let mem = f._tmp.path().join("mem");
+    std::fs::create_dir_all(&mem).unwrap();
+    std::fs::write(mem.join("MEMORY.md"), "- the person likes small commits").unwrap();
+    std::fs::write(f.work.join("AGENTS.md"), "Use tabs.").unwrap();
+    let write = format!("mkdir -p {0}/topics && echo hi > {0}/topics/rust.md && echo more >> {0}/MEMORY.md", mem.display());
+    let (mut a, p, s) =
+        agent(&f, json!({"memory_dir": mem, "context_window": 100000}), vec![call("c1", "bash", bash(&write)), reply("noted")]);
+    a.submit("remember rust", vec![]).unwrap();
+    let text = p.requests()[0][0].text();
+    assert!(text.contains(&format!("memory folder: {}", mem.display())), "{text}");
+    assert!(text.contains("<memory path=") && text.contains("likes small commits"));
+    let changes: Vec<(&str, &str)> = a.meta.memory.iter().map(|c| (c.path.as_str(), c.action.as_str())).collect();
+    assert_eq!(changes, vec![("MEMORY.md", "updated"), ("topics/rust.md", "created")]);
+    // kept with the session
+    assert_eq!(s.load_meta().unwrap().memory.len(), 2);
+
+    let r = leeway_core::activity::report(&a);
+    assert_eq!(r.instructions.len(), 1);
+    assert!(r.instructions[0].text.contains("Use tabs."));
+    assert_eq!(r.memory.changes.len(), 2);
+    assert!(r.memory.index.is_some());
+    assert_eq!(r.context.window, Some(100000));
+    assert!(r.context.used > 0 && r.context.free.unwrap() < 100000);
+    assert!(r.context.categories.iter().any(|c| c.key == "messages" && c.tokens > 0));
+    assert_eq!(r.context.system_tools[0].name, "bash");
+}
+
+#[test]
+fn memory_can_be_turned_off() {
+    let f = fixture();
+    let (mut a, p, _s) = agent(&f, json!({"memory": false}), vec![reply("ok")]);
+    a.submit("hi", vec![]).unwrap();
+    assert!(!p.requests()[0][0].text().contains("memory folder"));
+    assert!(!leeway_core::activity::report(&a).memory.enabled);
+}

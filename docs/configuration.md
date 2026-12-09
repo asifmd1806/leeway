@@ -71,6 +71,8 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `compaction` | none (off) | Automatic compaction; see below. |
 | `mcp_servers` | none | MCP servers whose tools the model gets; see below. |
 | `mcp_mode` | `"tools"` | How MCP tools reach the model: `tools`, `code` (the `mcp` command in bash) or `both`; see below. |
+| `memory` | `true` | Give the agent a memory folder that lasts across sessions; see below. |
+| `memory_dir` | `~/.leeway/memory` | Where the memory folder is. |
 | `bedrock`, `vertex`, `azure` | none | Settings for the cloud providers; see [Providers](providers.md#cloud-providers). |
 
 Any other key is kept and passed to plugins: a plugin reads its own settings under its name, such as `"example"`
@@ -219,6 +221,20 @@ model as the reason. The other events only observe: a failure never stops a turn
 capped at 120. Hooks never change the model's tools or prompt.
 
 A plugin can add hooks in Rust too; see [Extending](extending.md#hook).
+
+## Memory
+
+The agent has a folder for notes that should outlast a session: `~/.leeway/memory`, or `memory_dir`. The first message
+of each session names the folder and includes its `MEMORY.md` (up to 20,000 characters), so the model can keep an
+index there that points to other files. The folder is created by the agent when it first writes to it; Leeway doesn't
+make it.
+
+After each tool call Leeway looks for files in the folder that were created, changed or removed, and keeps a list of
+them with the session (`memory` in `.state/meta.json`). The desktop and web apps show that list in the
+[activity panel](desktop.md#activity-panel). Only the folder's first four levels and 2,000 files are looked at.
+
+`"memory": false` leaves the folder out of the first message and stops the tracking. The notes are plain files: read,
+edit or delete them as you like.
 
 ## AGENTS.md and skills
 

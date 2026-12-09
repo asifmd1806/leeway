@@ -1,0 +1,491 @@
+//! What a session has sent and kept, for a display such as the app's activity panel: the instruction files that
+//! went into its first message, the memory files it changed, its folders, and how its context is spent.
+//!
+//! Token counts here are estimates (about four characters to a token, see [`estimate_tokens`]): the providers only
+//! report the size of a whole request, never what each part of it cost. The one measured number is
+//! [`ContextReport::last_request`], the size of the last request as the provider reported it.
+
+use crate::agent::Agent;
+use crate::config::Config;
+use crate::item::{Item, Part};
+use crate::memory::MemoryChange;
+use crate::meter::Meter;
+use crate::tool::ToolSpec;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// Tokens an image is counted as. Providers bill images by their size; this is a typical screenshot.
+pub const IMAGE_TOKENS: u64 = 1_600;
+
+/// About how many tokens `text` takes: a quarter of its characters, rounded up. Close for English and code with
+/// most tokenizers; other scripts take more.
+pub fn estimate_tokens(text: &str) -> u64 {
+    (text.chars().count() as u64).div_ceil(4)
+}
+
+/// Everything the panel shows for one session.
+#[derive(Clone, Debug, Serialize)]
+pub struct Activity {
+    /// None for a new session that has no messages yet: then the report shows what its first message would hold.
+    pub session_id: Option<String>,
+    pub workdir: PathBuf,
+    pub source_dirs: Vec<PathBuf>,
+    /// The instruction files sent in the first message, in order.
+    pub instructions: Vec<Instruction>,
+    pub memory: MemoryReport,
+    pub context: ContextReport,
+    /// Anything the report leaves out, said in a sentence for the display.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// One instruction file (`AGENTS.md`) as it was sent.
+#[derive(Clone, Debug, Serialize)]
+pub struct Instruction {
+    pub path: String,
+    /// `user` (the person's own `~/.leeway/AGENTS.md`) or `project` (the repository's, or a source folder's).
+    pub kind: String,
+    pub tokens: u64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct MemoryReport {
+    /// Memory is on for the session.
+    pub enabled: bool,
+    pub dir: Option<PathBuf>,
+    /// `MEMORY.md` as it went into the first message, if it did.
+    pub index: Option<Piece>,
+    /// Files the session's tool calls created, changed or removed, latest first, each with its current size.
+    pub changes: Vec<MemoryItem>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct MemoryItem {
+    #[serde(flatten)]
+    pub change: MemoryChange,
+    /// The file's size now, in tokens; None when it is gone.
+    pub tokens: Option<u64>,
+}
+
+/// A named part of the context with its size.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Piece {
+    pub name: String,
+    /// Where it comes from: the MCP server of a tool, the path of a file or skill.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub tokens: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Category {
+    /// `system_prompt`, `system_tools`, `mcp_tools`, `mcp_instructions`, `memory_files`, `skills`, `environment`
+    /// or `messages`.
+    pub key: &'static str,
+    pub label: &'static str,
+    pub tokens: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ContextReport {
+    /// The model's context window (`context_window`), when it is set.
+    pub window: Option<u64>,
+    /// The estimated size of the next request: the sum of the categories.
+    pub used: u64,
+    /// The part of the window that automatic compaction keeps free: compaction starts when the context reaches the
+    /// rest. None when compaction is off or the window is unknown.
+    pub autocompact_buffer: Option<u64>,
+    /// What is left: the window less `used` and the buffer. None when the window is unknown.
+    pub free: Option<u64>,
+    /// The size of the last request, as the provider reported it (input and output tokens); None before the first
+    /// call or right after a compaction.
+    pub last_request: Option<u64>,
+    pub compaction: bool,
+    /// Categories in a fixed order; empty ones are included with 0.
+    pub categories: Vec<Category>,
+    pub system_tools: Vec<Piece>,
+    pub mcp_tools: Vec<Piece>,
+    pub memory_files: Vec<Piece>,
+    pub skills: Vec<Piece>,
+    /// Leeway has no custom agents (subagents) yet; always empty, kept so displays can show the row when it does.
+    pub custom_agents: Vec<Piece>,
+}
+
+/// A tool as the model is offered it, with the MCP server it comes from.
+pub struct ToolInfo {
+    pub spec: ToolSpec,
+    pub mcp_server: Option<String>,
+}
+
+/// What a report is built from. [`report`] fills it from an open agent; a display can fill it by hand for a session
+/// that has not started.
+pub struct Inputs<'a> {
+    pub session_id: Option<String>,
+    pub config: &'a Config,
+    pub workdir: &'a Path,
+    /// The system prompt as sent.
+    pub prompt: &'a str,
+    pub tools: Vec<ToolInfo>,
+    /// Text environments add to the `<environment>` block that is about MCP (code mode and server instructions).
+    pub mcp_texts: Vec<String>,
+    /// The context block of the first message: as sent, or as it would be for a new session.
+    pub context_block: String,
+    /// The transcript, first message included.
+    pub items: &'a [Item],
+    pub meter: &'a Meter,
+    pub memory: &'a [MemoryChange],
+}
+
+/// The report for an open agent: what it has sent, and what its next request would hold.
+pub fn report(agent: &Agent) -> Activity {
+    let first = agent.items.first().map(|i| i.text()).unwrap_or_default();
+    let context_block = match split_first_message(&first) {
+        Some((block, _)) => block.to_string(),
+        // A new session, or a transcript whose first message the model rewrote: show what a start would send.
+        None if agent.items.is_empty() => agent.context_block(),
+        None => String::new(),
+    };
+    build(Inputs {
+        session_id: (!agent.items.is_empty()).then(|| agent.meta.session_id.clone()),
+        config: &agent.config,
+        workdir: agent.workdir(),
+        prompt: agent.prompt(),
+        tools: tools_of(&agent.registry),
+        mcp_texts: mcp_texts_of(&agent.registry),
+        context_block,
+        items: &agent.items,
+        meter: &agent.meta.meter,
+        memory: &agent.meta.memory,
+    })
+}
+
+/// The tools a registry offers the model, with their MCP servers.
+pub fn tools_of(registry: &crate::plugin::Registry) -> Vec<ToolInfo> {
+    registry.tools().iter().map(|t| ToolInfo { spec: t.spec(), mcp_server: t.mcp_server() }).collect()
+}
+
+/// What a registry's environments tell the model about MCP.
+pub fn mcp_texts_of(registry: &crate::plugin::Registry) -> Vec<String> {
+    registry.environments().iter().filter(|e| e.describes_mcp()).filter_map(|e| e.describe()).collect()
+}
+
+/// `(context block, rest)` of a first message that starts with one.
+pub fn split_first_message(text: &str) -> Option<(&str, &str)> {
+    if !text.starts_with("<context>") {
+        return None;
+    }
+    let end = text.find("\n</context>")? + "\n</context>".len();
+    let rest = &text[end..];
+    let rest = rest.strip_prefix("\n\n").unwrap_or(rest);
+    Some((&text[..end], rest))
+}
+
+/// The parts of a context block.
+#[derive(Debug, Default, PartialEq)]
+pub struct BlockParts {
+    pub environment: String,
+    /// `(tag, path, text)` for each instruction or memory file.
+    pub files: Vec<(String, String, String)>,
+    pub skills: String,
+}
+
+/// Take a context block apart into the environment, the files and the skills list.
+pub fn parse_block(block: &str) -> BlockParts {
+    let mut out = BlockParts::default();
+    if let Some(env) = between(block, "<environment>\n", "\n</environment>") {
+        out.environment = env.to_string();
+    }
+    if let Some(sk) = between(block, "<skills>\n", "\n</skills>") {
+        out.skills = format!("<skills>\n{sk}\n</skills>");
+    }
+    for tag in ["user_instructions", "project_instructions", "memory"] {
+        let open = format!("<{tag} path=\"");
+        let close = format!("\n</{tag}>");
+        let mut from = 0;
+        while let Some(i) = block[from..].find(&open) {
+            let start = from + i + open.len();
+            let Some(q) = block[start..].find("\">\n") else { break };
+            let path = &block[start..start + q];
+            let body = start + q + 3;
+            let Some(e) = block[body..].find(&close) else { break };
+            out.files.push((tag.to_string(), path.to_string(), block[body..body + e].to_string()));
+            from = body + e + close.len();
+        }
+    }
+    // Keep the order the files were sent in.
+    out.files.sort_by_key(|(_, p, _)| block.find(&format!("path=\"{p}\"")).unwrap_or(usize::MAX));
+    out
+}
+
+fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let i = s.find(open)? + open.len();
+    let j = s[i..].find(close)?;
+    Some(&s[i..i + j])
+}
+
+/// Tokens of an item as sent; the first message's context block is counted elsewhere.
+fn item_tokens(item: &Item, skip_context: bool) -> u64 {
+    match item {
+        Item::User { content } => content
+            .iter()
+            .map(|p| match p {
+                Part::Text { text } => {
+                    let t = match (skip_context, split_first_message(text)) {
+                        (true, Some((_, rest))) => rest,
+                        _ => text.as_str(),
+                    };
+                    estimate_tokens(t)
+                }
+                Part::Image { .. } => IMAGE_TOKENS,
+            })
+            .sum(),
+        Item::ToolCall { name, arguments, .. } => estimate_tokens(name) + estimate_tokens(arguments),
+        Item::Reasoning { data, .. } => {
+            // Only the readable summary is a fair guess; encrypted reasoning says nothing about its size in tokens.
+            let summary = data.get("summary").map(|s| s.to_string()).unwrap_or_default();
+            estimate_tokens(&summary)
+        }
+        other => estimate_tokens(&other.text()),
+    }
+}
+
+fn tool_tokens(spec: &ToolSpec) -> u64 {
+    let json = serde_json::json!({"name": spec.name, "description": spec.description, "parameters": spec.parameters});
+    estimate_tokens(&json.to_string())
+}
+
+/// Build the report from its parts.
+pub fn build(inp: Inputs<'_>) -> Activity {
+    let parts = parse_block(&inp.context_block);
+
+    let mut system_tools = vec![];
+    let mut mcp_tools = vec![];
+    for t in &inp.tools {
+        let s = Piece { name: t.spec.name.clone(), detail: t.mcp_server.clone(), tokens: tool_tokens(&t.spec) };
+        if t.mcp_server.is_some() {
+            mcp_tools.push(s);
+        } else {
+            system_tools.push(s);
+        }
+    }
+
+    let mut instructions = vec![];
+    let mut memory_files = vec![];
+    let mut index = None;
+    for (tag, path, text) in &parts.files {
+        let tokens = estimate_tokens(text) + estimate_tokens(&format!("<{tag} path=\"{path}\">\n\n</{tag}>"));
+        memory_files.push(Piece { name: file_name(path), detail: Some(path.clone()), tokens });
+        if tag == "memory" {
+            index = Some(Piece { name: file_name(path), detail: Some(path.clone()), tokens });
+        } else {
+            let kind = if tag == "user_instructions" { "user" } else { "project" };
+            instructions.push(Instruction { path: path.clone(), kind: kind.into(), tokens, text: text.clone() });
+        }
+    }
+
+    let skills: Vec<Piece> = parts
+        .skills
+        .lines()
+        .filter_map(|l| l.strip_prefix("- "))
+        .map(|row| {
+            let name = row.split(':').next().unwrap_or(row).to_string();
+            let path = row.rsplit_once(" (").map(|(_, p)| p.trim_end_matches(')').to_string());
+            Piece { name, detail: path, tokens: estimate_tokens(row) + 1 }
+        })
+        .collect();
+    let skills_total = estimate_tokens(&parts.skills);
+
+    // The MCP part of the environment is counted as MCP server instructions.
+    let mut env_tokens = estimate_tokens(&parts.environment);
+    let mut mcp_instructions = 0;
+    if !parts.environment.is_empty() {
+        for t in &inp.mcp_texts {
+            if parts.environment.contains(t.as_str()) {
+                let n = estimate_tokens(t);
+                mcp_instructions += n;
+                env_tokens = env_tokens.saturating_sub(n);
+            }
+        }
+        env_tokens += estimate_tokens("<context>\n<environment>\n\n</environment>\n</context>\n\n");
+    }
+
+    let messages: u64 = inp.items.iter().enumerate().map(|(k, it)| item_tokens(it, k == 0)).sum();
+
+    let sum = |v: &[Piece]| v.iter().map(|s| s.tokens).sum::<u64>();
+    let categories = vec![
+        Category { key: "system_prompt", label: "System prompt", tokens: estimate_tokens(inp.prompt) },
+        Category { key: "system_tools", label: "System tools", tokens: sum(&system_tools) },
+        Category { key: "mcp_tools", label: "MCP tools", tokens: sum(&mcp_tools) },
+        Category { key: "mcp_instructions", label: "MCP server instructions", tokens: mcp_instructions },
+        Category { key: "memory_files", label: "Memory files", tokens: sum(&memory_files) },
+        Category { key: "skills", label: "Skills", tokens: skills_total },
+        Category { key: "environment", label: "Environment", tokens: env_tokens },
+        Category { key: "messages", label: "Messages", tokens: messages },
+    ];
+    let used: u64 = categories.iter().map(|c| c.tokens).sum();
+
+    let window = inp.config.context_window.filter(|w| *w > 0);
+    let compaction = inp.config.compaction.is_some();
+    let autocompact_buffer = match (&inp.config.compaction, window) {
+        (Some(cc), Some(w)) => cc.threshold(Some(w)).map(|t| w.saturating_sub(t.min(w))),
+        _ => None,
+    };
+    let free = window.map(|w| w.saturating_sub(used).saturating_sub(autocompact_buffer.unwrap_or(0)));
+    let last_request = (inp.meter.last_context_tokens > 0).then_some(inp.meter.last_context_tokens);
+
+    let mem_dir = inp.config.memory_folder();
+    let mut changes: Vec<MemoryItem> = inp
+        .memory
+        .iter()
+        .map(|c| MemoryItem {
+            change: c.clone(),
+            tokens: mem_dir
+                .as_ref()
+                .and_then(|d| std::fs::read_to_string(d.join(&c.path)).ok())
+                .map(|t| estimate_tokens(&t)),
+        })
+        .collect();
+    changes.sort_by(|a, b| b.change.at.total_cmp(&a.change.at));
+
+    Activity {
+        session_id: inp.session_id,
+        workdir: inp.workdir.to_path_buf(),
+        source_dirs: inp.config.source_dirs.clone(),
+        instructions,
+        memory: MemoryReport { enabled: inp.config.memory, dir: mem_dir, index, changes },
+        context: ContextReport {
+            window,
+            used,
+            autocompact_buffer,
+            free,
+            last_request,
+            compaction,
+            categories,
+            system_tools,
+            mcp_tools,
+            memory_files,
+            skills,
+            custom_agents: vec![],
+        },
+        note: None,
+    }
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const BLOCK: &str = "<context>\n<environment>\nworking directory: /w\nMCP code mode: call them\n</environment>\n\
+<user_instructions path=\"/h/AGENTS.md\">\nBe brief.\n</user_instructions>\n\
+<project_instructions path=\"/w/AGENTS.md\">\nUse tabs.\n</project_instructions>\n\
+<memory path=\"/h/memory/MEMORY.md\">\n- likes tests\n</memory>\n\
+<skills>\nInstructions.\n- pdf: Fill PDF forms (/h/skills/pdf/SKILL.md)\n</skills>\n</context>";
+
+    #[test]
+    fn splits_the_first_message() {
+        let msg = format!("{BLOCK}\n\nFix the bug");
+        let (block, rest) = split_first_message(&msg).unwrap();
+        assert_eq!(block, BLOCK);
+        assert_eq!(rest, "Fix the bug");
+        assert!(split_first_message("hello").is_none());
+    }
+
+    #[test]
+    fn parses_a_context_block() {
+        let p = parse_block(BLOCK);
+        assert_eq!(p.environment, "working directory: /w\nMCP code mode: call them");
+        let files: Vec<(&str, &str, &str)> = p.files.iter().map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str())).collect();
+        assert_eq!(
+            files,
+            vec![
+                ("user_instructions", "/h/AGENTS.md", "Be brief."),
+                ("project_instructions", "/w/AGENTS.md", "Use tabs."),
+                ("memory", "/h/memory/MEMORY.md", "- likes tests"),
+            ]
+        );
+        assert!(p.skills.contains("- pdf:"));
+    }
+
+    #[test]
+    fn builds_the_breakdown() {
+        let cfg = Config::layered(&[json!({
+            "context_window": 10_000,
+            "compaction": {"ratio": 0.8},
+            "memory_dir": "/nonexistent/memory"
+        })])
+        .unwrap();
+        let items = vec![
+            Item::user_text(format!("{BLOCK}\n\nFix the bug")),
+            Item::ToolCall { call_id: "a".into(), name: "bash".into(), arguments: "{\"command\":\"ls\"}".into() },
+            Item::ToolResult { call_id: "a".into(), output: "x".repeat(400) },
+        ];
+        let spec = |n: &str| ToolSpec { name: n.into(), description: "d".into(), parameters: json!({}) };
+        let meter = Meter { last_context_tokens: 900, ..Default::default() };
+        let a = build(Inputs {
+            session_id: Some("s1".into()),
+            config: &cfg,
+            workdir: Path::new("/w"),
+            prompt: "You are an agent.",
+            tools: vec![
+                ToolInfo { spec: spec("bash"), mcp_server: None },
+                ToolInfo { spec: spec("files__read"), mcp_server: Some("files".into()) },
+            ],
+            mcp_texts: vec!["MCP code mode: call them".into()],
+            context_block: BLOCK.into(),
+            items: &items,
+            meter: &meter,
+            memory: &[],
+        });
+        let c = &a.context;
+        assert_eq!(c.system_tools.len(), 1);
+        assert_eq!(c.mcp_tools[0].detail.as_deref(), Some("files"));
+        assert_eq!(a.instructions.len(), 2);
+        assert_eq!(a.instructions[1].kind, "project");
+        assert_eq!(a.memory.index.as_ref().unwrap().name, "MEMORY.md");
+        assert_eq!(c.memory_files.len(), 3, "instruction files and MEMORY.md");
+        assert_eq!(c.skills[0].name, "pdf");
+        assert_eq!(c.skills[0].detail.as_deref(), Some("/h/skills/pdf/SKILL.md"));
+        let cat = |k: &str| c.categories.iter().find(|x| x.key == k).unwrap().tokens;
+        assert_eq!(cat("mcp_instructions"), estimate_tokens("MCP code mode: call them"));
+        // the context block is not counted again as a message
+        assert_eq!(cat("messages"), estimate_tokens("Fix the bug") + estimate_tokens("bash") + estimate_tokens("{\"command\":\"ls\"}") + 100);
+        assert_eq!(c.used, c.categories.iter().map(|x| x.tokens).sum::<u64>());
+        assert_eq!(c.autocompact_buffer, Some(2_000));
+        assert_eq!(c.free, Some(10_000 - c.used - 2_000));
+        assert_eq!(c.last_request, Some(900));
+    }
+
+    #[test]
+    fn no_window_no_free_space() {
+        let cfg = Config::default();
+        let a = build(Inputs {
+            session_id: None,
+            config: &cfg,
+            workdir: Path::new("/w"),
+            prompt: "p",
+            tools: vec![],
+            mcp_texts: vec![],
+            context_block: String::new(),
+            items: &[],
+            meter: &Meter::default(),
+            memory: &[],
+        });
+        assert_eq!(a.context.window, None);
+        assert_eq!(a.context.free, None);
+        assert_eq!(a.context.last_request, None);
+        assert!(a.memory.enabled);
+    }
+
+    #[test]
+    fn estimates_round_up() {
+        assert_eq!(estimate_tokens(""), 0);
+        assert_eq!(estimate_tokens("abc"), 1);
+        assert_eq!(estimate_tokens("abcde"), 2);
+    }
+}

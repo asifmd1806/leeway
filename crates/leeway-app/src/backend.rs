@@ -553,6 +553,7 @@ impl Backend {
             approve: self.approve.clone(),
             suggest: self.suggest.clone(),
             busy: AtomicBool::new(false),
+            activity: Mutex::new(None),
             emit,
         });
         let make = self.registry_fn(shared.clone());
@@ -592,7 +593,8 @@ impl Backend {
             config.source_dirs = p.source_dirs();
         }
         let project = project.map(|p| p.id);
-        self.install(|_| {
+        let preview = self.preview_activity(&config, &dir);
+        let opened = self.install(|_| {
             let opened = Opened {
                 worker: 0,
                 session_id: None,
@@ -606,7 +608,56 @@ impl Backend {
                 project: project.clone(),
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
-        })
+        })?;
+        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+            *open.shared.activity.lock().map_err(err)? = preview;
+        }
+        Ok(opened)
+    }
+
+    /// What a new session's first message would hold, before it is sent. MCP servers start with the first message,
+    /// so their tools are not counted yet; the report says so.
+    fn preview_activity(&self, config: &Config, dir: &Path) -> Option<Value> {
+        use leeway_core::activity::{self, Inputs};
+        let registry = (self.registry)(config, dir, Use::Probe).ok()?;
+        let tools = activity::tools_of(&registry);
+        let names: Vec<String> = tools.iter().map(|t| t.spec.name.clone()).collect();
+        let prompt = format!("{}{}", leeway_core::DEFAULT_PROMPT, leeway_core::INTERACTIVE_NOTE)
+            .replace("{transcript_path}", &Session::root().join("<new session>").join("transcript.json").display().to_string())
+            .replace("{image_part}", leeway_core::IMAGE_PART)
+            .replace("{tool_names}", &names.join(", "));
+        let meter = leeway_core::meter::Meter::default();
+        let mut a = activity::build(Inputs {
+            session_id: None,
+            config,
+            workdir: dir,
+            prompt: &prompt,
+            tools,
+            mcp_texts: activity::mcp_texts_of(&registry),
+            context_block: leeway_core::agent::context_block(config, dir, &registry),
+            items: &[],
+            meter: &meter,
+            memory: &[],
+        });
+        let servers = mcp_servers(config, dir).len();
+        if servers > 0 {
+            a.note = Some(format!(
+                "{servers} MCP server{} start{} with the first message, so {} tools are not counted yet.",
+                if servers == 1 { "" } else { "s" },
+                if servers == 1 { "s" } else { "" },
+                if servers == 1 { "its" } else { "their" }
+            ));
+        }
+        serde_json::to_value(a).ok()
+    }
+
+    /// The open session's activity report (see [`leeway_core::activity`]): its instruction files, memory, folders
+    /// and context use. Updated after every turn; the window also hears each update as an `activity` event.
+    pub fn session_activity(&self) -> Res<Value> {
+        let open = self.open.lock().map_err(err)?;
+        let open = open.as_ref().ok_or("no session is open")?;
+        let a = open.shared.activity.lock().map_err(err)?;
+        Ok(a.clone().unwrap_or(Value::Null))
     }
 
     /// Resume a session by id (a unique prefix is enough).
@@ -858,6 +909,7 @@ impl Backend {
             "resume_session" => out(self.resume_session(&arg::<Id>(&args)?.id)?),
             "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
             "undo" => out(self.undo()?),
+            "session_activity" => out(self.session_activity()?),
             "compact" => out(self.compact()?),
             "interrupt" => out(self.interrupt()?),
             "answer_approval" => {

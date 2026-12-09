@@ -19,7 +19,8 @@ transcript.json      the conversation; the model may edit it, and edits are pick
 log/journal.jsonl    every model call, tool call, retry, edit and error, one JSON object per line
 log/outputs/         the full output of every tool call
 log/result.md        how the last headless run ended: status, summary and evaluations
-.state/meta.json     the session's id, directory, status, title and meter
+.state/meta.json     the session's id, directory, status, title and meter, and the memory files the agent
+                     created, changed or removed (see Configuration > Memory)
 .state/transcript.last_good.json   the last transcript the API accepted
 .state/checkpoints/  one checkpoint per message you sent, for undo
 .state/snapshots.git a private git store of the working directory's files, for undo

@@ -224,6 +224,10 @@ impl Tool for McpTool {
         self.spec.clone()
     }
 
+    fn mcp_server(&self) -> Option<String> {
+        Some(self.server().to_string())
+    }
+
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         match self.call_raw(args, Some(&ctx.cancel)) {
             Ok(r) => render_result(&r, ctx),

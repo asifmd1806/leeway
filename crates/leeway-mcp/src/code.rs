@@ -192,6 +192,10 @@ impl Environment for CodeMode {
         Ok(())
     }
 
+    fn describes_mcp(&self) -> bool {
+        true
+    }
+
     fn describe(&self) -> Option<String> {
         let sh = &self.shared;
         let mut rows = vec![];

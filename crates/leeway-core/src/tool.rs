@@ -85,6 +85,11 @@ pub trait Tool: Send + Sync {
     fn spec(&self) -> ToolSpec;
     /// Run the tool. `Ok` and `Err` text both go back to the model; `Err` marks a failure for hooks and logs.
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String>;
+    /// The MCP server the tool comes from, for a tool that wraps one; None for the harness's and plugins' own tools.
+    /// Only displays read it (the activity panel counts MCP tools apart from the others).
+    fn mcp_server(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Why a tool call cannot run as given (arguments not an object, a required field missing), or None.

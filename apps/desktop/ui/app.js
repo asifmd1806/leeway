@@ -1008,6 +1008,9 @@ function onEvent(ev) {
       renderHistory(ev.entries);
       $("meter").textContent = meterText(ev.meter);
       break;
+    case "activity":
+      activityUpdate(ev.activity);
+      break;
     case "idle":
       setBusy(false);
       if (ev.meter) $("meter").textContent = meterText(ev.meter);
@@ -1122,6 +1125,7 @@ function showOpened(o) {
   setBusy(false);
   $("input").focus();
   refreshSessions();
+  activityOpened();
 }
 
 async function newSession() {
@@ -1514,7 +1518,7 @@ function cycleDetail() {
 // ---- wiring --------------------------------------------------------------------------------------------------------
 
 async function init() {
-  // projects.js loads after this file; wait for it, in case the backend answers first.
+  // projects.js and activity.js load after this file; wait for it, in case the backend answers first.
   if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
   await listen("leeway://event", (e) => onEvent(e.payload));
   state.info = await call("get_app_info");
@@ -1594,6 +1598,7 @@ async function init() {
   $("s-clear-key").addEventListener("click", () => saveSettings({ [keyEnvFor($("s-provider").value)]: "" }));
 
   initProjects();
+  initActivity();
 
   const noKey = !state.info.chatgpt?.signed_in && !state.info.providers.some((p) => p.key !== "missing");
   if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");

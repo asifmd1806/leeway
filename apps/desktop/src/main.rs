@@ -115,6 +115,12 @@ fn undo(backend: State<'_, Backend>) -> Res<()> {
 }
 
 /// Summarize the older part of the conversation now.
+/// The open session's instructions, memory, folders and context use, for the activity panel.
+#[tauri::command]
+fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
+    backend.session_activity()
+}
+
 #[tauri::command]
 fn compact(backend: State<'_, Backend>) -> Res<()> {
     backend.compact()
@@ -200,6 +206,7 @@ fn main() {
             resume_session,
             send_message,
             undo,
+            session_activity,
             compact,
             interrupt,
             answer_approval,

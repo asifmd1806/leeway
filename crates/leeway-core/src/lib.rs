@@ -11,6 +11,7 @@
 //! * [`eval::Environment`] and [`eval::Evaluator`]: prepare a task's workspace and score its outcome.
 //! * [`plugin::Plugin`]: a bundle of any of the above, registered into a [`plugin::Registry`].
 
+pub mod activity;
 pub mod agent;
 pub mod bash;
 pub mod compaction;
@@ -20,6 +21,7 @@ pub mod eval;
 pub mod hooks;
 pub mod item;
 pub mod manifest;
+pub mod memory;
 pub mod meter;
 pub mod plugin;
 pub mod project;

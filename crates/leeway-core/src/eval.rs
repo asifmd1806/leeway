@@ -36,6 +36,11 @@ pub trait Environment: Send + Sync {
     fn describe(&self) -> Option<String> {
         None
     }
+    /// Whether [`Environment::describe`] tells the model about MCP servers (their instructions, how to call them).
+    /// Only displays read it, to count that text as MCP server instructions rather than as the environment.
+    fn describes_mcp(&self) -> bool {
+        false
+    }
     /// Variables and PATH entries for the programs tools start (bash, plugin-folder tools).
     fn tool_env(&self) -> crate::tool::ToolEnv {
         crate::tool::ToolEnv::default()

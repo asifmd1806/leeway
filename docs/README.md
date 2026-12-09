@@ -7,7 +7,7 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 - [Getting started](getting-started.md): install, build, first run, resuming a session
 - [CLI reference](cli.md): every flag and subcommand, interactive commands, JSON output, exit codes
 - [Providers](providers.md): built-in providers, API keys, ChatGPT and cloud sign-in, gateways and local models, cost
-- [Configuration](configuration.md): `config.json` keys, MCP servers, compaction, the shell environment, hooks, skills
+- [Configuration](configuration.md): `config.json` keys, MCP servers, compaction, memory, the shell environment, hooks, skills
 - [Sessions](sessions.md): the session directory, the editable transcript, undo, the meter, results
 - [Desktop and web apps](desktop.md): the Tauri app on Linux, macOS and Windows, and `leeway serve`
 - [Security](security.md): what Leeway does and does not protect against

@@ -320,64 +320,7 @@ impl Agent {
     /// The context sent once, as the start of the first message: the environment, the person's and the project's
     /// AGENTS.md, and where the skills are.
     pub fn context_block(&self) -> String {
-        let (y, mo, d, ..) = crate::util::civil(now() as u64);
-        let mut env = format!(
-            "working directory: {}\nplatform: {}\ndate (UTC): {y:04}-{mo:02}-{d:02}",
-            self.workdir.display(),
-            std::env::consts::OS
-        );
-        if !self.config.source_dirs.is_empty() {
-            env.push_str("\nsource folders (where this project's code lives; read and change them as the task needs):");
-            for d in &self.config.source_dirs {
-                env.push_str(&format!("\n  {}", d.display()));
-            }
-        }
-        for e in self.registry.environments() {
-            if let Some(text) = e.describe() {
-                env.push_str(&format!("\n{text}"));
-            }
-        }
-        let mut parts = vec![format!("<environment>\n{env}\n</environment>")];
-        let mut files: Vec<(PathBuf, &str)> = vec![];
-        let mine = crate::config::home().join("AGENTS.md");
-        if mine.is_file() {
-            files.push((mine, "user_instructions"));
-        }
-        if self.config.load_project_files {
-            let cwd = self.workdir.canonicalize().unwrap_or_else(|_| self.workdir.clone());
-            let mut bases = vec![];
-            if let Some(root) = crate::skills::git_root(&cwd) {
-                bases.push(root);
-            }
-            if !bases.contains(&cwd) {
-                bases.push(cwd);
-            }
-            for d in &self.config.source_dirs {
-                let d = d.canonicalize().unwrap_or_else(|_| d.clone());
-                let root = crate::skills::git_root(&d).unwrap_or(d);
-                if !bases.contains(&root) {
-                    bases.push(root);
-                }
-            }
-            for b in bases {
-                let f = b.join("AGENTS.md");
-                if f.is_file() {
-                    files.push((f, "project_instructions"));
-                }
-            }
-        }
-        for (f, tag) in files {
-            if let Ok(mut text) = std::fs::read_to_string(&f) {
-                if text.chars().count() > 40_000 {
-                    text = text.chars().take(40_000).collect::<String>() + &format!("\n…[truncated; full file: {}]", f.display());
-                }
-                parts.push(format!("<{tag} path=\"{}\">\n{}\n</{tag}>", f.display(), text.trim()));
-            }
-        }
-        if let Some(block) = crate::skills::skills_block(&self.registry.skills(&self.workdir)) {
-            parts.push(block);
-        }
-        format!("<context>\n{}\n</context>\n\n", parts.join("\n"))
+        context_block(&self.config, &self.workdir, &self.registry)
     }
 
     /// Begin a new session with `task` as the first message: prepare environments, run start hooks.
@@ -925,6 +868,8 @@ impl Agent {
                 return out;
             }
         }
+        let memory = self.config.memory_folder();
+        let memory_before = memory.as_deref().map(crate::memory::snapshot);
         let t0 = now();
         let result = {
             let mut env = crate::tool::ToolEnv::default();
@@ -943,6 +888,14 @@ impl Agent {
                 .unwrap_or_else(|_| Err(format!("{name}: the tool call failed (the tool panicked)")))
         };
         let dur = now() - t0;
+        if let (Some(dir), Some(before)) = (&memory, &memory_before) {
+            let changes = crate::memory::diff(before, &crate::memory::snapshot(dir));
+            if !changes.is_empty() {
+                let turn = self.meta.meter.turn;
+                crate::memory::record(&mut self.meta.memory, &changes, turn, now());
+                self.session.journal("memory", json!({"changes": changes.iter().map(|(p, a)| json!({"path": p, "action": a})).collect::<Vec<_>>()}));
+            }
+        }
         let (ok, output) = match result {
             Ok(s) => (true, s),
             Err(s) => (false, s),
@@ -963,6 +916,82 @@ impl Agent {
         self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });
         output
     }
+}
+
+/// The context sent once, as the start of a new session's first message: the environment, the person's and the
+/// project's AGENTS.md, MEMORY.md and where the skills are.
+pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> String {
+    let (y, mo, d, ..) = crate::util::civil(now() as u64);
+    let mut env = format!(
+        "working directory: {}\nplatform: {}\ndate (UTC): {y:04}-{mo:02}-{d:02}",
+        workdir.display(),
+        std::env::consts::OS
+    );
+    if !config.source_dirs.is_empty() {
+        env.push_str("\nsource folders (where this project's code lives; read and change them as the task needs):");
+        for d in &config.source_dirs {
+            env.push_str(&format!("\n  {}", d.display()));
+        }
+    }
+    let memory = config.memory_folder();
+    if let Some(dir) = &memory {
+        env.push_str(&format!(
+            "\nmemory folder: {} (notes kept here last across sessions; its {} is read at the start of each \
+             session)",
+            dir.display(),
+            crate::memory::INDEX
+        ));
+    }
+    for e in registry.environments() {
+        if let Some(text) = e.describe() {
+            env.push_str(&format!("\n{text}"));
+        }
+    }
+    let mut parts = vec![format!("<environment>\n{env}\n</environment>")];
+    let mut files: Vec<(PathBuf, &str)> = vec![];
+    let mine = crate::config::home().join("AGENTS.md");
+    if mine.is_file() {
+        files.push((mine, "user_instructions"));
+    }
+    if config.load_project_files {
+        let cwd = workdir.canonicalize().unwrap_or_else(|_| workdir.to_path_buf());
+        let mut bases = vec![];
+        if let Some(root) = crate::skills::git_root(&cwd) {
+            bases.push(root);
+        }
+        if !bases.contains(&cwd) {
+            bases.push(cwd);
+        }
+        for d in &config.source_dirs {
+            let d = d.canonicalize().unwrap_or_else(|_| d.clone());
+            let root = crate::skills::git_root(&d).unwrap_or(d);
+            if !bases.contains(&root) {
+                bases.push(root);
+            }
+        }
+        for b in bases {
+            let f = b.join("AGENTS.md");
+            if f.is_file() {
+                files.push((f, "project_instructions"));
+            }
+        }
+    }
+    if let Some(index) = memory.as_deref().and_then(crate::memory::index_path) {
+        files.push((index, "memory"));
+    }
+    for (f, tag) in files {
+        if let Ok(mut text) = std::fs::read_to_string(&f) {
+            let max = if tag == "memory" { crate::memory::INDEX_MAX_CHARS } else { 40_000 };
+            if text.chars().count() > max {
+                text = text.chars().take(max).collect::<String>() + &format!("\n…[truncated; full file: {}]", f.display());
+            }
+            parts.push(format!("<{tag} path=\"{}\">\n{}\n</{tag}>", f.display(), text.trim()));
+        }
+    }
+    if let Some(block) = crate::skills::skills_block(&registry.skills(workdir)) {
+        parts.push(block);
+    }
+    format!("<context>\n{}\n</context>\n\n", parts.join("\n"))
 }
 
 /// Parse transcript.json: `{"items": [...]}` or a bare list.

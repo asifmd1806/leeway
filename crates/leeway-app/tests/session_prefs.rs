@@ -65,7 +65,10 @@ fn suggestions_and_archiving_follow_the_settings() {
     call("new_session", json!({"workdir": workdir})).unwrap();
     call("send_message", json!({"text": "an old question"})).unwrap();
     let old = until(&rx, "turn_end").into_iter().find(|e| e["kind"] == "session").unwrap()["id"].as_str().unwrap().to_string();
-    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+    // Only the activity panel's report follows the turn, no suggestion.
+    while let Ok(ev) = rx.recv_timeout(Duration::from_millis(300)) {
+        assert_eq!(ev["kind"], "activity", "{ev}");
+    }
     assert_eq!(model.requests().len(), 3);
 
     // Make the second session look 40 days quiet; archiving after 30 days hides it, but not the first.

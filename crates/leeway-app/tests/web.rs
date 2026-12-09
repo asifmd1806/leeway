@@ -133,6 +133,19 @@ fn serve_a_session_over_http() {
     }
     assert_eq!(std::fs::read_to_string(work.join("made.txt")).unwrap().trim(), "hi");
 
+    // The activity panel's report: the session's folder and its context, counted by kind.
+    let (st, a) = fetch(addr, "POST", "/api/session_activity", &ok, "");
+    assert_eq!(st, 200, "{a}");
+    let a: Value = serde_json::from_str(&a).unwrap();
+    assert_eq!(a["workdir"], json!(work));
+    assert!(a["session_id"].is_string());
+    let cats: Vec<&str> = a["context"]["categories"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap()).collect();
+    assert_eq!(cats, ["system_prompt", "system_tools", "mcp_tools", "mcp_instructions", "memory_files", "skills", "environment", "messages"]);
+    assert_eq!(a["context"]["system_tools"][0]["name"], "bash");
+    let (st, js) = fetch(addr, "GET", "/activity.js", &[("Host", &host)], "");
+    assert_eq!(st, 200);
+    assert!(js.contains("function renderActivity"));
+
     // Undo takes the message back, and the file with it.
     let (st, _) = fetch(addr, "POST", "/api/undo", &ok, "");
     assert_eq!(st, 200);

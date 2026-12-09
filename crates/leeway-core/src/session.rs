@@ -38,6 +38,10 @@ pub struct Meta {
     /// The project the session belongs to (an id in `~/.leeway/projects.json`, see [`crate::project`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Files in the memory folder that the session's tool calls created, changed or removed (see
+    /// [`crate::memory`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub memory: Vec<crate::memory::MemoryChange>,
 }
 
 impl Default for Meta {
@@ -55,6 +59,7 @@ impl Default for Meta {
             version: crate::VERSION.into(),
             forked_from: None,
             project: None,
+            memory: Vec::new(),
         }
     }
 }

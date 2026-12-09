@@ -67,6 +67,31 @@ Settings > Session has the choices about sessions:
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
   are kept: tick Archived in the sessions sidebar to see them and bring one back.
 
+## Activity panel
+
+The panel button at the right of a session's header (Ctrl+Alt+B, Cmd+Alt+B on a Mac) shows or hides the activity
+panel on the right. The app remembers whether it was open. On a narrow window it lies over the transcript. It has
+four parts, each of which folds:
+
+- **Instructions:** each `AGENTS.md` sent at the start of the session, yours (`~/.leeway/AGENTS.md`) or the
+  project's (the working folder, its git root and each source folder), with its size. Open one to read what was
+  sent.
+- **Memory:** the files in the [memory folder](configuration.md#memory) that the agent created, changed or removed in
+  this session, newest first, with the turn and size of each.
+- **Working folder:** the session's working folder and its source folders, each with a copy button.
+- **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
+  tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
+  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools, memory
+  files, skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list
+  is empty.
+
+The sizes are estimates at about four characters a token, counted on the text Leeway sends; the provider's own count
+for the last request is shown under the bar, and it is usually somewhat higher. The auto-compact buffer is the part
+of the window kept free so [compaction](configuration.md#compaction) can run: the window less the compaction
+threshold, shown only when compaction is on. Free space needs `context_window` in config.json. The panel is brought up
+to date when a turn ends, after undo or compaction, and when a session opens; it doesn't change during a turn. Before
+the first message of a new session, MCP servers haven't started, so their tools are not counted yet.
+
 ## The sidebar
 
 A thin rail of icons runs down the left edge. From the top:

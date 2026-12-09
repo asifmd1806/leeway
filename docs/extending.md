@@ -167,6 +167,9 @@ the middle, and the full text is kept under `log/outputs/`. Registering a tool w
 `Registry::remove_tool` removes one; the tools offered to the model follow the registry. The default prompt names
 only bash (`Tool: bash.`). To name every registered tool, put `{tool_names}` in a session's prompt.md.
 
+A tool that stands for an MCP server's tool returns the server's name from `mcp_server()` (the default is `None`), so
+the activity panel counts it under MCP tools rather than the built-in tools.
+
 ## Provider
 
 ```rust
@@ -257,7 +260,9 @@ impl Evaluator for TestsPass {
 }
 ```
 
-Environments run once, before the first turn of a new session. Evaluators run after a headless run (`leeway -p`);
+Environments run once, before the first turn of a new session. An environment whose `describe()` text is about MCP
+servers, as code mode's is, returns `true` from `describes_mcp()`, so the activity panel counts that text as MCP
+server instructions. Evaluators run after a headless run (`leeway -p`);
 results go to `log/result.md` and the journal.
 
 ## Testing

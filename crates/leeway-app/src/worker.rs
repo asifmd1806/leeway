@@ -42,6 +42,9 @@ pub enum UiEvent {
     History { entries: Vec<Entry>, meter: String },
     /// An undo or compaction finished; the session is ready for the next message.
     Idle { meter: String },
+    /// What the activity panel shows: the session's instructions, memory, folders and context use (see
+    /// [`leeway_core::activity`]). Sent when a session opens and after every turn, undo and compaction.
+    Activity { activity: Value },
     Error { message: String },
 }
 
@@ -80,6 +83,8 @@ pub struct Shared {
     pub suggest: Arc<AtomicBool>,
     /// A turn is running.
     pub busy: AtomicBool,
+    /// The latest activity report of the session, for the panel (see [`UiEvent::Activity`]).
+    pub activity: Mutex<Option<Value>>,
     pub emit: Emit,
 }
 
@@ -182,6 +187,13 @@ pub fn snapshot(agent: &Agent) -> (Vec<Entry>, String) {
     (entries, meter)
 }
 
+/// Work out the activity report, keep it for the panel's next ask, and send it to the window.
+pub fn publish_activity(agent: &Agent, shared: &Shared) {
+    let activity = serde_json::to_value(leeway_core::activity::report(agent)).unwrap_or(Value::Null);
+    *shared.activity.lock().unwrap_or_else(|e| e.into_inner()) = Some(activity.clone());
+    (shared.emit)(UiEvent::Activity { activity });
+}
+
 fn attach(agent: &mut Agent, shared: &Arc<Shared>) {
     let emit = shared.emit.clone();
     agent.set_observer(move |ev| emit(UiEvent::from(ev)));
@@ -193,6 +205,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
     let (mut agent, pending) = match start {
         Start::Resume(mut a) => {
             attach(&mut a, &shared);
+            publish_activity(&a, &shared);
             (Some(*a), None)
         }
         Start::New { config, workdir, project } => (None, Some((*config, workdir, project))),
@@ -270,11 +283,15 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
                 emit(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
                 shared.busy.store(false, Ordering::SeqCst);
+                publish_activity(a, &shared);
                 if status.ok() && shared.suggest.load(Ordering::SeqCst) {
                     suggest(a, &shared);
                 }
             }
-            Err(e) => emit(UiEvent::Error { message: format!("{e:#}") }),
+            Err(e) => {
+                emit(UiEvent::Error { message: format!("{e:#}") });
+                publish_activity(a, &shared);
+            }
         }
         shared.busy.store(false, Ordering::SeqCst);
     }
@@ -289,6 +306,9 @@ fn suggest(a: &mut Agent, shared: &Shared) {
 }
 
 fn idle(agent: &Option<Agent>, shared: &Shared) {
+    if let Some(a) = agent {
+        publish_activity(a, shared);
+    }
     let meter = agent
         .as_ref()
         .map(|a| a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s))

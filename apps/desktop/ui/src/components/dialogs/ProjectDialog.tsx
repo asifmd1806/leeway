@@ -25,6 +25,7 @@ const schema = z.object({
   sources: z.array(z.object({ path: z.string() })),
   allWorkbenches: z.boolean(),
   workbenches: z.array(z.string()),
+  section: z.string(),
 });
 type Form = z.infer<typeof schema>;
 
@@ -48,13 +49,14 @@ export function ProjectDialog() {
         </>
       }
     >
-      {dlg && <ProjectForm project={p} onDone={close} />}
+      {dlg && <ProjectForm project={p} section={dlg.section || null} onDone={close} />}
     </Dialog>
   );
 }
 
-function ProjectForm({ project: p, onDone }: { project: Project | null; onDone: () => void }) {
+function ProjectForm({ project: p, section, onDone }: { project: Project | null; section: string | null; onDone: () => void }) {
   const s = useApp.getState();
+  const sections = useApp((st) => st.sections);
   const form = useForm<Form>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -63,6 +65,7 @@ function ProjectForm({ project: p, onDone }: { project: Project | null; onDone: 
       sources: (p ? p.sources : []).map((f) => ({ path: folderLabel(f) })),
       allWorkbenches: !(p && Array.isArray(p.workbenches)),
       workbenches: p && Array.isArray(p.workbenches) ? p.workbenches : [],
+      section: (p ? p.section : section) || "",
     },
   });
   const { register, handleSubmit, control, setValue, getValues, formState } = form;
@@ -73,10 +76,11 @@ function ProjectForm({ project: p, onDone }: { project: Project | null; onDone: 
     const sources = f.sources.map((x) => x.path.trim()).filter(Boolean).map(local);
     // null: every installed workbench; otherwise the ticked names.
     const workbenches = f.allWorkbenches ? null : f.workbenches;
+    const section = f.section || null;
     try {
       const row = p
-        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: local(f.workdir.trim()), sources, workbenches } })
-        : await invoke<Project>("create_project", { name: f.name, workdir: local(f.workdir.trim()), sources, workbenches });
+        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: local(f.workdir.trim()), sources, workbenches, section } })
+        : await invoke<Project>("create_project", { name: f.name, workdir: local(f.workdir.trim()), sources, workbenches, section });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
       await refreshProjects();
@@ -121,6 +125,20 @@ function ProjectForm({ project: p, onDone }: { project: Project | null; onDone: 
           </Tip>
         </div>
       </div>
+      {!!sections.length && (
+        <label className="flex flex-col gap-1.5">
+          <span className="font-semibold">Section</span>
+          <span className="text-[12.5px] text-text-2">Where the project is listed in the sidebar.</span>
+          <select className="field" aria-label="Section" {...register("section")}>
+            <option value="">No section</option>
+            {sections.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <Sources form={form} />
       <Workbenches form={form} control={control} />
       {(error || firstError) && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>}

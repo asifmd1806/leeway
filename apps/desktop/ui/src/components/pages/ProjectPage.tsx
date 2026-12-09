@@ -1,107 +1,302 @@
-import { Pencil, Plus } from "lucide-react";
-import { ArchiveRowButton } from "@/components/shell/SessionRow";
+import { Archive, ArchiveRestore, FolderOpen, Pencil, Pin, Plus, Search, Trash2, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChatMenu, InlineName } from "@/components/shell/SessionRow";
 import { Button } from "@/components/ui/button";
-import { Caption, Tag } from "@/components/ui/misc";
+import { Caption, CopyButton, Segmented, Tag } from "@/components/ui/misc";
+import { Tip } from "@/components/ui/tip";
+import { CAN_OPEN_FOLDERS, invoke } from "@/lib/transport";
+import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
-import type { Project } from "@/lib/types";
-import { newChatIn, resume, showPage, useApp } from "@/store/app";
-import { BackButton, BackToChat, PageHead, PageWrap } from "./common";
+import type { Project, SessionRow } from "@/lib/types";
+import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp } from "@/store/app";
+import { BackButton, BackToChat } from "./common";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 
-// One project: its folders and its chats.
+type Which = "active" | "archived" | "all";
+const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
+
+// One project: its chats as a list (search, select, archive, delete), and its folders in a details panel beside it.
 export function ProjectPage({ p }: { p: Project }) {
   const chats = useApp((s) => s.chats);
-  const open = useApp((s) => s.sessionId);
-  const showArchived = useApp((s) => s.showArchivedChats);
-  const all = chats.filter((c) => c.project === p.id);
-  const archived = all.filter((c) => c.archived);
-  const rows = showArchived ? all : all.filter((c) => !c.archived);
-  const marks = (
-    <>
-      {p.pinned && <Tag>pinned</Tag>}
-      {p.archived && <Tag>archived</Tag>}
-    </>
-  );
+  const sections = useApp((s) => s.sections);
+  const [query, setQuery] = useState("");
+  const [which, setWhich] = useState<Which>("active");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // A new project or a new filter starts with nothing picked.
+  useEffect(() => setPicked(new Set()), [p.id, which]);
+
+  const q = query.trim().toLowerCase();
+  const mine = chats.filter((c) => c.project === p.id);
+  const archivedCount = mine.filter((c) => c.archived).length;
+  const rows = mine
+    .filter((c) => (which === "all" ? true : which === "archived" ? c.archived : !c.archived))
+    .filter((c) => !q || has(c.title || c.id, q));
+  // Only rows still on screen count as picked (a search may hide some).
+  const chosen = rows.filter((r) => picked.has(r.id));
+  const allPicked = !!rows.length && chosen.length === rows.length;
+  const pick = (id: string, on: boolean) =>
+    setPicked((s) => {
+      const n = new Set(s);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  const clear = () => setPicked(new Set());
+  const ids = chosen.map((r) => r.id);
+  const section = sections.find((s) => s.id === p.section);
+
   return (
-    <PageWrap>
-      <div className="flex flex-wrap gap-1.5">
-        <BackButton onClick={() => showPage({ kind: "all" })}>All projects</BackButton>
-        <BackToChat />
+    <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
+      <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
+        <div className="flex flex-wrap gap-1.5">
+          <BackButton onClick={() => showPage({ kind: "all" })}>All projects</BackButton>
+          <BackToChat />
+        </div>
+        <header className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="m-0 flex flex-wrap items-center gap-2 text-[22px] font-semibold tracking-[-.015em] [overflow-wrap:anywhere]">
+              {p.name}
+              {p.pinned && <Pin aria-label="Pinned" className="size-4 text-text-3" />}
+              {p.archived && <Tag>archived</Tag>}
+            </h1>
+            <p className="m-0 text-[12.5px] text-text-3">
+              {plural(p.chats, "chat", "chats")}
+              {archivedCount ? `, ${archivedCount} archived` : ""} · active {ago(p.last_active)}
+            </p>
+          </div>
+          <span className="flex-1" />
+          <Button variant="primary" onClick={() => void newChatIn(p.id)}>
+            <Plus />
+            New chat
+          </Button>
+          <ProjectMenu p={p} outlined />
+        </header>
+
+        <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[900px]:grid-cols-1">
+          <section aria-label="Chats" className="flex min-w-0 flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex min-w-[200px] flex-1 items-center gap-[7px] rounded-sm border border-border-strong bg-bg px-[9px] text-text-3 focus-within:border-text">
+                <Search className="size-4 shrink-0" />
+                <input
+                  type="search"
+                  value={query}
+                  placeholder={`Search ${p.name}'s chats`}
+                  aria-label="Search this project's chats"
+                  spellCheck={false}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && query) {
+                      e.preventDefault();
+                      setQuery("");
+                    }
+                  }}
+                  className="flex-1 border-0 bg-transparent py-[7px] text-text outline-none"
+                />
+              </label>
+              <Segmented<Which>
+                label="Which chats"
+                value={which}
+                onChange={setWhich}
+                options={[
+                  { value: "active", label: "Active" },
+                  { value: "archived", label: `Archived${archivedCount ? ` (${archivedCount})` : ""}` },
+                  { value: "all", label: "All" },
+                ]}
+              />
+            </div>
+
+            <div className="overflow-hidden rounded-md border border-border">
+              <div className={cn("flex min-h-[42px] items-center gap-2.5 border-b border-border bg-side px-3.5 py-1.5", chosen.length && "bg-surface-2")}>
+                <input
+                  type="checkbox"
+                  className="m-0"
+                  aria-label={allPicked ? "Unselect every chat" : "Select every chat shown"}
+                  disabled={!rows.length}
+                  checked={allPicked}
+                  ref={(el) => {
+                    if (el) el.indeterminate = !!chosen.length && !allPicked;
+                  }}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())}
+                />
+                {chosen.length ? (
+                  <>
+                    <span className="text-[12.5px] font-semibold">{chosen.length} selected</span>
+                    <span className="flex-1" />
+                    {chosen.some((r) => !r.archived) && (
+                      <Bulk onClick={() => void archiveChats(chosen.filter((r) => !r.archived).map((r) => r.id), true).then(clear)}>
+                        <Archive />
+                        Archive
+                      </Bulk>
+                    )}
+                    {chosen.some((r) => r.archived) && (
+                      <Bulk onClick={() => void archiveChats(chosen.filter((r) => r.archived).map((r) => r.id), false).then(clear)}>
+                        <ArchiveRestore />
+                        Bring back
+                      </Bulk>
+                    )}
+                    <Bulk danger onClick={() => void deleteChats(ids).then((gone) => gone.length && clear())}>
+                      <Trash2 />
+                      Delete
+                    </Bulk>
+                    <Button variant="ghost" size="icon" aria-label="Clear the selection" className="p-1" onClick={clear}>
+                      <X />
+                    </Button>
+                  </>
+                ) : (
+                  <span className="text-[12.5px] text-text-3">
+                    {q ? `${plural(rows.length, "chat matches", "chats match")}` : plural(rows.length, "chat", "chats")}
+                  </span>
+                )}
+              </div>
+              <ul className="[&>li+li]:border-t [&>li+li]:border-border">
+                {!rows.length && (
+                  <li className="px-3.5 py-6 text-center text-text-3">
+                    {q
+                      ? "No chats match."
+                      : which === "archived"
+                        ? "No archived chats."
+                        : which === "active" && archivedCount
+                          ? "Every chat here is archived."
+                          : "No chats yet. Start one with New chat."}
+                  </li>
+                )}
+                {rows.map((r) => (
+                  <ChatLine key={r.id} r={r} picked={picked.has(r.id)} selecting={!!chosen.length} onPick={(on) => pick(r.id, on)} />
+                ))}
+              </ul>
+            </div>
+          </section>
+
+          <Details p={p} section={section?.name} />
+        </div>
       </div>
-      <PageHead title={p.name} sub={p.pinned || p.archived ? <div className="flex gap-1.5">{marks}</div> : null}>
-        <Button variant="primary" onClick={() => void newChatIn(p.id)}>
-          <Plus />
-          New chat
-        </Button>
-        <Button onClick={() => openProjectDialog(p)}>
-          <Pencil />
+    </div>
+  );
+}
+
+function Bulk({ children, onClick, danger }: { children: ReactNode; onClick: () => void; danger?: boolean }) {
+  return (
+    <Button variant={danger ? "danger" : "outline"} size="sm" onClick={onClick} className="[&_svg]:size-[14px]">
+      {children}
+    </Button>
+  );
+}
+
+function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boolean; selecting: boolean; onPick: (on: boolean) => void }) {
+  const open = useApp((s) => s.sessionId === r.id);
+  const renaming = useApp((s) => s.editing === `chat:${r.id}`);
+  const title = r.title || r.id;
+  const cost = r.cost == null ? "" : ` · $${r.cost.toFixed(2)}`;
+  return (
+    <li
+      role="link"
+      tabIndex={0}
+      title={r.id}
+      onClick={() => (selecting ? onPick(!picked) : void resume(r.id))}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) void resume(r.id);
+      }}
+      className={cn("group flex cursor-pointer items-center gap-3 py-2.5 pl-3.5 pr-2 hover:bg-side", (picked || open) && "bg-side")}
+    >
+      <input
+        type="checkbox"
+        className={cn("m-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100", (picked || selecting) && "opacity-100")}
+        aria-label={`Select ${title}`}
+        checked={picked}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => onPick(e.target.checked)}
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {renaming ? (
+          <InlineName value={title} label={`New name for ${title}`} onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameRow(r, v))} />
+        ) : (
+          <span className={cn("flex min-w-0 items-center gap-1.5 font-medium", r.archived && "text-text-3")}>
+            {r.pinned && <Pin aria-label="Pinned" className="size-[11px] shrink-0 text-text-2" />}
+            <span className="truncate">{title}</span>
+            {open && <Tag className="shrink-0">open</Tag>}
+          </span>
+        )}
+        <span className="text-[11.5px] text-text-3">
+          {ago(r.updated)} · {plural(r.turns, "turn", "turns")}
+          {cost} · {r.archived ? "archived" : r.status}
+        </span>
+      </div>
+      <span className="opacity-0 focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100">
+        <ChatMenu row={r} />
+      </span>
+    </li>
+  );
+}
+
+// The details panel: where the project's sessions start, where its code lives, and the rest of its settings.
+function Details({ p, section }: { p: Project; section?: string }) {
+  const wd = folderLabel(p.workdir);
+  return (
+    <aside aria-label="Project details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
+      <div className="flex items-center">
+        <Caption>Details</Caption>
+        <span className="flex-1" />
+        <Button variant="ghost" size="sm" onClick={() => openProjectDialog(p)}>
+          <Pencil className="size-[13px]" />
           Edit
         </Button>
-        <ProjectMenu p={p} outlined />
-      </PageHead>
-      <section className="grid grid-cols-2 gap-3 max-[700px]:grid-cols-1">
-        <div className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border px-3.5 py-3">
-          <Caption>Working folder</Caption>
-          <code className="font-code text-[12px] [overflow-wrap:anywhere]">{folderLabel(p.workdir)}</code>
-          <span className="text-[12.5px] text-text-3">Sessions start here.</span>
-        </div>
-        <div className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border px-3.5 py-3">
-          <Caption>Source folders</Caption>
-          {p.sources.length ? (
-            <ul className="flex flex-col gap-1">
-              {p.sources.map((f, i) => (
-                <li key={i} className="font-code text-[12px] [overflow-wrap:anywhere]">
-                  {folderLabel(f)}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <span className="text-[12.5px] text-text-3">None yet. Edit the project to add the folders its code lives in.</span>
-          )}
-        </div>
-      </section>
-      <section className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between px-0.5">
-          <Caption>Chats</Caption>
-          {archived.length ? (
-            <label className="flex cursor-pointer items-center gap-[5px] text-[12px] text-text-3">
-              <input type="checkbox" className="m-0" checked={showArchived} onChange={(e) => useApp.setState({ showArchivedChats: e.target.checked })} /> Show
-              archived ({archived.length})
-            </label>
-          ) : null}
-        </div>
-        <ul className="overflow-hidden rounded-md border border-border [&>li+li]:border-t [&>li+li]:border-border">
-          {!rows.length && (
-            <li className="px-3.5 py-2.5 text-text-3">{archived.length ? "Every chat here is archived." : "No chats yet. Start one with New chat."}</li>
-          )}
-          {rows.map((r) => {
-            const cost = r.cost == null ? "" : ` · $${r.cost.toFixed(2)}`;
-            return (
-              <li
-                key={r.id}
-                role="link"
-                tabIndex={0}
-                title={r.id}
-                onClick={() => void resume(r.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void resume(r.id);
-                }}
-                className={cn("group relative flex cursor-pointer items-center py-2.5 pl-3.5 pr-10 hover:bg-side", r.id === open && "bg-side")}
-              >
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className={cn("truncate font-medium", r.archived && "text-text-3")}>{r.title || r.id}</span>
-                  <span className="text-[11.5px] text-text-3">
-                    {ago(r.updated)} · {plural(r.turns, "turn", "turns")}
-                    {cost} · {r.archived ? "archived" : r.status}
-                  </span>
-                </div>
-                <ArchiveRowButton row={r} />
+      </div>
+      <Detail label="Working folder" help="Sessions start here.">
+        <FolderLine project={p.id} path={wd} />
+      </Detail>
+      <Detail label={`Source folders${p.sources.length ? ` (${p.sources.length})` : ""}`} help={p.sources.length ? "The agent is told about each one." : undefined}>
+        {p.sources.length ? (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {p.sources.map((f, i) => (
+              <li key={i}>
+                <FolderLine project={p.id} path={folderLabel(f)} />
               </li>
-            );
-          })}
-        </ul>
-      </section>
-    </PageWrap>
+            ))}
+          </ul>
+        ) : (
+          <span className="text-[12.5px] text-text-3">None yet. Edit the project to add the folders its code lives in.</span>
+        )}
+      </Detail>
+      <Detail label="Section">
+        <span className="text-[13px]">{section || <span className="text-text-3">None</span>}</span>
+      </Detail>
+      <Detail label="Workbenches">
+        <span className="text-[13px]">{Array.isArray(p.workbenches) ? p.workbenches.join(", ") || <span className="text-text-3">None</span> : "Every installed one"}</span>
+      </Detail>
+    </aside>
+  );
+}
+
+function Detail({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-[12px] font-semibold text-text-2">{label}</span>
+      {children}
+      {help && <span className="text-[11.5px] text-text-3">{help}</span>}
+    </div>
+  );
+}
+
+function FolderLine({ project, path }: { project: string; path: string }) {
+  return (
+    <div className="group flex min-w-0 items-start gap-1">
+      <code className="min-w-0 flex-1 font-code text-[12px] [overflow-wrap:anywhere]">{path}</code>
+      <span className="flex shrink-0 opacity-60 group-hover:opacity-100">
+        <CopyButton value={path} />
+        {CAN_OPEN_FOLDERS && (
+          <Tip label="Open the folder">
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label="Open the folder"
+              onClick={() => invoke("open_project_folder", { id: project, path }).catch((e) => toast(String(e), 6000))}
+            >
+              <FolderOpen />
+            </Button>
+          </Tip>
+        )}
+      </span>
+    </div>
   );
 }

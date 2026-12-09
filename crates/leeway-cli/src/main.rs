@@ -103,6 +103,22 @@ enum WorkbenchCmd {
 }
 
 #[derive(Subcommand, Debug)]
+enum SectionCmd {
+    /// The sections, in order, with the projects in each.
+    List,
+    /// Add a section at the bottom.
+    Add { name: String },
+    /// Rename a section (by its name or id).
+    Rename { section: String, name: String },
+    /// Put a section at a place in the list: 1 is the top.
+    Move { section: String, position: usize },
+    /// Remove a section. Its projects stay, without a section.
+    Remove { section: String },
+    /// File a project (by name or id) under a section, or take it out of its section with no SECTION.
+    File { project: String, section: Option<String> },
+}
+
+#[derive(Subcommand, Debug)]
 enum Cmd {
     /// List sessions (this directory's, or --all).
     Sessions {
@@ -116,6 +132,11 @@ enum Cmd {
         /// Include archived projects.
         #[arg(long)]
         all: bool,
+    },
+    /// Sections: named groups of projects in the sidebar of the desktop and web apps.
+    Sections {
+        #[command(subcommand)]
+        action: Option<SectionCmd>,
     },
     /// The skills a session started here is told about.
     Skills,
@@ -384,6 +405,56 @@ fn new_config(cli: &Cli) -> anyhow::Result<Config> {
     Ok(cfg)
 }
 
+/// `leeway sections`: list, add, rename, move and remove sections, and file projects under them.
+fn section_cmd(action: &SectionCmd) -> anyhow::Result<i32> {
+    use leeway_core::project::{default_path, Edit, Projects};
+    let path = default_path();
+    let mut store = Projects::load(&path)?;
+    match action {
+        SectionCmd::List => {
+            if store.sections.is_empty() {
+                println!("No sections. Add one with `leeway sections add NAME`, or in the app's sidebar.");
+            }
+            for (i, s) in store.sections.iter().enumerate() {
+                let names: Vec<&str> =
+                    store.projects.iter().filter(|p| p.section.as_deref() == Some(s.id.as_str())).map(|p| p.name.as_str()).collect();
+                println!("{}. {}  ({})", i + 1, s.name, s.id);
+                for n in names {
+                    println!("   {n}");
+                }
+            }
+            return Ok(0);
+        }
+        SectionCmd::Add { name } => {
+            let s = store.create_section(name)?;
+            println!("Added section {} ({}).", s.name, s.id);
+        }
+        SectionCmd::Rename { section, name } => {
+            let s = store.rename_section(section, name)?;
+            println!("Renamed the section to {}.", s.name);
+        }
+        SectionCmd::Move { section, position } => {
+            store.move_section(section, position.saturating_sub(1))?;
+            println!("Moved {}.", store.find_section(section)?.name);
+        }
+        SectionCmd::Remove { section } => {
+            let name = store.find_section(section)?.name.clone();
+            let n = store.remove_section(section)?;
+            println!("Removed section {name}; {n} project(s) in it now have no section.");
+        }
+        SectionCmd::File { project, section } => {
+            let id = store.find(project)?.id.clone();
+            let p = store.update(&id, Edit { section: Some(section.clone()), ..Edit::default() })?;
+            match store.section_of(&p) {
+                Some(s) => println!("{} is now in {}.", p.name, s.name),
+                None => println!("{} is now in no section.", p.name),
+            }
+        }
+    }
+    store.save(&path)?;
+    Ok(0)
+}
+
 /// `leeway workbench`: list, install or remove workbenches.
 fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
     use leeway_core::workbench;
@@ -497,7 +568,19 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 println!("No projects{}. Make one in the desktop app or `leeway serve`.", if *all { "" } else { " (try --all)" });
             }
             let sessions = Session::list(&root);
+            // Grouped as in the sidebar: each section in order, then the projects in none.
+            let mut shown = shown;
+            let place = |p: &leeway_core::project::Project| {
+                store.section_of(p).and_then(|s| store.sections.iter().position(|x| x.id == s.id)).unwrap_or(usize::MAX)
+            };
+            shown.sort_by_key(|p| place(p));
+            let mut heading: Option<Option<String>> = None;
             for p in shown {
+                let section = store.section_of(p).map(|s| s.name.clone());
+                if !store.sections.is_empty() && heading.as_ref() != Some(&section) {
+                    println!("[{}]", section.as_deref().unwrap_or("no section"));
+                    heading = Some(section);
+                }
                 let chats = sessions
                     .iter()
                     .filter(|(_, m)| m.project.as_ref() == Some(&p.id) && !store.is_archived(&m.session_id))
@@ -556,6 +639,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(Cmd::Plugin { action }) => {
             return plugin_cmd::run(action.as_ref().unwrap_or(&plugin_cmd::PluginCmd::List), &cwd);
         }
+        Some(Cmd::Sections { action }) => return section_cmd(action.as_ref().unwrap_or(&SectionCmd::List)),
         Some(Cmd::Workbench { action }) => return workbench_cmd(action.as_ref().unwrap_or(&WorkbenchCmd::List)),
         Some(Cmd::Providers) => {
             let cfg = new_config(&cli)?;
@@ -910,6 +994,11 @@ mod tests {
         assert!(Cli::try_parse_from(["leeway", "--project", "Billing", "--continue"]).is_err());
         assert!(Cli::try_parse_from(["leeway", "--project", "Billing", "-C", "/tmp"]).is_err());
         assert!(matches!(Cli::parse_from(["leeway", "projects", "--all"]).command, Some(Cmd::Projects { all: true })));
+        assert!(matches!(
+            Cli::parse_from(["leeway", "sections", "file", "Billing"]).command,
+            Some(Cmd::Sections { action: Some(SectionCmd::File { section: None, .. }) })
+        ));
+        assert!(matches!(Cli::parse_from(["leeway", "sections"]).command, Some(Cmd::Sections { action: None })));
     }
 
     #[test]

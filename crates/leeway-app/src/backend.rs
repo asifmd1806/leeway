@@ -9,7 +9,7 @@ use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
-use leeway_core::project::{self, Draft, Edit, Project, Projects};
+use leeway_core::project::{self, Draft, Edit, Project, Projects, Section};
 use leeway_core::session::Session;
 use leeway_core::workbench::{self, Workbench};
 use leeway_core::title::TitleSource;
@@ -181,6 +181,13 @@ pub struct ProjectRow {
     pub archived_chats: usize,
     /// When the project or its newest session last changed.
     pub last_active: f64,
+}
+
+/// What deleting several sessions did: the ids deleted, and those that could not be, with why.
+#[derive(Serialize, Default, Debug)]
+pub struct Deleted {
+    pub deleted: Vec<String>,
+    pub failed: Vec<(String, String)>,
 }
 
 /// A turn's hook stats, for the window.
@@ -613,6 +620,56 @@ impl Backend {
         })
     }
 
+    /// Archive or bring back several sessions. Returns how many changed; ids that match no session are skipped.
+    pub fn archive_sessions(&self, ids: &[String], archived: bool) -> Res<usize> {
+        let root = Session::root();
+        let sids: Vec<String> = ids
+            .iter()
+            .filter_map(|id| Session::find(&root, id.trim()).ok())
+            .filter_map(|s| s.load_meta().ok().map(|m| m.session_id))
+            .collect();
+        self.with_projects(|s| Ok(s.set_archived(sids.iter().map(String::as_str), archived)))
+    }
+
+    /// Delete several sessions for good, one by one as `delete_session` does; a session that can't be deleted (a
+    /// turn still running in it, say) is listed with why, and the rest are still deleted.
+    pub fn delete_sessions(&self, ids: &[String]) -> Res<Deleted> {
+        let mut out = Deleted::default();
+        for id in ids {
+            match self.delete_session(id) {
+                Ok(()) => out.deleted.push(id.clone()),
+                Err(e) => out.failed.push((id.clone(), e)),
+            }
+        }
+        Ok(out)
+    }
+
+    // ---- sections ---------------------------------------------------------------------------------------------------
+
+    /// The sidebar's sections, in the order they are shown.
+    pub fn list_sections(&self) -> Res<Vec<Section>> {
+        Ok(Projects::load(&project::default_path()).map_err(err)?.sections)
+    }
+
+    /// Add a section at the bottom.
+    pub fn create_section(&self, name: &str) -> Res<Section> {
+        self.with_projects(|s| s.create_section(name))
+    }
+
+    pub fn rename_section(&self, id: &str, name: &str) -> Res<Section> {
+        self.with_projects(|s| s.rename_section(id, name))
+    }
+
+    /// Put a section at `to` in the list (0 is the top).
+    pub fn move_section(&self, id: &str, to: usize) -> Res<()> {
+        self.with_projects(|s| s.move_section(id, to))
+    }
+
+    /// Take a section off the list; its projects stay, without a section. Returns how many it held.
+    pub fn remove_section(&self, id: &str) -> Res<usize> {
+        self.with_projects(|s| s.remove_section(id))
+    }
+
     fn open_session_id(&self) -> Option<String> {
         let open = self.open.lock().ok()?;
         let id = open.as_ref()?.shared.session_id.lock().ok()?.clone();
@@ -859,6 +916,23 @@ impl Backend {
         let activity = self.session_activity()?;
         let dir = crate::reveal::allowed(&activity, path)?;
         crate::reveal::open(&dir)
+    }
+
+    /// Open one of a project's own folders (its working folder or a source folder) in the file manager, from the
+    /// project's page. Only those exact folders may be opened, as `open_folder` allows only the open session's.
+    pub fn open_project_folder(&self, id: &str, path: &str) -> Res<()> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = store.get(id).ok_or_else(|| format!("no project {id:?}"))?;
+        let want = std::fs::canonicalize(path.trim()).map_err(|_| format!("{path} doesn't exist"))?;
+        let mine = std::iter::once(&p.workdir)
+            .chain(&p.sources)
+            .filter_map(|f| f.local_path())
+            .filter_map(|f| std::fs::canonicalize(f).ok())
+            .any(|f| f == want);
+        if !mine || !want.is_dir() {
+            return Err(format!("{path} is not one of {}'s folders", p.name));
+        }
+        crate::reveal::open(&want)
     }
 
     /// Settings' list of workbenches: the installed ones, then the ones that ship with Leeway.
@@ -1310,6 +1384,23 @@ impl Backend {
             id: String,
         }
         #[derive(Deserialize)]
+        struct Ids {
+            ids: Vec<String>,
+            #[serde(default)]
+            archived: bool,
+        }
+        #[derive(Deserialize)]
+        struct SectionName {
+            #[serde(default)]
+            id: String,
+            name: String,
+        }
+        #[derive(Deserialize)]
+        struct SectionMove {
+            id: String,
+            to: usize,
+        }
+        #[derive(Deserialize)]
         struct Name {
             name: String,
         }
@@ -1411,6 +1502,22 @@ impl Backend {
             }
             "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
             "archive_project_chats" => out(self.archive_project_chats(&arg::<Id>(&args)?.id)?),
+            "archive_sessions" => {
+                let a: Ids = arg(&args)?;
+                out(self.archive_sessions(&a.ids, a.archived)?)
+            }
+            "delete_sessions" => out(self.delete_sessions(&arg::<Ids>(&args)?.ids)?),
+            "list_sections" => out(self.list_sections()?),
+            "create_section" => out(self.create_section(&arg::<SectionName>(&args)?.name)?),
+            "rename_section" => {
+                let a: SectionName = arg(&args)?;
+                out(self.rename_section(&a.id, &a.name)?)
+            }
+            "move_section" => {
+                let a: SectionMove = arg(&args)?;
+                out(self.move_section(&a.id, a.to)?)
+            }
+            "remove_section" => out(self.remove_section(&arg::<Id>(&args)?.id)?),
             "resume_session" => out(self.resume_session(&arg::<Id>(&args)?.id)?),
             "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
             "undo" => out(self.undo()?),

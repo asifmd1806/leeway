@@ -1,4 +1,4 @@
-import { Bookmark, Command, Contrast, FolderKanban, Moon, PanelLeft, Plus, SlidersHorizontal, Sun } from "lucide-react";
+import { Command, Contrast, FolderKanban, Moon, PanelLeft, Plus, SlidersHorizontal, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
@@ -34,7 +34,7 @@ export function Rail() {
   return (
     <nav aria-label="Leeway" className="flex w-[52px] shrink-0 flex-col items-center gap-1 border-r border-border bg-side py-3">
       <div className="mb-1.5">
-        <RailButton label={`${sidebarOpen ? "Hide" : "Show"} sessions (${mod}B)`} active={sidebarOpen} onClick={toggleSidebar}>
+        <RailButton label={`${sidebarOpen ? "Hide" : "Show"} the sidebar (${mod}B)`} active={sidebarOpen} onClick={toggleSidebar}>
           <PanelLeft />
         </RailButton>
       </div>
@@ -43,9 +43,6 @@ export function Rail() {
       </RailButton>
       <RailButton label="Projects" active={page === "all" || page === "project"} onClick={() => railPage("all")}>
         <FolderKanban />
-      </RailButton>
-      <RailButton label="Bookmarks" active={page === "bookmarks"} onClick={() => railPage("bookmarks")}>
-        <Bookmark />
       </RailButton>
       <RailButton label={`Commands (${mod}K)`} onClick={() => useApp.setState({ palette: true })}>
         <Command />

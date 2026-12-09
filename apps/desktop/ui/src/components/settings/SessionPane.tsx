@@ -120,7 +120,7 @@ export function SessionPane() {
           <option value="90">After 90 days without activity</option>
         </select>
         <Help>
-          Archived sessions leave the sidebar; tick Archived in the sessions sidebar to see them and bring one back. The open session is never archived.
+          Archived sessions leave the sidebar. Show them with Show archived chats in the sidebar's ⋯ menu, or on a project's page, and bring one back from its ⋯ menu. The open session is never archived.
         </Help>
       </Setting>
     </div>

@@ -77,8 +77,8 @@ The ⋯ button at the right end of the bar opens the session's menu:
 
 - **Rename:** edit the title in place; Enter keeps it, Escape leaves it as it was. Double-clicking the title does the
   same. A title you type is never replaced by the model's, also when you rename a session while a turn is running.
-- **Pin** or **Unpin:** pinned sessions come first in the sessions sidebar, marked with a pin, and the header shows
-  the pin too.
+- **Pin** or **Unpin:** pinned sessions are listed under Pinned at the top of the sidebar, and the header shows the
+  pin too.
 - **Transcript view:** Normal, Thinking or Verbose for this session; the default from Settings is marked. See
   [Transcript view](#transcript-view).
 - **Archive** or **Bring back:** hides the session from the lists without deleting it; it stays open.
@@ -111,7 +111,7 @@ When a turn finishes, a row of small buttons appears under its last reply:
 
 ### Bookmarks
 
-The rail's **Bookmarks** button opens every saved reply, newest first, in the main column: the session's title and
+**Bookmarks** in the command list (Ctrl+K) opens every saved reply, newest first, in the main column: the session's title and
 project, when you saved it, the start of your message and the reply itself (long ones are cut short until you press
 Show all). Search looks through the replies, the messages, and the session titles and projects. **Open** resumes the
 session and scrolls to the reply; **Copy** copies it; the bin takes the bookmark off. A bookmark keeps its own copy of
@@ -135,7 +135,8 @@ Settings > Session has the choices about sessions:
   sessions straight away. Commands run with your permissions in the working folder; there is no sandbox.
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
-  are kept: tick Archived in the sessions sidebar to see them and bring one back.
+  are kept: tick Show archived chats in the sidebar's ⋯ menu, or pick Archived on a project's page, to see them and
+  bring one back.
 
 ## Activity panel
 
@@ -200,14 +201,30 @@ they would run, and they stay off until you press **Allow hooks**. Changes apply
 
 A thin rail of icons runs down the left edge. From the top:
 
-- **Sessions** (the sidebar icon) opens and closes the sessions sidebar: New session, the working folder and the list
-  of sessions, with switches for every folder's sessions and archived ones. It is closed when the app opens; Ctrl+B
-  (Cmd+B on macOS) does the same.
-- **New chat** starts a session in the project on screen or of the open session, or else in the working folder.
+- **Sidebar** opens and closes the sidebar (below). It is closed when the app opens; Ctrl+B (Cmd+B on macOS) does
+  the same.
+- **New chat** starts a session in the project on screen or of the open session, or else asks for a folder to work
+  in.
 - **Projects** opens the projects page in the main column. Pressing it again goes back to the open session.
-- **Bookmarks** opens your saved replies the same way. See [Bookmarks](#bookmarks).
-- **Commands** opens the command list (Ctrl+K, Cmd+K on a Mac).
+- **Commands** opens the command list (Ctrl+K, Cmd+K on a Mac), which also opens [Bookmarks](#bookmarks).
 - **Theme** and **Settings** sit at the bottom.
+
+The sidebar lists your chats the way you file them, top to bottom:
+
+- **Pinned:** chats you pinned, wherever they belong.
+- **Sections:** named groups you make, such as Work or Side projects, in the order you choose. Each holds projects.
+- **Projects:** the projects in no section.
+- **Other chats:** chats that belong to no project.
+
+Each project lists its chats under it, newest first (five, then Show more), and folds away with a click. Every chat
+shows only its name; its ⋯ menu on the right has **Rename** (in place: Enter keeps it, Escape drops it), **Pin**,
+**Archive** and **Delete** (after asking). Hovering a project shows + for a new chat in it and its ⋯ menu, which also
+has **Open project** and **Move to section**. Drag a project onto a section to file it there, or onto Projects to
+take it out. A section's ⋯ menu has New project here, Rename, Move up, Move down and Remove (its projects stay, in
+no section).
+
+The + at the top makes a new chat in a folder, a new project or a new section; the ⋯ beside it shows archived chats
+too, or opens the projects page. The search box filters chats and projects by name as you type.
 
 ## Projects
 
@@ -218,13 +235,17 @@ A project has a name, one **working folder** and any number of **source folders*
   first message, along with each one's `AGENTS.md`, and reads and changes them as the task needs. The working folder
   can be one of them, or a separate scratch folder.
 
-A project's page shows its folders and its chats, with New chat, Edit and a menu. The menu on a project, there or
-on its card, has:
+A project's page lists its chats, with a search box and Active, Archived and All views. Tick chats (or the box above
+the list for every chat shown) to **Archive**, **Bring back** or **Delete** them together; deleting asks first. Each
+chat also has the ⋯ menu the sidebar has. Beside the list, the **Details** panel shows the working folder and the
+source folders (with copy buttons, and in the desktop app open buttons), the section and the workbenches, with Edit.
+The menu on a project, on its page, its card or in the sidebar, has:
 
 - **New chat:** a session in the project's working folder, told about its source folders.
 - **Edit:** change the name, the folders or the [workbenches](#workbenches). Sessions already started keep the
   folders and workbenches they started with.
 - **Pin** or **Unpin:** pinned projects come first on the projects page, and show under Pinned.
+- **Move to section:** file the project under a section, or under none.
 - **Archive all chats:** hides the project's chats from the lists. Nothing is deleted, and "Show archived" brings
   them back.
 - **Archive** or **Restore:** an archived project leaves the active list and shows under Archived.
@@ -234,11 +255,11 @@ The projects page shows every project as a card, with New project, a search box 
 All views. The search matches project names and folders, and the titles of their chats; a card lists the chats that
 match, and clicking one opens it.
 
-Projects are kept in `~/.leeway/projects.json` (or `$LEEWAY_HOME/projects.json`), with the list of archived
-sessions; each session's `.state/meta.json` records the project it belongs to. Folders are stored with their kind
+Projects are kept in `~/.leeway/projects.json` (or `$LEEWAY_HOME/projects.json`), with the sections (`sections`, in
+order; a project's `section` is a section's id) and the list of archived sessions; each session's `.state/meta.json` records the project it belongs to. Folders are stored with their kind
 (`{"kind": "local", "path": ...}`), so folders on another computer over SSH can be added later without changing the
-file; for now only local folders are accepted. In the CLI, `leeway projects` lists them and `leeway --project NAME`
-starts a session in one (see the [CLI reference](cli.md)).
+file; for now only local folders are accepted. In the CLI, `leeway projects` lists them, `leeway sections` makes and
+files sections, and `leeway --project NAME` starts a session in one (see the [CLI reference](cli.md)).
 
 ## Appearance
 

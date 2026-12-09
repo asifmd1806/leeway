@@ -408,6 +408,66 @@ async function copyText(text) {
   }
 }
 
+// Small icon buttons beside a value: copy it, or show a folder in the file manager. Opening folders is the desktop
+// app's: the web app's server may be on another computer, so there the path is copied instead.
+const CAN_OPEN_FOLDERS = !WEB;
+
+function iconButton(icon, label, onClick) {
+  const b = el("button", "ghost icon act-btn");
+  b.type = "button";
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  b.appendChild(svgIcon(icon));
+  b.addEventListener("click", (e) => {
+    // Inside a <summary>, a press shouldn't also fold the section.
+    e.preventDefault();
+    e.stopPropagation();
+    onClick(b);
+  });
+  return b;
+}
+
+// Copies `text`; the icon turns into a tick for a moment to say it worked.
+function copyButton(text, what = "path") {
+  const label = `Copy the ${what}`;
+  return iconButton("copy", label, async (b) => {
+    await copyText(String(text));
+    b.replaceChildren(svgIcon("check"));
+    b.classList.add("done");
+    b.title = "Copied";
+    b.setAttribute("aria-label", "Copied");
+    clearTimeout(b.timer);
+    b.timer = setTimeout(() => {
+      b.replaceChildren(svgIcon("copy"));
+      b.classList.remove("done");
+      b.title = label;
+      b.setAttribute("aria-label", label);
+    }, 1400);
+  });
+}
+
+// Shows `dir` in the file manager (desktop app only; null in the web app). Only the open session's own folders open.
+function openFolderButton(dir, label = "Open the folder") {
+  if (!CAN_OPEN_FOLDERS || !dir) return null;
+  return iconButton("open", label, async () => {
+    try {
+      await invoke("open_folder", { path: String(dir) });
+    } catch (e) {
+      toast(String(e), 6000);
+    }
+  });
+}
+
+// The folder a file is in: "/a/b/c.md" → "/a/b", "C:\a\c.md" → "C:\a", "C:\c.md" → "C:\".
+function parentDir(path) {
+  const s = String(path);
+  const i = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
+  if (i < 0) return s;
+  if (i === 0) return s.slice(0, 1);
+  const dir = s.slice(0, i);
+  return /^[A-Za-z]:$/.test(dir) ? `${dir}\\` : dir;
+}
+
 // ---- text rendering ------------------------------------------------------------------------------------------------
 // Built with DOM nodes and textContent only, so nothing the model or a tool writes becomes markup.
 

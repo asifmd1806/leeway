@@ -268,18 +268,9 @@ function renderList(data, key) {
     if (it.detail) text.appendChild(el("div", "wb-detail", String(it.detail)));
     head.appendChild(text);
     if (it.path) {
-      const b = el("button", "icon ghost act-copy");
-      b.type = "button";
-      b.title = `Copy the path: ${it.path}`;
-      b.setAttribute("aria-label", "Copy the path");
-      b.appendChild(svgIcon("copy"));
-      b.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        copyText(String(it.path));
-        toast("Copied the path.");
-      });
-      head.appendChild(b);
+      const box = el("span", "act-actions");
+      box.append(...[openFolderButton(parentDir(it.path), "Open the folder it's in"), copyButton(it.path)].filter(Boolean));
+      head.appendChild(box);
     }
     if (it.body) {
       const id = `${key}/${it.title}`;
@@ -399,19 +390,10 @@ function structureFacts(s) {
   box.appendChild(f);
   if (s.path) {
     const line = el("div", "act-path-line");
-    const code = el("code");
+    const code = el("code", "act-tail");
     code.appendChild(el("bdi", null, s.path));
     code.title = s.path;
-    const b = el("button", "icon ghost act-copy");
-    b.type = "button";
-    b.title = "Copy the path";
-    b.setAttribute("aria-label", "Copy the path");
-    b.appendChild(svgIcon("copy"));
-    b.addEventListener("click", () => {
-      copyText(s.path);
-      toast("Copied the path.");
-    });
-    line.append(code, b);
+    line.append(code, ...[openFolderButton(parentDir(s.path), "Open the folder it's in"), copyButton(s.path)].filter(Boolean));
     box.appendChild(line);
   }
   return box;

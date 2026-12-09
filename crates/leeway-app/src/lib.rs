@@ -6,10 +6,12 @@
 //! * [`bookmarks`]: replies the person bookmarked, across sessions.
 //! * [`workbenches`]: the workbenches that ship with Leeway, for Settings to install.
 //! * [`web`]: the local web server for `leeway serve`.
+//! * [`reveal`]: open one of the session's folders in the file manager (desktop app only).
 
 pub mod backend;
 pub mod bookmarks;
 pub mod history;
+pub mod reveal;
 pub mod settings;
 pub mod web;
 pub mod workbenches;

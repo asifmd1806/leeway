@@ -105,18 +105,23 @@ function section(key, title, count, build) {
   return d;
 }
 
-function row(name, detail, right, tag) {
+// One line of a list: a name (cut to fit, its full text and `tip` on hover), a tag, a figure on the right and icon
+// buttons after it. Paths are cut from the start, so the file's own name stays in view.
+function row(name, { tip = null, sub = null, tag = null, right = null, actions = [], path = false, mono = false } = {}) {
   const r = el("div", "act-row");
-  const left = el("div", "act-row-text");
-  const top = el("div", "act-row-name");
-  top.appendChild(el("span", "act-name", name));
-  if (tag) top.appendChild(el("span", "tag", tag));
-  left.appendChild(top);
-  if (detail) {
-    left.appendChild(detail.path ? pathText("div", "act-detail act-tail", detail.path) : el("div", "act-detail", detail));
-  }
-  r.appendChild(left);
+  const label = path ? pathText("span", "act-name act-tail", name) : el("span", "act-name", name);
+  if (sub) label.appendChild(el("span", "act-sub", sub));
+  if (mono) label.classList.add("mono");
+  label.title = tip ? `${name}\n${tip}` : name;
+  r.appendChild(label);
+  if (tag) r.appendChild(el("span", "tag", tag));
   if (right != null) r.appendChild(el("span", "act-num", right));
+  const btns = actions.filter(Boolean);
+  if (btns.length) {
+    const box = el("span", "act-actions");
+    box.append(...btns);
+    r.appendChild(box);
+  }
   return r;
 }
 
@@ -132,7 +137,13 @@ function buildInstructions(body, a) {
   for (const f of a.instructions) {
     const d = el("details", "act-file");
     const s = el("summary");
-    s.appendChild(row(baseName(f.path), { path: f.path }, `${tokens(f.tokens)} tokens`, f.kind === "user" ? "yours" : "project"));
+    s.appendChild(row(baseName(f.path), {
+      tip: `${f.path}\nAbout ${tokens(f.tokens)} tokens`,
+      sub: baseName(parentDir(f.path)),
+      tag: f.kind === "user" ? "yours" : "project",
+      right: tokens(f.tokens),
+      actions: [openFolderButton(parentDir(f.path), "Open the folder it's in"), copyButton(f.path)],
+    }));
     d.appendChild(s);
     const pre = el("pre", "act-pre", f.text);
     d.appendChild(pre);
@@ -142,6 +153,13 @@ function buildInstructions(body, a) {
 
 const ACTIONS = { created: "new", updated: "changed", deleted: "removed" };
 
+// A file inside the memory folder, as a full path.
+function memoryPath(dir, rel) {
+  if (!dir) return rel;
+  const sep = /\\/.test(dir) && !/\//.test(dir) ? "\\" : "/";
+  return `${dir.replace(/[\\/]+$/, "")}${sep}${String(rel).split("/").join(sep)}`;
+}
+
 function buildMemory(body, a) {
   const m = a.memory;
   if (!m.enabled) {
@@ -150,43 +168,54 @@ function buildMemory(body, a) {
   }
   if (m.changes.length) {
     for (const c of m.changes) {
-      const size = c.tokens == null ? null : `${tokens(c.tokens)} tokens`;
-      body.appendChild(row(c.path, `turn ${c.turn}`, size, ACTIONS[c.action] || c.action));
+      const full = memoryPath(m.dir, c.path);
+      const tip = `${ACTIONS[c.action] === "removed" ? "Removed" : "Changed"} in turn ${c.turn}${c.tokens == null ? "" : `, about ${tokens(c.tokens)} tokens`}`;
+      body.appendChild(row(c.path, {
+        tip,
+        tag: ACTIONS[c.action] || c.action,
+        right: c.tokens == null ? null : tokens(c.tokens),
+        path: true,
+        mono: true,
+        actions: [copyButton(full)],
+      }));
     }
   } else {
     body.appendChild(empty(a.session_id ? "The agent hasn't created or changed a memory file in this session." : "Memory files the agent creates or changes in this session appear here."));
   }
-  const foot = el("p", "act-foot");
-  foot.appendChild(document.createTextNode("Kept in "));
-  foot.appendChild(el("code", null, m.dir || "~/.leeway/memory"));
-  foot.appendChild(document.createTextNode(m.index ? `. Its MEMORY.md (${tokens(m.index.tokens)} tokens) was read at the start.` : ". A MEMORY.md there is read at the start of each session."));
-  body.appendChild(foot);
+  const dir = m.dir || "~/.leeway/memory";
+  body.appendChild(kvRow("folder", "Memory folder", dir, { path: true, actions: m.dir ? [openFolderButton(m.dir), copyButton(m.dir)] : [] }));
+  body.appendChild(el("p", "act-foot", m.index ? `Its MEMORY.md (${tokens(m.index.tokens)} tokens) was read at the start.` : "A MEMORY.md there is read at the start of each session."));
 }
 
-// A labelled value with a copy button: a path (cut from the start when it doesn't fit) or an id.
-function pathRow(label, path, what = "path") {
-  const r = el("div", "act-path");
-  r.appendChild(el("span", "caption", label));
-  const line = el("div", "act-path-line");
-  line.appendChild(what === "path" ? pathText("code", null, path) : el("code", "act-id", path));
-  const copy = el("button", "ghost icon act-copy");
-  copy.type = "button";
-  copy.title = `Copy the ${what}`;
-  copy.setAttribute("aria-label", `Copy the ${what}`);
-  copy.appendChild(svgIcon("copy"));
-  copy.addEventListener("click", async () => {
-    await copyText(path);
-    toast("Copied.", 1200);
-  });
-  line.appendChild(copy);
-  r.appendChild(line);
-  return r;
-}
-
-function textRow(label, text) {
-  const r = el("div", "act-path");
-  r.appendChild(el("span", "caption", label));
-  r.appendChild(el("div", "act-value", text));
+// One line of the Session part: an icon that says what the value is (its name is the tooltip, and read out), the
+// value cut to fit, and its actions. `onClick` makes the value a link-like button.
+function kvRow(icon, label, value, { path = false, mono = false, muted = false, tip = null, onClick = null, clickTitle = null, actions = [] } = {}) {
+  const r = el("div", "act-kv");
+  const ic = el("span", "act-kv-icon");
+  ic.title = label;
+  ic.appendChild(svgIcon(icon));
+  r.appendChild(ic);
+  r.appendChild(el("span", "sr-only", `${label}: `));
+  let v;
+  if (onClick) {
+    v = el("button", "act-kv-value act-link", value);
+    v.type = "button";
+    v.addEventListener("click", onClick);
+  } else if (path) {
+    v = pathText("code", "act-kv-value act-tail", value);
+  } else {
+    v = el(mono ? "code" : "span", "act-kv-value", value);
+  }
+  if (mono && !path) v.classList.add("mono");
+  if (muted) v.classList.add("muted");
+  v.title = clickTitle ? `${clickTitle}\n${tip || value}` : `${label}: ${tip || value}`;
+  r.appendChild(v);
+  const btns = actions.filter(Boolean);
+  if (btns.length) {
+    const box = el("span", "act-actions");
+    box.append(...btns);
+    r.appendChild(box);
+  }
   return r;
 }
 
@@ -195,17 +224,30 @@ function when(seconds) {
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-// The session itself: its id, project, folders, and when it started.
+// The session itself: its id, project, folders, and when it started, a line each.
 function buildSession(body, a) {
   const s = a.session || {};
-  if (s.id) body.appendChild(pathRow("Session ID", s.id, "id"));
-  else body.appendChild(textRow("Session ID", "Given with the first message"));
-  if (s.project) body.appendChild(textRow("Project", s.project.name || s.project.id));
-  body.appendChild(pathRow("Working folder", a.workdir));
-  for (const d of a.source_dirs) body.appendChild(pathRow("Source folder", d));
-  if (s.created) body.appendChild(textRow("Started", when(s.created)));
-  if (s.forked_from) body.appendChild(pathRow("Forked from", s.forked_from, "id"));
-  if (s.dir) body.appendChild(pathRow("Session folder", s.dir));
+  const box = el("div", "act-kvs");
+  if (s.id) box.appendChild(kvRow("hash", "Session ID", s.id, { mono: true, actions: [copyButton(s.id, "session ID")] }));
+  else box.appendChild(kvRow("hash", "Session ID", "Given with the first message", { muted: true }));
+  if (s.project) {
+    const name = s.project.name || s.project.id;
+    const go = typeof showProject === "function" && s.project.name ? () => showProject(s.project.id) : null;
+    box.appendChild(kvRow("projects", "Project", name, { onClick: go, clickTitle: go ? "Open the project" : null }));
+  }
+  box.appendChild(kvRow("folder", "Working folder", a.workdir, { path: true, actions: [openFolderButton(a.workdir), copyButton(a.workdir)] }));
+  for (const d of a.source_dirs) box.appendChild(kvRow("source", "Source folder", d, { path: true, actions: [openFolderButton(d), copyButton(d)] }));
+  if (s.created) box.appendChild(kvRow("clock", "Started", ago(s.created), { tip: when(s.created) }));
+  if (s.forked_from) {
+    box.appendChild(kvRow("fork", "Forked from", s.forked_from, {
+      mono: true,
+      onClick: () => resume(s.forked_from),
+      clickTitle: "Open the session it was forked from",
+      actions: [copyButton(s.forked_from, "session ID")],
+    }));
+  }
+  if (s.dir) box.appendChild(kvRow("session", "Session folder", s.dir, { path: true, actions: [openFolderButton(s.dir), copyButton(s.dir)] }));
+  body.appendChild(box);
 }
 
 function list(title, items, describe) {
@@ -218,7 +260,10 @@ function list(title, items, describe) {
   d.appendChild(s);
   const inner = el("div", "act-list-body");
   if (!items.length) inner.appendChild(empty(describe));
-  for (const i of [...items].sort((x, y) => y.tokens - x.tokens)) inner.appendChild(row(i.name, i.detail && /[\\/]/.test(i.detail) ? { path: i.detail } : i.detail, tokens(i.tokens)));
+  for (const i of [...items].sort((x, y) => y.tokens - x.tokens)) {
+    const isPath = !!i.detail && /[\\/]/.test(i.detail);
+    inner.appendChild(row(i.name, { tip: i.detail, right: tokens(i.tokens), mono: true, actions: isPath ? [copyButton(i.detail)] : [] }));
+  }
   d.appendChild(inner);
   return d;
 }

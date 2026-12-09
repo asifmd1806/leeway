@@ -186,6 +186,12 @@ fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
     backend.session_activity()
 }
 
+/// Show one of the open session's folders (working, source, session or memory folder) in the file manager.
+#[tauri::command(rename_all = "snake_case")]
+fn open_folder(backend: State<'_, Backend>, path: String) -> Res<()> {
+    backend.open_folder(&path)
+}
+
 /// Settings' workbenches: the installed ones, then the ones that ship with Leeway.
 #[tauri::command]
 fn list_workbenches(backend: State<'_, Backend>) -> leeway_app::workbenches::List {
@@ -317,6 +323,7 @@ fn main() {
             undo,
             set_model,
             session_activity,
+            open_folder,
             list_workbenches,
             install_workbench,
             uninstall_workbench,

@@ -824,6 +824,14 @@ impl Backend {
         Ok(a.clone().unwrap_or(Value::Null))
     }
 
+    /// Show one of the open session's folders in the file manager (see [`crate::reveal`]). Desktop only: it is not
+    /// among [`Backend::call`]'s commands, so the web app's server can't be asked for it.
+    pub fn open_folder(&self, path: &str) -> Res<()> {
+        let activity = self.session_activity()?;
+        let dir = crate::reveal::allowed(&activity, path)?;
+        crate::reveal::open(&dir)
+    }
+
     /// Settings' list of workbenches: the installed ones, then the ones that ship with Leeway.
     pub fn list_workbenches(&self) -> crate::workbenches::List {
         crate::workbenches::list()

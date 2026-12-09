@@ -140,14 +140,18 @@ The panel button at the right of a session's header (Ctrl+Alt+B, Cmd+Alt+B on a 
 panel on the right. The app remembers whether it was open. On a narrow window it lies over the transcript. It has
 four parts, each of which folds:
 
-- **Session:** the session's id, its project, the working folder and the project's source folders, when it started,
-  the session it was forked from, if any, and the session's own folder (transcript and logs). Ids and folders have
-  a copy button. A new session gets its id with its first message.
+- **Session:** a line each, with an icon in place of the label (point at it for the name): the session's id, its
+  project (click to open the project), the working folder and the project's source folders, when it started, the
+  session it was forked from, if any (click to open it), and the session's own folder (transcript and logs). Ids and
+  paths have a copy button; folders also have an open button that shows them in your file manager. A long path is
+  cut from the start so its end stays in view, and the whole of it shows when you point at it. A new session gets
+  its id with its first message.
 - **Instructions:** each `AGENTS.md` sent at the start of the session, yours (`~/.leeway/AGENTS.md`) or the
-  project's (the working folder, its git root and each source folder), with its size. Open one to read what was
-  sent.
+  project's (the working folder, its git root and each source folder), with the folder it came from and its size,
+  and buttons to copy its path or open its folder. Open one to read what was sent.
 - **Memory:** the files in the [memory folder](configuration.md#memory) that the agent created, changed or removed in
-  this session, newest first, with the turn and size of each.
+  this session, newest first, with the size of each (point at one for its turn) and a button to copy its path, then
+  the memory folder itself, to open or copy.
 - **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
   tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
   note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools, memory
@@ -160,6 +164,11 @@ of the window kept free so [compaction](configuration.md#compaction) can run: th
 threshold, shown only when compaction is on. Free space needs `context_window` in config.json. The panel is brought up
 to date when a turn ends, after undo or compaction, and when a session opens; it doesn't change during a turn. Before
 the first message of a new session, MCP servers haven't started, so their tools are not counted yet.
+
+Opening a folder is the desktop app's: the web app (`leeway serve`) may be used from another computer, so there the
+buttons copy paths only. The app opens only the open session's own folders (the working, source, session and memory
+folders, those holding the instructions sent, and folders inside them). Workbench tabs have the same buttons on the
+files their panels list.
 
 ## Workbenches
 

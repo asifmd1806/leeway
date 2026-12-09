@@ -1,0 +1,12 @@
+{
+  // OpenCode config
+  "$schema": "https://opencode.ai/config.json",
+  "command": {"test": {"template": "Run the tests and fix failures.", "description": "Run tests"}},
+  "agent": {"planner": {"description": "Plans work", "prompt": "You plan before you act."}},
+  "mcp": {
+    "files": {"type": "local", "command": ["node", "server.js"], "environment": {"ROOT": "."}},
+    "docs": {"type": "remote", "url": "https://example.com/docs-mcp", "headers": {"X-Key": "{env:DOCS_KEY}"}}
+  },
+  "instructions": ["RULES.md"],
+  "plugin": ["opencode-notifier"],
+}

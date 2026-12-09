@@ -27,6 +27,10 @@ repository's `AGENTS.md`, skills and file contents all reach the model, and any 
   The desktop app hands keys to the providers in memory, so commands it runs never see them. This keeps keys out of
   the model's view by accident; it does not stop a determined command from reading files your user can read.
 - **Cap the spend.** `max_cost_usd` and `max_turns` stop a run that goes on too long.
+- **Read a plugin's hooks before allowing them.** Installing a plugin from a marketplace copies files and runs
+  nothing; its hooks stay off until you allow them, and an update that changes them turns them off again (see
+  [Plugins from other harnesses](plugins.md#hooks)). Its skills, commands and MCP servers do reach new sessions, and
+  an MCP server is a program that runs when the session starts, so install from marketplaces you trust.
 - **Leave out project files.** `--no-project-files` keeps a repository's `AGENTS.md`, skills and plugin folders out.
   Plugin folders and MCP servers run programs; enable only those you trust.
 - **Review afterwards.** `log/journal.jsonl` records every model call and tool call, and `log/outputs/` keeps every

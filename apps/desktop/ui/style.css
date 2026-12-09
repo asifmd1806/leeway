@@ -959,3 +959,12 @@ button.wb-seg-btn.active { background: var(--bg); color: var(--text); font-weigh
 .wb-checks { display: flex; flex-direction: column; gap: 4px; padding-left: 22px; }
 .wb-checks.muted { opacity: .6; }
 .wb-checks .check { font-weight: 400; }
+
+/* Settings > Plugins */
+#pm-pane h4 { margin: 14px 0 6px; font-size: 13px; }
+.pm-add { display: flex; gap: 6px; margin: 6px 0; }
+.pm-add input { flex: 1; min-width: 0; }
+.pm-listing { padding: 6px 0; border-top: 1px solid var(--border); }
+.pm-listing-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pm-hooks { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.pm-hooks pre { white-space: pre-wrap; margin: 0; }

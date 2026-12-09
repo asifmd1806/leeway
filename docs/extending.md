@@ -8,7 +8,8 @@ On this page: [plugin folders](#plugin-folders) Â· [MCP servers](#mcp-servers) Â
 For how these parts fit together at run time, see [Architecture](architecture.md).
 
 There are three ways to add to Leeway. A plugin folder or an MCP server needs no Rust and no rebuild; a compiled-in
-plugin can use every extension trait.
+plugin can use every extension trait. Plugins written for Claude Code, Codex, OpenCode or the Agent Plugins format
+install from their marketplaces with `leeway plugin install`; see [Plugins from other harnesses](plugins.md).
 
 ## Plugin folders
 

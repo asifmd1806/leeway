@@ -130,6 +130,22 @@ pub fn git_root(start: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The prompt for a message that starts with `/NAME`, when NAME is one of `skills`: the model is told to read the
+/// skill's file and follow it, with the rest of the message as its arguments. Plugin commands are skills too, so
+/// `/plugin:command args` works the same way. Anything else gives `None` and the message is sent as typed.
+pub fn slash_prompt(text: &str, skills: &[Skill]) -> Option<String> {
+    let rest = text.trim().strip_prefix('/')?;
+    let (name, args) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    let skill = skills.iter().find(|s| !name.is_empty() && s.name == name)?;
+    let args = args.trim();
+    Some(format!(
+        "Use the skill \"{}\": read {} and follow it.{}",
+        skill.name,
+        skill.path.display(),
+        if args.is_empty() { String::new() } else { format!("\n\n{args}") }
+    ))
+}
+
 /// The `<skills>` block listed in the first message, or None when there are no skills to offer.
 pub fn skills_block(skills: &[Skill]) -> Option<String> {
     let rows: Vec<String> = skills
@@ -150,6 +166,15 @@ pub fn skills_block(skills: &[Skill]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slash_names_a_skill() {
+        let skills = vec![Skill { name: "review:pr".into(), description: String::new(), path: PathBuf::from("/p/pr.md"), model_invocation: true }];
+        assert_eq!(slash_prompt("/review:pr 42", &skills).unwrap(), "Use the skill \"review:pr\": read /p/pr.md and follow it.\n\n42");
+        assert!(slash_prompt("/review:pr", &skills).unwrap().ends_with("follow it."));
+        assert!(slash_prompt("/home/me please", &skills).is_none());
+        assert!(slash_prompt("review:pr", &skills).is_none());
+    }
 
     #[test]
     fn reads_front_matter() {

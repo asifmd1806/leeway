@@ -153,6 +153,7 @@
           <button type="button" role="tab" data-pane="appearance" class="tab">Appearance</button>
           <button type="button" role="tab" data-pane="tools" class="tab">Tools &amp; plugins</button>
           <button type="button" role="tab" data-pane="workbenches" class="tab">Workbenches</button>
+          <button type="button" role="tab" data-pane="plugins" class="tab">Plugins</button>
         </nav>
 
         <section class="pane" data-pane="model">
@@ -399,6 +400,24 @@
             <span id="wb-dir" class="help"></span>
           </div>
         </section>
+
+        <section id="pm-pane" class="pane hidden" data-pane="plugins">
+          <p class="help">Plugins made for Claude Code, Codex, OpenCode or Leeway, from their marketplaces. Their skills, commands (typed as /plugin:command), agents, MCP servers and instructions go to new sessions. Installing only copies files; a plugin's hooks run nothing until you allow them.</p>
+          <h4>Marketplaces</h4>
+          <div class="pm-add">
+            <input id="pm-source" type="text" placeholder="owner/repo, a git address, a folder or a marketplace.json address" spellcheck="false" autocomplete="off">
+            <button id="pm-add" type="button">Add</button>
+          </div>
+          <div id="pm-markets" class="wb-list"></div>
+          <div id="pm-browse" class="wb-list hidden"></div>
+          <h4>Installed</h4>
+          <div id="pm-installed" class="wb-list"></div>
+          <div class="pm-add">
+            <input id="pm-direct" type="text" placeholder="Or install without a marketplace: a folder, owner/repo, a git address or npm:package" spellcheck="false" autocomplete="off">
+            <button id="pm-install" type="button">Install</button>
+          </div>
+          <p id="pm-error" class="error hidden"></p>
+        </section>
       </div>
 
       <p id="s-error" class="error hidden"></p>
@@ -467,6 +486,7 @@
   <script src="projects.js"></script>
   <script src="activity.js"></script>
   <script src="workbenches.js"></script>
+  <script src="plugins.js"></script>
   <script src="replies.js"></script>
 </body>
 </html>

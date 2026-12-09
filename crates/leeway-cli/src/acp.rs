@@ -1143,22 +1143,14 @@ impl Server {
             message(conn, sid, &format!("Could not switch the model: {e:#}. The previous one is used.\n\n"));
             conn.update(sid, json!({"sessionUpdate": "config_option_update", "configOptions": self.config_options(live)}));
         }
-        let mut text = text;
         if images.is_empty() {
-            if let Some((name, args)) = slash(&text) {
+            if let Some((name, _)) = slash(&text) {
                 match name.as_str() {
                     "compact" => return Ok(self.compact(live, &mut agent)),
                     "undo" => return Ok(undo(conn, sid, &mut agent)),
                     _ => {}
                 }
-                if let Some(skill) = live.catalog.skills.iter().find(|s| s.name == name) {
-                    text = format!(
-                        "Use the skill \"{}\": read {} and follow it.{}",
-                        skill.name,
-                        skill.path.display(),
-                        if args.is_empty() { String::new() } else { format!("\n\n{args}") }
-                    );
-                }
+                // Agent::submit turns `/skill args` into the skill's prompt.
             }
         }
         let before: Meter = agent.meta.meter.clone();

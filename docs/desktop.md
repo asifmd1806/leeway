@@ -174,6 +174,15 @@ and Tests or Protein's Structure viewer and Jobs. Panels refresh when the tab op
 turn ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 
+## Plugins
+
+**Settings > Plugins** adds marketplaces (GitHub `owner/repo`, a git address, a folder or a `marketplace.json`
+address), lists what each offers with **Browse**, and installs plugins made for Claude Code, Codex, OpenCode, the Agent
+Plugins format or Leeway. Each installed plugin's card shows its skills, commands, agents, tools and MCP servers, and
+what Leeway leaves out of it, with **Turn off**, **Update** and **Uninstall**. A plugin with hooks lists the commands
+they would run, and they stay off until you press **Allow hooks**. Changes apply to new sessions. See
+[Plugins from other harnesses](plugins.md).
+
 ## The sidebar
 
 A thin rail of icons runs down the left edge. From the top:

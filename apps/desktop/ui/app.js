@@ -1425,6 +1425,7 @@ function showPane(name) {
   document.querySelectorAll("#settings .tab").forEach((t) => t.classList.toggle("active", t.dataset.pane === name));
   document.querySelectorAll("#settings .pane").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== name));
   if (name === "workbenches") refreshWorkbenchCatalog();
+  if (name === "plugins") refreshPlugins();
 }
 
 // One font picker: the window's own fonts, then "Other installed font…" with a name field.
@@ -1806,6 +1807,7 @@ async function init() {
   initProjects();
   initActivity();
   initWorkbenches();
+  initPlugins();
   initReplies();
 
   const noKey = !state.info.chatgpt?.signed_in && !state.info.providers.some((p) => p.key !== "missing");

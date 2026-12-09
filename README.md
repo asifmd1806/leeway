@@ -10,7 +10,7 @@ there if you turn it on.
 
 Everything else is an extension point. Tools, providers, hooks, skill sources, context managers, environments and
 evaluators are Rust traits, and a plugin can register any of them. Plugin folders and MCP servers add tools at run
-time, with no rebuild.
+time, with no rebuild, and plugins made for Claude Code, Codex and OpenCode install from their marketplaces.
 
 - **Terminal:** `leeway`, a full-screen view with streaming replies, or headless (`-p`) with JSON output for scripts.
 - **Desktop and web apps:** a Tauri window, or the same window in your browser with `leeway serve`.
@@ -46,6 +46,7 @@ see [Desktop and web apps](docs/desktop.md).
 | [Configuration](docs/configuration.md) | `config.json` keys, MCP servers, compaction, the shell environment, hooks, skills |
 | [Sessions](docs/sessions.md) | What a session directory holds, the editable transcript, undo, logs and results |
 | [Desktop and web apps](docs/desktop.md) | The Tauri app on Linux, macOS and Windows, `leeway serve`, settings and keys |
+| [Plugins from other harnesses](docs/plugins.md) | Marketplaces, and Claude Code, Codex, OpenCode and Agent Plugins plugins |
 | [Extending](docs/extending.md) | Plugin folders, MCP servers, and every extension trait, with examples |
 | [Architecture](docs/architecture.md) | Crates, the agent loop, the registry and how the parts fit |
 | [Development](docs/development.md) | Building, testing, and automatic builds and releases |
@@ -57,6 +58,7 @@ see [Desktop and web apps](docs/desktop.md).
 crates/leeway-core        the agent loop, sessions, config, undo, plugin folders and every extension trait
 crates/leeway-providers   OpenAI, Anthropic, ChatGPT sign-in, Bedrock, Vertex AI and Azure OpenAI
 crates/leeway-mcp         the MCP client
+crates/leeway-market      plugin marketplaces, and Claude Code, Codex and OpenCode plugins
 crates/leeway-app         the backend of the desktop and web apps, and the local web server
 crates/leeway-cli         the `leeway` binary
 plugins/                  leeway-plugin-example, which uses every extension point

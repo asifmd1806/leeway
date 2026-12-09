@@ -2,6 +2,7 @@ import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkI
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/shell/Mark";
+import { TerminalButton } from "@/components/terminal/TerminalDrawer";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
@@ -67,6 +68,7 @@ export function TitleBar() {
           <span className="truncate text-[13px] font-semibold text-text-2">Leeway</span>
         )}
       </div>
+      <TerminalButton />
       {session ? <PanelButtons /> : null}
       {win && !IS_MAC ? <WindowButtons /> : null}
     </header>

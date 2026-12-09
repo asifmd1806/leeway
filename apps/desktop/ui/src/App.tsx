@@ -12,10 +12,12 @@ import { Sidebar } from "@/components/shell/Sidebar";
 import { TitleBar } from "@/components/shell/TitleBar";
 import { Toast } from "@/components/shell/Toast";
 import { RightPanel } from "@/components/side/SidePanel";
+import { TerminalDrawer } from "@/components/terminal/TerminalDrawer";
 import { TipProvider } from "@/components/ui/tip";
 import { lookOf } from "@/lib/appearance";
 import { useWb } from "@/store/workbench";
 import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
+import { toggleTerminals } from "@/store/terminal";
 
 const slide = { type: "tween", duration: 0.18, ease: [0.2, 0, 0, 1] } as const;
 
@@ -50,6 +52,7 @@ export function App() {
                   <Composer />
                 </>
               )}
+              <TerminalDrawer />
             </main>
             <AnimatePresence initial={false}>
               {showRight && !page && (
@@ -77,13 +80,20 @@ export function App() {
 }
 
 // The window's keys: Ctrl+K commands, Ctrl+, settings, Ctrl+O transcript view, Ctrl+B sessions, Ctrl+Alt+B the
-// activity panel (Cmd on a Mac).
+// activity panel (Cmd on a Mac), Ctrl+` the terminals. In a terminal only Ctrl+` is the window's: the rest go to the
+// shell.
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const s = useApp.getState();
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "Backquote") {
+        e.preventDefault();
+        toggleTerminals(s.page?.kind === "project" ? s.page.id : s.projectId);
+        return;
+      }
+      if (e.target instanceof Element && e.target.closest(".xterm")) return;
       const dialog = !!(s.settings || s.projectDialog || s.confirm);
       const key = e.key.toLowerCase();
       if (!e.shiftKey && !e.altKey && key === "k") {

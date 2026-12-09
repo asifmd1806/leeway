@@ -1,0 +1,20 @@
+[package]
+name = "leeway-host"
+description = "Where Leeway runs things: this computer or another one over SSH. Commands, files and terminals (PTYs) in a folder on a host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["pty"]
+# Terminals (pseudo-terminals) on this computer, or over `ssh -tt`. Without it the crate has no dependencies beyond
+# serde, so leeway-core can use the host types without pulling in a PTY library.
+pty = ["dep:portable-pty"]
+
+[dependencies]
+serde.workspace = true
+portable-pty = { version = "0.9", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true

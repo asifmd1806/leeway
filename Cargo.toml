@@ -7,6 +7,7 @@ members = [
     "crates/leeway-mcp",
     "crates/leeway-app",
     "crates/leeway-market",
+    "crates/leeway-host",
     "plugins/leeway-plugin-example",
     "apps/desktop",
 ]
@@ -19,6 +20,7 @@ default-members = [
     "crates/leeway-mcp",
     "crates/leeway-app",
     "crates/leeway-market",
+    "crates/leeway-host",
     "plugins/leeway-plugin-example",
 ]
 
@@ -47,4 +49,5 @@ leeway-providers = { path = "crates/leeway-providers" }
 leeway-mcp = { path = "crates/leeway-mcp" }
 leeway-app = { path = "crates/leeway-app" }
 leeway-market = { path = "crates/leeway-market" }
+leeway-host = { path = "crates/leeway-host", default-features = false }
 leeway-plugin-example = { path = "plugins/leeway-plugin-example" }

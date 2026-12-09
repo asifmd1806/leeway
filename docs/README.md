@@ -11,6 +11,7 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 - [Configuration](configuration.md): `config.json` keys, MCP servers, compaction, memory, the shell environment, hooks, skills
 - [Sessions](sessions.md): the session directory, the editable transcript, undo, the meter, results
 - [Desktop and web apps](desktop.md): the Tauri app on Linux, macOS and Windows, and `leeway serve`
+- [Hosts](hosts.md): projects on another computer over SSH, and the host layer terminals and other features use
 - [Workbenches](workbenches.md): installable setups for one kind of work, such as dev and protein design, with panels beside the chat
 - [Security](security.md): what Leeway does and does not protect against
 

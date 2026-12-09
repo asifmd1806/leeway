@@ -216,6 +216,22 @@ pub struct Opened {
     pub archived: bool,
     /// The transcript view chosen for this session, if one was.
     pub view: Option<String>,
+    /// The models the message box's picker offers, the session's own first.
+    pub models: Vec<ModelChoice>,
+}
+
+/// A model the message box's picker offers: `provider/model`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ModelChoice {
+    pub value: String,
+    pub provider: String,
+    pub model: String,
+}
+
+impl ModelChoice {
+    pub fn new(provider: &str, model: &str) -> ModelChoice {
+        ModelChoice { value: format!("{provider}/{model}"), provider: provider.into(), model: model.into() }
+    }
 }
 
 struct Open {
@@ -714,6 +730,7 @@ impl Backend {
                 pinned: false,
                 archived: false,
                 view: None,
+                models: self.model_choices(&config.provider, &config.model, &dir),
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -791,9 +808,74 @@ impl Backend {
                 pinned: store.is_pinned(sid),
                 archived: store.is_archived(sid),
                 view: store.view_of(sid).map(str::to_string),
+                models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
+    }
+
+    /// The models the message box's picker offers: the session's own, the one Settings picks for new sessions, the
+    /// `models` list in config.json ("provider/model" strings, as for ACP), and the default model of each provider
+    /// that is ready to use (its key is saved or in the environment, or the ChatGPT account is signed in). Cloud
+    /// providers need their own settings, so they appear only from those lists. The session's own model comes first.
+    pub fn model_choices(&self, provider: &str, model: &str, cwd: &Path) -> Vec<ModelChoice> {
+        let s = DesktopSettings::load(&home());
+        let mut out = vec![ModelChoice::new(provider, model)];
+        let Ok(cfg) = self.new_config(&s, cwd) else { return out };
+        let Ok(probe) = (self.registry)(&cfg, cwd, Use::Probe) else { return out };
+        let names = probe.provider_names();
+        let mut rest = vec![ModelChoice::new(&cfg.provider, &cfg.model)];
+        if let Some(list) = cfg.extra.get("models").and_then(Value::as_array) {
+            for v in list.iter().filter_map(Value::as_str) {
+                if let Some((p, m)) = v.split_once('/') {
+                    rest.push(ModelChoice::new(p, m));
+                }
+            }
+        }
+        let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+        let signed_in = || account_info(false).signed_in;
+        for name in &names {
+            let ready = match auth_of(name) {
+                "key" => settings::key_status(&keys, &settings::key_env(name, None)) != "missing",
+                "account" => signed_in(),
+                _ => false,
+            };
+            if let Some(m) = probe.provider_factory(name).and_then(|f| f.default_model().map(str::to_string)) {
+                if ready {
+                    rest.push(ModelChoice::new(name, &m));
+                }
+            }
+        }
+        rest.retain(|c| !c.model.trim().is_empty() && names.contains(&c.provider));
+        rest.sort_by(|a, b| (&a.provider, &a.model).cmp(&(&b.provider, &b.model)));
+        for c in rest {
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// Switch the open session to `value` ("provider/model"), from the next model call on. A session that has not
+    /// sent its first message starts with it. The window hears a `model` event once the switch is made.
+    pub fn set_model(&self, value: &str) -> Res<()> {
+        let (provider, model) = value
+            .trim()
+            .split_once('/')
+            .map(|(p, m)| (p.trim().to_string(), m.trim().to_string()))
+            .filter(|(p, m)| !p.is_empty() && !m.is_empty())
+            .ok_or_else(|| format!("{value:?} is not provider/model"))?;
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        if !probe.provider_names().contains(&provider) {
+            return Err(format!("unknown provider {provider:?}"));
+        }
+        // The address and key variable in the person's settings belong to the provider those settings pick.
+        let (api_base, api_key_env) =
+            if cfg.provider == provider { (cfg.api_base.clone(), cfg.api_key_env.clone()) } else { (None, None) };
+        self.command(Cmd::SetModel(worker::Switch { provider, model, api_base, api_key_env }))
     }
 
     /// Hand `cmd` to the open session, unless a turn is running.
@@ -1099,6 +1181,10 @@ impl Backend {
             message: String,
         }
         #[derive(Deserialize)]
+        struct ModelArg {
+            model: String,
+        }
+        #[derive(Deserialize)]
         struct Answer {
             worker: u64,
             allow: bool,
@@ -1142,6 +1228,7 @@ impl Backend {
             "resume_session" => out(self.resume_session(&arg::<Id>(&args)?.id)?),
             "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
             "undo" => out(self.undo()?),
+            "set_model" => out(self.set_model(&arg::<ModelArg>(&args)?.model)?),
             "session_activity" => out(self.session_activity()?),
             "compact" => out(self.compact()?),
             "interrupt" => out(self.interrupt()?),

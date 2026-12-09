@@ -35,6 +35,8 @@ pub enum UiEvent {
     Approval { tool: String, args: Value },
     ApprovalDone { allowed: bool },
     Session { id: String, title: Option<String>, dir: String },
+    /// The model the session uses now, after a switch from the message box.
+    Model { provider: String, model: String },
     /// The model named the session (once, after its first reply).
     Title { id: String, title: String },
     TurnEnd { status: String, ok: bool, summary: String, meter: String },
@@ -170,6 +172,30 @@ pub enum Cmd {
     Undo,
     /// Summarize the older part of the context now.
     Compact,
+    /// Use another model from the next model call on.
+    SetModel(Switch),
+}
+
+/// A switch to another model. `api_base` and `api_key_env` are used only when the provider changes: they are the
+/// person's settings for the new provider, or nothing.
+#[derive(Clone, Debug)]
+pub struct Switch {
+    pub provider: String,
+    pub model: String,
+    pub api_base: Option<String>,
+    pub api_key_env: Option<String>,
+}
+
+/// `config` with `switch` applied.
+pub fn switched(config: &Config, switch: &Switch) -> Config {
+    let mut c = config.clone();
+    if c.provider != switch.provider {
+        c.api_base = switch.api_base.clone();
+        c.api_key_env = switch.api_key_env.clone();
+    }
+    c.provider = switch.provider.clone();
+    c.model = switch.model.clone();
+    c
 }
 
 /// Builds the registry for a session: core parts, providers, enabled plugins and the app's hook.
@@ -256,7 +282,7 @@ fn attach(agent: &mut Agent, shared: &Arc<Shared>) {
 
 fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: RegistryFn) {
     let emit = shared.emit.clone();
-    let (mut agent, pending) = match start {
+    let (mut agent, mut pending) = match start {
         Start::Resume(mut a) => {
             attach(&mut a, &shared);
             publish_activity(&a, &shared);
@@ -286,6 +312,25 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                         Ok(None) => emit(UiEvent::Note { text: "Nothing to undo.".into(), verbose: false }),
                         Err(e) => emit(UiEvent::Error { message: format!("undo failed: {e:#}") }),
                     },
+                }
+                idle(&agent, &shared);
+                continue;
+            }
+            Cmd::SetModel(switch) => {
+                match (agent.as_mut(), pending.as_mut()) {
+                    (Some(a), _) => {
+                        let cfg = switched(&a.config, &switch);
+                        match a.registry.provider(&cfg).and_then(|p| a.reconfigure(cfg, p)) {
+                            Ok(()) => publish_activity(a, &shared),
+                            Err(e) => emit(UiEvent::Error { message: format!("could not switch to {}: {e:#}", switch.model) }),
+                        }
+                        emit(UiEvent::Model { provider: a.config.provider.clone(), model: a.config.model.clone() });
+                    }
+                    (None, Some((config, _, _))) => {
+                        *config = switched(config, &switch);
+                        emit(UiEvent::Model { provider: config.provider.clone(), model: config.model.clone() });
+                    }
+                    (None, None) => {}
                 }
                 idle(&agent, &shared);
                 continue;

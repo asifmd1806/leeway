@@ -43,8 +43,12 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The views a panel can ask for. `list`: rows with a title, detail, status, badge and an expandable body.
-/// `markdown`: a document. `structure`: molecular structures (alpha-carbon traces) drawn in 3D.
-pub const VIEWS: &[&str] = &["list", "markdown", "structure"];
+/// `markdown`: a document. `structure`: molecular structures (alpha-carbon traces) drawn in 3D. `files`: the
+/// session's folders as a tree, with a file view to read and edit them.
+pub const VIEWS: &[&str] = &["list", "markdown", "structure", "files"];
+
+/// Views the app fills itself, from its own commands: their panels take no `command`.
+pub const APP_VIEWS: &[&str] = &["files"];
 
 /// How a workbench's panels sit in the side panel. `tabs` (the default): one panel at a time, a tab for each.
 /// `stack`: every panel at once, one under another, each under its title.
@@ -144,7 +148,7 @@ impl Workbench {
                 anyhow::bail!("{at}: panel {id}: view {view:?} is not one of {}", VIEWS.join(", "));
             }
             let command = p.get("command").cloned().unwrap_or(Value::Null);
-            let ok = match &command {
+            let ok = APP_VIEWS.contains(&view) || match &command {
                 Value::String(s) => !s.trim().is_empty(),
                 Value::Array(a) => !a.is_empty() && a.iter().all(Value::is_string),
                 _ => false,
@@ -528,6 +532,7 @@ mod tests {
             (json!({"name": "x"}), "not a workbench"),
             (json!({"workbench": {"panels": [{"id": "a", "view": "html", "command": "x"}]}}), "not one of"),
             (json!({"workbench": {"panels": [{"id": "a"}]}}), "needs a \"command\""),
+            (json!({"workbench": {"panels": [{"id": "f", "view": "files"}, {"id": "a", "view": "list"}]}}), "panel a needs a \"command\""),
             (json!({"workbench": {"panels": [{"id": "a", "command": "x"}, {"id": "a", "command": "y"}]}}), "used once"),
             (json!({"workbench": {"panels": [{"id": "../a", "command": "x"}]}}), "needs an \"id\""),
             (json!({"workbench": [], "tools": []}), "must be an object"),

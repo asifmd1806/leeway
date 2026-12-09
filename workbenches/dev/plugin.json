@@ -19,8 +19,8 @@
   "skills": "skills",
   "workbench": {
     "title": "Dev",
-    "summary": "Run tests and see their results, and follow what changed in the repository, beside the chat.",
-    "version": "0.1.0",
+    "summary": "Browse and edit the project's files, run tests and see their results, and follow what changed in the repository, beside the chat.",
+    "version": "0.2.0",
     "requires": ["python3", "git"],
     "instructions": "INSTRUCTIONS.md",
     "starters": [
@@ -29,6 +29,11 @@
       "Summarise what changed on this branch."
     ],
     "panels": [
+      {
+        "id": "files",
+        "title": "Files",
+        "view": "files"
+      },
       {
         "id": "changes",
         "title": "Changes",

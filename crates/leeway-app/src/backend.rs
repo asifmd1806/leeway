@@ -291,6 +291,8 @@ struct Open {
     shared: Arc<Shared>,
     workdir: PathBuf,
     workbenches: Vec<String>,
+    /// The session's project, by id.
+    project: Option<String>,
 }
 
 pub struct Backend {
@@ -853,6 +855,7 @@ impl Backend {
             shared,
             workdir: PathBuf::from(&opened.workdir),
             workbenches: opened.workbenches.clone(),
+            project: opened.project.clone(),
         });
         Ok(opened)
     }
@@ -990,6 +993,53 @@ impl Backend {
             return Err(format!("{path} is not one of {}'s folders", p.name));
         }
         crate::reveal::open(&want)
+    }
+
+    /// The open session's folders for the Dev workbench's Files view (see [`crate::files`]): a project's own folders,
+    /// on whichever computer they are, or the session's working folder and source folders.
+    fn file_roots(&self) -> Res<Vec<crate::files::Root>> {
+        let (workdir, project) = {
+            let open = self.open.lock().map_err(err)?;
+            let open = open.as_ref().ok_or("no session is open")?;
+            (open.workdir.clone(), open.project.clone())
+        };
+        let mut folders: Vec<(project::Folder, &str)> = vec![];
+        if let Some(p) = project.and_then(|id| Projects::load(&project::default_path()).ok()?.get(&id).cloned()) {
+            folders.push((p.workdir.clone(), "working"));
+            folders.extend(p.sources.iter().map(|f| (f.clone(), "source")));
+        } else {
+            folders.push((project::Folder::local(workdir), "working"));
+            let activity = self.session_activity().unwrap_or(Value::Null);
+            for d in activity["source_dirs"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                folders.push((project::Folder::local(d), "source"));
+            }
+        }
+        Ok(crate::files::roots(&folders))
+    }
+
+    /// The Dev workbench's Files view: `roots`, `list {root, path}`, `read {root, path}`,
+    /// `save {root, path, text, crlf, version, force}` and `find {query}`. Paths are inside a root, with `/`.
+    pub fn files(&self, action: &str, args: Value) -> Res<Value> {
+        use crate::files;
+        let roots = self.file_roots()?;
+        let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let b = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let root = args.get("root").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let to = |v: Result<Value, serde_json::Error>| v.map_err(err);
+        match action {
+            "roots" => to(serde_json::to_value(roots.iter().map(|r| &r.info).collect::<Vec<_>>())),
+            "list" => to(serde_json::to_value(files::list(&roots, root, &s("path"))?)),
+            "read" => to(serde_json::to_value(files::read(&roots, root, &s("path"))?)),
+            "save" => {
+                let text = args.get("text").and_then(Value::as_str).ok_or("save needs text")?;
+                to(serde_json::to_value(files::save(&roots, root, &s("path"), text, b("crlf"), &s("version"), b("force"))?))
+            }
+            "find" => {
+                let (found, more) = files::find(&roots, &s("query"))?;
+                to(Ok(json!({"found": found, "more": more})))
+            }
+            other => Err(format!("unknown files action {other}")),
+        }
     }
 
     /// Settings' list of workbenches: the installed ones, then the ones that ship with Leeway.
@@ -1646,6 +1696,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.plugin_market(&a.action, a.args)
+            }
+            "files" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.files(&a.action, a.args)
             }
             "workbench_panel" => {
                 let a: PanelArgs = arg(&args)?;

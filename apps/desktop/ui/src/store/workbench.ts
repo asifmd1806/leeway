@@ -1,7 +1,8 @@
 // Workbenches in the window: the workbench panel on the right of a session shows the views of one of the session's
 // workbenches at a time, laid out as the workbench asks (`layout`: tabs or stacked), with a switcher when the session
 // has several. A panel is a command in the workbench folder that prints JSON (leeway_core::workbench); the window
-// draws it with one of three views it already has: `list`, `markdown` and `structure`. Workbench code never runs in
+// draws it with one of the views it already has: `list`, `markdown` and `structure`. The `files` view is the app's own
+// (store/files.ts): it lists and edits the session's files and runs no command. Workbench code never runs in
 // the window. The workbenches' starter prompts show in a new session's empty chat.
 
 import { create } from "zustand";
@@ -105,11 +106,15 @@ async function opened(o: Opened) {
 
 const panelShown = () => useApp.getState().right === "workbench";
 
+// Views the app fills itself, from its own commands (`APP_VIEWS` in leeway_core::workbench): their panels have no
+// command to run.
+export const APP_VIEWS = ["files"];
+
 // Runs the panels on screen again.
 export async function refreshPanels() {
   const cur = shownPanels();
   if (!cur || !panelShown()) return;
-  await Promise.all(cur.panels.map((p) => runPanel(cur.w.name, p.id)));
+  await Promise.all(cur.panels.filter((p) => !APP_VIEWS.includes(p.view)).map((p) => runPanel(cur.w.name, p.id)));
 }
 
 async function runPanel(workbench: string, panel: string) {

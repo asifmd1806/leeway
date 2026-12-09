@@ -164,6 +164,7 @@ function PanelButtons() {
   const right = useApp((s) => s.right);
   const benches = useWb((s) => s.session);
   const worker = useApp((s) => s.worker);
+  const session = useApp((s) => !!s.sessionId);
   const activity = right === "activity";
   const bench = right === "workbench";
   const one = benches.length === 1 ? benches[0].title : null;
@@ -174,17 +175,21 @@ function PanelButtons() {
       : `${bench ? "Hide" : "Show"} the ${one ? `${one} workbench` : "workbenches"}`;
   return (
     <div className="flex items-center gap-0.5">
-      <Tip label={`${activity ? "Hide" : "Show"} the activity panel (${mod}Alt+B)`}>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Activity panel"
-          aria-pressed={activity}
-          onClick={toggleActivity}
-          className={cn(activity && "bg-surface-2 text-text")}
-        >
-          <Activity />
-        </Button>
+      <Tip label={session ? `${activity ? "Hide" : "Show"} the activity panel (${mod}Alt+B)` : "The activity panel opens once the session starts, with its first message"}>
+        {/* A disabled button gets no hover, so the tip sits on a wrapper. */}
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Activity panel"
+            aria-pressed={activity && session}
+            disabled={!session}
+            onClick={toggleActivity}
+            className={cn(activity && session && "bg-surface-2 text-text")}
+          >
+            <Activity />
+          </Button>
+        </span>
       </Tip>
       <Tip label={benchLabel}>
         {/* A disabled button gets no hover, so the tip sits on a wrapper. */}

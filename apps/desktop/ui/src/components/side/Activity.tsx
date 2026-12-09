@@ -1,6 +1,7 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Info } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago, baseName, parentDir, pct, tokens, when } from "@/lib/format";
 import type { Activity as Report, Piece } from "@/lib/types";
@@ -8,13 +9,14 @@ import { useApp } from "@/store/app";
 import { FileDialog, type OpenFile } from "./FileDialog";
 import { PanelFrame, PanelTitle } from "./SidePanel";
 
-// The activity panel: the session's id and folders, its source folders, the instruction files sent (AGENTS.md), the
-// memory files and what this session changed in them, and how the context is spent. Each instruction and memory file
-// opens in a dialog that shows all of it. The backend works the report out (leeway_core::activity) when a session
-// opens and after every turn, undo and compaction.
+// The activity panel: the memory files and what this session changed in them, the session's id and folders, its
+// source folders, the instruction files sent (AGENTS.md), and how the context is spent. Each memory and instruction
+// file opens in a dialog that shows it as Markdown and lets the user edit it. The backend works the report out
+// (leeway_core::activity) when a session opens and after every turn, undo and compaction. The window shows the panel
+// only once the session exists (after its first message).
 
 // Sections shown expanded; kept while the window is open.
-const openParts = new Set(["session", "sources", "instructions", "memory", "context"]);
+const openParts = new Set(["memory", "session", "sources", "instructions", "context"]);
 
 // The categories, darkest first, as the bar draws them.
 const SHADES: Record<string, number> = {
@@ -57,7 +59,9 @@ function Report({ open }: { open: (f: OpenFile) => void }) {
   return (
     <div className="pb-[18px] pt-1">
       {a.note && <Note>{a.note}</Note>}
-      {!a.session_id && <Note>Nothing has been sent yet: this is what the first message will hold.</Note>}
+      <Section id="memory" title="Memory files" count={(a.memory.files || []).length || null}>
+        <Memory a={a} open={open} />
+      </Section>
       <Section id="session" title="Session">
         <SessionPart a={a} />
       </Section>
@@ -66,9 +70,6 @@ function Report({ open }: { open: (f: OpenFile) => void }) {
       </Section>
       <Section id="instructions" title="Instructions" count={a.instructions.length || null}>
         <Instructions a={a} open={open} />
-      </Section>
-      <Section id="memory" title="Memory" count={(a.memory.files || []).length || null}>
-        <Memory a={a} open={open} />
       </Section>
       <Section id="context" title="Context">
         <Context a={a} />
@@ -136,11 +137,7 @@ function SessionPart({ a }: { a: Report }) {
   const s = a.session || {};
   return (
     <div className="flex flex-col">
-      {s.id ? (
-        <Fact label="ID" value={s.id} mono actions={<CopyButton value={s.id} what="session ID" />} />
-      ) : (
-        <Fact label="ID" value="Given with the first message" muted />
-      )}
+      {s.id ? <Fact label="ID" value={s.id} mono actions={<CopyButton value={s.id} what="session ID" />} /> : null}
       <Fact label="Folder" value={baseName(a.workdir)} tip={a.workdir} actions={<FolderActions path={a.workdir} />} />
       {s.created ? <Fact label="Started" value={ago(s.created)} tip={when(s.created)} /> : null}
     </div>
@@ -173,13 +170,17 @@ function Sources({ a }: { a: Report }) {
   );
 }
 
-// A file in a list: its name, a tag, its size; the whole row opens it.
-function FileRow({ name, where, tag, size, tip, onOpen, gone, path }: {
+// A file's size, as a quiet tag: "~190 tokens".
+const SizeTag = ({ n }: { n: number }) => (
+  <Tag className="font-code font-normal normal-case tracking-normal">~{tokens(n)} tokens</Tag>
+);
+
+// A file in a list: its name, an info icon whose tip says what the file is, a tag, its size; the whole row opens it.
+function FileRow({ name, info, tag, size, onOpen, gone, path }: {
   name: string;
-  where?: string;
+  info?: string;
   tag?: string | null;
-  size?: string;
-  tip?: string;
+  size?: number | null;
   onOpen?: () => void;
   gone?: boolean;
   path?: boolean;
@@ -189,15 +190,21 @@ function FileRow({ name, where, tag, size, tip, onOpen, gone, path }: {
       <span className={cn("min-w-0 truncate text-[12.5px] font-medium", path && "tail-cut", gone && "text-text-3 line-through")}>
         {path ? <bdi>{name}</bdi> : name}
       </span>
-      {where && <span className="min-w-0 shrink truncate text-[12px] text-text-3">{where}</span>}
+      {info && (
+        <Tip label={info}>
+          <span className="inline-flex shrink-0 text-text-3 hover:text-text">
+            <Info className="size-[13px]" aria-hidden />
+          </span>
+        </Tip>
+      )}
       <span className="flex-1" />
       {tag && <Tag>{tag}</Tag>}
-      {size != null && <Num className="ml-0">{size}</Num>}
+      {size != null && <SizeTag n={size} />}
     </>
   );
   if (!onOpen)
     return (
-      <div className="flex min-h-[28px] min-w-0 items-center gap-2 px-2" title={tip}>
+      <div className="flex min-h-[28px] min-w-0 items-center gap-1.5 px-2" title={info}>
         {body}
       </div>
     );
@@ -205,16 +212,15 @@ function FileRow({ name, where, tag, size, tip, onOpen, gone, path }: {
     <button
       type="button"
       onClick={onOpen}
-      title={tip}
-      className="-mx-0 flex min-h-[28px] w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left hover:bg-surface-2 focus-visible:bg-surface-2"
+      aria-label={info ? `${name}. ${info}` : name}
+      className="flex min-h-[28px] w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left hover:bg-surface-2 focus-visible:bg-surface-2"
     >
       {body}
     </button>
   );
 }
 
-const KINDS: Record<string, string> = { user: "yours", project: "project", workbench: "workbench" };
-// How the dialog names an instruction file's kind.
+// What each kind of instruction file is, for its info tip and the dialog.
 const KIND_FACTS: Record<string, string> = { user: "Your instructions", project: "Project instructions", workbench: "Workbench instructions" };
 
 function Instructions({ a, open }: { a: Report; open: (f: OpenFile) => void }) {
@@ -223,16 +229,14 @@ function Instructions({ a, open }: { a: Report; open: (f: OpenFile) => void }) {
   return (
     <div className="-mx-2 flex flex-col">
       {a.instructions.map((f) => {
-        const kind = KINDS[f.kind] || f.kind;
+        const what = `${KIND_FACTS[f.kind] || `${cap1(f.kind)} instructions`}, sent with the first message`;
         return (
           <FileRow
             key={f.path}
             name={baseName(f.path)}
-            where={baseName(parentDir(f.path))}
-            tag={kind}
-            size={tokens(f.tokens)}
-            tip={`${f.path}\nAbout ${tokens(f.tokens)} tokens. Click to read it all.`}
-            onOpen={() => open({ name: baseName(f.path), path: f.path, text: f.text, facts: `${KIND_FACTS[f.kind] || `${cap1(kind)} instructions`}, sent with the first message · about ${tokens(f.tokens)} tokens` })}
+            info={what}
+            size={f.tokens}
+            onOpen={() => open({ name: baseName(f.path), path: f.path, text: f.text, facts: `${what} · about ${tokens(f.tokens)} tokens` })}
           />
         );
       })}
@@ -251,52 +255,44 @@ function memoryPath(dir: string | null | undefined, rel: string) {
 }
 
 // Every file in the memory folder, MEMORY.md first, with its size; a file the agent created or changed in this session
-// is tagged, and one it removed is listed too, struck through. Click a file to read all of it.
+// is tagged, and one it removed is listed too, struck through. Click a file to read or edit all of it.
 function Memory({ a, open }: { a: Report; open: (f: OpenFile) => void }) {
   const m = a.memory;
   if (!m.enabled) return <Empty>Memory is off. Remove "memory": false from config.json to turn it on.</Empty>;
   const changed = new Map(m.changes.map((c) => [c.path, c]));
   const files = m.files || [];
-  const dir = m.dir || "~/.leeway/memory";
+  const gone = m.changes.filter((c) => c.action === "deleted");
+  if (!files.length && !gone.length) return <Empty>The agent keeps notes here that later sessions read.</Empty>;
   return (
-    <>
-      <div className="-mx-2 flex flex-col">
-        {files.map((f) => {
-          const c = changed.get(f.path);
-          const full = memoryPath(m.dir, f.path);
-          const did = c ? `${c.action === "created" ? "created" : "changed"} in turn ${c.turn}` : null;
-          return (
-            <FileRow
-              key={f.path}
-              name={f.path}
-              path
-              tag={c ? ACTIONS[c.action] || c.action : null}
-              size={tokens(f.tokens)}
-              tip={`${full}\nAbout ${tokens(f.tokens)} tokens${did ? `, ${did}` : ""}. Click to read it all.`}
-              onOpen={() =>
-                open({
-                  name: baseName(f.path),
-                  path: full,
-                  text: f.text,
-                  memory: f.path,
-                  facts: ["Memory file", `about ${tokens(f.tokens)} tokens`, did ? cap1(did) : null].filter(Boolean).join(" · "),
-                })
-              }
-            />
-          );
-        })}
-        {m.changes
-          .filter((c) => c.action === "deleted")
-          .map((c) => (
-            <FileRow key={`gone-${c.path}`} name={c.path} path gone tag="removed" tip={`Removed in turn ${c.turn}`} />
-          ))}
-      </div>
-      {!files.length && !m.changes.length && <Empty>No memory files yet. The agent keeps notes here that later sessions read.</Empty>}
-      <div className="mt-1.5">
-        <Fact label="Folder" value={m.dir ? baseName(m.dir) : dir} tip={dir} actions={m.dir ? <FolderActions path={m.dir} /> : undefined} />
-      </div>
-      <Foot>{m.index ? "Its MEMORY.md was read at the start of this session." : "A MEMORY.md there is read at the start of each session."}</Foot>
-    </>
+    <div className="-mx-2 flex flex-col">
+      {files.map((f) => {
+        const c = changed.get(f.path);
+        const did = c ? `${c.action === "created" ? "created" : "changed"} in turn ${c.turn}` : null;
+        const what = f.path === "MEMORY.md" ? "The memory index, read at the start of each session" : "A note the agent keeps for later sessions";
+        return (
+          <FileRow
+            key={f.path}
+            name={f.path}
+            path
+            info={did ? `${what}. ${cap1(did)}.` : what}
+            tag={c ? ACTIONS[c.action] || c.action : null}
+            size={f.tokens}
+            onOpen={() =>
+              open({
+                name: f.path,
+                path: memoryPath(m.dir, f.path),
+                text: f.text,
+                memory: f.path,
+                facts: ["Memory file", `about ${tokens(f.tokens)} tokens`, did ? cap1(did) : null].filter(Boolean).join(" · "),
+              })
+            }
+          />
+        );
+      })}
+      {gone.map((c) => (
+        <FileRow key={`gone-${c.path}`} name={c.path} path gone tag="removed" info={`Removed in turn ${c.turn}`} />
+      ))}
+    </div>
   );
 }
 
@@ -420,7 +416,6 @@ function Context({ a }: { a: Report }) {
       {c.last_request != null && <Foot>The last request was {tokens(c.last_request)} tokens, as the provider counted it.</Foot>}
       <div className="mt-2 flex flex-col border-t border-border">
         <PieceList title="MCP tools" items={c.mcp_tools} none="No MCP tools are offered as tools." />
-        <PieceList title="Memory files" items={c.memory_files} none="No AGENTS.md or MEMORY.md was sent." />
         <PieceList title="Skills" items={c.skills} none="No skills were listed." />
         <PieceList title="System tools" items={c.system_tools} none="No tools." />
         <PieceList title="Custom agents" items={c.custom_agents} none="Leeway has no custom agents yet." />

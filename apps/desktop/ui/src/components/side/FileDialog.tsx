@@ -1,27 +1,32 @@
 import { Dialog as D } from "radix-ui";
-import { X } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CopyButton, OpenFolderButton, Segmented, TailPath } from "@/components/ui/misc";
+import { CopyButton, OpenFolderButton } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { invoke } from "@/lib/transport";
+import { refreshActivity } from "@/store/app";
+import { toast } from "@/store/toast";
 
 // A file the activity panel opens: an instruction file as it was sent, or a memory file, read in full from the
 // memory folder when it opens (the activity report only carries short files' text).
 export interface OpenFile {
   name: string;
-  path: string; // the full path, shown under the name
+  path: string; // the full path: for opening its folder and saving, not shown
   facts?: string; // a short line: kind, size, what this session did to it
   text?: string | null; // the text the report carried
   memory?: string; // the file's path inside the memory folder: read it whole
 }
 
+// The panel's small copy and open buttons, at the size of the dialog's other buttons.
+const BIG = "p-[7px] opacity-100 [&_svg]:size-4";
 const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
+const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);
 
-// The whole file in a dialog, as formatted Markdown or as plain text, with its path and buttons to copy the text or
-// the path and to open its folder.
+// The whole file in a dialog, as a Markdown preview (other files as plain text), with buttons to edit it, copy its
+// text and open the folder it's in. Editing swaps the preview for the file's text; saving writes the file.
 export function FileDialog({ file, onClose }: { file: OpenFile | null; onClose: () => void }) {
   return (
     <D.Root open={!!file} onOpenChange={(o) => !o && onClose()}>
@@ -36,7 +41,9 @@ export function FileDialog({ file, onClose }: { file: OpenFile | null; onClose: 
 function Body({ file }: { file: OpenFile }) {
   const [text, setText] = useState<string | null>(file.memory ? null : file.text ?? null);
   const [error, setError] = useState("");
-  const [view, setView] = useState<"formatted" | "plain">(isMarkdown(file.name) ? "formatted" : "plain");
+  // The text being edited, or null while the preview shows.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!file.memory) return;
     let live = true;
@@ -51,70 +58,122 @@ function Body({ file }: { file: OpenFile }) {
       live = false;
     };
   }, [file]);
-  const lines = text == null ? 0 : text.split("\n").length;
+  const editing = draft != null;
+  const dirty = editing && draft !== text;
   // Focus the text, not the first button, so the arrow keys scroll it and no button's tip pops up.
   const scroller = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (editing) area.current?.focus();
+    else scroller.current?.focus();
+  }, [editing]);
+
+  const save = async () => {
+    if (draft == null || saving) return;
+    setSaving(true);
+    try {
+      await invoke("save_activity_file", file.memory ? { memory: file.memory, text: draft } : { path: file.path, text: draft });
+      setText(draft);
+      setDraft(null);
+      setError("");
+      if (file.memory) {
+        void refreshActivity();
+        toast("Saved.", 1800);
+      } else {
+        toast("Saved. New sessions get the new text; this one keeps what it was sent.", 4000);
+      }
+    } catch (e) {
+      toast(String(e), 6000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <D.Content
       onOpenAutoFocus={(e) => {
         e.preventDefault();
         scroller.current?.focus();
       }}
+      // While editing, Escape and a click outside never throw away a change: Escape leaves an unchanged edit, and
+      // a changed one waits for Save or Cancel.
+      onEscapeKeyDown={(e) => {
+        if (!editing) return;
+        e.preventDefault();
+        if (!dirty) setDraft(null);
+      }}
+      onInteractOutside={(e) => dirty && e.preventDefault()}
+      onKeyDown={(e) => {
+        if (editing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          void save();
+        }
+      }}
       className="fixed left-1/2 top-1/2 z-[31] flex h-[min(86vh,820px)] w-[min(860px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border-strong bg-bg shadow-pop outline-none data-[state=open]:animate-[pop-in_.14s_ease-out]">
       <div className="flex items-start gap-3 border-b border-border px-5 pb-3 pt-3.5">
         <div className="min-w-0 flex-1">
           <D.Title className="m-0 truncate text-[15px] font-semibold">{file.name}</D.Title>
-          <D.Description asChild>
-            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-text-3">
-              <TailPath path={file.path} className="min-w-0 font-code text-[11.5px]" />
-            </div>
-          </D.Description>
-          {(file.facts || text != null) && (
-            <div className="mt-0.5 text-[12px] text-text-3">
-              {[file.facts, text != null ? `${lines.toLocaleString()} ${lines === 1 ? "line" : "lines"}` : null].filter(Boolean).join(" · ")}
-            </div>
-          )}
+          <D.Description className="m-0 mt-0.5 text-[12px] text-text-3">{file.facts || "A file this session uses"}</D.Description>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {text != null && <CopyButton value={text} what="text" className="opacity-100" />}
-          <CopyButton value={file.path} className="opacity-100" />
-          <OpenFolderButton path={parentDir(file.path)} label="Open the folder it's in" className="opacity-100" />
+          {editing ? (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setDraft(null)} disabled={saving}>
+                Cancel
+              </Button>
+              <Tip label={`Save (${mac ? "⌘" : "Ctrl+"}S)`}>
+                <Button variant="primary" size="sm" onClick={() => void save()} disabled={saving || !dirty}>
+                  {saving ? "Saving…" : "Save"}
+                </Button>
+              </Tip>
+            </>
+          ) : (
+            <>
+              {text != null && !error && (
+                <Tip label="Edit">
+                  <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => setDraft(text)}>
+                    <Pencil />
+                  </Button>
+                </Tip>
+              )}
+              {text != null && <CopyButton value={text} what="text" className={BIG} />}
+              <OpenFolderButton path={parentDir(file.path)} label="Open the folder it's in" className={BIG} />
+            </>
+          )}
           <Tip label="Close">
             <D.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Close">
+              <Button variant="ghost" size="icon" aria-label="Close" disabled={dirty}>
                 <X />
               </Button>
             </D.Close>
           </Tip>
         </div>
       </div>
-      {isMarkdown(file.name) && text != null && (
-        <div className="border-b border-border px-5 py-2">
-          <Segmented
-            label="Show as"
-            value={view}
-            onChange={setView}
-            options={[
-              { value: "formatted", label: "Formatted" },
-              { value: "plain", label: "Plain text" },
-            ]}
-          />
+      {editing ? (
+        <textarea
+          ref={area}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          spellCheck={false}
+          aria-label={`Text of ${file.name}`}
+          className="min-h-0 flex-1 resize-none bg-bg px-5 py-4 font-code text-[12.5px] leading-[1.55] text-text outline-none"
+        />
+      ) : (
+        <div ref={scroller} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 outline-none">
+          {error && <p className="m-0 mb-3 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">{error}{text != null ? " Showing the start the panel already had." : ""}</p>}
+          {text == null ? (
+            !error && <p className="m-0 text-[13px] text-text-3">Loading…</p>
+          ) : !text.trim() ? (
+            <p className="m-0 text-[13px] text-text-3">This file is empty.</p>
+          ) : isMarkdown(file.name) ? (
+            <div className="font-chat text-[14px] leading-[1.6]">
+              <Markdown text={text} />
+            </div>
+          ) : (
+            <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">{text}</pre>
+          )}
         </div>
       )}
-      <div ref={scroller} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 outline-none">
-        {error && <p className="m-0 mb-3 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">{error}{text != null ? " Showing the start the panel already had." : ""}</p>}
-        {text == null ? (
-          !error && <p className="m-0 text-[13px] text-text-3">Loading…</p>
-        ) : !text.trim() ? (
-          <p className="m-0 text-[13px] text-text-3">This file is empty.</p>
-        ) : view === "formatted" ? (
-          <div className="font-chat text-[14px] leading-[1.6]">
-            <Markdown text={text} />
-          </div>
-        ) : (
-          <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">{text}</pre>
-        )}
-      </div>
     </D.Content>
   );
 }

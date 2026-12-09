@@ -454,6 +454,8 @@ export function onEvent(ev: BackendEvent) {
       const own = get().own;
       if (own) invoke("set_session_view", { id: ev.id, view: own }).catch(() => {});
       void refreshSessions();
+      // The activity panel shows from now on; the report it gets after the turn names the session too.
+      if (get().right === "activity") void refreshActivity();
       break;
     }
     case "title":
@@ -1083,7 +1085,11 @@ export function setRightPanel(right: RightPanel | null, keep = true) {
   if (right === "activity") void refreshActivity();
 }
 
-export const toggleActivity = () => setRightPanel(get().right === "activity" ? null : "activity");
+// The activity panel is only shown once the session exists, so until then the shortcut does nothing.
+export const toggleActivity = () => {
+  if (!get().sessionId) return;
+  setRightPanel(get().right === "activity" ? null : "activity");
+};
 export const toggleWorkbench = () => setRightPanel(get().right === "workbench" ? null : "workbench");
 export const toggleSidebar = () => set((s) => ({ sidebarOpen: !s.sidebarOpen }));
 

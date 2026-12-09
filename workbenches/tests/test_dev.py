@@ -62,6 +62,7 @@ class DevTools(unittest.TestCase):
         self.assertEqual(by["new file.txt"]["badge"], "new")
         self.assertEqual(by["new file.txt"]["body"], "+hello")
         self.assertIn("On main: 2 files changed", p["note"])
+        self.assertEqual(p["actions"], [{"label": "Review changes", "open": "review"}])
 
     def test_run_tests_records_runs(self):
         code, out = self.run_tool("run-tests")

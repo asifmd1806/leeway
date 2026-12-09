@@ -1,5 +1,6 @@
-import { ChevronDown, RotateCw } from "lucide-react";
+import { ChevronDown, GitCompareArrows, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ReviewSummary } from "@/components/review/ReviewSummary";
 import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Menu, MenuCheck, MenuContent, MenuTrigger } from "@/components/ui/menu";
@@ -9,6 +10,7 @@ import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import type { WorkbenchInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
+import { openReview } from "@/store/review";
 import { choosePanel, currentWorkbench, panelKey, pickStructure, refreshPanels, showWorkbench, useWb } from "@/store/workbench";
 import { PanelFrame, PanelTitle } from "./SidePanel";
 
@@ -130,6 +132,12 @@ function Body({ w }: { w: WorkbenchInfo }) {
 }
 
 function Panel({ workbench, panel, view }: { workbench: string; panel: string; view: string }) {
+  if (view === "review") return <ReviewSummary />;
+  return <CommandPanel workbench={workbench} panel={panel} view={view} />;
+}
+
+// A panel whose data comes from its command.
+function CommandPanel({ workbench, panel, view }: { workbench: string; panel: string; view: string }) {
   const key = panelKey(workbench, panel);
   const data = useWb((s) => s.data[key]) as Record<string, unknown> | string | undefined;
   const error = useWb((s) => s.errors[key]);
@@ -155,7 +163,8 @@ interface ListData {
   note?: string;
   empty?: string;
   items?: ListItem[];
-  actions?: { label?: string; prompt?: string }[];
+  // A button that puts `prompt` in the message box, or with `open: "review"` opens the review of the changes.
+  actions?: { label?: string; prompt?: string; open?: string }[];
 }
 
 const openRows = new Set<string>();
@@ -249,7 +258,7 @@ function ListRow({ it, pkey }: { it: ListItem; pkey: string }) {
 
 function ListView({ data, pkey }: { data: ListData; pkey: string }) {
   const items = Array.isArray(data.items) ? data.items : [];
-  const actions = (Array.isArray(data.actions) ? data.actions : []).filter((a) => a && a.label && a.prompt);
+  const actions = (Array.isArray(data.actions) ? data.actions : []).filter((a) => a && a.label && (a.prompt || a.open === "review"));
   return (
     <div className="flex flex-col gap-1.5">
       {data.note && <p className="m-0 font-code text-[12px] text-text-2">{String(data.note)}</p>}
@@ -259,11 +268,18 @@ function ListView({ data, pkey }: { data: ListData; pkey: string }) {
       ))}
       {!!actions.length && (
         <div className="mt-1 flex flex-wrap gap-1.5">
-          {actions.map((a, i) => (
-            <Button key={i} size="sm" title="Put this in the message box" onClick={() => fillInput(String(a.prompt))}>
-              {String(a.label)}
-            </Button>
-          ))}
+          {actions.map((a, i) =>
+            a.open === "review" ? (
+              <Button key={i} size="sm" onClick={openReview}>
+                <GitCompareArrows />
+                {String(a.label)}
+              </Button>
+            ) : (
+              <Button key={i} size="sm" title="Put this in the message box" onClick={() => fillInput(String(a.prompt))}>
+                {String(a.label)}
+              </Button>
+            ),
+          )}
         </div>
       )}
     </div>

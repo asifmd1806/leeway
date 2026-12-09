@@ -214,6 +214,32 @@
 .code-sample[data-scheme="light"] { color-scheme: light; }
 .code-sample[data-scheme="dark"] { color-scheme: dark; }
 
+/* ---- review of changes (Dev workbench) ------------------------------------------------------------------------
+   One table per file. Added and removed lines take the code palette's add and del colors, with a bar at their left;
+   the gutter's buttons belong to review add-ons (comments) and show when the line is hovered or focused. */
+
+.review-diff { background: var(--code-bg, var(--surface)); color: var(--code-fg, var(--text)); }
+.review-diff td { vertical-align: top; }
+.review-line .review-code { padding-top: 1px; padding-bottom: 1px; }
+.review-add .review-code, td.review-add { background: var(--code-add-bg, var(--surface-2)); }
+.review-del .review-code, td.review-del { background: var(--code-del-bg, transparent); }
+tr.review-add > td { background: var(--code-add-bg, var(--surface-2)); }
+tr.review-del > td { background: var(--code-del-bg, var(--surface)); }
+tr.review-add > td:first-child { box-shadow: inset 3px 0 0 var(--code-add, var(--text)); }
+tr.review-del > td:first-child { box-shadow: inset 3px 0 0 var(--code-del, var(--text-3)); }
+td.review-add { box-shadow: inset 3px 0 0 var(--code-add, var(--text)); }
+td.review-del { box-shadow: inset 3px 0 0 var(--code-del, var(--text-3)); }
+td.review-empty { background: var(--surface); background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--border) 6px 7px); opacity: .5; }
+.review-add .review-sign { color: var(--code-add, var(--text)); font-weight: 700; }
+.review-del .review-sign { color: var(--code-del, var(--text-3)); font-weight: 700; }
+.review-del .review-code { color: var(--code-del, inherit); }
+.review-hunk > td { background: var(--surface); border-top: 1px solid var(--code-border, var(--border)); border-bottom: 1px solid var(--code-border, var(--border)); }
+.review-below > td { background: var(--bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.review-gutter-btn { opacity: 0; transition: opacity .1s; }
+.review-line:hover .review-gutter-btn, .review-line:focus-within .review-gutter-btn, .review-gutter-btn:focus-visible { opacity: 1; }
+.review-plus { color: var(--code-add, var(--text)); font-weight: 600; }
+.review-minus { color: var(--code-del, var(--text-3)); font-weight: 600; }
+
 /* Code palettes, each for the light and the dark theme. */
 [data-code="mono"][data-scheme="light"] {
   --code-bg: #f3f3f3; --code-fg: #111111; --code-border: #e5e5e5;

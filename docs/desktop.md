@@ -212,6 +212,10 @@ a click puts one in the message box. Panels refresh when the panel opens, after 
 ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 
+Dev's **Review changes** button opens a review of the repository's changes in the main column: pick a base and a
+side to compare (a branch, a commit, the working tree or the staged changes) and read the diff file by file, unified
+or side by side. **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
+
 ## Plugins
 
 **Settings > Plugins** adds marketplaces (GitHub `owner/repo`, a git address, a folder or a `marketplace.json`

@@ -292,6 +292,13 @@ async fn plugin_market(backend: State<'_, Backend>, action: String, args: Option
     backend.plugin_market(&action, args.unwrap_or(Value::Null))
 }
 
+/// The Dev workbench's review panel: branches, the files that differ between two sides and one file's diff (off the
+/// main thread: a big diff takes a moment). See `leeway_app::review` for the actions.
+#[tauri::command]
+async fn review(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.review(&action, args.unwrap_or(Value::Null))
+}
+
 /// Summarize the older part of the conversation now.
 #[tauri::command]
 fn compact(backend: State<'_, Backend>) -> Res<()> {
@@ -405,6 +412,7 @@ fn main() {
             session_workbenches,
             workbench_panel,
             plugin_market,
+            review,
             provider_models,
             compact,
             interrupt,

@@ -64,7 +64,7 @@ export interface ToolItem {
 }
 export type Item = TextItem | ReasoningItem | ToolItem;
 
-export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" };
+export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" } | { kind: "review" };
 // The two panels on the right of a session: the session's activity (its folders, instructions, memory and context)
 // and the workbench panel (the views of the session's workbenches). Opening one closes the other.
 export type RightPanel = "activity" | "workbench";

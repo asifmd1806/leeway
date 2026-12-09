@@ -269,6 +269,8 @@ pub struct Opened {
     pub workbenches: Vec<String>,
     /// The models the message box's picker offers, the session's own first.
     pub models: Vec<ModelChoice>,
+    /// The project's source folders the session was given, besides its working folder.
+    pub source_dirs: Vec<String>,
 }
 
 /// A model the message box's picker offers: `provider/model`.
@@ -290,6 +292,8 @@ struct Open {
     tx: Sender<Cmd>,
     shared: Arc<Shared>,
     workdir: PathBuf,
+    /// The session's source folders, which the review panel may also read.
+    sources: Vec<PathBuf>,
     workbenches: Vec<String>,
 }
 
@@ -852,6 +856,7 @@ impl Backend {
             tx,
             shared,
             workdir: PathBuf::from(&opened.workdir),
+            sources: opened.source_dirs.iter().map(PathBuf::from).collect(),
             workbenches: opened.workbenches.clone(),
         });
         Ok(opened)
@@ -905,6 +910,7 @@ impl Backend {
                 view: None,
                 workbenches,
                 models: self.model_choices(&config.provider, &config.model, &dir),
+                source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -990,6 +996,21 @@ impl Backend {
             return Err(format!("{path} is not one of {}'s folders", p.name));
         }
         crate::reveal::open(&want)
+    }
+
+    /// The open session's folders: its working folder, then its source folders. The review panel reads only these.
+    pub(crate) fn session_folders(&self) -> Res<Vec<PathBuf>> {
+        let open = self.open.lock().map_err(err)?;
+        let open = open.as_ref().ok_or("no session is open")?;
+        let mut out = vec![open.workdir.clone()];
+        out.extend(open.sources.iter().filter(|s| **s != open.workdir).cloned());
+        Ok(out)
+    }
+
+    /// The Dev workbench's review panel: branches, the files that differ between two sides and one file's diff.
+    /// See [`crate::review`] for the actions.
+    pub fn review(&self, action: &str, args: Value) -> Res<Value> {
+        crate::review::run(self, action, &args)
     }
 
     /// Settings' list of workbenches: the installed ones, then the ones that ship with Leeway.
@@ -1108,6 +1129,7 @@ impl Backend {
                 view: store.view_of(sid).map(str::to_string),
                 workbenches: workbench::active(&agent.config),
                 models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
+                source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -1646,6 +1668,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.plugin_market(&a.action, a.args)
+            }
+            "review" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.review(&a.action, a.args)
             }
             "workbench_panel" => {
                 let a: PanelArgs = arg(&args)?;

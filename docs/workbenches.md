@@ -15,8 +15,8 @@ activity panel; opening one closes the other.
 
 Leeway ships two workbenches:
 
-- **Dev**: runs the project's tests and keeps the results, and shows what changed in the repository. Panels:
-  Changes and Tests.
+- **Dev**: runs the project's tests and keeps the results, shows what changed in the repository, and reviews the
+  changes between two branches. Panels: Changes, Review and Tests. See [Reviewing changes](#reviewing-changes).
 - **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
   up in UniProt and analyses structure files. Panels: Structure (a 3D viewer coloured by pLDDT) and Jobs.
 
@@ -128,7 +128,8 @@ app's window.
 
 Every item key but `title` is optional. `status` is `ok`, `fail` or `running` and draws a dot. An item with a
 `body` can be expanded; `"format": "diff"` styles added and removed lines. `path` adds a copy button. `actions` are
-buttons that put their `prompt` in the message box. `empty` is shown when there are no items.
+buttons that put their `prompt` in the message box; an action with `"open": "review"` in place of a prompt opens the
+review of the changes instead. `empty` is shown when there are no items.
 
 ### `markdown`
 
@@ -160,6 +161,51 @@ buttons that put their `prompt` in the message box. `empty` is shown when there 
 B-factor column. With `"confidence": "plddt"` the trace is coloured with the AlphaFold DB bands (very high ≥ 90,
 confident 70–90, low 50–70, very low < 50); otherwise it is coloured by chain. Drag turns it, the wheel zooms and a
 double-click resets it. When there are several structures, a menu picks one.
+
+### `review`
+
+The app draws this view itself, so a `review` panel has no `command`:
+
+```json
+{"id": "review", "title": "Review", "view": "review"}
+```
+
+It shows the two sides being compared, the files that differ, and a **Review changes** button that opens the review
+in the main column. See below.
+
+## Reviewing changes
+
+**Review changes** (in the Dev workbench's Review panel, or under its Changes panel) opens a page that compares two
+sides of a repository and shows the diff file by file:
+
+- **Base** and **Compare** pick a branch (local or remote), a commit or any revision you type. Compare can also be
+  **Working tree** (everything not committed, new files included) or **Staged changes**. The base starts at the
+  repository's default branch (`origin/HEAD`, then `main`, `master`, `trunk` or `develop`) and Compare at the working
+  tree. The swap button exchanges them.
+- **Only the compared side's changes** (on by default) diffs from where the two sides split, as a pull request does;
+  turned off, it is a straight diff between the two.
+- Each file is a card with its status and counts, collapsed or opened, in a **Unified** or **Split** view (the choice
+  is kept). Long unchanged stretches are folded; **Show the whole file** opens them. The file list on the left jumps to
+  a file.
+- When the session has source folders as well as a working folder, a menu picks which repository to review.
+
+The git work runs in Leeway's backend, the same for the desktop app and `leeway serve`, through one `review` command
+(`POST /api/review` on the web) with these actions:
+
+| action | arguments | returns |
+| --- | --- | --- |
+| `folders` | | the session's folders that can be reviewed |
+| `refs` | `folder` | the repository root, current branch, branches with their last commit, default base, number of changed files |
+| `compare` | `folder`, `base`, `target`, `merge_base` | the commits compared and every file with its status and line counts |
+| `file` | `folder`, `base`, `target`, `merge_base`, `path`, `old_path`, `context`, `untracked` | the file's hunks, each line with its old and new line numbers |
+
+`target` may be `:worktree` or `:index`. Only the session's own folders can be read, revisions and paths that look
+like options are refused, and large diffs are cut off with a note. Git runs behind a small host interface, so a
+project folder on another machine (over SSH) will run its git there once remote folders are allowed.
+
+Every diff line has a stable anchor: the file's path, the side (`old` for a removed line, `new` for an added or
+unchanged one) and that side's line number. Add-ons can hang buttons in the gutter, content under a line and items in
+a file's header off these anchors (`components/review/addons.ts` in the app); review comments build on this.
 
 ## The protein workbench
 

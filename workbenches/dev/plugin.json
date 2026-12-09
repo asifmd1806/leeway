@@ -19,7 +19,7 @@
   "skills": "skills",
   "workbench": {
     "title": "Dev",
-    "summary": "Run tests and see their results, and follow what changed in the repository, beside the chat.",
+    "summary": "Run tests and see their results, follow what changed in the repository, and review the changes between branches, beside the chat.",
     "version": "0.1.0",
     "requires": ["python3", "git"],
     "instructions": "INSTRUCTIONS.md",
@@ -34,6 +34,11 @@
         "title": "Changes",
         "view": "list",
         "command": ["python3", "./tools/dev.py", "panel-changes"]
+      },
+      {
+        "id": "review",
+        "title": "Review",
+        "view": "review"
       },
       {
         "id": "tests",

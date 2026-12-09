@@ -5,7 +5,7 @@
 import { Fragment, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { highlight } from "@/lib/markdown";
-import type { DiffLine, FileDiff, Hunk, ReviewLayout } from "@/store/review";
+import type { DiffLine, FileDiff, Hunk, ReviewLayout } from "@/store/compare";
 import { anchorKey, anchorOf, useReviewAddons, type LineAnchor, type ReviewAddon, type ReviewContext } from "./addons";
 
 // The language a file's extension suggests, for the highlighter.

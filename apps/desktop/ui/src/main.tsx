@@ -4,7 +4,7 @@ import "./styles/index.css";
 import { applyAppearance, applyWidth, storedLook, storedSession } from "./lib/appearance";
 import { App } from "./App";
 import { start } from "./store/app";
-import { startReviewStore } from "./store/review";
+import { startReviewStore } from "./store/compare";
 import { startWorkbenches } from "./store/workbench";
 
 // The last look, so the window opens in it before the settings arrive.

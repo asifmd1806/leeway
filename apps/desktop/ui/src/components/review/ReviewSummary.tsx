@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
-import { openReview, selectFile, sideLabel, startReview, useReview } from "@/store/review";
+import { openReview, selectFile, sideLabel, startReview, useReview } from "@/store/compare";
 import { Counts, STATUS_WORD } from "./ReviewPage";
 
 const SHOWN = 40;

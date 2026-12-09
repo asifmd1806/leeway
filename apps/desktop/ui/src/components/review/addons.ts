@@ -14,7 +14,7 @@
 // Register one with `registerReviewAddon` (it returns a function that takes it off again); the diff view redraws.
 
 import { useSyncExternalStore, type ReactNode } from "react";
-import type { DiffLine, Side } from "@/store/review";
+import type { DiffLine, Side } from "@/store/compare";
 
 export type LineSide = "old" | "new";
 

@@ -7,7 +7,7 @@ import { Popover } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
-import { INDEX, sideLabel, WORKTREE, type Refs } from "@/store/review";
+import { INDEX, sideLabel, WORKTREE, type Refs } from "@/store/compare";
 
 export function RefPicker({ label, value, refs, onChange, local }: {
   label: string;

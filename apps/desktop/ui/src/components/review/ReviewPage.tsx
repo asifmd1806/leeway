@@ -24,7 +24,7 @@ import {
   useReview,
   WORKTREE,
   type FileChange,
-} from "@/store/review";
+} from "@/store/compare";
 import { useReviewAddons, type ReviewContext } from "./addons";
 import { DiffView } from "./DiffView";
 import { RefPicker } from "./RefPicker";

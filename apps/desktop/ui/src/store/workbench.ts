@@ -2,14 +2,14 @@
 // workbenches at a time, laid out as the workbench asks (`layout`: tabs or stacked), with a switcher when the session
 // has several. A panel is a command in the workbench folder that prints JSON (leeway_core::workbench); the window
 // draws it with one of the views it already has: `list`, `markdown` and `structure`. The `review` view needs no
-// command: the app reads the session's repository itself (store/review.ts). Workbench code never runs in
+// command: the app reads the session's repository itself (store/compare.ts). Workbench code never runs in
 // the window. The workbenches' starter prompts show in a new session's empty chat.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { Opened, PanelInfo, WorkbenchInfo } from "@/lib/types";
 import { onSessionActivity, onSessionOpened, setRightPanel, useApp } from "./app";
-import { refreshReview } from "./review";
+import { refreshReview } from "./compare";
 
 const CURRENT_KEY = "leeway-workbench";
 const OLD_TAB_KEY = "leeway-side-tab"; // before the split: "activity" or a workbench's name

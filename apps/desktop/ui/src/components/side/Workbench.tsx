@@ -10,7 +10,7 @@ import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import type { WorkbenchInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
-import { openReview } from "@/store/review";
+import { openReview } from "@/store/compare";
 import { choosePanel, currentWorkbench, panelKey, pickStructure, refreshPanels, showWorkbench, useWb } from "@/store/workbench";
 import { PanelFrame, PanelTitle } from "./SidePanel";
 

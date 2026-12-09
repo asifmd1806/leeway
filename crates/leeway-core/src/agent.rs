@@ -266,6 +266,7 @@ impl Agent {
     }
 
     fn save_meta(&mut self) {
+        self.adopt_renamed_title();
         self.meta.meter.elapsed_s = (self.elapsed() * 10.0).round() / 10.0;
         let _ = self.session.save_meta(&self.meta);
     }
@@ -391,7 +392,7 @@ impl Agent {
         }
         std::fs::write(self.session.task_path(), task)?;
         if self.meta.title.is_none() {
-            self.meta.title = Some(task.lines().next().unwrap_or("").chars().take(80).collect());
+            self.meta.title = Some(crate::title::fallback(task));
         }
         let mut content = vec![Part::Text { text: format!("{}{task}", self.context_block()) }];
         content.extend(images);
@@ -555,6 +556,45 @@ impl Agent {
         self.meta.meter.account(&usage, self.pricing.as_ref());
         self.save_meta();
         Ok(text)
+    }
+
+    /// A title the person set while the session was open elsewhere (the app's rename, during a turn too) wins over
+    /// the one in memory, so saving never undoes it.
+    fn adopt_renamed_title(&mut self) {
+        use crate::title::TitleSource;
+        if self.meta.title_by == TitleSource::Person {
+            return;
+        }
+        if let Ok(disk) = self.session.load_meta() {
+            if disk.title_by == TitleSource::Person {
+                self.meta.title = disk.title;
+                self.meta.title_by = TitleSource::Person;
+            }
+        }
+    }
+
+    /// Ask the model once for a title, when the session still has its stand-in. Returns the new title, or None when
+    /// there was nothing to do or nothing usable came back (the stand-in then stays, and is not asked about again).
+    /// A title the person gave is never replaced.
+    pub fn name_session(&mut self) -> anyhow::Result<Option<String>> {
+        self.adopt_renamed_title();
+        if !self.meta.title_by.is_task() || self.items.is_empty() {
+            return Ok(None);
+        }
+        let (title, usage) =
+            crate::title::generate(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
+                .map_err(|e| anyhow::anyhow!("naming the session failed: {e}"))?;
+        self.meta.meter.account(&usage, self.pricing.as_ref());
+        self.adopt_renamed_title();
+        if self.meta.title_by.is_task() {
+            self.meta.title_by = crate::title::TitleSource::Model;
+            if title.is_some() {
+                self.meta.title = title.clone();
+            }
+        }
+        let named = (self.meta.title_by == crate::title::TitleSource::Model).then_some(title).flatten();
+        self.save_meta();
+        Ok(named)
     }
 
     /// Compact when automatic compaction is on and the last context reached the threshold.

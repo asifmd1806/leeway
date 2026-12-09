@@ -48,7 +48,7 @@ const CODE_THEMES = [
 ];
 const LEADING = { compact: "1.5", normal: "1.7", relaxed: "1.9" };
 // Session choices the window applies: the transcript view and the chat width (the others are the backend's).
-const DEFAULT_SESSION = { transcript: "normal", width: "medium", suggestions: false, archive_after_days: 0 };
+const DEFAULT_SESSION = { transcript: "normal", width: "medium", suggestions: false, titles: true, archive_after_days: 0 };
 const WIDTHS = { narrow: 40, medium: 48, wide: 64 };
 const OTHER = "__other__";
 
@@ -78,6 +78,7 @@ const DETAILS = ["normal", "thinking", "verbose"];
 const RANK = { normal: 0, thinking: 1, verbose: 2 };
 const view = {
   detail: "normal",
+  own: null,  // the view picked for the open session (its menu or Ctrl+O), or null to follow Settings > Session
   items: [],  // { kind, level, node, card? } in the order the session produced them
   tail: null, // the last item or tool group put in the page, so the next tool call can join its group
 };
@@ -237,7 +238,7 @@ darkQuery?.addEventListener?.("change", () => applyAppearance(currentLook));
 // The transcript view and how wide the chat runs.
 function applySession(prefs) {
   const p = { ...DEFAULT_SESSION, ...(prefs || {}) };
-  setDetail(p.transcript);
+  setDetail(view.own || p.transcript);
   document.documentElement.style.setProperty("--measure", String(WIDTHS[p.width] || WIDTHS.medium));
   try {
     localStorage.setItem("leeway-session", JSON.stringify({ transcript: p.transcript, width: p.width }));
@@ -999,8 +1000,14 @@ function onEvent(ev) {
       break;
     case "session":
       state.sessionId = ev.id;
-      $("title").textContent = ev.title || ev.id;
+      setTitle(ev.title || ev.id);
       $("subtitle").textContent = `${$("subtitle").dataset.workdir || ""}  ·  ${ev.id}`;
+      // A view picked before the first message is kept now that the session exists.
+      if (view.own) invoke("set_session_view", { id: ev.id, view: view.own }).catch(() => {});
+      refreshSessions();
+      break;
+    case "title":
+      if (ev.id === state.sessionId && !state.renaming) setTitle(ev.title);
       refreshSessions();
       break;
     case "history":
@@ -1083,8 +1090,20 @@ async function refreshSessions() {
   }
   for (const r of rows) {
     const li = el("li");
-    if (r.id === state.sessionId) li.classList.add("active");
-    li.appendChild(el("span", "t", r.title || r.id));
+    if (r.id === state.sessionId) {
+      li.classList.add("active");
+      state.pinned = !!r.pinned;
+      state.archived = !!r.archived;
+      if (!state.renaming) setTitle(r.title || r.id);
+    }
+    const t = el("span", "t", r.title || r.id);
+    if (r.pinned) {
+      const pin = svgIcon("pin");
+      pin.classList.add("pin");
+      pin.setAttribute("aria-label", "Pinned");
+      t.prepend(pin);
+    }
+    li.appendChild(t);
     const cost = r.cost == null ? "" : ` · $${r.cost.toFixed(2)}`;
     const where = all ? ` · ${r.cwd}` : "";
     const project = r.project ? projectName(r.project) : "";
@@ -1105,7 +1124,13 @@ function showOpened(o) {
   state.projectId = o.project || null;
   state.openTool = null;
   state.approvalCard = null;
-  $("title").textContent = o.title || (o.session_id ? o.session_id : "New session");
+  state.pinned = !!o.pinned;
+  state.archived = !!o.archived;
+  finishRename(false);
+  view.own = o.view || null;
+  applySession(state.info?.settings?.session);
+  setTitle(o.title || (o.session_id ? o.session_id : "New session"));
+  $("head-menu").classList.remove("hidden");
   const sub = $("subtitle");
   sub.dataset.workdir = o.project ? `${projectName(o.project)}  ·  ${o.workdir}` : o.workdir;
   sub.classList.add("path");
@@ -1122,6 +1147,103 @@ function showOpened(o) {
   setBusy(false);
   $("input").focus();
   refreshSessions();
+}
+
+// ---- session header -------------------------------------------------------------------------------------------------
+// The open session's title (the first line of the first message until the model names it, or the person's own) and
+// the ⋯ menu beside it: rename, pin, this session's transcript view, archive and delete.
+
+function setTitle(text) {
+  const t = $("title");
+  t.textContent = text;
+  t.title = text;
+  $("title-pin").classList.toggle("hidden", !state.pinned);
+}
+
+const cap = (w) => w[0].toUpperCase() + w.slice(1);
+
+function sessionActions() {
+  const saved = !!state.sessionId;
+  const def = { ...DEFAULT_SESSION, ...(state.info?.settings?.session || {}) }.transcript;
+  const views = DETAILS.map((d) => ({
+    label: d === def ? `${cap(d)} (default)` : cap(d),
+    checked: view.detail === d,
+    run: () => chooseSessionView(d),
+  }));
+  return [
+    { label: "Rename", icon: "edit", disabled: !saved, run: startRename },
+    { label: state.pinned ? "Unpin" : "Pin", icon: "pin", disabled: !saved, run: togglePin },
+    "-",
+    { heading: "Transcript view" },
+    ...views,
+    "-",
+    { label: state.archived ? "Bring back" : "Archive", icon: "archive", disabled: !saved, run: toggleArchive },
+    { label: "Delete…", icon: "trash", danger: true, disabled: !saved, run: deleteOpenSession },
+  ];
+}
+
+function toggleSessionMenu() {
+  const b = $("head-menu");
+  if (proj.menuFor === b) return closeMenu();
+  openMenu(b, sessionActions());
+}
+
+function startRename() {
+  if (!state.sessionId) return;
+  const input = $("title-edit");
+  state.renaming = true;
+  input.value = $("title").textContent;
+  $("title").classList.add("hidden");
+  input.classList.remove("hidden");
+  input.focus();
+  input.select();
+}
+
+async function finishRename(save) {
+  if (!state.renaming) return;
+  state.renaming = false;
+  const input = $("title-edit");
+  input.classList.add("hidden");
+  $("title").classList.remove("hidden");
+  const text = input.value.trim();
+  if (!save || !text || text === $("title").textContent || !state.sessionId) return;
+  try {
+    setTitle(await call("rename_session", { id: state.sessionId, title: text }));
+    refreshSessions();
+  } catch (_) {
+    // call() showed the error
+  }
+}
+
+async function togglePin() {
+  const pinned = !state.pinned;
+  await call("pin_session", { id: state.sessionId, pinned });
+  state.pinned = pinned;
+  setTitle($("title").textContent);
+  toast(pinned ? "Pinned. The chat stays at the top of the sessions list." : "Unpinned the chat.");
+  refreshSessions();
+}
+
+async function toggleArchive() {
+  const archived = !state.archived;
+  await call("archive_session", { id: state.sessionId, archived });
+  state.archived = archived;
+  toast(archived ? "Archived the chat. It stays open here; find it again under Archived in the sidebar." : "Brought the chat back.");
+  refreshSessions();
+}
+
+async function deleteOpenSession() {
+  const title = $("title").textContent;
+  const text = "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed in the working folder stay as they are.";
+  if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
+  await call("delete_session", { id: state.sessionId });
+  const project = state.projectId;
+  state.sessionId = null;
+  toast(`Deleted “${title}”.`);
+  // Carry on in a new chat in the same place, as after closing a tab.
+  if (project && typeof byId === "function" && byId(project)) await newChatIn(project);
+  else if ($("workdir").value.trim()) await newSession();
+  else refreshSessions();
 }
 
 async function newSession() {
@@ -1289,6 +1411,7 @@ function fillSession(prefs, approve) {
   checkRadio("s-width", p.width);
   checkRadio("s-perm", approve ? "ask" : "auto");
   $("s-suggest").checked = !!p.suggestions;
+  $("s-titles").checked = p.titles !== false;
   $("s-archive").value = String(p.archive_after_days || 0);
 }
 
@@ -1297,6 +1420,7 @@ function readSession() {
     transcript: radioValue("s-detail", DEFAULT_SESSION.transcript),
     width: radioValue("s-width", DEFAULT_SESSION.width),
     suggestions: $("s-suggest").checked,
+    titles: $("s-titles").checked,
     archive_after_days: parseInt($("s-archive").value, 10) || 0,
   };
 }
@@ -1494,8 +1618,22 @@ async function cycleTheme() {
   }
 }
 
-// Ctrl+O: the next transcript view, kept as the default (Settings > Session).
+// Ctrl+O and the session menu: a transcript view for the open session, kept for it. With no session open, Ctrl+O
+// changes the default (Settings > Session) instead.
+async function chooseSessionView(d) {
+  view.own = d;
+  setDetail(d);
+  toast(`Transcript view for this session: ${d[0].toUpperCase()}${d.slice(1)}`, 1600);
+  if (!state.sessionId) return; // kept once the session is saved (see the "session" event)
+  try {
+    await invoke("set_session_view", { id: state.sessionId, view: d });
+  } catch (e) {
+    toast(`Couldn't keep the transcript view: ${e}`, 6000);
+  }
+}
+
 async function chooseDetail(d) {
+  if (state.worker) return chooseSessionView(d);
   const session = { ...DEFAULT_SESSION, ...(state.info?.settings?.session || {}), transcript: d };
   applySession(session);
   toast(`Transcript view: ${d[0].toUpperCase()}${d.slice(1)}`, 1600);
@@ -1523,6 +1661,19 @@ async function init() {
   $("version").textContent = `v${state.info.version}`;
   if (state.info.settings.last_workdir) $("workdir").value = state.info.settings.last_workdir;
   refreshSessions();
+
+  $("head-menu").addEventListener("click", toggleSessionMenu);
+  $("title").addEventListener("dblclick", startRename);
+  $("title-edit").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      finishRename(true);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      finishRename(false);
+    }
+  });
+  $("title-edit").addEventListener("blur", () => finishRename(true));
 
   $("pick").addEventListener("click", async () => {
     const dir = await call("pick_folder", { start: $("workdir").value.trim() || null });

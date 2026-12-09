@@ -21,6 +21,8 @@ length, and code in its own font.
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it, and
   sessions can be archived by themselves after a quiet spell. See [Session settings](#session-settings).
+- **Session header:** the open session's title, written by the model after the first reply, and a ⋯ menu to rename,
+  pin, archive or delete the session and to pick its transcript view. See [The session header](#the-session-header).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
@@ -38,8 +40,10 @@ length, and code in its own font.
 ## Transcript view
 
 Settings > Session > Default transcript view sets how much of a session you see, like the transcript view in Claude
-Desktop. Each choice there has a small picture of what it shows. Ctrl+O (Cmd+O on a Mac) steps to the next view and
-keeps it as the default; a short note says which view is on.
+Desktop. Each choice there has a small picture of what it shows. A session can have a view of its own: pick one under
+Transcript view in the session's ⋯ menu, or press Ctrl+O (Cmd+O on a Mac) to step the open session to the next view.
+Either way the session keeps that view when you open it again, and a short note says which view is on. With no
+session open, Ctrl+O changes the default instead.
 
 | View | Shows |
 | --- | --- |
@@ -51,11 +55,40 @@ Reasoning shows when the provider sends readable text: Anthropic, Vertex and Bed
 summaries. Encrypted or redacted reasoning has nothing to show. `openai-chat` servers that stream reasoning (DeepSeek, OpenRouter) show it while it streams, but don't keep it in the transcript, so a resumed session shows none. Resumed sessions show their reasoning too, as long
 as `keep_reasoning` is on (the default). Switching views only changes what is shown; nothing is sent again.
 
+## The session header
+
+The bar above the chat shows the open session's title, its folder and id, and the model. The title starts as the
+first line of your first message; after the first reply, one small call on the session's model writes a short title
+("Fix flaky login test") in its place, once per session, counted in the session's cost. If that call fails, the first
+line stays and the next turn tries again. Turn it off in Settings > Session > Session titles. Older sessions get a
+title the next time you talk in them.
+
+The ⋯ button at the right end of the bar opens the session's menu:
+
+- **Rename:** edit the title in place; Enter keeps it, Escape leaves it as it was. Double-clicking the title does the
+  same. A title you type is never replaced by the model's, also when you rename a session while a turn is running.
+- **Pin** or **Unpin:** pinned sessions come first in the sessions sidebar, marked with a pin, and the header shows
+  the pin too.
+- **Transcript view:** Normal, Thinking or Verbose for this session; the default from Settings is marked. See
+  [Transcript view](#transcript-view).
+- **Archive** or **Bring back:** hides the session from the lists without deleting it; it stays open.
+- **Delete…:** asks first, then deletes the session's directory (its transcript, logs and undo history) for good.
+  Files the agent changed in the working folder stay as they are. The open session can't be deleted while a turn
+  runs; stop it first. A new chat opens in the same place.
+
+A new session has no saved copy until its first message, so until then only the transcript view can be changed.
+
+The pin, the archive mark and the chosen view are kept in `~/.leeway/projects.json` (`pinned_sessions`,
+`archived_sessions`, `session_views`); the title is in the session's `.state/meta.json`, with `title_by` saying
+whether the model or you wrote it.
+
 ## Session settings
 
 Settings > Session has the choices about sessions:
 
-- **Default transcript view:** Normal, Thinking or Verbose, as above.
+- **Default transcript view:** Normal, Thinking or Verbose, as above. A session with a view of its own keeps it.
+- **Session titles:** on by default: after the first reply, the model names the session (see
+  [The session header](#the-session-header)). Off keeps the first line of the first message as the title.
 - **Transcript width:** Narrow, Medium (the default) or Wide: how wide messages and the message box run. Wide suits
   long code lines and tables.
 - **Prompt suggestions:** off by default. When on, after each finished turn the model is asked for a likely next

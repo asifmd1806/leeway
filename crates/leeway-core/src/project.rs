@@ -1,6 +1,7 @@
 //! Projects: a name, one working folder where a project's sessions start, and the source folders its code lives in.
-//! They are kept in `~/.leeway/projects.json`, with the list of archived sessions (sessions put away: hidden from the
-//! lists, still on disk and still resumable).
+//! They are kept in `~/.leeway/projects.json`, with the app's choices about single sessions: which are archived (put
+//! away: hidden from the lists, still on disk and still resumable), which are pinned (listed first), and the
+//! transcript view a session was switched to (the app's default otherwise).
 //!
 //! ```json
 //! {
@@ -14,7 +15,9 @@
 //!     "created": 1765261331.0,
 //!     "updated": 1765261331.0
 //!   }],
-//!   "archived_sessions": ["20261209-063015-a1b2c3"]
+//!   "archived_sessions": ["20261209-063015-a1b2c3"],
+//!   "pinned_sessions": ["20261209-071502-9d8e7f"],
+//!   "session_views": {"20261209-071502-9d8e7f": "verbose"}
 //! }
 //! ```
 //!
@@ -28,7 +31,7 @@
 use crate::util::now;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// A folder a project uses.
@@ -137,6 +140,12 @@ pub struct Projects {
     /// Ids of archived sessions.
     #[serde(default)]
     pub archived_sessions: BTreeSet<String>,
+    /// Ids of pinned sessions.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub pinned_sessions: BTreeSet<String>,
+    /// The transcript view (`normal`, `thinking`, `verbose`) chosen for a session, by session id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub session_views: BTreeMap<String, String>,
     /// Keys written by a newer Leeway, kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -277,6 +286,40 @@ impl Projects {
     pub fn is_archived(&self, session_id: &str) -> bool {
         self.archived_sessions.contains(session_id)
     }
+
+    /// Pin a session, or unpin it. Returns whether it changed.
+    pub fn set_pinned(&mut self, session_id: &str, pinned: bool) -> bool {
+        if pinned { self.pinned_sessions.insert(session_id.to_string()) } else { self.pinned_sessions.remove(session_id) }
+    }
+
+    pub fn is_pinned(&self, session_id: &str) -> bool {
+        self.pinned_sessions.contains(session_id)
+    }
+
+    /// Keep `view` (`normal`, `thinking` or `verbose`) for a session; None goes back to the app's default.
+    pub fn set_view(&mut self, session_id: &str, view: Option<&str>) -> anyhow::Result<()> {
+        match view {
+            None => {
+                self.session_views.remove(session_id);
+            }
+            Some(v @ ("normal" | "thinking" | "verbose")) => {
+                self.session_views.insert(session_id.to_string(), v.to_string());
+            }
+            Some(v) => anyhow::bail!("unknown transcript view {v:?}; use normal, thinking or verbose"),
+        }
+        Ok(())
+    }
+
+    pub fn view_of(&self, session_id: &str) -> Option<&str> {
+        self.session_views.get(session_id).map(String::as_str)
+    }
+
+    /// Drop everything kept about a session (after it is deleted).
+    pub fn forget_session(&mut self, session_id: &str) {
+        self.archived_sessions.remove(session_id);
+        self.pinned_sessions.remove(session_id);
+        self.session_views.remove(session_id);
+    }
 }
 
 #[cfg(test)]
@@ -362,6 +405,16 @@ mod tests {
         };
         assert_eq!(shape(&back), shape(&ps));
         assert!(back.is_archived("s1") && !back.is_archived("s2"));
+        let mut back = back;
+        assert!(back.set_pinned("s1", true) && !back.set_pinned("s1", true));
+        back.set_view("s1", Some("verbose")).unwrap();
+        assert!(back.set_view("s1", Some("loud")).is_err());
+        back.save(&path).unwrap();
+        let mut again = Projects::load(&path).unwrap();
+        assert!(again.is_pinned("s1") && !again.is_pinned("s2"));
+        assert_eq!(again.view_of("s1"), Some("verbose"));
+        again.forget_session("s1");
+        assert!(!again.is_pinned("s1") && !again.is_archived("s1") && again.view_of("s1").is_none());
         assert_eq!(back.extra.get("future"), Some(&Value::Bool(true)));
         assert_eq!(back.find("bee").unwrap().id, b.id);
         assert_eq!(back.find(&a.id).unwrap().name, "A");

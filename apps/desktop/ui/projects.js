@@ -115,9 +115,16 @@ function openMenu(anchor, items) {
       m.appendChild(el("div", "menu-sep"));
       continue;
     }
+    if (it.heading) {
+      m.appendChild(el("div", "menu-heading", it.heading));
+      continue;
+    }
     const b = el("button", `menu-item${it.danger ? " danger" : ""}`);
-    b.setAttribute("role", "menuitem");
-    b.append(svgIcon(it.icon), el("span", null, it.label));
+    // An item with `checked` is one of a set of choices: it shows a tick when it is the current one.
+    const choice = "checked" in it;
+    b.setAttribute("role", choice ? "menuitemradio" : "menuitem");
+    if (choice) b.setAttribute("aria-checked", String(!!it.checked));
+    b.append(svgIcon(choice ? (it.checked ? "check" : "blank") : it.icon), el("span", null, it.label));
     b.disabled = !!it.disabled;
     b.addEventListener("click", () => {
       closeMenu();

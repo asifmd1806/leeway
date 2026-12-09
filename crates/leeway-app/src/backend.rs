@@ -9,6 +9,7 @@ use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
 use leeway_core::project::{self, Draft, Edit, Project, Projects};
 use leeway_core::session::Session;
+use leeway_core::title::TitleSource;
 use leeway_core::Config;
 use leeway_providers::chatgpt;
 use serde::{Deserialize, Serialize};
@@ -145,6 +146,9 @@ pub struct SessionRow {
     /// The project the session belongs to, if any.
     pub project: Option<String>,
     pub archived: bool,
+    pub pinned: bool,
+    /// The transcript view chosen for this session, if one was (else the app's default applies).
+    pub view: Option<String>,
 }
 
 /// A project as the window lists it: the project, and how many sessions it has.
@@ -184,14 +188,18 @@ pub struct Opened {
     pub meter: String,
     pub transcript: Option<String>,
     pub project: Option<String>,
+    /// Where the title came from: `task` (the first line, until the model names it), `model` or `person`.
+    pub title_by: TitleSource,
+    pub pinned: bool,
+    pub archived: bool,
+    /// The transcript view chosen for this session, if one was.
+    pub view: Option<String>,
 }
 
 struct Open {
     id: u64,
     tx: Sender<Cmd>,
     shared: Arc<Shared>,
-    /// The resumed session's id; a new session has none until its first message, which makes it recent anyway.
-    session_id: Option<String>,
 }
 
 pub struct Backend {
@@ -199,6 +207,7 @@ pub struct Backend {
     next_id: AtomicU64,
     approve: Arc<AtomicBool>,
     suggest: Arc<AtomicBool>,
+    titles: Arc<AtomicBool>,
     keys: Mutex<KeyStore>,
     signing_in: Arc<AtomicBool>,
     /// The MCP server whose sign-in is waiting in the browser.
@@ -278,6 +287,7 @@ impl Backend {
             next_id: AtomicU64::new(0),
             approve: Arc::new(AtomicBool::new(settings.approve_tools)),
             suggest: Arc::new(AtomicBool::new(settings.session.suggestions)),
+            titles: Arc::new(AtomicBool::new(settings.session.titles)),
             keys: Mutex::new(keys),
             signing_in: Arc::new(AtomicBool::new(false)),
             mcp_signing_in: Arc::new(Mutex::new(None)),
@@ -383,6 +393,7 @@ impl Backend {
         s.save(&home()).map_err(err)?;
         self.approve.store(s.approve_tools, Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
+        self.titles.store(s.session.titles, Ordering::SeqCst);
         self.archive_inactive(s.session.archive_after_days)?;
         if !keys.is_empty() {
             let mut ks = self.keys.lock().map_err(err)?;
@@ -401,18 +412,25 @@ impl Backend {
         self.query_sessions(SessionQuery { workdir, limit, ..SessionQuery::default() })
     }
 
-    /// Sessions, newest first, as `q` asks: archived ones are left out unless asked for.
+    /// Sessions as `q` asks, pinned ones first, then newest first: archived ones are left out unless asked for.
     pub fn query_sessions(&self, q: SessionQuery) -> Vec<SessionRow> {
         let want = q.workdir.filter(|w| !w.trim().is_empty()).map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p));
         let store = Projects::load(&project::default_path()).unwrap_or_default();
-        Session::list(&Session::root())
+        let mut found: Vec<_> = Session::list(&Session::root())
             .into_iter()
             .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w))
             .filter(|(_, m)| q.project.as_ref().is_none_or(|p| m.project.as_ref() == Some(p)))
             .filter(|(_, m)| q.include_archived || !store.is_archived(&m.session_id))
+            .collect();
+        // Pinned sessions first; each part stays newest first (the sort is stable).
+        found.sort_by_key(|(_, m)| !store.is_pinned(&m.session_id));
+        found
+            .into_iter()
             .take(q.limit.unwrap_or(200))
             .map(|(_, m)| SessionRow {
                 archived: store.is_archived(&m.session_id),
+                pinned: store.is_pinned(&m.session_id),
+                view: store.view_of(&m.session_id).map(str::to_string),
                 id: m.session_id,
                 title: m.title,
                 status: m.status,
@@ -496,7 +514,9 @@ impl Backend {
     }
 
     fn open_session_id(&self) -> Option<String> {
-        self.open.lock().ok().and_then(|o| o.as_ref().and_then(|o| o.session_id.clone()))
+        let open = self.open.lock().ok()?;
+        let id = open.as_ref()?.shared.session_id.lock().ok()?.clone();
+        id
     }
 
     /// Archive sessions with no activity for `days` days, other than the open one. 0 archives nothing. Returns how
@@ -526,6 +546,59 @@ impl Backend {
         self.with_projects(|s| Ok(s.set_archived([sid.as_str()], archived) > 0))
     }
 
+    /// Give a session a title of the person's own. It replaces the stand-in or the model's title and is never
+    /// replaced by a generated one; an open session keeps it too, also when renamed mid-turn. Returns the title as
+    /// kept (spaces tidied).
+    pub fn rename_session(&self, id: &str, title: &str) -> Res<String> {
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let meta = session.rename(title).map_err(err)?;
+        Ok(meta.title.unwrap_or_default())
+    }
+
+    /// Pin a session to the top of the lists, or unpin it.
+    pub fn pin_session(&self, id: &str, pinned: bool) -> Res<bool> {
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        self.with_projects(|s| Ok(s.set_pinned(&sid, pinned)))
+    }
+
+    /// Keep a transcript view (`normal`, `thinking` or `verbose`) for one session; None or `default` goes back to
+    /// the default in Settings > Session.
+    pub fn set_session_view(&self, id: &str, view: Option<&str>) -> Res<()> {
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        let view = view.filter(|v| !v.is_empty() && *v != "default");
+        self.with_projects(|s| s.set_view(&sid, view))
+    }
+
+    /// Delete a session for good: its folder (transcript, logs, undo history) and what the app kept about it. The
+    /// files the agent changed in the working folder stay as they are. The open session can be deleted when no turn
+    /// is running; it is closed first. The window asks before calling this.
+    pub fn delete_session(&self, id: &str) -> Res<()> {
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        {
+            let mut open = self.open.lock().map_err(err)?;
+            let is_open = open.as_ref().is_some_and(|o| {
+                o.shared.session_id.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(sid.as_str())
+            });
+            if is_open {
+                let o = open.as_ref().expect("open");
+                if o.shared.busy.load(Ordering::SeqCst) {
+                    return Err("a turn is still running; stop it before deleting the session".into());
+                }
+                let o = open.take().expect("open");
+                o.shared.interrupt();
+                o.shared.answer(false);
+            }
+        }
+        std::fs::remove_dir_all(&session.dir).map_err(|e| format!("could not delete {}: {e}", session.dir.display()))?;
+        self.with_projects(|s| {
+            s.forget_session(&sid);
+            Ok(())
+        })
+    }
+
     /// The registry a session gets: the host's, plus the app's hook.
     fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
         let base = self.registry.clone();
@@ -552,19 +625,22 @@ impl Backend {
             pending: Mutex::new(None),
             approve: self.approve.clone(),
             suggest: self.suggest.clone(),
+            titles: self.titles.clone(),
             busy: AtomicBool::new(false),
+            session_id: Mutex::new(None),
             emit,
         });
         let make = self.registry_fn(shared.clone());
         let (st, mut opened) = start(&make)?;
         opened.worker = id;
+        *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
         let tx = worker::spawn(st, shared.clone(), make);
         let mut open = self.open.lock().map_err(err)?;
         if let Some(old) = open.take() {
             old.shared.interrupt();
             old.shared.answer(false);
         }
-        *open = Some(Open { id, tx, shared, session_id: opened.session_id.clone() });
+        *open = Some(Open { id, tx, shared });
         Ok(opened)
     }
 
@@ -604,6 +680,10 @@ impl Backend {
                 meter: String::new(),
                 transcript: None,
                 project: project.clone(),
+                title_by: TitleSource::Task,
+                pinned: false,
+                archived: false,
+                view: None,
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })
@@ -612,9 +692,11 @@ impl Backend {
     /// Resume a session by id (a unique prefix is enough).
     pub fn resume_session(&self, id: &str) -> Res<Opened> {
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let store = Projects::load(&project::default_path()).unwrap_or_default();
         self.install(|make| {
             let agent = worker::open_agent(session, make).map_err(|e| format!("{e:#}"))?;
             let (history, meter) = worker::snapshot(&agent);
+            let sid = &agent.meta.session_id;
             let opened = Opened {
                 worker: 0,
                 session_id: Some(agent.meta.session_id.clone()),
@@ -626,6 +708,10 @@ impl Backend {
                 meter,
                 transcript: Some(agent.session.transcript_path().display().to_string()),
                 project: agent.meta.project.clone(),
+                title_by: agent.meta.title_by,
+                pinned: store.is_pinned(sid),
+                archived: store.is_archived(sid),
+                view: store.view_of(sid).map(str::to_string),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -820,6 +906,21 @@ impl Backend {
             id: String,
         }
         #[derive(Deserialize)]
+        struct Rename {
+            id: String,
+            title: String,
+        }
+        #[derive(Deserialize)]
+        struct Pin {
+            id: String,
+            pinned: bool,
+        }
+        #[derive(Deserialize)]
+        struct View {
+            id: String,
+            view: Option<String>,
+        }
+        #[derive(Deserialize)]
         struct Text {
             text: String,
         }
@@ -847,6 +948,19 @@ impl Backend {
                 let a: Archive = arg(&args)?;
                 out(self.archive_session(&a.id, a.archived)?)
             }
+            "rename_session" => {
+                let a: Rename = arg(&args)?;
+                out(self.rename_session(&a.id, &a.title)?)
+            }
+            "pin_session" => {
+                let a: Pin = arg(&args)?;
+                out(self.pin_session(&a.id, a.pinned)?)
+            }
+            "set_session_view" => {
+                let a: View = arg(&args)?;
+                out(self.set_session_view(&a.id, a.view.as_deref())?)
+            }
+            "delete_session" => out(self.delete_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
             "create_project" => out(self.create_project(arg(&args)?)?),
             "update_project" => {

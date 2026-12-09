@@ -45,13 +45,22 @@ pub struct SessionPrefs {
     /// After each turn, ask the model for a likely next message and show it in the message box.
     /// Each suggestion is a small model call, so it is off unless turned on.
     pub suggestions: bool,
+    /// After the first reply, ask the model once for a short title for the session. Off keeps the first line of
+    /// the first message as the title.
+    pub titles: bool,
     /// Archive sessions with no activity for this many days. 0 never archives.
     pub archive_after_days: u32,
 }
 
 impl Default for SessionPrefs {
     fn default() -> SessionPrefs {
-        SessionPrefs { transcript: "normal".into(), width: "medium".into(), suggestions: false, archive_after_days: 0 }
+        SessionPrefs {
+            transcript: "normal".into(),
+            width: "medium".into(),
+            suggestions: false,
+            titles: true,
+            archive_after_days: 0,
+        }
     }
 }
 
@@ -66,6 +75,7 @@ impl SessionPrefs {
             transcript: one_of(self.transcript, &["normal", "thinking", "verbose"]),
             width: one_of(self.width, &["medium", "narrow", "wide"]),
             suggestions: self.suggestions,
+            titles: self.titles,
             archive_after_days: if matches!(self.archive_after_days, 0 | 7 | 30 | 90) { self.archive_after_days } else { 0 },
         }
     }
@@ -358,10 +368,10 @@ mod tests {
 
     #[test]
     fn session_choices_are_cleaned() {
-        let p = SessionPrefs { transcript: "everything".into(), width: "huge".into(), suggestions: true, archive_after_days: 12 }
+        let p = SessionPrefs { transcript: "everything".into(), width: "huge".into(), suggestions: true, titles: true, archive_after_days: 12 }
             .normalized();
         assert_eq!(p, SessionPrefs { suggestions: true, ..SessionPrefs::default() });
-        let p = SessionPrefs { transcript: "thinking".into(), width: "wide".into(), suggestions: false, archive_after_days: 30 }
+        let p = SessionPrefs { transcript: "thinking".into(), width: "wide".into(), suggestions: false, titles: false, archive_after_days: 30 }
             .normalized();
         assert_eq!((p.transcript.as_str(), p.width.as_str(), p.archive_after_days), ("thinking", "wide", 30));
     }

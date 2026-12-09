@@ -15,8 +15,8 @@
 //! * Commands (Markdown prompts the person runs as `/name`) become skills too, named `plugin:command`. Typing
 //!   `/plugin:command arguments` in Leeway runs one, as in Claude Code; the model reads the file and gets the
 //!   arguments with it.
-//! * Agents (Markdown files that give a subagent its role) become skills named `plugin:agent`: Leeway has no
-//!   subagents, so the model reads the file and takes on the role itself when a task matches.
+//! * Agents (Markdown files that give a subagent its role) become skills named `plugin:agent`: Leeway's subagents
+//!   take no role file, so the model reads the file and takes on the role itself when a task matches.
 //! * Hooks in the Claude Code and Codex `hooks.json` form run with the same input, matchers and exit codes; see
 //!   [`crate::hooks`]. They run only after the person allows them.
 //! * MCP servers become entries of Leeway's `mcp_servers`.

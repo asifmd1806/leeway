@@ -149,7 +149,7 @@ pub struct ContextReport {
     pub mcp_tools: Vec<Piece>,
     pub memory_files: Vec<Piece>,
     pub skills: Vec<Piece>,
-    /// Leeway has no custom agents (subagents) yet; always empty, kept so displays can show the row when it does.
+    /// Leeway has no custom agents (named subagent roles) yet; always empty, kept so displays can show the row when it does.
     pub custom_agents: Vec<Piece>,
 }
 

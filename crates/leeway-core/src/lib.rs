@@ -14,6 +14,7 @@
 pub mod activity;
 pub mod agent;
 pub mod bash;
+pub mod catalog;
 pub mod compaction;
 pub mod config;
 pub mod context;
@@ -29,6 +30,7 @@ pub mod provider;
 pub mod session;
 pub mod shellenv;
 pub mod skills;
+pub mod subagent;
 pub mod suggest;
 pub mod testing;
 pub mod title;

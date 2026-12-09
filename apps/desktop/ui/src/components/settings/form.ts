@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, OTHER, sessionOf } from "@/lib/appearance";
-import type { AppInfo, Appearance, SessionPrefs, Settings } from "@/lib/types";
+import type { AppInfo, Appearance, SessionPrefs, Settings, TierName, TierSetting } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -32,7 +32,30 @@ export const schema = z.object({
   line_spacing: z.enum(["compact", "normal", "relaxed"]),
   high_contrast: z.boolean(),
   reduce_motion: z.boolean(),
+  tier_fast: z.string(),
+  tier_fast_effort: z.enum(["", "low", "medium", "high"]),
+  tier_standard: z.string(),
+  tier_standard_effort: z.enum(["", "low", "medium", "high"]),
+  tier_deep: z.string(),
+  tier_deep_effort: z.enum(["", "low", "medium", "high"]),
+  // Whether a tier was set when the dialog opened (so clearing them all is saved, not ignored).
+  tiers_were_set: z.boolean(),
 });
+
+export const TIERS: { id: TierName; label: string; help: string }[] = [
+  { id: "fast", label: "Fast", help: "Small, quick jobs: searching, reading, summing up." },
+  { id: "standard", label: "Standard", help: "Everyday work the main agent hands off." },
+  { id: "deep", label: "Deep thinking", help: "Hard problems that need careful reasoning." },
+];
+
+type Effort = Form["tier_fast_effort"];
+const effortOf = (v: unknown): Effort => (["low", "medium", "high"].includes(String(v)) ? (v as Effort) : "");
+
+function tierParts(t: TierSetting | undefined): [string, Effort] {
+  if (!t) return ["", ""];
+  if (typeof t === "string") return [t.trim(), ""];
+  return [(t.model || "").trim(), effortOf(t.reasoning_effort)];
+}
 
 export type Form = z.infer<typeof schema>;
 
@@ -40,6 +63,11 @@ const archive = (n: number | undefined): Form["archive"] => (["7", "30", "90"].i
 
 export function fromInfo(info: AppInfo): Form {
   const s = info.settings;
+  // The tiers new sessions get: the app's own once it has saved some, else config.json's.
+  const tiers = s.model_tiers ?? info.effective.model_tiers ?? {};
+  const [fast, fastE] = tierParts(tiers.fast);
+  const [standard, standardE] = tierParts(tiers.standard);
+  const [deep, deepE] = tierParts(tiers.deep);
   const a = lookOf(s.appearance);
   const p = sessionOf(s.session);
   const chatKnown = isKnownFont("chat", a.chat_font);
@@ -71,7 +99,26 @@ export function fromInfo(info: AppInfo): Form {
     line_spacing: a.line_spacing as Form["line_spacing"],
     high_contrast: !!a.high_contrast,
     reduce_motion: !!a.reduce_motion,
+    tier_fast: fast,
+    tier_fast_effort: fastE,
+    tier_standard: standard,
+    tier_standard_effort: standardE,
+    tier_deep: deep,
+    tier_deep_effort: deepE,
+    tiers_were_set: !!(fast || standard || deep),
   };
+}
+
+// The tiers as settings keep them; undefined leaves config.json's tiers in charge.
+export function tiersFrom(saved: Settings, f: Form): Settings["model_tiers"] {
+  const out: Partial<Record<TierName, TierSetting>> = {};
+  for (const { id } of TIERS) {
+    const model = f[`tier_${id}`].trim();
+    const effort = f[`tier_${id}_effort`];
+    if (model) out[id] = effort ? { model, reasoning_effort: effort } : model;
+  }
+  if (!Object.keys(out).length && !f.tiers_were_set && saved.model_tiers == null) return undefined;
+  return out;
 }
 
 export function lookFrom(f: Partial<Form>): Appearance {
@@ -118,6 +165,7 @@ export function toSettings(saved: Settings, f: Form): Settings {
     approve_tools: f.perm === "ask",
     appearance: lookFrom(f),
     session: { ...sessionOf(saved.session), ...sessionFrom(f) },
+    model_tiers: tiersFrom(saved, f),
   };
 }
 

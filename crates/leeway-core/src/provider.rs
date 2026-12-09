@@ -118,6 +118,22 @@ pub trait ProviderFactory: Send + Sync {
     fn default_model(&self) -> Option<&str> {
         None
     }
+    /// What displays show about the provider registered as `name`: its address, sign-in and featured models.
+    fn meta(&self, name: &str) -> crate::catalog::ProviderMeta {
+        crate::catalog::ProviderMeta {
+            name: name.to_string(),
+            label: name.to_string(),
+            kind: name.to_string(),
+            auth: "key".into(),
+            default_model: self.default_model().map(str::to_string),
+            ..Default::default()
+        }
+    }
+    /// Ask the API for its models. `config` is the session's settings with this provider picked. Providers whose
+    /// API has no list leave the default, and their featured models stand in.
+    fn list_models(&self, _config: &Config) -> Result<Vec<crate::catalog::ModelInfo>, String> {
+        Err("this provider's API doesn't list its models".into())
+    }
 }
 
 impl<F> ProviderFactory for F

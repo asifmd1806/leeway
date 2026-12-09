@@ -181,6 +181,11 @@ impl Registry {
         self.providers.get(name)
     }
 
+    /// What displays show about the provider `name`.
+    pub fn provider_meta(&self, name: &str) -> Option<crate::catalog::ProviderMeta> {
+        self.providers.get(name).map(|f| f.meta(name))
+    }
+
     /// Build the provider the config names.
     pub fn provider(&self, config: &Config) -> anyhow::Result<Box<dyn Provider>> {
         let f = self.providers.get(&config.provider).ok_or_else(|| {

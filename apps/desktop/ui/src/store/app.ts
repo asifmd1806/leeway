@@ -63,7 +63,7 @@ export interface ToolItem {
 export type Item = TextItem | ReasoningItem | ToolItem;
 
 export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" };
-export type SettingsPane = "model" | "session" | "appearance" | "tools" | "workbenches" | "plugins";
+export type SettingsPane = "model" | "providers" | "session" | "appearance" | "tools" | "workbenches" | "plugins";
 
 interface Confirm {
   title: string;

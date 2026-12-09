@@ -67,7 +67,9 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway workbench list` | The bundled and installed [workbenches](workbenches.md), with what each one adds. |
 | `leeway workbench install NAME\|FOLDER [--replace]` | Installs a bundled workbench by name, or a workbench folder, into `~/.leeway/workbenches/`. `--replace` updates one that is already installed. |
 | `leeway workbench uninstall NAME` | Removes an installed workbench. |
-| `leeway providers` | The registered providers and their default models. |
+| `leeway providers` | Every provider: its service, whether its key is set, and its default model. See [Providers](providers.md). |
+| `leeway models [PROVIDER] [MODEL] [--refresh] [--json]` | A provider's models with context size, output limit, price per million tokens and abilities, from its API (cached a day; `--refresh` fetches again) and Leeway's notes. With MODEL, that model in detail. See [Model lists](providers.md#model-lists). |
+| `leeway tiers [TIER [PROVIDER/MODEL] [--clear]]` | The models subagents run on for the `fast`, `standard` and `deep` tiers; set or clear one in `~/.leeway/config.json`. See [Subagents](subagents.md). |
 | `leeway mcp` | Starts each MCP server in `mcp_servers` (and in enabled plugin folders) and lists its tools, its mode and whether it is signed in, or why it failed. |
 | `leeway mcp login NAME [--no-browser]` | Signs in to the remote MCP server NAME in your browser, with the MCP authorization flow. `--no-browser` prints the address. See [Signing in to remote servers](configuration.md#signing-in-to-remote-servers). |
 | `leeway mcp logout NAME` | Signs out of the MCP server NAME: revokes its tokens where the server supports it and forgets them. |
@@ -77,7 +79,7 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway serve [--port N] [--no-browser]` | Starts the [web app](desktop.md#web-app) on `127.0.0.1` and opens it in your browser. |
 | `leeway acp [--allow-all]` | Serves the Agent Client Protocol on stdin and stdout, for editors that run Leeway as their agent (see [below](#editors-acp)). `--login` signs in with ChatGPT and exits, which is what an editor's sign-in runs. |
 
-`skills`, `providers` and `config` apply the flags you pass, so `leeway --provider anthropic config` shows the
+`skills`, `providers`, `models`, `tiers` and `config` apply the flags you pass, so `leeway --provider anthropic config` shows the
 settings with that provider and its default model, and `leeway --plugin example skills` includes the skills the
 example plugin adds.
 

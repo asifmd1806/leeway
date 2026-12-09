@@ -38,15 +38,63 @@ export interface Settings {
   last_workdir?: string | null;
   appearance?: Partial<Appearance>;
   session?: Partial<SessionPrefs>;
+  model_tiers?: Partial<Record<TierName, TierSetting>> | null;
   [k: string]: unknown;
 }
 
 export interface ProviderInfo {
   name: string;
+  label?: string;
   key_env?: string;
   default_model?: string;
-  auth?: "key" | "account" | "cloud" | string;
+  auth?: "key" | "optional-key" | "account" | "cloud" | string;
   key?: string;
+  api_base?: string | null;
+  lists_models?: boolean;
+  custom?: boolean;
+  note?: string | null;
+}
+
+export type TierName = "fast" | "standard" | "deep";
+
+// The model a tier of subagents runs on, as a new session would resolve it.
+export interface TierInfo {
+  tier: TierName;
+  label: string;
+  provider: string;
+  model: string;
+  assigned: boolean;
+}
+
+// One tier as settings keep it: "provider/model", or that with its own reasoning effort.
+export type TierSetting = string | { model: string; reasoning_effort?: string | null };
+
+// A model in a provider's list (Settings > Providers). Unknown details are missing.
+export interface ModelDetail {
+  id: string;
+  name?: string;
+  description?: string;
+  context_window?: number;
+  max_output_tokens?: number;
+  reasoning?: boolean;
+  tools?: boolean;
+  vision?: boolean;
+  created?: number;
+  sources?: string[];
+  price_per_million?: {
+    input: number;
+    output: number;
+    cached_input?: number;
+    cache_write?: number;
+    long?: { above_tokens: number; input: number; output: number };
+  };
+}
+
+export interface ModelList {
+  provider: string;
+  models: ModelDetail[];
+  fetched_at?: number | null;
+  error?: string | null;
 }
 
 export interface McpInfo {
@@ -66,8 +114,9 @@ export interface AppInfo {
   version: string;
   home: string;
   settings: Settings;
-  effective: { provider: string; model?: string };
+  effective: { provider: string; model?: string; model_tiers?: Partial<Record<TierName, TierSetting>> };
   providers: ProviderInfo[];
+  tiers?: TierInfo[];
   plugins: { name: string; description: string }[];
   keys: Record<string, string>;
   chatgpt?: ChatgptAccount;

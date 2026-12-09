@@ -238,6 +238,12 @@ fn memory_file(backend: State<'_, Backend>, path: String) -> Res<String> {
     backend.memory_file(&path)
 }
 
+/// Save the user's edit of a memory file or of an instruction file the open session was sent.
+#[tauri::command(rename_all = "snake_case")]
+fn save_activity_file(backend: State<'_, Backend>, memory: Option<String>, path: Option<String>, text: String) -> Res<()> {
+    backend.save_activity_file(memory.as_deref(), path.as_deref(), &text)
+}
+
 /// Show one of the open session's folders (working, source, session or memory folder) in the file manager.
 #[tauri::command(rename_all = "snake_case")]
 fn open_folder(backend: State<'_, Backend>, path: String) -> Res<()> {
@@ -405,6 +411,7 @@ fn main() {
             set_model,
             session_activity,
             memory_file,
+            save_activity_file,
             open_folder,
             list_workbenches,
             install_workbench,

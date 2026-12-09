@@ -159,30 +159,36 @@ Settings > Session has the choices about sessions:
 The activity button at the right of the title bar (Ctrl+Alt+B, Cmd+Alt+B on a Mac) shows or hides the activity panel
 on the right of the session. It shows only this session's details; the session's workbenches have a panel of their
 own (see [Workbenches](#workbenches)), and opening one panel closes the other. The app remembers which one was open.
-On a narrow window it lies over the transcript. It has five parts, each of which folds:
+A new chat has no activity until its first message starts the session, so until then the button is greyed out and
+the panel stays hidden; it comes up on its own once the session exists, if it was open before. On a narrow window it
+lies over the transcript. It has five parts, each of which folds:
 
-- **Session:** the session's ID, its working folder (by name; point at it for the whole path) and when it started. A
-  new session gets its ID with its first message.
+- **Memory files:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size.
+  Files the agent created or changed in this session are tagged, and files it removed are listed struck through.
+  The info icon after a name says what the file is and, for a changed file, in which turn. With no memory files,
+  the part says only that the agent keeps notes there that later sessions read.
+- **Session:** the session's ID, its working folder (by name; point at it for the whole path) and when it started.
 - **Sources:** the project's source folders, which the agent reads besides its working folder, each by name with
   where it is after it.
 - **Instructions:** each `AGENTS.md` sent at the start of the session, yours (`~/.leeway/AGENTS.md`), the project's
-  (the working folder, its git root and each source folder) or a workbench's, with the folder it came from and its
-  size. Click one to read all of it.
-- **Memory:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size. Files the
-  agent created or changed in this session are tagged (point at one for the turn), and files it removed are listed
-  struck through. Click a file to read all of it. Then comes the memory folder itself.
+  (the working folder, its git root and each source folder) or a workbench's, by name with a size tag such as
+  "~190 tokens". The info icon after the name says which kind it is, for example workbench instructions sent with
+  the first message.
 - **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
   tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
-  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools, memory
-  files, skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list
-  is empty.
+  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools,
+  skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list is
+  empty.
 
-Each row is one line. Folders and paths have open and copy buttons, which show when you point at the row.
+Each row is one line. Folders have open and copy buttons, which show when you point at the row.
 
-Clicking an instruction or memory file opens it in a window of its own, however long it is: formatted as Markdown,
-or as plain text, with its full path, its size and buttons to copy the text or the path and to open its folder. An
-instruction file shows what was sent with the first message. A memory file is read from the memory folder when you
-open it, so it shows the file as it is now, up to 4 MB.
+Clicking a memory or instruction file opens it in a window of its own, however long it is, as a Markdown preview
+(other files as plain text), with its kind and size and buttons to edit it, copy its text and open the folder it's
+in. **Edit** swaps the preview for the file's text; **Save** (Ctrl+S, Cmd+S on a Mac) writes the file, and Cancel or
+Escape leaves it as it was. Only the session's own memory files and the instruction files it was sent can be saved,
+and only files that are already there. An instruction file shows what was sent with the first message; an edit to it
+reaches new sessions, not this one. A memory file is read from the memory folder when you open it, so it shows the
+file as it is now, up to 4 MB, and the panel's sizes update when you save it.
 
 The sizes are estimates at about four characters a token, counted on the text Leeway sends; the provider's own count
 for the last request is shown under the bar, and it is usually somewhat higher. The auto-compact buffer is the part

@@ -973,6 +973,39 @@ impl Backend {
         leeway_core::activity::read_memory_file(Path::new(dir), path)
     }
 
+    /// Save the user's edit of a file the activity panel shows: a file already in the open session's memory folder
+    /// (`memory`, its path inside the folder) or one of the instruction files the session was sent (`path`, exactly
+    /// as the report names it). Nothing else may be written, and no file is created. A memory file's new size goes
+    /// into the report straight away; an instruction file's entry stays as the session was sent it, since the new
+    /// text only reaches sessions that start after the edit.
+    pub fn save_activity_file(&self, memory: Option<&str>, path: Option<&str>, text: &str) -> Res<()> {
+        let activity = self.session_activity()?;
+        if let Some(rel) = memory.filter(|m| !m.is_empty()) {
+            let dir = activity["memory"]["dir"].as_str().filter(|d| !d.is_empty()).ok_or_else(|| "memory is off for this session".to_string())?;
+            leeway_core::activity::write_memory_file(Path::new(dir), rel, text)?;
+            let files = serde_json::to_value(leeway_core::activity::memory_files(Path::new(dir))).map_err(err)?;
+            if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+                if let Some(a) = open.shared.activity.lock().map_err(err)?.as_mut() {
+                    a["memory"]["files"] = files;
+                }
+            }
+            return Ok(());
+        }
+        let path = path.map(str::trim).filter(|p| !p.is_empty()).ok_or("no file given")?;
+        let sent = activity["instructions"].as_array().into_iter().flatten().any(|f| f["path"].as_str() == Some(path));
+        if !sent {
+            return Err(format!("{path} is not one of this session's instruction files"));
+        }
+        let meta = std::fs::metadata(path).map_err(|_| format!("{path} is no longer there"))?;
+        if !meta.is_file() {
+            return Err(format!("{path} is not a file"));
+        }
+        if text.len() as u64 > leeway_core::activity::FULL_TEXT_BYTES {
+            return Err(format!("the new text of {path} is too large to save here"));
+        }
+        std::fs::write(path, text).map_err(|e| format!("{path}: {e}"))
+    }
+
     /// Show one of the open session's folders in the file manager (see [`crate::reveal`]). Desktop only: it is not
     /// among [`Backend::call`]'s commands, so the web app's server can't be asked for it.
     pub fn open_folder(&self, path: &str) -> Res<()> {
@@ -1651,6 +1684,18 @@ impl Backend {
                     path: String,
                 }
                 out(self.memory_file(&arg::<A>(&args)?.path)?)
+            }
+            "save_activity_file" => {
+                #[derive(Deserialize)]
+                struct A {
+                    #[serde(default)]
+                    memory: Option<String>,
+                    #[serde(default)]
+                    path: Option<String>,
+                    text: String,
+                }
+                let a: A = arg(&args)?;
+                out(self.save_activity_file(a.memory.as_deref(), a.path.as_deref(), &a.text)?)
             }
             "list_workbenches" => out(self.list_workbenches()),
             "install_workbench" => {

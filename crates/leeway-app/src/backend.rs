@@ -197,6 +197,11 @@ pub struct SessionRow {
     pub pinned: bool,
     /// The transcript view chosen for this session, if one was (else the app's default applies).
     pub view: Option<String>,
+    /// A turn is running in the session now, in this window's process or another (a background or scheduled run,
+    /// the terminal app).
+    pub running: bool,
+    /// A turn ended since the person last opened the session here (see [`Backend::mark_seen`]).
+    pub unseen: bool,
 }
 
 /// A project as the window lists it: the project, and how many sessions it has.
@@ -645,7 +650,9 @@ impl Backend {
         found
             .into_iter()
             .take(q.limit.unwrap_or(200))
-            .map(|(_, m)| SessionRow {
+            .map(|(s, m)| SessionRow {
+                running: s.is_running(),
+                unseen: s.unseen(&m),
                 archived: store.is_archived(&m.session_id),
                 pinned: store.is_pinned(&m.session_id),
                 view: store.view_of(&m.session_id).map(str::to_string),
@@ -837,6 +844,18 @@ impl Backend {
         let sid = session.load_meta().map_err(err)?.session_id;
         let view = view.filter(|v| !v.is_empty() && *v != "default");
         self.with_projects(|s| s.set_view(&sid, view))
+    }
+
+    /// The ids of the sessions with a turn running now, whoever runs them: the window polls this to notice runs it
+    /// didn't start (and their ends) without reading every session's details.
+    pub fn running_sessions(&self) -> Vec<String> {
+        Session::running(&Session::root())
+    }
+
+    /// The person is looking at the session: a turn that ended before now is no longer news. Kept in the session's
+    /// folder (`.state/seen`), so it lasts across restarts and is the same in the desktop app and `leeway serve`.
+    pub fn mark_seen(&self, id: &str) -> Res<()> {
+        Session::find(&Session::root(), id.trim()).map_err(err)?.mark_seen().map_err(err)
     }
 
     /// Delete a session for good: its folder (transcript, logs, undo history) and what the app kept about it. The
@@ -2018,6 +2037,8 @@ impl Backend {
                 out(self.set_session_view(&a.id, a.view.as_deref())?)
             }
             "delete_session" => out(self.delete_session(&arg::<Id>(&args)?.id)?),
+            "running_sessions" => out(self.running_sessions()),
+            "mark_seen" => out(self.mark_seen(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
             "create_project" => out(self.create_project(arg(&args)?)?),
             "update_project" => {

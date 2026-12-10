@@ -272,11 +272,19 @@ The sidebar lists your chats the way you file them, top to bottom:
 - **Other chats:** chats that belong to no project.
 
 Each project lists its chats under it, newest first (five, then Show more), and folds away with a click. Every chat
-shows only its name; its ⋯ menu on the right has **Rename** (in place: Enter keeps it, Escape drops it), **Pin**,
-**Archive** and **Delete** (after asking). Hovering a project shows + for a new chat in it and its ⋯ menu, which also
+shows its name and, on the right, its status: a spinner while a turn runs in it, a green dot when a turn ended since
+you last had it open, and nothing when it is idle. Pointing at the chat swaps the status for its ⋯ menu, which has
+**Rename** (in place: Enter keeps it, Escape drops it), **Pin**, **Archive** and **Delete** (after asking). Hovering a project shows + for a new chat in it and its ⋯ menu, which also
 has **Open project** and **Move to section**. Drag a project onto a section to file it there, or onto Projects to
 take it out. A section's ⋯ menu has New project here, Rename, Move up, Move down and Remove (its projects stay, in
 no section).
+
+The status covers runs the window didn't start too: a scheduled run, another window or `leeway serve`, or the terminal
+app working in the same session. The app looks for running chats every few seconds. A turn you stop yourself isn't
+news; a reply, a stop on a limit or an error is. Opening the chat (or having it on screen when the turn ends) marks it
+seen, and that is kept in the session's folder, so it lasts across restarts and is the same in the desktop app and the
+web app. Clicking the chat that is open, from a page, goes back to it without starting it over, so a running turn
+keeps going.
 
 The + at the top makes a new chat in a folder, a new project or a new section; the ⋯ beside it shows archived chats
 too, or opens the projects page. The search box filters chats and projects by name as you type.
@@ -292,7 +300,8 @@ A project has a name, one **working folder** and any number of **source folders*
 
 A project's page lists its chats, with a search box and Active, Archived and All views. Tick chats (or the box above
 the list for every chat shown) to **Archive**, **Bring back** or **Delete** them together; deleting asks first. Pointing at a chat
-shows its own **Archive** (or **Bring back**) and **Delete** buttons and the ⋯ menu the sidebar has. Beside the list, the **Details** panel shows the working folder and the
+shows its own **Archive** (or **Bring back**) and **Delete** buttons and the ⋯ menu the sidebar has, in place of the
+status mark the sidebar shows (spinner or green dot). Beside the list, the **Details** panel shows the working folder and the
 source folders (with copy buttons, and in the desktop app open buttons), the section and the workbenches, with Edit.
 The menu on a project, on its page, its card or in the sidebar, has:
 

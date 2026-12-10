@@ -1,6 +1,6 @@
 import { Archive, ArchiveRestore, FolderOpen, Pencil, Pin, Plus, Search, SquareTerminal, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { ChatMenu, InlineName } from "@/components/shell/SessionRow";
+import { ChatMenu, InlineName, StatusMark } from "@/components/shell/SessionRow";
 import { Button } from "@/components/ui/button";
 import { Caption, CopyButton, Segmented, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
@@ -10,7 +10,7 @@ import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
 import type { Project, SessionRow } from "@/lib/types";
-import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp } from "@/store/app";
+import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
 import { BackButton, BackToChat } from "./common";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 
@@ -195,6 +195,9 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
   const renaming = useApp((s) => s.editing === `chat:${r.id}`);
   const title = r.title || r.id;
   const cost = r.cost == null ? "" : ` · $${r.cost.toFixed(2)}`;
+  const status = useChatStatus(r);
+  // A turn that stopped without ending (its process went away) leaves "running" in the session's details.
+  const state = r.archived ? "archived" : status === "running" ? "running" : r.status === "running" ? "stopped" : r.status;
   return (
     <li
       role="link"
@@ -226,37 +229,42 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
         )}
         <span className="text-[11.5px] text-text-3">
           {ago(r.updated)} · {plural(r.turns, "turn", "turns")}
-          {cost} · {r.archived ? "archived" : r.status}
+          {cost} · {state}
         </span>
       </div>
-      {/* On hover (or keyboard focus): archive or bring back, delete (after asking), and the rest in the ⋯ menu. */}
-      <span
-        onClick={(e) => e.stopPropagation()}
-        className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100"
-      >
-        <Tip label={r.archived ? "Bring back" : "Archive"}>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={r.archived ? `Bring back ${title}` : `Archive ${title}`}
-            className="p-[5px] [&_svg]:size-[15px]"
-            onClick={() => void archiveChats([r.id], !r.archived)}
-          >
-            {r.archived ? <ArchiveRestore /> : <Archive />}
-          </Button>
-        </Tip>
-        <Tip label="Delete">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`Delete ${title}`}
-            className="p-[5px] [&_svg]:size-[15px]"
-            onClick={() => void deleteChats([r.id])}
-          >
-            <Trash2 />
-          </Button>
-        </Tip>
-        <ChatMenu row={r} />
+      {/* The chat's status mark; on hover (or keyboard focus) the actions take its place: archive or bring back, delete
+          (after asking), and the rest in the ⋯ menu. */}
+      <span className="relative flex items-center">
+        <StatusMark row={r} className="absolute right-1 group-hover:opacity-0 group-has-[[data-actions]:focus-within]:opacity-0 group-has-[[data-state=open]]:opacity-0" />
+        <span
+          data-actions
+          onClick={(e) => e.stopPropagation()}
+          className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100"
+        >
+          <Tip label={r.archived ? "Bring back" : "Archive"}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={r.archived ? `Bring back ${title}` : `Archive ${title}`}
+              className="p-[5px] [&_svg]:size-[15px]"
+              onClick={() => void archiveChats([r.id], !r.archived)}
+            >
+              {r.archived ? <ArchiveRestore /> : <Archive />}
+            </Button>
+          </Tip>
+          <Tip label="Delete">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Delete ${title}`}
+              className="p-[5px] [&_svg]:size-[15px]"
+              onClick={() => void deleteChats([r.id])}
+            >
+              <Trash2 />
+            </Button>
+          </Tip>
+          <ChatMenu row={r} />
+        </span>
       </span>
     </li>
   );

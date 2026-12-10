@@ -35,6 +35,7 @@
   --select: #d9d9d9;
   --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .06);
   --backdrop: rgba(0, 0, 0, .28);
+  --unseen: #16a34a; /* the one color in the theme: a chat with news (the sidebar's dot) */
 
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif;
   --font-chat: "Leeway Inter", var(--font-ui);
@@ -63,6 +64,7 @@
     --select: #3d3d3d;
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5);
     --backdrop: rgba(0, 0, 0, .6);
+    --unseen: #22c55e;
 }
 }
 :root[data-theme="dark"] {
@@ -81,6 +83,7 @@
   --select: #3d3d3d;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5);
   --backdrop: rgba(0, 0, 0, .6);
+  --unseen: #22c55e;
 }
 
 /* The tokens as Tailwind colors (bg-surface, text-text-3, border-border-strong …), radii and shadow. */
@@ -96,6 +99,7 @@
   --color-text-3: var(--text-3);
   --color-invert: var(--invert);
   --color-invert-text: var(--invert-text);
+  --color-unseen: var(--unseen);
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;

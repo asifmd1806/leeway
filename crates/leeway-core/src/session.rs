@@ -10,6 +10,8 @@
 //! log/result.md      how the run ended
 //! log/hooks.jsonl    the hooks that ran in each turn, kept with a key for the turn's reply
 //! .state/meta.json   counters, status, and the directory the session belongs to
+//! .state/running     there, and held locked, while a turn runs (see [`Session::mark_running`])
+//! .state/seen        when the person last looked at the session in the app (see [`Session::mark_seen`])
 //! .state/transcript.last_good.json   the last transcript the API accepted
 //! ```
 
@@ -40,6 +42,10 @@ pub struct Meta {
     /// The session this one was copied from, for a fork.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<String>,
+    /// When a turn last ended with something to read (a reply, a stop or an error; not a stop the person asked for):
+    /// the app shows the session as having news until the person opens it after this time (see [`Session::unseen`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replied: Option<f64>,
     /// The project the session belongs to (an id in `~/.leeway/projects.json`, see [`crate::project`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
@@ -64,9 +70,25 @@ impl Default for Meta {
             transcript_edits: 0,
             version: crate::VERSION.into(),
             forked_from: None,
+            replied: None,
             project: None,
             memory: Vec::new(),
         }
+    }
+}
+
+/// Held while a turn runs (see [`Session::mark_running`]); dropping it clears the mark.
+#[derive(Debug)]
+pub struct Running {
+    file: std::fs::File,
+    path: PathBuf,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Remove the file first, then let the handle close (which releases the lock).
+        let _ = std::fs::remove_file(&self.path);
+        let _ = self.file.unlock();
     }
 }
 
@@ -143,6 +165,58 @@ impl Session {
     }
     pub fn last_good_path(&self) -> PathBuf {
         self.state_dir().join("transcript.last_good.json")
+    }
+    pub fn running_path(&self) -> PathBuf {
+        self.state_dir().join("running")
+    }
+    pub fn seen_path(&self) -> PathBuf {
+        self.state_dir().join("seen")
+    }
+
+    /// Mark the session as running until the returned guard is dropped: `.state/running` is written and held under an
+    /// exclusive lock. Any process can then tell, with [`Session::is_running`], whether a turn is running, and a
+    /// process that dies mid-turn leaves no false mark (the lock goes with it). None when the mark can't be made, or
+    /// another process holds it already.
+    pub fn mark_running(&self) -> Option<Running> {
+        let path = self.running_path();
+        let mut file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).ok()?;
+        file.try_lock().ok()?;
+        let _ = file.set_len(0);
+        let _ = write!(file, "{}", std::process::id());
+        Some(Running { file, path })
+    }
+
+    /// Whether a turn is running in this session, in this process or another (see [`Session::mark_running`]).
+    pub fn is_running(&self) -> bool {
+        let Ok(file) = std::fs::File::open(self.running_path()) else { return false };
+        matches!(file.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+    }
+
+    /// The ids of the sessions under `root` with a turn running now.
+    pub fn running(root: &Path) -> Vec<String> {
+        std::fs::read_dir(root)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok())
+            .filter(|e| Session { dir: e.path() }.is_running())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect()
+    }
+
+    /// When the person last looked at the session in the app.
+    pub fn seen(&self) -> Option<f64> {
+        std::fs::read_to_string(self.seen_path()).ok()?.trim().parse().ok()
+    }
+
+    /// The person is looking at the session now.
+    pub fn mark_seen(&self) -> anyhow::Result<()> {
+        std::fs::write(self.seen_path(), now().to_string())?;
+        Ok(())
+    }
+
+    /// Whether a turn has ended since the person last looked at the session.
+    pub fn unseen(&self, meta: &Meta) -> bool {
+        meta.replied.is_some_and(|r| r > self.seen().unwrap_or(0.0))
     }
 
     pub fn load_meta(&self) -> anyhow::Result<Meta> {
@@ -244,7 +318,14 @@ impl Session {
             }
         }
         let old = self.load_meta()?;
-        let meta = Meta { session_id: id, created: now(), status: "idle".into(), forked_from: Some(old.session_id.clone()), ..old };
+        let meta = Meta {
+            session_id: id,
+            created: now(),
+            status: "idle".into(),
+            forked_from: Some(old.session_id.clone()),
+            replied: None,
+            ..old
+        };
         s.save_meta(&meta)?;
         s.journal("fork", json!({"from": meta.forked_from}));
         Ok(s)
@@ -325,6 +406,47 @@ mod tests {
         assert_eq!(back.title_by, crate::title::TitleSource::Person);
         assert_eq!(back.updated, before.updated);
         assert!(s.rename("   ").is_err());
+    }
+
+    #[test]
+    fn running_is_marked_while_the_guard_lives() {
+        let root = tempfile::tempdir().unwrap();
+        let cfg = crate::Config::default();
+        let a = Session::create(root.path(), root.path(), &cfg).unwrap();
+        let b = Session::create(root.path(), root.path(), &cfg).unwrap();
+        let id = a.load_meta().unwrap().session_id;
+        assert!(!a.is_running());
+        let guard = a.mark_running().expect("mark");
+        assert!(a.is_running());
+        assert!(!b.is_running());
+        assert_eq!(Session::running(root.path()), vec![id]);
+        // A second runner of the same session doesn't take the mark.
+        assert!(a.mark_running().is_none());
+        drop(guard);
+        assert!(!a.is_running());
+        assert!(Session::running(root.path()).is_empty());
+        // A file left behind with no lock on it (its process died) is not a run.
+        std::fs::write(a.running_path(), "123").unwrap();
+        assert!(!a.is_running());
+        assert!(a.mark_running().is_some());
+    }
+
+    #[test]
+    fn news_is_unseen_until_marked_seen() {
+        let root = tempfile::tempdir().unwrap();
+        let s = Session::create(root.path(), root.path(), &crate::Config::default()).unwrap();
+        let mut m = s.load_meta().unwrap();
+        assert!(!s.unseen(&m), "a session with no turn has no news");
+        m.replied = Some(now());
+        assert!(s.unseen(&m));
+        s.mark_seen().unwrap();
+        assert!(!s.unseen(&m));
+        m.replied = Some(now() + 5.0);
+        assert!(s.unseen(&m));
+        // A fork starts with no news.
+        s.save_meta(&m).unwrap();
+        let f = s.fork(root.path()).unwrap();
+        assert!(!f.unseen(&f.load_meta().unwrap()));
     }
 
     #[test]

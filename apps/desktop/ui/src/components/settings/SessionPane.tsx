@@ -139,12 +139,19 @@ function SuggestionModel() {
   const on = watch("suggestions");
   const value = watch("suggestion_model").trim();
   const fast = watch("tier_fast").trim();
+  const provider = watch("provider").trim();
+  const model = watch("model").trim() || info?.effective.model || "";
   const list = info ? choices(info) : [];
+  // "Small · Demo gateway" for a model in the picker; the bare name otherwise. A tier model may leave out its provider.
+  const named = (m: string) => {
+    const full = list.find((c) => c.value === m) ?? list.find((c) => c.value === `${provider}/${m}`);
+    return full ? `${full.label} · ${full.hint}` : m;
+  };
   // A model picked before (from a provider no longer added) stays choosable rather than vanishing.
   if (value && value !== "session" && !list.some((c) => c.value === value)) list.unshift({ value, label: value.split("/").slice(1).join("/") || value, hint: "Not in the picker" });
   const options = [
-    { value: "", label: "The fast subagent model", hint: fast ? fast.split("/").slice(1).join("/") || fast : "Not set, so the session’s model" },
-    { value: "session", label: "The session’s model" },
+    { value: "", label: "The fast subagent model", hint: fast ? named(fast) : "Not set, so the session’s model" },
+    { value: "session", label: "The session’s model", hint: model ? named(model) : undefined },
     ...list,
   ];
   return (

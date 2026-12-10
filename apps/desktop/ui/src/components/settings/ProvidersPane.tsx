@@ -1,11 +1,10 @@
 // Settings > Providers: the providers the person has set up, a page for each, and a way to add more.
 //
-// The list shows only providers with settings of their own, a key or a sign-in, or that the default model or a tier
-// uses. "Add provider" offers a custom endpoint (any address that speaks the OpenAI or Anthropic API) and the services
+// The list shows only providers the person added: settings of their own, or a key or sign-in saved for that provider. "Add provider" offers a custom endpoint (any address that speaks the OpenAI or Anthropic API) and the services
 // Leeway knows; both open one form: name, the API it speaks, base URL, key, extra headers, and whether to discover the
 // models or enter them by hand. Everything here is written to `providers.NAME` in config.json at once, keys to Leeway's
-// key store. On a provider's page, ticked models are the ones the message box's picker offers. Making a model the
-// default for new sessions or giving it to a subagent tier are form fields, saved with Save.
+// key store. On a provider's page, ticked models are the ones the message box's picker offers, and opening a model
+// shows its details.
 import { ArrowLeft, Brain, ChevronDown, ChevronRight, Eye, Globe, Lock, LockOpen, Pencil, Plus, RefreshCw, Search, Trash2, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -209,12 +208,12 @@ function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; cur
       className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.9fr)_16px] items-center gap-4 border-b border-border bg-bg px-4 py-3 text-left last:border-b-0 hover:bg-surface max-sm:grid-cols-[1fr_16px]"
     >
       <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate text-[13.5px] font-semibold" title={providerName(p)}>{providerName(p)}</span>
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-[13.5px] font-semibold">{providerName(p)}</span>
+          <code className="truncate font-code text-[11.5px] text-text-3">{p.name}</code>
           {current && <Tag>Default</Tag>}
           {p.custom && <Tag>Custom</Tag>}
         </span>
-        <code className="truncate font-code text-[11.5px] text-text-3">{p.name}</code>
       </span>
       <code className="truncate font-code text-[12px] text-text-2 [font-variant-ligatures:none] max-sm:hidden" title={p.api_base || undefined}>
         {host(p.api_base) || "from your cloud settings"}

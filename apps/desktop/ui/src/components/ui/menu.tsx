@@ -55,8 +55,8 @@ export function MenuCheck({ children, checked, onSelect, disabled }: { children:
 
 export const MenuSep = () => <DropdownMenu.Separator className="mx-0.5 my-1 h-px bg-border" />;
 
-export const MenuHeading = ({ children }: { children: ReactNode }) => (
-  <DropdownMenu.Label className="px-2.5 pb-[3px] pt-1.5 text-[11px] font-semibold uppercase tracking-[.04em] text-text-3">{children}</DropdownMenu.Label>
+export const MenuHeading = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <DropdownMenu.Label className={cn("px-2.5 pb-[3px] pt-1.5 text-[11px] font-semibold uppercase tracking-[.04em] text-text-3", className)}>{children}</DropdownMenu.Label>
 );
 
 export const MenuGroup = DropdownMenu.Group;

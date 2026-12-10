@@ -180,12 +180,13 @@ function ModelPicker() {
           </button>
         </DropdownMenu.Trigger>
       </Tip>
-      <MenuContent className="max-w-[360px]">
+      {/* Capped so a long list scrolls inside the menu; each provider's heading stays at the top while its models scroll by. */}
+      <MenuContent className="max-h-[min(420px,var(--radix-dropdown-menu-content-available-height))] w-[300px] max-w-[360px] pt-0">
         <DropdownMenu.RadioGroup value={value} onValueChange={(v) => void pickModel(v)}>
           {[...groups].map(([provider, list], i) => (
             <div key={provider}>
               {i > 0 && <MenuSep />}
-              <MenuHeading>{label(provider)}</MenuHeading>
+              <MenuHeading className="sticky top-0 z-10 bg-bg pt-2">{label(provider)}</MenuHeading>
               {list.map((m) => (
                 <DropdownMenu.RadioItem
                   key={m.value}

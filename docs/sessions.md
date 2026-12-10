@@ -23,6 +23,10 @@ log/result.md        how the last headless run ended: status, summary and evalua
 .state/meta.json     the session's id, directory, status, title (and who wrote it) and meter, and the memory
                      files the agent created, changed or removed (see Configuration > Memory)
 .state/transcript.last_good.json   the last transcript the API accepted
+.state/running      there, and held under a file lock, while a turn runs: any process can tell the session is busy,
+                     and a process that dies mid-turn leaves no false mark
+.state/seen          when you last had the session open in the desktop or web app; with `replied` in meta.json
+                     (when a turn last ended, other than a stop you asked for) it decides the sidebar's green dot
 .state/checkpoints/  one checkpoint per message you sent, for undo
 .state/snapshots.git a private git store of the working directory's files, for undo
 ```

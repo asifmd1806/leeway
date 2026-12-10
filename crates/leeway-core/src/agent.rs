@@ -373,6 +373,7 @@ impl Agent {
             self.save_transcript(true)?;
         }
         self.meta.status = "running".into();
+        let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(false)?;
         self.log_hook_stats(task);
         let evals = self.evaluate(task, status, &summary);
@@ -406,8 +407,12 @@ impl Agent {
             self.save_transcript(true)?;
         }
         self.meta.status = "running".into();
+        let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(true)?;
         self.meta.status = if status.ok() { "idle".into() } else { status.as_str().into() };
+        if status != RunStatus::Interrupted {
+            self.meta.replied = Some(now());
+        }
         self.meta.finish_summary = if status.ok() { None } else { Some(summary.clone()) };
         self.save_meta();
         self.log_hook_stats(text);
@@ -512,6 +517,7 @@ impl Agent {
     /// None when there is too little to compact.
     pub fn compact(&mut self) -> anyhow::Result<Option<(usize, usize)>> {
         self.load_transcript_if_edited("before compaction");
+        let _running = self.session.mark_running();
         let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
             .map_err(|e| anyhow::anyhow!("compaction failed: {e}"))?;
         let Some(c) = done else { return Ok(None) };
@@ -595,6 +601,9 @@ impl Agent {
 
     fn finish(&mut self, status: RunStatus, summary: &str, evals: &[Evaluation]) -> anyhow::Result<()> {
         self.meta.status = status.as_str().into();
+        if status != RunStatus::Interrupted {
+            self.meta.replied = Some(now());
+        }
         self.meta.finish_summary = Some(summary.to_string());
         let mut md = format!("# {}\n\n{}\n", status.as_str(), summary);
         if !evals.is_empty() {

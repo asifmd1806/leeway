@@ -24,7 +24,7 @@ import {
 } from "@/store/app";
 import { describeWhen, nextLabel, openScheduleDialog, runNow, setPaused, useSched, waitingRun } from "@/store/schedules";
 import { macLights } from "./WindowButtons";
-import { ChatMenu, InlineName } from "./SessionRow";
+import { ChatMenu, InlineName, StatusMark } from "./SessionRow";
 
 // How many of a project's chats show before "Show more".
 const FIRST = 5;
@@ -517,7 +517,8 @@ const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
   return t.startsWith(head) ? t.slice(head.length) : undefined;
 };
 
-// One chat: its name only (or the label given); the ⋯ menu on the right renames, pins, archives or deletes it.
+// One chat: its name (or the label given) and its status mark; on hover the ⋯ menu takes the mark's place, to
+// rename, pin, archive or delete it.
 function ChatRow({ row, indent, label }: { row: SessionRow; indent?: boolean; label?: string }) {
   const open = useApp((s) => s.sessionId === row.id && !s.page);
   const renaming = useApp((s) => s.editing === `chat:${row.id}`);
@@ -549,7 +550,11 @@ function ChatRow({ row, indent, label }: { row: SessionRow; indent?: boolean; la
       )}
     >
       <span className="min-w-0 flex-1 truncate">{label || title}</span>
-      <span className="absolute right-1 top-1/2 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/c:opacity-100 has-[[data-state=open]]:opacity-100">
+      <StatusMark
+        row={row}
+        className="absolute right-1 top-1/2 -translate-y-1/2 group-hover/c:opacity-0 group-has-[[data-actions]:focus-within]/c:opacity-0 group-has-[[data-state=open]]/c:opacity-0"
+      />
+      <span data-actions className="absolute right-1 top-1/2 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/c:opacity-100 has-[[data-state=open]]:opacity-100">
         <ChatMenu row={row} />
       </span>
     </div>

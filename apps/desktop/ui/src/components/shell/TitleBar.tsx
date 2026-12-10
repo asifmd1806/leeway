@@ -3,6 +3,7 @@ import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef } from "react";
 import { macLights, ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
 import { usePanelShown } from "@/components/side/SidePanel";
+import { TerminalButton } from "@/components/terminal/TerminalDrawer";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
@@ -67,6 +68,7 @@ export function TitleBar() {
           <PageName />
         )}
       </div>
+      <TerminalButton />
       {session ? <PanelButtons /> : null}
       {ownWindowButtons() && !panel ? <WindowButtons /> : null}
     </header>

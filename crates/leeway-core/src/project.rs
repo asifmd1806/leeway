@@ -27,9 +27,9 @@
 //! A session belongs to a project through its meta (`.state/meta.json` `project`), written when it is created; its
 //! settings carry the source folders (`source_dirs`) so the agent is told about them, also when resumed elsewhere.
 //!
-//! A folder is tagged with its kind so folders on another computer can be added later: `{"kind": "ssh", "host":
-//! "me@build-box", "path": "/srv/billing"}` is already understood, and refused with a clear message until sessions can
-//! run over SSH.
+//! A folder is tagged with its kind, so a project can live on another computer: `{"kind": "ssh", "host":
+//! "me@build-box", "path": "/srv/billing"}`. Such a project's terminals run on that computer (see
+//! [`leeway_host`]); its sessions can't run there yet, so starting one says so.
 
 use crate::util::now;
 use serde::{Deserialize, Serialize};
@@ -43,7 +43,8 @@ use std::path::{Path, PathBuf};
 pub enum Folder {
     /// A folder on this computer.
     Local { path: PathBuf },
-    /// A folder on another computer, reached over SSH (`host` as `ssh` takes it). Not supported yet.
+    /// A folder on another computer, reached over SSH: `host` as `ssh` takes it (`box`, `me@box`, a `Host` alias from
+    /// `~/.ssh/config`), `path` absolute or in the home folder (`~/src/app`). Terminals run there; sessions don't yet.
     Ssh { host: String, path: String },
 }
 
@@ -58,6 +59,20 @@ impl Folder {
             Folder::Local { path } => Some(path),
             Folder::Ssh { .. } => None,
         }
+    }
+
+    /// The folder as a place things run in (see [`leeway_host`]).
+    pub fn place(&self) -> leeway_host::Place {
+        match self {
+            Folder::Local { path } => leeway_host::Place::local(path),
+            Folder::Ssh { host, path } => {
+                leeway_host::Place { host: leeway_host::Host::Ssh { target: host.clone() }, path: path.clone() }
+            }
+        }
+    }
+
+    pub fn is_local(&self) -> bool {
+        matches!(self, Folder::Local { .. })
     }
 
     /// How the folder reads to a person: a path, or `host:path`.
@@ -85,8 +100,13 @@ impl Folder {
                 }
                 Ok(Folder::Local { path: p.canonicalize()? })
             }
+            // Another computer isn't reached when a project is saved (it may be asleep, or need a password the
+            // terminal asks for); the host and path are only checked for shape.
             Folder::Ssh { host, path } => {
-                anyhow::bail!("{host}:{path} is on another computer; folders over SSH are not supported yet")
+                let (host, path) = (host.trim(), path.trim());
+                leeway_host::Place::ssh(host, path).map_err(|e| anyhow::anyhow!(e))?;
+                let path = if path.len() > 1 { path.trim_end_matches('/') } else { path };
+                Ok(Folder::Ssh { host: host.to_string(), path: path.to_string() })
             }
         }
     }
@@ -526,17 +546,23 @@ mod tests {
     }
 
     #[test]
-    fn ssh_folders_are_understood_and_refused_for_now() {
+    fn ssh_folders_are_kept_when_well_formed() {
         let (_t, work, _) = dirs();
-        let raw = r#"{"kind": "ssh", "host": "me@box", "path": "/srv/app"}"#;
+        let raw = r#"{"kind": "ssh", "host": "me@box", "path": "/srv/app/"}"#;
         let f: Folder = serde_json::from_str(raw).unwrap();
-        assert_eq!(f.label(), "me@box:/srv/app");
-        assert!(f.local_path().is_none());
+        assert_eq!(f.label(), "me@box:/srv/app/");
+        assert!(f.local_path().is_none() && !f.is_local());
         let mut ps = Projects::default();
-        let err = ps.create(Draft { name: "remote".into(), workdir: Some(f.clone()), sources: vec![], ..Draft::default() }).unwrap_err();
-        assert!(err.to_string().contains("not supported yet"));
-        let err = ps.create(Draft { name: "mixed".into(), workdir: Some(Folder::local(&work)), sources: vec![f], ..Draft::default() }).unwrap_err();
-        assert!(err.to_string().contains("SSH"));
+        let p = ps.create(Draft { name: "remote".into(), workdir: Some(f.clone()), sources: vec![], ..Draft::default() }).unwrap();
+        assert_eq!(p.workdir, Folder::Ssh { host: "me@box".into(), path: "/srv/app".into() });
+        assert_eq!(p.workdir.place().label(), "me@box:/srv/app");
+        assert!(p.source_dirs().is_empty());
+        let mixed = ps.create(Draft { name: "mixed".into(), workdir: Some(Folder::local(&work)), sources: vec![f], ..Draft::default() }).unwrap();
+        assert_eq!(mixed.source_dirs(), Vec::<PathBuf>::new());
+        for (host, path) in [("-oProxyCommand=x", "/srv"), ("me@box", "srv"), ("me box", "/srv"), ("", "/srv")] {
+            let bad = Folder::Ssh { host: host.into(), path: path.into() };
+            assert!(ps.create(Draft { name: format!("bad {host}{path}"), workdir: Some(bad), ..Draft::default() }).is_err(), "{host} {path}");
+        }
     }
 
     #[test]

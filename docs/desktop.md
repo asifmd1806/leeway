@@ -25,6 +25,8 @@ length, and code in its own font.
   session there, or bookmark it. See [Reply actions](#reply-actions).
 - **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
   [Projects](#projects).
+- **Terminals:** shells in a drawer under the chat, in the session's or project's folder, on this computer or, for a
+  project kept on another computer, there over SSH. See [Terminals](#terminals).
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it, and
   sessions can be archived by themselves after a quiet spell. See [Session settings](#session-settings).
@@ -298,10 +300,33 @@ All views. The search matches project names and folders, and the titles of their
 match, and clicking one opens it.
 
 Projects are kept in `~/.leeway/projects.json` (or `$LEEWAY_HOME/projects.json`), with the sections (`sections`, in
-order; a project's `section` is a section's id) and the list of archived sessions; each session's `.state/meta.json` records the project it belongs to. Folders are stored with their kind
-(`{"kind": "local", "path": ...}`), so folders on another computer over SSH can be added later without changing the
-file; for now only local folders are accepted. In the CLI, `leeway projects` lists them, `leeway sections` makes and
+order; a project's `section` is a section's id) and the list of archived sessions; each session's `.state/meta.json` records the project it belongs to. Folders are stored with their kind:
+`{"kind": "local", "path": ...}`, or `{"kind": "ssh", "host": ..., "path": ...}` for a folder on another computer,
+written `host:/path` in the project dialog. A project on another computer gets terminals there; its sessions can't run
+there yet (see [Hosts](hosts.md)). In the CLI, `leeway projects` lists them, `leeway sections` makes and
 files sections, and `leeway --project NAME` starts a session in one (see the [CLI reference](cli.md)).
+
+## Terminals
+
+The terminal button in the title bar (Ctrl+\`; Ctrl+K has **Show or hide the terminals** and **New terminal**) opens a
+drawer under the chat with a shell in it:
+
+- **Where:** in a project's working folder when its page is open or the open session belongs to it, else in the open
+  session's working folder. For a project on another computer, the shell runs there, over `ssh` (see
+  [Hosts](hosts.md)); its tab shows the host. A project's page also has a **Terminal** button, and the Dev workbench
+  has the terminal button in its header.
+- **Tabs:** one per terminal, with + for another in the same place. Close a tab with its ×, or a middle click; that
+  stops its shell. Up to 16 terminals can run at once.
+- **The drawer:** drag its top edge to resize it; ˅ (or Ctrl+\`) hides it. Hidden terminals keep running, and so do
+  terminals while you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
+  last megabyte of output.
+- **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only Ctrl+\` stays the window's. On
+  Windows and Linux, Ctrl+Shift+C copies the selection; pasting is the usual Ctrl+V (Cmd+V on a Mac).
+- **Looks:** the terminal uses the app's theme and the code font and size from Settings > Appearance.
+
+The shell is your own: `$SHELL` on macOS and Linux (a login shell on a Mac), PowerShell on Windows, and your login
+shell on another computer. In the web app, anyone with the address `leeway serve` printed can use the terminals, as
+they can the agent's own commands.
 
 ## Appearance
 

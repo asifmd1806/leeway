@@ -211,6 +211,22 @@ jobs:
           lipo "$app/Contents/MacOS/leeway-desktop" -verify_arch arm64 x86_64
           codesign --verify --verbose "$app"
 
+      # The universal command-line program for macOS remote projects, packed like the Linux ones (see the cli job).
+      - name: Build the command-line program (macOS)
+        if: runner.os == 'macOS'
+        env:
+          LEEWAY_RELEASE: ${{ needs.version.outputs.version }}
+        run: |
+          cargo build --release --locked -p leeway-cli --target aarch64-apple-darwin
+          cargo build --release --locked -p leeway-cli --target x86_64-apple-darwin
+          mkdir -p dist cli
+          lipo -create -output cli/leeway target/aarch64-apple-darwin/release/leeway target/x86_64-apple-darwin/release/leeway
+          lipo cli/leeway -verify_arch arm64 x86_64
+          codesign --force --sign - cli/leeway
+          name="leeway-${VERSION}-universal-apple-darwin.tar.gz"
+          tar -czf "dist/$name" -C cli leeway
+          (cd dist && shasum -a 256 "$name" > "$name.sha256")
+
       - name: Collect the installers
         run: |
           mkdir -p dist
@@ -227,9 +243,65 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # The command-line program on its own, for the computers remote projects live on: Leeway runs a script there
+  # (crates/leeway-host/src/install.sh) that downloads leeway-VERSION-TARGET.tar.gz and its .sha256 from the release.
+  # Linux builds are static (musl), so they run on any distribution; zig links them for both processors on one
+  # runner. LEEWAY_RELEASE tells each program its own release, so it installs the same one on the other computer.
+  cli:
+    name: Build the command-line program (Linux)
+    needs: [version, test]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LEEWAY_RELEASE: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build the window's front end (served by `leeway serve`)
+        working-directory: apps/desktop/ui
+        run: |
+          npm ci
+          npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cli-linux
+      - name: Install zig and cargo-zigbuild
+        run: |
+          python3 -m pip install --user ziglang
+          cargo install cargo-zigbuild --locked
+      - name: Build and pack
+        run: |
+          mkdir -p dist
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            cargo zigbuild --release --locked -p leeway-cli --target "$target"
+            name="leeway-${VERSION}-${target}.tar.gz"
+            tar -czf "dist/$name" -C "target/$target/release" leeway
+            (cd dist && sha256sum "$name" > "$name.sha256")
+          done
+          ls -l dist
+      - name: Check the x86_64 build runs and is static
+        run: |
+          dir=$(mktemp -d)
+          tar -xzf "dist/leeway-${VERSION}-x86_64-unknown-linux-musl.tar.gz" -C "$dir"
+          file "$dir/leeway"
+          "$dir/leeway" --help >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leeway-cli-linux
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: Publish the release
-    needs: [version, build]
+    needs: [version, build, cli]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -255,7 +327,7 @@ jobs:
             exit 1
           fi
           cat > notes.md <<NOTES
-          Installers for Linux (.deb, AppImage), macOS (universal .dmg) and Windows (.msi, setup .exe), built from ${GITHUB_SHA::7}.
+          Installers for Linux (.deb, AppImage), macOS (universal .dmg) and Windows (.msi, setup .exe), built from ${GITHUB_SHA::7}. The leeway-*.tar.gz files are the command-line program on its own, which Leeway installs on the computers remote projects live on.
 
           The macOS app is ad-hoc signed and not notarized, so macOS asks before the first launch (see docs/desktop.md). The Windows installers are unsigned, so SmartScreen may warn before they run.
           NOTES

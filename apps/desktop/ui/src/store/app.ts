@@ -5,6 +5,7 @@
 import { create } from "zustand";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
+import { loadTerminals, onTerminalEvent } from "./terminal";
 import {
   applyAppearance,
   applyWidth,
@@ -378,6 +379,7 @@ function setBusy(b: boolean) {
 // ---- events from the session thread --------------------------------------------------------------------------------
 
 export function onEvent(ev: BackendEvent) {
+  if (ev.kind === "terminal_output" || ev.kind === "terminal_exit") return onTerminalEvent(ev);
   if (ev.kind === "account") {
     const info = get().info;
     if (info) set({ info: { ...info, chatgpt: ev.account } });
@@ -1119,6 +1121,7 @@ export async function start() {
   if (WEB) document.title = "Leeway (web)";
   void refreshSessions();
   void loadBookmarks();
+  void loadTerminals();
   const noKey = !info.chatgpt?.signed_in && !info.providers.some((p) => p.key !== "missing");
   if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");
 }

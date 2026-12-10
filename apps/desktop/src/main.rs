@@ -11,6 +11,7 @@ use leeway_app::backend::{
 };
 use leeway_app::bookmarks::Bookmark;
 use leeway_app::settings::DesktopSettings;
+use leeway_app::terminals::{Buffer, TerminalInfo};
 use leeway_app::{Backend, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
 use leeway_core::project::{Draft, Edit};
@@ -359,6 +360,39 @@ async fn mcp_logout(backend: State<'_, Backend>, server: String) -> Res<Vec<McpS
     backend.mcp_logout(&server)
 }
 
+/// Open a terminal: in a project's working folder (over SSH when the project is on another computer), else in the open
+/// session's folder. Its output arrives as `terminal_output` events.
+#[tauri::command(rename_all = "snake_case")]
+fn terminal_open(backend: State<'_, Backend>, project: Option<String>, cols: Option<u16>, rows: Option<u16>) -> Res<TerminalInfo> {
+    backend.terminal_open(project.as_deref(), cols.unwrap_or(80), rows.unwrap_or(24))
+}
+
+#[tauri::command]
+fn terminal_write(backend: State<'_, Backend>, id: u64, data: String) -> Res<()> {
+    backend.terminal_write(id, &data)
+}
+
+#[tauri::command]
+fn terminal_resize(backend: State<'_, Backend>, id: u64, cols: u16, rows: u16) -> Res<()> {
+    backend.terminal_resize(id, cols, rows)
+}
+
+#[tauri::command]
+fn terminal_close(backend: State<'_, Backend>, id: u64) -> Res<()> {
+    backend.terminal_close(id)
+}
+
+#[tauri::command]
+fn terminal_list(backend: State<'_, Backend>) -> Res<Vec<TerminalInfo>> {
+    backend.terminal_list()
+}
+
+/// A terminal's recent output, for a window that shows it again.
+#[tauri::command]
+fn terminal_buffer(backend: State<'_, Backend>, id: u64) -> Res<Buffer> {
+    backend.terminal_buffer(id)
+}
+
 #[tauri::command]
 async fn pick_folder(app: AppHandle, start: Option<String>, title: Option<String>) -> Res<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
@@ -488,6 +522,12 @@ fn main() {
             chatgpt_logout,
             mcp_login,
             mcp_logout,
+            terminal_open,
+            terminal_write,
+            terminal_resize,
+            terminal_close,
+            terminal_list,
+            terminal_buffer,
             pick_folder
         ])
         .run(tauri::generate_context!())

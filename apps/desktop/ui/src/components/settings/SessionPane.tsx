@@ -110,7 +110,10 @@ export function SessionPane() {
             { value: "auto", title: "Run tools without asking", help: "The agent works on its own. Stop it at any time with the stop button." },
           ]}
         />
-        <Help>Commands run with your permissions in the working folder. There is no sandbox. This applies to open sessions too.</Help>
+        <Help>
+          Commands run with your permissions in the working folder. There is no sandbox. New sessions start with this, and open sessions follow it too unless
+          you picked their own mode in the message box.
+        </Help>
       </Setting>
       <Setting label="Archive inactive sessions" htmlFor="s-archive">
         <select id="s-archive" className="field self-start text-text" {...register("archive")}>

@@ -1,4 +1,4 @@
-import { ArrowUp, ChevronDown, FoldVertical, Square, Undo2 } from "lucide-react";
+import { ArrowUp, ChevronDown, ShieldCheck, ShieldOff, Square } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
@@ -6,10 +6,13 @@ import { MenuContent, MenuHeading, MenuSep } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import type { ModelChoice } from "@/lib/types";
-import { interrupt, pickModel, runCommand, send, setDraft, takeSuggestion, useApp } from "@/store/app";
+import { interrupt, openSettings, pickModel, send, setDraft, setPermission, takeSuggestion, useApp } from "@/store/app";
+import { SuggestList, useSuggest } from "./Suggest";
 
-// The message box: Enter sends, Shift+Enter starts a new line, Tab takes a suggested message. Undo and Compact on the
-// left; the model for the next message, then Send (or Stop while a turn runs), on the right.
+// The message box: Enter sends, Shift+Enter starts a new line, Tab takes a suggested message. `/` at the start lists
+// commands and skills, `@` lists the session's files (see Suggest). The session's permission mode on the left; the
+// model for the next message, then Send (or Stop while a turn runs), on the right. Undo and Compact are the /undo
+// and /compact commands (and in the Ctrl+K palette).
 export function Composer() {
   const worker = useApp((s) => s.worker);
   const busy = useApp((s) => s.busy);
@@ -27,12 +30,13 @@ export function Composer() {
   useEffect(() => {
     if (focus) ref.current?.focus();
   }, [focus]);
+  const menu = useSuggest(ref, draft, setDraft);
 
   const off = !worker;
   return (
     <footer className="flex flex-col items-center gap-1.5 px-6 pb-3.5 pt-1.5">
       <form
-        className="flex w-full max-w-[calc(var(--measure)*var(--size-chat))] flex-col gap-1.5 rounded-[14px] border border-border-strong bg-bg py-2 pl-3.5 pr-2.5 pt-2.5 shadow-pop transition-colors focus-within:border-text-3"
+        className="relative flex w-full max-w-[calc(var(--measure)*var(--size-chat))] flex-col gap-1.5 rounded-[14px] border border-border-strong bg-bg py-2 pl-3.5 pr-2.5 pt-2.5 shadow-pop transition-colors focus-within:border-text-3"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -44,13 +48,24 @@ export function Composer() {
           aria-label="Message"
           disabled={off}
           value={draft}
-          placeholder={suggestion ? `${suggestion}   (Tab to use)` : "Message the agent"}
+          placeholder={suggestion ? `${suggestion}   (Tab to use)` : "Message the agent, / for commands and skills, @ for files"}
+          role="combobox"
+          aria-expanded={menu.open && menu.rows.length > 0}
+          aria-controls={menu.open ? "composer-suggest" : undefined}
+          aria-activedescendant={menu.open && menu.rows.length ? `composer-suggest-${menu.active}` : undefined}
+          aria-autocomplete="list"
           className={cn(
             "max-h-[40vh] min-h-7 resize-none overflow-y-auto border-0 bg-transparent px-0.5 py-1 font-chat text-chat leading-[1.55] outline-none disabled:cursor-not-allowed",
             suggestion && "suggesting",
           )}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            menu.onCaret(e.target.selectionStart ?? e.target.value.length);
+          }}
+          onSelect={(e) => menu.onCaret(e.currentTarget.selectionStart ?? 0)}
+          onBlur={() => menu.onCaret(-1)}
           onKeyDown={(e) => {
+            if (menu.onKey(e)) return;
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void send();
@@ -60,18 +75,7 @@ export function Composer() {
           }}
         />
         <div className="flex items-center gap-0.5">
-          <Tip label="Take back the last message and the file changes after it (/undo)">
-            <Button variant="ghost" size="sm" className="gap-1.5 px-[9px] py-[5px] [&_svg]:size-3.5" disabled={busy || off} onClick={() => void runCommand("undo")}>
-              <Undo2 />
-              Undo
-            </Button>
-          </Tip>
-          <Tip label="Summarize the older part of the conversation now (/compact)">
-            <Button variant="ghost" size="sm" className="gap-1.5 px-[9px] py-[5px] [&_svg]:size-3.5" disabled={busy || off} onClick={() => void runCommand("compact")}>
-              <FoldVertical />
-              Compact
-            </Button>
-          </Tip>
+          <PermissionPicker />
           <span className="flex-1" />
           <span className="mr-2 text-[11.5px] text-text-3 max-[860px]:hidden">Enter to send, Shift+Enter for a new line</span>
           {worker ? <ModelPicker /> : null}
@@ -89,8 +93,67 @@ export function Composer() {
             </Tip>
           )}
         </div>
+        <SuggestList s={menu} />
       </form>
     </footer>
+  );
+}
+
+// The open session's permission mode: ask before each tool call, or run tools without asking. It changes this session
+// only, from its next tool call; new sessions follow Settings > Session > Permissions.
+const MODES = [
+  { value: "ask", label: "Ask first", title: "Ask before each tool call", help: "The session stops at every command or file change until you allow it." },
+  { value: "auto", label: "Run without asking", title: "Run tools without asking", help: "The agent works on its own. Stop it at any time with the stop button." },
+] as const;
+
+function PermissionPicker() {
+  const worker = useApp((s) => s.worker);
+  const asks = useApp((s) => s.asks);
+  const value = asks ? "ask" : "auto";
+  const mode = MODES.find((m) => m.value === value)!;
+  if (!worker) return null;
+  return (
+    <DropdownMenu.Root>
+      <Tip side="top" label={`Permissions for this session: ${mode.title.toLowerCase()}`}>
+        <DropdownMenu.Trigger asChild>
+          <button
+            type="button"
+            aria-label={`Permissions: ${mode.title}`}
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-sm px-[9px] py-[5px] text-[12.5px] text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text disabled:opacity-60 [&_svg]:size-3.5 [&_svg]:shrink-0"
+          >
+            {asks ? <ShieldCheck /> : <ShieldOff />}
+            <span className="truncate">{mode.label}</span>
+            <ChevronDown className="!size-3 text-text-3" />
+          </button>
+        </DropdownMenu.Trigger>
+      </Tip>
+      <MenuContent align="start" className="w-[320px]">
+        <MenuHeading>Permissions for this session</MenuHeading>
+        <DropdownMenu.RadioGroup value={value} onValueChange={(v) => void setPermission(v as "ask" | "auto")}>
+          {MODES.map((m) => (
+            <DropdownMenu.RadioItem
+              key={m.value}
+              value={m.value}
+              className="group relative flex cursor-pointer select-none gap-2.5 rounded-sm py-[7px] pl-2.5 pr-8 outline-none data-[highlighted]:bg-surface-2 [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0"
+            >
+              {m.value === "ask" ? <ShieldCheck /> : <ShieldOff />}
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="font-[450] group-data-[state=checked]:font-semibold">{m.title}</span>
+                <span className="text-[12px] leading-snug text-text-3">{m.help}</span>
+              </span>
+              <DropdownMenu.ItemIndicator className="absolute right-2.5 top-[13px] size-1.5 rounded-full bg-text" />
+            </DropdownMenu.RadioItem>
+          ))}
+        </DropdownMenu.RadioGroup>
+        <MenuSep />
+        <DropdownMenu.Item
+          className="cursor-pointer select-none rounded-sm px-2.5 py-[7px] text-[12.5px] text-text-2 outline-none data-[highlighted]:bg-surface-2"
+          onSelect={() => void openSettings("session")}
+        >
+          Default for new sessions…
+        </DropdownMenu.Item>
+      </MenuContent>
+    </DropdownMenu.Root>
   );
 }
 

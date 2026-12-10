@@ -22,7 +22,7 @@ use leeway_host::Place as HostPlace;
 use leeway_providers::chatgpt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -275,6 +275,8 @@ pub struct Opened {
     pub models: Vec<ModelChoice>,
     /// The project's source folders the session was given, besides its working folder.
     pub source_dirs: Vec<String>,
+    /// The session asks before each tool call (the message box's permission picker).
+    pub asks: bool,
 }
 
 /// A model the message box's picker offers: `provider/model`.
@@ -339,7 +341,12 @@ struct Open {
     workbenches: Vec<String>,
     /// The session's project, by id.
     project: Option<String>,
+    /// The settings the session started with, for its slash menu.
+    config: Box<Config>,
 }
+
+/// How long a walk of a folder serves the message box's @ menu before the folder is walked again.
+const WALK_FRESH: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub struct Backend {
     open: Mutex<Option<Open>>,
@@ -360,6 +367,9 @@ pub struct Backend {
     bookmarks: Mutex<()>,
     /// The window's terminals (see [`crate::terminals`]).
     terminals: crate::terminals::Terminals,
+    /// The last walk of each folder (by its label) for the @ menu, so typing after @ doesn't walk a big repo on
+    /// every key: when it was made and the files found.
+    walks: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
 }
 
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
@@ -486,6 +496,7 @@ impl Backend {
             projects: Mutex::new(()),
             bookmarks: Mutex::new(()),
             terminals: crate::terminals::Terminals::new(sink.clone()),
+            walks: Mutex::new(HashMap::new()),
             sink,
         };
         let _ = backend.archive_inactive(settings.session.archive_after_days);
@@ -881,6 +892,7 @@ impl Backend {
             cancel: Mutex::new(None),
             pending: Mutex::new(None),
             approve: self.approve.clone(),
+            mode: Mutex::new(None),
             suggest: self.suggest.clone(),
             titles: self.titles.clone(),
             busy: AtomicBool::new(false),
@@ -890,7 +902,12 @@ impl Backend {
         });
         let make = self.registry_fn(shared.clone());
         let (st, mut opened) = start(&make)?;
+        let config = Box::new(match &st {
+            Start::New { config, .. } => (**config).clone(),
+            Start::Resume(agent) => agent.config.clone(),
+        });
         opened.worker = id;
+        opened.asks = shared.asks();
         *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
         let tx = worker::spawn(st, shared.clone(), make);
         let mut open = self.open.lock().map_err(err)?;
@@ -906,6 +923,7 @@ impl Backend {
             sources: opened.source_dirs.iter().map(PathBuf::from).collect(),
             workbenches: opened.workbenches.clone(),
             project: opened.project.clone(),
+            config,
         });
         Ok(opened)
     }
@@ -963,6 +981,7 @@ impl Backend {
                 workbenches,
                 models: self.model_choices(&config.provider, &config.model, &dir),
                 source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
+                asks: false,
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -1141,8 +1160,33 @@ impl Backend {
                 let (found, more) = files::find(&roots, &s("query"))?;
                 to(Ok(json!({"found": found, "more": more})))
             }
+            "mention" => {
+                let mut lists = vec![];
+                for r in &roots {
+                    lists.push(self.walked(r)?);
+                }
+                let infos: Vec<files::RootInfo> = roots.iter().map(|r| r.info.clone()).collect();
+                let paths: Vec<String> = roots.iter().map(|r| r.path.clone()).collect();
+                let found = files::mentions(&infos, &paths, &lists, &s("query"), files::MENTION_LIMIT);
+                to(Ok(json!({"roots": infos, "found": found})))
+            }
             other => Err(format!("unknown files action {other}")),
         }
+    }
+
+    /// A folder's files for the @ menu: the walk from the last few seconds, else a new one.
+    fn walked(&self, r: &crate::files::Root) -> Res<Vec<String>> {
+        let key = r.info.label.clone();
+        if let Some((at, files)) = self.walks.lock().map_err(err)?.get(&key) {
+            if at.elapsed() < WALK_FRESH {
+                return Ok(files.clone());
+            }
+        }
+        let (files, _) = r.host.walk(&r.path, crate::files::WALK_LIMIT)?;
+        let mut walks = self.walks.lock().map_err(err)?;
+        walks.retain(|_, (at, _)| at.elapsed() < WALK_FRESH);
+        walks.insert(key, (std::time::Instant::now(), files.clone()));
+        Ok(files)
     }
 
     /// Settings' list of workbenches: the installed ones, then the ones that ship with Leeway.
@@ -1262,6 +1306,7 @@ impl Backend {
                 workbenches: workbench::active(&agent.config),
                 models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
                 source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
+                asks: false,
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -1413,6 +1458,44 @@ impl Backend {
             return Err("the message is empty".into());
         }
         self.command(Cmd::Send(text.to_string()))
+    }
+
+    /// The message box's permission picker: `ask` before each tool call, or `auto` (run them without asking), for
+    /// the open session only, from its next tool call on (a call already waiting still waits for an answer). New
+    /// sessions follow Settings > Session > Permissions. Returns whether the session now asks.
+    pub fn set_permission(&self, mode: &str) -> Res<bool> {
+        let ask = match mode {
+            "ask" => true,
+            "auto" => false,
+            other => return Err(format!("unknown permission mode {other:?}; use ask or auto")),
+        };
+        let open = self.open.lock().map_err(err)?;
+        let open = open.as_ref().ok_or("no session is open")?;
+        *open.shared.mode.lock().map_err(err)? = Some(ask);
+        Ok(open.shared.asks())
+    }
+
+    /// The message box's slash menu for the open session: Leeway's own commands, then its skills and plugin
+    /// commands (as `/name`, which [`leeway_core::skills::slash_prompt`] turns into an ask to follow the skill).
+    pub fn slash_commands(&self) -> Res<Value> {
+        let (config, workdir) = {
+            let open = self.open.lock().map_err(err)?;
+            let open = open.as_ref().ok_or("no session is open")?;
+            (open.config.clone(), open.workdir.clone())
+        };
+        let mut out = vec![
+            json!({"name": "undo", "description": "Take back the last message and the file changes after it", "kind": "command"}),
+            json!({"name": "compact", "description": "Summarize the older part of the conversation now", "kind": "command"}),
+        ];
+        let probe = (self.registry)(&config, &workdir, Use::Probe).map_err(err)?;
+        for k in probe.skills(&workdir) {
+            if out.iter().any(|c| c["name"] == k.name.as_str()) {
+                continue;
+            }
+            let (kind, from) = skill_origin(&k.path, &home(), &workdir);
+            out.push(json!({"name": k.name, "description": k.description, "kind": kind, "from": from}));
+        }
+        Ok(Value::Array(out))
     }
 
     /// Take back the last message and what the agent did after it, files included.
@@ -1863,6 +1946,10 @@ impl Backend {
             model: String,
         }
         #[derive(Deserialize)]
+        struct Mode {
+            mode: String,
+        }
+        #[derive(Deserialize)]
         struct ProviderModels {
             provider: String,
             #[serde(default)]
@@ -1964,6 +2051,8 @@ impl Backend {
                 self.provider_models(&a.provider, a.refresh)
             }
             "list_skills" => self.list_skills(),
+            "slash_commands" => self.slash_commands(),
+            "set_permission" => out(self.set_permission(&arg::<Mode>(&args)?.mode)?),
             "session_activity" => out(self.session_activity()?),
             "memory_file" => {
                 #[derive(Deserialize)]

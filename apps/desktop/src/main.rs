@@ -222,6 +222,19 @@ fn undo(backend: State<'_, Backend>) -> Res<()> {
     backend.undo()
 }
 
+/// The message box's permission picker: `ask` before each tool call or `auto`, for the open session only.
+#[tauri::command]
+fn set_permission(backend: State<'_, Backend>, mode: String) -> Res<bool> {
+    backend.set_permission(&mode)
+}
+
+/// The message box's slash menu: Leeway's own commands, then the open session's skills and plugin commands (off the
+/// main thread: finding the skills reads the plugin folders).
+#[tauri::command]
+async fn slash_commands(backend: State<'_, Backend>) -> Res<Value> {
+    backend.slash_commands()
+}
+
 /// Switch the open session to another model ("provider/model") from the next model call on.
 #[tauri::command]
 fn set_model(backend: State<'_, Backend>, model: String) -> Res<()> {
@@ -501,6 +514,8 @@ fn main() {
             send_message,
             undo,
             set_model,
+            set_permission,
+            slash_commands,
             session_activity,
             memory_file,
             save_activity_file,

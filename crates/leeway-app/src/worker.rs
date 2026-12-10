@@ -81,8 +81,11 @@ pub struct Shared {
     pub cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// The answer channel of a tool call waiting for approval.
     pub pending: Mutex<Option<Sender<bool>>>,
-    /// Ask before each tool call (follows the setting, also mid-session).
+    /// Ask before each tool call: the setting, followed mid-session too, until the session picks its own mode.
     pub approve: Arc<AtomicBool>,
+    /// The mode picked in the message box for this session: ask before each tool call (true) or not. None follows
+    /// the setting.
+    pub mode: Mutex<Option<bool>>,
     /// Suggest the next message after each turn (follows the setting).
     pub suggest: Arc<AtomicBool>,
     /// Have the model name the session after its first reply (follows the setting).
@@ -97,6 +100,11 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// Whether this session asks before each tool call: its own pick, else the setting.
+    pub fn asks(&self) -> bool {
+        self.mode.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(|| self.approve.load(Ordering::SeqCst))
+    }
+
     pub fn cancelled(&self) -> bool {
         self.cancel.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.load(Ordering::SeqCst))
     }
@@ -127,11 +135,11 @@ impl Hook for AppHook {
 
     /// Only "Ask before each tool call" holds anything up; the meter after each model turn is the app's own.
     fn handles(&self, event: &str) -> bool {
-        event == "pre_tool" && self.shared.approve.load(Ordering::SeqCst)
+        event == "pre_tool" && self.shared.asks()
     }
 
     fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
-        if !self.shared.approve.load(Ordering::SeqCst) {
+        if !self.shared.asks() {
             return None;
         }
         let (tx, rx) = mpsc::channel();

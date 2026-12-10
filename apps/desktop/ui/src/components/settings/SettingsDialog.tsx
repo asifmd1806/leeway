@@ -12,7 +12,6 @@ import { saveSettings, useApp, type SettingsPane } from "@/store/app";
 import { toast } from "@/store/toast";
 import { AppearancePane } from "./AppearancePane";
 import { fromInfo, lookFrom, schema, sessionFrom, toSettings, type Form } from "./form";
-import { McpPane } from "./McpPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
@@ -169,7 +168,6 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "providers" && <ProvidersPane />}
             {pane === "tiers" && <TiersPane />}
             {pane === "plugins" && <PluginsPane />}
-            {pane === "mcp" && <McpPane />}
             {pane === "workbenches" && <WorkbenchesPane />}
           </div>
         </div>

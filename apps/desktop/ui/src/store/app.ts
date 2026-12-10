@@ -87,7 +87,7 @@ function savedRight(): RightPanel | null {
   return v === "workbench" ? v : null;
 }
 
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "mcp" | "workbenches";
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches";
 
 interface Confirm {
   title: string;

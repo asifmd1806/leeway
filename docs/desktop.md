@@ -167,12 +167,14 @@ the activity drawer in over the right side of the chat; the button, the X in the
 only this session's details. The panel on the right of the window is the workbenches' place (see
 [Workbenches](#workbenches)), so the drawer and the workbench panel can be open together. A new chat has no activity
 until its first message starts the session, so until then the button is greyed out. It has five parts, each of which
-folds:
+folds, in this order: what changes every turn first, the session's own facts next, and the notes it keeps for later
+sessions last.
 
-- **Memory files:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size.
-  Files the agent created or changed in this session are tagged, and files it removed are listed struck through.
-  The info icon after a name says what the file is and, for a changed file, in which turn. With no memory files,
-  the part says only that the agent keeps notes there that later sessions read.
+- **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
+  tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
+  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools,
+  skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list is
+  empty.
 - **Session:** the session's ID, its working folder (by name; point at it for the whole path) and when it started.
 - **Sources:** the project's source folders, which the agent reads besides its working folder, each by name with
   where it is after it.
@@ -180,11 +182,10 @@ folds:
   (the working folder, its git root and each source folder) or a workbench's, by name with a size tag such as
   "~190 tokens". The info icon after the name says which kind it is, for example workbench instructions sent with
   the first message.
-- **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
-  tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
-  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools,
-  skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list is
-  empty.
+- **Memory files:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size.
+  Files the agent created or changed in this session are tagged, and files it removed are listed struck through.
+  The info icon after a name says what the file is and, for a changed file, in which turn. With no memory files,
+  the part says only that the agent keeps notes there that later sessions read.
 
 Each row is one line. Folders have open and copy buttons, which show when you point at the row.
 
@@ -218,8 +219,7 @@ workbench is on in new sessions; a project can pick which ones its sessions get,
 The workbench button at the right of the title bar shows or hides the workbench panel on the right of the session.
 It shows one workbench at a time, with a tab for each of the session's workbenches in the bar above it. The panel holds only the workbench's own views, such as Dev's Changes and Tests or Protein's Structure viewer
 and Jobs, laid out as the workbench asks: one at a time with a tab each, or all of them one under another. The button
-is greyed out when the session has no workbench. A new session's empty chat lists its workbenches' starter prompts;
-a click puts one in the message box. Panels refresh when the panel opens, after each tool call and when a turn
+is greyed out when the session has no workbench. Panels refresh when the panel opens, after each tool call and when a turn
 ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 

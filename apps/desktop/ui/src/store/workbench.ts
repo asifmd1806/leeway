@@ -5,7 +5,7 @@
 // (store/files.ts): it lists and edits the session's files and runs no command. The `review`
 // view is the app's own too (store/compare.ts): it reads the repository through the backend. Workbench code never
 // runs in
-// the window. The workbenches' starter prompts show in a new session's empty chat.
+// the window.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";

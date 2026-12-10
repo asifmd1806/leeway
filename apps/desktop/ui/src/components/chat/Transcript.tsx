@@ -7,9 +7,8 @@ import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, PlainText } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
-import { answerApproval, fillInput, useApp, useDetail, type Item, type ReasoningItem, type TextItem, type ToolItem } from "@/store/app";
+import { answerApproval, useApp, useDetail, type Item, type ReasoningItem, type TextItem, type ToolItem } from "@/store/app";
 import { toast } from "@/store/toast";
-import { useWb } from "@/store/workbench";
 import { ReplyActions } from "./ReplyActions";
 
 // What is drawn: each visible item, with runs of tool calls folded into one row in Normal and Thinking.
@@ -110,33 +109,7 @@ export function Transcript() {
           <Message key={b.item.id} item={b.item} detail={detail} reply={replies.get(b.item.id)} />
         ),
       )}
-      {!busy && !items.some((it) => it.kind === "user") && <Starters />}
       {waiting && <div className="wait-dots flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
-    </div>
-  );
-}
-
-// A new session's empty chat: the starter prompts of its workbenches. Clicking one puts it in the message box.
-function Starters() {
-  const benches = useWb((s) => s.session);
-  const list = benches.flatMap((w) => (w.starters || []).map((text) => ({ w: w.title, text })));
-  if (!list.length) return null;
-  return (
-    <div className="flex flex-col gap-1.5 font-ui">
-      <div className="text-[12px] text-text-3">Start with</div>
-      <div className="flex flex-wrap gap-1.5">
-        {list.map((x, i) => (
-          <button
-            key={`${x.w}-${i}`}
-            type="button"
-            title={`${x.w} workbench. Puts this in the message box.`}
-            onClick={() => fillInput(x.text)}
-            className="max-w-full rounded-sm border border-border bg-bg px-2.5 py-1.5 text-left text-[13px] leading-[1.35] text-text-2 hover:border-border-strong hover:text-text"
-          >
-            {x.text}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

@@ -100,6 +100,8 @@ export interface AppState {
   switching: boolean; // a model switch is on its way to the session
   models: ModelChoice[];
   model: { provider: string; model: string } | null;
+  asks: boolean; // the open session asks before each tool call (the message box's permission picker)
+  asksOwn: boolean; // ...because it was picked for this session, not by following Settings > Session
   items: Item[];
   own: Detail | null; // the view picked for the open session, or null to follow Settings > Session
   sessionPreview: SessionPrefs | null; // Settings > Session while its dialog is open
@@ -152,6 +154,8 @@ export const useApp = create<AppState>(() => ({
   switching: false,
   models: [],
   model: null,
+  asks: false,
+  asksOwn: false,
   items: [],
   own: null,
   sessionPreview: null,
@@ -520,6 +524,8 @@ export function showOpened(o: Opened) {
     own: o.view || null,
     title: o.title || o.session_id || "New session",
     models: o.models || [],
+    asks: !!o.asks,
+    asksOwn: false,
     items: [],
     waiting: null,
     activity: null,
@@ -634,6 +640,18 @@ export async function runCommand(cmd: "undo" | "compact") {
 }
 
 export const interrupt = () => call("interrupt").catch(() => {});
+
+// The message box's permission picker: this session asks before each tool call, or runs them without asking. Other
+// sessions keep following Settings > Session > Permissions.
+export async function setPermission(mode: "ask" | "auto") {
+  if (!get().worker) return;
+  try {
+    const asks = await invoke<boolean>("set_permission", { mode });
+    set({ asks, asksOwn: true });
+  } catch (e) {
+    addMessage("error", String(e));
+  }
+}
 
 // ---- prompt suggestions ----------------------------------------------------------------------------------------------
 // With Settings > Session > Prompt suggestions on, the backend sends a likely next message after each turn. It shows
@@ -775,7 +793,7 @@ async function saveSettingsQuietly(settings: Settings) {
 
 export async function saveSettings(settings: Settings, keys: Record<string, string>): Promise<void> {
   const info = await invoke<AppInfo>("save_settings", { settings, keys });
-  set({ info, sessionPreview: null });
+  set((s) => ({ info, sessionPreview: null, asks: s.asksOwn ? s.asks : !!info.settings.approve_tools }));
   applyAppearance(info.settings.appearance);
   applyWidth(info.settings.session);
   if (!info.settings.session?.suggestions) set({ suggestion: null });

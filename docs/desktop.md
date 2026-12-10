@@ -39,10 +39,21 @@ length, and code in its own font.
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
   out (see [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)).
 - **Stop:** interrupts the current turn, the way Ctrl-C does in the CLI.
-- **Undo and Compact:** take back the last message and the file changes after it, or summarize the older part of
-  the conversation now. Typing `/undo` or `/compact` does the same. See [Sessions](sessions.md#undo).
-- **Approval:** with "Ask before each tool call" chosen in Settings > Session, every tool call waits until you press
-  Allow or Decline.
+- **Slash menu:** type `/` at the start of a message to list Leeway's own commands, `/undo` (take back the last
+  message and the file changes after it, see [Sessions](sessions.md#undo)) and `/compact` (summarize the older part
+  of the conversation now), then the session's skills and plugin commands, each with where it comes from. The list
+  narrows as you type. Arrows move, Enter or Tab puts the pick in the message box, Escape closes the menu. Undo and
+  Compact are also in the Ctrl+K commands.
+- **@ files:** type `@` anywhere in a message to list the files and folders of the session's working folder and
+  the project's source folders, best match first, the file's own name counting most. Picking one puts its path after
+  the `@` (relative in the working folder, where the agent runs; the whole path in a source folder), and the agent
+  reads it from there. Picking a folder keeps the menu open on what's inside it. The folders are walked at most once
+  every 15 seconds, skipping `.git`, `node_modules`, `target` and other build folders, so the menu stays quick in a
+  big repository.
+- **Permissions:** the picker at the left of the message box sets the open session's mode: "Ask before each tool
+  call", where every tool call waits until you press Allow or Decline, or "Run tools without asking". It changes
+  this session only, from its next tool call; new sessions start with the mode in Settings > Session. The menu's
+  "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
   takes it.
 - **Appearance:** theme, fonts and sizes for chat text and code, code colors for the light and dark themes, line
@@ -153,8 +164,8 @@ Settings > Session has the choices about sessions:
 - **Prompt suggestions:** off by default. When on, after each finished turn the model is asked for a likely next
   message, which shows greyed out in the empty message box; Tab takes it, typing anything ignores it. Each
   suggestion is one small extra model call on the session's model, counted in the session's cost.
-- **Permissions:** "Ask before each tool call" or "Run tools without asking" (the default). It applies to open
-  sessions straight away. Commands run with your permissions in the working folder; there is no sandbox.
+- **Permissions:** "Ask before each tool call" or "Run tools without asking" (the default). New sessions start
+  with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder; there is no sandbox.
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
   are kept: tick Show archived chats in the sidebar's ⋯ menu, or pick Archived on a project's page, to see them and

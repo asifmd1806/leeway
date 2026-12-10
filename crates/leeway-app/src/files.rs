@@ -585,6 +585,96 @@ pub fn find(roots: &[Root], query: &str) -> Res<(Vec<Found>, bool)> {
     Ok((found, more))
 }
 
+// ---- @ mentions in the message box -------------------------------------------------------------------------------
+
+/// Suggestions the message box's @ menu shows at once.
+pub const MENTION_LIMIT: usize = 50;
+
+/// One suggestion of the message box's @ menu: a file, or a folder that holds files.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Mention {
+    pub root: usize,
+    /// The path inside the root, with `/`; a folder's ends with `/`.
+    pub path: String,
+    /// `file` or `dir`.
+    pub kind: String,
+    /// What goes after the `@` in the message: the path itself in the working folder, where the agent runs, and the
+    /// whole path (or `host:path`) in a source folder. Quoted when it holds a space.
+    pub insert: String,
+}
+
+/// How well a path matches what was typed after `@`. What's in the file's (or folder's) own name counts far more than
+/// the same letters spread over its folders, so `@composer` finds `Composer.tsx` before `components/terminal/`:
+/// the query inside the name, then its letters in order in the name, then inside the path, then spread over it.
+fn mention_score(path: &str, query: &str) -> Option<i64> {
+    let q = query.to_lowercase();
+    let p = path.to_lowercase();
+    let name = p.rsplit('/').next().unwrap_or(&p);
+    let tier = if name.contains(&q) {
+        if name.starts_with(&q) { 5 } else { 4 }
+    } else if score(name, &q).is_some() {
+        3
+    } else if p.contains(&q) {
+        2
+    } else if score(&p, &q).is_some() {
+        1
+    } else {
+        return None;
+    };
+    Some(tier * 1_000_000 + score(&p, &q).unwrap_or(0).clamp(-999_999, 999_999))
+}
+
+/// The @ menu's suggestions for `query` among the roots' walked `files` (one list per root, in root order), best
+/// first. With no query, the files and folders nearest the top of each folder come first.
+pub fn mentions(roots: &[RootInfo], paths: &[String], files: &[Vec<String>], query: &str, limit: usize) -> Vec<Mention> {
+    let q = query.trim();
+    let mut scored: Vec<(i64, usize, usize, String, bool)> = vec![];
+    for (i, list) in files.iter().enumerate() {
+        let mut dirs = std::collections::BTreeSet::new();
+        for f in list {
+            let mut at = 0;
+            while let Some(j) = f[at..].find('/') {
+                dirs.insert(&f[..at + j]);
+                at += j + 1;
+            }
+        }
+        let mut add = |path: &str, dir: bool| {
+            let shown = if dir { format!("{path}/") } else { path.to_string() };
+            let s = if q.is_empty() { Some(0) } else { mention_score(path, q) };
+            if let Some(s) = s {
+                // A folder needs a slightly better match than a file of the same name to come first.
+                scored.push((if dir { s - 5 } else { s }, path.matches('/').count(), i, shown, dir));
+            }
+        };
+        for d in dirs {
+            add(d, true);
+        }
+        for f in list {
+            add(f, false);
+        }
+    }
+    if q.is_empty() {
+        scored.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)).then(b.4.cmp(&a.4)).then_with(|| a.3.cmp(&b.3)));
+    } else {
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.2.cmp(&b.2)).then_with(|| a.3.cmp(&b.3)));
+    }
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, root, path, dir)| {
+            let info = &roots[root];
+            let full = if info.role == "working" {
+                path.clone()
+            } else {
+                let base = if info.host == "local" { paths[root].as_str() } else { info.label.as_str() };
+                format!("{}/{path}", base.trim_end_matches('/'))
+            };
+            let insert = if full.chars().any(char::is_whitespace) { format!("\"{}\"", full.replace('"', "\\\"")) } else { full };
+            Mention { root, path, kind: if dir { "dir" } else { "file" }.into(), insert }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -757,5 +847,33 @@ mod tests {
         assert_eq!(args[6], r#"sh -c 'echo "$1"' sh 'a b' 'c'\''d'"#);
         let rs = roots(&[(Folder::Ssh { host: "me@box".into(), path: "/srv/app/".into() }, "working")]);
         assert_eq!((rs[0].info.name.as_str(), rs[0].info.host.as_str(), rs[0].info.label.as_str()), ("app", "ssh me@box", "me@box:/srv/app/"));
+    }
+
+    #[test]
+    fn mentions_files_and_folders() {
+        let info = |id: usize, role: &str, host: &str, label: &str| RootInfo { id, name: "n".into(), label: label.into(), role: role.into(), host: host.into() };
+        let roots = [info(0, "working", "local", "/w"), info(1, "source", "local", "/src dir"), info(2, "source", "ssh box", "box:/srv")];
+        let paths = ["/w".to_string(), "/src dir/".to_string(), "/srv".to_string()];
+        let files = vec![
+            vec!["README.md".to_string(), "src/main.rs".to_string(), "src/lib/parse.rs".to_string()],
+            vec!["notes.md".to_string()],
+            vec!["app/main.go".to_string()],
+        ];
+        let got = |q: &str| mentions(&roots, &paths, &files, q, 50);
+        // No query: the top of each folder first, folders before files.
+        let top: Vec<_> = got("").iter().map(|m| (m.root, m.path.clone())).take(5).collect();
+        assert_eq!(top, [(0, "src/".into()), (0, "README.md".into()), (1, "notes.md".into()), (2, "app/".into()), (0, "src/lib/".into())]);
+        let m = got("parse");
+        assert_eq!((m[0].path.as_str(), m[0].kind.as_str(), m[0].insert.as_str()), ("src/lib/parse.rs", "file", "src/lib/parse.rs"));
+        assert_eq!(got("main").iter().map(|m| m.insert.as_str()).collect::<Vec<_>>(), ["src/main.rs", "box:/srv/app/main.go"]);
+        assert_eq!(got("notes")[0].insert, r#""/src dir/notes.md""#);
+        assert_eq!(got("lib")[0], Mention { root: 0, path: "src/lib/".into(), kind: "dir".into(), insert: "src/lib/".into() });
+        assert!(got("zzz").is_empty());
+        // Letters in a file's own name beat the same letters spread over its folders.
+        let files = vec![vec!["ui/components/terminal/View.tsx".to_string(), "ui/components/chat/Composer.tsx".to_string()]];
+        let first = mentions(&roots[..1], &paths[..1], &files, "composer", 50);
+        assert_eq!(first[0].path, "ui/components/chat/Composer.tsx");
+        assert_eq!(mentions(&roots[..1], &paths[..1], &files, "chat/comp", 50)[0].path, "ui/components/chat/Composer.tsx");
+        assert_eq!(mentions(&roots, &paths, &files, "", 2).len(), 2);
     }
 }

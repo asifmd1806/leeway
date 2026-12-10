@@ -67,7 +67,7 @@ The context window part appears when `context_window` is set, and the cost when 
 ## Undo
 
 Before each message you send, the session saves a checkpoint: the transcript as it was, and a snapshot of the
-working directory's files. `/undo` in the CLI, or Undo in the desktop and web apps, goes back to the checkpoint
+working directory's files. `/undo` in the CLI and in the desktop and web apps' message box goes back to the checkpoint
 before your last message: the message and everything the agent did after it leave the transcript, and the files are
 put back as they were. Undo again to go further back. Checkpoints survive resuming, so you can undo in a later
 session too.

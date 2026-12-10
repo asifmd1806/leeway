@@ -197,6 +197,23 @@ export interface Opened {
   models?: ModelChoice[];
   history?: HistoryEntry[];
   workbenches?: string[];
+  asks?: boolean;
+}
+
+// A row of the message box's slash menu: Leeway's own command, or a skill or plugin command.
+export interface SlashCommand {
+  name: string;
+  description: string;
+  kind: "command" | "yours" | "workbench" | "plugin" | "project" | "other";
+  from?: string;
+}
+
+// A row of the message box's @ menu.
+export interface Mention {
+  root: number;
+  path: string;
+  kind: "file" | "dir";
+  insert: string;
 }
 
 export interface Bookmark {

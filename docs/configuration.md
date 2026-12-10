@@ -176,7 +176,7 @@ Leeway summarize instead, turn compaction on:
 When the last request's context reaches `threshold_tokens`, or `ratio` (default 0.8) of `context_window` if that is
 not set, the older part of the transcript is replaced with a summary written by the same model, and about
 `keep_recent_chars` (default 40,000) characters at the end stay as they were. `prompt` replaces the instructions for
-the summary. `/compact` in the CLI, and Compact in the desktop and web apps, run it once on demand whether or not
+the summary. `/compact` in the CLI and in the desktop and web apps' message box runs it once on demand whether or not
 it is on.
 
 ## The shell environment

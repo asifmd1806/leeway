@@ -60,6 +60,9 @@ crates/leeway-core        the agent loop, sessions, config, undo, plugin folders
 crates/leeway-providers   OpenAI, Anthropic, ChatGPT sign-in, Bedrock, Vertex AI and Azure OpenAI
 crates/leeway-mcp         the MCP client
 crates/leeway-market      plugin marketplaces, and Claude Code, Codex and OpenCode plugins
+crates/leeway-workbench   the workbench interface: the trait each workbench implements, its views, installing
+crates/leeway-workbench-shared  views workbenches share, such as the Files view's backend
+workbenches/dev, protein  the workbenches that ship with Leeway, each a crate
 crates/leeway-app         the backend of the desktop and web apps, and the local web server
 crates/leeway-cli         the `leeway` binary
 plugins/                  leeway-plugin-example, which uses every extension point

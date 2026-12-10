@@ -67,8 +67,8 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway plugin update [NAME]` | Refreshes the plugin's marketplace and installs its newest copy (every installed plugin when no name is given). |
 | `leeway plugin enable\|disable NAME` | Turns an installed plugin on or off for new sessions. |
 | `leeway plugin uninstall NAME` | Removes an installed plugin, its files and its data folder. |
-| `leeway workbench list` | The bundled and installed [workbenches](workbenches.md), with what each one adds. |
-| `leeway workbench install NAME\|FOLDER [--replace]` | Installs a bundled workbench by name, or a workbench folder, into `~/.leeway/workbenches/`. `--replace` updates one that is already installed. |
+| `leeway workbench list` | The [workbenches](workbenches.md) that ship with Leeway and the installed ones, with what each one adds. |
+| `leeway workbench install NAME\|FOLDER [--replace]` | Installs a workbench that ships with Leeway by name, or a workbench folder, into `~/.leeway/workbenches/`. `--replace` installs a folder again over its installed copy. |
 | `leeway workbench uninstall NAME` | Removes an installed workbench. |
 | `leeway providers` | Every provider: its service, whether its key is set, and its default model. See [Providers](providers.md). |
 | `leeway models [PROVIDER] [MODEL] [--refresh] [--json]` | A provider's models with context size, output limit, price per million tokens and abilities, from its API (cached a day; `--refresh` fetches again) and Leeway's notes. With MODEL, that model in detail. See [Model lists](providers.md#model-lists). |

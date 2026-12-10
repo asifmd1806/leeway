@@ -25,14 +25,17 @@ export function RightPanel() {
 }
 
 // The workbench panel's frame. Its bar is the right-hand piece of the window's title bar, level with the bar over the
-// chat: a tab for each of the session's workbenches, its own tools
-// (Refresh), the close button and, on Windows and Linux, the window's buttons. Under it, a body that scrolls. Its left
-// edge can be dragged to make it wider (double-click puts it back).
-export function PanelFrame({ label, tabs, tools, closeLabel, children }: {
+// chat: `lead` (the workbench switcher), a tab for each of the workbench's panels, its own tools (Refresh), the close
+// button and, on Windows and Linux, the window's buttons. Under it, a body that scrolls, or with `fill` one that the
+// view fills and scrolls itself (Files, Terminal). Its left edge can be dragged to make it wider (double-click puts
+// it back).
+export function PanelFrame({ label, lead, tabs, tools, closeLabel, fill, children }: {
   label: string;
+  lead?: ReactNode;
   tabs: PanelTab[];
   tools?: ReactNode;
   closeLabel: string;
+  fill?: boolean;
   children: ReactNode;
 }) {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
@@ -49,7 +52,8 @@ export function PanelFrame({ label, tabs, tools, closeLabel, children }: {
     >
       <EdgeHandle panel={label} />
       <div data-tauri-drag-region="deep" className="@container/bar flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pl-2 pr-1.5">
-        <PanelTabs label={label} tabs={tabs} />
+        {lead}
+        {tabs.length ? <PanelTabs label={label} tabs={tabs} /> : null}
         <span className="flex-1" />
         {tools}
         <Tip label={closeLabel}>
@@ -59,7 +63,7 @@ export function PanelFrame({ label, tabs, tools, closeLabel, children }: {
         </Tip>
         {ownWindowButtons() ? <WindowButtons /> : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto text-[13px]">{children}</div>
+      <div className={cn("min-h-0 flex-1 text-[13px]", fill ? "overflow-hidden" : "overflow-y-auto")}>{children}</div>
     </aside>
   );
 }

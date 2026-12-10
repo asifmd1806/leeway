@@ -1,6 +1,7 @@
 // Terminals: shells the backend runs in a project's folder, on this computer or, for a project kept on another
-// computer, there over SSH. They belong to the backend, so they outlive the drawer that shows them and a page reload
-// (the web app): the list comes back from `terminal_list` and each view fills itself from `terminal_buffer`.
+// computer, there over SSH. The Dev workbench's Terminal tab shows them. They belong to the backend, so they outlive
+// the tab that shows them and a page reload (the web app): the list comes back from `terminal_list` and each view
+// fills itself from `terminal_buffer`.
 //
 // Output arrives as `terminal_output` events. A mounted view registers a sink for its terminal; until its buffer has
 // arrived the sink queues events, then drops the bytes the buffer already holds (each event says, in `end`, how many
@@ -14,33 +15,11 @@ import { toast } from "./toast";
 export interface TermState {
   list: TerminalInfo[];
   active: number | null;
-  /** Whether the drawer under the chat is showing. */
-  shown: boolean;
-  /** The drawer's height in pixels. */
-  height: number;
 }
 
-const HEIGHT_KEY = "leeway-terminal-height";
-export const MIN_HEIGHT = 120;
-
-function savedHeight(): number {
-  const n = Number(typeof localStorage === "undefined" ? NaN : localStorage.getItem(HEIGHT_KEY));
-  return Number.isFinite(n) && n >= MIN_HEIGHT ? n : 280;
-}
-
-export const useTerm = create<TermState>(() => ({ list: [], active: null, shown: false, height: savedHeight() }));
+export const useTerm = create<TermState>(() => ({ list: [], active: null }));
 const set = useTerm.setState;
 const get = useTerm.getState;
-
-export function setHeight(h: number) {
-  const height = Math.max(MIN_HEIGHT, Math.round(h));
-  set({ height });
-  try {
-    localStorage.setItem(HEIGHT_KEY, String(height));
-  } catch {
-    // storage may be off
-  }
-}
 
 // ---- output --------------------------------------------------------------------------------------------------------
 
@@ -106,7 +85,7 @@ export function resize(id: number, cols: number, rows: number) {
 
 // ---- opening and closing -------------------------------------------------------------------------------------------
 
-/** The terminals the backend already has, after a reload. The drawer stays as it was. */
+/** The terminals the backend already has, after a reload. */
 export async function loadTerminals() {
   try {
     const list = await invoke<TerminalInfo[]>("terminal_list");
@@ -123,7 +102,7 @@ export async function loadTerminals() {
 export async function openTerminal(project?: string | null, size?: { cols: number; rows: number }) {
   try {
     const t = await invoke<TerminalInfo>("terminal_open", { project: project || null, cols: size?.cols ?? 100, rows: size?.rows ?? 24 });
-    set((s) => ({ list: [...s.list, t], active: t.id, shown: true }));
+    set((s) => ({ list: [...s.list, t], active: t.id }));
     return t;
   } catch (e) {
     toast(String(e), 8000);
@@ -137,17 +116,13 @@ export async function closeTerminal(id: number) {
     const i = s.list.findIndex((t) => t.id === id);
     const list = s.list.filter((t) => t.id !== id);
     const next = list[Math.min(Math.max(i, 0), list.length - 1)];
-    return { list, active: s.active === id ? (next?.id ?? null) : s.active, shown: s.shown && list.length > 0 };
+    return { list, active: s.active === id ? (next?.id ?? null) : s.active };
   });
 }
 
-export const showTerminal = (id: number) => set({ active: id, shown: true });
-export const hideTerminals = () => set({ shown: false });
+export const showTerminal = (id: number) => set({ active: id });
 
-/** The terminal button and Ctrl+`: hide the drawer, or show it, opening a first terminal when there is none. */
-export function toggleTerminals(project?: string | null) {
-  const s = get();
-  if (s.shown) return hideTerminals();
-  if (s.list.length) return set({ shown: true });
-  void openTerminal(project);
+/** Ctrl+` with no terminal open yet: open the first one. */
+export function ensureTerminal(project?: string | null) {
+  if (!get().list.length) void openTerminal(project);
 }

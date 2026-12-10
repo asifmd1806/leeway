@@ -1,6 +1,7 @@
-// The Dev workbench's Files view (view "files"): the session's folders as a tree beside an editor with a tab per
-// open file. In a wide panel the tree and the editor sit side by side; in a narrow one the editor takes the panel and
-// a Files button goes back to the tree. Drag the panel's left edge, or press Widen, for more room.
+// The Files view (view "files", shared by workbenches; its backend is the leeway-workbench-shared crate): the
+// session's folders as a tree beside an editor with a tab per open file. In a wide panel the tree and the editor sit
+// side by side, and Hide the files gives the open file the whole panel; in a narrow one the open file takes the panel
+// and a Files button goes back to the tree. Drag the panel's left edge, or press Widen, for more room.
 
 import {
   ArrowLeft,
@@ -14,6 +15,7 @@ import {
   Link2,
   Maximize2,
   Minimize2,
+  PanelLeftClose,
   Pencil,
   RotateCw,
   Search,
@@ -47,6 +49,7 @@ import { CodeEditor } from "./CodeEditor";
 
 const PANEL = "Workbench"; // the panel's label, which its width is kept under
 const WIDE = 600; // from this width the tree and the editor sit side by side
+const ALONE_KEY = "leeway-files-alone"; // the open file alone, without the tree, in a wide panel
 
 const Note = ({ children, className }: { children: ReactNode; className?: string }) => (
   <p className={cn("m-0 px-3 py-2 text-[12.5px] text-text-3", className)}>{children}</p>
@@ -71,6 +74,12 @@ export function FilesView() {
   const active = useFiles((s) => s.docs.find((d) => d.key === s.active) ?? null);
   const [ref, width] = useWidth<HTMLDivElement>();
   const [showTree, setShowTree] = useState(false);
+  const [alone, setAloneState] = useState(() => localStorage.getItem(ALONE_KEY) === "1");
+  const setAlone = (on: boolean) => {
+    setAloneState(on);
+    if (on) localStorage.setItem(ALONE_KEY, "1");
+    else localStorage.removeItem(ALONE_KEY);
+  };
   useEffect(() => {
     if (roots == null) void loadRoots();
   }, [roots]);
@@ -80,10 +89,14 @@ export function FilesView() {
   const tree = !active || wide || showTree;
   return (
     <div ref={ref} className="flex h-full min-h-0 flex-col">
-      {wide ? (
+      {wide && active && alone ? (
+        <DocPane doc={active} onFiles={() => setAlone(false)} />
+      ) : wide ? (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(180px,30%)_1fr]">
           <TreePane />
-          <div className="flex min-h-0 min-w-0 flex-col border-l border-border">{active ? <DocPane doc={active} /> : <NoFile />}</div>
+          <div className="flex min-h-0 min-w-0 flex-col border-l border-border">
+            {active ? <DocPane doc={active} onHideFiles={() => setAlone(true)} /> : <NoFile />}
+          </div>
         </div>
       ) : tree ? (
         <TreePane onBack={active ? () => setShowTree(false) : undefined} />
@@ -343,7 +356,9 @@ const WHY: Record<string, string> = {
   not_utf8: "This file isn't UTF-8 text, so it can't be edited here.",
 };
 
-function DocPane({ doc, onFiles }: { doc: Doc; onFiles?: () => void }) {
+// An open file. `onFiles` puts a Show the files button before its name (the file has the panel to itself);
+// `onHideFiles` puts a Hide the files button there (the tree is beside it).
+function DocPane({ doc, onFiles, onHideFiles }: { doc: Doc; onFiles?: () => void; onHideFiles?: () => void }) {
   const roots = useFiles((s) => s.roots) || [];
   const preview = useFiles((s) => !!s.preview[doc.key]);
   const root = roots.find((r) => r.id === doc.root);
@@ -362,6 +377,13 @@ function DocPane({ doc, onFiles }: { doc: Doc; onFiles?: () => void }) {
           <Tip label="Show the files">
             <Button variant="ghost" size="act" aria-label="Show the files" onClick={onFiles}>
               <ArrowLeft />
+            </Button>
+          </Tip>
+        )}
+        {onHideFiles && (
+          <Tip label="Hide the files">
+            <Button variant="ghost" size="act" aria-label="Hide the files" onClick={onHideFiles}>
+              <PanelLeftClose />
             </Button>
           </Tip>
         )}

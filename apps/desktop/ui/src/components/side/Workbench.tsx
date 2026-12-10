@@ -1,17 +1,18 @@
-import { GitCompareArrows, PanelRight, RotateCw } from "lucide-react";
+import { Atom, ChevronDown, FileText, FlaskConical, FolderTree, GitBranch, GitCompareArrows, List, ListChecks, PanelRight, RotateCw, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ReviewSummary } from "@/components/review/ReviewSummary";
-import { TerminalButton } from "@/components/terminal/TerminalDrawer";
+import { TerminalsView } from "@/components/terminal/Terminals";
+import { Menu, MenuCheck, MenuContent, MenuTrigger } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
-import type { WorkbenchInfo } from "@/lib/types";
+import type { PanelInfo, WorkbenchInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
 import { openReview } from "@/store/compare";
-import { choosePanel, currentWorkbench, panelKey, pickStructure, refreshPanels, showWorkbench, useWb } from "@/store/workbench";
+import { APP_VIEWS, choosePanel, currentWorkbench, panelKey, pickStructure, refreshPanels, showWorkbench, useWb } from "@/store/workbench";
 import { ReviewBar } from "@/components/review/ReviewBar";
 import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
@@ -37,57 +38,125 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
   );
 }
 
-// The workbench panel: one of the session's workbenches at a time, with a tab for each in the bar above it. Only the
-// workbench's own panels show, laid out as its `layout` asks: `tabs` (one panel at a time) or `stack` (all of them,
-// one under another).
+// A panel's icon in the bar: by its view, or for a list by what its id says it holds.
+function panelIcon(p: PanelInfo): ReactNode {
+  switch (p.view) {
+    case "files":
+      return <FolderTree />;
+    case "review":
+      return <GitCompareArrows />;
+    case "terminal":
+      return <SquareTerminal />;
+    case "structure":
+      return <Atom />;
+    case "markdown":
+      return <FileText />;
+  }
+  if (/change|diff|git/.test(p.id)) return <GitBranch />;
+  if (/test/.test(p.id)) return <FlaskConical />;
+  if (/job|queue|run/.test(p.id)) return <ListChecks />;
+  return <List />;
+}
+
+// The workbench panel: one of the session's workbenches at a time. Its panels are the tabs in the bar above it
+// (Files, Changes, Review, Tests and Terminal for Dev); a workbench whose `layout` is `stack` shows them all, one
+// under another, instead. When the session has several workbenches, a menu at the start of the bar switches.
 export function WorkbenchPanel() {
   const list = useWb((s) => s.session);
   useWb((s) => s.current);
+  const picked = useWb((s) => s.panel);
   const w = currentWorkbench();
+  const stack = w?.layout === "stack";
+  const tab = w && !stack ? w.panels.find((p) => p.id === picked[w.name]) || w.panels[0] : undefined;
+  // Files and Terminal have nothing to refresh; Review reads the repository again.
+  const refreshable = stack ? !!w?.panels.length : !!tab && (tab.view === "review" || !APP_VIEWS.includes(tab.view));
   return (
     <PanelFrame
       label="Workbench"
-      tabs={list.map((x) => ({
-        id: x.name,
-        label: x.title,
-        icon: <PanelRight />,
-        tip: `Workbench: ${x.title}`,
-        selected: x.name === w?.name,
-        onSelect: () => showWorkbench(x.name),
-      }))}
+      lead={list.length > 1 && w ? <WorkbenchMenu list={list} current={w} /> : null}
+      tabs={
+        w && !stack
+          ? w.panels.map((p) => ({
+              id: p.id,
+              label: p.title,
+              icon: panelIcon(p),
+              tip: p.title,
+              selected: p.id === tab?.id,
+              onSelect: () => choosePanel(w.name, p.id),
+            }))
+          : w && list.length < 2
+            ? [{ id: w.name, label: w.title, icon: <PanelRight />, tip: `Workbench: ${w.title}`, selected: true, onSelect: () => {} }]
+            : []
+      }
       tools={
-        <>
-          {w?.name === "dev" ? <TerminalButton /> : null}
-          {w?.panels.length ? (
-            <Tip label="Refresh">
-              <Button variant="ghost" size="icon" aria-label="Refresh the panels" onClick={() => void refreshPanels()}>
-                <RotateCw />
-              </Button>
-            </Tip>
-          ) : null}
-        </>
+        refreshable ? (
+          <Tip label="Refresh">
+            <Button variant="ghost" size="icon" aria-label="Refresh the panels" onClick={() => void refreshPanels()}>
+              <RotateCw />
+            </Button>
+          </Tip>
+        ) : null
       }
       closeLabel="Hide the workbench panel"
+      fill={!!tab && FILL_VIEWS.includes(tab.view)}
     >
-      {w ? <Body w={w} /> : <div className="px-4 py-3"><Empty>This session has no workbench. Add one in Settings, under Workbenches.</Empty></div>}
+      {w ? <Body w={w} tab={tab} /> : <div className="px-4 py-3"><Empty>This session has no workbench. Add one in Settings, under Workbenches.</Empty></div>}
     </PanelFrame>
   );
 }
 
-function Body({ w }: { w: WorkbenchInfo }) {
-  const picked = useWb((s) => s.panel[w.name]);
+// The views that fill the panel edge to edge and scroll themselves.
+const FILL_VIEWS = ["files", "terminal"];
+
+// The switcher between the session's workbenches, at the start of the panel's bar.
+function WorkbenchMenu({ list, current }: { list: WorkbenchInfo[]; current: WorkbenchInfo }) {
+  return (
+    <Menu>
+      <Tip label="Switch workbench">
+        <MenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Workbench: ${current.title}. Switch workbench`}
+            className="flex h-7 max-w-[120px] shrink-0 items-center gap-1 rounded-sm px-1.5 text-[12.5px] font-semibold text-text hover:bg-surface-2 [&_svg]:size-3.5 [&_svg]:shrink-0"
+          >
+            <span className="truncate">{current.title}</span>
+            <ChevronDown className="text-text-3" />
+          </button>
+        </MenuTrigger>
+      </Tip>
+      <MenuContent align="start">
+        {list.map((x) => (
+          <MenuCheck key={x.name} checked={x.name === current.name} onSelect={() => showWorkbench(x.name)}>
+            {x.title}
+          </MenuCheck>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+function Body({ w, tab }: { w: WorkbenchInfo; tab?: PanelInfo }) {
   const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
   const stack = w.layout === "stack";
-  const tab = w.panels.find((p) => p.id === picked) || w.panels[0];
-  // The Files view fills the panel, edge to edge, with its own scrolling.
-  const fill = !stack && !!tab && tab.view === "files";
+  const fill = !!tab && FILL_VIEWS.includes(tab.view);
+  const note = !!missing.length && (
+    <p className={cn("m-0 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2", fill && "mx-3 mt-2")}>
+      {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
+    </p>
+  );
+  if (fill && tab) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {note}
+        <div className="min-h-0 flex-1">
+          <Panel workbench={w.name} panel={tab.id} view={tab.view} />
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className={cn("flex flex-col gap-3", fill ? "h-full min-h-0 pt-2" : "px-4 pb-[18px] pt-3")}>
-      {!!missing.length && (
-        <p className="m-0 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">
-          {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
-        </p>
-      )}
+    <div className="flex flex-col gap-3 px-4 pb-[18px] pt-3">
+      {note}
       {!w.panels.length && <Empty>{w.title} has no panels to show.</Empty>}
       {stack
         ? w.panels.map((p) => (
@@ -96,36 +165,7 @@ function Body({ w }: { w: WorkbenchInfo }) {
               <Panel workbench={w.name} panel={p.id} view={p.view} />
             </section>
           ))
-        : tab && (
-            <>
-              {w.panels.length > 1 && (
-                <div className={cn("flex gap-0.5 rounded-sm bg-surface p-0.5", fill && "mx-3")} role="tablist" aria-label="Panels">
-                  {w.panels.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={p.id === tab.id}
-                      onClick={() => choosePanel(w.name, p.id)}
-                      className={cn(
-                        "flex-1 truncate rounded-[4px] px-2 py-1 text-[12.5px] text-text-2",
-                        p.id === tab.id && "bg-bg font-semibold text-text shadow-[0_0_0_1px_var(--border)]",
-                      )}
-                    >
-                      {p.title}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {fill ? (
-                <div className="min-h-0 flex-1 border-t border-border">
-                  <Panel workbench={w.name} panel={tab.id} view={tab.view} />
-                </div>
-              ) : (
-                <Panel workbench={w.name} panel={tab.id} view={tab.view} />
-              )}
-            </>
-          )}
+        : tab && <Panel workbench={w.name} panel={tab.id} view={tab.view} />}
     </div>
   );
 }
@@ -133,6 +173,7 @@ function Body({ w }: { w: WorkbenchInfo }) {
 function Panel({ workbench, panel, view }: { workbench: string; panel: string; view: string }) {
   if (view === "files") return <FilesView />;
   if (view === "review") return <ReviewSummary />;
+  if (view === "terminal") return <TerminalsView />;
   return <CommandPanel workbench={workbench} panel={panel} view={view} />;
 }
 

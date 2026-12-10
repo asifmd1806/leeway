@@ -1,17 +1,18 @@
-// Workbenches in the window: the workbench panel on the right of a session shows the views of one of the session's
-// workbenches at a time, laid out as the workbench asks (`layout`: tabs or stacked), with a switcher when the session
-// has several. A panel is a command in the workbench folder that prints JSON (leeway_core::workbench); the window
-// draws it with one of the views it already has: `list`, `markdown` and `structure`. The `files` view is the app's own
-// (store/files.ts): it lists and edits the session's files and runs no command. The `review`
-// view is the app's own too (store/compare.ts): it reads the repository through the backend. Workbench code never
-// runs in
-// the window.
+// Workbenches in the window: the workbench panel on the right of a session shows the panels of one of the session's
+// workbenches at a time, as tabs in the panel's bar (or stacked, when the workbench's `layout` asks), with a switcher
+// when the session has several. The backend fills a panel (`workbench_panel`, see the leeway-workbench crate) and the
+// window draws it with one of the views it has: `list`, `markdown` and `structure`. Three views are the app's own
+// and run nothing in the workbench: `files` (store/files.ts) lists and edits the session's files, `review`
+// (store/compare.ts) reads the repository through the backend, and `terminal` (store/terminal.ts) shows the
+// session's terminals. Workbench code never runs in the window.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { Opened, PanelInfo, WorkbenchInfo } from "@/lib/types";
-import { onSessionActivity, onSessionOpened, setRightPanel, useApp } from "./app";
+import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
+import { ensureTerminal, openTerminal } from "./terminal";
+import { toast } from "./toast";
 
 const CURRENT_KEY = "leeway-workbench";
 const OLD_TAB_KEY = "leeway-side-tab"; // before the split: "activity" or a workbench's name
@@ -109,9 +110,48 @@ async function opened(o: Opened) {
 
 const panelShown = () => useApp.getState().right === "workbench";
 
-// Views the app fills itself, from its own commands (`APP_VIEWS` in leeway_core::workbench): their panels have no
-// command to run.
-export const APP_VIEWS = ["files", "review"];
+// Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
+// backend has nothing to run for their panels.
+export const APP_VIEWS = ["files", "review", "terminal"];
+
+// The session's workbench that has a Terminal tab (Dev), with that tab.
+function terminalTab() {
+  const w = get().session.find((x) => x.panels.some((p) => p.view === "terminal"));
+  return w ? { w, tab: w.panels.find((p) => p.view === "terminal")! } : null;
+}
+
+export const hasTerminalTab = (s: Wb) => s.session.some((x) => x.panels.some((p) => p.view === "terminal"));
+
+// Shows the Terminal tab, opening a terminal there when there is none (or a new one, with `fresh`). With no workbench
+// that has terminals it says where they are.
+export function showTerminalTab(fresh = false) {
+  const t = terminalTab();
+  if (!t) {
+    toast(
+      get().opened
+        ? "Terminals are in the Dev workbench. Install it in Settings, under Workbenches, then start a new session."
+        : "Open a session to use its terminals.",
+      6000,
+    );
+    return;
+  }
+  const app = useApp.getState();
+  if (app.page) showPage(null);
+  if (currentWorkbench()?.name !== t.w.name) showWorkbench(t.w.name);
+  choosePanel(t.w.name, t.tab.id);
+  if (app.right !== "workbench") setRightPanel("workbench");
+  if (fresh) void openTerminal(app.projectId);
+  else ensureTerminal(app.projectId);
+}
+
+// Ctrl+`: the Terminal tab, or, pressed on it, the panel hidden.
+export function toggleTerminalTab() {
+  const t = terminalTab();
+  const app = useApp.getState();
+  const showing = t && !app.page && app.right === "workbench" && currentWorkbench()?.name === t.w.name && shownPanels()?.panels[0]?.id === t.tab.id;
+  if (showing) return setRightPanel(null);
+  showTerminalTab();
+}
 
 // Runs the panels on screen again.
 export async function refreshPanels() {

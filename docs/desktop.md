@@ -25,7 +25,7 @@ length, and code in its own font.
   session there, or bookmark it. See [Reply actions](#reply-actions).
 - **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
   [Projects](#projects).
-- **Terminals:** shells in a drawer under the chat, in the session's or project's folder, on this computer or, for a
+- **Terminals:** shells in the Dev workbench's Terminal tab, in the session's folder, on this computer or, for a
   project kept on another computer, there over SSH. See [Terminals](#terminals).
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it, and
@@ -33,7 +33,7 @@ length, and code in its own font.
 - **Title bar:** the window's own bar, in place of the system's, split to match the columns under it: the open
   session's title, written by the model after the first reply, starts where the chat starts, with a ⋯ menu to rename,
   pin, archive or delete the session and to pick its transcript view, the session's bookmarks and its Activity button;
-  the workbench tabs sit over the panel on the right. See [The title bar](#the-title-bar).
+  the workbench panel's tabs sit over the panel on the right. See [The title bar](#the-title-bar).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
@@ -91,8 +91,10 @@ the columns under it, so each piece sits over what it belongs to:
   session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the workbench panel isn't open, the
   **workbench panel** button. On a page (Projects, Plugins and skills, Bookmarks, Review) this piece shows the page's
   name instead;
-- over the panel on the right, when it is open, the panel's tabs: one for each of the session's workbenches (see
-  [Workbenches](#workbenches)), then the panel's own buttons and a close button. With more than three tabs, or in a narrow panel, the tabs other than the chosen one show only their icons.
+- over the panel on the right, when it is open, the workbench's tabs: one for each of its panels, such as Dev's
+  Files, Changes, Review, Tests and Terminal (see [Workbenches](#workbenches)), after a menu that switches workbench
+  when the session has several, then the panel's own buttons and a close button. With more than three tabs, or in a
+  narrow panel, the tabs other than the chosen one show only their icons.
 
 On Windows and Linux the minimise, maximise and close buttons sit at the right end of the bar, over the panel when it
 is open. Drag any empty part of the bar to move the window, and double-click it to maximise.
@@ -221,15 +223,17 @@ files they list.
 
 ## Workbenches
 
-**Settings > Workbenches** lists the bundled [workbenches](workbenches.md) (Dev and Protein) and any you have
-installed, with the tools, skills, panels and MCP servers each adds, the programs it needs and the hosts it reaches.
-Install, Update and Uninstall are on each card, and **Install from a folder…** installs your own. An installed
-workbench is on in new sessions; a project can pick which ones its sessions get, in its Edit dialog.
+**Settings > Workbenches** lists the [workbenches](workbenches.md) that ship with Leeway (Dev and Protein) and any
+you have installed, with the tools, skills, panels and MCP servers each adds, the programs it needs and the hosts it
+reaches. None is installed until you install it. Install and Uninstall are on each card, and **Install from a
+folder…** installs your own. An installed workbench is on in new sessions; a project can pick which ones its sessions
+get, in its Edit dialog.
 
 The workbench button at the right of the title bar shows or hides the workbench panel on the right of the session.
-It shows one workbench at a time, with a tab for each of the session's workbenches in the bar above it. The panel holds only the workbench's own views, such as Dev's Changes and Tests or Protein's Structure viewer
-and Jobs, laid out as the workbench asks: one at a time with a tab each, or all of them one under another. The button
-is greyed out when the session has no workbench. Panels refresh when the panel opens, after each tool call and when a turn
+It shows one workbench at a time. The workbench's panels are the tabs in the bar above it, such as Dev's Files,
+Changes, Review, Tests and Terminal or Protein's Structure and Jobs; a workbench can ask for all of them one under
+another instead. When the session has several workbenches, the menu at the start of the bar switches between them.
+The button is greyed out when the session has no workbench. Panels refresh when the panel opens, after each tool call and when a turn
 ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 
@@ -327,17 +331,18 @@ files sections, and `leeway --project NAME` starts a session in one (see the [CL
 
 ## Terminals
 
-The terminal button in the title bar (Ctrl+\`; Ctrl+K has **Show or hide the terminals** and **New terminal**) opens a
-drawer under the chat with a shell in it:
+Terminals are part of the [Dev workbench](workbenches.md#terminal): its **Terminal** tab in the workbench panel
+holds them. Ctrl+\` (⌃\` on a Mac) opens that tab from anywhere in the session, with a first shell when there is
+none, and pressed on the tab hides the panel; Ctrl+K has **Show or hide the terminals** and **New terminal**. A
+session without the Dev workbench has no terminals.
 
-- **Where:** in a project's working folder when its page is open or the open session belongs to it, else in the open
-  session's working folder. For a project on another computer, the shell runs there, over `ssh` (see
-  [Hosts](hosts.md)); its tab shows the host. A project's page also has a **Terminal** button, and the Dev workbench
-  has the terminal button in its header.
-- **Tabs:** one per terminal, with + for another in the same place. Close a tab with its ×, or a middle click; that
-  stops its shell. Up to 16 terminals can run at once.
-- **The drawer:** drag its top edge to resize it; ˅ (or Ctrl+\`) hides it. Hidden terminals keep running, and so do
-  terminals while you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
+- **Where:** in the project's working folder when the session belongs to a project, else in the session's working
+  folder. For a project on another computer, the shell runs there, over `ssh` (see [Hosts](hosts.md)); its tab shows
+  the host.
+- **Tabs:** a row of tabs under the panel's bar, one per terminal, with + for another in the same place. Close a tab
+  with its ×, or a middle click; that stops its shell. Up to 16 terminals can run at once.
+- **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
+  is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
   last megabyte of output.
 - **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only Ctrl+\` stays the window's. On
   Windows and Linux, Ctrl+Shift+C copies the selection; pasting is the usual Ctrl+V (Cmd+V on a Mac).

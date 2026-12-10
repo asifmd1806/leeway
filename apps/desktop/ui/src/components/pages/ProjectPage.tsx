@@ -1,11 +1,10 @@
-import { Archive, ArchiveRestore, FolderOpen, Pencil, Pin, Plus, Search, SquareTerminal, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, FolderOpen, Pencil, Pin, Plus, Search, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChatMenu, InlineName, StatusMark } from "@/components/shell/SessionRow";
 import { Button } from "@/components/ui/button";
 import { Caption, CopyButton, Segmented, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { CAN_OPEN_FOLDERS, invoke } from "@/lib/transport";
-import { openTerminal } from "@/store/terminal";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
@@ -67,12 +66,6 @@ export function ProjectPage({ p }: { p: Project }) {
             </p>
           </div>
           <span className="flex-1" />
-          <Tip label={p.workdir.kind === "ssh" ? `Open a terminal on ${p.workdir.host}, in ${p.workdir.path}` : "Open a terminal in the working folder"}>
-            <Button onClick={() => void openTerminal(p.id)}>
-              <SquareTerminal />
-              Terminal
-            </Button>
-          </Tip>
           <Button variant="primary" onClick={() => void newChatIn(p.id)}>
             <Plus />
             New chat

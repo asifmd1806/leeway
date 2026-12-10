@@ -1,5 +1,6 @@
-The dev workbench is on in this session. The person sees two panels beside the chat: Changes (the files changed in
-the working folder's git repository, with diffs) and Tests (this session's test runs).
+The dev workbench is on in this session. Beside the chat the person has tabs for Files (the session's folders, with
+an editor), Changes (the files changed in the working folder's git repository, with diffs), Review (the changes
+between two branches), Tests (this session's test runs) and Terminal (their own shells; you can't see or use them).
 
 - Run tests with the `run_tests` tool rather than through bash, so the result lands in the Tests panel. Pass
   "command" to run a narrower set while you iterate, and run the whole suite before you say a change is done.

@@ -49,8 +49,7 @@ import {
   useApp,
   type SettingsPane,
 } from "@/store/app";
-import { useWb } from "@/store/workbench";
-import { openTerminal, toggleTerminals } from "@/store/terminal";
+import { hasTerminalTab, showTerminalTab, toggleTerminalTab, useWb } from "@/store/workbench";
 
 // Ctrl/Cmd+K: everything the window can do, and every recent session, project and bookmark, by typing.
 
@@ -93,6 +92,7 @@ function Item({ value, icon, onSelect, hint, children, keywords }: { value: stri
 function Palette({ close }: { close: () => void }) {
   const s = useApp();
   const hasBench = useWb((w) => w.session.length > 0);
+  const terminals = useWb(hasTerminalTab);
   const run = (fn: () => unknown) => () => {
     close();
     void fn();
@@ -145,12 +145,16 @@ function Palette({ close }: { close: () => void }) {
               Show or hide the workbench panel
             </Item>
           )}
-          <Item value="Show or hide the terminals" icon={<SquareTerminal />} onSelect={run(() => toggleTerminals(s.page?.kind === "project" ? s.page.id : s.projectId))} hint="Ctrl+`">
-            Show or hide the terminals
-          </Item>
-          <Item value="New terminal" icon={<SquareTerminal />} onSelect={run(() => openTerminal(s.page?.kind === "project" ? s.page.id : s.projectId))}>
-            New terminal
-          </Item>
+          {s.worker && terminals && (
+            <>
+              <Item value="Show or hide the terminals" icon={<SquareTerminal />} onSelect={run(toggleTerminalTab)} hint="Ctrl+`">
+                Show or hide the terminals
+              </Item>
+              <Item value="New terminal" icon={<SquareTerminal />} onSelect={run(() => showTerminalTab(true))}>
+                New terminal
+              </Item>
+            </>
+          )}
           <Item value="Projects" icon={<FolderKanban />} onSelect={run(() => showPage({ kind: "all" }))}>
             Projects
           </Item>
@@ -191,11 +195,6 @@ function Palette({ close }: { close: () => void }) {
             {projects.map((p) => (
               <Item key={p.id} value={`project ${p.id} ${p.name}`} keywords={[p.name]} icon={<Folder />} onSelect={run(() => showPage({ kind: "project", id: p.id }))}>
                 {p.name}
-              </Item>
-            ))}
-            {projects.map((p) => (
-              <Item key={`term-${p.id}`} value={`terminal ${p.id} ${p.name}`} keywords={["terminal", p.name]} icon={<SquareTerminal />} onSelect={run(() => openTerminal(p.id))}>
-                Terminal in {p.name}
               </Item>
             ))}
             {projects.map((p) => (

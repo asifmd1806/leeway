@@ -48,7 +48,8 @@ A path that starts with `./` means a file in the plugin's folder, in commands, h
 
 A plugin folder with a `workbench` object in its `plugin.json` is a workbench: it is installed from Settings or
 `leeway workbench install`, is on without being named in `plugins`, and adds instructions and panels
-beside the chat. See [Workbenches](workbenches.md).
+beside the chat. Workbenches can also be written in Rust, against the `Workbench` trait in the `leeway-workbench`
+crate, as the ones that ship with Leeway are. See [Workbenches](workbenches.md).
 
 ## MCP servers
 

@@ -26,7 +26,7 @@ const DAYS: [string, string, string][] = [
 ];
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"];
 const INTERVALS = [15, 30, 60, 120, 180, 240, 360, 480, 720];
-const intervalWords = (m: number) => (m < 60 ? `${m} minutes` : m === 60 ? "hour" : `${m / 60} hours`);
+const intervalWords = (m: number) => (m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`);
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
 interface Form {

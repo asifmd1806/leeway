@@ -9,6 +9,28 @@ import { onSessionOpened, showPage, useApp } from "./app";
 
 export const WORKTREE = ":worktree";
 export const INDEX = ":index";
+// As a base: nothing, so a repository's first commit shows every file as added.
+export const EMPTY = ":empty";
+
+// A commit in a branch's history (the `log` action).
+export interface Commit {
+  commit: string;
+  short: string;
+  parents: string[];
+  author: string;
+  date: number;
+  subject: string;
+}
+
+// A commit's own changes: from its first parent to it, or from nothing for the first commit.
+export const commitSides = (c: Commit) => ({ base: c.parents[0] || EMPTY, target: c.commit, mergeBase: false });
+
+// A branch's history, newest first, a page at a time.
+export const readLog = (folder: string, base: string, skip = 0, limit = 50) => call<Commit[]>("log", { folder, base, skip, limit });
+
+// Any comparison, read without changing the one on screen (the Git view's sections each read their own).
+export const readCompare = (folder: string, base: string, target: string, mergeBase: boolean) =>
+  call<Compared>("compare", { folder, base, target, merge_base: mergeBase });
 
 export interface ReviewFolder {
   path: string;
@@ -142,6 +164,7 @@ const call = <T>(action: string, args: Record<string, unknown> = {}) => invoke<T
 export function sideLabel(ref: string): string {
   if (ref === WORKTREE) return "Working tree";
   if (ref === INDEX) return "Staged changes";
+  if (ref === EMPTY) return "Nothing";
   return /^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 10) : ref;
 }
 

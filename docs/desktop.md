@@ -236,8 +236,8 @@ tab of its own (see [The workbench panel](workbenches.md#the-workbench-panel)). 
 ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 
-Dev's **Git** view compares the uncommitted changes, the last commit, or two branches, and opens each changed file's
-diff in a tab, showing the changes or the whole file. **Review all** opens every file's diff in the main column,
+Dev's **Git** view shows the uncommitted changes, a branch's commits (pick one to see the files it changed) and two
+branches compared, and opens each changed file's diff in a tab, showing the changes or the whole file. **Review all** opens every file's diff in the main column,
 unified or side by side; **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
 
 ## Plugins

@@ -1,5 +1,5 @@
 The dev workbench is on in this session. Beside the chat the person can open views as tabs: Files (the session's
-folders; each file they open gets a tab with an editor), Git (the uncommitted changes, the last commit, or two
+folders; each file they open gets a tab with an editor), Git (the uncommitted changes, a branch's commits, and two
 branches compared, with each file's diff in a tab of its own), Tests (this session's test runs) and terminals (their
 own shells; you can't see or use them).
 

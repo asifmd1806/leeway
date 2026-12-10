@@ -22,6 +22,12 @@ use std::process::{Command, Output, Stdio};
 pub const WORKTREE: &str = ":worktree";
 /// The index as a side: staged changes only.
 pub const INDEX: &str = ":index";
+/// As a base: nothing, so a repository's first commit can be compared against it and shows every file as added.
+pub const EMPTY: &str = ":empty";
+/// Git's empty tree, the object [`EMPTY`] stands for.
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+/// The most commits [`Repo::log`] returns at once.
+pub const MAX_LOG: usize = 200;
 
 /// Most files a comparison lists.
 pub const MAX_FILES: usize = 3000;
@@ -151,6 +157,19 @@ pub struct Refs {
     pub default_base: Option<String>,
     /// Files with staged, unstaged or untracked changes.
     pub changed: usize,
+}
+
+/// A commit in a branch's history.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Commit {
+    pub commit: String,
+    pub short: String,
+    /// Its parents' commits: none for the first commit, two or more for a merge.
+    pub parents: Vec<String>,
+    pub author: String,
+    /// Seconds since 1970, when it was committed.
+    pub date: i64,
+    pub subject: String,
 }
 
 /// One side of a comparison as resolved.
@@ -319,10 +338,34 @@ impl<'a> Repo<'a> {
         }
     }
 
+    /// A branch's history (or any revision's), newest first: `limit` commits (at most [`MAX_LOG`]) after skipping
+    /// `skip`, so a long history can be read a page at a time. Empty in a repository with no commits yet.
+    pub fn log(&self, rev: &str, skip: usize, limit: usize) -> anyhow::Result<Vec<Commit>> {
+        let commit = self.commit_of(rev)?;
+        let n = format!("--max-count={}", limit.clamp(1, MAX_LOG));
+        let skip = format!("--skip={skip}");
+        let out = self.git(&["log", "--format=%H%x00%h%x00%P%x00%an%x00%ct%x00%s", &n, &skip, "--end-of-options", &commit])?;
+        Ok(out
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.splitn(6, '\0').collect();
+                let [commit, short, parents, author, date, subject] = f[..] else { return None };
+                Some(Commit {
+                    commit: commit.to_string(),
+                    short: short.to_string(),
+                    parents: parents.split_whitespace().map(str::to_string).collect(),
+                    author: author.to_string(),
+                    date: date.parse().unwrap_or(0),
+                    subject: subject.to_string(),
+                })
+            })
+            .collect())
+    }
+
     /// Resolve both sides, and the merge base when asked. Returns the base commit the diff starts from.
     #[allow(clippy::type_complexity)]
     fn sides(&self, base: &str, target: &str, merge_base: bool) -> anyhow::Result<(Side, Side, Option<String>, String, Option<String>)> {
-        let base_commit = self.commit_of(base)?;
+        let base_commit = if base == EMPTY { EMPTY_TREE.to_string() } else { self.commit_of(base)? };
         let target_commit = match target {
             WORKTREE | INDEX => None,
             t => Some(self.commit_of(t)?),
@@ -684,6 +727,27 @@ mod tests {
         let bare = tempfile::tempdir().unwrap();
         let e = Repo::new(&Local, bare.path().display().to_string()).refs().unwrap_err().to_string();
         assert!(e.contains("not in a git repository"), "{e}");
+    }
+
+    #[test]
+    fn reads_a_branch_history_and_a_commit_against_its_parent_or_nothing() {
+        let t = repo();
+        let r = Repo::new(&Local, t.path().display().to_string());
+        let log = r.log("feature", 0, 50).unwrap();
+        let subjects: Vec<&str> = log.iter().map(|c| c.subject.as_str()).collect();
+        assert_eq!(subjects, ["feature work", "first"]);
+        assert_eq!(log[0].parents, [log[1].commit.clone()]);
+        assert!(log[1].parents.is_empty());
+        assert_eq!(r.log("feature", 1, 50).unwrap().len(), 1);
+        // A commit against its parent shows that commit's own changes.
+        let c = r.compare(&log[0].parents[0], &log[0].commit, false).unwrap();
+        assert!(c.files.iter().any(|f| f.path == "new.txt" && f.status == "added"));
+        // The first commit, against nothing, adds every file.
+        let first = r.compare(EMPTY, &log[1].commit, false).unwrap();
+        assert!(first.files.iter().all(|f| f.status == "added") && first.files.len() == 3, "{:?}", first.files);
+        let d = r.file_diff(EMPTY, &log[1].commit, false, "a.txt", None, 3, false).unwrap();
+        assert_eq!(d.hunks[0].lines.len(), 5);
+        assert!(r.log("-x", 0, 5).is_err());
     }
 
     #[test]

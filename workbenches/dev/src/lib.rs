@@ -2,8 +2,8 @@
 //! project's test runs.
 //!
 //! * Panels: Files (the app's file browser; each file opens in an editor tab), Git (the app's comparison: the
-//!   uncommitted changes, the last commit or two branches, with each file's diff in a tab), Tests (this session's runs
-//!   of `run_tests`) and Terminal (the app's terminals, a tab each).
+//!   uncommitted changes, a branch's commits and two branches compared, with each file's diff in a tab), Tests
+//!   (this session's runs of `run_tests`) and Terminal (the app's terminals, a tab each).
 //! * Tool: `run_tests`, which runs the project's tests and keeps the result for the Tests panel.
 //!
 //! Test runs are kept in the session's folder (`SESSION/workbench/dev/tests.json`, with each run's output beside it).
@@ -27,7 +27,8 @@ impl Workbench for Dev {
             .description("Run tests and follow changes while you code")
             .summary(
                 "Browse and edit the project's files, use a terminal, run tests and see their results, and see what \
-                 changed in the repository: the uncommitted changes, the last commit or two branches, beside the chat.",
+                 changed in the repository: the uncommitted changes, a branch's commits and two branches compared, \
+                 beside the chat.",
             )
             .version("0.4.0")
             .requires(&["git"])

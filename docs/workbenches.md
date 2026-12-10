@@ -21,7 +21,7 @@ switches between them. The session's activity is a drawer over the chat instead,
 Leeway ships two workbenches:
 
 - **Dev**: a file browser and editor for the session's folders, what changed in the repository (the uncommitted
-  changes, the last commit or two branches), the project's test runs, and terminals. Views: Files, Git, Tests and
+  changes, a branch's commits, and two branches compared), the project's test runs, and terminals. Views: Files, Git, Tests and
   Terminal. See [The workbench panel](#the-workbench-panel), [Reviewing changes](#reviewing-changes) and
   [`terminal`](#terminal).
 - **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
@@ -293,15 +293,19 @@ The app draws this view itself, so a `review` panel has no `command`:
 {"id": "git", "title": "Git", "view": "review"}
 ```
 
-Dev's Git view. At the top, what to compare:
+Dev's Git view, laid out like GitLens' sidebar: three sections, all shown at once, each of which folds (the folds are
+kept):
 
-- **Uncommitted**: the last commit to the working tree (staged, unstaged and new files). This is where it starts.
-- **Last commit**: the last commit's parent to the last commit, with the commit's subject.
-- **Branches**: **From** and **To** pick a branch (local or remote) or any revision you type, and To can also be the
-  working tree or the staged changes. It starts at the repository's main branch to the one checked out, and diffs
-  from where they split, as a pull request does. The swap button exchanges them.
+- **Uncommitted changes**: the last commit to the working tree (staged, unstaged and new files).
+- **Commits**: a dropdown picks a branch, local or remote (the checked-out one to start), and its commits are listed
+  newest first, with their short hash and age, fifty at a time (**Show older commits** reads more). Click a commit to
+  open it in place: its author and the files it changed, against its first parent (the first commit shows every file
+  as added).
+- **Compare branches**: **From** and **To** pick a branch (local or remote) or any revision you type, and To can also
+  be the working tree or the staged changes. It starts at the repository's main branch to the one checked out, and
+  diffs from where they split, as a pull request does. The swap button exchanges them.
 
-Under it, the files that differ, each with its status and counts. Click a file to open its diff in a tab of its own:
+Each file is listed with its status and counts. Click a file to open its diff in a tab of its own:
 **Changes** shows the lines around the changes, with the folded stretches between them a click away, and **Whole
 file** shows the whole file with its changes marked. **All changes** there, and **Review all** in the Git view, open
 every file's diff in the main column (see below). Review comments work in both.
@@ -343,8 +347,10 @@ The git work runs in Leeway's backend, the same for the desktop app and `leeway 
 | `refs` | `folder` | the repository root, current branch, branches with their last commit, default base, number of changed files |
 | `compare` | `folder`, `base`, `target`, `merge_base` | the commits compared and every file with its status and line counts |
 | `file` | `folder`, `base`, `target`, `merge_base`, `path`, `old_path`, `context`, `untracked` | the file's hunks, each line with its old and new line numbers |
+| `log` | `folder`, `base`, `skip`, `limit` | the history of `base`, newest first: each commit's hash, short hash, parents, author, date and subject |
 
-`target` may be `:worktree` or `:index`. Only the session's own folders can be read, revisions and paths that look
+`target` may be `:worktree` or `:index`, and `base` may be `:empty` (nothing, so a first commit shows every file as
+added). Only the session's own folders can be read, revisions and paths that look
 like options are refused, and large diffs are cut off with a note. Git runs behind a small host interface, so a
 project folder on another machine (over SSH) will run its git there once remote folders are allowed.
 

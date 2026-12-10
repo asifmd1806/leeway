@@ -1,0 +1,17 @@
+[package]
+name = "leeway-workbench-protein"
+description = "Leeway's Protein workbench: fold sequences, fetch structures and look at them beside the chat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+leeway-core.workspace = true
+leeway-providers.workspace = true
+leeway-workbench.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

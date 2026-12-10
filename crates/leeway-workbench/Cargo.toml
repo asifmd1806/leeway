@@ -1,0 +1,15 @@
+[package]
+name = "leeway-workbench"
+description = "The workbench interface of the Leeway agent harness: the trait each workbench implements, the views its panels fill, and installing workbenches"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+leeway-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

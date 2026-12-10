@@ -16,7 +16,7 @@ use leeway_core::plugin::{Plugin, Registry};
 use leeway_core::project::{self, Draft, Edit, Project, Projects, Section};
 use leeway_core::review::{self, Anchor, Author, DiffRef, Place, Reviews, Thread};
 use leeway_core::session::Session;
-use leeway_core::workbench::{self, Workbench};
+use crate::workbenches::{catalog, Info as WorkbenchInfo, Installed};
 use leeway_core::title::TitleSource;
 use leeway_core::Config;
 use leeway_host::pty::{Shell, Size};
@@ -67,8 +67,8 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
             }
         }
         for w in session_workbenches(config) {
-            r.install(&w.plugin, config)?;
-            for (k, v) in w.plugin.mcp_servers() {
+            r.install(&w, config)?;
+            for (k, v) in w.mcp_servers() {
                 servers.entry(k).or_insert(v);
             }
         }
@@ -521,7 +521,7 @@ fn mcp_servers(config: &Config, cwd: &Path) -> serde_json::Map<String, Value> {
         }
     }
     for w in session_workbenches(config) {
-        for (k, v) in w.plugin.mcp_servers() {
+        for (k, v) in w.mcp_servers() {
             all.entry(k).or_insert(v);
         }
     }
@@ -548,16 +548,8 @@ pub fn market_plugins() -> Vec<leeway_market::MarketPlugin> {
 
 /// The installed workbenches a session with `config` uses. One that was removed, or no longer reads, is left out
 /// (with a line on stderr), so the session still opens.
-pub fn session_workbenches(config: &Config) -> Vec<Workbench> {
-    let mut out = vec![];
-    for name in workbench::active(config) {
-        match workbench::find(&name) {
-            Some(Ok(w)) => out.push(w),
-            Some(Err(e)) => eprintln!("leeway: workbench {name}: {e}"),
-            None => eprintln!("leeway: workbench {name} is not installed; the session goes on without it"),
-        }
-    }
-    out
+pub fn session_workbenches(config: &Config) -> Vec<Installed> {
+    catalog().session(config)
 }
 
 fn mcp_info(servers: &serde_json::Map<String, Value>, signing_in: Option<&str>) -> Vec<McpServerInfo> {
@@ -1134,7 +1126,7 @@ impl Backend {
         if let Some(p) = &project {
             config.source_dirs = p.source_dirs();
         }
-        workbench::settle(&mut config, project.as_ref().and_then(|p| p.workbenches.as_deref()));
+        catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbenches.as_deref()));
         let workbenches = config.workbenches.clone().unwrap_or_default();
         let project = project.map(|p| p.id);
         let mut preview = self.preview_activity(&config, &dir);
@@ -1375,13 +1367,10 @@ impl Backend {
 
     /// Install a workbench: one that ships with Leeway, by `name`, or a folder on disk, by `path`. `replace`
     /// installs over an installed copy (an update). New sessions get it; open ones keep what they started with.
-    pub fn install_workbench(&self, name: Option<&str>, path: Option<&str>, replace: bool) -> Res<workbench::Info> {
+    pub fn install_workbench(&self, name: Option<&str>, path: Option<&str>, replace: bool) -> Res<WorkbenchInfo> {
         let w = match (name.map(str::trim).filter(|s| !s.is_empty()), path.map(str::trim).filter(|s| !s.is_empty())) {
-            (_, Some(path)) => workbench::install(Path::new(path), replace),
-            (Some(name), None) => {
-                let b = crate::workbenches::bundled(name).ok_or_else(|| format!("no workbench named {name} ships with Leeway"))?;
-                b.install(replace)
-            }
+            (_, Some(path)) => catalog().install_folder(Path::new(path), replace),
+            (Some(name), None) => catalog().install(name, replace),
             (None, None) => return Err("give a workbench name or a folder".into()),
         }
         .map_err(|e| format!("{e:#}"))?;
@@ -1429,17 +1418,17 @@ impl Backend {
 
     /// Remove an installed workbench. Sessions that used it carry on without it.
     pub fn uninstall_workbench(&self, name: &str) -> Res<()> {
-        workbench::uninstall(name.trim()).map_err(|e| format!("{e:#}"))
+        catalog().uninstall(name.trim()).map_err(|e| format!("{e:#}"))
     }
 
     /// The open session's workbenches, with their panels and starters, for the right side of the window.
-    pub fn session_workbench_list(&self) -> Res<Vec<workbench::Info>> {
+    pub fn session_workbench_list(&self) -> Res<Vec<WorkbenchInfo>> {
         let open = self.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
         Ok(open
             .workbenches
             .iter()
-            .filter_map(|n| workbench::find(n)?.ok())
+            .filter_map(|n| catalog().find(n)?.ok())
             .map(|w| w.info())
             .collect())
     }
@@ -1455,7 +1444,7 @@ impl Backend {
             let id = open.shared.session_id.lock().map_err(err)?.clone();
             (open.workdir.clone(), id.map(|id| Session::root().join(id)))
         };
-        let w = workbench::find(name).ok_or_else(|| format!("the {name} workbench is not installed"))?.map_err(|e| format!("{e:#}"))?;
+        let w = catalog().find(name).ok_or_else(|| format!("the {name} workbench is not installed"))?.map_err(|e| format!("{e:#}"))?;
         w.run_panel(panel, &workdir, session.as_deref())
     }
 
@@ -1490,7 +1479,7 @@ impl Backend {
                 pinned: store.is_pinned(sid),
                 archived: store.is_archived(sid),
                 view: store.view_of(sid).map(str::to_string),
-                workbenches: workbench::active(&agent.config),
+                workbenches: catalog().active(&agent.config),
                 models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
                 source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),

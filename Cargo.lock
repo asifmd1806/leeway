@@ -2006,6 +2006,9 @@ dependencies = [
  "leeway-market",
  "leeway-mcp",
  "leeway-providers",
+ "leeway-workbench",
+ "leeway-workbench-dev",
+ "leeway-workbench-protein",
  "ring",
  "serde",
  "serde_json",
@@ -2119,6 +2122,42 @@ dependencies = [
  "base64 0.22.1",
  "leeway-core",
  "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
+name = "leeway-workbench"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "leeway-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "leeway-workbench-dev"
+version = "0.1.0"
+dependencies = [
+ "leeway-core",
+ "leeway-workbench",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "leeway-workbench-protein"
+version = "0.1.0"
+dependencies = [
+ "leeway-core",
+ "leeway-providers",
+ "leeway-workbench",
  "serde",
  "serde_json",
  "tempfile",

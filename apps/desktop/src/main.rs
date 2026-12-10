@@ -290,7 +290,7 @@ async fn install_workbench(
     name: Option<String>,
     path: Option<String>,
     replace: Option<bool>,
-) -> Res<leeway_core::workbench::Info> {
+) -> Res<leeway_app::workbenches::Info> {
     backend.install_workbench(name.as_deref(), path.as_deref(), replace.unwrap_or(false))
 }
 
@@ -301,7 +301,7 @@ fn uninstall_workbench(backend: State<'_, Backend>, name: String) -> Res<()> {
 
 /// The open session's workbenches, for the right side of the window.
 #[tauri::command]
-fn session_workbenches(backend: State<'_, Backend>) -> Res<Vec<leeway_core::workbench::Info>> {
+fn session_workbenches(backend: State<'_, Backend>) -> Res<Vec<leeway_app::workbenches::Info>> {
     backend.session_workbench_list()
 }
 

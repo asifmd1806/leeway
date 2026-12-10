@@ -334,7 +334,7 @@ fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Reg
         r.install(&p, config)?;
     }
     for w in leeway_app::backend::session_workbenches(config) {
-        r.install(&w.plugin, config)?;
+        r.install(&w, config)?;
     }
     for p in leeway_app::backend::market_plugins() {
         r.install(&p, config)?;
@@ -353,7 +353,7 @@ fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Val
         }
     }
     for w in leeway_app::backend::session_workbenches(config) {
-        for (k, v) in w.plugin.mcp_servers() {
+        for (k, v) in w.mcp_servers() {
             all.entry(k).or_insert(v);
         }
     }
@@ -513,7 +513,7 @@ fn section_cmd(action: &SectionCmd) -> anyhow::Result<i32> {
 
 /// `leeway workbench`: list, install or remove workbenches.
 fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
-    use leeway_core::workbench;
+    let catalog = leeway_app::workbenches::catalog();
     match action {
         WorkbenchCmd::List => {
             let list = leeway_app::workbenches::list();
@@ -539,19 +539,19 @@ fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
         WorkbenchCmd::Install { what, replace } => {
             let dir = Path::new(what);
             let w = if dir.join("plugin.json").is_file() {
-                workbench::install(dir, *replace)?
+                catalog.install_folder(dir, *replace)?
             } else {
-                let names: Vec<&str> = leeway_app::workbenches::BUNDLED.iter().map(|b| b.name).collect();
-                let b = leeway_app::workbenches::bundled(what).ok_or_else(|| {
-                    anyhow::anyhow!("{what} is neither a folder with a plugin.json nor a workbench that ships with Leeway ({})", names.join(", "))
-                })?;
-                b.install(*replace)?
+                if catalog.builtin(what).is_none() {
+                    let names: Vec<String> = catalog.builtins().iter().map(|b| b.about().name).collect();
+                    anyhow::bail!("{what} is neither a folder with a plugin.json nor a workbench that ships with Leeway ({})", names.join(", "));
+                }
+                catalog.install(what, *replace)?
             };
-            println!("Installed {} in {}. New sessions use it.", w.name(), w.plugin.dir.display());
+            println!("Installed {} in {}. New sessions use it.", w.name(), w.dir.display());
             Ok(0)
         }
         WorkbenchCmd::Uninstall { name } => {
-            workbench::uninstall(name)?;
+            catalog.uninstall(name)?;
             println!("Removed {name}.");
             Ok(0)
         }
@@ -868,14 +868,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let mut cfg = new_config(&cli)?;
                 cfg.workdir = Some(dir.to_path_buf());
                 cfg.source_dirs = p.source_dirs();
-                leeway_core::workbench::settle(&mut cfg, p.workbenches.as_deref());
+                leeway_app::workbenches::catalog().settle(&mut cfg, p.workbenches.as_deref());
                 let s = Session::create_with(&root, dir, &cfg, cli.task.is_none())?;
                 s.save_meta(&leeway_core::session::Meta { project: Some(p.id.clone()), ..s.load_meta()? })?;
                 (s, cfg)
             }
             None => {
                 let mut cfg = new_config(&cli)?;
-                leeway_core::workbench::settle(&mut cfg, None);
+                leeway_app::workbenches::catalog().settle(&mut cfg, None);
                 let s = Session::create_with(&root, &cwd, &cfg, cli.task.is_none())?;
                 (s, cfg)
             }

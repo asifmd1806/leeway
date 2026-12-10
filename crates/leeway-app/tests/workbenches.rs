@@ -27,7 +27,7 @@ fn until(rx: &mpsc::Receiver<Value>, kind: &str) -> Vec<Value> {
 }
 
 fn have(program: &str) -> bool {
-    leeway_core::workbench::on_path(program).is_some()
+    leeway_core::util::on_path(program).is_some()
 }
 
 fn no_plugins() -> Vec<Box<dyn Plugin>> {
@@ -112,6 +112,10 @@ fn install_use_narrow_and_uninstall() {
     assert!(call("install_workbench", json!({})).is_err());
     let list = call("list_workbenches", json!({})).unwrap();
     assert!(list["workbenches"].as_array().unwrap().iter().all(|r| r["installed"] == true && r["update"] == false));
+    // Installing writes the skills and instructions the session reads; the code is in Leeway itself.
+    assert!(home.join("workbenches/dev/INSTRUCTIONS.md").is_file());
+    assert!(home.join("workbenches/dev/skills/fix-failing-tests/SKILL.md").is_file());
+    assert!(home.join("workbenches/protein/workbench.json").is_file());
 
     // The open session keeps what it started with; a new one gets both, with their tools and instructions.
     assert_eq!(call("session_workbenches", json!({})).unwrap(), json!([]));
@@ -124,7 +128,12 @@ fn install_use_narrow_and_uninstall() {
     assert!(activity.contains("protein_fold"), "{activity}");
     assert!(activity.contains("workbench"), "{activity}");
 
-    if have("python3") || have("python") {
+    {
+        // Dev's panels include the terminal, which the app draws itself.
+        let dev = wbs.as_array().unwrap().iter().find(|w| w["name"] == "dev").unwrap();
+        assert!(dev["panels"].as_array().unwrap().iter().any(|p| p["view"] == "terminal"), "{dev}");
+        assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "terminal"})).is_err());
+
         // Before the first message the session has no folder yet: the panel still runs.
         let jobs = call("workbench_panel", json!({"workbench": "protein", "panel": "jobs"})).unwrap();
         assert_eq!(jobs["items"], json!([]), "{jobs}");
@@ -179,24 +188,4 @@ fn install_use_narrow_and_uninstall() {
     let list = call("list_workbenches", json!({})).unwrap();
     let protein = list["workbenches"].as_array().unwrap().iter().find(|r| r["name"] == "protein").cloned().unwrap();
     assert_eq!(protein["installed"], false);
-}
-
-/// The workbenches' own tests (Python's unittest), run here so CI runs them with the rest.
-#[test]
-fn bundled_workbench_scripts_pass_their_tests() {
-    let python = ["python3", "python"].into_iter().find(|p| have(p));
-    let Some(python) = python else {
-        eprintln!("no Python on PATH; the workbench scripts' tests are skipped");
-        return;
-    };
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../workbenches");
-    let out = Command::new(python)
-        .args(["-m", "unittest", "discover", "-s", "tests"])
-        .current_dir(&root)
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("LEEWAY_ESMFOLD_URL")
-        .env_remove("LEEWAY_SESSION")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }

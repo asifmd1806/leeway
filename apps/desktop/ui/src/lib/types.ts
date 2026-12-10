@@ -177,9 +177,10 @@ export interface SessionRow {
 
 export type Recurrence =
   | { every: "interval"; minutes: number; from?: number }
+  | { every: "hourly"; minute: number }
   | { every: "daily"; times: string[] }
   | { every: "weekly"; days: string[]; times: string[] }
-  | { every: "monthly"; day: number; times: string[] };
+  | { every: "monthly"; days: number[]; times: string[] };
 
 export interface SchedulePermissions {
   /** Auto-approve (a risky tool call waits for you) or Bypass all permissions. */

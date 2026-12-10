@@ -1,18 +1,18 @@
 # Scheduled sessions
 
-A scheduled session is a task Leeway runs on its own, again and again: every morning at 9, every weekday at 18:00,
-on the 1st of each month, or every 30 minutes. Each run is an ordinary session, so you can open it afterwards, read
+A scheduled session is a task Leeway runs on its own, again and again: every hour at :15, every morning at 9, every
+weekday at 18:00, or on the 1st and 15th of each month. Each run is an ordinary session, so you can open it afterwards, read
 what the agent did, and carry on talking to it.
 
 ## What a schedule holds
 
 | Field | What it does |
 |-------|--------------|
-| Name and description | How the schedule shows in the app and in `leeway schedule list`. |
+| Title and description | How the schedule shows in the app and in `leeway schedule list`. |
 | Instructions | What the agent is asked to do on each run. Leeway adds a short line in front saying which run this is, that nobody is watching, and what its permission mode does. |
 | Project | The project the run works in (its folders, workbenches and model). Without one, it runs in your home folder. |
-| Model | `provider/model`, or empty for the project's or your default. |
-| Repeat | Hourly (every 15 or 30 minutes, or every 1 to 12 hours), daily, weekly on the days you pick, or monthly on a day (a day past the month's end runs on its last day), at a time of day. From the command line a schedule can also have several times a day. |
+| Model | `provider/model`, or Default for the model in Settings. |
+| Repeat | Hourly at a minute past the hour, daily at a time, weekly on the days you pick at a time, or monthly on the dates you pick at a time (a date past the month's end runs on its last day). From the command line a schedule can also have several times a day, or run every so many minutes. |
 | Permissions | **Auto-approve** has the model check each tool call against the instructions: safe calls run, and a risky one waits. The run is marked "Needs you" until you allow or decline the call on the schedule's page, then carries on. **Bypass all permissions** runs every tool call. (A session can also ask before every call; a schedule can't, since nobody watches its run.) |
 
 Times are on the computer's own clock, and follow it through daylight-saving changes.
@@ -37,6 +37,8 @@ If whatever ran it closes partway, the run is marked as stopped once a scheduler
 
 The rail's **Scheduled** button opens the list of schedules, with each one's next run, and a note when nothing is
 running them. From there you can make, edit, pause, resume, run now or remove a schedule, and stop a run that is going.
+Making or editing one takes two steps: the task (title, description, instructions, project, model and permissions),
+then the cadence, with the next few run times shown as you pick.
 A schedule's page lists its runs, with Allow and Decline on a run that is waiting for you; click a finished run to
 open its session. In the sidebar, the **Scheduled** group holds each
 schedule's run sessions, apart from project chats.
@@ -54,5 +56,6 @@ leeway schedule pause nightly
 leeway schedule remove nightly
 ```
 
-`--every` takes `30m`, `2h`, `day`, `weekdays`, `weekends`, days such as `mon,thu`, or `month:15`.
+`--every` takes `hour` (with `--at :15` for the minute past the hour), `day`, `weekdays`, `weekends`, days such as
+`mon,thu`, dates of the month such as `month:1,15`, or an interval such as `30m` or `2h`.
 See `leeway schedule --help` for every option.

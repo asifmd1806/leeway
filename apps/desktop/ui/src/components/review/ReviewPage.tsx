@@ -28,6 +28,7 @@ import {
 import { useReviewAddons, type ReviewContext } from "./addons";
 import { DiffView } from "./DiffView";
 import { RefPicker } from "./RefPicker";
+import { Select } from "@/components/ui/select";
 
 export const STATUS_WORD: Record<string, string> = {
   added: "added",
@@ -77,18 +78,14 @@ export function ReviewPage() {
           <GitCompareArrows className="size-[18px] shrink-0 text-text-3" />
           <h1 className="m-0 text-[16px] font-semibold">Review changes</h1>
           {usable.length > 1 ? (
-            <select
-              aria-label="Repository"
-              className="field ml-1 max-w-[340px] py-1 text-[12.5px]"
+            <Select
+              label="Repository"
+              size="sm"
+              className="ml-1 max-w-[340px]"
               value={s.folder || ""}
-              onChange={(e) => void startReview(e.target.value)}
-            >
-              {usable.map((f) => (
-                <option key={f.path} value={f.path}>
-                  {f.root}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => void startReview(v)}
+              options={usable.map((f) => ({ value: f.path, label: f.root }))}
+            />
           ) : (
             s.refs && (
               <code className="tail-cut ml-1 min-w-0 max-w-[420px] font-code text-[12px] text-text-3" title={s.refs.root}>

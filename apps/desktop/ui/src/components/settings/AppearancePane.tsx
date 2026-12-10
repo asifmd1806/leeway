@@ -2,6 +2,7 @@ import { useFormContext } from "react-hook-form";
 import { CODE_THEMES, FONTS, OTHER, SIZES } from "@/lib/appearance";
 import type { Form } from "./form";
 import { Check, Help, PaneHead, SegmentedField, Setting } from "./parts";
+import { FormSelect } from "@/components/ui/select";
 
 function FontPick({ kind }: { kind: "chat" | "code" }) {
   const { register, watch } = useFormContext<Form>();
@@ -12,21 +13,18 @@ function FontPick({ kind }: { kind: "chat" | "code" }) {
   return (
     <>
       <div className="flex gap-2">
-        <select id={`a-${kind}-font`} className="field min-w-0 flex-1 text-text" {...register(`${kind}_font`)}>
-          {FONTS[kind].map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.label}
-            </option>
-          ))}
-          <option value={OTHER}>Other installed font…</option>
-        </select>
-        <select aria-label={`${what} text size`} className="field w-[92px] text-text" {...register(`${kind}_size`)}>
-          {sizes.map((n) => (
-            <option key={n} value={String(n)}>
-              {n} px
-            </option>
-          ))}
-        </select>
+        <FormSelect<Form>
+          id={`a-${kind}-font`}
+          name={`${kind}_font`}
+          className="flex-1"
+          options={[...FONTS[kind].map((f) => ({ value: f.id, label: f.label })), { value: OTHER, label: "Other installed font…" }]}
+        />
+        <FormSelect<Form>
+          name={`${kind}_size`}
+          label={`${what} text size`}
+          className="w-[92px]"
+          options={sizes.map((n) => ({ value: String(n), label: `${n} px` }))}
+        />
       </div>
       {font === OTHER && (
         <input className="field text-text" spellCheck={false} placeholder="Name of a font installed on this computer" {...register(`${kind}_custom`)} />
@@ -55,7 +53,7 @@ function CodeSample({ scheme, code }: { scheme: "light" | "dark"; code: string }
 }
 
 export function AppearancePane() {
-  const { register, watch } = useFormContext<Form>();
+  const { watch } = useFormContext<Form>();
   const light = watch("code_light");
   const dark = watch("code_dark");
   return (
@@ -100,23 +98,11 @@ export function AppearancePane() {
       </Setting>
       <div className="grid grid-cols-2 gap-3.5 max-sm:grid-cols-1">
         <Setting label="In the light theme" htmlFor="a-code-light">
-          <select id="a-code-light" className="field text-text" {...register("code_light")}>
-            {CODE_THEMES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
+          <FormSelect<Form> id="a-code-light" name="code_light" options={CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))} />
           <CodeSample scheme="light" code={light} />
         </Setting>
         <Setting label="In the dark theme" htmlFor="a-code-dark">
-          <select id="a-code-dark" className="field text-text" {...register("code_dark")}>
-            {CODE_THEMES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
+          <FormSelect<Form> id="a-code-dark" name="code_dark" options={CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))} />
           <CodeSample scheme="dark" code={dark} />
         </Setting>
       </div>

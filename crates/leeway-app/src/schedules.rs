@@ -51,12 +51,43 @@ pub const GRACE_S: f64 = 10.0 * 60.0;
 pub enum Recurrence {
     /// Every `minutes` minutes, counted from `from` (Unix seconds): the same instants whatever the time zone does.
     Interval { minutes: u32, from: f64 },
+    /// Every hour at `minute` past the hour (0-59), on the schedule's clock.
+    Hourly { minute: u8 },
     /// Every day at each of `times` (`HH:MM`, local time in the schedule's time zone).
     Daily { times: Vec<String> },
     /// On each of `days` (`mon` .. `sun`) at each of `times`.
     Weekly { days: Vec<String>, times: Vec<String> },
-    /// On `day` of each month (1-31; a month with fewer days runs on its last day) at each of `times`.
-    Monthly { day: u8, times: Vec<String> },
+    /// On each of `days` of the month (1-31; a month with fewer days runs on its last day) at each of `times`.
+    /// Older files that hold one `day` read as a list of one.
+    Monthly {
+        #[serde(alias = "day", deserialize_with = "one_or_many")]
+        days: Vec<u8>,
+        times: Vec<String>,
+    },
+}
+
+/// A day of the month as a number, or a list of them.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(u8),
+        Many(Vec<u8>),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(n) => vec![n],
+        OneOrMany::Many(v) => v,
+    })
+}
+
+fn ordinal(n: u8) -> String {
+    let nth = match n {
+        1 | 21 | 31 => "st",
+        2 | 22 => "nd",
+        3 | 23 => "rd",
+        _ => "th",
+    };
+    format!("{n}{nth}")
 }
 
 const DAYS: [(&str, Weekday, &str); 7] = [
@@ -110,6 +141,12 @@ impl Recurrence {
                 }
                 Recurrence::Interval { minutes, from: if from > 0.0 { from.floor() } else { (now() / 60.0).ceil() * 60.0 } }
             }
+            Recurrence::Hourly { minute } => {
+                if minute > 59 {
+                    anyhow::bail!("the minute past the hour is 0 to 59");
+                }
+                Recurrence::Hourly { minute }
+            }
             Recurrence::Daily { times } => Recurrence::Daily { times: fmt(times_of(&times)?) },
             Recurrence::Weekly { days, times } => {
                 if days.is_empty() {
@@ -121,11 +158,16 @@ impl Recurrence {
                 let days = DAYS.iter().filter(|(_, w, _)| days.iter().any(|d| weekday(d) == Some(*w))).map(|(s, _, _)| s.to_string()).collect();
                 Recurrence::Weekly { days, times: fmt(times_of(&times)?) }
             }
-            Recurrence::Monthly { day, times } => {
-                if !(1..=31).contains(&day) {
-                    anyhow::bail!("the day of the month is 1 to 31");
+            Recurrence::Monthly { mut days, times } => {
+                if days.is_empty() {
+                    anyhow::bail!("pick at least one day of the month");
                 }
-                Recurrence::Monthly { day, times: fmt(times_of(&times)?) }
+                if days.iter().any(|d| !(1..=31).contains(d)) {
+                    anyhow::bail!("a day of the month is 1 to 31");
+                }
+                days.sort();
+                days.dedup();
+                Recurrence::Monthly { days, times: fmt(times_of(&times)?) }
             }
         })
     }
@@ -144,6 +186,19 @@ impl Recurrence {
                 }
                 let k = ((after - from) / step).floor() + 1.0;
                 Some(from + k * step)
+            }
+            Recurrence::Hourly { minute } => {
+                // This hour's :MM on the schedule's clock, or the next hour's if that has passed.
+                let z = Timestamp::from_second(after.floor() as i64).ok()?.to_zoned_datetime(tz.clone());
+                let mut at = z.with().minute(*minute as i8).second(0).subsec_nanosecond(0).build().ok()?;
+                for _ in 0..3 {
+                    let s = at.timestamp().as_second() as f64;
+                    if s > after {
+                        return Some(s);
+                    }
+                    at = at.checked_add(jiff::Span::new().hours(1)).ok()?;
+                }
+                None
             }
             Recurrence::Daily { times } | Recurrence::Weekly { times, .. } | Recurrence::Monthly { times, .. } => {
                 let times = times_of(times).ok()?;
@@ -169,9 +224,9 @@ impl Recurrence {
 
     fn runs_on(&self, date: Date) -> bool {
         match self {
-            Recurrence::Interval { .. } | Recurrence::Daily { .. } => true,
+            Recurrence::Interval { .. } | Recurrence::Hourly { .. } | Recurrence::Daily { .. } => true,
             Recurrence::Weekly { days, .. } => days.iter().any(|d| weekday(d) == Some(date.weekday())),
-            Recurrence::Monthly { day, .. } => date.day() == (*day as i8).min(date.days_in_month()),
+            Recurrence::Monthly { days, .. } => days.iter().any(|d| date.day() == (*d as i8).min(date.days_in_month())),
         }
     }
 
@@ -190,6 +245,8 @@ impl Recurrence {
                 m if m % 60 == 0 => format!("every {} hours", m / 60),
                 m => format!("every {m} minutes"),
             },
+            Recurrence::Hourly { minute: 0 } => "every hour, on the hour".into(),
+            Recurrence::Hourly { minute } => format!("every hour at {minute:02} past"),
             Recurrence::Daily { times } => format!("every day at {}", list(times)),
             Recurrence::Weekly { days, times } => {
                 let names: Vec<String> = days
@@ -204,15 +261,10 @@ impl Recurrence {
                 };
                 format!("{on} at {}", list(times))
             }
-            Recurrence::Monthly { day, times } => {
-                let nth = match day {
-                    1 | 21 | 31 => "st",
-                    2 | 22 => "nd",
-                    3 | 23 => "rd",
-                    _ => "th",
-                };
-                let last = if *day >= 29 { " (or the month's last day)" } else { "" };
-                format!("monthly on the {day}{nth}{last} at {}", list(times))
+            Recurrence::Monthly { days, times } => {
+                let names: Vec<String> = days.iter().map(|d| ordinal(*d)).collect();
+                let last = if days.iter().any(|d| *d >= 29) { " (or the month's last day)" } else { "" };
+                format!("monthly on the {}{last} at {}", list(&names), list(times))
             }
         }
     }
@@ -745,10 +797,35 @@ mod tests {
         assert_eq!(weekly.next_after(&tz, ts("2026-12-11T10:00", "Asia/Kolkata")), Some(ts("2026-12-14T09:30", "Asia/Kolkata")));
         assert_eq!(weekly.describe(), "every Mon and Fri at 09:30");
 
-        let monthly = Recurrence::Monthly { day: 31, times: vec!["06:00".into()] };
+        let monthly = Recurrence::Monthly { days: vec![31], times: vec!["06:00".into()] };
         assert_eq!(monthly.next_after(&tz, at), Some(ts("2026-12-31T06:00", "Asia/Kolkata")));
         // February has no 31st: its last day.
         assert_eq!(monthly.next_after(&tz, ts("2027-01-31T07:00", "Asia/Kolkata")), Some(ts("2027-02-28T06:00", "Asia/Kolkata")));
+
+        // Several days of the month, and an older file's single `day`.
+        let twice = Recurrence::Monthly { days: vec![15, 1, 15], times: vec!["06:00".into()] }.normalized().unwrap();
+        assert_eq!(twice, Recurrence::Monthly { days: vec![1, 15], times: vec!["06:00".into()] });
+        assert_eq!(twice.next_after(&tz, at), Some(ts("2026-12-15T06:00", "Asia/Kolkata")));
+        assert_eq!(twice.next_after(&tz, ts("2026-12-15T07:00", "Asia/Kolkata")), Some(ts("2027-01-01T06:00", "Asia/Kolkata")));
+        assert_eq!(twice.describe(), "monthly on the 1st and 15th at 06:00");
+        let old: Recurrence = serde_json::from_str(r#"{"every":"monthly","day":3,"times":["06:00"]}"#).unwrap();
+        assert_eq!(old, Recurrence::Monthly { days: vec![3], times: vec!["06:00".into()] });
+        assert!(Recurrence::Monthly { days: vec![], times: vec!["06:00".into()] }.normalized().is_err());
+    }
+
+    #[test]
+    fn hourly_runs_at_a_minute_past_each_hour() {
+        // Kolkata is UTC+5:30, so :15 there is :45 in UTC: the minute is on the schedule's clock.
+        let tz = TimeZone::get("Asia/Kolkata").unwrap();
+        let hourly = Recurrence::Hourly { minute: 15 }.normalized().unwrap();
+        assert_eq!(hourly.next_after(&tz, ts("2026-12-10T08:00", "Asia/Kolkata")), Some(ts("2026-12-10T08:15", "Asia/Kolkata")));
+        assert_eq!(hourly.next_after(&tz, ts("2026-12-10T08:15", "Asia/Kolkata")), Some(ts("2026-12-10T09:15", "Asia/Kolkata")));
+        assert_eq!(hourly.next_after(&tz, ts("2026-12-10T23:50", "Asia/Kolkata")), Some(ts("2026-12-11T00:15", "Asia/Kolkata")));
+        assert_eq!(hourly.describe(), "every hour at 15 past");
+        assert_eq!(Recurrence::Hourly { minute: 0 }.describe(), "every hour, on the hour");
+        assert!(Recurrence::Hourly { minute: 60 }.normalized().is_err());
+        let json = serde_json::to_string(&hourly).unwrap();
+        assert_eq!(json, r#"{"every":"hourly","minute":15}"#);
     }
 
     #[test]

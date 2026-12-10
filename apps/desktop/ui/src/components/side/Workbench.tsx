@@ -17,6 +17,7 @@ import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
 import { FilesView } from "./files/FilesView";
 import { PanelFrame } from "./SidePanel";
+import { Select } from "@/components/ui/select";
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="my-0.5 text-[12.5px] text-text-3">{children}</p>;
 
@@ -349,13 +350,13 @@ function StructureView({ data, pkey }: { data: StructureData; pkey: string }) {
   return (
     <div className="flex flex-col gap-2">
       {list.length > 1 ? (
-        <select aria-label="Structure" className="field py-1.5 text-[13px]" value={name} onChange={(e) => pickStructure(pkey, e.target.value)}>
-          {list.map((x) => (
-            <option key={x.name} value={x.name}>
-              {x.title && x.title !== x.name ? `${x.title} (${x.name})` : x.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          label="Structure"
+          size="sm"
+          value={name}
+          onChange={(v) => pickStructure(pkey, v)}
+          options={list.map((x) => ({ value: x.name, label: x.title && x.title !== x.name ? `${x.title} (${x.name})` : x.name }))}
+        />
       ) : (
         <div className="text-[13px] font-semibold">{s.title || s.name}</div>
       )}

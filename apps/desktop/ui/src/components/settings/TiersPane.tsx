@@ -8,6 +8,8 @@ import type { AppInfo, TierName } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { TIERS, type Form } from "./form";
 import { Help } from "./parts";
+import { FormSelect } from "@/components/ui/select";
+import { EFFORTS } from "./efforts";
 
 // "provider/model" choices for the datalist: every provider's default model, and the session's.
 function suggestions(info: AppInfo): string[] {
@@ -80,12 +82,7 @@ function TierCard({ tier, label, help, info }: { tier: TierName; label: string; 
         </label>
         <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-text-2">
           Reasoning effort
-          <select className="field text-[12.5px] text-text" {...register(`tier_${tier}_effort`)}>
-            <option value="">The model's default</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
+          <FormSelect<Form> name={`tier_${tier}_effort`} size="sm" options={EFFORTS} />
         </label>
       </div>
       <span className="text-[12px] text-text-3">

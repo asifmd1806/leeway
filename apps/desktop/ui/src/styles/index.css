@@ -150,6 +150,11 @@
   &:focus { border-color: var(--text); }
 }
 
+/* An open dropdown's list shows a thin scrollbar when it has more than fits (Radix hides it by default). */
+.select-list[data-radix-select-viewport] { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.select-list[data-radix-select-viewport]::-webkit-scrollbar { display: block; width: 8px; }
+.select-list[data-radix-select-viewport]::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+
 /* A path that drops its start, not its end, when it doesn't fit: the box runs right to left and a <bdi> inside keeps
    the path itself left to right. */
 @utility tail-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }

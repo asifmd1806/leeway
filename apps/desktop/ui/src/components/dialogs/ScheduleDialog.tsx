@@ -31,6 +31,8 @@ const DAYS: [string, string][] = [
 ];
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"];
 const pad = (n: number) => String(n).padStart(2, "0");
+// Hour and minute lists stay short enough to open inside the dialog.
+const TIME_LIST = "max-h-[min(232px,var(--radix-select-content-available-height))]";
 
 interface Form {
   name: string;
@@ -262,7 +264,7 @@ function ScheduleForm({
       <Stepper step={step} onPick={go} />
 
       {step === 1 ? (
-        <div className="flex flex-col gap-4">
+        <div className="flex min-h-[520px] flex-col gap-4">
           <Field label="Title" htmlFor="sch-name">
             <input id="sch-name" className="field" maxLength={100} placeholder="Morning triage" autoComplete="off" autoFocus value={f.name} onChange={(e) => put("name", e.target.value)} />
           </Field>
@@ -301,7 +303,8 @@ function ScheduleForm({
           </Field>
         </div>
       ) : (
-        <div className="flex flex-col gap-4">
+        // As tall as the task step, so the dialog keeps its size and an open list has room above the buttons.
+        <div className="flex min-h-[520px] flex-col gap-4">
           <Field label="Repeats">
             <Segmented<Repeat>
               label="Repeats"
@@ -321,6 +324,7 @@ function ScheduleForm({
               <Select
                 id="sch-minute"
                 className="w-[200px]"
+                listClassName={TIME_LIST}
                 value={String(f.minute)}
                 onChange={(v) => put("minute", Number(v))}
                 options={Array.from({ length: 60 }, (_, m) => ({ value: String(m), label: m ? `:${pad(m)}` : ":00 (on the hour)" }))}
@@ -383,7 +387,7 @@ function ScheduleForm({
               </>
             )}
           </div>
-          <p className="m-0 text-[12.5px] text-text-3">
+          <p className="m-0 mt-auto text-[12.5px] text-text-3">
             Schedules run while Leeway is open, or with <code className="font-code">leeway scheduler install</code>. Times it misses are skipped.
           </p>
         </div>
@@ -418,9 +422,9 @@ function TimePicker({ value, onChange }: { value: string; onChange: (v: string) 
   const minutes = useMemo(() => Array.from({ length: 60 }, (_, n) => ({ value: String(n), label: pad(n) })), []);
   return (
     <div className="flex items-center gap-1.5">
-      <Select label="Hour" className="w-[100px] tabular-nums" value={String(h)} onChange={(v) => onChange(`${pad(Number(v))}:${pad(m)}`)} options={hours} />
+      <Select label="Hour" className="w-[100px] tabular-nums" listClassName={TIME_LIST} value={String(h)} onChange={(v) => onChange(`${pad(Number(v))}:${pad(m)}`)} options={hours} />
       <span className="font-semibold text-text-3">:</span>
-      <Select label="Minute" className="w-[84px] tabular-nums" value={String(m)} onChange={(v) => onChange(`${pad(h)}:${pad(Number(v))}`)} options={minutes} />
+      <Select label="Minute" className="w-[84px] tabular-nums" listClassName={TIME_LIST} value={String(m)} onChange={(v) => onChange(`${pad(h)}:${pad(Number(v))}`)} options={minutes} />
     </div>
   );
 }

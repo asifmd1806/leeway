@@ -1,6 +1,6 @@
 import { Select as S } from "radix-ui";
-import { Check, ChevronDown } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, ChevronDown, ChevronUp } from "lucide-react";
+import { useRef, type ReactNode } from "react";
 import { useController, type Control, type FieldValues, type Path } from "react-hook-form";
 import { cn } from "@/lib/cn";
 
@@ -33,6 +33,7 @@ export function Select<T extends string>({
   size = "md",
   className,
   contentClassName,
+  listClassName,
 }: {
   value: T;
   onChange: (v: T) => void;
@@ -45,10 +46,25 @@ export function Select<T extends string>({
   size?: "sm" | "md";
   className?: string;
   contentClassName?: string;
+  // The open list's height, when the usual one doesn't suit.
+  listClassName?: string;
 }) {
   const known = options.some((o) => o.value === value);
+  // The list always opens at its top, so its first choices show; the picked one is ticked (and has the keyboard)
+  // wherever it is. Radix scrolls to the picked choice as the list opens, so this scrolls back once that is done.
+  const fresh = useRef(false);
+  const toTop = (el: HTMLElement) => {
+    if (!fresh.current) return;
+    fresh.current = false;
+    requestAnimationFrame(() => (el.scrollTop = 0));
+  };
   return (
-    <S.Root value={known ? inner(value) : undefined} onValueChange={(v) => onChange(outer(v) as T)} disabled={disabled}>
+    <S.Root
+      value={known ? inner(value) : undefined}
+      onValueChange={(v) => onChange(outer(v) as T)}
+      onOpenChange={(open) => (fresh.current = open)}
+      disabled={disabled}
+    >
       <S.Trigger
         id={id}
         aria-label={label}
@@ -77,7 +93,13 @@ export function Select<T extends string>({
             contentClassName,
           )}
         >
-          <S.Viewport className="max-h-[min(320px,var(--radix-select-content-available-height))] p-[5px]">
+          <S.ScrollUpButton className="flex h-6 cursor-default items-center justify-center border-b border-border text-text-3">
+            <ChevronUp className="size-4" />
+          </S.ScrollUpButton>
+          <S.Viewport
+            onFocusCapture={(e) => toTop(e.currentTarget)}
+            className={cn("p-[5px]", listClassName || "max-h-[min(360px,var(--radix-select-content-available-height))]")}
+          >
             {options.map((o) => (
               <S.Item
                 key={o.value}
@@ -97,6 +119,9 @@ export function Select<T extends string>({
               </S.Item>
             ))}
           </S.Viewport>
+          <S.ScrollDownButton className="flex h-6 cursor-default items-center justify-center border-t border-border text-text-3">
+            <ChevronDown className="size-4" />
+          </S.ScrollDownButton>
         </S.Content>
       </S.Portal>
     </S.Root>

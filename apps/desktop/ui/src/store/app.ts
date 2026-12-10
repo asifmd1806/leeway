@@ -674,7 +674,7 @@ export function setDraft(text: string) {
   set(text ? { draft: text, suggestion: null } : { draft: text });
 }
 
-// Puts text in the message box (a workbench's starter prompts and actions).
+// Puts text in the message box (a workbench's actions).
 export function fillInput(text: string) {
   const s = get();
   if (!s.worker) return;

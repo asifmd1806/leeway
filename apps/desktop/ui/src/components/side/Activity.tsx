@@ -12,14 +12,15 @@ import { FileDialog, type OpenFile } from "./FileDialog";
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
-// The activity drawer, which slides over the chat from the session's Activity button: the memory files and what this session changed in them, the session's id and folders, its
-// source folders, the instruction files sent (AGENTS.md), and how the context is spent. Each memory and instruction
+// The activity drawer, which slides over the chat from the session's Activity button: how the context is spent, the
+// session's id and folders, its source folders, the instruction files sent (AGENTS.md), and the memory files with
+// what this session changed in them. Each memory and instruction
 // file opens in a dialog that shows it as Markdown and lets the user edit it. The backend works the report out
 // (leeway_core::activity) when a session opens and after every turn, undo and compaction. The window shows the drawer
 // only once the session exists (after its first message).
 
 // Sections shown expanded; kept while the window is open.
-const openParts = new Set(["memory", "session", "sources", "instructions", "context"]);
+const openParts = new Set(["context", "session", "sources", "instructions", "memory"]);
 
 // The categories, darkest first, as the bar draws them.
 const SHADES: Record<string, number> = {
@@ -97,8 +98,10 @@ function Report({ open }: { open: (f: OpenFile) => void }) {
   return (
     <div className="pb-[18px] pt-1">
       {a.note && <Note>{a.note}</Note>}
-      <Section id="memory" title="Memory files" count={(a.memory.files || []).length || null}>
-        <Memory a={a} open={open} />
+      {/* What changes turn by turn first (how full the context is), then what the session is and where it works, then
+          what it was told at the start, and last the notes it keeps for later sessions. */}
+      <Section id="context" title="Context">
+        <Context a={a} />
       </Section>
       <Section id="session" title="Session">
         <SessionPart a={a} />
@@ -109,8 +112,8 @@ function Report({ open }: { open: (f: OpenFile) => void }) {
       <Section id="instructions" title="Instructions" count={a.instructions.length || null}>
         <Instructions a={a} open={open} />
       </Section>
-      <Section id="context" title="Context">
-        <Context a={a} />
+      <Section id="memory" title="Memory files" count={(a.memory.files || []).length || null}>
+        <Memory a={a} open={open} />
       </Section>
     </div>
   );

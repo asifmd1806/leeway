@@ -10,7 +10,7 @@ import { invoke } from "@/lib/transport";
 import type { AppInfo, ModelList, ProviderInfo } from "@/lib/types";
 import { useApp } from "@/store/app";
 import type { Form } from "./form";
-import { Help, Setting } from "./parts";
+import { Help, NoProviders, Setting } from "./parts";
 import { useProviderPage } from "./sections";
 import { FormSelect } from "@/components/ui/select";
 import { EFFORTS_LONG } from "./efforts";
@@ -68,9 +68,15 @@ export function ModelPane() {
   const p = info.providers.find((x) => x.name === provider);
   const status = p ? providerStatus(p, info) : null;
   const shown = model.trim() || p?.default_model || "";
-  const sorted = [...info.providers].sort((a, b) => providerName(a).localeCompare(providerName(b)));
+  // Only the providers added under Providers are offered (and the one in use, if it isn't one of them).
+  const sorted = info.providers.filter((x) => x.listed || x.name === provider).sort((a, b) => providerName(a).localeCompare(providerName(b)));
+  const none = !info.providers.some((x) => x.listed);
   return (
     <div className="flex flex-col gap-6">
+      {none ? (
+        <NoProviders then="then pick the model new sessions start with" />
+      ) : (
+      <>
       <div className="flex items-center gap-4 rounded-md border border-border bg-side px-4 py-3.5">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">New sessions start with</span>
@@ -98,7 +104,7 @@ export function ModelPane() {
           <FormSelect<Form>
             id="m-provider"
             name="provider"
-            options={sorted.map((x) => ({ value: x.name, label: providerName(x), hint: providerStatus(x, info).ready ? undefined : "Not set up yet" }))}
+            options={sorted.map((x) => ({ value: x.name, label: providerName(x), hint: !x.listed ? "Not added" : providerStatus(x, info).ready ? undefined : "Not set up yet" }))}
           />
         </Labelled>
         <Labelled label="Model" htmlFor="m-model">
@@ -126,6 +132,8 @@ export function ModelPane() {
           : "Leave the model empty to use the provider's default."}{" "}
         The open session keeps its model; switch it with the picker beside Send.
       </Help>
+      </>
+      )}
 
       <div>
         <Setting label="Reasoning effort" htmlFor="m-effort">

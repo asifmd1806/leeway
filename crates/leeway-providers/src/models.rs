@@ -9,7 +9,7 @@
 //! The parsers are pure, so they are tested on recorded answers without a network.
 
 use crate::{cloud, http, sigv4};
-use leeway_core::catalog::{num, ModelInfo};
+use leeway_core::catalog::{self, num, ModelInfo};
 use leeway_core::meter::Pricing;
 use leeway_core::Config;
 use serde_json::Value;
@@ -235,6 +235,33 @@ fn bearer(key: Option<String>) -> Vec<(&'static str, String)> {
 
 fn get(url: &str, headers: &[(&str, String)]) -> Result<Value, String> {
     http::get_json(url, headers, TIMEOUT_S).map_err(|e| e.to_string())
+}
+
+/// models.dev's public catalog of models: prices, context windows and abilities, no key needed. `LEEWAY_MODELS_DEV_URL`
+/// points Leeway at a copy (a company mirror, say); `off` stops it asking.
+pub const MODELS_DEV_URL: &str = "https://models.dev/api.json";
+
+// When the catalog was last asked for and didn't come, so an offline computer isn't asked again for a while.
+static MODELS_DEV_FAILED: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
+
+/// Fetch models.dev's catalog when the cached one is a day old, or now with `force`. A failure keeps the cached copy,
+/// and isn't retried for ten minutes unless forced.
+pub fn refresh_models_dev(force: bool) -> Result<(), String> {
+    let url = std::env::var("LEEWAY_MODELS_DEV_URL").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| MODELS_DEV_URL.into());
+    if url.trim() == "off" {
+        return Ok(());
+    }
+    let now = leeway_core::util::now();
+    let fresh = catalog::models_dev_fetched_at().is_some_and(|at| catalog::fresh(at, now));
+    let failed = *MODELS_DEV_FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    if !force && (fresh || now - failed < 600.0) {
+        return Ok(());
+    }
+    let got = http::get_json(&url, &[], 15).map_err(|e| e.to_string()).and_then(|v| catalog::write_models_dev(&v, now).map_err(|e| e.to_string()));
+    if got.is_err() {
+        *MODELS_DEV_FAILED.lock().unwrap_or_else(|e| e.into_inner()) = now;
+    }
+    got
 }
 
 /// An OpenAI-compatible API's models. `default_base` and `default_key_env` are the provider's own.

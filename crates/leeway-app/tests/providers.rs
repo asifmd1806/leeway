@@ -27,6 +27,7 @@ fn providers_models_and_tiers() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
+    std::env::set_var("LEEWAY_MODELS_DEV_URL", "off");
     std::fs::create_dir_all(&home).unwrap();
     let base = serve(
         r#"{"object":"list","data":[

@@ -128,7 +128,7 @@ fn builtins() -> Vec<(String, Factory)> {
         builtin(chat::NAME, "OpenAI-compatible (Chat Completions)", |c| Ok(Box::new(chat::Chat::new(c))), Some(list_chat),
                 Some(chat::DEFAULT_BASE), Some("OPENAI_API_KEY"), "optional-key", "gpt-6-astra", OPENAI_MODELS,
                 "Any API that speaks Chat Completions; set its address in API base URL."),
-        builtin(anthropic::NAME, "Anthropic", |c| Ok(Box::new(anthropic::Anthropic::new(c))), Some(models::list_anthropic),
+        builtin(anthropic::NAME, "Anthropic (Claude API)", |c| Ok(Box::new(anthropic::Anthropic::new(c))), Some(models::list_anthropic),
                 Some(anthropic::DEFAULT_BASE), Some("ANTHROPIC_API_KEY"), "key", "claude-opus-5-5", CLAUDE_MODELS,
                 "Anthropic's Messages API."),
         builtin(bedrock::NAME, "Amazon Bedrock", |c| Ok(Box::new(bedrock::Bedrock::new(c))), Some(models::list_bedrock),

@@ -49,7 +49,7 @@ import {
   useApp,
   type SettingsPane,
 } from "@/store/app";
-import { hasTerminalTab, showTerminalTab, toggleTerminalTab, useWb } from "@/store/workbench";
+import { hasTerminals, openTerminalTab, toggleTerminalTab, useWb } from "@/store/workbench";
 
 // Ctrl/Cmd+K: everything the window can do, and every recent session, project and bookmark, by typing.
 
@@ -92,7 +92,7 @@ function Item({ value, icon, onSelect, hint, children, keywords }: { value: stri
 function Palette({ close }: { close: () => void }) {
   const s = useApp();
   const hasBench = useWb((w) => w.session.length > 0);
-  const terminals = useWb(hasTerminalTab);
+  const terminals = useWb(hasTerminals);
   const run = (fn: () => unknown) => () => {
     close();
     void fn();
@@ -150,7 +150,7 @@ function Palette({ close }: { close: () => void }) {
               <Item value="Show or hide the terminals" icon={<SquareTerminal />} onSelect={run(toggleTerminalTab)} hint="Ctrl+`">
                 Show or hide the terminals
               </Item>
-              <Item value="New terminal" icon={<SquareTerminal />} onSelect={run(() => showTerminalTab(true))}>
+              <Item value="New terminal" icon={<SquareTerminal />} onSelect={run(() => openTerminalTab(true))}>
                 New terminal
               </Item>
             </>

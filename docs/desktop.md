@@ -25,7 +25,7 @@ length, and code in its own font.
   session there, or bookmark it. See [Reply actions](#reply-actions).
 - **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
   [Projects](#projects).
-- **Terminals:** shells in the Dev workbench's Terminal tab, in the session's folder, on this computer or, for a
+- **Terminals:** shells in tabs of the workbench panel (the Dev workbench opens them), in the session's folder, on this computer or, for a
   project kept on another computer, there over SSH. See [Terminals](#terminals).
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it, and
@@ -91,10 +91,9 @@ the columns under it, so each piece sits over what it belongs to:
   session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the workbench panel isn't open, the
   **workbench panel** button. On a page (Projects, Plugins and skills, Bookmarks, Review) this piece shows the page's
   name instead;
-- over the panel on the right, when it is open, the workbench's tabs: one for each of its panels, such as Dev's
-  Files, Changes, Review, Tests and Terminal (see [Workbenches](#workbenches)), after a menu that switches workbench
-  when the session has several, then the panel's own buttons and a close button. With more than three tabs, or in a
-  narrow panel, the tabs other than the chosen one show only their icons.
+- over the panel on the right, when it is open, the tabs of the views open in it (see [Workbenches](#workbenches)),
+  then **+**, which opens another view, the panel's own buttons and a close button. When the tabs don't fit, the
+  row scrolls sideways.
 
 On Windows and Linux the minimise, maximise and close buttons sit at the right end of the bar, over the panel when it
 is open. Drag any empty part of the bar to move the window, and double-click it to maximise.
@@ -230,16 +229,16 @@ folder…** installs your own. An installed workbench is on in new sessions; a p
 get, in its Edit dialog.
 
 The workbench button at the right of the title bar shows or hides the workbench panel on the right of the session.
-It shows one workbench at a time. The workbench's panels are the tabs in the bar above it, such as Dev's Files,
-Changes, Review, Tests and Terminal or Protein's Structure and Jobs; a workbench can ask for all of them one under
-another instead. When the session has several workbenches, the menu at the start of the bar switches between them.
-The button is greyed out when the session has no workbench. Panels refresh when the panel opens, after each tool call and when a turn
+The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down the panel's right
+edge, which list every view the session's workbenches offer, such as Dev's Files, Git, Tests and Terminal or
+Protein's Structure and Jobs. Each file opened from Files, each file diff opened from Git and each terminal gets a
+tab of its own (see [The workbench panel](workbenches.md#the-workbench-panel)). The button is greyed out when the session has no workbench. Panels refresh when the panel opens, after each tool call and when a turn
 ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 
-Dev's **Review changes** button opens a review of the repository's changes in the main column: pick a base and a
-side to compare (a branch, a commit, the working tree or the staged changes) and read the diff file by file, unified
-or side by side. **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
+Dev's **Git** view compares the uncommitted changes, the last commit, or two branches, and opens each changed file's
+diff in a tab, showing the changes or the whole file. **Review all** opens every file's diff in the main column,
+unified or side by side; **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
 
 ## Plugins
 
@@ -331,16 +330,16 @@ files sections, and `leeway --project NAME` starts a session in one (see the [CL
 
 ## Terminals
 
-Terminals are part of the [Dev workbench](workbenches.md#terminal): its **Terminal** tab in the workbench panel
-holds them. Ctrl+\` (⌃\` on a Mac) opens that tab from anywhere in the session, with a first shell when there is
-none, and pressed on the tab hides the panel; Ctrl+K has **Show or hide the terminals** and **New terminal**. A
+Terminals are part of the [Dev workbench](workbenches.md#terminal): each is a tab in the workbench panel, opened
+with **+ > New terminal** or the terminal icon on the panel's right edge. Ctrl+\` (⌃\` on a Mac) shows one from
+anywhere in the session, with a first shell when there is none, and pressed on a terminal hides the panel; Ctrl+K has **Show or hide the terminals** and **New terminal**. A
 session without the Dev workbench has no terminals.
 
 - **Where:** in the project's working folder when the session belongs to a project, else in the session's working
   folder. For a project on another computer, the shell runs there, over `ssh` (see [Hosts](hosts.md)); its tab shows
   the host.
-- **Tabs:** a row of tabs under the panel's bar, one per terminal, with + for another in the same place. Close a tab
-  with its ×, or a middle click; that stops its shell. Up to 16 terminals can run at once.
+- **Tabs:** one tab per terminal in the panel's bar. Close a tab with its ×, or a middle click; that stops its
+  shell. Up to 16 terminals can run at once.
 - **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
   is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
   last megabyte of output.

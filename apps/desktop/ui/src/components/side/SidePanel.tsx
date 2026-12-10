@@ -26,17 +26,14 @@ export function RightPanel() {
 }
 
 // The workbench panel's frame. Its bar is the right-hand piece of the window's title bar, level with the bar over the
-// chat: `lead` (the workbench switcher), a tab for each of the workbench's panels, its own tools (Refresh), the close
-// button and, on Windows and Linux, the window's buttons. Under it, a body that scrolls, or with `fill` one that the
-// view fills and scrolls itself (Files, Terminal). Its left edge can be dragged to trade width with the chat
-// (double-click puts it back).
-export function PanelFrame({ label, lead, tabs, tools, closeLabel, fill, children }: {
+// chat: `bar` (the open views' tabs), its own tools (New view, Refresh), the close button and, on Windows and Linux,
+// the window's buttons. Under it, the body, which the panel's content fills and scrolls itself. Its left edge can be
+// dragged to trade width with the chat (double-click puts it back).
+export function PanelFrame({ label, bar, tools, closeLabel, children }: {
   label: string;
-  lead?: ReactNode;
-  tabs: PanelTab[];
+  bar?: ReactNode;
   tools?: ReactNode;
   closeLabel: string;
-  fill?: boolean;
   children: ReactNode;
 }) {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
@@ -52,10 +49,8 @@ export function PanelFrame({ label, lead, tabs, tools, closeLabel, fill, childre
       style={width ? { width } : undefined}
     >
       <ResizeHandle panel={label} edge="left" label="Resize the workbench panel" />
-      <div data-tauri-drag-region="deep" className="@container/bar flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pl-2 pr-1.5">
-        {lead}
-        {tabs.length ? <PanelTabs label={label} tabs={tabs} /> : null}
-        <span className="flex-1" />
+      <div data-tauri-drag-region="deep" className="flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pl-1.5 pr-1.5">
+        <div className="flex min-w-0 flex-1 items-center">{bar}</div>
         {tools}
         <Tip label={closeLabel}>
           <Button variant="ghost" size="icon" aria-label={closeLabel} onClick={() => setRightPanel(null)}>
@@ -64,37 +59,7 @@ export function PanelFrame({ label, lead, tabs, tools, closeLabel, fill, childre
         </Tip>
         {ownWindowButtons() ? <WindowButtons /> : null}
       </div>
-      <div className={cn("min-h-0 flex-1 text-[13px]", fill ? "overflow-hidden" : "overflow-y-auto")}>{children}</div>
+      <div className="min-h-0 flex-1 overflow-hidden text-[13px]">{children}</div>
     </aside>
-  );
-}
-
-export type PanelTab = { id: string; label: string; icon: ReactNode; tip?: string; selected: boolean; onSelect: () => void };
-
-// A panel's tabs, in the bar above it. With many, or in a narrow panel (Windows and Linux put the window's buttons in
-// this bar too), the tabs show their icons alone, named by their tips, and the row scrolls sideways.
-function PanelTabs({ label, tabs }: { label: string; tabs: PanelTab[] }) {
-  const words = tabs.length > 3 ? "hidden" : ownWindowButtons() ? "@max-[400px]/bar:hidden" : "@max-[250px]/bar:hidden";
-  return (
-    <div role="tablist" aria-label={label} className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-md bg-surface-2 p-[3px] [scrollbar-width:none]">
-      {tabs.map((t) => (
-        <Tip key={t.id} label={t.tip || t.label}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={t.selected}
-            aria-label={t.label}
-            onClick={t.onSelect}
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] px-2 py-[3px] text-[12.5px] font-medium text-text-2 [&_svg]:size-3.5 [&_svg]:shrink-0",
-              t.selected ? "bg-bg text-text shadow-sm" : "hover:text-text",
-            )}
-          >
-            {t.icon}
-            <span className={cn("max-w-[140px] truncate", !t.selected && words)}>{t.label}</span>
-          </button>
-        </Tip>
-      ))}
-    </div>
   );
 }

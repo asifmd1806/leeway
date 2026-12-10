@@ -9,7 +9,6 @@ use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::process::Command;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -24,10 +23,6 @@ fn until(rx: &mpsc::Receiver<Value>, kind: &str) -> Vec<Value> {
             return seen;
         }
     }
-}
-
-fn have(program: &str) -> bool {
-    leeway_core::util::on_path(program).is_some()
 }
 
 fn no_plugins() -> Vec<Box<dyn Plugin>> {
@@ -129,10 +124,11 @@ fn install_use_narrow_and_uninstall() {
     assert!(activity.contains("workbench"), "{activity}");
 
     {
-        // Dev's panels include the terminal, which the app draws itself.
+        // Dev's panels include the terminal and the Git view, which the app draws itself.
         let dev = wbs.as_array().unwrap().iter().find(|w| w["name"] == "dev").unwrap();
         assert!(dev["panels"].as_array().unwrap().iter().any(|p| p["view"] == "terminal"), "{dev}");
         assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "terminal"})).is_err());
+        assert!(dev["panels"].as_array().unwrap().iter().any(|p| p["id"] == "git" && p["view"] == "review"), "{dev}");
 
         // Before the first message the session has no folder yet: the panel still runs.
         let jobs = call("workbench_panel", json!({"workbench": "protein", "panel": "jobs"})).unwrap();
@@ -157,15 +153,6 @@ fn install_use_narrow_and_uninstall() {
         assert_eq!(first["atoms"].as_array().unwrap().len(), 10, "{structures}");
         assert_eq!(first["confidence"], "plddt", "{structures}");
         assert!(call("workbench_panel", json!({"workbench": "protein", "panel": "nope"})).is_err());
-
-        if have("git") {
-            let git = |args: &[&str]| assert!(Command::new("git").args(args).current_dir(&work).output().unwrap().status.success());
-            git(&["init", "-q"]);
-            std::fs::write(work.join("a.txt"), "one\n").unwrap();
-            let changes = call("workbench_panel", json!({"workbench": "dev", "panel": "changes"})).unwrap();
-            let items = changes["items"].as_array().unwrap();
-            assert!(items.iter().any(|i| i["title"] == "a.txt"), "{changes}");
-        }
     }
 
     // A project can choose fewer; a session in it gets only those.
@@ -174,7 +161,7 @@ fn install_use_narrow_and_uninstall() {
     assert_eq!(p["workbenches"], json!(["protein"]));
     let opened = call("new_session", json!({"workdir": "", "project": "lab"})).unwrap();
     assert_eq!(opened["workbenches"], json!(["protein"]));
-    assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "changes"})).unwrap_err().contains("does not use"));
+    assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).unwrap_err().contains("does not use"));
     // Back to every installed one.
     let id = p["id"].as_str().unwrap();
     let p = call("update_project", json!({"id": id, "edit": {"workbenches": null}})).unwrap();

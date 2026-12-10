@@ -1,5 +1,5 @@
 // Terminals: shells the backend runs in a project's folder, on this computer or, for a project kept on another
-// computer, there over SSH. The Dev workbench's Terminal tab shows them. They belong to the backend, so they outlive
+// computer, there over SSH. The workbench panel shows each in a tab of its own (the Dev workbench opens them). They belong to the backend, so they outlive
 // the tab that shows them and a page reload (the web app): the list comes back from `terminal_list` and each view
 // fills itself from `terminal_buffer`.
 //
@@ -19,7 +19,6 @@ export interface TermState {
 
 export const useTerm = create<TermState>(() => ({ list: [], active: null }));
 const set = useTerm.setState;
-const get = useTerm.getState;
 
 // ---- output --------------------------------------------------------------------------------------------------------
 
@@ -121,8 +120,3 @@ export async function closeTerminal(id: number) {
 }
 
 export const showTerminal = (id: number) => set({ active: id });
-
-/** Ctrl+` with no terminal open yet: open the first one. */
-export function ensureTerminal(project?: string | null) {
-  if (!get().list.length) void openTerminal(project);
-}

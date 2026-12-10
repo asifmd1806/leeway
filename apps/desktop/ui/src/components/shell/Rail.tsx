@@ -24,9 +24,9 @@ import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { lookOf } from "@/lib/appearance";
-import type { PanelInfo, WorkbenchInfo } from "@/lib/types";
-import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, showPage, useApp } from "@/store/app";
-import { choosePanel, showWorkbench, useWb } from "@/store/workbench";
+import type { PanelInfo } from "@/lib/types";
+import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, useApp } from "@/store/app";
+import { openView, usePanelTabs, useWb, viewKinds, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
 import { macLights } from "./WindowButtons";
 
@@ -51,7 +51,7 @@ function RailButton({ label, active, onClick, children }: { label: string; activ
 
 // An icon for a workbench panel, by the words in its id or title; panels of unknown kinds get a plain panel icon.
 const PANEL_ICONS: [RegExp, LucideIcon][] = [
-  [/change|diff|review/, GitCompare],
+  [/change|diff|review|git/, GitCompare],
   [/test/, FlaskConical],
   [/struct|protein|fold|molec/, Atom],
   [/job|task|queue/, ListChecks],
@@ -66,15 +66,6 @@ export function panelIcon(p: PanelInfo): LucideIcon {
   return PANEL_ICONS.find(([re]) => re.test(words))?.[1] || LayoutPanelLeft;
 }
 
-// A workbench panel from the rail: the workbench panel on the right, showing that panel, beside the chat.
-function openPanel(w: WorkbenchInfo, p: PanelInfo) {
-  const s = useApp.getState();
-  if (s.page) showPage(null);
-  showWorkbench(w.name);
-  choosePanel(w.name, p.id);
-  setRightPanel("workbench");
-}
-
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
 // chat) and a new one, Projects, Scheduled, Plugins and skills, then the panels of the open session's workbenches; theme and
 // Settings at the foot.
@@ -84,13 +75,11 @@ export function Rail() {
   const right = useApp((s) => s.right);
   const worker = useApp((s) => s.worker);
   const benches = useWb((s) => s.session);
-  const current = useWb((s) => s.current);
-  const shownPanel = useWb((s) => s.panel);
+  const { active: tab } = usePanelTabs();
   const theme = lookOf(useApp((s) => s.info?.settings?.appearance)).theme;
   const themeWord = theme === "system" ? "follow the system" : theme;
   const onChat = !page;
-  const currentBench = benches.find((w) => w.name === current) || benches[0];
-  const items = worker ? benches.flatMap((w) => w.panels.map((p) => ({ w, p }))) : [];
+  const items: ViewKind[] = worker ? viewKinds(benches) : [];
   return (
     <div className="flex w-[52px] shrink-0 flex-col border-r border-border bg-side">
       {/* The rail's piece of the title bar: the mark, or on a Mac the room for the traffic lights. */}
@@ -114,12 +103,11 @@ export function Rail() {
           <Puzzle />
         </RailButton>
         {!!items.length && <div aria-hidden className="my-1.5 w-[22px] shrink-0 border-t border-border" />}
-        {items.map(({ w, p }) => {
-          const Icon = panelIcon(p);
-          const picked = shownPanel[w.name] || w.panels[0]?.id;
-          const active = onChat && right === "workbench" && currentBench?.name === w.name && (w.layout === "stack" || picked === p.id);
+        {items.map((k) => {
+          const Icon = k.panel ? panelIcon(k.panel) : LayoutPanelLeft;
+          const active = onChat && right === "workbench" && !!tab && (tab.id === k.id || (tab.kind === "terminal" && k.view === "terminal"));
           return (
-            <RailButton key={`${w.name}/${p.id}`} label={`${w.title}: ${p.title}`} active={active} onClick={() => (active ? setRightPanel(null) : openPanel(w, p))}>
+            <RailButton key={k.id} label={`${k.workbench.title}: ${k.view === "terminal" ? "Terminal" : k.title}`} active={active} onClick={() => (active ? setRightPanel(null) : void openView(k))}>
               <Icon />
             </RailButton>
           );

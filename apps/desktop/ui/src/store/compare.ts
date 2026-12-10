@@ -145,8 +145,7 @@ export function sideLabel(ref: string): string {
   return /^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 10) : ref;
 }
 
-// Read the session's folders and the chosen folder's branches, then compare. The first time it picks the base the
-// backend suggests and the working tree as the other side: everything this branch and the uncommitted work add.
+// Read the session's folders and the chosen folder's branches, then compare.
 export async function startReview(folder?: string) {
   const mine = ++gen;
   set({ loading: true, error: null });
@@ -160,8 +159,10 @@ export async function startReview(folder?: string) {
     const refs = await call<Refs>("refs", { folder: pick });
     if (mine !== gen) return;
     const keep = get().refs?.folder === refs.folder && get().base;
-    const base = keep ? get().base : refs.default_base || refs.current || refs.head || "HEAD";
-    set({ refs, base, target: keep ? get().target : WORKTREE, ready: true });
+    // The first time: the uncommitted changes (the last commit to the working tree), or with no commit yet, the
+    // working tree against the base the backend suggests.
+    const base = keep ? get().base : refs.head ? "HEAD" : refs.default_base || refs.current || "HEAD";
+    set({ refs, base, target: keep ? get().target : WORKTREE, mergeBase: keep ? get().mergeBase : false, ready: true });
     await compare();
   } catch (e) {
     if (mine === gen) set({ loading: false, error: String(e), compared: null });

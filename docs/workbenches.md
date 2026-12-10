@@ -20,11 +20,22 @@ switches between them. The session's activity is a drawer over the chat instead,
 
 Leeway ships two workbenches:
 
-- **Dev**: a file tree and editor for the session's folders, what changed in the repository, the review of the
-  changes between two branches, the project's test runs, and terminals. Tabs: Files, Changes, Review, Tests and
-  Terminal. See [Reviewing changes](#reviewing-changes) and [`terminal`](#terminal).
+- **Dev**: a file browser and editor for the session's folders, what changed in the repository (the uncommitted
+  changes, the last commit or two branches), the project's test runs, and terminals. Views: Files, Git, Tests and
+  Terminal. See [The workbench panel](#the-workbench-panel), [Reviewing changes](#reviewing-changes) and
+  [`terminal`](#terminal).
 - **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
-  up in UniProt and analyses structure files. Tabs: Structure (a 3D viewer coloured by pLDDT) and Jobs.
+  up in UniProt and analyses structure files. Views: Structure (a 3D viewer coloured by pLDDT) and Jobs.
+
+## The workbench panel
+
+The panel on the right of a session shows views as tabs in its bar. Nothing is open at first: open a view with **+**
+in the bar, which lists every view the session's workbenches offer (grouped by workbench when there are several), or
+with the strip of icons down the panel's right edge, one per view. A view such as Files, Git, Tests or Structure opens
+once; pressing it again shows its tab. Some views open more tabs of their own: each file opened from **Files** gets a
+tab with an editor, each file opened from **Git** gets a tab with its diff, and each terminal is a tab (**+ > New
+terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open
+views are kept for the next session.
 
 ## The crates
 
@@ -35,8 +46,8 @@ Leeway ships two workbenches:
 | [`workbenches/dev`](../workbenches/dev) (`leeway-workbench-dev`) | The Dev workbench. |
 | [`workbenches/protein`](../workbenches/protein) (`leeway-workbench-protein`) | The Protein workbench. |
 
-The app's list of the workbenches that ship is `crates/leeway-app/src/workbenches.rs`. The git review behind the
-Review tab lives in `leeway-core` (`git`) and the app's `review` command, so any workbench can show a `review` panel.
+The app's list of the workbenches that ship is `crates/leeway-app/src/workbenches.rs`. The git work behind Dev's Git
+view lives in `leeway-core` (`git`) and the app's `review` command, so any workbench can show a `review` panel.
 
 ## Where workbenches live
 
@@ -157,7 +168,7 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 
 | Key | Meaning |
 |---|---|
-| `title` | Name shown in Settings and in the workbench panel's switcher. Defaults to `name`. |
+| `title` | Name shown in Settings and in the workbench panel's + menu. Defaults to `name`. |
 | `summary` | One or two sentences shown in Settings. Defaults to `description`. |
 | `version` | Shown in Settings. Optional. |
 | `requires` | Programs the workbench needs on `PATH`. Settings shows any that are missing. Optional. |
@@ -256,22 +267,21 @@ double-click resets it. When there are several structures, a menu picks one.
 {"id": "files", "title": "Files", "view": "files"}
 ```
 
-The session's folders as a tree, with an editor beside it. It takes no command: the app reads and saves the files
+The session's folders as a tree: the file browser, so the panel has one. Each file it opens gets a tab of its own
+with an editor, and as many files as you like can be open. It takes no command: the app reads and saves the files
 itself. The folders are the session's working folder and source folders (a project's folders, when the session has
 a project). Paths never leave those folders, links included.
 
 - **Tree**: folders open as you click them; **Go to file** finds files by name across the folders (it skips big
   folders such as `.git`, `node_modules` and `target`). The tree and any open file are read again after each tool
   call, so the agent's edits show.
-- **Editor**: a tab per open file, line numbers and syntax highlighting in the code palette from Settings >
+- **Editor**: a tab in the panel per open file, line numbers and syntax highlighting in the code palette from Settings >
   Appearance > Code. Tab and Shift+Tab indent, Enter keeps the indent, Ctrl/Cmd+/ comments lines, Ctrl/Cmd+S saves
   and Esc leaves the editor. Markdown files can be previewed. Files over 4 MB, binary files and files that aren't
   UTF-8 don't open. `\r\n` line endings are kept.
 - **Saving** writes the file in place. If the file changed on disk since it was opened (say the agent edited it),
   the editor asks before it replaces that version. With unsaved changes, a change on disk is shown, not loaded.
-- **Room**: drag the panel's left edge to make it wider, or press **Widen**. From about 600 pixels the tree and the
-  editor sit side by side, and **Hide the files** gives the open file the whole panel (the choice is kept). In a
-  narrower panel an open file always has the panel to itself, with a button back to the tree.
+- **Room**: drag the panel's left edge to make it wider, or press **Widen**.
 - **Other computers**: a project folder on another computer (kind `ssh`) is read and written there, over `ssh`,
   with short POSIX `sh` commands. Projects can't hold such folders yet.
 
@@ -280,11 +290,21 @@ a project). Paths never leave those folders, links included.
 The app draws this view itself, so a `review` panel has no `command`:
 
 ```json
-{"id": "review", "title": "Review", "view": "review"}
+{"id": "git", "title": "Git", "view": "review"}
 ```
 
-It shows the two sides being compared, the files that differ, and a **Review changes** button that opens the review
-in the main column. See below.
+Dev's Git view. At the top, what to compare:
+
+- **Uncommitted**: the last commit to the working tree (staged, unstaged and new files). This is where it starts.
+- **Last commit**: the last commit's parent to the last commit, with the commit's subject.
+- **Branches**: **From** and **To** pick a branch (local or remote) or any revision you type, and To can also be the
+  working tree or the staged changes. It starts at the repository's main branch to the one checked out, and diffs
+  from where they split, as a pull request does. The swap button exchanges them.
+
+Under it, the files that differ, each with its status and counts. Click a file to open its diff in a tab of its own:
+**Changes** shows the lines around the changes, with the folded stretches between them a click away, and **Whole
+file** shows the whole file with its changes marked. **All changes** there, and **Review all** in the Git view, open
+every file's diff in the main column (see below). Review comments work in both.
 
 ### `terminal`
 
@@ -292,23 +312,23 @@ in the main column. See below.
 {"id": "terminal", "title": "Terminal", "view": "terminal"}
 ```
 
-Shells in the session's working folder (on the other computer, over SSH, for a project kept there), drawn by the app
-with a tab per terminal and **New terminal**. Terminals belong to the backend: they keep running while another tab
-shows or the panel is closed, and come back after a reload. Ctrl+` (⌃` on a Mac) opens this tab from anywhere in
-the session, opening a first terminal when there is none, and pressed on the tab hides the panel. Only a workbench
-with a `terminal` panel, such as Dev, has terminals.
+Shells in the session's working folder (on the other computer, over SSH, for a project kept there), drawn by the app,
+each in a tab of the panel: **+ > New terminal** opens one, and the terminal icon on the panel's right edge shows the
+last one (or opens one). Terminals belong to the backend: they keep running while another tab shows or the panel is
+closed, and come back after a reload. Ctrl+` (⌃` on a Mac) shows a terminal from anywhere in the session, opening a
+first one when there is none, and pressed on a terminal hides the panel. Only a workbench with a `terminal` panel,
+such as Dev, has terminals.
 
 ## Reviewing changes
 
-**Review changes** (in the Dev workbench's Review panel, or under its Changes panel) opens a page that compares two
-sides of a repository and shows the diff file by file:
+**Review all** (in the Dev workbench's Git view) or **All changes** (over a file's diff) opens a page that compares
+two sides of a repository and shows the diff file by file. It compares what the Git view compares:
 
 - **Base** and **Compare** pick a branch (local or remote), a commit or any revision you type. Compare can also be
-  **Working tree** (everything not committed, new files included) or **Staged changes**. The base starts at the
-  repository's default branch (`origin/HEAD`, then `main`, `master`, `trunk` or `develop`) and Compare at the working
-  tree. The swap button exchanges them.
-- **Only the compared side's changes** (on by default) diffs from where the two sides split, as a pull request does;
-  turned off, it is a straight diff between the two.
+  **Working tree** (everything not committed, new files included) or **Staged changes**. They start at the last
+  commit and the working tree: the uncommitted changes. The swap button exchanges them.
+- **Only the compared side's changes** diffs from where the two sides split, as a pull request does; turned off, it
+  is a straight diff between the two.
 - Each file is a card with its status and counts, collapsed or opened, in a **Unified** or **Split** view (the choice
   is kept). Long unchanged stretches are folded; **Show the whole file** opens them. The file list on the left jumps to
   a file.

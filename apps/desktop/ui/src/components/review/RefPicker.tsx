@@ -9,8 +9,9 @@ import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { INDEX, sideLabel, WORKTREE, type Refs } from "@/store/compare";
 
-export function RefPicker({ label, value, refs, onChange, local }: {
+export function RefPicker({ label, value, refs, onChange, local, narrow }: {
   label: string;
+  narrow?: boolean; // for the side panel
   value: string;
   refs: Refs | null;
   onChange: (v: string) => void;
@@ -35,7 +36,10 @@ export function RefPicker({ label, value, refs, onChange, local }: {
           <button
             type="button"
             aria-label={`${label}: ${sideLabel(value)}. Choose another`}
-            className="flex h-8 min-w-[150px] max-w-[300px] items-center gap-1.5 rounded-sm border border-border-strong bg-bg px-2.5 text-[13px] hover:bg-surface [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-text-3"
+            className={cn(
+              "flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg px-2.5 text-[13px] hover:bg-surface [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-text-3",
+              narrow ? "min-w-[110px] max-w-[200px]" : "min-w-[150px] max-w-[300px]",
+            )}
           >
             {icon}
             <span className="min-w-0 flex-1 truncate text-left font-medium">{sideLabel(value)}</span>

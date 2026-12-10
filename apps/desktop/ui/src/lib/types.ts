@@ -166,6 +166,75 @@ export interface SessionRow {
   project?: string | null;
   pinned?: boolean;
   archived?: boolean;
+  /** The schedule that started it, for a scheduled run. */
+  schedule?: string | null;
+}
+
+// ---- scheduled sessions (Backend::schedules) ------------------------------------------------------------------------
+
+export type Recurrence =
+  | { every: "interval"; minutes: number; from?: number }
+  | { every: "daily"; times: string[] }
+  | { every: "weekly"; days: string[]; times: string[] }
+  | { every: "monthly"; day: number; times: string[] };
+
+export interface SchedulePermissions {
+  /** auto: every tool call runs; allow: only `tools` and `commands`; none: no tool calls. */
+  mode: "auto" | "allow" | "none";
+  tools: string[];
+  commands: string[];
+  max_cost_usd?: number | null;
+  max_turns?: number | null;
+}
+
+export interface ScheduleRun {
+  id: string;
+  session?: string | null;
+  due: number;
+  started: number;
+  finished?: number | null;
+  /** running, done, failed, stopped, missed or skipped. */
+  status: string;
+  /** schedule, manual or catch_up. */
+  trigger: string;
+  summary?: string | null;
+  cost?: number | null;
+  count?: number;
+  runner?: string | null;
+  stop?: boolean;
+}
+
+export interface Schedule {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  project?: string | null;
+  workdir?: string | null;
+  model?: string | null;
+  when: Recurrence;
+  timezone: string;
+  permissions: SchedulePermissions;
+  missed: "run_once" | "skip";
+  paused: boolean;
+  created: number;
+  updated: number;
+  next_run?: number | null;
+  runs: ScheduleRun[];
+  /** The recurrence in words, like "weekdays at 09:00". */
+  describe: string;
+  /** The permission set in words. */
+  allows: string;
+  /** The next run in the schedule's time zone. */
+  next_label?: string | null;
+}
+
+export interface ScheduleRunner {
+  id: string;
+  kind: "app" | "serve" | "daemon" | "cli";
+  pid: number;
+  started: number;
+  beat: number;
 }
 
 export interface ModelChoice {
@@ -365,6 +434,7 @@ export type BackendEvent =
   | TerminalEvent
   | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
   | { kind: "mcp_account"; server: string; error?: string }
+  | { kind: "schedules"; schedule?: string; session?: string; status?: string }
   | ({ worker: number } & (
       | { kind: "model_call"; turn: number | string }
       | { kind: "delta"; text: string; reasoning?: boolean }

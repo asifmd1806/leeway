@@ -6,6 +6,7 @@ import { create } from "zustand";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
+import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import {
   applyAppearance,
   applyWidth,
@@ -65,7 +66,14 @@ export interface ToolItem {
 }
 export type Item = TextItem | ReasoningItem | ToolItem;
 
-export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" } | { kind: "extensions" } | { kind: "review" };
+export type Page =
+  | { kind: "all" }
+  | { kind: "project"; id: string }
+  | { kind: "bookmarks" }
+  | { kind: "extensions" }
+  | { kind: "review" }
+  | { kind: "scheduled" }
+  | { kind: "schedule"; id: string };
 // The panel on the right of a session: the workbench panel (the views of the session's workbenches). The session's
 // activity (its folders, instructions, memory and context) is a drawer over the chat instead (`activityOpen`).
 export type RightPanel = "workbench";
@@ -391,6 +399,7 @@ export function onEvent(ev: BackendEvent) {
     else toast(`Signed in to ChatGPT as ${ev.account.label}.`);
     return;
   }
+  if (ev.kind === "schedules") return onSchedulesEvent(ev);
   if (ev.kind === "mcp_account") {
     if (ev.error) toast(`Sign-in to ${ev.server}: ${ev.error}`, 8000);
     else toast(`Signed in to ${ev.server}. New sessions use it.`);
@@ -1028,7 +1037,7 @@ export function showPage(page: Page | null) {
 
 // The rail's Projects and Plugins and skills buttons (and Bookmarks from the bar): the page, or back to the session
 // from it.
-export function railPage(kind: "all" | "bookmarks" | "extensions") {
+export function railPage(kind: "all" | "bookmarks" | "extensions" | "scheduled") {
   const s = get();
   if (s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);
@@ -1140,6 +1149,7 @@ export async function start() {
   void refreshSessions();
   void loadBookmarks();
   void loadTerminals();
+  void refreshSchedules();
   const noKey = !info.chatgpt?.signed_in && !info.providers.some((p) => p.key !== "missing");
   if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");
 }

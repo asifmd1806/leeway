@@ -341,19 +341,30 @@ impl Scheduler {
     fn prepare(&self, c: &Claim) -> anyhow::Result<(Agent, String)> {
         let s = &c.schedule;
         let (config, dir) = run_config(&self.registry, s)?;
-        let session = Session::create_with(&Session::root(), &dir, &config, true)?;
-        let title = format!("{} · {}", s.name, local_label(c.due, &s.tz()));
-        session.save_meta(&Meta {
-            project: s.project.clone(),
-            schedule: Some(s.id.clone()),
-            title: Some(title),
-            title_by: TitleSource::Person,
-            ..session.load_meta()?
-        })?;
         let mut registry = (self.registry)(&config, &dir, Use::Session)?;
         registry.add_hook(Arc::new(PermissionHook { permissions: s.permissions.clone() }));
-        let agent = Agent::new(config, session, registry)?;
-        Ok((agent, prompt_for(s, &c.trigger, c.count, c.due)))
+        // The session is made only once its tools and model are found, and taken away if the agent can't start
+        // (an unknown provider, say), so a run that never started leaves no empty session behind.
+        let session = Session::create_with(&Session::root(), &dir, &config, true)?;
+        let folder = session.dir.clone();
+        let started = (|| {
+            let title = format!("{} · {}", s.name, local_label(c.due, &s.tz()));
+            session.save_meta(&Meta {
+                project: s.project.clone(),
+                schedule: Some(s.id.clone()),
+                title: Some(title),
+                title_by: TitleSource::Person,
+                ..session.load_meta()?
+            })?;
+            Agent::new(config, session, registry)
+        })();
+        match started {
+            Ok(agent) => Ok((agent, prompt_for(s, &c.trigger, c.count, c.due))),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&folder);
+                Err(e)
+            }
+        }
     }
 }
 

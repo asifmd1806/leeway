@@ -5,6 +5,7 @@ import { Transcript } from "@/components/chat/Transcript";
 import { CommandPalette } from "@/components/dialogs/CommandPalette";
 import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
 import { ProjectDialog } from "@/components/dialogs/ProjectDialog";
+import { ScheduleDialog } from "@/components/dialogs/ScheduleDialog";
 import { Pages } from "@/components/pages/Pages";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { Rail } from "@/components/shell/Rail";
@@ -72,6 +73,7 @@ export function App() {
         </div>
         <SettingsDialog />
         <ProjectDialog />
+        <ScheduleDialog />
         <ConfirmDialog />
         <CommandPalette />
         <Toast />

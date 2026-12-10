@@ -2,6 +2,7 @@ import { ALL_SECTIONS } from "@/components/settings/sections";
 import { Command } from "cmdk";
 import { Dialog as D } from "radix-ui";
 import {
+  CalendarClock,
   Activity,
   Archive,
   Bookmark,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { openProjectDialog } from "@/components/pages/ProjectMenu";
+import { openScheduleDialog } from "@/store/schedules";
 import { ago, cap } from "@/lib/format";
 import { DETAILS } from "@/lib/appearance";
 import {
@@ -154,6 +156,12 @@ function Palette({ close }: { close: () => void }) {
           </Item>
           <Item value="New project" icon={<Plus />} onSelect={run(() => openProjectDialog(null))}>
             New project
+          </Item>
+          <Item value="Scheduled sessions" keywords={["schedule", "recurring", "cron"]} icon={<CalendarClock />} onSelect={run(() => showPage({ kind: "scheduled" }))}>
+            Scheduled sessions
+          </Item>
+          <Item value="New scheduled session" keywords={["schedule", "recurring"]} icon={<CalendarClock />} onSelect={run(() => openScheduleDialog(null))}>
+            New scheduled session
           </Item>
           <Item value="Plugins and skills" keywords={["extensions"]} icon={<Puzzle />} onSelect={run(() => showPage({ kind: "extensions" }))}>
             Plugins and skills

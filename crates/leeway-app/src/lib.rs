@@ -8,6 +8,8 @@
 //! * [`workbenches`]: the workbenches that ship with Leeway, for Settings to install.
 //! * [`terminals`]: shells in a project's folder, on this computer or over SSH, for the window's terminal view.
 //! * [`web`]: the local web server for `leeway serve`.
+//! * [`schedules`]: scheduled sessions: the schedules file, recurrences and permission sets.
+//! * [`scheduler`]: the loop that starts scheduled runs on time, in the app, `leeway serve` or `leeway scheduler run`.
 //! * [`review`]: the Dev workbench's review panel: branches and diffs of the session's repositories.
 //! * [`reveal`]: open one of the session's folders in the file manager (desktop app only).
 

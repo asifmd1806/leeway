@@ -200,7 +200,7 @@ impl Recurrence {
                     "Mon,Tue,Wed,Thu,Fri" => "weekdays".to_string(),
                     "Sat,Sun" => "weekends".to_string(),
                     "Mon,Tue,Wed,Thu,Fri,Sat,Sun" => "every day".to_string(),
-                    _ => list(&names),
+                    _ => format!("every {}", list(&names)),
                 };
                 format!("{on} at {}", list(times))
             }
@@ -861,7 +861,7 @@ mod tests {
         assert_eq!(weekly, Recurrence::Weekly { days: vec!["mon".into(), "fri".into()], times: vec!["09:30".into()] });
         assert_eq!(weekly.next_after(&tz, at), Some(ts("2026-12-11T09:30", "Asia/Kolkata")));
         assert_eq!(weekly.next_after(&tz, ts("2026-12-11T10:00", "Asia/Kolkata")), Some(ts("2026-12-14T09:30", "Asia/Kolkata")));
-        assert_eq!(weekly.describe(), "Mon and Fri at 09:30");
+        assert_eq!(weekly.describe(), "every Mon and Fri at 09:30");
 
         let monthly = Recurrence::Monthly { day: 31, times: vec!["06:00".into()] };
         assert_eq!(monthly.next_after(&tz, at), Some(ts("2026-12-31T06:00", "Asia/Kolkata")));

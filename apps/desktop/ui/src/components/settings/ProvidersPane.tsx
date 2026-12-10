@@ -196,7 +196,7 @@ function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; cur
   const picked = pickerOf(p).length;
   const models =
     p.lists_models && !p.discover
-      ? `${p.own_models?.length || 0}, your own list`
+      ? `${picked} of ${p.own_models?.length || 0} in the picker`
       : p.model_count
         ? `${picked} of ${p.model_count} in the picker`
         : `${picked} in the picker`;

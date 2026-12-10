@@ -26,6 +26,8 @@ import { lookOf } from "@/lib/appearance";
 import type { PanelInfo, WorkbenchInfo } from "@/lib/types";
 import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, showPage, useApp } from "@/store/app";
 import { choosePanel, showWorkbench, useWb } from "@/store/workbench";
+import { Mark } from "./Mark";
+import { macLights } from "./WindowButtons";
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
@@ -89,37 +91,43 @@ export function Rail() {
   const currentBench = benches.find((w) => w.name === current) || benches[0];
   const items = worker ? benches.flatMap((w) => w.panels.map((p) => ({ w, p }))) : [];
   return (
-    <nav aria-label="Leeway" className="flex w-[52px] shrink-0 flex-col items-center gap-1 overflow-y-auto border-r border-border bg-side py-2.5">
-      <RailButton label={onChat ? `${sidebarOpen ? "Hide" : "Show"} conversations (${mod}B)` : "Conversations"} active={onChat} onClick={railConversations}>
-        <MessagesSquare />
-      </RailButton>
-      <RailButton label="New conversation" onClick={() => void railNew()}>
-        <Plus />
-      </RailButton>
-      <RailButton label="Projects" active={page === "all" || page === "project"} onClick={() => railPage("all")}>
-        <FolderKanban />
-      </RailButton>
-      <RailButton label="Plugins and skills" active={page === "extensions"} onClick={() => railPage("extensions")}>
-        <Puzzle />
-      </RailButton>
-      {!!items.length && <div aria-hidden className="my-1.5 w-[22px] shrink-0 border-t border-border" />}
-      {items.map(({ w, p }) => {
-        const Icon = panelIcon(p);
-        const picked = shownPanel[w.name] || w.panels[0]?.id;
-        const active = onChat && right === "workbench" && currentBench?.name === w.name && (w.layout === "stack" || picked === p.id);
-        return (
-          <RailButton key={`${w.name}/${p.id}`} label={`${w.title}: ${p.title}`} active={active} onClick={() => (active ? setRightPanel(null) : openPanel(w, p))}>
-            <Icon />
-          </RailButton>
-        );
-      })}
-      <div className="flex-1" />
-      <RailButton label={`Theme: ${themeWord} (click to change)`} onClick={cycleTheme}>
-        {theme === "light" ? <Sun /> : theme === "dark" ? <Moon /> : <Contrast />}
-      </RailButton>
-      <RailButton label={`Settings (${mod},)`} onClick={() => void openSettings()}>
-        <SlidersHorizontal />
-      </RailButton>
-    </nav>
+    <div className="flex w-[52px] shrink-0 flex-col border-r border-border bg-side">
+      {/* The rail's piece of the title bar: the mark, or on a Mac the room for the traffic lights. */}
+      <div data-tauri-drag-region="deep" className="flex h-11 shrink-0 items-center justify-center border-b border-border">
+        {macLights() ? null : <Mark />}
+      </div>
+      <nav aria-label="Leeway" className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5">
+        <RailButton label={onChat ? `${sidebarOpen ? "Hide" : "Show"} conversations (${mod}B)` : "Conversations"} active={onChat} onClick={railConversations}>
+          <MessagesSquare />
+        </RailButton>
+        <RailButton label="New conversation" onClick={() => void railNew()}>
+          <Plus />
+        </RailButton>
+        <RailButton label="Projects" active={page === "all" || page === "project"} onClick={() => railPage("all")}>
+          <FolderKanban />
+        </RailButton>
+        <RailButton label="Plugins and skills" active={page === "extensions"} onClick={() => railPage("extensions")}>
+          <Puzzle />
+        </RailButton>
+        {!!items.length && <div aria-hidden className="my-1.5 w-[22px] shrink-0 border-t border-border" />}
+        {items.map(({ w, p }) => {
+          const Icon = panelIcon(p);
+          const picked = shownPanel[w.name] || w.panels[0]?.id;
+          const active = onChat && right === "workbench" && currentBench?.name === w.name && (w.layout === "stack" || picked === p.id);
+          return (
+            <RailButton key={`${w.name}/${p.id}`} label={`${w.title}: ${p.title}`} active={active} onClick={() => (active ? setRightPanel(null) : openPanel(w, p))}>
+              <Icon />
+            </RailButton>
+          );
+        })}
+        <div className="flex-1" />
+        <RailButton label={`Theme: ${themeWord} (click to change)`} onClick={cycleTheme}>
+          {theme === "light" ? <Sun /> : theme === "dark" ? <Moon /> : <Contrast />}
+        </RailButton>
+        <RailButton label={`Settings (${mod},)`} onClick={() => void openSettings()}>
+          <SlidersHorizontal />
+        </RailButton>
+      </nav>
+    </div>
   );
 }

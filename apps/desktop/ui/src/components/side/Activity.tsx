@@ -7,7 +7,7 @@ import { ago, baseName, parentDir, pct, tokens, when } from "@/lib/format";
 import type { Activity as Report, Piece } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { FileDialog, type OpenFile } from "./FileDialog";
-import { PanelFrame, PanelTitle } from "./SidePanel";
+import { PanelFrame } from "./SidePanel";
 
 // The activity panel: the memory files and what this session changed in them, the session's id and folders, its
 // source folders, the instruction files sent (AGENTS.md), and how the context is spent. Each memory and instruction
@@ -45,7 +45,7 @@ const Actions = ({ children }: { children: ReactNode }) => (
 export function Activity() {
   const [file, setFile] = useState<OpenFile | null>(null);
   return (
-    <PanelFrame label="Activity" title={<PanelTitle>Activity</PanelTitle>} closeLabel="Hide the activity panel">
+    <PanelFrame label="Activity" closeLabel="Hide the activity panel">
       <Report open={setFile} />
       <FileDialog file={file} onClose={() => setFile(null)} />
     </PanelFrame>

@@ -28,9 +28,10 @@ length, and code in its own font.
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it, and
   sessions can be archived by themselves after a quiet spell. See [Session settings](#session-settings).
-- **Title bar:** the window's own bar, in place of the system's: the open session's title, written by the model after
-  the first reply, a ⋯ menu to rename, pin, archive or delete the session and to pick its transcript view, the
-  session's bookmarks, and the buttons for the activity and workbench panels. See [The title bar](#the-title-bar).
+- **Title bar:** the window's own bar, in place of the system's, split to match the columns under it: the open
+  session's title, written by the model after the first reply, starts where the chat starts, with a ⋯ menu to rename,
+  pin, archive or delete the session and to pick its transcript view and the session's bookmarks; the Activity and
+  Workbench tabs sit over the panel they switch. See [The title bar](#the-title-bar).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
@@ -67,20 +68,24 @@ as `keep_reasoning` is on (the default). Switching views only changes what is sh
 
 ## The title bar
 
-The app draws its own title bar across the top of the window, in place of the system's. On a Mac the window's red,
-yellow and green buttons sit at its left end; on Windows and Linux its right end has minimise, maximise and close
-buttons. Drag any empty part of the bar to move the window, and double-click it to maximise. The web app
-(`leeway serve`) has the same bar at the top of the page, without the window buttons.
+The app draws its own title bar across the top of the window, in place of the system's. The bar is split to match
+the columns under it, so each piece sits over what it belongs to:
 
-With a session open, the bar shows, from the left:
+- over the rail, Leeway's mark (on a Mac, the window's red, yellow and green buttons take its place);
+- over the sidebar, when it is open, **Conversations** with its **+** and ⋯ buttons;
+- over the chat, the session's **title**, starting where the chat starts, then the **⋯** button with the session's
+  menu (below) and the **bookmark** button: this session's bookmarked replies, in the order they came. Pick one and
+  the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). On a page (Projects, Plugins and
+  skills, Bookmarks, Review) this piece shows the page's name instead;
+- over the panel on the right, when it is open, the **Activity** and **Workbench** tabs that switch it, the panel's
+  own buttons and a close button. The Workbench tab is named for the workbench it shows; when the session has several,
+  the arrow beside it picks another. In a narrow panel the tabs show only their icons. See
+  [Activity panel](#activity-panel) and [Workbenches](#workbenches).
 
-- the session's **title**;
-- the **⋯** button with the session's menu (below);
-- the **bookmark** button: this session's bookmarked replies, in the order they came. Pick one and the chat scrolls
-  to that reply and highlights it. See [Bookmarks](#bookmarks);
-- at the right end, the **activity panel** and **workbench panel** buttons. Each shows or hides its panel on the right
-  of the session, and opening one closes the other. See [Activity panel](#activity-panel) and
-  [Workbenches](#workbenches).
+With the panel closed, the chat's piece has the activity panel and workbench panel buttons at its right end instead;
+each opens its panel. On Windows and Linux the minimise, maximise and close buttons sit at the right end of the bar,
+over the panel when it is open. Drag any empty part of the bar to move the window, and double-click it to maximise.
+The web app (`leeway serve`) has the same bar at the top of the page, without the window buttons.
 
 The session's folder, id and source folders are in the activity panel, and its model is in the message box (see
 [Picking the model](#picking-the-model)). The title starts as the
@@ -157,7 +162,7 @@ Settings > Session has the choices about sessions:
 ## Activity panel
 
 The activity button at the right of the title bar (Ctrl+Alt+B, Cmd+Alt+B on a Mac) shows or hides the activity panel
-on the right of the session. It shows only this session's details; the session's workbenches have a panel of their
+on the right of the session; with the panel open, its Activity tab sits in the bar above it. It shows only this session's details; the session's workbenches have a panel of their
 own (see [Workbenches](#workbenches)), and opening one panel closes the other. The app remembers which one was open.
 A new chat has no activity until its first message starts the session, so until then the button is greyed out and
 the panel stays hidden; it comes up on its own once the session exists, if it was open before. On a narrow window it
@@ -210,8 +215,8 @@ Install, Update and Uninstall are on each card, and **Install from a folder…**
 workbench is on in new sessions; a project can pick which ones its sessions get, in its Edit dialog.
 
 The workbench button at the right of the title bar shows or hides the workbench panel on the right of the session.
-It shows one workbench at a time; when the session has several, the name at the top of the panel switches between
-them. The panel holds only the workbench's own views, such as Dev's Changes and Tests or Protein's Structure viewer
+It shows one workbench at a time, named on the Workbench tab in the bar above it; when the session has several, the
+arrow beside the tab switches between them. The panel holds only the workbench's own views, such as Dev's Changes and Tests or Protein's Structure viewer
 and Jobs, laid out as the workbench asks: one at a time with a tab each, or all of them one under another. The button
 is greyed out when the session has no workbench. A new session's empty chat lists its workbenches' starter prompts;
 a click puts one in the message box. Panels refresh when the panel opens, after each tool call and when a turn

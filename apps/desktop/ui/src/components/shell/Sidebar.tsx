@@ -21,7 +21,7 @@ import {
   toggleCollapsed,
   useApp,
 } from "@/store/app";
-import { Mark } from "./Mark";
+import { macLights } from "./WindowButtons";
 import { ChatMenu, InlineName } from "./SessionRow";
 
 // How many of a project's chats show before "Show more".
@@ -31,7 +31,6 @@ const has = (text: string | null | undefined, q: string) => (text || "").toLower
 // The sidebar: pinned chats, then the person's sections with their projects, the projects in no section, and the
 // chats in no project. Each project lists its chats under it; every row shows only its name, with a ⋯ menu.
 export function Sidebar() {
-  const version = useApp((s) => s.info?.version);
   const projects = useApp((s) => s.projects);
   const sections = useApp((s) => s.sections);
   const chats = useApp((s) => s.chats);
@@ -66,12 +65,10 @@ export function Sidebar() {
   };
 
   return (
-    <aside aria-label="Chats and projects" className="flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2 pt-4 max-[860px]:w-[236px]">
-      <div className="flex items-center gap-[9px] px-[18px] py-0.5">
-        <Mark />
-        <span className="text-[15px] font-semibold tracking-[-.01em]">Leeway</span>
-        <span className="font-code text-[11px] text-text-3">{version ? `v${version}` : ""}</span>
-        <span className="flex-1" />
+    <aside aria-label="Chats and projects" className="flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2 max-[860px]:w-[236px]">
+      {/* The sidebar's piece of the window's title bar. On a Mac it leaves room for the traffic lights. */}
+      <div data-tauri-drag-region="deep" className={cn("flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-2", macLights() ? "pl-[30px]" : "pl-[18px]")}>
+        <h2 className="m-0 flex-1 truncate text-[13.5px] font-semibold">Conversations</h2>
         <NewMenu />
         <ViewMenu />
       </div>

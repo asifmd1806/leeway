@@ -16,7 +16,7 @@ import { ReviewBar } from "@/components/review/ReviewBar";
 import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
 import { FilesView } from "./files/FilesView";
-import { PanelFrame, PanelTitle } from "./SidePanel";
+import { PanelFrame } from "./SidePanel";
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="my-0.5 text-[12.5px] text-text-3">{children}</p>;
 
@@ -46,7 +46,7 @@ export function WorkbenchPanel() {
   return (
     <PanelFrame
       label="Workbench"
-      title={list.length > 1 && w ? <Switcher current={w} list={list} /> : <PanelTitle>{w ? w.title : "Workbench"}</PanelTitle>}
+      title={list.length > 1 && w ? <Switcher current={w} list={list} /> : null}
       tools={
         w?.panels.length ? (
           <Tip label="Refresh">
@@ -67,14 +67,9 @@ function Switcher({ current, list }: { current: WorkbenchInfo; list: WorkbenchIn
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Workbench: ${current.title}. Choose another`}
-          className="-ml-1.5 flex max-w-full items-center gap-1 rounded-sm px-1.5 py-1 text-[14px] font-semibold hover:bg-surface-2"
-        >
-          <span className="truncate">{current.title}</span>
-          <ChevronDown className="size-3.5 shrink-0 text-text-3" />
-        </button>
+        <Button variant="ghost" size="icon" aria-label={`Workbench: ${current.title}. Choose another`}>
+          <ChevronDown />
+        </Button>
       </MenuTrigger>
       <MenuContent align="start">
         {list.map((x) => (

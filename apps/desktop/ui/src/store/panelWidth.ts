@@ -1,10 +1,21 @@
-// How wide the panel on the right of a session is, when the person has dragged its edge (or widened it from the
-// Files view). Kept per panel (by its label) in this browser's storage; null is the panel's own width.
+// How wide the panels beside the chat are, when the person has dragged their edges (or widened the workbench panel
+// from the Files view): the sessions list on the left ("sessions"), the activity drawer ("activity") and each
+// workbench panel (by its label). Kept in this window's storage, so a width stays between launches; null is the
+// panel's own width.
 
 import { create } from "zustand";
 
 const KEY = "leeway-panel-width";
 export const MIN_WIDTH = 280;
+
+// The chat keeps at least this much room, whichever edge is dragged.
+export const CHAT_MIN = 480;
+
+// Each panel's narrowest and widest. A workbench panel, or anything not named here, gets MIN_WIDTH and maxWidth().
+const LIMITS: Record<string, { min: number; max: () => number }> = {
+  sessions: { min: 220, max: () => Math.min(480, window.innerWidth - CHAT_MIN - 300) },
+  activity: { min: 300, max: () => Math.min(900, window.innerWidth - CHAT_MIN) },
+};
 
 function stored(): Record<string, number> {
   try {
@@ -17,13 +28,24 @@ function stored(): Record<string, number> {
 
 export const usePanelWidth = create<{ widths: Record<string, number> }>(() => ({ widths: stored() }));
 
-// The widest the panel may be: leave the chat some room.
-export const maxWidth = () => Math.max(MIN_WIDTH, Math.min(1400, window.innerWidth - 420));
+// The widest a workbench panel may be: leave the chat some room.
+export const maxWidth = () => Math.max(MIN_WIDTH, Math.min(1400, window.innerWidth - CHAT_MIN));
 
-export function setPanelWidth(panel: string, width: number | null) {
+export function widthLimits(panel: string) {
+  const l = LIMITS[panel];
+  const min = l ? l.min : MIN_WIDTH;
+  return { min, max: Math.max(min, l ? l.max() : maxWidth()) };
+}
+
+// `room`, when given, is the widest the panel can be right now without squeezing the chat, from the window as it is
+// laid out (the other panel open or not).
+export function setPanelWidth(panel: string, width: number | null, room?: number) {
   const widths = { ...usePanelWidth.getState().widths };
   if (width == null) delete widths[panel];
-  else widths[panel] = Math.round(Math.max(MIN_WIDTH, Math.min(maxWidth(), width)));
+  else {
+    const { min, max } = widthLimits(panel);
+    widths[panel] = Math.round(Math.max(min, Math.min(max, room ?? max, width)));
+  }
   usePanelWidth.setState({ widths });
   localStorage.setItem(KEY, JSON.stringify(widths));
 }

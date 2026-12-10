@@ -1,12 +1,13 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
 import { setRightPanel, useApp } from "@/store/app";
 import { useWb } from "@/store/workbench";
-import { setPanelWidth, usePanelWidth } from "@/store/panelWidth";
+import { usePanelWidth } from "@/store/panelWidth";
 import { WorkbenchPanel } from "./Workbench";
 
 // Whether the panel on the right is showing: it is the workbench panel, so it waits for a workbench, and it doesn't
@@ -27,8 +28,8 @@ export function RightPanel() {
 // The workbench panel's frame. Its bar is the right-hand piece of the window's title bar, level with the bar over the
 // chat: `lead` (the workbench switcher), a tab for each of the workbench's panels, its own tools (Refresh), the close
 // button and, on Windows and Linux, the window's buttons. Under it, a body that scrolls, or with `fill` one that the
-// view fills and scrolls itself (Files, Terminal). Its left edge can be dragged to make it wider (double-click puts
-// it back).
+// view fills and scrolls itself (Files, Terminal). Its left edge can be dragged to trade width with the chat
+// (double-click puts it back).
 export function PanelFrame({ label, lead, tabs, tools, closeLabel, fill, children }: {
   label: string;
   lead?: ReactNode;
@@ -50,7 +51,7 @@ export function PanelFrame({ label, lead, tabs, tools, closeLabel, fill, childre
       )}
       style={width ? { width } : undefined}
     >
-      <EdgeHandle panel={label} />
+      <ResizeHandle panel={label} edge="left" label="Resize the workbench panel" />
       <div data-tauri-drag-region="deep" className="@container/bar flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pl-2 pr-1.5">
         {lead}
         {tabs.length ? <PanelTabs label={label} tabs={tabs} /> : null}
@@ -97,36 +98,3 @@ function PanelTabs({ label, tabs }: { label: string; tabs: PanelTab[] }) {
     </div>
   );
 }
-
-// The panel's left edge: drag it to resize the panel, double-click it to put the width back.
-function EdgeHandle({ panel }: { panel: string }) {
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Drag to resize the panel"
-      title="Drag to resize; double-click to reset"
-      className="absolute -left-[3px] top-0 z-10 h-full w-[6px] cursor-col-resize hover:bg-border-strong/60"
-      onDoubleClick={() => setPanelWidth(panel, null)}
-      onPointerDown={(e) => {
-        const aside = e.currentTarget.parentElement;
-        if (!aside) return;
-        e.preventDefault();
-        const x0 = e.clientX;
-        const w0 = aside.getBoundingClientRect().width;
-        const el = e.currentTarget;
-        el.setPointerCapture(e.pointerId);
-        const move = (ev: PointerEvent) => setPanelWidth(panel, w0 + (x0 - ev.clientX));
-        const up = () => {
-          el.removeEventListener("pointermove", move);
-          el.removeEventListener("pointerup", up);
-          el.removeEventListener("pointercancel", up);
-        };
-        el.addEventListener("pointermove", move);
-        el.addEventListener("pointerup", up);
-        el.addEventListener("pointercancel", up);
-      }}
-    />
-  );
-}
-

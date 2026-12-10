@@ -343,6 +343,7 @@ td.review-empty { background: var(--surface); background-image: repeating-linear
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+:root.resizing, :root.resizing * { cursor: col-resize !important; user-select: none !important; }
 :root.reduce-motion * { animation: none !important; transition: none !important; }
 :root.high-contrast[data-scheme="light"] {
   --text-2: #1e1e1e; --text-3: #383838; --border: #8f8f8f; --border-strong: #3d3d3d; --surface: #ededed;

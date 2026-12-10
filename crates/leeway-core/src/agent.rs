@@ -540,6 +540,19 @@ impl Agent {
     /// Guess the person's next message (see [`crate::suggest`]). The call's cost is counted in the meter; nothing is
     /// added to the transcript.
     pub fn suggest_next(&mut self) -> anyhow::Result<Option<String>> {
+        // The fast tier's model first (see [`crate::suggest::choose`]); the session's own if there is none, or it
+        // can't be reached or fails, since a suggestion is worth one more try but not an error.
+        if let Some(choice) = crate::suggest::choose(&self.config, &self.registry.provider_names()) {
+            let mut cfg = crate::catalog::subagent_config(&self.config, &choice);
+            let pricing = model_details(&mut cfg);
+            if let Ok(provider) = self.registry.provider(&cfg) {
+                if let Ok((text, usage)) = crate::suggest::suggest(provider.as_ref(), &cfg, &self.items, &self.meta.session_id) {
+                    self.meta.meter.account(&usage, pricing.as_ref());
+                    self.save_meta();
+                    return Ok(text);
+                }
+            }
+        }
         let (text, usage) =
             crate::suggest::suggest(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
                 .map_err(|e| anyhow::anyhow!("prompt suggestion failed: {e}"))?;

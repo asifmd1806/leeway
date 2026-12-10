@@ -96,8 +96,9 @@ export function SessionPane() {
       <Setting label="Prompt suggestions">
         <Check name="suggestions">Suggest my next message</Check>
         <Help>
-          After each turn the model guesses what you might send next and shows it in the message box. Press Tab to use it, or just type. Each suggestion is one
-          small extra model call, so it adds a little to the session’s cost.
+          After each turn the fast subagent model (Settings › Subagent models) guesses what you might send next and shows it in the message box. Press Tab to
+          use it, or just type. Each suggestion is one small extra model call, so it adds a little to the session’s cost. With no fast model set, the session’s
+          own model makes it.
         </Help>
       </Setting>
       <Setting label="Permissions">
@@ -126,3 +127,4 @@ export function SessionPane() {
     </div>
   );
 }
+

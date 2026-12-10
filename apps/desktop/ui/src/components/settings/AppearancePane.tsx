@@ -1,7 +1,5 @@
 import { useFormContext } from "react-hook-form";
 import { CHARSETS, CODE_THEMES, FONTS, OTHER, SCROLLBACK_LINES, SIZES } from "@/lib/appearance";
-import { IS_WINDOWS } from "@/lib/transport";
-import { SYSTEM_TERMINAL } from "@/components/terminal/look";
 import { TerminalPreview } from "@/components/terminal/TerminalPreview";
 import type { Form } from "./form";
 import { Check, Help, PaneHead, SegmentedField, Setting } from "./parts";
@@ -61,29 +59,26 @@ function TerminalSettings() {
   const presets = SCROLLBACK_LINES.includes(lines) || !lines ? SCROLLBACK_LINES : [...SCROLLBACK_LINES, lines].sort((a, b) => a - b);
   return (
     <>
-      <Setting>
-        <Help>
-          Terminals look like {SYSTEM_TERMINAL}: its font and colors, on this window&apos;s light or dark background. Text size follows the code size, and
-          colors that would be hard to read are darkened or lightened.
-        </Help>
+      <div className="py-3.5">
         <TerminalPreview />
-      </Setting>
-      <div className="grid grid-cols-2 gap-3.5 max-sm:grid-cols-1">
-        <Setting label="Scrollback" htmlFor="a-term-scrollback">
+      </div>
+      <div className="grid grid-cols-2 gap-3.5 border-b border-border pb-3.5 max-sm:grid-cols-1">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="a-term-scrollback" className="font-semibold">
+            Scrollback
+          </label>
           <FormSelect<Form>
             id="a-term-scrollback"
             name="terminal_scrollback"
             options={presets.map((n) => ({ value: String(n), label: `${n.toLocaleString("en-US")} lines` }))}
           />
-          <Help>How many lines each terminal keeps to scroll back through. More lines use more memory.</Help>
-        </Setting>
-        <Setting label="Character set" htmlFor="a-term-charset">
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="a-term-charset" className="font-semibold">
+            Character set
+          </label>
           <FormSelect<Form> id="a-term-charset" name="terminal_charset" options={CHARSETS.map((c) => ({ value: c.id, label: c.label }))} />
-          <Help>
-            How the terminal reads what programs print and sends what you type. Keep UTF-8 unless a program or server uses an older set.
-            {IS_WINDOWS && " Shells on this computer always use UTF-8, so another set only changes SSH hosts."}
-          </Help>
-        </Setting>
+        </div>
       </div>
     </>
   );
@@ -148,13 +143,12 @@ export function AppearancePane() {
       <PaneHead>Accessibility</PaneHead>
       <Setting>
         <Check name="high_contrast">Increase contrast</Check>
-        <Help>Darker secondary text and stronger borders, in both themes.</Help>
+        <Help>Darker text and stronger borders.</Help>
       </Setting>
       <Setting>
         <Check name="reduce_motion">Reduce motion</Check>
-        <Help>No animations: no pulsing dots, blinking cursor or sliding panels. The window also does this when the computer asks for less motion.</Help>
+        <Help>No animations or blinking cursors.</Help>
       </Setting>
-      <Help className="mt-3">Changes show straight away. Save keeps them; Cancel puts the old look back.</Help>
     </div>
   );
 }

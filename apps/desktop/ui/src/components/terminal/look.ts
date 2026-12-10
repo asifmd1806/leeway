@@ -93,7 +93,6 @@ const WINDOWS_FONT = '"Cascadia Mono", Consolas, "Courier New", monospace';
 const LINUX_FONT = "monospace";
 
 export const SYSTEM = IS_MAC ? "mac" : IS_WINDOWS ? "windows" : "linux";
-export const SYSTEM_TERMINAL = { mac: "macOS Terminal", windows: "Windows Terminal", linux: "your desktop's terminal" }[SYSTEM];
 const PALETTE = { mac: MAC, windows: WINDOWS, linux: LINUX }[SYSTEM];
 export const TERMINAL_FONT = { mac: MAC_FONT, windows: WINDOWS_FONT, linux: LINUX_FONT }[SYSTEM];
 

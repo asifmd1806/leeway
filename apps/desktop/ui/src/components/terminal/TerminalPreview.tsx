@@ -30,7 +30,7 @@ export function TerminalPreview() {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const term = new Terminal({ ...terminalLook(), cursorBlink: false, disableStdin: true, rows: 9, cols: 72, scrollback: 0 });
+    const term = new Terminal({ ...terminalLook(), cursorBlink: false, disableStdin: true, rows: 12, cols: 80, scrollback: 0 });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
@@ -38,7 +38,7 @@ export function TerminalPreview() {
     const refit = () => {
       if (!el.offsetWidth) return;
       const d = fit.proposeDimensions();
-      if (d?.cols) term.resize(d.cols, 9);
+      if (d?.cols) term.resize(d.cols, 12);
     };
     const off = onAppearance(() => {
       const n = terminalLook();
@@ -60,8 +60,8 @@ export function TerminalPreview() {
   }, []);
 
   return (
-    <div aria-label="Terminal preview" className="overflow-hidden rounded-md border border-border bg-bg px-2.5 py-2">
-      <div ref={box} aria-hidden className="pointer-events-none" />
+    <div aria-label="Terminal preview" className="overflow-hidden rounded-md border border-border bg-bg px-3.5 py-3">
+      <div ref={box} aria-hidden className="pointer-events-none min-h-[200px]" />
     </div>
   );
 }

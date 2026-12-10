@@ -174,7 +174,7 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
               onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
               className={cn(
-                "group/tab flex h-7 min-w-[64px] max-w-[160px] shrink cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 pr-1 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+                "group/tab flex h-7 min-w-[100px] max-w-[160px] shrink cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 pr-1 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
                 on && "bg-surface-2 text-text",
               )}
             >

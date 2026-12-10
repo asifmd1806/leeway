@@ -119,6 +119,12 @@ Keys in the full-screen view:
 | Up, Down | Recall earlier messages. |
 | PageUp, PageDown | Scroll the conversation. |
 | Ctrl-A, Ctrl-E, Ctrl-U | Start of line, end of line, clear the input. |
+| Tab | Put the greyed-out suggestion in the empty input, to send or edit. |
+
+With prompt suggestions on (the desktop app's Settings > Session > Prompt suggestions, kept in
+`~/.leeway/desktop.json`), a likely next message shows greyed out in the empty input after each reply. It is made by
+the same model the app uses for it, by default the fast subagent model (see
+[Desktop app](desktop.md#session-settings)). The line-by-line display has no suggestions.
 
 In the line-by-line display, Ctrl-C stops the current turn and a second press quits.
 

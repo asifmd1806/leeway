@@ -114,7 +114,7 @@ fn serve_a_session_over_http() {
     assert_eq!(st, 200, "{saved}");
     let saved: Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved["settings"]["appearance"], json!({"theme": "dark", "chat_font": "inter", "chat_size": 16, "code_font": "My Mono", "code_size": 14, "code_light": "mono", "code_dark": "vivid", "line_spacing": "normal", "reduce_motion": false, "high_contrast": false}));
-    assert_eq!(saved["settings"]["session"], json!({"transcript": "verbose", "width": "wide", "suggestions": false, "titles": true, "archive_after_days": 0}));
+    assert_eq!(saved["settings"]["session"], json!({"transcript": "verbose", "width": "wide", "suggestions": false, "suggestion_model": "", "titles": true, "archive_after_days": 0}));
 
     let (st, e) = fetch(addr, "POST", "/api/nope", &ok, "{}");
     assert_eq!(st, 400);

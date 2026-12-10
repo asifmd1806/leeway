@@ -1,6 +1,10 @@
 //! Prompt suggestions: after a reply, one short call guesses the message the person is likely to send next, for the
 //! app to offer in the empty message box. Off unless the app turns it on, because each guess is a model call.
+//!
+//! The guess is a small job, so it goes to a cheaper model than the session's when there is one: the fast subagent
+//! tier's model unless the person picked another (see [`choose`]). The session's own model is the fallback.
 
+use crate::catalog::{split_model, Tier, TierChoice};
 use crate::item::Item;
 use crate::provider::{Provider, ProviderError, Request, Usage};
 
@@ -8,6 +12,26 @@ pub const SUGGEST_PROMPT: &str = "Below is the end of a session between a person
 message the person is most likely to type, in their voice: a short, concrete instruction or question that follows \
 from the agent's last reply (for example \"run the tests\" or \"commit this\"). Reply with that message only, under \
 15 words, without quotes. If there is no clear next step, reply NONE.";
+
+/// What `model` (the person's choice in Settings) asks for: `""` the fast tier's model, `"session"` the session's own,
+/// or `"provider/model"`. None means the session's own model (also when the fast tier has no model, or the choice is
+/// the session's model anyway).
+pub fn choose(config: &crate::Config, model: &str, providers: &[String]) -> Option<TierChoice> {
+    let model = model.trim();
+    let choice = match model {
+        "session" => return None,
+        "" => {
+            let t = config.model_tiers.get(Tier::Fast)?;
+            let (provider, model) = split_model(&t.model, &config.provider, providers);
+            TierChoice { provider, model, reasoning_effort: t.reasoning_effort.clone(), assigned: true }
+        }
+        m => {
+            let (provider, model) = split_model(m, &config.provider, providers);
+            TierChoice { provider, model, reasoning_effort: None, assigned: true }
+        }
+    };
+    (choice.provider != config.provider || choice.model != config.model).then_some(choice)
+}
 
 /// Where the recent part of `items` starts: about `chars` characters from the end, at a message from the person if
 /// one is that close.
@@ -70,6 +94,22 @@ pub fn suggest(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fast_tier_or_the_picked_model_is_asked_before_the_session_s() {
+        let providers = vec!["openai".to_string(), "groq".to_string()];
+        let mut cfg = crate::Config { provider: "openai".into(), model: "big".into(), ..Default::default() };
+        // No fast tier: the session's model.
+        assert_eq!(choose(&cfg, "", &providers), None);
+        cfg.model_tiers.set(Tier::Fast, Some(crate::catalog::TierModel { model: "groq/small".into(), reasoning_effort: Some("low".into()) }));
+        let c = choose(&cfg, "", &providers).unwrap();
+        assert_eq!((c.provider.as_str(), c.model.as_str(), c.reasoning_effort.as_deref()), ("groq", "small", Some("low")));
+        let c = choose(&cfg, "openai/mini", &providers).unwrap();
+        assert_eq!((c.provider.as_str(), c.model.as_str()), ("openai", "mini"));
+        assert_eq!(choose(&cfg, "session", &providers), None);
+        // Picking the session's own model is the same as no choice.
+        assert_eq!(choose(&cfg, "openai/big", &providers), None);
+    }
 
     #[test]
     fn answers_are_cleaned() {

@@ -2,6 +2,9 @@ import { PERMS } from "@/lib/permissions";
 import type { Form } from "./form";
 import { Check, Choices, Help, SegmentedField, Setting } from "./parts";
 import { FormSelect } from "@/components/ui/select";
+import { useFormContext } from "react-hook-form";
+import { useApp } from "@/store/app";
+import { choices } from "./TiersPane";
 
 const Mini = ({ children }: { children: React.ReactNode }) => (
   <svg className="mini" viewBox="0 0 160 92" aria-hidden="true">
@@ -96,10 +99,11 @@ export function SessionPane() {
       <Setting label="Prompt suggestions">
         <Check name="suggestions">Suggest my next message</Check>
         <Help>
-          After each turn the model guesses what you might send next and shows it in the message box. Press Tab to use it, or just type. Each suggestion is one
+          After each turn a model guesses what you might send next and shows it in the message box. Press Tab to use it, or just type. Each suggestion is one
           small extra model call, so it adds a little to the session’s cost.
         </Help>
       </Setting>
+      <SuggestionModel />
       <Setting label="Permissions">
         <Choices name="perm" label="Permissions" cols={3} options={PERMS.map((p) => ({ value: p.value, title: p.title, help: p.help }))} />
         <Help>
@@ -124,5 +128,32 @@ export function SessionPane() {
         </Help>
       </Setting>
     </div>
+  );
+}
+
+// Which model makes the suggestions. A guess at the next message is a small job, so it starts on the fast subagent
+// model; the session's own model answers when that tier has none or its model fails.
+function SuggestionModel() {
+  const info = useApp((s) => s.info);
+  const { watch } = useFormContext<Form>();
+  const on = watch("suggestions");
+  const value = watch("suggestion_model").trim();
+  const fast = watch("tier_fast").trim();
+  const list = info ? choices(info) : [];
+  // A model picked before (from a provider no longer added) stays choosable rather than vanishing.
+  if (value && value !== "session" && !list.some((c) => c.value === value)) list.unshift({ value, label: value.split("/").slice(1).join("/") || value, hint: "Not in the picker" });
+  const options = [
+    { value: "", label: "The fast subagent model", hint: fast ? fast.split("/").slice(1).join("/") || fast : "Not set, so the session’s model" },
+    { value: "session", label: "The session’s model" },
+    ...list,
+  ];
+  return (
+    <Setting label="Suggestion model" htmlFor="s-suggest-model">
+      <FormSelect<Form> id="s-suggest-model" name="suggestion_model" className="w-[280px] max-w-full self-start" options={options} disabled={!on} />
+      <Help>
+        The model that guesses your next message. The fast subagent model (Settings › Subagent models) is usually much cheaper than the session’s. If the
+        model you pick can’t be reached, the session’s own model makes the suggestion.
+      </Help>
+    </Setting>
   );
 }

@@ -471,6 +471,7 @@ pub struct Backend {
     next_id: AtomicU64,
     approve: Arc<std::sync::atomic::AtomicU8>,
     suggest: Arc<AtomicBool>,
+    suggest_model: Arc<Mutex<String>>,
     titles: Arc<AtomicBool>,
     keys: Mutex<KeyStore>,
     signing_in: Arc<AtomicBool>,
@@ -629,6 +630,7 @@ impl Backend {
             next_id: AtomicU64::new(0),
             approve: Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8())),
             suggest: Arc::new(AtomicBool::new(settings.session.suggestions)),
+            suggest_model: Arc::new(Mutex::new(settings.session.suggestion_model.clone())),
             titles: Arc::new(AtomicBool::new(settings.session.titles)),
             keys: Mutex::new(keys),
             signing_in: Arc::new(AtomicBool::new(false)),
@@ -769,6 +771,9 @@ impl Backend {
         s.save(&home()).map_err(err)?;
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
+        if let Ok(mut m) = self.suggest_model.lock() {
+            m.clone_from(&s.session.suggestion_model);
+        }
         self.titles.store(s.session.titles, Ordering::SeqCst);
         self.archive_inactive(s.session.archive_after_days)?;
         if !keys.is_empty() {
@@ -1068,6 +1073,7 @@ impl Backend {
             approve: self.approve.clone(),
             mode: Mutex::new(None),
             suggest: self.suggest.clone(),
+            suggest_model: self.suggest_model.clone(),
             titles: self.titles.clone(),
             busy: AtomicBool::new(false),
             activity: Mutex::new(None),

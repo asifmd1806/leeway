@@ -3,6 +3,9 @@
 //!
 //! Keys: Enter sends, Ctrl-J or Alt-Enter adds a line, Esc interrupts the current step, Ctrl-C interrupts (or clears
 //! the box, or quits when it's empty), Ctrl-D quits, PageUp/PageDown scroll, Up/Down recall earlier messages.
+//!
+//! With Settings > Session > Prompt suggestions on (the same setting as the desktop app's), a likely next message shows
+//! greyed out in the empty box after each reply; Tab puts it in the box to send or edit.
 
 use leeway_core::{Agent, Event, RunStatus};
 use ratatui::crossterm::event::{self, Event as TermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -53,6 +56,8 @@ pub enum Msg {
     Error(String),
     /// A job finished; carries the status line.
     Idle(String),
+    /// A likely next message, with the status line counting its cost.
+    Suggestion(String, String),
 }
 
 /// What a key press asks for.
@@ -74,6 +79,8 @@ pub struct App {
     pub scroll: usize,
     pub title: String,
     pub status: String,
+    /// A likely next message, shown greyed out while the box is empty (Tab uses it).
+    pub suggestion: Option<String>,
     history: Vec<String>,
     recall: Option<usize>,
     tick: usize,
@@ -171,6 +178,7 @@ impl App {
             scroll: 0,
             title,
             status,
+            suggestion: None,
             history: vec![],
             recall: None,
             tick: 0,
@@ -207,6 +215,13 @@ impl App {
                 self.close();
                 self.busy = false;
                 self.status = status;
+            }
+            // One that arrives after the next message went out is about a turn that is over.
+            Msg::Suggestion(text, status) => {
+                self.status = status;
+                if !self.busy {
+                    self.suggestion = Some(text);
+                }
             }
         }
     }
@@ -277,6 +292,10 @@ impl App {
             }
             KeyCode::Char('d') if ctrl && self.input.is_empty() => return Action::Quit,
             KeyCode::Esc if self.busy => return Action::Interrupt,
+            KeyCode::Tab if self.input.is_empty() && self.suggestion.is_some() => {
+                let s = self.suggestion.take().unwrap_or_default();
+                self.set_input(s);
+            }
             KeyCode::Char('j') if ctrl => self.insert('\n'),
             KeyCode::Enter if alt || k.modifiers.contains(KeyModifiers::SHIFT) => self.insert('\n'),
             KeyCode::Enter => {
@@ -286,6 +305,7 @@ impl App {
                 }
                 self.history.push(text.clone());
                 self.recall = None;
+                self.suggestion = None;
                 self.set_input(String::new());
                 self.scroll = 0;
                 return Action::Run(text);
@@ -372,12 +392,26 @@ impl App {
         let bar_text = format!("{state}{} {}{more}", self.title, self.status.trim_start_matches("[harness] "));
         f.render_widget(Paragraph::new(bar_text).style(Style::default().add_modifier(Modifier::REVERSED)), bar);
 
-        let hint = if self.busy { " Message (sent when this step ends: Esc to interrupt) " } else { " Message (Enter sends, Ctrl-J new line, /help) " };
+        let suggested = self.suggestion.as_deref().filter(|_| self.input.is_empty() && !self.busy);
+        let hint = if self.busy {
+            " Message (sent when this step ends: Esc to interrupt) "
+        } else if suggested.is_some() {
+            " Message (Tab uses the suggestion, Enter sends, /help) "
+        } else {
+            " Message (Enter sends, Ctrl-J new line, /help) "
+        };
         let block = Block::default().borders(Borders::ALL).title(hint);
         let inner_w = bottom.width.saturating_sub(2) as usize;
         let wrapped = wrap(&self.input, inner_w.saturating_sub(2));
         let skip = wrapped.len().saturating_sub(input_lines as usize);
-        let text: Vec<Line> = wrapped.iter().skip(skip).map(|l| Line::from(l.clone())).collect();
+        let text: Vec<Line> = match suggested {
+            // Greyed out on the first line only, cut to fit, so the box keeps its size.
+            Some(s) => {
+                let first = wrap(s.lines().next().unwrap_or(""), inner_w.saturating_sub(2)).into_iter().next().unwrap_or_default();
+                vec![Line::from(Span::styled(first, Style::default().fg(Color::DarkGray)))]
+            }
+            None => wrapped.iter().skip(skip).map(|l| Line::from(l.clone())).collect(),
+        };
         f.render_widget(Paragraph::new(text).block(block), bottom);
 
         // Put the cursor where the next character goes.
@@ -389,7 +423,14 @@ impl App {
     }
 }
 
-const HELP: &str = "/status   tokens, cost and time so far\n/context  where the editable transcript is\n/undo     take back your last message and the file changes after it\n/compact  replace older turns with a summary\n/clear    clear the screen (the conversation is kept)\n/exit     quit\nKeys: Enter sends, Ctrl-J new line, Esc interrupts, PageUp/PageDown scroll, Up recalls, Ctrl-D quits.";
+/// The prompt-suggestion setting (the desktop app's Settings > Session), read again after each turn so a change there
+/// applies here too. None when suggestions are off.
+fn suggestion_model() -> Option<String> {
+    let s = leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).normalized();
+    s.session.suggestions.then_some(s.session.suggestion_model)
+}
+
+const HELP: &str = "/status   tokens, cost and time so far\n/context  where the editable transcript is\n/undo     take back your last message and the file changes after it\n/compact  replace older turns with a summary\n/clear    clear the screen (the conversation is kept)\n/exit     quit\nKeys: Enter sends, Ctrl-J new line, Tab uses a suggestion, Esc interrupts, PageUp/PageDown scroll, Up recalls, Ctrl-D quits.";
 
 /// Run the agent's jobs on this thread until the screen goes away.
 fn worker(mut agent: Agent, jobs: Receiver<Job>, out: Sender<Msg>) {
@@ -399,9 +440,13 @@ fn worker(mut agent: Agent, jobs: Receiver<Job>, out: Sender<Msg>) {
     });
     let status = |a: &Agent| a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
     for job in jobs {
+        let mut replied = false;
         let msg = match job {
             Job::Submit(text) => match agent.submit(&text, vec![]) {
-                Ok((RunStatus::Replied, _)) => None,
+                Ok((RunStatus::Replied, _)) => {
+                    replied = true;
+                    None
+                }
                 Ok((RunStatus::Interrupted, _)) => Some(Msg::Info("interrupted".into())),
                 Ok((other, summary)) => Some(Msg::Error(format!("[{}] {summary}", other.as_str()))),
                 Err(e) => Some(Msg::Error(format!("{e:#}"))),
@@ -429,6 +474,12 @@ fn worker(mut agent: Agent, jobs: Receiver<Job>, out: Sender<Msg>) {
             let _ = out.send(m);
         }
         let _ = out.send(Msg::Idle(status(&agent)));
+        // The box is free while the guess is made; a failure only skips it.
+        if let Some(model) = replied.then(suggestion_model).flatten() {
+            if let Ok(Some(text)) = agent.suggest_next(&model) {
+                let _ = out.send(Msg::Suggestion(text, status(&agent)));
+            }
+        }
     }
 }
 
@@ -582,6 +633,35 @@ mod tests {
         assert_eq!(app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)), Action::None);
         assert_eq!(app.input, "");
         assert_eq!(app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)), Action::Quit);
+    }
+
+    fn screen(app: &mut App) -> String {
+        let mut t = ratatui::Terminal::new(TestBackend::new(60, 12)).unwrap();
+        t.draw(|f| app.draw(f)).unwrap();
+        t.backend().buffer().content().iter().map(|c| c.symbol()).collect::<Vec<_>>().chunks(60).map(|r| r.concat() + "\n").collect()
+    }
+
+    #[test]
+    fn a_suggestion_shows_in_the_empty_box_and_tab_uses_it() {
+        let mut app = App::new("m".into(), "s".into());
+        app.on_msg(Msg::Suggestion("Run the tests".into(), "s2".into()));
+        assert_eq!(app.status, "s2");
+        let s = screen(&mut app);
+        assert!(s.contains("│Run the tests"), "{s}");
+        assert!(s.contains("Tab uses the suggestion"), "{s}");
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!((app.input.as_str(), app.cursor, app.suggestion.is_none()), ("Run the tests", 13, true));
+        app.on_key(key(KeyCode::Char('!')));
+        assert_eq!(app.on_key(key(KeyCode::Enter)), Action::Run("Run the tests!".into()));
+        // Typing hides it; sending drops it; one that comes in while a step runs is stale.
+        app.suggestion = Some("Commit".into());
+        app.on_key(key(KeyCode::Char('x')));
+        assert!(!screen(&mut app).contains("Commit"));
+        app.on_key(key(KeyCode::Enter));
+        assert!(app.suggestion.is_none());
+        app.busy = true;
+        app.on_msg(Msg::Suggestion("Late".into(), "s3".into()));
+        assert!(app.suggestion.is_none());
     }
 
     #[test]

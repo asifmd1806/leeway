@@ -163,7 +163,11 @@ Settings > Session has the choices about sessions:
   long code lines and tables.
 - **Prompt suggestions:** off by default. When on, after each finished turn the model is asked for a likely next
   message, which shows greyed out in the empty message box; Tab takes it, typing anything ignores it. Each
-  suggestion is one small extra model call on the session's model, counted in the session's cost.
+  suggestion is one small extra model call, counted in the session's cost. **Suggestion model** picks the model
+  that makes them: the fast subagent model (the default; see [Subagents](subagents.md)), the session's own, or any
+  model in the picker. With no fast model set, the session's model makes them; if the picked model can't be reached
+  or fails, the session's model makes that suggestion instead. The terminal's full-screen view follows the same
+  settings.
 - **Permissions:** Auto-approve (the default), Bypass all permissions or Ask every time, as in the message box's
   picker. Auto-approve's check is one small model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder; there is no sandbox.
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are

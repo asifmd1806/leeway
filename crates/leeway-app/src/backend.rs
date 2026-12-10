@@ -2204,14 +2204,20 @@ impl Backend {
         Ok((place, title, None))
     }
 
-    /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells.
+    /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells. Settings >
+    /// Appearance > Terminal decide how much of its output is kept, and a terminal in UTF-8 gets a UTF-8 locale when
+    /// the app has none.
     pub fn terminal_open(&self, project: Option<&str>, cols: u16, rows: u16) -> Res<TerminalInfo> {
         let (place, title, project) = self.terminal_place(project)?;
-        self.terminals.open(&place, &title, project, Size { cols, rows }, &Shell::default())
+        let look = DesktopSettings::load(&home()).normalized().appearance;
+        let shell = Shell { locale: (look.terminal_charset == "utf-8").then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
+        let keep = crate::terminals::kept_bytes(look.terminal_scrollback);
+        self.terminals.open(&place, &title, project, Size { cols, rows }, &shell, keep)
     }
 
-    pub fn terminal_write(&self, id: u64, data: &str) -> Res<()> {
-        self.terminals.write(id, data)
+    /// Type into a terminal; `charset` is the terminal's character set (Settings > Appearance > Terminal).
+    pub fn terminal_write(&self, id: u64, data: &str, charset: Option<&str>) -> Res<()> {
+        self.terminals.write(id, data, charset)
     }
 
     pub fn terminal_resize(&self, id: u64, cols: u16, rows: u16) -> Res<()> {
@@ -2380,6 +2386,8 @@ impl Backend {
         struct TermWrite {
             id: u64,
             data: String,
+            #[serde(default)]
+            charset: Option<String>,
         }
         #[derive(Deserialize)]
         struct TermSize {
@@ -2607,7 +2615,7 @@ impl Backend {
             }
             "terminal_write" => {
                 let a: TermWrite = arg(&args)?;
-                out(self.terminal_write(a.id, &a.data)?)
+                out(self.terminal_write(a.id, &a.data, a.charset.as_deref())?)
             }
             "terminal_resize" => {
                 let a: TermSize = arg(&args)?;

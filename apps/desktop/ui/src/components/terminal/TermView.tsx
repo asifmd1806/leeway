@@ -1,66 +1,12 @@
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal, type ITheme } from "@xterm/xterm";
+import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
-import { invoke, IS_MAC } from "@/lib/transport";
+import { onAppearance } from "@/lib/appearance";
+import { invoke, IS_MAC, IS_WINDOWS } from "@/lib/transport";
 import type { TerminalInfo } from "@/lib/types";
 import { attach, decode, resize, sendKeys, type Chunk } from "@/store/terminal";
-
-// ANSI colours that read on the app's light and dark backgrounds. The rest of the theme (background, text, cursor,
-// selection) comes from the app's own colours, so the terminal follows Settings > Appearance.
-const LIGHT: ITheme = {
-  black: "#1f1f1f",
-  red: "#b3261e",
-  green: "#2e7d32",
-  yellow: "#8a6100",
-  blue: "#1f5fbf",
-  magenta: "#8e3fa6",
-  cyan: "#0e7480",
-  white: "#5c5c5c",
-  brightBlack: "#7a7a7a",
-  brightRed: "#d93025",
-  brightGreen: "#388e3c",
-  brightYellow: "#a87700",
-  brightBlue: "#2f6fdf",
-  brightMagenta: "#a54cbf",
-  brightCyan: "#11929d",
-  brightWhite: "#111111",
-};
-
-const DARK: ITheme = {
-  black: "#2a2a2a",
-  red: "#f28b82",
-  green: "#81c995",
-  yellow: "#fdd663",
-  blue: "#8ab4f8",
-  magenta: "#d7aefb",
-  cyan: "#78d9ec",
-  white: "#d0d0d0",
-  brightBlack: "#767676",
-  brightRed: "#f6aea9",
-  brightGreen: "#a8dab5",
-  brightYellow: "#fde293",
-  brightBlue: "#aecbfa",
-  brightMagenta: "#e9d2fd",
-  brightCyan: "#a1e4f2",
-  brightWhite: "#ffffff",
-};
-
-const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-function look() {
-  const dark = document.documentElement.dataset.scheme === "dark";
-  const theme: ITheme = {
-    background: cssVar("--bg") || (dark ? "#0e0e0e" : "#ffffff"),
-    foreground: cssVar("--text") || (dark ? "#ececec" : "#111111"),
-    cursor: cssVar("--text"),
-    cursorAccent: cssVar("--bg"),
-    selectionBackground: cssVar("--select"),
-    ...(dark ? DARK : LIGHT),
-  };
-  const size = parseFloat(cssVar("--size-code")) || 13;
-  return { theme, fontFamily: cssVar("--font-code") || "monospace", fontSize: size };
-}
+import { Charset, charsetFor, terminalLook } from "./look";
 
 // One terminal, drawn by xterm.js. It stays mounted while the drawer is hidden or another tab is showing, so its
 // screen and scrollback are kept; `visible` refits it to its box and gives it the keyboard.
@@ -71,11 +17,8 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const l = look();
     const term = new Terminal({
-      ...l,
-      cursorBlink: true,
-      scrollback: 5000,
+      ...terminalLook(),
       macOptionIsMeta: true,
       allowTransparency: false,
       cols: t.cols,
@@ -95,19 +38,22 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
       }
     };
 
-    // Output: queued until the backend's buffer has been written, then only what the buffer didn't hold.
+    // Output: queued until the backend's buffer has been written, then only what the buffer didn't hold, read in the
+    // terminal's character set.
+    const charset = new Charset();
+    charset.use(charsetFor(t));
     let have = -1;
     const queue: Chunk[] = [];
     const write = (c: Chunk) => {
       if (c.end <= have) return;
       const start = c.end - c.data.length;
-      term.write(start < have ? c.data.subarray(have - start) : c.data);
+      term.write(charset.read(start < have ? c.data.subarray(have - start) : c.data));
       have = c.end;
     };
     const detach = attach(t.id, (c) => (have < 0 ? queue.push(c) : write(c)));
     void invoke<{ data: string; end: number }>("terminal_buffer", { id: t.id })
       .then((b) => {
-        term.write(decode(b.data));
+        term.write(charset.read(decode(b.data)));
         have = b.end;
       })
       .catch(() => {
@@ -115,13 +61,17 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
       })
       .finally(() => queue.splice(0).forEach(write));
 
-    // Ctrl+` belongs to the window (show or hide the drawer); Ctrl+Shift+C copies on Windows and Linux.
+    // Ctrl+` belongs to the window (show or hide the drawer). Copying is each system's own: Cmd+C on a Mac (the
+    // browser's), Ctrl+Shift+C on Windows and Linux, and on Windows also Ctrl+C while text is selected, as in Windows
+    // Terminal (without a selection it stops the running program).
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
       if ((e.ctrlKey || e.metaKey) && e.code === "Backquote") return false;
-      if (!IS_MAC && e.ctrlKey && e.shiftKey && e.code === "KeyC") {
+      const copy = !IS_MAC && e.ctrlKey && e.code === "KeyC" && (e.shiftKey || (IS_WINDOWS && term.hasSelection()));
+      if (copy) {
         const sel = term.getSelection();
         if (sel) void navigator.clipboard?.writeText(sel).catch(() => {});
+        if (!e.shiftKey) term.clearSelection();
         return false;
       }
       return true;
@@ -129,30 +79,27 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     const data = term.onData((d) => sendKeys(t.id, d));
     const sized = term.onResize(({ cols, rows }) => resize(t.id, cols, rows));
 
-    // Follow the app's theme and code font as Settings change them.
+    // Follow Settings > Appearance as it changes (the dialog applies each change as it is made): light or dark,
+    // contrast, motion, code size, and the Terminal section's scrollback and character set.
     const restyle = () => {
-      const n = look();
+      const n = terminalLook();
       term.options.theme = n.theme;
-      if (term.options.fontFamily !== n.fontFamily) term.options.fontFamily = n.fontFamily;
-      if (term.options.fontSize !== n.fontSize) term.options.fontSize = n.fontSize;
+      for (const k of ["fontFamily", "fontSize", "minimumContrastRatio", "cursorStyle", "cursorBlink", "scrollback"] as const) {
+        if (term.options[k] !== n[k]) (term.options as Record<string, unknown>)[k] = n[k];
+      }
+      charset.use(charsetFor(t));
       refit();
     };
-    const mo = new MutationObserver(restyle);
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-scheme", "data-theme", "style", "class"] });
+    const off = onAppearance(restyle);
     const ro = new ResizeObserver(refit);
     ro.observe(el);
-    // The bundled code font may load after the terminal measured its cells.
-    void document.fonts?.ready.then(() => {
-      term.options.fontFamily = look().fontFamily;
-      refit();
-    });
     refit();
 
     return () => {
       detach();
       data.dispose();
       sized.dispose();
-      mo.disconnect();
+      off();
       ro.disconnect();
       live.current = null;
       term.dispose();

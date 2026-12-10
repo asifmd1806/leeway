@@ -31,6 +31,27 @@ impl Size {
 #[derive(Clone, Debug, Default)]
 pub struct Shell {
     pub program: Option<String>,
+    /// `LANG` for the shell when the app's own environment names no locale (none of `LC_ALL`, `LC_CTYPE` or `LANG`
+    /// set), as a Mac's Terminal does: an app opened from Finder or the Dock gets no locale, and its shell would then
+    /// print anything past ASCII as escapes. See [`utf8_locale`].
+    pub locale: Option<String>,
+}
+
+/// A UTF-8 locale every computer of the kind has: `en_US.UTF-8` on a Mac, `C.UTF-8` elsewhere. None on Windows,
+/// where shells don't read it.
+pub fn utf8_locale() -> Option<String> {
+    if cfg!(windows) {
+        None
+    } else if cfg!(target_os = "macos") {
+        Some("en_US.UTF-8".into())
+    } else {
+        Some("C.UTF-8".into())
+    }
+}
+
+/// Whether the environment names a locale already.
+fn has_locale(var: impl Fn(&str) -> Option<String>) -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"].iter().any(|k| var(k).is_some_and(|v| !v.trim().is_empty()))
 }
 
 /// A running shell: what it prints comes out of `reader`, what is typed goes into `writer`.
@@ -88,6 +109,11 @@ pub fn spawn(place: &Place, size: Size, shell: &Shell) -> io::Result<Terminal> {
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "Leeway");
+    if let Some(lang) = shell.locale.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        if !has_locale(|k| std::env::var(k).ok()) {
+            cmd.env("LANG", lang);
+        }
+    }
     let child = pair.slave.spawn_command(cmd).map_err(|e| match &place.host {
         Host::Ssh { .. } => other(format!("couldn't start ssh ({e}); is the OpenSSH client installed?")),
         Host::Local => other(e),
@@ -152,7 +178,7 @@ mod tests {
     fn a_local_shell_runs_in_the_folder_and_ends() {
         let dir = tempfile::tempdir().unwrap();
         let place = Place::local(dir.path());
-        let mut t = spawn(&place, Size { cols: 80, rows: 24 }, &Shell { program: Some("/bin/sh".into()) }).unwrap();
+        let mut t = spawn(&place, Size { cols: 80, rows: 24 }, &Shell { program: Some("/bin/sh".into()), ..Default::default() }).unwrap();
         t.resizer.resize(Size { cols: 100, rows: 30 }).unwrap();
         t.writer.write_all(b"pwd; stty size; exit 7\n").unwrap();
         t.writer.flush().unwrap();
@@ -183,6 +209,14 @@ mod tests {
             }
         }
         panic!("the shell's output was {seen:?}");
+    }
+
+    #[test]
+    fn a_locale_is_only_filled_in_when_none_is_set() {
+        assert!(!has_locale(|_| None));
+        assert!(!has_locale(|k| (k == "LANG").then(|| " ".into())));
+        assert!(has_locale(|k| (k == "LC_CTYPE").then(|| "UTF-8".into())));
+        assert!(utf8_locale().is_some_and(|l| l.ends_with(".UTF-8")));
     }
 
     #[test]

@@ -16,6 +16,10 @@ export interface Appearance {
   line_spacing: Leading;
   reduce_motion: boolean;
   high_contrast: boolean;
+  /** Lines a terminal keeps to scroll back through. */
+  terminal_scrollback: number;
+  /** The terminal's character set, a WHATWG encoding name such as "utf-8". */
+  terminal_charset: string;
 }
 
 export interface SessionPrefs {

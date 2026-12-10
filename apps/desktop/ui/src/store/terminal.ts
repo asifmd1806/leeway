@@ -8,6 +8,7 @@
 // bytes the terminal had printed through it).
 
 import { create } from "zustand";
+import { charsetFor } from "../components/terminal/look";
 import { invoke } from "../lib/transport";
 import type { TerminalEvent, TerminalInfo } from "../lib/types";
 import { toast } from "./toast";
@@ -50,7 +51,8 @@ export function onTerminalEvent(ev: TerminalEvent) {
 
 // ---- typing and sizes ----------------------------------------------------------------------------------------------
 
-// Keys go out in order, a few milliseconds' worth at a time, so a paste or fast typing is not one request per key.
+// Keys go out in order, a few milliseconds' worth at a time, so a paste or fast typing is not one request per key. The
+// backend sends them on in the terminal's character set (Settings > Appearance > Terminal).
 const typed = new Map<number, string>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let chain: Promise<unknown> = Promise.resolve();
@@ -63,7 +65,9 @@ export function sendKeys(id: number, data: string) {
     const batch = [...typed];
     typed.clear();
     for (const [tid, text] of batch) {
-      chain = chain.then(() => invoke("terminal_write", { id: tid, data: text })).catch(() => {});
+      const t = useTerm.getState().list.find((x) => x.id === tid);
+      const charset = t ? charsetFor(t) : "utf-8";
+      chain = chain.then(() => invoke("terminal_write", { id: tid, data: text, charset })).catch(() => {});
     }
   }, 4);
 }

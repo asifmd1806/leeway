@@ -1,5 +1,8 @@
 import { useFormContext } from "react-hook-form";
-import { CODE_THEMES, FONTS, OTHER, SIZES } from "@/lib/appearance";
+import { CHARSETS, CODE_THEMES, FONTS, OTHER, SCROLLBACK_LINES, SIZES } from "@/lib/appearance";
+import { IS_WINDOWS } from "@/lib/transport";
+import { SYSTEM_TERMINAL } from "@/components/terminal/look";
+import { TerminalPreview } from "@/components/terminal/TerminalPreview";
 import type { Form } from "./form";
 import { Check, Help, PaneHead, SegmentedField, Setting } from "./parts";
 import { FormSelect } from "@/components/ui/select";
@@ -49,6 +52,40 @@ function CodeSample({ scheme, code }: { scheme: "light" | "dark"; code: string }
         </code>
       </pre>
     </div>
+  );
+}
+
+function TerminalSettings() {
+  const { watch } = useFormContext<Form>();
+  const lines = parseInt(watch("terminal_scrollback"), 10);
+  const presets = SCROLLBACK_LINES.includes(lines) || !lines ? SCROLLBACK_LINES : [...SCROLLBACK_LINES, lines].sort((a, b) => a - b);
+  return (
+    <>
+      <Setting>
+        <Help>
+          Terminals look like {SYSTEM_TERMINAL}: its font and colors, on this window&apos;s light or dark background. Text size follows the code size, and
+          colors that would be hard to read are darkened or lightened.
+        </Help>
+        <TerminalPreview />
+      </Setting>
+      <div className="grid grid-cols-2 gap-3.5 max-sm:grid-cols-1">
+        <Setting label="Scrollback" htmlFor="a-term-scrollback">
+          <FormSelect<Form>
+            id="a-term-scrollback"
+            name="terminal_scrollback"
+            options={presets.map((n) => ({ value: String(n), label: `${n.toLocaleString("en-US")} lines` }))}
+          />
+          <Help>How many lines each terminal keeps to scroll back through. More lines use more memory.</Help>
+        </Setting>
+        <Setting label="Character set" htmlFor="a-term-charset">
+          <FormSelect<Form> id="a-term-charset" name="terminal_charset" options={CHARSETS.map((c) => ({ value: c.id, label: c.label }))} />
+          <Help>
+            How the terminal reads what programs print and sends what you type. Keep UTF-8 unless a program or server uses an older set.
+            {IS_WINDOWS && " Shells on this computer always use UTF-8, so another set only changes SSH hosts."}
+          </Help>
+        </Setting>
+      </div>
+    </>
   );
 }
 
@@ -106,6 +143,8 @@ export function AppearancePane() {
           <CodeSample scheme="dark" code={dark} />
         </Setting>
       </div>
+      <PaneHead>Terminal</PaneHead>
+      <TerminalSettings />
       <PaneHead>Accessibility</PaneHead>
       <Setting>
         <Check name="high_contrast">Increase contrast</Check>

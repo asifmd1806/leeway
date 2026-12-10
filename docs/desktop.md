@@ -342,10 +342,12 @@ session without the Dev workbench has no terminals.
   shell. Up to 16 terminals can run at once.
 - **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
   is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
-  last megabyte of output.
+  recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB).
 - **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only Ctrl+\` stays the window's. On
-  Windows and Linux, Ctrl+Shift+C copies the selection; pasting is the usual Ctrl+V (Cmd+V on a Mac).
-- **Looks:** the terminal uses the app's theme and the code font and size from Settings > Appearance.
+  Windows and Linux, Ctrl+Shift+C copies the selection, and on Windows Ctrl+C does too while text is selected (as in
+  Windows Terminal; with nothing selected it stops the program); pasting is the usual Ctrl+V (Cmd+V on a Mac).
+- **Looks:** like the computer's own terminal app, on the window's light or dark background. See
+  [Appearance](#appearance) for the Terminal settings.
 
 The shell is your own: `$SHELL` on macOS and Linux (a login shell on a Mac), PowerShell on Windows, and your login
 shell on another computer. In the web app, anyone with the address `leeway serve` printed can use the terminals, as
@@ -368,6 +370,19 @@ Appearance has:
   Plex Mono, the system's monospace, or any installed font, by name, at 11 to 20 px (13 by default). Code colors are
   chosen separately for the light and the dark theme, each with a sample: Monochrome (shades of grey, the default),
   Quiet color, Vivid, or High contrast.
+- **Terminal:** terminals take the font, sixteen colors and cursor of the computer's own terminal app (macOS
+  Terminal's SF Mono and Basic colors, Windows Terminal's Cascadia Mono and Campbell colors, or on Linux the
+  desktop's monospace font and GNOME Terminal's colors) on the window's light or dark background, at the code size.
+  Colors too faint on that background are darkened or lightened until they read (more so with Increase contrast),
+  and the cursor stops blinking with Reduce motion. A live preview shows the result. Two choices:
+  - **Scrollback:** how many lines each terminal keeps to scroll back through: 1,000, 5,000, 10,000 (the default),
+    50,000 or 100,000. Open terminals change straight away.
+  - **Character set:** the set the terminal reads what programs print in and sends typing in: Unicode (UTF-8, the
+    default) or an older one (Western, Central European, Cyrillic, Greek, Turkish, Japanese, Korean or Chinese
+    sets). A character the set can't hold is typed as `?`. When the app's environment names no locale (an app
+    opened from a Mac's Finder or Dock), a UTF-8 terminal gets `LANG=en_US.UTF-8` on a Mac or `LANG=C.UTF-8` on
+    Linux, as macOS Terminal does, so the shell prints accents and symbols instead of escapes. Shells on a Windows
+    computer always use UTF-8, so there another set only changes terminals on SSH hosts.
 - **Accessibility:** Increase contrast (darker secondary text and stronger borders) and Reduce motion (no
   animations; the window also does this when the computer asks for less motion).
 

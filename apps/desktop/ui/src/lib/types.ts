@@ -166,6 +166,8 @@ export interface SessionRow {
   project?: string | null;
   pinned?: boolean;
   archived?: boolean;
+  running?: boolean; // a turn is running in it now, wherever it runs
+  unseen?: boolean; // a turn ended since it was last opened here
 }
 
 export interface ModelChoice {

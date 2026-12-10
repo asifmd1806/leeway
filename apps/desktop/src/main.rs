@@ -97,6 +97,18 @@ fn delete_session(backend: State<'_, Backend>, id: String) -> Res<()> {
     backend.delete_session(&id)
 }
 
+/// The ids of the sessions with a turn running now, wherever they run.
+#[tauri::command(rename_all = "snake_case")]
+fn running_sessions(backend: State<'_, Backend>) -> Vec<String> {
+    backend.running_sessions()
+}
+
+/// The person is looking at a session: its news is seen.
+#[tauri::command(rename_all = "snake_case")]
+fn mark_seen(backend: State<'_, Backend>, id: String) -> Res<()> {
+    backend.mark_seen(&id)
+}
+
 /// Every project, pinned first, then the most recently active.
 #[tauri::command(rename_all = "snake_case")]
 fn list_projects(backend: State<'_, Backend>) -> Res<Vec<ProjectRow>> {
@@ -485,6 +497,8 @@ fn main() {
             pin_session,
             set_session_view,
             delete_session,
+            running_sessions,
+            mark_seen,
             list_projects,
             create_project,
             update_project,

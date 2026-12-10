@@ -124,6 +124,7 @@ export interface AppState {
   sidebarArchived: boolean; // the sidebar also lists archived chats
   editing: string | null; // what the sidebar is renaming inline: "chat:<id>", "section:<id>" or "new-section"
   chats: SessionRow[];
+  running: string[]; // ids of the sessions with a turn running now, wherever they run (polled, see `watchRunning`)
   page: Page | null;
   projectFilter: "active" | "pinned" | "archived" | "all";
   showArchivedChats: boolean;
@@ -176,6 +177,7 @@ export const useApp = create<AppState>(() => ({
   sidebarArchived: false,
   editing: null,
   chats: [],
+  running: [],
   page: null,
   projectFilter: "active",
   showArchivedChats: false,
@@ -480,7 +482,7 @@ export function onEvent(ev: BackendEvent) {
       break;
     case "idle":
       setBusy(false);
-      void refreshSessions();
+      void seenIfViewing().finally(refreshSessions);
       break;
     case "suggestion":
       showSuggestion(ev.text);
@@ -492,12 +494,13 @@ export function onEvent(ev: BackendEvent) {
         const what = ev.status === "interrupted" ? "Stopped." : `${ev.status}: ${ev.summary}`;
         addMessage(ev.status === "interrupted" ? "note" : "error", what);
       }
-      void refreshSessions();
+      void seenIfViewing().finally(refreshSessions);
       break;
     case "error":
       endStream();
       setBusy(false);
       addMessage("error", ev.message);
+      void seenIfViewing().finally(refreshSessions);
       break;
   }
 }
@@ -538,7 +541,8 @@ export function showOpened(o: Opened) {
     addMessage("note", `New session. The agent works ${where} with bash, under your user. The session is saved when you send the first message.`);
   }
   setBusy(false);
-  void refreshSessions();
+  if (o.session_id) void markSeen(o.session_id).finally(refreshSessions);
+  else void refreshSessions();
   void refreshActivity();
   for (const fn of openListeners) fn(o);
 }
@@ -581,6 +585,9 @@ export async function newSession() {
 }
 
 export async function resume(id: string) {
+  // The open session, seen from a page: go back to it. Opening it again would start it over and stop a running turn.
+  const s = get();
+  if (id === s.sessionId && s.worker) return showPage(null);
   const o = await call<Opened>("resume_session", { id });
   set({ workdirInput: o.workdir });
   showOpened(o);
@@ -826,6 +833,62 @@ export async function openSettings(pane: SettingsPane = "model") {
 
 // ---- sessions and projects -------------------------------------------------------------------------------------------
 
+// ---- chat status ----------------------------------------------------------------------------------------------------
+// Each chat's row shows a spinner while a turn runs in it and a green dot when a turn ended since the person last had
+// it open. Running is read from the sessions' folders, so runs this window didn't start (a scheduled run, another
+// window, the terminal app) show too; when the set changes, the lists are read again for their news. Seen is kept by
+// the backend in the session's folder, so it lasts across restarts.
+
+export type ChatStatus = "running" | "unseen" | null;
+
+export function chatStatus(row: SessionRow, s: AppState = get()): ChatStatus {
+  const open = s.sessionId === row.id;
+  if (row.running || s.running.includes(row.id) || (open && s.busy)) return "running";
+  if (row.unseen && !(open && !s.page)) return "unseen";
+  return null;
+}
+
+export const useChatStatus = (row: SessionRow) => useApp((s) => chatStatus(row, s));
+
+// The person has the chat open now: its news is seen.
+export async function markSeen(id: string) {
+  const clear = (rows: SessionRow[]) => (rows.some((r) => r.id === id && r.unseen) ? rows.map((r) => (r.id === id ? { ...r, unseen: false } : r)) : rows);
+  set((s) => ({ chats: clear(s.chats), sessions: clear(s.sessions) }));
+  await invoke("mark_seen", { id }).catch(() => {});
+}
+
+// Mark the open chat seen when it is on screen (not under a page, and the window not hidden).
+function seenIfViewing(): Promise<void> {
+  const s = get();
+  if (!s.sessionId || s.page || document.visibilityState === "hidden") return Promise.resolve();
+  return markSeen(s.sessionId);
+}
+
+let runningKey = "";
+
+async function pollRunning() {
+  if (document.visibilityState === "hidden") return;
+  const ids = await invoke<string[]>("running_sessions").catch(() => null);
+  if (!ids) return;
+  const key = [...ids].sort().join(" ");
+  if (key === runningKey) return;
+  runningKey = key;
+  set({ running: ids });
+  // A run started or ended somewhere: read the lists again, for their news.
+  void refreshSessions();
+}
+
+// Look every few seconds which sessions are running, and when the window comes back, whether the open chat had news.
+function watchRunning() {
+  void pollRunning();
+  setInterval(() => void pollRunning(), 3000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    void seenIfViewing();
+    void pollRunning();
+  });
+}
+
 export async function refreshSessions() {
   const s = get();
   const workdir = s.workdirInput.trim();
@@ -1024,6 +1087,7 @@ export function showPage(page: Page | null) {
   if (page?.kind === "project" && !(s.page?.kind === "project" && s.page.id === page.id)) set({ showArchivedChats: false });
   set({ page });
   if (page?.kind === "bookmarks") void loadBookmarks();
+  if (!page) void seenIfViewing();
 }
 
 // The rail's Projects and Plugins and skills buttons (and Bookmarks from the bar): the page, or back to the session
@@ -1138,6 +1202,7 @@ export async function start() {
   applyWidth(info.settings.session);
   if (WEB) document.title = "Leeway (web)";
   void refreshSessions();
+  watchRunning();
   void loadBookmarks();
   void loadTerminals();
   const noKey = !info.chatgpt?.signed_in && !info.providers.some((p) => p.key !== "missing");

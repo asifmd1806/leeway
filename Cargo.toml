@@ -9,6 +9,7 @@ members = [
     "crates/leeway-market",
     "crates/leeway-host",
     "crates/leeway-workbench",
+    "crates/leeway-workbench-shared",
     "workbenches/dev",
     "workbenches/protein",
     "plugins/leeway-plugin-example",
@@ -25,6 +26,7 @@ default-members = [
     "crates/leeway-market",
     "crates/leeway-host",
     "crates/leeway-workbench",
+    "crates/leeway-workbench-shared",
     "workbenches/dev",
     "workbenches/protein",
     "plugins/leeway-plugin-example",
@@ -59,5 +61,6 @@ leeway-market = { path = "crates/leeway-market" }
 leeway-host = { path = "crates/leeway-host", default-features = false }
 leeway-plugin-example = { path = "plugins/leeway-plugin-example" }
 leeway-workbench = { path = "crates/leeway-workbench" }
+leeway-workbench-shared = { path = "crates/leeway-workbench-shared" }
 leeway-workbench-dev = { path = "workbenches/dev" }
 leeway-workbench-protein = { path = "workbenches/protein" }

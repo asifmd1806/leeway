@@ -1,6 +1,6 @@
-//! The open session's files, for the Dev workbench's Files view: list a folder, read a file, save it, find files by
-//! name. The window names a file by a root (one of the session's folders, see [`roots`]) and a path inside it, never
-//! by an absolute path, and nothing outside the roots can be read or written, links included.
+//! The open session's files, for the Files view that workbenches share: list a folder, read a file, save it, find
+//! files by name. The window names a file by a root (one of the session's folders, see [`roots`]) and a path inside
+//! it, never by an absolute path, and nothing outside the roots can be read or written, links included.
 //!
 //! Every root lives on a [`Host`]. [`Local`] is this computer. [`Remote`] is another computer, where each operation
 //! is one short POSIX `sh` script run through an [`Exec`]; [`Ssh`] runs it over `ssh`. A project folder of kind

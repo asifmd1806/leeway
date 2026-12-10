@@ -2009,6 +2009,7 @@ dependencies = [
  "leeway-workbench",
  "leeway-workbench-dev",
  "leeway-workbench-protein",
+ "leeway-workbench-shared",
  "ring",
  "serde",
  "serde_json",
@@ -2162,6 +2163,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "leeway-workbench-shared"
+version = "0.1.0"
+dependencies = [
+ "leeway-core",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]

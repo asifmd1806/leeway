@@ -1,0 +1,13 @@
+[package]
+name = "leeway-workbench-shared"
+description = "Views that several Leeway workbenches use: a session's files (the explorer and the file preview)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+leeway-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

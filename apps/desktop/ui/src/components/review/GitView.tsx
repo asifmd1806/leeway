@@ -4,7 +4,7 @@
 // also be the working tree). Clicking a file opens its diff in a tab of its own; Review all opens every file's diff
 // in the main column.
 
-import { ArrowLeftRight, GitCompareArrows, RotateCw } from "lucide-react";
+import { ArrowLeftRight, GitCompareArrows } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented, Tag } from "@/components/ui/misc";
@@ -68,14 +68,14 @@ export function GitView() {
             setPicking(m === "branches");
             setMode(m, s.refs);
           }}
-          className="flex w-full text-[12px] [&_button]:min-w-0 [&_button]:flex-1 [&_button]:truncate [&_button]:whitespace-nowrap [&_button]:px-1.5 [&_button]:py-[3px]"
+          className="flex w-full text-[12px] [&_button]:flex-auto [&_button]:whitespace-nowrap [&_button]:px-1 [&_button]:py-[3px]"
           options={[
             { value: "uncommitted", label: "Uncommitted" },
             { value: "last", label: "Last commit" },
             { value: "branches", label: "Branches" },
           ]}
         />
-        {/* What is compared, with the button that reads it again on the right. */}
+        {/* What is compared. The panel bar's refresh button reads it again. */}
         <div className="flex items-end gap-1.5">
           {mode === "branches" ? (
             <div className="flex min-w-0 flex-1 flex-wrap items-end gap-1.5">
@@ -96,11 +96,6 @@ export function GitView() {
               {s.target === INDEX ? "Staged changes" : "Staged, unstaged and new files"} since the last commit{s.refs?.current ? ` on ${s.refs.current}` : ""}.
             </p>
           )}
-          <Tip label="Read the changes again">
-            <Button variant="ghost" size="act" aria-label="Read the changes again" onClick={() => void startReview(s.folder || undefined)}>
-              <RotateCw className={cn(s.loading && "animate-spin")} />
-            </Button>
-          </Tip>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">

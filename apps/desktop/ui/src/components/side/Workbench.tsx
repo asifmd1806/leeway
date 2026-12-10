@@ -108,8 +108,8 @@ export function WorkbenchPanel() {
   const { tabs, active } = usePanelTabs();
   const terms = useTerm((s) => s.list);
   const kinds = viewKinds(session);
-  // A workbench's own panel reads its data again; Git reads the repository again itself.
-  const refreshable = active?.kind === "panel" && !APP_VIEWS.includes(active.view.view);
+  // A workbench's own panel reads its data again; Git and a file's diff read the repository again.
+  const refreshable = active?.kind === "diff" || (active?.kind === "panel" && (active.view.view === "review" || !APP_VIEWS.includes(active.view.view)));
   return (
     <PanelFrame
       label="Workbench"

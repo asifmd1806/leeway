@@ -50,7 +50,7 @@ export function Counts({ f }: { f: Pick<FileChange, "additions" | "deletions" | 
   );
 }
 
-function useContext(): ReviewContext | null {
+export function useReviewContext(): ReviewContext | null {
   const c = useReview((s) => s.compared);
   const folder = useReview((s) => s.folder);
   return useMemo(() => (c && folder ? { folder, root: c.root, base: c.base, target: c.target, mergeBase: c.merge_base } : null), [c, folder]);
@@ -62,7 +62,7 @@ export function ReviewPage() {
   useEffect(() => {
     if (!s.ready && !s.loading && !s.error) void startReview();
   }, [s.ready, s.loading, s.error]);
-  const ctx = useContext();
+  const ctx = useReviewContext();
   const files = s.compared?.files || [];
   const jump = (path: string) => {
     selectFile(path);
@@ -182,7 +182,7 @@ export function ReviewPage() {
   );
 }
 
-function StatusLetter({ status }: { status: string }) {
+export function StatusLetter({ status }: { status: string }) {
   const letter = ({ added: "A", modified: "M", deleted: "D", renamed: "R", copied: "C", type: "T", untracked: "U" } as Record<string, string>)[status] || "?";
   return (
     <span
@@ -279,7 +279,7 @@ function FileCard({ f, ctx, root }: { f: FileChange; ctx: ReviewContext; root: R
 }
 
 // The addons' bars above the files, such as the review comments' Send to agent.
-function Toolbars({ ctx, files }: { ctx: ReviewContext; files: FileChange[] }) {
+export function Toolbars({ ctx, files }: { ctx: ReviewContext; files: FileChange[] }) {
   const addons = useReviewAddons();
   const paths = files.flatMap((f) => (f.old_path ? [f.path, f.old_path] : [f.path]));
   const bars = addons.map((a) => ({ id: a.id, node: a.toolbar?.(ctx, paths) })).filter((b) => b.node != null && b.node !== false);
@@ -294,4 +294,4 @@ function Toolbars({ ctx, files }: { ctx: ReviewContext; files: FileChange[] }) {
 }
 
 // A side as it reads inside a sentence.
-const sidePhrase = (ref: string) => (ref === WORKTREE ? "the working tree" : ref === INDEX ? "the staged changes" : sideLabel(ref));
+export const sidePhrase = (ref: string) => (ref === WORKTREE ? "the working tree" : ref === INDEX ? "the staged changes" : sideLabel(ref));

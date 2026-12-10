@@ -16,6 +16,9 @@
 //!   parted, as a pull request does.
 //! * `file {base, target, merge_base, path, old_path, context, untracked}`: one file's diff as numbered lines
 //!   ([`leeway_core::git::FileDiff`]).
+//! * `log {base, skip, limit}`: the history of `base` (a branch or commit), newest first
+//!   ([`leeway_core::git::Commit`]). A commit's own changes are `compare` from its first parent to it, or from
+//!   `:empty` for the first commit.
 
 use crate::backend::Backend;
 use leeway_core::git::{self, Repo};
@@ -37,6 +40,8 @@ struct Args {
     old_path: Option<String>,
     context: Option<u32>,
     untracked: bool,
+    skip: Option<usize>,
+    limit: Option<usize>,
 }
 
 fn e(err: anyhow::Error) -> String {
@@ -92,6 +97,7 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
         "file" => to(serde_json::to_value(
             repo.file_diff(&a.base, &a.target, merge_base, &a.path, a.old_path.as_deref(), a.context.unwrap_or(3), a.untracked).map_err(e)?,
         )),
+        "log" => to(serde_json::to_value(repo.log(&a.base, a.skip.unwrap_or(0), a.limit.unwrap_or(50)).map_err(e)?)),
         other => Err(format!("unknown review action {other}")),
     }
 }

@@ -1,6 +1,6 @@
 //! Small helpers shared by the crates.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Seconds since the Unix epoch.
@@ -75,6 +75,41 @@ pub fn civil(secs: u64) -> (i64, u32, u32, u32, u32, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     let y = if m <= 2 { y + 1 } else { y };
     (y, m, d, (rem / 3600) as u32, ((rem % 3600) / 60) as u32, (rem % 60) as u32)
+}
+
+/// `name` found on the PATH (with the PATHEXT endings on Windows), or a path that exists.
+pub fn on_path(name: &str) -> Option<PathBuf> {
+    let p = Path::new(name);
+    if p.components().count() > 1 {
+        return p.is_file().then(|| p.to_path_buf());
+    }
+    let exts: Vec<String> = if cfg!(windows) {
+        std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".into()).split(';').map(str::to_string).collect()
+    } else {
+        vec![String::new()]
+    };
+    for dir in std::env::split_paths(&std::env::var_os("PATH")?) {
+        for e in &exts {
+            let f = dir.join(format!("{name}{e}"));
+            if f.is_file() {
+                return Some(f);
+            }
+        }
+    }
+    None
+}
+
+/// The program to start for `name`: `python3` falls back to `python` (and `py` on Windows), where Python is usually
+/// installed under another name.
+pub fn program(name: &str) -> String {
+    if name == "python3" && on_path(name).is_none() {
+        for alt in ["python", "py"] {
+            if on_path(alt).is_some() {
+                return alt.to_string();
+            }
+        }
+    }
+    name.to_string()
 }
 
 #[cfg(test)]

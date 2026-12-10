@@ -221,7 +221,7 @@ impl Tool for BashTool {
 }
 
 #[cfg(unix)]
-pub(crate) fn kill_group(pid: i32) {
+pub fn kill_group(pid: i32) {
     // SAFETY: kill(2) with a negative pid signals the process group the child leads; it has no memory effects.
     unsafe {
         libc::kill(-pid, libc::SIGKILL);
@@ -230,7 +230,7 @@ pub(crate) fn kill_group(pid: i32) {
 
 /// Windows has no process groups to signal; taskkill /T ends the shell and every process it started.
 #[cfg(windows)]
-pub(crate) fn kill_group(pid: i32) {
+pub fn kill_group(pid: i32) {
     let _ = Command::new("taskkill")
         .args(["/T", "/F", "/PID", &pid.to_string()])
         .stdout(Stdio::null())

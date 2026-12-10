@@ -25,7 +25,7 @@ use leeway_core::project::{self, Projects};
 use leeway_core::session::{Meta, Session};
 use leeway_core::title::TitleSource;
 use leeway_core::util::now;
-use leeway_core::{workbench, Agent, Config};
+use leeway_core::{Agent, Config};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -545,7 +545,7 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
     if let Some(p) = &project {
         config.source_dirs = p.source_dirs();
     }
-    workbench::settle(&mut config, project.as_ref().and_then(|p| p.workbenches.as_deref()));
+    crate::workbenches::catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbenches.as_deref()));
     Ok((config, dir))
 }
 

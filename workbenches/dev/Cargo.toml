@@ -1,0 +1,16 @@
+[package]
+name = "leeway-workbench-dev"
+description = "Leeway's Dev workbench: files, terminals, changes, review and test runs beside the chat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+leeway-core.workspace = true
+leeway-workbench.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

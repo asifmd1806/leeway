@@ -1,21 +1,38 @@
-import { GitCompareArrows, PanelRight, RotateCw } from "lucide-react";
+import { Atom, File, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ReviewSummary } from "@/components/review/ReviewSummary";
-import { TerminalButton } from "@/components/terminal/TerminalDrawer";
+import { FileDiffTab } from "@/components/review/FileDiffTab";
+import { GitView } from "@/components/review/GitView";
+import { TERMINAL_KEY, TerminalsLayer } from "@/components/terminal/Terminals";
+import { Menu, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
-import type { WorkbenchInfo } from "@/lib/types";
+import type { PanelInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
+import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
-import { choosePanel, currentWorkbench, panelKey, pickStructure, refreshPanels, showWorkbench, useWb } from "@/store/workbench";
+import { useTerm } from "@/store/terminal";
+import {
+  APP_VIEWS,
+  closeTab,
+  openView,
+  panelKey,
+  pickStructure,
+  refreshPanels,
+  showTab,
+  usePanelTabs,
+  useWb,
+  viewKinds,
+  type Tab,
+  type ViewKind,
+} from "@/store/workbench";
 import { ReviewBar } from "@/components/review/ReviewBar";
 import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
-import { FilesView } from "./files/FilesView";
+import { FilesView, FileView } from "./files/FilesView";
 import { PanelFrame } from "./SidePanel";
 import { Select } from "@/components/ui/select";
 
@@ -37,103 +54,287 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
   );
 }
 
-// The workbench panel: one of the session's workbenches at a time, with a tab for each in the bar above it. Only the
-// workbench's own panels show, laid out as its `layout` asks: `tabs` (one panel at a time) or `stack` (all of them,
-// one under another).
+// A view's icon: by its kind, or for a list by what its id says it holds.
+function viewIcon(view: string, p: PanelInfo | null): ReactNode {
+  switch (view) {
+    case "files":
+      return <FolderTree />;
+    case "review":
+      return <GitBranch />;
+    case "terminal":
+      return <SquareTerminal />;
+    case "structure":
+      return <Atom />;
+    case "markdown":
+      return <FileText />;
+    case "stack":
+      return <LayoutPanelLeft />;
+  }
+  const id = p?.id || "";
+  if (/change|diff/.test(id)) return <GitCompareArrows />;
+  if (/test/.test(id)) return <FlaskConical />;
+  if (/job|queue|run/.test(id)) return <ListChecks />;
+  return <List />;
+}
+
+// What a tab shows in the bar: its icon, its name and a tip that says more.
+function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?: boolean } {
+  switch (t.kind) {
+    case "panel":
+      return { icon: viewIcon(t.view.view, t.view.panel), label: t.view.title, tip: t.view.workbench.title === t.view.title ? t.view.title : `${t.view.workbench.title}: ${t.view.title}` };
+    case "file": {
+      const name = t.doc.path.split("/").pop() || t.doc.path;
+      return { icon: /\.(md|markdown|txt)$/i.test(name) ? <FileText /> : <File />, label: name, tip: t.doc.path, dirty: isDirty(t.doc) };
+    }
+    case "terminal":
+      return {
+        icon: t.term.remote ? <Globe /> : <SquareTerminal />,
+        label: t.term.remote ? `${t.term.title} · ${t.term.host}` : t.term.title,
+        tip: `${t.term.folder}${t.term.remote ? " (over SSH)" : ""}${t.term.exited !== undefined ? ", ended" : ""}`,
+      };
+    case "diff": {
+      const name = t.path.split("/").pop() || t.path;
+      return { icon: <FileDiff />, label: name, tip: `Changes to ${t.path}` };
+    }
+  }
+}
+
+// The workbench panel: the views the person opened, as tabs in its bar. The + menu in the bar and the strip of icons
+// down the right edge open more: a workbench's views (Files, Git, Tests and terminals for Dev, the structure and the
+// job queue for Protein). Files opened from Files, each terminal and each file diff opened from Git get tabs of
+// their own.
 export function WorkbenchPanel() {
-  const list = useWb((s) => s.session);
-  useWb((s) => s.current);
-  const w = currentWorkbench();
+  const session = useWb((s) => s.session);
+  const { tabs, active } = usePanelTabs();
+  const terms = useTerm((s) => s.list);
+  const kinds = viewKinds(session);
+  // A workbench's own panel reads its data again; Git and a file's diff read the repository again.
+  const refreshable = active?.kind === "diff" || (active?.kind === "panel" && (active.view.view === "review" || !APP_VIEWS.includes(active.view.view)));
   return (
     <PanelFrame
       label="Workbench"
-      tabs={list.map((x) => ({
-        id: x.name,
-        label: x.title,
-        icon: <PanelRight />,
-        tip: `Workbench: ${x.title}`,
-        selected: x.name === w?.name,
-        onSelect: () => showWorkbench(x.name),
-      }))}
+      bar={<TabStrip tabs={tabs} active={active} />}
       tools={
         <>
-          {w?.name === "dev" ? <TerminalButton /> : null}
-          {w?.panels.length ? (
+          {!!kinds.length && <NewViewMenu kinds={kinds} />}
+          {refreshable && (
             <Tip label="Refresh">
-              <Button variant="ghost" size="icon" aria-label="Refresh the panels" onClick={() => void refreshPanels()}>
+              <Button variant="ghost" size="icon" aria-label="Refresh the view" onClick={() => void refreshPanels()}>
                 <RotateCw />
               </Button>
             </Tip>
-          ) : null}
+          )}
         </>
       }
       closeLabel="Hide the workbench panel"
     >
-      {w ? <Body w={w} /> : <div className="px-4 py-3"><Empty>This session has no workbench. Add one in Settings, under Workbenches.</Empty></div>}
+      {!session.length ? (
+        <div className="px-4 py-3">
+          <Empty>This session has no workbench. Add one in Settings, under Workbenches.</Empty>
+        </div>
+      ) : (
+        <div className="flex h-full min-h-0">
+          <div className="relative min-w-0 flex-1">
+            {active ? <TabBody tab={active} /> : <NoTab kinds={kinds} />}
+            <TerminalsLayer list={terms} shown={active?.kind === "terminal" ? active.term.id : null} />
+          </div>
+          <ViewStrip kinds={kinds} active={active} />
+        </div>
+      )}
     </PanelFrame>
   );
 }
 
-function Body({ w }: { w: WorkbenchInfo }) {
-  const picked = useWb((s) => s.panel[w.name]);
-  const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
-  const stack = w.layout === "stack";
-  const tab = w.panels.find((p) => p.id === picked) || w.panels[0];
-  // The Files view fills the panel, edge to edge, with its own scrolling.
-  const fill = !stack && !!tab && tab.view === "files";
+// The open views, one tab each, in the bar. Tabs narrow to fit before the row scrolls sideways; two tabs with the
+// same name (two terminals in one folder) get a number after the second. Middle-click closes one.
+function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
+  const row = useRef<HTMLDivElement>(null);
+  // Bring the tab shown into view when it changes.
+  useEffect(() => {
+    if (!active) return;
+    row.current?.querySelector(`[data-tab="${CSS.escape(active.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active?.id]);
+  if (!tabs.length) return <span className="px-1.5 text-[12.5px] font-semibold text-text-2">Workbench</span>;
   return (
-    <div className={cn("flex flex-col gap-3", fill ? "h-full min-h-0 pt-2" : "px-4 pb-[18px] pt-3")}>
-      {!!missing.length && (
-        <p className="m-0 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">
-          {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
-        </p>
-      )}
-      {!w.panels.length && <Empty>{w.title} has no panels to show.</Empty>}
-      {stack
-        ? w.panels.map((p) => (
-            <section key={p.id} className="flex flex-col gap-1.5">
-              <h3 className="m-0 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{p.title}</h3>
-              <Panel workbench={w.name} panel={p.id} view={p.view} />
-            </section>
-          ))
-        : tab && (
-            <>
-              {w.panels.length > 1 && (
-                <div className={cn("flex gap-0.5 rounded-sm bg-surface p-0.5", fill && "mx-3")} role="tablist" aria-label="Panels">
-                  {w.panels.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={p.id === tab.id}
-                      onClick={() => choosePanel(w.name, p.id)}
-                      className={cn(
-                        "flex-1 truncate rounded-[4px] px-2 py-1 text-[12.5px] text-text-2",
-                        p.id === tab.id && "bg-bg font-semibold text-text shadow-[0_0_0_1px_var(--border)]",
-                      )}
-                    >
-                      {p.title}
-                    </button>
-                  ))}
-                </div>
+    <div ref={row} role="tablist" aria-label="Open views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+      {tabs.map((t, i) => {
+        const look = tabLook(t);
+        const same = tabs.slice(0, i).filter((o) => o.kind === t.kind && tabLook(o).label === look.label).length;
+        const num = same ? ` ${same + 1}` : "";
+        const on = t.id === active?.id;
+        return (
+          <Tip key={t.id} label={look.tip}>
+            <div
+              data-tab={t.id}
+              role="tab"
+              aria-selected={on}
+              aria-label={look.label + num}
+              tabIndex={0}
+              onClick={() => showTab(t.id)}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
+              onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
+              className={cn(
+                "group/tab flex h-7 min-w-[100px] max-w-[160px] shrink cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 pr-1 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+                on && "bg-surface-2 text-text",
               )}
-              {fill ? (
-                <div className="min-h-0 flex-1 border-t border-border">
-                  <Panel workbench={w.name} panel={tab.id} view={tab.view} />
-                </div>
-              ) : (
-                <Panel workbench={w.name} panel={tab.id} view={tab.view} />
-              )}
-            </>
-          )}
+            >
+              {look.icon}
+              <span className={cn("flex min-w-0", t.kind === "terminal" && t.term.exited !== undefined && "text-text-3 line-through decoration-text-3/60")}>
+                <span className="truncate">{look.label}</span>
+                {num && <span className="shrink-0 whitespace-pre">{num}</span>}
+              </span>
+              <button
+                type="button"
+                aria-label={`Close ${look.label}${num}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void closeTab(t.id);
+                }}
+                className="grid size-4 shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface hover:text-text [&_svg]:size-3"
+              >
+                {look.dirty ? <span className="size-1.5 rounded-full bg-text group-hover/tab:hidden" aria-label="unsaved" /> : null}
+                <X className={cn(look.dirty ? "hidden group-hover/tab:block" : "opacity-0 group-hover/tab:opacity-100 group-aria-selected/tab:opacity-100")} />
+              </button>
+            </div>
+          </Tip>
+        );
+      })}
     </div>
   );
 }
 
-function Panel({ workbench, panel, view }: { workbench: string; panel: string; view: string }) {
-  if (view === "files") return <FilesView />;
-  if (view === "review") return <ReviewSummary />;
-  return <CommandPanel workbench={workbench} panel={panel} view={view} />;
+// The + in the bar: what can be opened, by workbench. A terminal opens a new one each time.
+function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
+  const benches = [...new Map(kinds.map((k) => [k.workbench.name, k.workbench])).values()];
+  return (
+    <Menu>
+      <Tip label="Open a view">
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="Open a view">
+            <Plus />
+          </Button>
+        </MenuTrigger>
+      </Tip>
+      <MenuContent align="end" className="min-w-[200px]">
+        {benches.map((w, i) => (
+          <div key={w.name}>
+            {i > 0 && <MenuSep />}
+            {benches.length > 1 && <MenuHeading>{w.title}</MenuHeading>}
+            {kinds
+              .filter((k) => k.workbench.name === w.name)
+              .map((k) => (
+                <MenuItem key={k.id} onSelect={() => void openView(k, true)}>
+                  {viewIcon(k.view, k.panel)}
+                  <span className="flex-1">{k.view === "terminal" ? "New terminal" : k.title}</span>
+                  {k.view === "terminal" && <span className="text-[11.5px] text-text-3">{TERMINAL_KEY}</span>}
+                </MenuItem>
+              ))}
+          </div>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+// The strip of icons down the panel's right edge: one per view, each opening its tab (or showing it when it is
+// open). The terminal icon shows the last terminal, or opens one.
+function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null }) {
+  if (!kinds.length) return null;
+  return (
+    <nav aria-label="Views" className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border py-2">
+      {kinds.map((k, i) => {
+        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "diff" ? k.view === "review" : k.view === "files");
+        const newBench = i > 0 && kinds[i - 1].workbench.name !== k.workbench.name;
+        const label = k.view === "terminal" ? "Terminal" : k.title;
+        return (
+          <div key={k.id} className="contents">
+            {newBench && <div aria-hidden className="my-1 w-5 shrink-0 border-t border-border" />}
+            <Tip label={kinds.some((x) => x.workbench.name !== k.workbench.name) ? `${k.workbench.title}: ${label}` : label} side="left">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Open ${label}`}
+                aria-pressed={on}
+                onClick={() => void openView(k)}
+                className={cn("[&_svg]:size-4", on && "bg-surface-2 text-text")}
+              >
+                {viewIcon(k.view, k.panel)}
+              </Button>
+            </Tip>
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
+// No tab open: the views to start with.
+function NoTab({ kinds }: { kinds: ViewKind[] }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+      <p className="m-0 text-[12.5px] text-text-3">Open a view with + in the bar or the icons on the right.</p>
+      <div className="flex flex-wrap justify-center gap-1.5">
+        {kinds.map((k) => (
+          <Button key={k.id} size="sm" variant="outline" onClick={() => void openView(k, k.view === "terminal")}>
+            {viewIcon(k.view, k.panel)}
+            {k.view === "terminal" ? "New terminal" : k.title}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TabBody({ tab }: { tab: Tab }) {
+  switch (tab.kind) {
+    case "file":
+      return (
+        <div className="flex h-full min-h-0 flex-col">
+          <FileView doc={tab.doc} />
+        </div>
+      );
+    case "diff":
+      return <FileDiffTab path={tab.path} />;
+    case "terminal":
+      return null; // drawn by the terminals layer, so each terminal keeps its screen
+    case "panel":
+      return <ViewBody kind={tab.view} />;
+  }
+}
+
+function ViewBody({ kind }: { kind: ViewKind }) {
+  const w = kind.workbench;
+  const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
+  const note = !!missing.length && (
+    <p className="m-0 mx-3 mt-2 rounded-sm bg-surface px-2.5 py-2 text-[12.5px] text-text-2">
+      {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
+    </p>
+  );
+  if (kind.view === "files" || kind.view === "review") {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {note}
+        <div className="min-h-0 flex-1">{kind.view === "files" ? <FilesView /> : <GitView />}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="flex flex-col gap-3 px-4 pb-[18px] pt-3">
+        {note}
+        {kind.panel ? (
+          <CommandPanel workbench={w.name} panel={kind.panel.id} view={kind.panel.view} />
+        ) : (
+          w.panels.map((p) => (
+            <section key={p.id} className="flex flex-col gap-1.5">
+              <h3 className="m-0 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{p.title}</h3>
+              {APP_VIEWS.includes(p.view) ? <Empty>Open {p.title} from the + menu.</Empty> : <CommandPanel workbench={w.name} panel={p.id} view={p.view} />}
+            </section>
+          ))
+        )}
+      </div>
+    </div>
+  );
 }
 
 // A panel whose data comes from its command.

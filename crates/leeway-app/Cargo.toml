@@ -14,6 +14,10 @@ leeway-core.workspace = true
 leeway-providers.workspace = true
 leeway-mcp.workspace = true
 leeway-market.workspace = true
+leeway-workbench.workspace = true
+leeway-workbench-shared.workspace = true
+leeway-workbench-dev.workspace = true
+leeway-workbench-protein.workspace = true
 leeway-host = { workspace = true, features = ["pty"] }
 base64.workspace = true
 jiff.workspace = true

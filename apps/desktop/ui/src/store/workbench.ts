@@ -1,38 +1,53 @@
-// Workbenches in the window: the workbench panel on the right of a session shows the views of one of the session's
-// workbenches at a time, laid out as the workbench asks (`layout`: tabs or stacked), with a switcher when the session
-// has several. A panel is a command in the workbench folder that prints JSON (leeway_core::workbench); the window
-// draws it with one of the views it already has: `list`, `markdown` and `structure`. The `files` view is the app's own
-// (store/files.ts): it lists and edits the session's files and runs no command. The `review`
-// view is the app's own too (store/compare.ts): it reads the repository through the backend. Workbench code never
-// runs in
-// the window.
+// Workbenches in the window: the workbench panel on the right of a session shows views as tabs in its bar. The person
+// opens a view from the + menu in the bar or from the strip of icons down the panel's right edge, which list what the
+// session's workbenches offer (Dev: Files, Git, Tests, Terminal). Most views open once; terminals, open files and
+// file diffs open as many tabs as the person wants. The backend fills a workbench's panel (`workbench_panel`, see the
+// leeway-workbench crate) and the window draws it with one of the views it has: `list`, `markdown` and `structure`.
+// Three views are the app's own and run nothing in the workbench: `files` (store/files.ts) browses the session's
+// files, `review` (store/compare.ts) is the Git view, and `terminal` (store/terminal.ts) opens terminals. Workbench
+// code never runs in the window.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import type { Opened, PanelInfo, WorkbenchInfo } from "@/lib/types";
-import { onSessionActivity, onSessionOpened, setRightPanel, useApp } from "./app";
+import type { Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
+import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
+import { closeDoc, openFile, useFiles, type Doc } from "./files";
+import { closeTerminal, openTerminal, useTerm } from "./terminal";
+import { toast } from "./toast";
 
-const CURRENT_KEY = "leeway-workbench";
-const OLD_TAB_KEY = "leeway-side-tab"; // before the split: "activity" or a workbench's name
+const TABS_KEY = "leeway-panel-tabs";
 export const SHOW_KEY = "leeway-workbench-show";
 
+// A tab's id says what it shows:
+//   p:WORKBENCH/PANEL  one of a workbench's panels (p:WORKBENCH/* for a workbench whose layout is `stack`)
+//   f:ROOT:PATH        an open file, by its key in store/files.ts
+//   t:ID               a terminal
+//   d:PATH             one file's diff in the Git view's comparison
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbenches
   opened: Opened | null; // the open session as new_session or resume_session returned it
-  current: string; // the workbench shown in the panel
-  panel: Record<string, string>; // workbench name -> the panel shown in its tab
+  order: string[]; // the tabs, in the order they were opened
+  active: string | null; // the tab shown
   data: Record<string, unknown>; // "workbench/panel" -> the panel's last output
   errors: Record<string, string>;
   loading: Record<string, boolean>;
   picked: Record<string, string>; // "workbench/panel" -> the structure shown
 }
 
+function saved(): { order: string[]; active: string | null } {
+  try {
+    const v = JSON.parse(localStorage.getItem(TABS_KEY) || "{}");
+    return { order: Array.isArray(v.order) ? v.order.filter((x: unknown) => typeof x === "string") : [], active: typeof v.active === "string" ? v.active : null };
+  } catch {
+    return { order: [], active: null };
+  }
+}
+
 export const useWb = create<Wb>(() => ({
   session: [],
   opened: null,
-  current: localStorage.getItem(CURRENT_KEY) || localStorage.getItem(OLD_TAB_KEY) || "",
-  panel: {},
+  ...saved(),
   data: {},
   errors: {},
   loading: {},
@@ -42,39 +57,173 @@ export const useWb = create<Wb>(() => ({
 const get = useWb.getState;
 const set = useWb.setState;
 
+// Panel and diff tabs are kept for the next session and a reload; files and terminals come back from their stores.
+function keep() {
+  const { order, active } = get();
+  localStorage.setItem(TABS_KEY, JSON.stringify({ order: order.filter((t) => t.startsWith("p:") || t.startsWith("d:")), active }));
+}
+
 let gen = 0; // bumped when the session changes, so late answers are dropped
 let timer = 0;
 
 export const panelKey = (w: string, p: string) => `${w}/${p}`;
 const wbInfo = (name: string) => get().session.find((w) => w.name === name);
 
-// The workbench the panel shows: the one picked, or the session's first.
-export function currentWorkbench(): WorkbenchInfo | null {
-  const s = get();
-  return wbInfo(s.current) || s.session[0] || null;
+// ---- what can be opened ------------------------------------------------------------------------------------------
+
+// A view the + menu and the icon strip offer: a workbench's panel, or a stacked workbench as one view.
+export interface ViewKind {
+  id: string; // the tab id it opens (for a terminal, "p:WORKBENCH/PANEL"; each terminal gets its own tab)
+  workbench: WorkbenchInfo;
+  panel: PanelInfo | null; // null: the whole stacked workbench
+  title: string;
+  view: string;
 }
 
-// The panels on screen: every panel of a stacked workbench, or the chosen tab's.
-export function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
-  const w = currentWorkbench();
-  if (!w || !w.panels.length) return null;
-  if (w.layout === "stack") return { w, panels: w.panels };
-  const picked = get().panel[w.name];
-  const p = w.panels.find((x) => x.id === picked) || w.panels[0];
-  return { w, panels: [p] };
+export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
+  return session.flatMap((w): ViewKind[] =>
+    w.layout === "stack"
+      ? w.panels.length
+        ? [{ id: `p:${w.name}/*`, workbench: w, panel: null, title: w.title, view: "stack" }]
+        : []
+      : w.panels.map((p) => ({ id: `p:${w.name}/${p.id}`, workbench: w, panel: p, title: p.title, view: p.view })),
+  );
 }
 
-export function showWorkbench(name: string, keep = true) {
-  set({ current: name });
-  if (keep) localStorage.setItem(CURRENT_KEY, name);
+// ---- the tabs ----------------------------------------------------------------------------------------------------
+
+export type Tab =
+  | { id: string; kind: "panel"; view: ViewKind }
+  | { id: string; kind: "file"; doc: Doc }
+  | { id: string; kind: "terminal"; term: TerminalInfo }
+  | { id: string; kind: "diff"; path: string };
+
+// The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
+// terminal the backend still had after a reload).
+export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[]): Tab[] {
+  const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal").map((k) => [k.id, k]));
+  const docMap = new Map(docs.map((d) => [`f:${d.key}`, d]));
+  const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
+  const git = [...kinds.values()].some((k) => k.view === "review");
+  const out: Tab[] = [];
+  const seen = new Set<string>();
+  const add = (id: string) => {
+    if (seen.has(id)) return;
+    const view = kinds.get(id);
+    const doc = docMap.get(id);
+    const term = termMap.get(id);
+    if (view) out.push({ id, kind: "panel", view });
+    else if (doc) out.push({ id, kind: "file", doc });
+    else if (term) out.push({ id, kind: "terminal", term });
+    else if (id.startsWith("d:") && git) out.push({ id, kind: "diff", path: id.slice(2) });
+    else return;
+    seen.add(id);
+  };
+  order.forEach(add);
+  if (session.length) {
+    docMap.forEach((_, id) => add(id));
+    if (session.some((w) => w.panels.some((p) => p.view === "terminal"))) termMap.forEach((_, id) => add(id));
+  }
+  return out;
+}
+
+// The tabs and the one shown, kept current as files and terminals open and close.
+export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
+  const order = useWb((s) => s.order);
+  const session = useWb((s) => s.session);
+  const activeId = useWb((s) => s.active);
+  const docs = useFiles((s) => s.docs);
+  const terms = useTerm((s) => s.list);
+  const tabs = tabsOf(order, session, docs, terms);
+  return { tabs, active: tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
+}
+
+function currentTabs() {
+  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list);
+}
+
+function activeTab(): Tab | null {
+  const tabs = currentTabs();
+  return tabs.find((t) => t.id === get().active) || tabs[tabs.length - 1] || null;
+}
+
+// Shows a tab, adding it after the others when it is new.
+export function showTab(id: string) {
+  set((s) => ({ order: s.order.includes(id) ? s.order : [...s.order, id], active: id }));
+  keep();
+  if (id.startsWith("f:")) useFiles.setState({ active: id.slice(2) });
+  const app = useApp.getState();
+  if (app.page) showPage(null);
+  if (app.right !== "workbench") setRightPanel("workbench");
   void refreshPanels();
   schedulePoll();
 }
 
-export function choosePanel(workbench: string, panel: string) {
-  set((s) => ({ panel: { ...s.panel, [workbench]: panel } }));
+export async function closeTab(id: string) {
+  const tabs = currentTabs();
+  const i = tabs.findIndex((t) => t.id === id);
+  if (id.startsWith("f:")) await closeDoc(id.slice(2));
+  else if (id.startsWith("t:")) await closeTerminal(Number(id.slice(2)));
+  // A file with unsaved changes asks first; it stays open when the person says no.
+  if (id.startsWith("f:") && useFiles.getState().docs.some((d) => `f:${d.key}` === id)) return;
+  set((s) => {
+    const order = s.order.filter((t) => t !== id);
+    if (s.active !== id) return { order };
+    const rest = tabs.filter((t) => t.id !== id);
+    return { order, active: (rest[Math.min(i, rest.length - 1)] || rest[i - 1])?.id ?? null };
+  });
+  keep();
   void refreshPanels();
   schedulePoll();
+}
+
+// Opens a view from the + menu or the icon strip. A terminal view opens a new terminal each time from the menu
+// (`fresh`); from the strip it shows the last terminal, or opens one when there is none.
+export async function openView(kind: ViewKind, fresh = false) {
+  if (kind.view === "terminal") return openTerminalTab(fresh);
+  showTab(kind.id);
+}
+
+// Opens a file in a tab of its own (the Files view is the browser; each file it opens gets a tab).
+export async function openFileTab(root: number, path: string) {
+  await openFile(root, path);
+  const doc = useFiles.getState().docs.find((d) => d.root === root && d.path === path);
+  if (doc) showTab(`f:${doc.key}`);
+}
+
+// Opens one file's diff, in the Git view's current comparison, in a tab of its own.
+export function openDiffTab(path: string) {
+  showTab(`d:${path}`);
+}
+
+export const hasTerminals = (s: Wb) => s.session.some((x) => x.panels.some((p) => p.view === "terminal"));
+
+// Shows a terminal: a new one with `fresh`, else the last one opened (or a new one when there is none). With no
+// workbench that has terminals it says where they are.
+export async function openTerminalTab(fresh = false) {
+  if (!hasTerminals(get())) {
+    toast(
+      get().opened
+        ? "Terminals are in the Dev workbench. Install it in Settings, under Workbenches, then start a new session."
+        : "Open a session to use its terminals.",
+      6000,
+    );
+    return;
+  }
+  const list = useTerm.getState().list;
+  if (!fresh && list.length) {
+    const open = currentTabs().filter((t) => t.kind === "terminal");
+    return showTab(open.find((t) => t.id === get().active)?.id || open[open.length - 1]?.id || `t:${list[list.length - 1].id}`);
+  }
+  const t = await openTerminal(useApp.getState().projectId);
+  if (t) showTab(`t:${t.id}`);
+}
+
+// Ctrl+`: a terminal, or, pressed on one, the panel hidden.
+export function toggleTerminalTab() {
+  const app = useApp.getState();
+  if (!app.page && app.right === "workbench" && activeTab()?.kind === "terminal") return setRightPanel(null);
+  void openTerminalTab();
 }
 
 export function pickStructure(key: string, name: string) {
@@ -96,27 +245,40 @@ async function opened(o: Opened) {
   }
   set({ session: list });
   const wanted = localStorage.getItem(SHOW_KEY);
-  if (wanted && wbInfo(wanted)) {
-    // Just installed from Settings: show it.
+  const w = wanted ? wbInfo(wanted) : null;
+  if (w) {
+    // Just installed from Settings: show its first view.
     localStorage.removeItem(SHOW_KEY);
-    set({ current: wanted });
-    if (useApp.getState().right !== "workbench") setRightPanel("workbench");
+    const first = viewKinds([w]).find((k) => k.view !== "terminal");
+    if (first) showTab(first.id);
+    else if (useApp.getState().right !== "workbench") setRightPanel("workbench");
   }
-  // A session with no workbench shows no workbench panel; the choice stays for the next session that has one.
+  // A session with no workbench shows no workbench panel; its tabs stay for the next session that has one.
   void refreshPanels();
   schedulePoll();
 }
 
 const panelShown = () => useApp.getState().right === "workbench";
 
-// Views the app fills itself, from its own commands (`APP_VIEWS` in leeway_core::workbench): their panels have no
-// command to run.
-export const APP_VIEWS = ["files", "review"];
+// Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
+// backend has nothing to run for their panels.
+export const APP_VIEWS = ["files", "review", "terminal"];
+
+// The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
+function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
+  const t = activeTab();
+  if (!t || t.kind !== "panel") return null;
+  const w = t.view.workbench;
+  return { w, panels: t.view.panel ? [t.view.panel] : w.panels };
+}
 
 // Runs the panels on screen again.
 export async function refreshPanels() {
+  if (!panelShown()) return;
+  const t = activeTab();
+  if (t?.kind === "diff") return refreshReview();
   const cur = shownPanels();
-  if (!cur || !panelShown()) return;
+  if (!cur) return;
   await Promise.all(
     cur.panels.map((p) => {
       if (p.view === "review") return refreshReview();

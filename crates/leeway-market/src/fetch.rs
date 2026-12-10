@@ -160,7 +160,7 @@ pub fn npm(package: &str, version: Option<&str>, registry: Option<&str>, dest: &
         Some(v) => format!("{package}@{v}"),
         None => package.to_string(),
     };
-    let mut c = Command::new(leeway_core::workbench::program(if cfg!(windows) { "npm.cmd" } else { "npm" }));
+    let mut c = Command::new(leeway_core::util::program(if cfg!(windows) { "npm.cmd" } else { "npm" }));
     c.args(["pack", "--ignore-scripts", "--silent", "--pack-destination"]).arg(dest).arg(&spec);
     if let Some(r) = registry {
         c.arg("--registry").arg(r);

@@ -27,7 +27,7 @@
 //! `instructions` a file sent to the model at the start of a session (as `<workbench_instructions>`).
 //!
 //! A plugin with a `workbench` object is a workbench, installed into `~/.leeway/workbenches/` rather than enabled by
-//! name; see [`crate::workbench`].
+//! name; see the `leeway-workbench` crate.
 //!
 //! When `load_project_files` is on, `.leeway/plugins/` in the repository is searched too, after the person's own
 //! folder, so a project cannot replace a plugin the person installed. Plugins still run only when enabled by name.
@@ -125,7 +125,7 @@ impl DirPlugin {
     }
 
     /// `./x` means a file in this plugin's folder.
-    pub(crate) fn local(&self, s: &str) -> String {
+    pub fn local(&self, s: &str) -> String {
         match s.strip_prefix("./") {
             Some(rest) => self.dir.join(rest).display().to_string(),
             None => s.to_string(),
@@ -133,7 +133,7 @@ impl DirPlugin {
     }
 
     /// The same, inside a shell command: the leading `./word` becomes the quoted full path.
-    pub(crate) fn local_shell(&self, s: &str) -> String {
+    pub fn local_shell(&self, s: &str) -> String {
         let t = s.trim_start();
         match t.strip_prefix("./") {
             Some(rest) => {
@@ -237,7 +237,7 @@ impl DirPlugin {
         f.is_file().then_some(f)
     }
 
-    pub(crate) fn skills_dir(&self) -> Option<PathBuf> {
+    pub fn skills_dir(&self) -> Option<PathBuf> {
         let d = match self.manifest.get("skills").and_then(Value::as_str) {
             Some(s) => self.dir.join(s.trim_start_matches("./")),
             None => self.dir.join("skills"),
@@ -300,7 +300,7 @@ impl Tool for CommandTool {
         let input = if args.is_object() { args.to_string() } else { "{}".to_string() };
         let mut cmd = match &self.command {
             Run::Direct(parts) => {
-                let mut c = Command::new(crate::workbench::program(&parts[0]));
+                let mut c = Command::new(crate::util::program(&parts[0]));
                 c.args(&parts[1..]);
                 c
             }

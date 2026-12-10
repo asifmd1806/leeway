@@ -1,9 +1,9 @@
-// The Dev workbench's Files view (view "files"): the session's folders as a tree beside an editor with a tab per
-// open file. In a wide panel the tree and the editor sit side by side; in a narrow one the editor takes the panel and
-// a Files button goes back to the tree. Drag the panel's left edge, or press Widen, for more room.
+// The Files view (view "files", shared by workbenches; its backend is the leeway-workbench-shared crate): the
+// session's folders as a tree, with Go to file. It is the browser, so the panel has one; each file it opens gets a tab
+// of its own in the panel's bar (FileView below), and as many files as the person wants can be open. Drag the
+// panel's left edge, or press Widen, for more room.
 
 import {
-  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -19,19 +19,17 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { Markdown } from "@/lib/markdown";
 import {
-  closeDoc,
   edit,
   isDirty,
   keyOf,
   loadRoots,
-  openFile,
   refreshTree,
   reload,
   save,
@@ -43,61 +41,23 @@ import {
   type RootInfo,
 } from "@/store/files";
 import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
+import { openFileTab } from "@/store/workbench";
 import { CodeEditor } from "./CodeEditor";
 
 const PANEL = "Workbench"; // the panel's label, which its width is kept under
-const WIDE = 600; // from this width the tree and the editor sit side by side
 
 const Note = ({ children, className }: { children: ReactNode; className?: string }) => (
   <p className={cn("m-0 px-3 py-2 text-[12.5px] text-text-3", className)}>{children}</p>
 );
 
-function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [w, setW] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setW(el.clientWidth));
-    ro.observe(el);
-    setW(el.clientWidth);
-    return () => ro.disconnect();
-  }, []);
-  return [ref, w] as const;
-}
-
 export function FilesView() {
   const roots = useFiles((s) => s.roots);
-  const active = useFiles((s) => s.docs.find((d) => d.key === s.active) ?? null);
-  const [ref, width] = useWidth<HTMLDivElement>();
-  const [showTree, setShowTree] = useState(false);
   useEffect(() => {
     if (roots == null) void loadRoots();
   }, [roots]);
-  // Opening a file in a narrow panel shows it.
-  useEffect(() => setShowTree(false), [active?.key]);
-  const wide = width >= WIDE;
-  const tree = !active || wide || showTree;
   return (
-    <div ref={ref} className="flex h-full min-h-0 flex-col">
-      {wide ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(180px,30%)_1fr]">
-          <TreePane />
-          <div className="flex min-h-0 min-w-0 flex-col border-l border-border">{active ? <DocPane doc={active} /> : <NoFile />}</div>
-        </div>
-      ) : tree ? (
-        <TreePane onBack={active ? () => setShowTree(false) : undefined} />
-      ) : (
-        <DocPane doc={active!} onFiles={() => setShowTree(true)} />
-      )}
-    </div>
-  );
-}
-
-function NoFile() {
-  return (
-    <div className="flex flex-1 items-center justify-center p-6 text-center text-[12.5px] text-text-3">
-      Pick a file on the left to read or edit it.
+    <div className="flex h-full min-h-0 flex-col">
+      <TreePane />
     </div>
   );
 }
@@ -122,20 +82,13 @@ function WidenButton() {
 
 // ---- the tree -------------------------------------------------------------------------------------------------------
 
-function TreePane({ onBack }: { onBack?: () => void }) {
+function TreePane() {
   const roots = useFiles((s) => s.roots);
   const error = useFiles((s) => s.rootsError);
   const query = useFiles((s) => s.query);
   return (
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-        {onBack && (
-          <Tip label="Back to the open file">
-            <Button variant="ghost" size="act" aria-label="Back to the open file" onClick={onBack}>
-              <ArrowLeft />
-            </Button>
-          </Tip>
-        )}
         <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm border border-border bg-bg px-2 py-1 focus-within:border-border-strong">
           <Search className="size-3.5 shrink-0 text-text-3" />
           <input
@@ -250,7 +203,7 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
           );
         }
         return (
-          <Row key={e.name} depth={depth} active={active === k} onClick={() => (e.kind === "file" ? void openFile(root, p) : undefined)} title={p}>
+          <Row key={e.name} depth={depth} active={active === k} onClick={() => (e.kind === "file" ? void openFileTab(root, p) : undefined)} title={p}>
             <span className="w-3.5 shrink-0" />
             {isText(e.name) ? <FileText className="size-3.5 shrink-0 text-text-3" /> : <File className="size-3.5 shrink-0 text-text-3" />}
             <span className={cn("truncate", e.kind === "other" && "text-text-3")}>{e.name}</span>
@@ -281,7 +234,7 @@ function Found() {
             key={keyOf(f.root, f.path)}
             depth={0}
             onClick={() => {
-              void openFile(f.root, f.path);
+              void openFileTab(f.root, f.path);
               setQuery("");
             }}
             title={f.path}
@@ -301,49 +254,14 @@ function Found() {
 
 // ---- the open file --------------------------------------------------------------------------------------------------
 
-function Tabs() {
-  const docs = useFiles((s) => s.docs);
-  const active = useFiles((s) => s.active);
-  if (docs.length < 2) return null;
-  return (
-    <div className="flex shrink-0 overflow-x-auto border-b border-border bg-side" role="tablist" aria-label="Open files">
-      {docs.map((d) => {
-        const name = d.path.split("/").pop();
-        const on = d.key === active;
-        return (
-          <div
-            key={d.key}
-            role="tab"
-            aria-selected={on}
-            className={cn("group/tab flex shrink-0 items-center gap-1 border-r border-border py-1 pl-2.5 pr-1 text-[12px] text-text-2", on && "bg-bg text-text")}
-            title={d.path}
-          >
-            <button type="button" className="max-w-[160px] truncate" onClick={() => useFiles.setState({ active: d.key })}>
-              {name}
-            </button>
-            <button
-              type="button"
-              aria-label={`Close ${name}`}
-              className="grid size-4 place-items-center rounded-sm text-text-3 hover:bg-surface-2 hover:text-text"
-              onClick={() => void closeDoc(d.key)}
-            >
-              {isDirty(d) ? <span className="size-1.5 rounded-full bg-text group-hover/tab:hidden" /> : null}
-              <X className={cn("size-3", isDirty(d) && "hidden group-hover/tab:block")} />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 const WHY: Record<string, string> = {
   binary: "This file isn't text, so it can't be shown here.",
   too_large: "This file is over 4 MB, which is more than the editor opens.",
   not_utf8: "This file isn't UTF-8 text, so it can't be edited here.",
 };
 
-function DocPane({ doc, onFiles }: { doc: Doc; onFiles?: () => void }) {
+// An open file, in its own tab: its name and folder, Save, Revert, a Markdown preview, and the editor.
+export function FileView({ doc }: { doc: Doc }) {
   const roots = useFiles((s) => s.roots) || [];
   const preview = useFiles((s) => !!s.preview[doc.key]);
   const root = roots.find((r) => r.id === doc.root);
@@ -356,15 +274,7 @@ function DocPane({ doc, onFiles }: { doc: Doc; onFiles?: () => void }) {
   const status = doc.saving ? "Saving…" : dirty ? "Unsaved" : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Tabs />
       <div className="flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1">
-        {onFiles && (
-          <Tip label="Show the files">
-            <Button variant="ghost" size="act" aria-label="Show the files" onClick={onFiles}>
-              <ArrowLeft />
-            </Button>
-          </Tip>
-        )}
         <div className="min-w-0 flex-1" title={doc.path}>
           <div className="truncate text-[12.5px] font-semibold">{name}</div>
           {parent && (
@@ -394,12 +304,7 @@ function DocPane({ doc, onFiles }: { doc: Doc; onFiles?: () => void }) {
           </Tip>
         )}
         {local && folder && <OpenFolderButton path={folder} label="Open the folder it's in" />}
-        <Tip label="Close">
-          <Button variant="ghost" size="act" aria-label={`Close ${name}`} onClick={() => void closeDoc(doc.key)}>
-            <X />
-          </Button>
-        </Tip>
-        {onFiles && <WidenButton />}
+        <WidenButton />
       </div>
       {doc.changedOnDisk && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-1.5 text-[12px] text-text-2">

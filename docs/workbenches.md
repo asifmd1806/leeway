@@ -1,30 +1,66 @@
 # Workbenches
 
-A workbench sets Leeway up for one kind of work, such as coding, protein design or security review. It is a
-[plugin folder](extending.md#plugin-folders) with one extra `workbench` object in its `plugin.json`. Besides the
-plugin's tools, skills, hooks and MCP servers, a workbench brings:
+A workbench sets Leeway up for one kind of work, such as coding, protein design or security review. It brings:
 
+- tools the model can call, and skills;
 - instructions that are added to the system prompt;
-- panels: views beside the chat that show the workbench's own data, such as test runs, a diff or a 3D structure.
+- panels: views beside the chat that show the workbench's own data, such as test runs, a diff, a terminal or a 3D
+  structure.
 
-You install and uninstall workbenches in **Settings > Workbenches**, or with `leeway workbench`. The workbench button
-in the title bar opens the workbench panel on the right of the session, which shows one of the session's workbenches
-at a time (a tab for each at its top picks another) and nothing but that workbench's panels. The session's activity
-is a drawer over the chat instead, so both can be open.
+A workbench is Rust code that implements one interface, the `Workbench` trait in the
+[`leeway-workbench`](../crates/leeway-workbench) crate. The ones that ship with Leeway are crates of their own under
+[`workbenches/`](../workbenches), compiled into the app. A plugin folder whose `plugin.json` has a `workbench` object
+is a workbench too, for people who would rather not write Rust (see [Folder workbenches](#folder-workbenches)).
+
+Nothing is on until you install it. You install and uninstall workbenches in **Settings > Workbenches**, or with
+`leeway workbench`; only installed ones show up in sessions. The workbench button in the title bar opens the
+workbench panel on the right of the session. The panel shows one of the session's workbenches at a time: its panels
+are the tabs in the panel's bar, and when the session has several workbenches a menu at the start of the bar
+switches between them. The session's activity is a drawer over the chat instead, so both can be open.
 
 Leeway ships two workbenches:
 
-- **Dev**: a file tree and editor for the session's folders, runs the project's tests and keeps the results, shows
-  what changed in the repository, and reviews the changes between two branches. Panels: Files, Changes, Review and
-  Tests. See [Reviewing changes](#reviewing-changes).
+- **Dev**: a file browser and editor for the session's folders, what changed in the repository (the uncommitted
+  changes, a branch's commits, and two branches compared), the project's test runs, and terminals. Views: Files, Git, Tests and
+  Terminal. See [The workbench panel](#the-workbench-panel), [Reviewing changes](#reviewing-changes) and
+  [`terminal`](#terminal).
 - **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
-  up in UniProt and analyses structure files. Panels: Structure (a 3D viewer coloured by pLDDT) and Jobs.
+  up in UniProt and analyses structure files. Views: Structure (a 3D viewer coloured by pLDDT) and Jobs.
+
+## The workbench panel
+
+The panel on the right of a session shows views as tabs in its bar. Nothing is open at first: open a view with **+**
+in the bar, which lists every view the session's workbenches offer (grouped by workbench when there are several), or
+with the strip of icons down the panel's right edge, one per view. A view such as Files, Git, Tests or Structure opens
+once; pressing it again shows its tab. Some views open more tabs of their own: each file opened from **Files** gets a
+tab with an editor, each file opened from **Git** gets a tab with its diff, and each terminal is a tab (**+ > New
+terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open
+views are kept for the next session.
+
+## The crates
+
+| Crate | What is in it |
+|---|---|
+| [`leeway-workbench`](../crates/leeway-workbench) | The `Workbench` trait, the views panels fill, folder workbenches, and the catalog that installs and lists workbenches. |
+| [`leeway-workbench-shared`](../crates/leeway-workbench-shared) | Views more than one workbench uses. Today: the Files view's backend (listing, reading, saving and finding the session's files, here or over SSH). |
+| [`workbenches/dev`](../workbenches/dev) (`leeway-workbench-dev`) | The Dev workbench. |
+| [`workbenches/protein`](../workbenches/protein) (`leeway-workbench-protein`) | The Protein workbench. |
+
+The app's list of the workbenches that ship is `crates/leeway-app/src/workbenches.rs`. The git work behind Dev's Git
+view lives in `leeway-core` (`git`) and the app's `review` command, so any workbench can show a `review` panel.
 
 ## Where workbenches live
 
 Installed workbenches are folders in `~/.leeway/workbenches/NAME/` (under `LEEWAY_HOME` when that is set).
-Installing copies the folder there. Uninstalling deletes that copy. Files the workbench wrote into your working
-folders, such as `structures/`, stay where they are.
+
+- A workbench that ships with Leeway writes its instructions and skills there (`INSTRUCTIONS.md`,
+  `skills/NAME/SKILL.md`) and a `workbench.json` with its version. Its code is in the app. When a new Leeway brings
+  a new version, the files are written again the next time the workbench is loaded. A folder left by an older Leeway,
+  when the bundled workbenches were Python scripts, is taken over the same way.
+- A folder workbench is copied there.
+
+Uninstalling deletes the folder. Files the workbench wrote into your working folders, such as `structures/`, stay
+where they are.
 
 ## Which sessions get which workbenches
 
@@ -39,35 +75,90 @@ folders, such as `structures/`, stay where they are.
 The activity drawer's tool list names the workbench each tool came from, and its instructions list shows each
 workbench's instructions file.
 
-## The manifest
+## Writing a workbench in Rust
+
+Make a crate that depends on `leeway-workbench` and `leeway-core`, and implement the trait. Only `about` is required.
+
+```rust
+use leeway_workbench::{About, Markdown, Panel, PanelContext, View, ViewKind, Workbench};
+
+pub struct Notes;
+
+impl Workbench for Notes {
+    fn about(&self) -> About {
+        About::new("notes", "Notes")
+            .description("Keep notes beside the chat")
+            .version("0.1.0")
+            .starters(&["Summarise today's notes."])
+    }
+
+    fn panels(&self) -> Vec<Panel> {
+        vec![Panel::new("files", "Files", ViewKind::Files), Panel::new("today", "Today", ViewKind::Markdown).poll(5.0)]
+    }
+
+    fn tools(&self) -> Vec<std::sync::Arc<dyn leeway_core::tool::Tool>> {
+        vec![] // your leeway_core::tool::Tool types
+    }
+
+    fn files(&self) -> Vec<(&'static str, &'static str)> {
+        vec![("INSTRUCTIONS.md", "Keep notes in notes/.\n")]
+    }
+
+    fn panel(&self, id: &str, ctx: &PanelContext) -> Result<View, String> {
+        match id {
+            "today" => Ok(Markdown { markdown: std::fs::read_to_string(ctx.workdir.join("notes/today.md")).unwrap_or_default(), empty: Some("No notes yet.".into()) }.into()),
+            _ => Err(format!("Notes has no panel {id:?}")),
+        }
+    }
+}
+```
+
+| Method | What it gives |
+|---|---|
+| `about` | Name (the folder it installs in), title, description, summary, version, programs it needs on `PATH` (`requires`), hosts its tools reach (`network`), starter prompts and `layout`. |
+| `panels` | The tabs, in order: an id, a title, a view and an optional poll interval. |
+| `tools` | Tools the model gets, as `leeway_core::tool::Tool`. A tool gets the working folder and the session's folder; keep what it did under `leeway_workbench::state_dir(session, name)` so a panel can show it. |
+| `files` | Files written into the installed folder: `INSTRUCTIONS.md` for the system prompt and `skills/NAME/SKILL.md` for skills. Bump the version when they change. |
+| `panel` | The data for a panel, as a typed view (`List`, `Markdown`, `Structures`). Called when the panel shows, after each tool call, when a turn ends and every `poll` seconds while a turn runs. Never called for `files`, `review` and `terminal`, which the app draws itself. |
+| `register`, `mcp_servers` | For more than tools, skills and instructions: anything a `leeway_core::plugin::Plugin` can add, and MCP servers to start. |
+
+Then add it to the list in `crates/leeway-app/src/workbenches.rs` and to the workspace. Panels ship no HTML or
+JavaScript: they hand data to views the app already has, so a workbench can't run code in the app's window.
+
+## Folder workbenches
+
+A [plugin folder](extending.md#plugin-folders) with a `workbench` object in its `plugin.json` is a workbench whose
+tools and panels are programs. Install it with **Settings > Workbenches > Install from a folder** or
+`leeway workbench install ./folder`, and reinstall with `--replace` after changes. It can't take the name of a
+workbench that ships with Leeway.
+
+### The manifest
 
 ```json
 {
-  "name": "protein",
-  "description": "Fold sequences, fetch structures and look at them",
+  "name": "notes",
+  "description": "Keep notes beside the chat",
   "tools": [
     {
-      "name": "protein_fold",
-      "description": "Predict a protein's structure from its sequence with ESMFold ...",
-      "parameters": {"type": "object", "properties": {"sequence": {"type": "string"}}, "required": ["sequence"]},
-      "command": ["python3", "./tools/protein.py", "fold"],
-      "timeout_s": 240
+      "name": "add_note",
+      "description": "Add a line to today's notes.",
+      "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+      "command": ["python3", "./tools/notes.py", "add"],
+      "timeout_s": 30
     }
   ],
   "skills": "skills",
   "mcp_servers": {},
   "workbench": {
-    "title": "Protein",
-    "summary": "Fold sequences with ESMFold, fetch structures from the PDB and AlphaFold DB, and see structures beside the chat.",
+    "title": "Notes",
+    "summary": "Keep notes beside the chat.",
     "version": "0.1.0",
     "requires": ["python3"],
-    "network": ["api.esmatlas.com", "files.rcsb.org", "alphafold.ebi.ac.uk", "rest.uniprot.org"],
     "instructions": "INSTRUCTIONS.md",
-    "starters": ["Fetch PDB 1UBQ and describe its structure."],
     "layout": "tabs",
     "panels": [
-      {"id": "structure", "title": "Structure", "view": "structure", "command": ["python3", "./tools/protein.py", "panel-structures"]},
-      {"id": "jobs", "title": "Jobs", "view": "list", "command": ["python3", "./tools/protein.py", "panel-jobs"], "poll_s": 3}
+      {"id": "files", "title": "Files", "view": "files"},
+      {"id": "today", "title": "Today", "view": "markdown", "command": ["python3", "./tools/notes.py", "panel-today"], "poll_s": 5}
     ]
   }
 }
@@ -77,34 +168,34 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 
 | Key | Meaning |
 |---|---|
-| `title` | Name shown in Settings and at the top of the workbench panel. Defaults to `name`. |
+| `title` | Name shown in Settings and in the workbench panel's + menu. Defaults to `name`. |
 | `summary` | One or two sentences shown in Settings. Defaults to `description`. |
 | `version` | Shown in Settings. Optional. |
 | `requires` | Programs the workbench needs on `PATH`. Settings shows any that are missing. Optional. |
 | `network` | Hosts the tools reach, shown in Settings so you know what leaves your computer. Optional. |
 | `instructions` | A Markdown file, relative to the folder, added to the system prompt of sessions that use the workbench. Optional. |
 | `starters` | Starter prompts. The app no longer shows them; the field is read and kept for older workbenches. Optional. |
-| `layout` | How the workbench panel lays the panels out: `tabs` (the default) shows one at a time with a tab for each; `stack` shows all of them, one under another, each under its title. Optional. |
+| `layout` | How the workbench panel lays the panels out: `tabs` (the default) shows one at a time, with a tab for each in the panel's bar; `stack` shows all of them, one under another, each under its title. Optional. |
 | `panels` | Views for the workbench panel, in order. Optional. |
 
-A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `files` view, which
-the app fills itself), and an optional `poll_s`: while the
-agent is working, the app runs the command again every `poll_s` seconds. Every panel on screen also refreshes when
-the workbench panel opens, after each tool call and when a turn ends.
+A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `files`, `review` and
+`terminal` views, which the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the
+command again every `poll_s` seconds. Every panel on screen also refreshes when the workbench panel opens, after each
+tool call and when a turn ends.
 
-## Panels
-
-A panel's command runs in the session's working folder with:
+A folder panel's command runs in the session's working folder with:
 
 - `LEEWAY_SESSION`: the session's folder, once the session has been saved;
 - `LEEWAY_WORKDIR`: the working folder;
 - `LEEWAY_PLUGIN_DIR`: the workbench's installed folder.
 
 Tools get `LEEWAY_SESSION` too, so a tool can record what it did (a job, a test run) in the session folder and the
-panel can show it. The command must print one JSON object on stdout and finish within 30 seconds.
+panel can show it. The command must print one JSON object on stdout, in the shape of one of the views below, and
+finish within 30 seconds.
 
-Panels ship no HTML or JavaScript. They hand data to views the app already has, so a workbench can't run code in the
-app's window.
+## Views
+
+A Rust workbench returns these as types from `leeway_workbench::view`; a folder workbench prints the same JSON.
 
 ### `list`
 
@@ -176,21 +267,21 @@ double-click resets it. When there are several structures, a menu picks one.
 {"id": "files", "title": "Files", "view": "files"}
 ```
 
-The session's folders as a tree, with an editor beside it. It takes no command: the app reads and saves the files
+The session's folders as a tree: the file browser, so the panel has one. Each file it opens gets a tab of its own
+with an editor, and as many files as you like can be open. It takes no command: the app reads and saves the files
 itself. The folders are the session's working folder and source folders (a project's folders, when the session has
 a project). Paths never leave those folders, links included.
 
 - **Tree**: folders open as you click them; **Go to file** finds files by name across the folders (it skips big
   folders such as `.git`, `node_modules` and `target`). The tree and any open file are read again after each tool
   call, so the agent's edits show.
-- **Editor**: a tab per open file, line numbers and syntax highlighting in the code palette from Settings >
+- **Editor**: a tab in the panel per open file, line numbers and syntax highlighting in the code palette from Settings >
   Appearance > Code. Tab and Shift+Tab indent, Enter keeps the indent, Ctrl/Cmd+/ comments lines, Ctrl/Cmd+S saves
   and Esc leaves the editor. Markdown files can be previewed. Files over 4 MB, binary files and files that aren't
   UTF-8 don't open. `\r\n` line endings are kept.
 - **Saving** writes the file in place. If the file changed on disk since it was opened (say the agent edited it),
   the editor asks before it replaces that version. With unsaved changes, a change on disk is shown, not loaded.
-- **Room**: drag the panel's left edge to make it wider, or press **Widen**. From about 600 pixels the tree and the
-  editor sit side by side.
+- **Room**: drag the panel's left edge to make it wider, or press **Widen**.
 - **Other computers**: a project folder on another computer (kind `ssh`) is read and written there, over `ssh`,
   with short POSIX `sh` commands. Projects can't hold such folders yet.
 
@@ -199,23 +290,49 @@ a project). Paths never leave those folders, links included.
 The app draws this view itself, so a `review` panel has no `command`:
 
 ```json
-{"id": "review", "title": "Review", "view": "review"}
+{"id": "git", "title": "Git", "view": "review"}
 ```
 
-It shows the two sides being compared, the files that differ, and a **Review changes** button that opens the review
-in the main column. See below.
+Dev's Git view, laid out like GitLens' sidebar: three sections, all shown at once, each of which folds (the folds are
+kept):
+
+- **Uncommitted changes**: the last commit to the working tree (staged, unstaged and new files).
+- **Commits**: a dropdown picks a branch, local or remote (the checked-out one to start), and its commits are listed
+  newest first, with their short hash and age, fifty at a time (**Show older commits** reads more). Click a commit to
+  open it in place: its author and the files it changed, against its first parent (the first commit shows every file
+  as added).
+- **Compare branches**: **From** and **To** pick a branch (local or remote) or any revision you type, and To can also
+  be the working tree or the staged changes. It starts at the repository's main branch to the one checked out, and
+  diffs from where they split, as a pull request does. The swap button exchanges them.
+
+Each file is listed with its status and counts. Click a file to open its diff in a tab of its own:
+**Changes** shows the lines around the changes, with the folded stretches between them a click away, and **Whole
+file** shows the whole file with its changes marked. **All changes** there, and **Review all** in the Git view, open
+every file's diff in the main column (see below). Review comments work in both.
+
+### `terminal`
+
+```json
+{"id": "terminal", "title": "Terminal", "view": "terminal"}
+```
+
+Shells in the session's working folder (on the other computer, over SSH, for a project kept there), drawn by the app,
+each in a tab of the panel: **+ > New terminal** opens one, and the terminal icon on the panel's right edge shows the
+last one (or opens one). Terminals belong to the backend: they keep running while another tab shows or the panel is
+closed, and come back after a reload. Ctrl+` (⌃` on a Mac) shows a terminal from anywhere in the session, opening a
+first one when there is none, and pressed on a terminal hides the panel. Only a workbench with a `terminal` panel,
+such as Dev, has terminals.
 
 ## Reviewing changes
 
-**Review changes** (in the Dev workbench's Review panel, or under its Changes panel) opens a page that compares two
-sides of a repository and shows the diff file by file:
+**Review all** (in the Dev workbench's Git view) or **All changes** (over a file's diff) opens a page that compares
+two sides of a repository and shows the diff file by file. It compares what the Git view compares:
 
 - **Base** and **Compare** pick a branch (local or remote), a commit or any revision you type. Compare can also be
-  **Working tree** (everything not committed, new files included) or **Staged changes**. The base starts at the
-  repository's default branch (`origin/HEAD`, then `main`, `master`, `trunk` or `develop`) and Compare at the working
-  tree. The swap button exchanges them.
-- **Only the compared side's changes** (on by default) diffs from where the two sides split, as a pull request does;
-  turned off, it is a straight diff between the two.
+  **Working tree** (everything not committed, new files included) or **Staged changes**. They start at the last
+  commit and the working tree: the uncommitted changes. The swap button exchanges them.
+- **Only the compared side's changes** diffs from where the two sides split, as a pull request does; turned off, it
+  is a straight diff between the two.
 - Each file is a card with its status and counts, collapsed or opened, in a **Unified** or **Split** view (the choice
   is kept). Long unchanged stretches are folded; **Show the whole file** opens them. The file list on the left jumps to
   a file.
@@ -230,8 +347,10 @@ The git work runs in Leeway's backend, the same for the desktop app and `leeway 
 | `refs` | `folder` | the repository root, current branch, branches with their last commit, default base, number of changed files |
 | `compare` | `folder`, `base`, `target`, `merge_base` | the commits compared and every file with its status and line counts |
 | `file` | `folder`, `base`, `target`, `merge_base`, `path`, `old_path`, `context`, `untracked` | the file's hunks, each line with its old and new line numbers |
+| `log` | `folder`, `base`, `skip`, `limit` | the history of `base`, newest first: each commit's hash, short hash, parents, author, date and subject |
 
-`target` may be `:worktree` or `:index`. Only the session's own folders can be read, revisions and paths that look
+`target` may be `:worktree` or `:index`, and `base` may be `:empty` (nothing, so a first commit shows every file as
+added). Only the session's own folders can be read, revisions and paths that look
 like options are refused, and large diffs are cut off with a note. Git runs behind a small host interface, so a
 project folder on another machine (over SSH) will run its git there once remote folders are allowed.
 
@@ -242,38 +361,29 @@ the app). [Review comments](review-comments.md#hooking-a-diff-view-up) are one s
 
 ## The protein workbench
 
-It needs only Python 3 and its standard library. Nothing heavy is installed: folding runs on Meta's public ESMFold
+It needs nothing but Leeway. Nothing heavy is installed: folding runs on Meta's public ESMFold
 service (ESM Atlas), which takes one sequence of up to 400 residues, needs no multiple sequence alignment and
 usually answers within a minute. Structures come from the RCSB PDB and AlphaFold DB, and protein entries from
 UniProt. Each tool's result says which service it used.
 
 Set `LEEWAY_ESMFOLD_URL`, `LEEWAY_RCSB_URL`, `LEEWAY_AFDB_URL` or `LEEWAY_UNIPROT_URL` to point a tool at another
 server, such as your own ESMFold. For longer sequences, complexes or design work (ColabFold, Boltz, ProteinMPNN,
-RFdiffusion), install those tools yourself and add them to a workbench as tools or MCP servers; the Structure panel
-shows any `.pdb` or `.cif` file put in `structures/`.
+RFdiffusion), install those tools yourself and add them as tools or MCP servers; the Structure panel shows any `.pdb`
+or `.cif` file put in `structures/`.
 
 ## The command line
 
 ```sh
-leeway workbench list                 # bundled and installed workbenches
-leeway workbench install protein      # a bundled workbench by name
-leeway workbench install ./my-bench   # or a folder
+leeway workbench list                 # what ships with Leeway, and what is installed
+leeway workbench install protein      # one that ships with Leeway, by name
+leeway workbench install ./my-bench   # or a folder workbench
 leeway workbench install protein --replace
 leeway workbench uninstall protein
 ```
 
 The CLI's sessions get the same workbench tools, skills, instructions and MCP servers. Panels are only in the apps.
 
-## Writing a workbench
-
-1. Make a plugin folder with tools and skills, as in [Extending](extending.md#plugin-folders).
-2. Add a `workbench` object with a title, a summary and any instructions and panels.
-3. Write each panel as a command that prints JSON for one of the views above. Keep state in `$LEEWAY_SESSION` or the
-   working folder.
-4. Install it with **Settings > Workbenches > Install from a folder** or `leeway workbench install ./folder`, and
-   reinstall with `--replace` after changes.
-
-The bundled workbenches are in [`workbenches/`](../workbenches); `workbenches/tests` has their tests.
+The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-protein`.
 
 ## Not yet
 

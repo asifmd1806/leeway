@@ -238,8 +238,10 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
       )}
       {tool.waiting && (
         <div className="flex items-center gap-2 border-t border-border bg-surface px-3 py-2.5">
-          <span className="font-semibold">Run this?</span>
-          <span className="flex-1" />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="font-semibold">Run this?</span>
+            {tool.reason && <span className="text-[12px] text-text-3">Auto’s check asks you: {tool.reason}</span>}
+          </span>
           <Button onClick={() => void answerApproval(tool.id, false)}>Decline</Button>
           <Button ref={allow} variant="primary" onClick={() => void answerApproval(tool.id, true)}>
             Allow

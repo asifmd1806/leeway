@@ -73,30 +73,19 @@ pub struct Fields {
     /// How often: 30m or 2h (an interval), day, weekdays, weekends, days like mon,thu, or month:DAY (1-31).
     #[arg(long)]
     pub every: Option<String>,
-    /// The times of day, HH:MM in its time zone, comma-separated (for day, weekdays, days and month).
+    /// The times of day, HH:MM on this computer's clock, comma-separated (for day, weekdays, days and month).
     #[arg(long, value_delimiter = ',')]
     pub at: Vec<String>,
-    /// Its time zone, like Asia/Kolkata (default: this computer's).
-    #[arg(long)]
-    pub timezone: Option<String>,
-    /// Which tool calls its runs may make: auto (all of them), allow (only --allow and --allow-command) or none.
+    /// Its runs' permission mode: auto (a check lets safe tool calls run; a risky one stops the run, the
+    /// default), bypass (every tool call runs) or ask (the first tool call stops the run).
     #[arg(long, value_name = "MODE")]
     pub permissions: Option<String>,
-    /// A tool its runs may use, by name (repeatable or comma-separated); sets --permissions allow.
-    #[arg(long, value_delimiter = ',')]
-    pub allow: Vec<String>,
-    /// A bash command its runs may run, by how it starts, like "git status" (repeatable); sets --permissions allow.
-    #[arg(long = "allow-command")]
-    pub allow_command: Vec<String>,
     /// Stop a run when it has cost this much (USD). 0 removes the limit.
     #[arg(long, value_name = "USD")]
     pub max_cost: Option<f64>,
     /// Stop a run after this many model calls. 0 removes the limit.
     #[arg(long, value_name = "N")]
     pub max_turns: Option<u64>,
-    /// Times missed while nothing was running schedules: run-once (one catch-up run, the default) or skip.
-    #[arg(long, value_name = "WHAT")]
-    pub missed: Option<String>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -171,24 +160,11 @@ impl Fields {
             }
             None => None,
         };
-        let touched = self.permissions.is_some()
-            || !self.allow.is_empty()
-            || !self.allow_command.is_empty()
-            || self.max_cost.is_some()
-            || self.max_turns.is_some();
+        let touched = self.permissions.is_some() || self.max_cost.is_some() || self.max_turns.is_some();
         let permissions = if touched {
             let mut p = old.map(|s| s.permissions.clone()).unwrap_or_default();
-            if !self.allow.is_empty() || !self.allow_command.is_empty() {
-                p.mode = "allow".into();
-                p.tools.extend(self.allow.iter().cloned());
-                p.commands.extend(self.allow_command.iter().cloned());
-            }
             if let Some(m) = &self.permissions {
                 p.mode = m.clone();
-                if p.mode != "allow" {
-                    p.tools.clear();
-                    p.commands.clear();
-                }
             }
             if let Some(c) = self.max_cost {
                 p.max_cost_usd = (c > 0.0).then_some(c);
@@ -199,12 +175,6 @@ impl Fields {
             Some(p)
         } else {
             None
-        };
-        let missed = match self.missed.as_deref().map(str::trim) {
-            None => None,
-            Some("run-once" | "run_once" | "once") => Some("run_once".to_string()),
-            Some("skip") => Some("skip".to_string()),
-            Some(o) => anyhow::bail!("--missed is run-once or skip, not {o:?}"),
         };
         let folder = match &self.folder {
             Some(f) => Some(if f.is_absolute() { f.clone() } else { cwd.join(f) }),
@@ -226,9 +196,7 @@ impl Fields {
             workdir: folder.map(|f| f.canonicalize().unwrap_or(f).display().to_string()),
             model: self.model.clone(),
             when,
-            timezone: self.timezone.clone(),
             permissions,
-            missed,
             paused: None,
         })
     }
@@ -251,15 +219,14 @@ fn print_schedule(s: &Schedule, runs: usize) {
         (None, Some(w)) => w.display().to_string(),
         _ => "?".into(),
     };
-    println!("  Runs:        {} ({})", s.when.describe(), s.timezone);
+    println!("  Runs:        {}", s.when.describe());
     println!(
         "  Next:        {}",
         if s.paused { "paused".into() } else { s.next_run.map(|n| local_label(n, &s.tz())).unwrap_or_else(|| "never".into()) }
     );
     println!("  In:          {place}");
     println!("  Model:       {}", s.model.as_deref().unwrap_or("the one new sessions use"));
-    println!("  Allows:      {}", s.permissions.describe());
-    println!("  Missed runs: {}", if s.missed == "skip" { "skipped" } else { "one catch-up run" });
+    println!("  Permissions: {}", s.permissions.describe());
     println!("  Instructions:");
     for l in s.instructions.lines() {
         println!("    {l}");
@@ -278,8 +245,6 @@ fn print_runs(s: &Schedule, limit: usize) {
     for r in s.runs.iter().rev().take(limit) {
         let how = match r.trigger.as_str() {
             "manual" => " (run now)",
-            "catch_up" if r.count > 1 => " (catch-up for several missed times)",
-            "catch_up" => " (catch-up)",
             _ => "",
         };
         let cost = r.cost.map(|c| format!(" ${c:.2}")).unwrap_or_default();
@@ -320,7 +285,7 @@ pub fn run(cmd: &ScheduleCmd, cwd: &Path, registry: impl FnOnce() -> BaseRegistr
             let s = Schedules::update(&path, |all| all.create(d))?;
             println!("Made {}: it runs {}.", s.name, s.when.describe());
             if let Some(n) = s.next_run {
-                println!("Its first run is {} ({}).", local_label(n, &s.tz()), s.timezone);
+                println!("Its first run is {}.", local_label(n, &s.tz()));
             }
             if Schedules::load(&path)?.live_runners().is_empty() {
                 println!("Schedules run while the app or `leeway serve` is open; `leeway scheduler install` runs them at other times too.");

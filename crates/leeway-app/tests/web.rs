@@ -43,6 +43,8 @@ fn serve_a_session_over_http() {
 
     let model = ScriptedProvider::new(vec![
         call("c1", "bash", json!({"command": "echo hi > made.txt", "description": "make a file"})),
+        // New sessions start in the Auto mode: the check finds the call safe, so it runs without asking.
+        reply("SAFE: writes a file in the working folder"),
         reply("Made it."),
     ]);
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {

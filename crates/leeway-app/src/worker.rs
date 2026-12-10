@@ -2,18 +2,20 @@
 //! owns the `Agent`; the window talks to it through a channel and hears back through events.
 //!
 //! The app also registers an [`AppHook`] into the session's registry, using the same `Hook` extension point any
-//! plugin can: it reports the meter after every model turn, and, when "Ask before each tool call" is on, holds each
-//! tool call until the person allows or declines it in the window.
+//! plugin can, to report the meter after every model turn, and an [`AppGate`] as the registry's permission gate:
+//! a tool call that needs the person (every call in the Ask mode, risky ones in the Auto mode) waits until they
+//! allow or decline it in the window.
 
 use crate::history::Entry;
-use leeway_core::hooks::{Hook, ToolEvent, TurnEvent};
+use leeway_core::hooks::{Hook, TurnEvent};
+use leeway_core::permission::{Gate, Mode};
 use leeway_core::plugin::Registry;
 use leeway_core::session::Session;
 use leeway_core::{Agent, Config, Event};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,7 +34,8 @@ pub enum UiEvent {
     Retry { reason: String, wait_s: f64, attempt: u32 },
     TranscriptEdit { before: usize, after: usize },
     Meter { line: String },
-    Approval { tool: String, args: Value },
+    /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode).
+    Approval { tool: String, args: Value, reason: Option<String> },
     ApprovalDone { allowed: bool },
     Session { id: String, title: Option<String>, dir: String },
     /// The model the session uses now, after a switch from the message box.
@@ -81,11 +84,10 @@ pub struct Shared {
     pub cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// The answer channel of a tool call waiting for approval.
     pub pending: Mutex<Option<Sender<bool>>>,
-    /// Ask before each tool call: the setting, followed mid-session too, until the session picks its own mode.
-    pub approve: Arc<AtomicBool>,
-    /// The mode picked in the message box for this session: ask before each tool call (true) or not. None follows
-    /// the setting.
-    pub mode: Mutex<Option<bool>>,
+    /// The permission mode in Settings ([`Mode::as_u8`]), followed mid-session too, until the session picks its own.
+    pub approve: Arc<AtomicU8>,
+    /// The permission mode picked in the message box for this session. None follows the setting.
+    pub mode: Mutex<Option<Mode>>,
     /// Suggest the next message after each turn (follows the setting).
     pub suggest: Arc<AtomicBool>,
     /// Have the model name the session after its first reply (follows the setting).
@@ -100,9 +102,12 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// Whether this session asks before each tool call: its own pick, else the setting.
-    pub fn asks(&self) -> bool {
-        self.mode.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(|| self.approve.load(Ordering::SeqCst))
+    /// This session's permission mode: its own pick, else the setting.
+    pub fn mode(&self) -> Mode {
+        self.mode
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|| Mode::from_u8(self.approve.load(Ordering::SeqCst)))
     }
 
     pub fn cancelled(&self) -> bool {
@@ -130,21 +135,35 @@ pub struct AppHook {
 
 impl Hook for AppHook {
     fn name(&self) -> String {
-        "Leeway app (tool approval)".into()
+        "Leeway app (meter)".into()
     }
 
-    /// Only "Ask before each tool call" holds anything up; the meter after each model turn is the app's own.
-    fn handles(&self, event: &str) -> bool {
-        event == "pre_tool" && self.shared.asks()
+    /// Nothing that holds a turn up, so it stays out of hook stats: the meter after each model turn is the app's own
+    /// (tool calls go through the [`AppGate`]).
+    fn handles(&self, _event: &str) -> bool {
+        false
     }
 
-    fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
-        if !self.shared.asks() {
-            return None;
-        }
+    fn post_turn(&self, ev: &TurnEvent<'_>) {
+        (self.shared.emit)(UiEvent::Meter { line: ev.status_line.to_string() });
+    }
+}
+
+/// The session's permission gate: follows the session's mode, and holds a tool call that needs the person until they
+/// allow or decline it in the window.
+pub struct AppGate {
+    pub shared: Arc<Shared>,
+}
+
+impl Gate for AppGate {
+    fn mode(&self) -> Mode {
+        self.shared.mode()
+    }
+
+    fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String> {
         let (tx, rx) = mpsc::channel();
         *self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
-        (self.shared.emit)(UiEvent::Approval { tool: ev.tool.to_string(), args: ev.args.clone() });
+        (self.shared.emit)(UiEvent::Approval { tool: tool.to_string(), args: args.clone(), reason: reason.map(str::to_string) });
         let answer = loop {
             match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(a) => break Some(a),
@@ -156,13 +175,9 @@ impl Hook for AppHook {
         (self.shared.emit)(UiEvent::ApprovalDone { allowed: answer == Some(true) });
         match answer {
             Some(true) => None,
-            Some(false) => Some("The person declined this tool call in the app.".into()),
-            None => Some("The person interrupted the turn before approving this tool call.".into()),
+            Some(false) => Some("the person declined this tool call in the app".into()),
+            None => Some("the person interrupted the turn before approving this tool call".into()),
         }
-    }
-
-    fn post_turn(&self, ev: &TurnEvent<'_>) {
-        (self.shared.emit)(UiEvent::Meter { line: ev.status_line.to_string() });
     }
 }
 

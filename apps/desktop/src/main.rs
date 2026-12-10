@@ -221,10 +221,10 @@ fn send_message(backend: State<'_, Backend>, text: String) -> Res<()> {
 fn undo(backend: State<'_, Backend>) -> Res<()> {
     backend.undo()
 }
-
+/// The message box's permission picker: auto, bypass or ask, for the open session only. Returns the mode now in use.
 /// The message box's permission picker: `ask` before each tool call or `auto`, for the open session only.
 #[tauri::command]
-fn set_permission(backend: State<'_, Backend>, mode: String) -> Res<bool> {
+fn set_permission(backend: State<'_, Backend>, mode: String) -> Res<String> {
     backend.set_permission(&mode)
 }
 

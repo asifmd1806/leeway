@@ -1,4 +1,5 @@
-import { ArrowUp, ChevronDown, ShieldCheck, ShieldOff, Square } from "lucide-react";
+import { ArrowUp, ChevronDown, Square } from "lucide-react";
+import { asPerm, PERMS, permOf } from "@/lib/permissions";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
@@ -99,29 +100,24 @@ export function Composer() {
   );
 }
 
-// The open session's permission mode: ask before each tool call, or run tools without asking. It changes this session
-// only, from its next tool call; new sessions follow Settings > Session > Permissions.
-const MODES = [
-  { value: "ask", label: "Ask first", title: "Ask before each tool call", help: "The session stops at every command or file change until you allow it." },
-  { value: "auto", label: "Run without asking", title: "Run tools without asking", help: "The agent works on its own. Stop it at any time with the stop button." },
-] as const;
-
+// The open session's permission mode: Auto, Bypass or Ask. It changes this session only, from its next tool call; new
+// sessions follow Settings > Session > Permissions.
 function PermissionPicker() {
   const worker = useApp((s) => s.worker);
-  const asks = useApp((s) => s.asks);
-  const value = asks ? "ask" : "auto";
-  const mode = MODES.find((m) => m.value === value)!;
+  const value = useApp((s) => s.perm);
+  const mode = permOf(value);
   if (!worker) return null;
+  const Icon = mode.icon;
   return (
     <DropdownMenu.Root>
-      <Tip side="top" label={`Permissions for this session: ${mode.title.toLowerCase()}`}>
+      <Tip side="top" label={`Permissions for this session: ${mode.title}`}>
         <DropdownMenu.Trigger asChild>
           <button
             type="button"
             aria-label={`Permissions: ${mode.title}`}
             className="inline-flex min-w-0 items-center gap-1.5 rounded-sm px-[9px] py-[5px] text-[12.5px] text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text disabled:opacity-60 [&_svg]:size-3.5 [&_svg]:shrink-0"
           >
-            {asks ? <ShieldCheck /> : <ShieldOff />}
+            <Icon />
             <span className="truncate">{mode.label}</span>
             <ChevronDown className="!size-3 text-text-3" />
           </button>
@@ -129,14 +125,14 @@ function PermissionPicker() {
       </Tip>
       <MenuContent align="start" className="w-[320px]">
         <MenuHeading>Permissions for this session</MenuHeading>
-        <DropdownMenu.RadioGroup value={value} onValueChange={(v) => void setPermission(v as "ask" | "auto")}>
-          {MODES.map((m) => (
+        <DropdownMenu.RadioGroup value={value} onValueChange={(v) => void setPermission(asPerm(v))}>
+          {PERMS.map((m) => (
             <DropdownMenu.RadioItem
               key={m.value}
               value={m.value}
               className="group relative flex cursor-pointer select-none gap-2.5 rounded-sm py-[7px] pl-2.5 pr-8 outline-none data-[highlighted]:bg-surface-2 [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0"
             >
-              {m.value === "ask" ? <ShieldCheck /> : <ShieldOff />}
+              <m.icon />
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="font-[450] group-data-[state=checked]:font-semibold">{m.title}</span>
                 <span className="text-[12px] leading-snug text-text-3">{m.help}</span>

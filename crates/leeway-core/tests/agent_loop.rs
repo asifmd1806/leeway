@@ -476,3 +476,67 @@ fn a_slash_command_names_a_skill() {
     a.submit("/tmp/x is the folder", vec![]).unwrap();
     assert!(p.requests()[1].last().unwrap().text().contains("/tmp/x is the folder"));
 }
+
+struct TestGate {
+    mode: leeway_core::permission::Mode,
+    asked: std::sync::Mutex<Vec<(String, Option<String>)>>,
+}
+
+impl leeway_core::permission::Gate for TestGate {
+    fn mode(&self) -> leeway_core::permission::Mode {
+        self.mode
+    }
+    fn ask(&self, tool: &str, _args: &Value, reason: Option<&str>) -> Option<String> {
+        self.asked.lock().unwrap().push((tool.to_string(), reason.map(str::to_string)));
+        Some("the person declined".into())
+    }
+}
+
+fn gated(mode: leeway_core::permission::Mode, script: Vec<Result<leeway_core::Response, ProviderError>>)
+    -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
+    let f = fixture();
+    let cfg = Config::layered(&[json!({"status_line": false})]).unwrap();
+    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
+    let provider = ScriptedProvider::new(script);
+    let gate = std::sync::Arc::new(TestGate { mode, asked: Default::default() });
+    let mut reg = Registry::core(&cfg, &f.work);
+    reg.set_gate(gate.clone());
+    let a = Agent::with_provider(cfg, session, reg, Box::new(provider.clone())).unwrap();
+    (f, a, provider, gate)
+}
+
+fn results(p: &ScriptedProvider) -> Vec<String> {
+    let last = p.requests().pop().unwrap();
+    last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(output.clone()), _ => None }).collect()
+}
+
+#[test]
+fn auto_mode_runs_safe_calls_and_asks_about_risky_ones() {
+    use leeway_core::permission::Mode;
+    let (_f, mut a, p, gate) = gated(Mode::Auto, vec![
+        call("c1", "bash", bash("rm -rf build")),
+        reply("ASK: deletes the build folder"),
+        call("c2", "bash", bash("echo fine")),
+        reply("SAFE: prints text"),
+        reply("ok"),
+    ]);
+    a.run("x").unwrap();
+    let r = results(&p);
+    assert_eq!(r[0], "bash: not run: the person declined");
+    assert!(r[1].starts_with("fine\n"));
+    assert_eq!(*gate.asked.lock().unwrap(), vec![("bash".to_string(), Some("deletes the build folder".to_string()))]);
+}
+
+#[test]
+fn ask_and_bypass_modes() {
+    use leeway_core::permission::Mode;
+    let (_f, mut a, p, gate) = gated(Mode::Ask, vec![call("c1", "bash", bash("echo hi")), reply("ok")]);
+    a.run("x").unwrap();
+    assert_eq!(results(&p)[0], "bash: not run: the person declined");
+    assert_eq!(gate.asked.lock().unwrap().len(), 1);
+
+    let (_f, mut a, p, gate) = gated(Mode::Bypass, vec![call("c1", "bash", bash("echo hi")), reply("ok")]);
+    a.run("x").unwrap();
+    assert!(results(&p)[0].starts_with("hi\n"));
+    assert!(gate.asked.lock().unwrap().is_empty());
+}

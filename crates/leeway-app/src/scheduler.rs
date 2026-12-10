@@ -7,14 +7,19 @@
 //! once. Each host says it is alive in the same file every [`schedules::BEAT`]; a run whose host stopped saying so
 //! is marked stopped.
 //!
-//! Due times missed while no host was running (the computer was off or asleep) follow the schedule's `missed`
-//! setting: one catch-up run, or a `missed` entry and nothing else. A run up to [`schedules::GRACE_S`] late is on
-//! time. When a run is due while the previous one is still going, it is skipped.
+//! Schedules run only while a host is running: due times that passed while none was (the app closed, the computer
+//! off or asleep) are not made up for later, but recorded as one `missed` entry, so the app can say so and suggest
+//! keeping Leeway open or installing the scheduler. A run up to [`schedules::GRACE_S`] late is on time. When a run
+//! is due while the previous one is still going, it is skipped.
+//!
+//! A run follows its schedule's permission mode through a [`RunGate`]. Nobody is watching, so a tool call that
+//! would need the person stops the run (`needs_you`); they can open its session and carry on there.
 
 use crate::backend::{session_config, BaseRegistry, Sink, Use};
-use crate::schedules::{self, local_label, PermissionHook, Run, Runner, Schedule, Schedules};
+use crate::schedules::{self, local_label, Run, Runner, Schedule, Schedules};
 use crate::settings::{DesktopSettings, KeyStore};
 use leeway_core::item::Item;
+use leeway_core::permission::{Gate, Mode};
 use leeway_core::project::{self, Projects};
 use leeway_core::session::{Meta, Session};
 use leeway_core::title::TitleSource;
@@ -50,8 +55,6 @@ struct Claim {
     /// When it was due (when it was asked for, for Run now).
     due: f64,
     trigger: String,
-    /// How many due times it stands for.
-    count: u32,
 }
 
 impl Scheduler {
@@ -149,23 +152,46 @@ impl Scheduler {
     }
 
     /// Claim every due run in `all`: move each schedule's next run on, and record the run as started by this host
-    /// (or as missed or skipped).
+    /// (or as missed or skipped). Of the times that have passed, only the latest can run, and only if it is at most
+    /// [`schedules::GRACE_S`] late; the others are recorded as missed.
     fn claim_due(&self, all: &mut Schedules, at: f64) -> Vec<Claim> {
         let mut claims = vec![];
         for s in all.schedules.iter_mut() {
-            let Some(due) = s.next_run.filter(|n| *n <= at && !s.paused) else { continue };
-            // How many due times have passed: `due` and those after it up to now.
+            let Some(first) = s.next_run.filter(|n| *n <= at && !s.paused) else { continue };
+            // The due times that have passed: `first` and those after it up to now, the latest being `due`.
             let mut count = 1u32;
-            let mut t = due;
-            while let Some(n) = s.next_after(t).filter(|n| *n <= at) {
+            let mut due = first;
+            while let Some(n) = s.next_after(due).filter(|n| *n <= at) {
                 count += 1;
-                t = n;
+                due = n;
                 if count >= 100_000 {
                     break;
                 }
             }
             s.next_run = s.next_after(at);
-            let base = Run { id: new_run_id(), due, started: at, count, trigger: "schedule".into(), ..Run::default() };
+            let on_time = at - due <= schedules::GRACE_S;
+            let missed = if on_time { count - 1 } else { count };
+            if missed > 0 {
+                s.push_run(Run {
+                    id: new_run_id(),
+                    due: first,
+                    started: at,
+                    finished: Some(at),
+                    status: "missed".into(),
+                    trigger: "schedule".into(),
+                    count: missed,
+                    summary: Some(if missed == 1 {
+                        "Leeway wasn't running when it was due.".into()
+                    } else {
+                        format!("Leeway wasn't running for {missed} of its times.")
+                    }),
+                    ..Run::default()
+                });
+            }
+            if !on_time {
+                continue;
+            }
+            let base = Run { id: new_run_id(), due, started: at, count: 1, trigger: "schedule".into(), ..Run::default() };
             if s.running().is_some() {
                 s.push_run(Run {
                     status: "skipped".into(),
@@ -175,19 +201,8 @@ impl Scheduler {
                 });
                 continue;
             }
-            let late = at - due > schedules::GRACE_S;
-            if late && s.missed == "skip" {
-                s.push_run(Run {
-                    status: "missed".into(),
-                    finished: Some(at),
-                    summary: Some("Nothing was running schedules when it was due.".into()),
-                    ..base
-                });
-                continue;
-            }
-            let trigger = if late { "catch_up" } else { "schedule" };
-            let run = Run { status: "running".into(), trigger: trigger.into(), runner: Some(self.runner.id.clone()), ..base };
-            claims.push(Claim { schedule: s.clone(), run: run.id.clone(), due, trigger: trigger.into(), count });
+            let run = Run { status: "running".into(), runner: Some(self.runner.id.clone()), ..base };
+            claims.push(Claim { schedule: s.clone(), run: run.id.clone(), due, trigger: "schedule".into() });
             s.push_run(run);
         }
         claims
@@ -212,7 +227,7 @@ impl Scheduler {
                 runner: Some(self.runner.id.clone()),
                 ..Run::default()
             };
-            let c = Claim { schedule: s.clone(), run: run.id.clone(), due: at, trigger: "manual".into(), count: 1 };
+            let c = Claim { schedule: s.clone(), run: run.id.clone(), due: at, trigger: "manual".into() };
             s.push_run(run);
             Ok(c)
         })
@@ -284,7 +299,7 @@ impl Scheduler {
     /// Run a claimed run to its end and record how it ended.
     fn execute(&self, c: Claim) {
         let sched = c.schedule.id.clone();
-        let (mut agent, prompt) = match self.prepare(&c) {
+        let (mut agent, prompt, gate) = match self.prepare(&c) {
             Ok(a) => a,
             Err(e) => {
                 self.finish(&sched, &c.run, "failed", Some(format!("It couldn't start: {e:#}")), None);
@@ -293,6 +308,7 @@ impl Scheduler {
         };
         let sid = agent.meta.session_id.clone();
         self.cancels().insert(c.run.clone(), agent.cancel_handle());
+        *gate.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.cancel_handle());
         let _ = Schedules::update(&self.path, |all| {
             if let Some(r) = all.schedules.iter_mut().find(|s| s.id == sched).and_then(|s| s.run_mut(&c.run)) {
                 r.session = Some(sid.clone());
@@ -319,6 +335,10 @@ impl Scheduler {
             }
             Err(e) => ("failed", Some(format!("{e:#}"))),
         };
+        let (status, summary) = match gate.stopped.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            Some(why) => ("needs_you", Some(format!("{why} Open the session to carry on."))),
+            None => (status, summary),
+        };
         self.finish(&sched, &c.run, status, summary, cost);
     }
 
@@ -337,12 +357,13 @@ impl Scheduler {
         self.tell(json!({"kind": "schedules", "schedule": schedule, "status": status}));
     }
 
-    /// The run's session and agent, and the message it starts with.
-    fn prepare(&self, c: &Claim) -> anyhow::Result<(Agent, String)> {
+    /// The run's session and agent, the message it starts with, and its permission gate.
+    fn prepare(&self, c: &Claim) -> anyhow::Result<(Agent, String, Arc<RunGate>)> {
         let s = &c.schedule;
         let (config, dir) = run_config(&self.registry, s)?;
         let mut registry = (self.registry)(&config, &dir, Use::Session)?;
-        registry.add_hook(Arc::new(PermissionHook { permissions: s.permissions.clone() }));
+        let gate = Arc::new(RunGate::new(s.permissions.mode()));
+        registry.set_gate(gate.clone());
         // The session is made only once its tools and model are found, and taken away if the agent can't start
         // (an unknown provider, say), so a run that never started leaves no empty session behind.
         let session = Session::create_with(&Session::root(), &dir, &config, true)?;
@@ -359,12 +380,54 @@ impl Scheduler {
             Agent::new(config, session, registry)
         })();
         match started {
-            Ok(agent) => Ok((agent, prompt_for(s, &c.trigger, c.count, c.due))),
+            Ok(agent) => Ok((agent, prompt_for(s, &c.trigger, c.due), gate)),
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&folder);
                 Err(e)
             }
         }
+    }
+}
+
+/// A scheduled run's permission gate: its schedule's mode, and nobody to ask. A tool call that needs the person is
+/// not run; the run stops there and says why.
+pub struct RunGate {
+    mode: Mode,
+    /// The run's cancel flag, once its agent exists.
+    cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// Why the run stopped for the person, once it has.
+    stopped: Mutex<Option<String>>,
+}
+
+impl RunGate {
+    pub fn new(mode: Mode) -> RunGate {
+        RunGate { mode, cancel: Mutex::new(None), stopped: Mutex::new(None) }
+    }
+}
+
+impl Gate for RunGate {
+    fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String> {
+        let what = args
+            .get("description")
+            .or_else(|| args.get("command"))
+            .and_then(Value::as_str)
+            .map(|d| format!("{tool} ({})", shorten(d, 80)))
+            .unwrap_or_else(|| tool.to_string());
+        let why = match reason {
+            Some(r) => format!("It stopped before {what}: {r}."),
+            None => format!("It stopped before {what}: its permission mode asks before every tool call."),
+        };
+        self.stopped.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(why);
+        if let Some(c) = self.cancel.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            c.store(true, Ordering::SeqCst);
+        }
+        Some("nobody is watching this scheduled run to allow it, so the run stops here; the person can open this \
+              session and carry on"
+            .into())
     }
 }
 
@@ -432,24 +495,23 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
 }
 
 /// The message a run starts with: a line on what this is, then the schedule's instructions.
-pub fn prompt_for(s: &Schedule, trigger: &str, count: u32, due: f64) -> String {
-    let tz = s.tz();
+pub fn prompt_for(s: &Schedule, trigger: &str, due: f64) -> String {
     let why = match trigger {
         "manual" => "started by hand with Run now".to_string(),
-        "catch_up" if count > 1 => format!("a catch-up run for {count} due times missed while schedules weren't running"),
-        "catch_up" => "a catch-up run for a due time missed while schedules weren't running".to_string(),
         _ => format!("it runs {}", s.when.describe()),
     };
-    let perms = match s.permissions.mode.as_str() {
-        "auto" => String::new(),
-        _ => format!(" Its permission set allows {}; other tool calls are declined.", s.permissions.describe()),
+    let perms = match s.permissions.mode() {
+        Mode::Bypass => String::new(),
+        Mode::Auto => " A tool call that looks risky stops the run until the person looks at it.".to_string(),
+        Mode::Ask => " Its permission mode asks before every tool call, so a tool call stops the run until the person \
+                      looks at it: answer from what you know where you can."
+            .to_string(),
     };
     format!(
-        "[Scheduled run of \"{}\", {} ({}): {why}. Nobody is watching this run, so don't wait for answers: do the work, \
+        "[Scheduled run of \"{}\", {}: {why}. Nobody is watching this run, so don't wait for answers: do the work, \
          then end with a short summary of what you did and found.{perms}]\n\n{}",
         s.name,
-        local_label(due, &tz),
-        s.timezone,
+        local_label(due, &s.tz()),
         s.instructions
     )
 }
@@ -495,14 +557,13 @@ mod tests {
         Scheduler::at(registry, Arc::new(|_| {}), "app", dir.join("schedules.json"))
     }
 
-    fn add(path: &std::path::Path, dir: &std::path::Path, missed: &str) -> Schedule {
+    fn add(path: &std::path::Path, dir: &std::path::Path, name: &str) -> Schedule {
         Schedules::update(path, |all| {
             all.create(Draft {
-                name: Some(format!("s {missed}")),
+                name: Some(name.into()),
                 instructions: Some("say hi".into()),
                 workdir: Some(dir.display().to_string()),
                 when: Some(Recurrence::Interval { minutes: 60, from: 0.0 }),
-                missed: Some(missed.into()),
                 ..Draft::default()
             })
         })
@@ -510,43 +571,51 @@ mod tests {
     }
 
     #[test]
-    fn due_runs_are_claimed_once_and_missed_ones_follow_the_setting() {
+    fn due_runs_are_claimed_once_and_missed_ones_are_skipped() {
         let t = tempfile::tempdir().unwrap();
         let sch = scheduler(t.path());
-        let catch = add(&sch.path, t.path(), "run_once");
-        let skip = add(&sch.path, t.path(), "skip");
-        // Both were due a little under three hours ago, and every hour since.
+        let late = add(&sch.path, t.path(), "late");
+        let fresh = add(&sch.path, t.path(), "fresh");
         let at = now();
         Schedules::update(&sch.path, |all| {
             for s in &mut all.schedules {
-                s.when = Recurrence::Interval { minutes: 60, from: at - 10.0 * 3600.0 };
-                s.next_run = Some(at - 3.0 * 3600.0);
+                if s.id == late.id {
+                    // Due three hours ago and every hour since; the last time was an hour ago, too late to run.
+                    s.when = Recurrence::Interval { minutes: 60, from: at - 10.0 * 3600.0 - 1800.0 };
+                    s.next_run = Some(at - 3.0 * 3600.0 - 1800.0);
+                } else {
+                    // Missed twice, and due again a minute ago: the latest runs, the two before it are missed.
+                    s.when = Recurrence::Interval { minutes: 60, from: at - 10.0 * 3600.0 - 60.0 };
+                    s.next_run = Some(at - 2.0 * 3600.0 - 60.0);
+                }
             }
             Ok(())
         })
         .unwrap();
         let claims = Schedules::update(&sch.path, |all| Ok(sch.claim_due(all, at))).unwrap();
         assert_eq!(claims.len(), 1);
-        assert_eq!(claims[0].schedule.id, catch.id);
-        assert_eq!(claims[0].trigger, "catch_up");
-        assert_eq!(claims[0].count, 4);
+        assert_eq!(claims[0].schedule.id, fresh.id);
+        assert_eq!(claims[0].trigger, "schedule");
         let all = Schedules::load(&sch.path).unwrap();
-        let s = all.get(&skip.id).unwrap();
-        assert_eq!(s.runs.last().unwrap().status, "missed");
-        assert!(s.next_run.unwrap() > at);
-        assert_eq!(all.get(&catch.id).unwrap().runs.last().unwrap().status, "running");
+        let l = all.get(&late.id).unwrap();
+        assert_eq!(l.runs.len(), 1);
+        assert_eq!((l.runs[0].status.as_str(), l.runs[0].count), ("missed", 4));
+        assert!(l.next_run.unwrap() > at);
+        let f = all.get(&fresh.id).unwrap();
+        let st: Vec<(&str, u32)> = f.runs.iter().map(|r| (r.status.as_str(), r.count.max(1))).collect();
+        assert_eq!(st, [("missed", 2), ("running", 1)]);
         // Nothing is due again until its next time: a second look claims nothing.
         assert!(Schedules::update(&sch.path, |all| Ok(sch.claim_due(all, at))).unwrap().is_empty());
         // Due again while the first is still going: skipped.
         Schedules::update(&sch.path, |all| {
-            all.schedules.iter_mut().find(|s| s.id == catch.id).unwrap().next_run = Some(at - 1.0);
+            all.schedules.iter_mut().find(|s| s.id == fresh.id).unwrap().next_run = Some(at - 1.0);
             Ok(())
         })
         .unwrap();
         assert!(Schedules::update(&sch.path, |all| Ok(sch.claim_due(all, at))).unwrap().is_empty());
-        let c = Schedules::load(&sch.path).unwrap().get(&catch.id).unwrap().clone();
+        let c = Schedules::load(&sch.path).unwrap().get(&fresh.id).unwrap().clone();
         assert_eq!(c.runs.last().unwrap().status, "skipped");
-        assert!(sch.claim_now(&catch.id).is_err(), "already running");
+        assert!(sch.claim_now(&fresh.id).is_err(), "already running");
         // A stop with no live program running it marks it stopped at once.
         let running = c.running().unwrap().id.clone();
         Schedules::update(&sch.path, |all| {
@@ -554,8 +623,8 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        stop(&sch.path, &catch.id, &running).unwrap();
-        let c = Schedules::load(&sch.path).unwrap().get(&catch.id).unwrap().clone();
+        stop(&sch.path, &fresh.id, &running).unwrap();
+        let c = Schedules::load(&sch.path).unwrap().get(&fresh.id).unwrap().clone();
         assert!(c.running().is_none());
     }
 
@@ -565,7 +634,7 @@ mod tests {
         let sch = scheduler(t.path());
         let gone = t.path().join("gone");
         std::fs::create_dir(&gone).unwrap();
-        let s = add(&sch.path, &gone, "skip");
+        let s = add(&sch.path, &gone, "gone");
         std::fs::remove_dir(&gone).unwrap();
         let claim = sch.claim_now(&s.id).unwrap();
         let run = claim.run.clone();
@@ -588,8 +657,7 @@ mod tests {
             model: None,
             when: Recurrence::Daily { times: vec!["09:00".into()] },
             timezone: "UTC".into(),
-            permissions: Permissions { mode: "none".into(), ..Permissions::default() },
-            missed: "run_once".into(),
+            permissions: Permissions { mode: "ask".into(), ..Permissions::default() },
             paused: false,
             created: 0.0,
             updated: 0.0,
@@ -597,10 +665,9 @@ mod tests {
             runs: vec![],
             extra: Default::default(),
         };
-        let p = prompt_for(&s, "catch_up", 3, 0.0);
-        assert!(p.starts_with("[Scheduled run of \"Triage\", Thu 1 Jan, 00:00 (UTC)"), "{p}");
-        assert!(p.contains("3 due times missed"));
-        assert!(p.contains("other tool calls are declined"));
+        let p = prompt_for(&s, "schedule", 0.0);
+        assert!(p.starts_with("[Scheduled run of \"Triage\", Thu 1 Jan, 00:00: it runs every day at 09:00."), "{p}");
+        assert!(p.contains("asks before every tool call"));
         assert!(p.ends_with("Sort the issues."));
     }
 }

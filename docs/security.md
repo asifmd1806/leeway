@@ -16,7 +16,9 @@ repository's `AGENTS.md`, skills and file contents all reach the model, and any 
 - **Block commands with a hook.** A `pre_tool` [command hook](configuration.md#command-hooks) sees every tool call
   before it runs and can block it, with a reason the model is shown. A plugin can do the same in Rust with a
   [`Hook`](extending.md#hook).
-- **Approve each call.** Turn on "Ask before each tool call runs" in the [desktop or web app](desktop.md), or run
+- **Approve calls.** In the [desktop or web app](desktop.md), the Auto mode (the default) has the model check each
+  tool call against what you asked for and asks you about the risky ones, and the Ask mode asks about every one. The
+  model's check is a judgement, not a guarantee, so use Ask or a container for anything you can't afford. Or run
   `leeway acp` without `--allow-all` (or pick the "Ask" mode in the editor) so the editor asks, to allow or decline
   every call yourself.
 - **Undo.** `/undo` (or Undo in the apps) restores the files the agent changed since your last message, from the

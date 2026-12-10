@@ -9,13 +9,13 @@ what the agent did, and carry on talking to it.
 | Field | What it does |
 |-------|--------------|
 | Name and description | How the schedule shows in the app and in `leeway schedule list`. |
-| Instructions | What the agent is asked to do on each run. Leeway adds a short line in front saying which run this is, that nobody is watching, and what the permission set allows. |
+| Instructions | What the agent is asked to do on each run. Leeway adds a short line in front saying which run this is, that nobody is watching, and what its permission mode does. |
 | Project or folder | Where the run works: a project from the app (its folders, workbenches and model), or a plain folder. |
 | Model | `provider/model`, or empty for the project's or your default. |
 | Repeat | Every N minutes or hours (5 minutes at least), daily, weekdays, chosen days of the week, or a day of the month (a day past the month's end runs on its last day). Daily, weekly and monthly schedules can have several times a day. |
-| Time zone | An IANA name such as `Asia/Kolkata`. New schedules use the computer's own zone. Times follow the zone's clock through daylight-saving changes. |
-| Permission set | **Every tool** runs without asking; **Only these** allows the tools you tick and, for the shell, only commands that start with the words you list; **No tools** lets the agent only reply. A run can also stop at a cost limit and a number of model calls. Nobody is there to answer, so a tool that isn't allowed is refused and the agent is told why. |
-| Missed runs | What happens when Leeway wasn't running at a run's time: **Run once** catches up with a single run (however many were missed), **Skip** waits for the next time. A run up to 10 minutes late still counts as on time. |
+| Permissions | The same three modes as any session. **Auto** has the model check each tool call against the instructions: safe calls run, and a risky one stops the run. **Bypass** runs every tool call. **Ask** stops the run at its first tool call. A run that stops this way is marked "Needs you", with the call it stopped before and why; open its session to carry on. A run can also stop at a cost limit and a number of model calls. |
+
+Times are on the computer's own clock, and follow it through daylight-saving changes.
 
 The schedules are kept in `~/.leeway/schedules.json`, with the last 100 runs of each.
 
@@ -25,6 +25,10 @@ Schedules run while something that runs them is open: the desktop app, `leeway s
 They share the file, so only one of them starts a given run. To have schedules run when the app is closed,
 `leeway scheduler install` sets up `leeway scheduler run` to start when you log in (a systemd user service on Linux,
 a launch agent on macOS, a logon task on Windows); `leeway scheduler uninstall` takes it away again.
+
+Times are not made up later. When nothing was running schedules at a run's time, that time is skipped and shows in
+the runs as missed; a run up to 10 minutes late still counts as on time. So keep Leeway open, or install the
+scheduler, for runs you rely on.
 
 A run that is still going when its next time comes is not started twice: the next time is marked skipped.
 If whatever ran it closes partway, the run is marked as stopped once a scheduler notices, a few minutes later.
@@ -40,7 +44,7 @@ schedule's run sessions, apart from project chats.
 
 ```
 leeway schedule add --name nightly --instructions "Run the tests and summarise failures" \
-  --folder ~/code/app --every day --at 02:00 --permissions allow --allow bash --allow-command "cargo test"
+  --folder ~/code/app --every day --at 02:00 --permissions auto
 leeway schedule list
 leeway schedule show nightly
 leeway schedule edit nightly --every weekdays --at 09:00,17:00

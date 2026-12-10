@@ -35,6 +35,7 @@ export interface Settings {
   max_cost_usd?: number | null;
   plugins?: string[];
   approve_tools?: boolean;
+  permissions?: string | null;
   last_workdir?: string | null;
   appearance?: Partial<Appearance>;
   session?: Partial<SessionPrefs>;
@@ -179,10 +180,8 @@ export type Recurrence =
   | { every: "monthly"; day: number; times: string[] };
 
 export interface SchedulePermissions {
-  /** auto: every tool call runs; allow: only `tools` and `commands`; none: no tool calls. */
-  mode: "auto" | "allow" | "none";
-  tools: string[];
-  commands: string[];
+  /** The permission mode, as for any session: a call that would need you stops the run. */
+  mode: "auto" | "bypass" | "ask";
   max_cost_usd?: number | null;
   max_turns?: number | null;
 }
@@ -193,9 +192,9 @@ export interface ScheduleRun {
   due: number;
   started: number;
   finished?: number | null;
-  /** running, done, failed, stopped, missed or skipped. */
+  /** running, done, failed, stopped, needs_you, missed or skipped. */
   status: string;
-  /** schedule, manual or catch_up. */
+  /** schedule or manual. */
   trigger: string;
   summary?: string | null;
   cost?: number | null;
@@ -213,9 +212,7 @@ export interface Schedule {
   workdir?: string | null;
   model?: string | null;
   when: Recurrence;
-  timezone: string;
   permissions: SchedulePermissions;
-  missed: "run_once" | "skip";
   paused: boolean;
   created: number;
   updated: number;
@@ -225,7 +222,7 @@ export interface Schedule {
   describe: string;
   /** The permission set in words. */
   allows: string;
-  /** The next run in the schedule's time zone. */
+  /** The next run on this computer's clock. */
   next_label?: string | null;
 }
 
@@ -266,7 +263,7 @@ export interface Opened {
   models?: ModelChoice[];
   history?: HistoryEntry[];
   workbenches?: string[];
-  asks?: boolean;
+  permission?: string;
 }
 
 // A row of the message box's slash menu: Leeway's own command, or a skill or plugin command.
@@ -441,7 +438,7 @@ export type BackendEvent =
       | { kind: "assistant"; text: string }
       | { kind: "tool_start"; name: string; args: unknown }
       | { kind: "tool_end"; name: string; ok: boolean; output: string }
-      | { kind: "approval"; tool: string; args: unknown }
+      | { kind: "approval"; tool: string; args: unknown; reason?: string | null }
       | { kind: "approval_done" }
       | { kind: "note"; text: string; verbose?: boolean }
       | { kind: "retry"; attempt: number; wait_s: number; reason: string }

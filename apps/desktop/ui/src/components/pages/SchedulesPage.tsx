@@ -24,7 +24,8 @@ function RunnerNote() {
   if (always) return <p className="m-0 text-[12.5px] text-text-3">Schedules run all the time on this computer, also while the app is closed.</p>;
   return (
     <p className="m-0 text-[12.5px] text-text-3">
-      Schedules run while Leeway is open. To run them while it's closed too, run <code>leeway scheduler install</code> once in a terminal.
+      Schedules run only while Leeway is open, and times it misses are skipped. Keep Leeway open, or run <code>leeway scheduler install</code> once in a
+      terminal to run them while it's closed too.
     </p>
   );
 }
@@ -169,7 +170,7 @@ function ScheduleActions({ s, compact }: { s: Schedule; compact?: boolean }) {
   );
 }
 
-const TRIGGER_WORDS: Record<string, string> = { manual: "run now", catch_up: "catch-up" };
+const TRIGGER_WORDS: Record<string, string> = { manual: "run now" };
 
 export function SchedulePage({ s }: { s: Schedule }) {
   const runs = [...s.runs].reverse();
@@ -222,13 +223,13 @@ export function SchedulePage({ s }: { s: Schedule }) {
 }
 
 function RunLine({ s, r }: { s: Schedule; r: ScheduleRun }) {
+  const tz = useSched((st) => st.timezone);
   const openable = !!r.session && r.status !== "running";
   const go = () => {
     if (openable) void resume(r.session!);
   };
-  const bits = [whenText(r.started)];
+  const bits = [whenText(r.started, tz || undefined)];
   if (TRIGGER_WORDS[r.trigger]) bits.push(TRIGGER_WORDS[r.trigger]);
-  if (r.count && r.count > 1) bits.push(`for ${r.count} missed times`);
   if (r.finished && r.status !== "missed" && r.status !== "skipped") bits.push(`took ${Math.max(1, Math.round((r.finished - r.started) / 60))} min`);
   if (r.cost != null) bits.push(`$${r.cost.toFixed(2)}`);
   return (
@@ -280,7 +281,7 @@ function ScheduleDetails({ s }: { s: Schedule }) {
       {s.description && <Detail label="What it's for">{s.description}</Detail>}
       <Detail label="When">
         {s.describe}
-        <div className="text-[12px] text-text-3">{s.timezone}</div>
+        <div className="text-[12px] text-text-3">On this computer's clock. Times Leeway misses are skipped.</div>
       </Detail>
       <Detail label="Runs in">
         {project ? (
@@ -292,8 +293,7 @@ function ScheduleDetails({ s }: { s: Schedule }) {
         )}
       </Detail>
       <Detail label="Model">{s.model ? <span className="font-code text-[12px]">{s.model}</span> : "The one new sessions use"}</Detail>
-      <Detail label="Permission set">{s.allows.charAt(0).toUpperCase() + s.allows.slice(1)}</Detail>
-      <Detail label="Times missed while Leeway wasn't running">{s.missed === "skip" ? "Skipped" : "One catch-up run"}</Detail>
+      <Detail label="Permissions">{s.allows}</Detail>
       <Detail label="Instructions">
         <p className="m-0 max-h-[240px] overflow-y-auto whitespace-pre-wrap rounded-sm border border-border bg-bg px-2.5 py-2 font-code text-[12px]">{s.instructions}</p>
       </Detail>

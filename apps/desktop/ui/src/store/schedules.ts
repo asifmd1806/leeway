@@ -90,6 +90,7 @@ export const STATUS_WORDS: Record<string, string> = {
   done: "Done",
   failed: "Failed",
   stopped: "Stopped",
+  needs_you: "Needs you",
   missed: "Missed",
   skipped: "Skipped",
 };

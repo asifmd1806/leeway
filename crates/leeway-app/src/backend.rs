@@ -8,7 +8,7 @@ use crate::scheduler::Scheduler;
 use crate::schedules::{self as sched, Schedules};
 use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::terminals::{Buffer, TerminalInfo};
-use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
+use crate::worker::{self, AppGate, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
 use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
@@ -279,8 +279,8 @@ pub struct Opened {
     pub models: Vec<ModelChoice>,
     /// The project's source folders the session was given, besides its working folder.
     pub source_dirs: Vec<String>,
-    /// The session asks before each tool call (the message box's permission picker).
-    pub asks: bool,
+    /// The session's permission mode, `auto`, `bypass` or `ask` (the message box's permission picker).
+    pub permission: String,
 }
 
 /// A model the message box's picker offers: `provider/model`.
@@ -355,7 +355,7 @@ const WALK_FRESH: std::time::Duration = std::time::Duration::from_secs(15);
 pub struct Backend {
     open: Mutex<Option<Open>>,
     next_id: AtomicU64,
-    approve: Arc<AtomicBool>,
+    approve: Arc<std::sync::atomic::AtomicU8>,
     suggest: Arc<AtomicBool>,
     titles: Arc<AtomicBool>,
     keys: Mutex<KeyStore>,
@@ -512,7 +512,7 @@ impl Backend {
         let backend = Backend {
             open: Mutex::new(None),
             next_id: AtomicU64::new(0),
-            approve: Arc::new(AtomicBool::new(settings.approve_tools)),
+            approve: Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8())),
             suggest: Arc::new(AtomicBool::new(settings.session.suggestions)),
             titles: Arc::new(AtomicBool::new(settings.session.titles)),
             keys: Mutex::new(keys),
@@ -621,7 +621,7 @@ impl Backend {
             }
         }
         s.save(&home()).map_err(err)?;
-        self.approve.store(s.approve_tools, Ordering::SeqCst);
+        self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
         self.archive_inactive(s.session.archive_after_days)?;
@@ -880,12 +880,13 @@ impl Backend {
         })
     }
 
-    /// The registry a session gets: the host's, plus the app's hook.
+    /// The registry a session gets: the host's, plus the app's hook and permission gate.
     fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
         let base = self.registry.clone();
         Arc::new(move |config: &Config, cwd: &Path| {
             let mut r = base(config, cwd, Use::Session)?;
             r.add_hook(Arc::new(AppHook { shared: shared.clone() }));
+            r.set_gate(Arc::new(AppGate { shared: shared.clone() }));
             Ok(r)
         })
     }
@@ -920,7 +921,7 @@ impl Backend {
             Start::Resume(agent) => agent.config.clone(),
         });
         opened.worker = id;
-        opened.asks = shared.asks();
+        opened.permission = shared.mode().as_str().to_string();
         *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
         let tx = worker::spawn(st, shared.clone(), make);
         let mut open = self.open.lock().map_err(err)?;
@@ -994,7 +995,7 @@ impl Backend {
                 workbenches,
                 models: self.model_choices(&config.provider, &config.model, &dir),
                 source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
-                asks: false,
+                permission: String::new(),
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -1327,7 +1328,7 @@ impl Backend {
                 workbenches: workbench::active(&agent.config),
                 models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
                 source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
-                asks: false,
+                permission: String::new(),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -1481,19 +1482,17 @@ impl Backend {
         self.command(Cmd::Send(text.to_string()))
     }
 
-    /// The message box's permission picker: `ask` before each tool call, or `auto` (run them without asking), for
-    /// the open session only, from its next tool call on (a call already waiting still waits for an answer). New
-    /// sessions follow Settings > Session > Permissions. Returns whether the session now asks.
-    pub fn set_permission(&self, mode: &str) -> Res<bool> {
-        let ask = match mode {
-            "ask" => true,
-            "auto" => false,
-            other => return Err(format!("unknown permission mode {other:?}; use ask or auto")),
-        };
+    /// The message box's permission picker: `auto` (check each tool call and ask about risky ones), `bypass` (run
+    /// every call without asking) or `ask` (ask before each one), for the open session only, from its next tool call
+    /// on (a call already waiting still waits for an answer). New sessions follow Settings > Session > Permissions.
+    /// Returns the session's mode now.
+    pub fn set_permission(&self, mode: &str) -> Res<String> {
+        let m = leeway_core::permission::Mode::parse(mode)
+            .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
         let open = self.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
-        *open.shared.mode.lock().map_err(err)? = Some(ask);
-        Ok(open.shared.asks())
+        *open.shared.mode.lock().map_err(err)? = Some(m);
+        Ok(open.shared.mode().as_str().to_string())
     }
 
     /// The message box's slash menu for the open session: Leeway's own commands, then its skills and plugin
@@ -2289,7 +2288,7 @@ pub struct ScheduleRow {
     pub describe: String,
     /// Its permission set in words.
     pub allows: String,
-    /// Its next run in its own time zone, like "Mon 14 Dec, 09:00".
+    /// Its next run in the computer's time zone, like "Mon 14 Dec, 09:00".
     pub next_label: Option<String>,
 }
 
@@ -2354,8 +2353,7 @@ impl Backend {
             "preview" => {
                 let when: sched::Recurrence = serde_json::from_value(args.get("when").cloned().unwrap_or(Value::Null)).map_err(|e| format!("bad recurrence: {e}"))?;
                 let when = when.normalized().map_err(e)?;
-                let zone = args.get("timezone").and_then(Value::as_str).map(str::to_string).unwrap_or_else(sched::system_timezone);
-                let tz = jiff::tz::TimeZone::get(&zone).map_err(|_| format!("unknown time zone {zone}"))?;
+                let tz = jiff::tz::TimeZone::system();
                 let mut at = leeway_core::util::now();
                 let mut next = vec![];
                 while next.len() < 3 {
@@ -2364,16 +2362,6 @@ impl Backend {
                     at = n;
                 }
                 Ok(json!({"describe": when.describe(), "next": next}))
-            }
-            "tools" => {
-                let s = DesktopSettings::load(&home());
-                let cwd = s.last_workdir.clone().unwrap_or_else(dirs_home);
-                let cfg = self.new_config(&s, &cwd).map_err(err)?;
-                let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
-                let mut tools: Vec<Value> = probe.tools().iter().map(|t| t.spec()).map(|t| json!({"name": t.name, "description": t.description.lines().next().unwrap_or("")})).collect();
-                tools.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-                tools.dedup_by(|a, b| a["name"] == b["name"]);
-                Ok(json!({"tools": tools}))
             }
             other => Err(format!("unknown schedules action {other}")),
         }

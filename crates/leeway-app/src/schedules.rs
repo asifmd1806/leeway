@@ -1,7 +1,8 @@
 //! Scheduled sessions: a task that starts a new session on a schedule, with the same instructions each time.
 //!
 //! A schedule has a name, a description, the instructions each run starts with, where it runs (a project or a
-//! folder), when it runs (a [`Recurrence`] in a time zone), and what its runs may do (a [`Permissions`] set). Each
+//! folder), when it runs (a [`Recurrence`] in the computer's own time zone), and what its runs may do (a
+//! [`Permissions`] set, in the same modes as any session: see [`leeway_core::permission`]). Each
 //! run is an ordinary session, marked with the schedule's id, so it can be opened, continued, forked or deleted like
 //! any other.
 //!
@@ -15,9 +16,7 @@
 //!     "instructions": "Read the issues opened since yesterday and ...",
 //!     "project": "p-20261209-062211-3fa2c1",
 //!     "when": {"every": "weekly", "days": ["mon", "wed", "fri"], "times": ["09:00"]},
-//!     "timezone": "Asia/Kolkata",
-//!     "permissions": {"mode": "allow", "tools": ["read_file"], "commands": ["git log", "gh issue list"]},
-//!     "missed": "run_once",
+//!     "permissions": {"mode": "auto", "max_cost_usd": 0.5},
 //!     "paused": false,
 //!     "next_run": 1765337400.0,
 //!     "runs": [{"session": "20261210-090000-4d5e6f", "status": "done", "...": "..."}]
@@ -26,12 +25,13 @@
 //!
 //! Every process that runs schedules (the desktop app, `leeway serve`, `leeway scheduler run`) reads and writes the
 //! file under a lock file beside it, and claims a run by moving `next_run` on before starting it, so two of them
-//! never start the same run (see [`crate::scheduler`]).
+//! never start the same run (see [`crate::scheduler`]). Schedules run only while one of them is running: times
+//! that pass while none is are skipped, and the schedule shows how many were missed.
 
 use jiff::civil::{Date, Time, Weekday};
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
-use leeway_core::hooks::{Hook, ToolEvent};
+use leeway_core::permission::Mode;
 use leeway_core::util::now;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -218,20 +218,14 @@ impl Recurrence {
     }
 }
 
-/// What a scheduled run may do. Nobody is there to answer a question, so there is no "ask" mode: a tool call the
-/// set does not allow is declined, and the model is told why.
+/// What a scheduled run may do: a permission mode, as in any session, and limits. Nobody is watching a run, so a
+/// tool call that would need the person (every call in the Ask mode, one the check finds risky in the Auto mode)
+/// stops the run instead; the person can open its session and carry on from there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Permissions {
-    /// `auto`: every tool call runs, as with "Run without asking" in the message box. `allow`: only the `tools`
-    /// and `commands` listed. `none`: no tool calls; the run can only reply.
+    /// `auto`, `bypass` or `ask` (see [`leeway_core::permission::Mode`]).
     pub mode: String,
-    /// With `allow`: tools that may run, by name (`bash`, an MCP tool, a plugin's tool...).
-    pub tools: Vec<String>,
-    /// With `allow`, when `bash` is not in `tools`: bash commands that may run, by how they start (`git status`,
-    /// `cargo test`). Only a single plain command matches: one with `;`, `&&`, `|`, `>`, `$(` or a backtick never
-    /// does.
-    pub commands: Vec<String>,
     /// Stop the run when it has cost this much (USD).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_cost_usd: Option<f64>,
@@ -242,26 +236,15 @@ pub struct Permissions {
 
 impl Default for Permissions {
     fn default() -> Permissions {
-        Permissions { mode: "auto".into(), tools: vec![], commands: vec![], max_cost_usd: None, max_turns: None }
+        Permissions { mode: "auto".into(), max_cost_usd: None, max_turns: None }
     }
 }
 
-/// Characters that make a bash command more than one plain command.
-const SHELL_JOINS: [&str; 9] = [";", "&", "|", ">", "<", "`", "$(", "\n", "\r"];
-
 impl Permissions {
     pub fn normalized(mut self) -> anyhow::Result<Permissions> {
-        self.mode = self.mode.trim().to_ascii_lowercase();
-        if !["auto", "allow", "none"].contains(&self.mode.as_str()) {
-            anyhow::bail!("unknown permission mode {:?}; use auto, allow or none", self.mode);
-        }
-        let tidy = |v: Vec<String>| {
-            let mut out: Vec<String> = v.into_iter().map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|s| !s.is_empty()).collect();
-            out.dedup();
-            out
-        };
-        self.tools = tidy(std::mem::take(&mut self.tools));
-        self.commands = tidy(std::mem::take(&mut self.commands));
+        let mode = Mode::parse(&self.mode)
+            .ok_or_else(|| anyhow::anyhow!("unknown permission mode {:?}; use auto, bypass or ask", self.mode))?;
+        self.mode = mode.as_str().into();
         if let Some(c) = self.max_cost_usd {
             if !(c > 0.0) {
                 anyhow::bail!("the cost limit must be more than $0");
@@ -273,61 +256,18 @@ impl Permissions {
         Ok(self)
     }
 
-    /// Why a call to `tool` with `args` may not run, or None when it may.
-    pub fn refuse(&self, tool: &str, args: &Value) -> Option<String> {
-        match self.mode.as_str() {
-            "auto" => None,
-            "none" => Some(format!(
-                "This scheduled run's permission set allows no tool calls, so {tool} was not run. Answer from what you know."
-            )),
-            _ => {
-                if self.tools.iter().any(|t| t == tool) {
-                    return None;
-                }
-                if tool == "bash" {
-                    let cmd = args.get("command").and_then(Value::as_str).unwrap_or("").trim();
-                    let plain = !SHELL_JOINS.iter().any(|j| cmd.contains(j));
-                    let cmd_words = cmd.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let allowed = plain
-                        && self.commands.iter().any(|p| cmd_words == *p || cmd_words.starts_with(&format!("{p} ")));
-                    if allowed {
-                        return None;
-                    }
-                    let list = if self.commands.is_empty() { "none".to_string() } else { self.commands.join(", ") };
-                    return Some(format!(
-                        "This scheduled run's permission set does not allow that command, so it was not run. Allowed \
-                         commands (each on its own, with no ; && | > or $(...)): {list}."
-                    ));
-                }
-                let list = if self.tools.is_empty() { "none".to_string() } else { self.tools.join(", ") };
-                Some(format!(
-                    "This scheduled run's permission set does not allow the {tool} tool, so it was not run. Allowed tools: {list}{}.",
-                    if self.commands.is_empty() { String::new() } else { format!("; bash commands starting with: {}", self.commands.join(", ")) }
-                ))
-            }
-        }
+    pub fn mode(&self) -> Mode {
+        Mode::parse(&self.mode).unwrap_or_default()
     }
 
     /// In words, for lists.
     pub fn describe(&self) -> String {
-        let mut s = match self.mode.as_str() {
-            "auto" => "every tool call runs".to_string(),
-            "none" => "no tool calls".to_string(),
-            _ => {
-                let mut bits = vec![];
-                if !self.tools.is_empty() {
-                    bits.push(self.tools.join(", "));
-                }
-                if !self.commands.is_empty() {
-                    bits.push(format!("commands: {}", self.commands.join(", ")));
-                }
-                if bits.is_empty() {
-                    "allow list (empty: nothing runs)".into()
-                } else {
-                    format!("only {}", bits.join("; "))
-                }
-            }
-        };
+        let mut s = match self.mode() {
+            Mode::Auto => "Auto: risky tool calls stop the run",
+            Mode::Bypass => "Bypass: every tool call runs",
+            Mode::Ask => "Ask: stops at the first tool call",
+        }
+        .to_string();
         if let Some(c) = self.max_cost_usd {
             s.push_str(&format!(", stops at ${c:.2}"));
         }
@@ -335,25 +275,6 @@ impl Permissions {
             s.push_str(&format!(", at most {t} model calls"));
         }
         s
-    }
-}
-
-/// The hook that holds a scheduled run to its permission set.
-pub struct PermissionHook {
-    pub permissions: Permissions,
-}
-
-impl Hook for PermissionHook {
-    fn name(&self) -> String {
-        "Leeway scheduler (permission set)".into()
-    }
-
-    fn handles(&self, event: &str) -> bool {
-        event == "pre_tool" && self.permissions.mode != "auto"
-    }
-
-    fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
-        self.permissions.refuse(ev.tool, ev.args)
     }
 }
 
@@ -371,17 +292,18 @@ pub struct Run {
     pub started: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished: Option<f64>,
-    /// `running`, `done`, `failed`, `stopped` (asked to stop, or the program running it ended), `missed` (skipped
-    /// while nothing was running schedules) or `skipped` (the previous run was still going).
+    /// `running`, `done`, `failed`, `stopped` (asked to stop, or the program running it ended), `needs_you` (a tool
+    /// call needed the person's permission), `missed` (times that passed while nothing was running schedules) or
+    /// `skipped` (the previous run was still going).
     pub status: String,
-    /// `schedule`, `manual` (Run now) or `catch_up` (one run for times missed while nothing was running).
+    /// `schedule` or `manual` (Run now).
     pub trigger: String,
     /// The run's last reply or why it ended, shortened.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
-    /// How many due times this run stands for (a catch-up run, or a missed entry).
+    /// How many due times this entry stands for (a missed entry).
     #[serde(skip_serializing_if = "is_one")]
     pub count: u32,
     /// The program running it (see [`Runner`]).
@@ -415,14 +337,11 @@ pub struct Schedule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     pub when: Recurrence,
-    /// The IANA time zone its times are in, like `Asia/Kolkata`.
+    /// The IANA time zone its times are in. Empty, as the app and CLI leave it, follows the computer's own zone.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub timezone: String,
     #[serde(default)]
     pub permissions: Permissions,
-    /// What happens to runs due while nothing was running schedules: `run_once` (one run as soon as it can) or
-    /// `skip`.
-    #[serde(default = "run_once")]
-    pub missed: String,
     #[serde(default)]
     pub paused: bool,
     pub created: f64,
@@ -438,12 +357,11 @@ pub struct Schedule {
     pub extra: Map<String, Value>,
 }
 
-fn run_once() -> String {
-    "run_once".into()
-}
-
 impl Schedule {
     pub fn tz(&self) -> TimeZone {
+        if self.timezone.is_empty() {
+            return TimeZone::system();
+        }
         TimeZone::get(&self.timezone).unwrap_or_else(|_| TimeZone::system())
     }
 
@@ -487,9 +405,7 @@ pub struct Draft {
     /// `provider/model`; an empty string goes back to the model new sessions use.
     pub model: Option<String>,
     pub when: Option<Recurrence>,
-    pub timezone: Option<String>,
     pub permissions: Option<Permissions>,
-    pub missed: Option<String>,
     pub paused: Option<bool>,
 }
 
@@ -659,9 +575,8 @@ impl Schedules {
             workdir: None,
             model: None,
             when: d.when.clone().ok_or_else(|| anyhow::anyhow!("say when it runs"))?,
-            timezone: system_timezone(),
+            timezone: String::new(),
             permissions: Permissions::default(),
-            missed: run_once(),
             paused: false,
             created: at,
             updated: at,
@@ -806,21 +721,8 @@ fn apply(s: &mut Schedule, d: Draft) -> anyhow::Result<()> {
     } else {
         s.when = s.when.clone().normalized()?;
     }
-    if let Some(tz) = d.timezone {
-        let tz = tz.trim();
-        let tz = if tz.is_empty() { system_timezone() } else { tz.to_string() };
-        TimeZone::get(&tz).map_err(|_| anyhow::anyhow!("{tz:?} is not a time zone; use a name like Europe/London or Asia/Kolkata"))?;
-        s.timezone = tz;
-    }
     if let Some(p) = d.permissions {
         s.permissions = p.normalized()?;
-    }
-    if let Some(m) = d.missed {
-        let m = m.trim().to_ascii_lowercase().replace('-', "_");
-        if m != "run_once" && m != "skip" {
-            anyhow::bail!("missed runs are run_once or skip");
-        }
-        s.missed = m;
     }
     if let Some(p) = d.paused {
         s.paused = p;
@@ -886,22 +788,15 @@ mod tests {
 
     #[test]
     fn permission_sets() {
-        let p = Permissions { mode: "allow".into(), tools: vec!["read".into()], commands: vec!["git  status".into(), "ls".into()], ..Default::default() }
-            .normalized()
-            .unwrap();
-        assert_eq!(p.commands, vec!["git status", "ls"]);
-        assert!(p.refuse("read", &json!({})).is_none());
-        assert!(p.refuse("write", &json!({})).is_some());
-        assert!(p.refuse("bash", &json!({"command": "git status --short"})).is_none());
-        assert!(p.refuse("bash", &json!({"command": "ls"})).is_none());
-        assert!(p.refuse("bash", &json!({"command": "lsof"})).is_some());
-        assert!(p.refuse("bash", &json!({"command": "git status; rm -rf ~"})).is_some());
-        assert!(p.refuse("bash", &json!({"command": "ls $(rm x)"})).is_some());
-        assert!(p.refuse("bash", &json!({"command": "ls > out"})).is_some());
-        let none = Permissions { mode: "none".into(), ..Default::default() };
-        assert!(none.refuse("bash", &json!({"command": "ls"})).is_some());
-        assert!(Permissions::default().refuse("bash", &json!({"command": "rm -rf x"})).is_none());
-        assert!(Permissions { mode: "ask".into(), ..Default::default() }.normalized().is_err());
+        let p = Permissions { mode: " Bypass ".into(), max_cost_usd: Some(0.5), ..Default::default() }.normalized().unwrap();
+        assert_eq!(p.mode, "bypass");
+        assert_eq!(p.describe(), "Bypass: every tool call runs, stops at $0.50");
+        assert_eq!(Permissions::default().mode(), Mode::Auto);
+        assert!(Permissions { mode: "allow".into(), ..Default::default() }.normalized().is_err());
+        assert!(Permissions { max_turns: Some(0), ..Default::default() }.normalized().is_err());
+        // A set saved before the modes falls back to Auto.
+        let old: Permissions = serde_json::from_value(json!({"mode": "none", "tools": ["bash"]})).unwrap();
+        assert_eq!(old.mode(), Mode::Auto);
     }
 
     #[test]
@@ -915,7 +810,6 @@ mod tests {
             instructions: Some("Sort the issues".into()),
             workdir: Some(work.display().to_string()),
             when: Some(Recurrence::Daily { times: vec!["09:00".into()] }),
-            timezone: Some("Asia/Kolkata".into()),
             ..Draft::default()
         };
         let s = Schedules::update(&path, |all| all.create(draft.clone())).unwrap();
@@ -926,7 +820,7 @@ mod tests {
         assert!(paused.paused && paused.next_run.is_none());
         let back = Schedules::update(&path, |all| all.edit(&s.id[..10], Draft { paused: Some(false), ..Draft::default() })).unwrap();
         assert!(back.next_run.is_some());
-        assert!(Schedules::update(&path, |all| all.edit(&s.id, Draft { timezone: Some("Mars/Olympus".into()), ..Draft::default() })).is_err());
+        assert!(s.timezone.is_empty(), "it follows the computer's zone");
         let missing = Draft { name: Some("x".into()), instructions: Some("y".into()), when: Some(Recurrence::Daily { times: vec!["9:00".into()] }), ..Draft::default() };
         assert!(Schedules::update(&path, |all| all.create(missing)).is_err(), "no folder or project");
         Schedules::update(&path, |all| all.remove(&s.id)).unwrap();
@@ -950,7 +844,6 @@ mod tests {
             when: Recurrence::Daily { times: vec!["09:00".into()] },
             timezone: "UTC".into(),
             permissions: Permissions::default(),
-            missed: run_once(),
             paused: false,
             created: 0.0,
             updated: 0.0,

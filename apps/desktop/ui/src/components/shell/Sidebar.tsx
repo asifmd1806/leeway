@@ -485,7 +485,7 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
       {!shut && (
         <>
           {rows.map((c) => (
-            <ChatRow key={c.id} row={c} indent />
+            <ChatRow key={c.id} row={c} indent label={runLabel(c, s)} />
           ))}
           {!runs.length && !search && <Hint>{s.paused ? "Paused. No runs yet." : s.next_label ? `First run ${s.next_label}.` : "No runs yet."}</Hint>}
           {!search && runs.length > FIRST && (
@@ -499,8 +499,16 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
   );
 }
 
-// One chat: its name only; the ⋯ menu on the right renames, pins, archives or deletes it.
-function ChatRow({ row, indent }: { row: SessionRow; indent?: boolean }) {
+// A scheduled run's row under its schedule shows only when it ran: its title starts with the schedule's name, which
+// the group already shows, and the date would be cut off after it.
+const runLabel = (c: SessionRow, s: Schedule) => {
+  const t = c.title || "";
+  const head = `${s.name} · `;
+  return t.startsWith(head) ? t.slice(head.length) : undefined;
+};
+
+// One chat: its name only (or the label given); the ⋯ menu on the right renames, pins, archives or deletes it.
+function ChatRow({ row, indent, label }: { row: SessionRow; indent?: boolean; label?: string }) {
   const open = useApp((s) => s.sessionId === row.id && !s.page);
   const renaming = useApp((s) => s.editing === `chat:${row.id}`);
   const title = row.title || row.id;
@@ -530,7 +538,7 @@ function ChatRow({ row, indent }: { row: SessionRow; indent?: boolean }) {
         row.archived && "text-text-3",
       )}
     >
-      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="min-w-0 flex-1 truncate">{label || title}</span>
       <span className="absolute right-1 top-1/2 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/c:opacity-100 has-[[data-state=open]]:opacity-100">
         <ChatMenu row={row} />
       </span>

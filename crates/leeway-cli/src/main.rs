@@ -1106,13 +1106,12 @@ mod tests {
         use schedule_cmd::{ScheduleCmd, SchedulerCmd};
         let cli = Cli::try_parse_from([
             "leeway", "schedule", "add", "--name", "Triage", "--instructions", "Sort the issues.", "--every", "weekdays",
-            "--at", "09:00,17:30", "--allow", "read,grep", "--allow-command", "git status", "--max-cost", "1.5",
+            "--at", "09:00,17:30", "--permissions", "bypass", "--max-cost", "1.5",
         ])
         .unwrap();
         let Some(Cmd::Schedule { action: Some(ScheduleCmd::Add { fields }) }) = cli.command else { panic!("not add") };
         assert_eq!(fields.at, vec!["09:00", "17:30"]);
-        assert_eq!(fields.allow, vec!["read", "grep"]);
-        assert_eq!(fields.allow_command, vec!["git status"]);
+        assert_eq!(fields.permissions.as_deref(), Some("bypass"));
         let cli = Cli::try_parse_from(["leeway", "schedule", "edit", "triage", "--rename", "Issues", "--every", "2h"]).unwrap();
         assert!(matches!(cli.command, Some(Cmd::Schedule { action: Some(ScheduleCmd::Edit { .. }) })));
         assert!(Cli::try_parse_from(["leeway", "schedule", "add", "--project", "x", "--folder", "/tmp"]).is_err());

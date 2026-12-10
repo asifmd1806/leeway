@@ -1,30 +1,33 @@
-import { Folder, Plus, Trash2 } from "lucide-react";
+import { Folder, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Segmented } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { PERMS } from "@/lib/permissions";
 import type { Recurrence, Schedule, SchedulePermissions } from "@/lib/types";
 import { call, showPage, useApp } from "@/store/app";
 import { refreshSchedules, sched, useSched } from "@/store/schedules";
 import { toast } from "@/store/toast";
 
 // A scheduled session: its name, what it is for and the message each run starts with; where it runs (a project or a
-// folder) and on which model; when (a repeat and times of day, in a time zone, with a preview of the next runs); and
-// its permission set (every tool, only the tools and commands ticked, or none), with limits on cost and model calls.
+// folder) and on which model; when (one row: how it repeats, the days, the times of day on this computer's clock, with
+// the next run under it); and its permission mode (Auto, Bypass or Ask, as for any session), with limits on cost and
+// model calls.
 
 type Repeat = "daily" | "weekdays" | "weekly" | "monthly" | "interval";
-const DAYS: [string, string][] = [
-  ["mon", "Mon"],
-  ["tue", "Tue"],
-  ["wed", "Wed"],
-  ["thu", "Thu"],
-  ["fri", "Fri"],
-  ["sat", "Sat"],
-  ["sun", "Sun"],
+const DAYS: [string, string, string][] = [
+  ["mon", "M", "Monday"],
+  ["tue", "T", "Tuesday"],
+  ["wed", "W", "Wednesday"],
+  ["thu", "T", "Thursday"],
+  ["fri", "F", "Friday"],
+  ["sat", "S", "Saturday"],
+  ["sun", "S", "Sunday"],
 ];
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"];
+const MAX_TIMES = 4;
 
 interface Form {
   name: string;
@@ -40,16 +43,12 @@ interface Form {
   day: number;
   every: number;
   unit: "minutes" | "hours";
-  timezone: string;
   mode: SchedulePermissions["mode"];
-  tools: string[];
-  commands: string;
   maxCost: string;
   maxTurns: string;
-  missed: "run_once" | "skip";
 }
 
-function formOf(s: Schedule | null, project: string | null | undefined, fallbackFolder: string, tz: string): Form {
+function formOf(s: Schedule | null, project: string | null | undefined, fallbackFolder: string): Form {
   const w = s?.when;
   const repeat: Repeat = !w
     ? "daily"
@@ -57,6 +56,7 @@ function formOf(s: Schedule | null, project: string | null | undefined, fallback
       ? "weekdays"
       : w.every;
   const minutes = w?.every === "interval" ? w.minutes : 60;
+  const mode = s?.permissions.mode;
   return {
     name: s?.name || "",
     description: s?.description || "",
@@ -71,13 +71,9 @@ function formOf(s: Schedule | null, project: string | null | undefined, fallback
     day: w?.every === "monthly" ? w.day : 1,
     every: minutes % 60 === 0 ? minutes / 60 : minutes,
     unit: minutes % 60 === 0 ? "hours" : "minutes",
-    timezone: s?.timezone || tz,
-    mode: s?.permissions.mode || "auto",
-    tools: s?.permissions.tools || [],
-    commands: (s?.permissions.commands || []).join("\n"),
+    mode: mode === "bypass" || mode === "ask" ? mode : "auto",
     maxCost: s?.permissions.max_cost_usd ? String(s.permissions.max_cost_usd) : "",
     maxTurns: s?.permissions.max_turns ? String(s.permissions.max_turns) : "",
-    missed: s?.missed || "run_once",
   };
 }
 
@@ -100,13 +96,7 @@ function whenOf(f: Form, old: Recurrence | undefined): Recurrence {
   }
 }
 
-const ZONES: string[] = (() => {
-  try {
-    return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") || [];
-  } catch {
-    return [];
-  }
-})();
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 
 export function ScheduleDialog() {
   const dlg = useSched((s) => s.dialog);
@@ -145,37 +135,28 @@ const Field = ({ label, hint, children, htmlFor }: { label: string; hint?: React
 function ScheduleForm({ schedule: s, project, onDone }: { schedule: Schedule | null; project?: string | null; onDone: () => void }) {
   const projects = useApp((st) => st.projects).filter((p) => !p.archived && p.workdir.kind === "local");
   const lastFolder = useApp.getState().workdirInput.trim() || useApp.getState().info?.settings?.last_workdir || "";
-  const zone = useSched((st) => st.timezone) || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const [f, setF] = useState<Form>(() => formOf(s, project, lastFolder, zone));
+  const [f, setF] = useState<Form>(() => formOf(s, project, lastFolder));
   const put = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ describe: string; next: string[] } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [tools, setTools] = useState<{ name: string; description: string }[]>([]);
   const when = useMemo(() => whenOf(f, s?.when), [f, s]);
 
-  // The next three runs, as the schedule is edited.
+  // The next runs, as the schedule is edited.
   useEffect(() => {
     const t = setTimeout(() => {
-      sched<{ describe: string; next: string[] }>("preview", { when, timezone: f.timezone })
+      sched<{ describe: string; next: string[] }>("preview", { when })
         .then((p) => {
           setPreview(p);
           setPreviewError(null);
         })
         .catch((e) => {
           setPreview(null);
-          setPreviewError(String(e));
+          setPreviewError(String(e).replace(/^Error: /, ""));
         });
     }, 200);
     return () => clearTimeout(t);
-  }, [when, f.timezone]);
-
-  useEffect(() => {
-    if (f.mode === "allow" && !tools.length)
-      void sched<{ tools: { name: string; description: string }[] }>("tools")
-        .then((r) => setTools(r.tools))
-        .catch(() => setTools([]));
-  }, [f.mode, tools.length]);
+  }, [when]);
 
   const save = async () => {
     setError(null);
@@ -192,15 +173,7 @@ function ScheduleForm({ schedule: s, project, onDone }: { schedule: Schedule | n
       workdir: f.where === "folder" ? f.folder : null,
       model: f.model.trim(),
       when,
-      timezone: f.timezone.trim(),
-      permissions: {
-        mode: f.mode,
-        tools: f.mode === "allow" ? f.tools : [],
-        commands: f.mode === "allow" ? f.commands.split("\n").map((c) => c.trim()).filter(Boolean) : [],
-        max_cost_usd: cost,
-        max_turns: turns,
-      },
-      missed: f.missed,
+      permissions: { mode: f.mode, max_cost_usd: cost, max_turns: turns },
     };
     try {
       const row = s ? await sched<Schedule>("edit", { key: s.id, draft }) : await sched<Schedule>("create", { draft });
@@ -218,7 +191,7 @@ function ScheduleForm({ schedule: s, project, onDone }: { schedule: Schedule | n
     if (dir) put("folder", dir);
   };
 
-  const timed = f.repeat !== "interval";
+  const perm = PERMS.find((p) => p.value === f.mode)!;
   return (
     <form
       id="schedule-form"
@@ -280,136 +253,30 @@ function ScheduleForm({ schedule: s, project, onDone }: { schedule: Schedule | n
         <input id="sch-model" className="field font-code text-[12.5px]" placeholder="provider/model" spellCheck={false} value={f.model} onChange={(e) => put("model", e.target.value)} />
       </Field>
 
-      <fieldset className="flex flex-col gap-2.5 rounded-md border border-border p-3.5">
-        <legend className="px-1 font-semibold">When</legend>
-        <div className="flex flex-wrap items-center gap-2">
-          <select className="field" aria-label="Repeat" value={f.repeat} onChange={(e) => put("repeat", e.target.value as Repeat)}>
-            <option value="daily">Every day</option>
-            <option value="weekdays">Weekdays</option>
-            <option value="weekly">On days of the week</option>
-            <option value="monthly">Once a month</option>
-            <option value="interval">Every few minutes or hours</option>
-          </select>
-          {f.repeat === "monthly" && (
-            <label className="flex items-center gap-1.5 text-text-2">
-              on day
-              <input
-                type="number"
-                min={1}
-                max={31}
-                className="field w-[70px]"
-                aria-label="Day of the month"
-                value={f.day}
-                onChange={(e) => put("day", Math.max(1, Math.min(31, Number(e.target.value) || 1)))}
-              />
-            </label>
-          )}
-          {f.repeat === "interval" && (
-            <label className="flex items-center gap-1.5 text-text-2">
-              every
-              <input type="number" min={1} className="field w-[80px]" aria-label="How often" value={f.every} onChange={(e) => put("every", Number(e.target.value) || 1)} />
-              <select className="field" aria-label="Unit" value={f.unit} onChange={(e) => put("unit", e.target.value as Form["unit"])}>
-                <option value="minutes">minutes</option>
-                <option value="hours">hours</option>
-              </select>
-            </label>
-          )}
-        </div>
-        {f.repeat === "weekly" && (
-          <div role="group" aria-label="Days of the week" className="flex flex-wrap gap-1">
-            {DAYS.map(([d, label]) => {
-              const on = f.days.includes(d);
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => put("days", on ? f.days.filter((x) => x !== d) : [...f.days, d])}
-                  className={cn("rounded-sm border px-2.5 py-1 text-[12.5px] font-medium", on ? "border-invert bg-invert text-invert-text" : "border-border-strong text-text-2 hover:bg-surface")}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {timed && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-text-2">at</span>
-            {f.times.map((t, i) => (
-              <span key={i} className="flex items-center">
-                <input
-                  type="time"
-                  className="field"
-                  aria-label={`Time ${i + 1}`}
-                  value={t}
-                  onChange={(e) => put("times", f.times.map((x, j) => (j === i ? e.target.value : x)))}
-                />
-                {f.times.length > 1 && (
-                  <Button variant="ghost" size="icon" aria-label={`Remove time ${t}`} className="p-1" onClick={() => put("times", f.times.filter((_, j) => j !== i))}>
-                    <Trash2 />
-                  </Button>
-                )}
-              </span>
-            ))}
-            <Button variant="ghost" size="sm" onClick={() => put("times", [...f.times, "17:00"])}>
-              <Plus />
-              Add a time
-            </Button>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <label htmlFor="sch-tz" className="text-text-2">
-            Time zone
-          </label>
-          <input id="sch-tz" className="field min-w-[220px] flex-1" list="sch-zones" spellCheck={false} value={f.timezone} onChange={(e) => put("timezone", e.target.value)} />
-          <datalist id="sch-zones">
-            {ZONES.map((z) => (
-              <option key={z} value={z} />
-            ))}
-          </datalist>
-        </div>
-        <p className="m-0 text-[12.5px] text-text-2" aria-live="polite">
-          {previewError ? previewError : preview ? `Runs ${preview.describe}. Next: ${preview.next.join(" · ") || "never"}.` : " "}
+      <Field label="Schedule">
+        <WhenRow f={f} put={put} />
+        <p className="m-0 truncate text-[12.5px] text-text-2" aria-live="polite" title={preview ? preview.next.join(" · ") : undefined}>
+          {previewError ? previewError : preview ? (preview.next.length ? `Next run ${preview.next[0]}, then ${preview.next.slice(1).join(" and ") || "none"}.` : "It won't run again.") : "\u00a0"}
         </p>
-      </fieldset>
+      </Field>
 
-      <fieldset className="flex flex-col gap-2.5 rounded-md border border-border p-3.5">
-        <legend className="px-1 font-semibold">Permission set</legend>
-        <span className="text-[12.5px] text-text-2">Nobody is there to approve tool calls, so a run may make only the ones its permission set allows.</span>
+      <Field label="Permissions" hint="Nobody is watching a scheduled run, so a tool call that would need you stops it. Open its session to carry on.">
         <Segmented<SchedulePermissions["mode"]>
-          label="Which tool calls"
+          label="Permission mode"
           value={f.mode}
           onChange={(v) => put("mode", v)}
-          options={[
-            { value: "auto", label: "Every tool" },
-            { value: "allow", label: "Only these" },
-            { value: "none", label: "No tools" },
-          ]}
+          options={PERMS.map((p) => ({
+            value: p.value,
+            label: (
+              <span className="inline-flex items-center gap-1.5 [&_svg]:size-3.5">
+                <p.icon />
+                {p.label}
+              </span>
+            ),
+          }))}
         />
-        {f.mode === "allow" && (
-          <>
-            <div role="group" aria-label="Tools it may use" className="grid max-h-[180px] grid-cols-2 gap-x-3 gap-y-1 overflow-y-auto rounded-sm border border-border p-2 max-[560px]:grid-cols-1">
-              {!tools.length && <span className="text-[12.5px] text-text-3">Reading the tools…</span>}
-              {tools.map((t) => (
-                <label key={t.name} title={t.description} className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
-                  <input
-                    type="checkbox"
-                    checked={f.tools.includes(t.name)}
-                    onChange={(e) => put("tools", e.target.checked ? [...f.tools, t.name] : f.tools.filter((x) => x !== t.name))}
-                  />
-                  <span className="truncate font-code">{t.name}</span>
-                </label>
-              ))}
-            </div>
-            {!f.tools.includes("bash") && (
-              <Field label="Commands it may run" htmlFor="sch-cmds" hint="One per line, by how the command starts, like git status. A command joined to another with ; && | or > never matches.">
-                <textarea id="sch-cmds" className="field min-h-[64px] resize-y font-code text-[12.5px]" placeholder={"git status\ncargo test"} value={f.commands} onChange={(e) => put("commands", e.target.value)} />
-              </Field>
-            )}
-          </>
-        )}
-        <div className="flex flex-wrap gap-3">
+        <span className="text-[12.5px] text-text-2">{perm.scheduled}</span>
+        <div className="flex flex-wrap gap-3 pt-0.5">
           <label className="flex items-center gap-1.5 text-text-2">
             Stop at $
             <input className="field w-[90px]" inputMode="decimal" placeholder="no limit" aria-label="Cost limit in dollars" value={f.maxCost} onChange={(e) => put("maxCost", e.target.value)} />
@@ -420,15 +287,101 @@ function ScheduleForm({ schedule: s, project, onDone }: { schedule: Schedule | n
             model calls
           </label>
         </div>
-      </fieldset>
-
-      <Field label="When Leeway wasn't running" htmlFor="sch-missed" hint="Schedules run while the app or leeway serve is open, or always with leeway scheduler install.">
-        <select id="sch-missed" className="field" value={f.missed} onChange={(e) => put("missed", e.target.value as Form["missed"])}>
-          <option value="run_once">Run once when it's back, for all the times missed</option>
-          <option value="skip">Skip the times missed</option>
-        </select>
       </Field>
+
+      <p className="m-0 text-[12.5px] text-text-3">
+        Runs happen only while Leeway is open (or with <code className="font-code">leeway scheduler install</code>). Times it misses are skipped, not made up later.
+      </p>
       {error && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error}</p>}
     </form>
+  );
+}
+
+// How the schedule repeats, on one row: the repeat, then the days (weekly), the day (monthly) or the interval, then
+// the times of day. Everything keeps a fixed width so the row doesn't wrap.
+function WhenRow({ f, put }: { f: Form; put: <K extends keyof Form>(k: K, v: Form[K]) => void }) {
+  const timed = f.repeat !== "interval";
+  return (
+    <div className="flex min-h-[38px] flex-nowrap items-center gap-2 overflow-x-auto rounded-md border border-border-strong bg-surface px-2 py-1.5 [scrollbar-width:thin]">
+      <select className="field w-[118px] shrink-0 py-1" aria-label="Repeat" value={f.repeat} onChange={(e) => put("repeat", e.target.value as Repeat)}>
+        <option value="daily">Every day</option>
+        <option value="weekdays">Weekdays</option>
+        <option value="weekly">Weekly</option>
+        <option value="monthly">Monthly</option>
+        <option value="interval">Every…</option>
+      </select>
+      {f.repeat === "weekly" && (
+        <div role="group" aria-label="Days of the week" className="flex shrink-0 gap-0.5">
+          {DAYS.map(([d, letter, name]) => {
+            const on = f.days.includes(d);
+            return (
+              <Tip key={d} label={name}>
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={name}
+                  onClick={() => put("days", on ? f.days.filter((x) => x !== d) : [...f.days, d])}
+                  className={cn(
+                    "size-[26px] rounded-full text-[12px] font-semibold",
+                    on ? "bg-invert text-invert-text" : "text-text-2 shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-bg",
+                  )}
+                >
+                  {letter}
+                </button>
+              </Tip>
+            );
+          })}
+        </div>
+      )}
+      {f.repeat === "monthly" && (
+        <label className="flex shrink-0 items-center gap-1.5 text-text-2">
+          on the
+          <select className="field w-[72px] py-1" aria-label="Day of the month" value={f.day} onChange={(e) => put("day", Number(e.target.value))}>
+            {Array.from({ length: 31 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {ordinal(n)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {f.repeat === "interval" && (
+        <span className="flex shrink-0 items-center gap-1.5">
+          <input type="number" min={1} className="field w-[64px] py-1" aria-label="How often" value={f.every} onChange={(e) => put("every", Math.max(1, Number(e.target.value) || 1))} />
+          <select className="field w-[96px] py-1" aria-label="Unit" value={f.unit} onChange={(e) => put("unit", e.target.value as Form["unit"])}>
+            <option value="minutes">minutes</option>
+            <option value="hours">hours</option>
+          </select>
+        </span>
+      )}
+      {timed && (
+        <span className="flex shrink-0 items-center gap-1">
+          <span className="px-0.5 text-text-2">at</span>
+          {f.times.map((t, i) => (
+            <span key={i} className="flex items-center rounded-sm bg-bg shadow-[inset_0_0_0_1px_var(--border-strong)]">
+              <input
+                type="time"
+                className="w-[86px] bg-transparent py-1 pl-2 pr-0.5 text-[13px] tabular-nums text-text outline-none"
+                aria-label={`Time ${i + 1}`}
+                value={t}
+                onChange={(e) => put("times", f.times.map((x, j) => (j === i ? e.target.value : x)))}
+              />
+              {f.times.length > 1 && (
+                <button type="button" aria-label={`Remove ${t}`} className="grid size-5 place-items-center rounded-sm text-text-3 hover:text-text [&_svg]:size-3" onClick={() => put("times", f.times.filter((_, j) => j !== i))}>
+                  <X />
+                </button>
+              )}
+            </span>
+          ))}
+          {f.times.length < MAX_TIMES && (
+            <Tip label="Add a time">
+              <button type="button" aria-label="Add a time" className="grid size-[26px] place-items-center rounded-sm text-text-2 hover:bg-bg hover:text-text [&_svg]:size-3.5" onClick={() => put("times", [...f.times, "17:00"])}>
+                <Plus />
+              </button>
+            </Tip>
+          )}
+        </span>
+      )}
+    </div>
   );
 }

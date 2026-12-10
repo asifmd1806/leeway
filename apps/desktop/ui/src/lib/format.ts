@@ -10,8 +10,15 @@ export function ago(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString();
 }
 
-export function when(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+// A moment as a date and time, on this window's clock, or in the time zone given (a schedule's runs use the
+// computer's zone, which for the web app is the server's, not the browser's).
+export function when(seconds: number, timeZone?: string): string {
+  const opts: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+  try {
+    return new Date(seconds * 1000).toLocaleString(undefined, timeZone ? { ...opts, timeZone } : opts);
+  } catch {
+    return new Date(seconds * 1000).toLocaleString(undefined, opts);
+  }
 }
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

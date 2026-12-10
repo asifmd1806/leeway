@@ -22,8 +22,12 @@ pub struct DesktopSettings {
     pub max_cost_usd: Option<f64>,
     /// Compiled-in plugins to enable for new sessions, on top of `plugins` in config.json.
     pub plugins: Vec<String>,
-    /// Ask in the window before each tool call runs.
+    /// Before settings had a permission mode: ask in the window before each tool call. Read only when
+    /// `permissions` is unset.
     pub approve_tools: bool,
+    /// The permission mode new sessions start in: `auto`, `bypass` or `ask` (see [`leeway_core::permission`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<String>,
     /// The folder the last session was started in.
     pub last_workdir: Option<PathBuf>,
     /// How the window looks. Only the window reads it; sessions ignore it.
@@ -171,6 +175,17 @@ fn blank_to_none(v: &mut Option<String>) {
 }
 
 impl DesktopSettings {
+    /// The permission mode new sessions start in. Settings from before the modes read "ask before each tool call"
+    /// as Ask, and anything else as Auto.
+    pub fn permission_mode(&self) -> leeway_core::permission::Mode {
+        use leeway_core::permission::Mode;
+        match self.permissions.as_deref().and_then(Mode::parse) {
+            Some(m) => m,
+            None if self.approve_tools => Mode::Ask,
+            None => Mode::Auto,
+        }
+    }
+
     pub fn path(home: &Path) -> PathBuf {
         home.join("desktop.json")
     }

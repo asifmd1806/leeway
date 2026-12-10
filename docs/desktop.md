@@ -50,10 +50,9 @@ length, and code in its own font.
   reads it from there. Picking a folder keeps the menu open on what's inside it. The folders are walked at most once
   every 15 seconds, skipping `.git`, `node_modules`, `target` and other build folders, so the menu stays quick in a
   big repository.
-- **Permissions:** the picker at the left of the message box sets the open session's mode: "Ask before each tool
-  call", where every tool call waits until you press Allow or Decline, or "Run tools without asking". It changes
-  this session only, from its next tool call; new sessions start with the mode in Settings > Session. The menu's
-  "Default for new sessions…" opens that setting.
+- **Permissions:** the picker at the left of the message box sets the open session's mode. **Auto** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. **Bypass** runs every tool call without asking. **Ask** waits for you on every tool call. A call that
+  waits shows Allow and Decline. The picker changes this session only, from its next tool call; new sessions start
+  with the mode in Settings > Session. The menu's "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
   takes it.
 - **Appearance:** theme, fonts and sizes for chat text and code, code colors for the light and dark themes, line
@@ -164,8 +163,8 @@ Settings > Session has the choices about sessions:
 - **Prompt suggestions:** off by default. When on, after each finished turn the model is asked for a likely next
   message, which shows greyed out in the empty message box; Tab takes it, typing anything ignores it. Each
   suggestion is one small extra model call on the session's model, counted in the session's cost.
-- **Permissions:** "Ask before each tool call" or "Run tools without asking" (the default). New sessions start
-  with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder; there is no sandbox.
+- **Permissions:** Auto (the default), Bypass or Ask, as in the message box's picker. Auto's check is one small
+  model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder; there is no sandbox.
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
   are kept: tick Show archived chats in the sidebar's ⋯ menu, or pick Archived on a project's page, to see them and

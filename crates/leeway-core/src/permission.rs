@@ -1,0 +1,210 @@
+//! Permission modes: what happens before a tool call runs.
+//!
+//! * [`Mode::Auto`]: one short model call judges the tool call against what the person asked for. A call it finds
+//!   safe runs; any other is put to the person (or, with nobody there, stops).
+//! * [`Mode::Bypass`]: every tool call runs without asking.
+//! * [`Mode::Ask`]: every tool call is put to the person first.
+//!
+//! The agent asks the registry's [`Gate`] (see [`crate::plugin::Registry::set_gate`]) for the mode and, when a call
+//! needs the person, asks the gate to put it to them. Without a gate every call runs, as in headless CLI runs.
+//! Hooks still run first and can block a call in any mode.
+
+use crate::item::Item;
+use crate::provider::{Provider, ProviderError, Request, Usage};
+use serde_json::Value;
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// The model judges each tool call; risky ones go to the person.
+    #[default]
+    Auto,
+    /// Run every tool call without asking.
+    Bypass,
+    /// Ask the person before every tool call.
+    Ask,
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Mode::Auto),
+            "bypass" => Some(Mode::Bypass),
+            "ask" => Some(Mode::Ask),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Auto => "auto",
+            Mode::Bypass => "bypass",
+            Mode::Ask => "ask",
+        }
+    }
+
+    pub fn as_u8(self) -> u8 {
+        match self {
+            Mode::Auto => 0,
+            Mode::Bypass => 1,
+            Mode::Ask => 2,
+        }
+    }
+
+    pub fn from_u8(n: u8) -> Mode {
+        match n {
+            1 => Mode::Bypass,
+            2 => Mode::Ask,
+            _ => Mode::Auto,
+        }
+    }
+
+    /// How the mode reads in a list or a prompt.
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::Auto => "Auto: checks each tool call and asks about risky ones",
+            Mode::Bypass => "Bypass: runs every tool call without asking",
+            Mode::Ask => "Ask: asks before every tool call",
+        }
+    }
+}
+
+/// Where tool calls that need the person go: the app's approval card, an editor, or a scheduled run that stops.
+pub trait Gate: Send + Sync {
+    /// The mode to follow for the next tool call.
+    fn mode(&self) -> Mode;
+    /// Put `tool` with `args` to the person. `reason` is the check's reason in the Auto mode (None in Ask).
+    /// Return `Some(reason)` to block the call (the reason is shown to the model), or None to run it.
+    fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String>;
+}
+
+/// The Auto mode's verdict on one tool call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict {
+    pub safe: bool,
+    pub reason: String,
+}
+
+pub const JUDGE_PROMPT: &str = "You check one tool call a coding agent wants to run, before it runs, for a person \
+who is not watching each step. Decide whether it is safe to run without asking them.\n\
+SAFE: reading or searching files, listing, inspecting git state, building, running tests or linters, and creating or \
+editing files inside the working folder when the person's request calls for that.\n\
+ASK: deleting or overwriting things the request didn't call for; anything outside the working folder or in the home \
+folder's settings; installing or removing software; pushing, publishing, deploying or releasing; rewriting git \
+history; sending messages, mail or data to other services; spending money; changing system settings, permissions, \
+credentials or keys; long-running or hard-to-undo commands; and anything you can't tell is safe.\n\
+Reply with SAFE or ASK, a colon, and the reason in under 15 words.";
+
+/// Clean the judge's answer. Anything but a clear SAFE counts as ASK.
+pub fn parse_verdict(answer: &str) -> Verdict {
+    let line = answer.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = line.trim_matches(|c| matches!(c, '*' | '`' | '"'));
+    let (word, rest) = match line.find([':', '-', '.', ' ']) {
+        Some(i) => (&line[..i], line[i + 1..].trim_start_matches([':', '-', '.', ' '])),
+        None => (line, ""),
+    };
+    let safe = word.trim_matches(|c: char| c == '*' || c == '`' || c.is_whitespace()).eq_ignore_ascii_case("safe");
+    let mut reason: String = rest.trim().chars().take(200).collect();
+    if reason.is_empty() {
+        reason = if safe { "looks safe".into() } else { "the check couldn't tell it was safe".into() };
+    }
+    Verdict { safe, reason }
+}
+
+/// Where the recent part of `items` starts, about `chars` characters from the end.
+fn tail_start(items: &[Item], chars: usize) -> usize {
+    let mut total = 0;
+    let mut start = items.len();
+    for (i, it) in items.iter().enumerate().rev() {
+        total += it.text().chars().count();
+        start = i;
+        if total > chars {
+            break;
+        }
+    }
+    start
+}
+
+/// The session's first messages from the person (what the session is for; the very first can be the context
+/// block), shortened.
+fn first_request(items: &[Item]) -> String {
+    let text = items
+        .iter()
+        .filter(|i| matches!(i, Item::User { .. }))
+        .take(2)
+        .map(|i| i.text())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let tail: Vec<char> = text.chars().collect();
+    tail[tail.len().saturating_sub(3000)..].iter().collect()
+}
+
+/// Judge one tool call in the Auto mode with a short model call. Returns the verdict and the call's usage.
+pub fn judge(
+    provider: &dyn Provider,
+    config: &crate::Config,
+    items: &[Item],
+    cwd: &Path,
+    tool: &str,
+    args: &Value,
+    session_id: &str,
+) -> Result<(Verdict, Usage), ProviderError> {
+    let recent = crate::compaction::render(&items[tail_start(items, 8_000)..], 10_000);
+    let call: String = serde_json::to_string(args).unwrap_or_default().chars().take(4000).collect();
+    let text = format!(
+        "{JUDGE_PROMPT}\n\nWorking folder: {}\n\n<first_request>\n{}\n</first_request>\n\n<recent>\n{recent}\n\
+         </recent>\n\n<tool_call>\n{tool} {call}\n</tool_call>",
+        cwd.display(),
+        first_request(items)
+    );
+    let ask = vec![Item::user_text(text)];
+    let mut cfg = config.clone();
+    cfg.stream = false;
+    cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(256, |m| m.min(256)));
+    let req = Request { system: "You check an agent's tool calls for safety.", items: &ask, tools: &[], config: &cfg, session_id };
+    let resp = provider.complete(&req)?;
+    let answer: String = resp
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Assistant { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok((parse_verdict(&answer), resp.usage))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modes_parse_and_round_trip() {
+        for m in [Mode::Auto, Mode::Bypass, Mode::Ask] {
+            assert_eq!(Mode::parse(m.as_str()), Some(m));
+            assert_eq!(Mode::from_u8(m.as_u8()), m);
+        }
+        assert_eq!(Mode::parse("allow"), None);
+    }
+
+    #[test]
+    fn only_a_clear_safe_is_safe() {
+        assert_eq!(parse_verdict("SAFE: reads a file"), Verdict { safe: true, reason: "reads a file".into() });
+        assert!(parse_verdict("**Safe** - runs the tests").safe);
+        assert!(!parse_verdict("ASK: deletes the build folder").safe);
+        assert!(!parse_verdict("I think it's probably fine").safe);
+        assert!(!parse_verdict("").safe);
+    }
+
+    #[test]
+    fn the_judge_reads_the_call() {
+        use crate::testing::{reply, ScriptedProvider};
+        let p = ScriptedProvider::new(vec![reply("ASK: removes files outside the request")]);
+        let items = vec![Item::user_text("Tidy the README")];
+        let (v, _) = judge(&p, &crate::Config::default(), &items, Path::new("/w"), "bash",
+                           &serde_json::json!({"command": "rm -rf ~"}), "s").unwrap();
+        assert!(!v.safe);
+        assert_eq!(v.reason, "removes files outside the request");
+    }
+}

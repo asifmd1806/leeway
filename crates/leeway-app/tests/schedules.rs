@@ -1,0 +1,163 @@
+//! Scheduled sessions through the backend: make a schedule, run it now, and see its run, its session and its
+//! permission mode at work.
+
+use leeway_app::backend::{Backend, PluginInfo};
+use leeway_app::{BaseRegistry, Sink};
+use leeway_core::item::Item;
+use leeway_core::plugin::Registry;
+use leeway_core::provider::Provider;
+use leeway_core::testing::{call, reply, ScriptedProvider};
+use serde_json::{json, Value};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[test]
+fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::env::set_var("LEEWAY_HOME", &home);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
+    let work = tmp.path().join("work").canonicalize().unwrap_or_else(|_| {
+        std::fs::create_dir_all(tmp.path().join("work")).unwrap();
+        tmp.path().join("work").canonicalize().unwrap()
+    });
+    std::fs::write(work.join("keep.txt"), "keep").unwrap();
+    // A schedule without a project runs in the home folder: here, the test's folder.
+    std::env::set_var("HOME", &work);
+    std::env::set_var("USERPROFILE", &work);
+
+    // First run, Auto-approve: a command the check finds safe runs; a risky one waits for the person, who declines
+    // it; another waits and is allowed. Second run, Bypass all permissions: nothing is checked.
+    let model = ScriptedProvider::new(vec![
+        call("c1", "bash", json!({"command": "echo checked", "description": "Say checked"})),
+        reply("SAFE: prints text"),
+        call("c2", "bash", json!({"command": "rm keep.txt", "description": "Remove keep.txt"})),
+        reply("ASK: deletes a file the instructions didn't ask to remove"),
+        call("c3", "bash", json!({"command": "touch made.txt", "description": "Make made.txt"})),
+        reply("ASK: writes a new file"),
+        reply("Checked the folder."),
+        call("c4", "bash", json!({"command": "rm keep.txt", "description": "Remove keep.txt"})),
+        reply("Removed it."),
+    ]);
+    let m = model.clone();
+    let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
+        let mut r = Registry::core(config, cwd);
+        let m = m.clone();
+        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        Ok(r)
+    });
+    let (tx, rx) = mpsc::channel::<Value>();
+    let tx = Mutex::new(tx);
+    let sink: Sink = Arc::new(move |v| {
+        let _ = tx.lock().unwrap().send(v);
+    });
+    let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let s = |action: &str, args: Value| b.call("schedules", json!({"action": action, "args": args}));
+
+    // Make one: weekdays at 09:00 on this computer's clock, Auto-approve, in no project.
+    let draft = json!({
+        "name": " Morning  check ",
+        "description": "Looks over the folder",
+        "instructions": "Check the folder.",
+        "when": {"every": "weekly", "days": ["fri", "mon", "tue", "wed", "thu"], "times": ["9:00"]},
+        "permissions": {"mode": "auto"},
+    });
+    let made = s("create", json!({"draft": draft})).unwrap();
+    assert_eq!(made["name"], "Morning check");
+    assert_eq!(made["describe"], "weekdays at 09:00");
+    assert_eq!(made["allows"], "Auto-approve", "{made}");
+    assert!(made["next_run"].is_number(), "{made}");
+    for mode in ["allow", "ask"] {
+        let odd = json!({"name": "Odd", "instructions": "x", "when": {"every": "daily", "times": ["9:00"]}, "permissions": {"mode": mode}});
+        assert!(s("create", json!({"draft": odd})).is_err(), "{mode}");
+    }
+    let id = made["id"].as_str().unwrap().to_string();
+    // Names are unique, and a schedule needs instructions.
+    assert!(s("create", json!({"draft": {"name": "morning check", "instructions": "x"}})).is_err());
+    assert!(s("create", json!({"draft": {"name": "Empty"}})).is_err());
+    // The editor's preview: the next three runs.
+    let p = s("preview", json!({"when": {"every": "daily", "times": ["18:30"]}})).unwrap();
+    assert_eq!(p["describe"], "every day at 18:30");
+    assert!(p["next"].as_array().unwrap().iter().all(Value::is_number) && p["next"].as_array().unwrap().len() == 3);
+
+    // Pause and resume.
+    assert!(s("pause", json!({"key": id})).unwrap()["next_run"].is_null());
+    assert!(s("resume", json!({"key": id})).unwrap()["next_run"].is_number());
+
+    let last_run = || {
+        let list = s("list", json!({})).unwrap();
+        let sch = list["schedules"].as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).unwrap().clone();
+        sch["runs"].as_array().unwrap().last().unwrap().clone()
+    };
+    let wait_for = |rx: &mpsc::Receiver<Value>, what: &str, done: &dyn Fn(&Value) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let last = last_run();
+            if done(&last) {
+                break last;
+            }
+            assert!(Instant::now() < deadline, "{what}: {last}");
+            let _ = rx.recv_timeout(Duration::from_millis(200));
+        }
+    };
+
+    // Run now. The safe command runs; the risky one waits for the person.
+    s("run_now", json!({"key": id})).unwrap();
+    assert!(s("run_now", json!({"key": id})).unwrap_err().contains("already running"));
+    let run = wait_for(&rx, "the first question", &|r| !r["waiting"].is_null());
+    assert_eq!(run["status"], "running");
+    assert_eq!(run["trigger"], "manual");
+    assert_eq!(run["waiting"]["what"], "Remove keep.txt", "{run}");
+    assert_eq!(run["waiting"]["reason"], "deletes a file the instructions didn't ask to remove");
+    let rid = run["id"].as_str().unwrap().to_string();
+    s("answer", json!({"key": id, "run": rid, "allow": false})).unwrap();
+    // It carries on to the next risky call, which the person allows.
+    let run = wait_for(&rx, "the second question", &|r| r["waiting"]["what"] == "Make made.txt");
+    assert_eq!(run["waiting"]["reason"], "writes a new file");
+    s("answer", json!({"key": id, "run": rid, "allow": true})).unwrap();
+    let run = wait_for(&rx, "the end of the first run", &|r| r["status"] != "running");
+    assert_eq!(run["status"], "done", "{run}");
+    assert_eq!(run["summary"], "Checked the folder.");
+    assert!(run["waiting"].is_null());
+    assert!(s("answer", json!({"key": id, "run": rid, "allow": true})).unwrap_err().contains("isn't waiting"));
+    let session = run["session"].as_str().unwrap().to_string();
+
+    // The declined command didn't run; the allowed one did; the model was told about the one it declined.
+    assert!(work.join("keep.txt").exists());
+    assert!(work.join("made.txt").exists());
+    let told = model.requests().iter().flatten().any(|i| matches!(i, Item::ToolResult { output, .. } if output.contains("the person declined")));
+    assert!(told);
+    // The run started with a line on what it is, then the instructions.
+    let first = model.requests()[0].iter().find_map(|i| match i {
+        Item::User { .. } if i.text().contains("[Scheduled run") => Some(i.text()),
+        _ => None,
+    });
+    let first = first.expect("the run's first message");
+    assert!(first.contains("[Scheduled run of \"Morning check\""), "{first}");
+    assert!(first.ends_with("Check the folder."), "{first}");
+
+    // The session list says which schedule it belongs to, with its title; it ran in the home folder.
+    let rows = b.call("list_sessions", json!({"limit": 50})).unwrap();
+    let row = rows.as_array().unwrap().iter().find(|r| r["id"] == session.as_str()).unwrap().clone();
+    assert_eq!(row["schedule"], id.as_str());
+    assert!(row["title"].as_str().unwrap().starts_with("Morning check · "), "{row}");
+    assert_eq!(row["cwd"], work.display().to_string());
+    // It opens like any other session once it's done.
+    b.call("resume_session", json!({"id": session})).unwrap();
+
+    // Edit to Bypass all permissions: the same risky command runs without a question.
+    let edited = s("edit", json!({"key": id, "draft": {"when": {"every": "monthly", "day": 31, "times": ["07:00"]}, "permissions": {"mode": "bypass"}}})).unwrap();
+    assert_eq!(edited["describe"], "monthly on the 31st (or the month's last day) at 07:00");
+    assert_eq!(edited["allows"], "Bypass all permissions");
+    s("run_now", json!({"key": id})).unwrap();
+    let run = wait_for(&rx, "the bypass run", &|r| r["status"] != "running" && r["id"] != rid.as_str());
+    assert_eq!(run["status"], "done", "{run}");
+    assert!(!work.join("keep.txt").exists());
+
+    // Delete: its sessions stay.
+    s("remove", json!({"key": id})).unwrap();
+    assert!(s("list", json!({})).unwrap()["schedules"].as_array().unwrap().is_empty());
+    assert!(b.call("list_sessions", json!({"limit": 50})).unwrap().as_array().unwrap().iter().any(|r| r["id"] == session.as_str()));
+}

@@ -35,6 +35,7 @@ export interface Settings {
   max_cost_usd?: number | null;
   plugins?: string[];
   approve_tools?: boolean;
+  permissions?: string | null;
   last_workdir?: string | null;
   appearance?: Partial<Appearance>;
   session?: Partial<SessionPrefs>;
@@ -168,6 +169,79 @@ export interface SessionRow {
   archived?: boolean;
   running?: boolean; // a turn is running in it now, wherever it runs
   unseen?: boolean; // a turn ended since it was last opened here
+  /** The schedule that started it, for a scheduled run. */
+  schedule?: string | null;
+}
+
+// ---- scheduled sessions (Backend::schedules) ------------------------------------------------------------------------
+
+export type Recurrence =
+  | { every: "interval"; minutes: number; from?: number }
+  | { every: "daily"; times: string[] }
+  | { every: "weekly"; days: string[]; times: string[] }
+  | { every: "monthly"; day: number; times: string[] };
+
+export interface SchedulePermissions {
+  /** Auto-approve (a risky tool call waits for you) or Bypass all permissions. */
+  mode: "auto" | "bypass";
+}
+
+/** A tool call a run is waiting on you to allow or decline. */
+export interface ScheduleWaiting {
+  tool: string;
+  /** The call in a few words: its description or command. */
+  what: string;
+  /** Why the Auto-approve check asks. */
+  reason?: string | null;
+  since: number;
+}
+
+export interface ScheduleRun {
+  id: string;
+  session?: string | null;
+  due: number;
+  started: number;
+  finished?: number | null;
+  /** running, done, failed, stopped, missed or skipped. */
+  status: string;
+  /** While running: the tool call it is waiting on you for. */
+  waiting?: ScheduleWaiting | null;
+  /** schedule or manual. */
+  trigger: string;
+  summary?: string | null;
+  cost?: number | null;
+  count?: number;
+  runner?: string | null;
+  stop?: boolean;
+}
+
+export interface Schedule {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  /** Its project; without one its runs start in your home folder. */
+  project?: string | null;
+  model?: string | null;
+  when: Recurrence;
+  permissions: SchedulePermissions;
+  paused: boolean;
+  created: number;
+  updated: number;
+  next_run?: number | null;
+  runs: ScheduleRun[];
+  /** The recurrence in words, like "weekdays at 09:00" (the window words it itself: describeWhen). */
+  describe: string;
+  /** The permission mode in words. */
+  allows: string;
+}
+
+export interface ScheduleRunner {
+  id: string;
+  kind: "app" | "serve" | "daemon" | "cli";
+  pid: number;
+  started: number;
+  beat: number;
 }
 
 export interface ModelChoice {
@@ -199,7 +273,7 @@ export interface Opened {
   models?: ModelChoice[];
   history?: HistoryEntry[];
   workbenches?: string[];
-  asks?: boolean;
+  permission?: string;
 }
 
 // A row of the message box's slash menu: Leeway's own command, or a skill or plugin command.
@@ -367,13 +441,14 @@ export type BackendEvent =
   | TerminalEvent
   | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
   | { kind: "mcp_account"; server: string; error?: string }
+  | { kind: "schedules"; schedule?: string; session?: string; status?: string }
   | ({ worker: number } & (
       | { kind: "model_call"; turn: number | string }
       | { kind: "delta"; text: string; reasoning?: boolean }
       | { kind: "assistant"; text: string }
       | { kind: "tool_start"; name: string; args: unknown }
       | { kind: "tool_end"; name: string; ok: boolean; output: string }
-      | { kind: "approval"; tool: string; args: unknown }
+      | { kind: "approval"; tool: string; args: unknown; reason?: string | null }
       | { kind: "approval_done" }
       | { kind: "note"; text: string; verbose?: boolean }
       | { kind: "retry"; attempt: number; wait_s: number; reason: string }

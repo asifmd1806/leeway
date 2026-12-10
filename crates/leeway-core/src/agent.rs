@@ -936,6 +936,41 @@ impl Agent {
             .collect()
     }
 
+    /// Follow the registry's permission gate for one tool call (see [`crate::permission`]). Returns why the call
+    /// may not run, or None to run it. In the Auto mode a short model call judges it first; its cost is counted.
+    fn permission(&mut self, name: &str, args: &Value) -> Option<String> {
+        use crate::permission::Mode;
+        let gate = self.registry.gate()?;
+        match gate.mode() {
+            Mode::Bypass => None,
+            Mode::Ask => gate.ask(name, args, None),
+            Mode::Auto => {
+                let judged = crate::permission::judge(
+                    self.provider.as_ref(),
+                    &self.config,
+                    &self.items,
+                    &self.workdir,
+                    name,
+                    args,
+                    &self.meta.session_id,
+                );
+                let verdict = match judged {
+                    Ok((v, usage)) => {
+                        self.meta.meter.account(&usage, self.pricing.as_ref());
+                        v
+                    }
+                    Err(e) => crate::permission::Verdict { safe: false, reason: format!("the check failed ({e})") },
+                };
+                self.session.journal("tool_checked", json!({"tool": name, "safe": verdict.safe, "reason": verdict.reason}));
+                if verdict.safe {
+                    None
+                } else {
+                    gate.ask(name, args, Some(&verdict.reason))
+                }
+            }
+        }
+    }
+
     fn run_tool(&mut self, k: usize, name: &str, arguments: &str) -> String {
         self.meta.meter.tool_calls += 1;
         let args: Value = match serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments }) {
@@ -966,6 +1001,12 @@ impl Agent {
                 self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
                 return out;
             }
+        }
+        if let Some(reason) = self.permission(name, &args) {
+            let out = format!("{name}: not run: {reason}");
+            self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));
+            self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
+            return out;
         }
         let memory = self.config.memory_folder();
         let memory_before = memory.as_deref().map(crate::memory::snapshot);

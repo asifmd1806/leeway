@@ -3,9 +3,11 @@
 // here; the components only read it and call the actions below.
 
 import { create } from "zustand";
+import { asPerm, type Perm } from "@/lib/permissions";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
+import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import {
   applyAppearance,
   applyWidth,
@@ -61,11 +63,20 @@ export interface ToolItem {
   ok: boolean;
   done: boolean;
   waiting: boolean;
+  // Why the Auto mode's check asks about this call (none when the session asks about every call).
+  reason?: string | null;
   declined?: boolean;
 }
 export type Item = TextItem | ReasoningItem | ToolItem;
 
-export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" } | { kind: "extensions" } | { kind: "review" };
+export type Page =
+  | { kind: "all" }
+  | { kind: "project"; id: string }
+  | { kind: "bookmarks" }
+  | { kind: "extensions" }
+  | { kind: "review" }
+  | { kind: "scheduled" }
+  | { kind: "schedule"; id: string };
 // The panel on the right of a session: the workbench panel (the views of the session's workbenches). The session's
 // activity (its folders, instructions, memory and context) is a drawer over the chat instead (`activityOpen`).
 export type RightPanel = "workbench";
@@ -100,8 +111,8 @@ export interface AppState {
   switching: boolean; // a model switch is on its way to the session
   models: ModelChoice[];
   model: { provider: string; model: string } | null;
-  asks: boolean; // the open session asks before each tool call (the message box's permission picker)
-  asksOwn: boolean; // ...because it was picked for this session, not by following Settings > Session
+  perm: Perm; // the open session's permission mode (the message box's permission picker)
+  permOwn: boolean; // ...because it was picked for this session, not by following Settings > Session
   items: Item[];
   own: Detail | null; // the view picked for the open session, or null to follow Settings > Session
   sessionPreview: SessionPrefs | null; // Settings > Session while its dialog is open
@@ -155,8 +166,8 @@ export const useApp = create<AppState>(() => ({
   switching: false,
   models: [],
   model: null,
-  asks: false,
-  asksOwn: false,
+  perm: "auto",
+  permOwn: false,
   items: [],
   own: null,
   sessionPreview: null,
@@ -393,6 +404,7 @@ export function onEvent(ev: BackendEvent) {
     else toast(`Signed in to ChatGPT as ${ev.account.label}.`);
     return;
   }
+  if (ev.kind === "schedules") return onSchedulesEvent(ev);
   if (ev.kind === "mcp_account") {
     if (ev.error) toast(`Sign-in to ${ev.server}: ${ev.error}`, 8000);
     else toast(`Signed in to ${ev.server}. New sessions use it.`);
@@ -437,7 +449,7 @@ export function onEvent(ev: BackendEvent) {
       set({ waiting: null });
       // The tool's card is already up (the loop announces a call before hooks see it): the question goes under it.
       if (!stream.openTool) stream.openTool = addTool(ev.tool, ev.args);
-      patchItem(stream.openTool, { waiting: true } as Partial<ToolItem>);
+      patchItem(stream.openTool, { waiting: true, reason: ev.reason || null } as Partial<ToolItem>);
       break;
     }
     case "approval_done":
@@ -527,8 +539,8 @@ export function showOpened(o: Opened) {
     own: o.view || null,
     title: o.title || o.session_id || "New session",
     models: o.models || [],
-    asks: !!o.asks,
-    asksOwn: false,
+    perm: asPerm(o.permission),
+    permOwn: false,
     items: [],
     waiting: null,
     activity: null,
@@ -648,13 +660,13 @@ export async function runCommand(cmd: "undo" | "compact") {
 
 export const interrupt = () => call("interrupt").catch(() => {});
 
-// The message box's permission picker: this session asks before each tool call, or runs them without asking. Other
-// sessions keep following Settings > Session > Permissions.
-export async function setPermission(mode: "ask" | "auto") {
+// The message box's permission picker: this session's mode (Auto, Bypass or Ask). Other sessions keep following
+// Settings > Session > Permissions.
+export async function setPermission(mode: Perm) {
   if (!get().worker) return;
   try {
-    const asks = await invoke<boolean>("set_permission", { mode });
-    set({ asks, asksOwn: true });
+    const perm = await invoke<string>("set_permission", { mode });
+    set({ perm: asPerm(perm), permOwn: true });
   } catch (e) {
     addMessage("error", String(e));
   }
@@ -798,9 +810,13 @@ async function saveSettingsQuietly(settings: Settings) {
   applyWidth(info.settings.session);
 }
 
+// The mode new sessions start in, from saved settings (those from before the modes: ask, or else Auto).
+export const settingsPerm = (s: { permissions?: string | null; approve_tools?: boolean }): Perm =>
+  s.permissions ? asPerm(s.permissions) : s.approve_tools ? "ask" : "auto";
+
 export async function saveSettings(settings: Settings, keys: Record<string, string>): Promise<void> {
   const info = await invoke<AppInfo>("save_settings", { settings, keys });
-  set((s) => ({ info, sessionPreview: null, asks: s.asksOwn ? s.asks : !!info.settings.approve_tools }));
+  set((s) => ({ info, sessionPreview: null, perm: s.permOwn ? s.perm : settingsPerm(info.settings) }));
   applyAppearance(info.settings.appearance);
   applyWidth(info.settings.session);
   if (!info.settings.session?.suggestions) set({ suggestion: null });
@@ -1092,7 +1108,7 @@ export function showPage(page: Page | null) {
 
 // The rail's Projects and Plugins and skills buttons (and Bookmarks from the bar): the page, or back to the session
 // from it.
-export function railPage(kind: "all" | "bookmarks" | "extensions") {
+export function railPage(kind: "all" | "bookmarks" | "extensions" | "scheduled") {
   const s = get();
   if (s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);
@@ -1205,6 +1221,7 @@ export async function start() {
   watchRunning();
   void loadBookmarks();
   void loadTerminals();
+  void refreshSchedules();
   const noKey = !info.chatgpt?.signed_in && !info.providers.some((p) => p.key !== "missing");
   if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");
 }

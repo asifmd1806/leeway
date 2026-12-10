@@ -2,6 +2,7 @@
 // into what save_settings takes (starting from the saved settings, so fields this window doesn't show are kept).
 
 import { z } from "zod";
+import { settingsPerm } from "@/store/app";
 import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, OTHER, sessionOf } from "@/lib/appearance";
 import type { AppInfo, Appearance, SessionPrefs, Settings, TierName, TierSetting } from "@/lib/types";
 
@@ -18,7 +19,7 @@ export const schema = z.object({
   width: z.enum(["narrow", "medium", "wide"]),
   titles: z.boolean(),
   suggestions: z.boolean(),
-  perm: z.enum(["ask", "auto"]),
+  perm: z.enum(["auto", "bypass", "ask"]),
   archive: z.enum(["0", "7", "30", "90"]),
   theme: z.enum(["system", "light", "dark"]),
   chat_font: z.string(),
@@ -85,7 +86,7 @@ export function fromInfo(info: AppInfo): Form {
     width: p.width as Form["width"],
     titles: p.titles !== false,
     suggestions: !!p.suggestions,
-    perm: s.approve_tools ? "ask" : "auto",
+    perm: settingsPerm(s),
     archive: archive(p.archive_after_days),
     theme: a.theme as Form["theme"],
     chat_font: chatKnown ? a.chat_font : OTHER,
@@ -163,6 +164,7 @@ export function toSettings(saved: Settings, f: Form): Settings {
     max_cost_usd: Number.isFinite(cost) && cost > 0 ? cost : null,
     plugins: f.plugins,
     approve_tools: f.perm === "ask",
+    permissions: f.perm,
     appearance: lookFrom(f),
     session: { ...sessionOf(saved.session), ...sessionFrom(f) },
     model_tiers: tiersFrom(saved, f),

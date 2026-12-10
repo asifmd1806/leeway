@@ -76,7 +76,7 @@ fn comments_are_placed_sent_and_answered_by_the_agent() {
     assert!(call("review_threads", json!({})).is_err());
     assert!(call("review_threads", json!({"workdir": work})).is_err());
 
-    call("save_settings", json!({"settings": {"approve_tools": false, "session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"permissions": "bypass", "session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
     call("new_session", json!({"workdir": work})).unwrap();
 
     // The session's own folder (or one inside it) can be named; any other folder is refused.

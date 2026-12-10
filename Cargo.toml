@@ -44,6 +44,7 @@ ctrlc = "3"
 ratatui = "0.29"
 unicode-width = "0.2"
 regex = "1"
+jiff = "1"
 leeway-core = { path = "crates/leeway-core" }
 leeway-providers = { path = "crates/leeway-providers" }
 leeway-mcp = { path = "crates/leeway-mcp" }

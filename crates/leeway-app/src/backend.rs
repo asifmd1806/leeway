@@ -4,9 +4,11 @@
 
 use crate::bookmarks::{self, Bookmark, Bookmarks};
 use crate::history::Entry;
+use crate::scheduler::Scheduler;
+use crate::schedules::{self as sched, Schedules};
 use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::terminals::{Buffer, TerminalInfo};
-use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
+use crate::worker::{self, AppGate, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
 use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
@@ -202,6 +204,8 @@ pub struct SessionRow {
     pub running: bool,
     /// A turn ended since the person last opened the session here (see [`Backend::mark_seen`]).
     pub unseen: bool,
+    /// The schedule that started it, for a scheduled run.
+    pub schedule: Option<String>,
 }
 
 /// A project as the window lists it: the project, and how many sessions it has.
@@ -280,8 +284,8 @@ pub struct Opened {
     pub models: Vec<ModelChoice>,
     /// The project's source folders the session was given, besides its working folder.
     pub source_dirs: Vec<String>,
-    /// The session asks before each tool call (the message box's permission picker).
-    pub asks: bool,
+    /// The session's permission mode, `auto`, `bypass` or `ask` (the message box's permission picker).
+    pub permission: String,
 }
 
 /// A model the message box's picker offers: `provider/model`.
@@ -356,7 +360,7 @@ const WALK_FRESH: std::time::Duration = std::time::Duration::from_secs(15);
 pub struct Backend {
     open: Mutex<Option<Open>>,
     next_id: AtomicU64,
-    approve: Arc<AtomicBool>,
+    approve: Arc<std::sync::atomic::AtomicU8>,
     suggest: Arc<AtomicBool>,
     titles: Arc<AtomicBool>,
     keys: Mutex<KeyStore>,
@@ -375,6 +379,8 @@ pub struct Backend {
     /// The last walk of each folder (by its label) for the @ menu, so typing after @ doesn't walk a big repo on
     /// every key: when it was made and the files found.
     walks: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
+    /// What starts scheduled sessions in this program, once [`Backend::start_scheduler`] ran.
+    scheduler: std::sync::OnceLock<Arc<Scheduler>>,
 }
 
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
@@ -468,6 +474,27 @@ fn account_info(signing_in: bool) -> AccountInfo {
     AccountInfo { signed_in: active.is_some(), label: active.map(|a| a.label().to_string()), signing_in }
 }
 
+/// Settings for a new session: the person's config.json, then the app's settings. Picking a provider without a
+/// model picks that provider's default model, as the CLI does. Scheduled runs start from these too.
+pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Path) -> anyhow::Result<Config> {
+    let home_layer = Config::read_layer(&home().join("config.json"))?;
+    let mut cfg = Config::layered(&[home_layer.clone(), s.layer()])?;
+    let mut plugins = cfg.plugins.clone();
+    plugins.extend(s.plugins.iter().cloned());
+    plugins.sort();
+    plugins.dedup();
+    cfg.plugins = plugins;
+    if s.provider.is_some() && s.model.is_none() {
+        let probe = registry(&cfg, workdir, Use::Probe)?;
+        if let Some(m) = probe.provider_factory(&cfg.provider).and_then(|f| f.default_model().map(str::to_string)) {
+            if home_layer.get("provider") != Some(&Value::String(cfg.provider.clone())) || home_layer.get("model").is_none() {
+                cfg.model = m;
+            }
+        }
+    }
+    Ok(cfg)
+}
+
 /// Open `url` in the person's browser. Returns whether a browser was started.
 pub fn open_url(url: &str) -> bool {
     let tried = if cfg!(target_os = "macos") {
@@ -490,7 +517,7 @@ impl Backend {
         let backend = Backend {
             open: Mutex::new(None),
             next_id: AtomicU64::new(0),
-            approve: Arc::new(AtomicBool::new(settings.approve_tools)),
+            approve: Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8())),
             suggest: Arc::new(AtomicBool::new(settings.session.suggestions)),
             titles: Arc::new(AtomicBool::new(settings.session.titles)),
             keys: Mutex::new(keys),
@@ -502,31 +529,16 @@ impl Backend {
             bookmarks: Mutex::new(()),
             terminals: crate::terminals::Terminals::new(sink.clone()),
             walks: Mutex::new(HashMap::new()),
+            scheduler: std::sync::OnceLock::new(),
             sink,
         };
         let _ = backend.archive_inactive(settings.session.archive_after_days);
         backend
     }
 
-    /// Settings for a new session: the person's config.json, then the app's settings. Picking a provider without a
-    /// model picks that provider's default model, as the CLI does.
+    /// Settings for a new session (see [`session_config`]).
     fn new_config(&self, s: &DesktopSettings, workdir: &Path) -> anyhow::Result<Config> {
-        let home_layer = Config::read_layer(&home().join("config.json"))?;
-        let mut cfg = Config::layered(&[home_layer.clone(), s.layer()])?;
-        let mut plugins = cfg.plugins.clone();
-        plugins.extend(s.plugins.iter().cloned());
-        plugins.sort();
-        plugins.dedup();
-        cfg.plugins = plugins;
-        if s.provider.is_some() && s.model.is_none() {
-            let probe = (self.registry)(&cfg, workdir, Use::Probe)?;
-            if let Some(m) = probe.provider_factory(&cfg.provider).and_then(|f| f.default_model().map(str::to_string)) {
-                if home_layer.get("provider") != Some(&Value::String(cfg.provider.clone())) || home_layer.get("model").is_none() {
-                    cfg.model = m;
-                }
-            }
-        }
-        Ok(cfg)
+        session_config(&self.registry, s, workdir)
     }
 
     pub fn app_info(&self) -> Res<AppInfo> {
@@ -614,7 +626,7 @@ impl Backend {
             }
         }
         s.save(&home()).map_err(err)?;
-        self.approve.store(s.approve_tools, Ordering::SeqCst);
+        self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
         self.archive_inactive(s.session.archive_after_days)?;
@@ -664,6 +676,7 @@ impl Backend {
                 cwd: m.cwd.display().to_string(),
                 updated: m.updated,
                 project: m.project,
+                schedule: m.schedule,
             })
             .collect()
     }
@@ -886,12 +899,13 @@ impl Backend {
         })
     }
 
-    /// The registry a session gets: the host's, plus the app's hook.
+    /// The registry a session gets: the host's, plus the app's hook and permission gate.
     fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
         let base = self.registry.clone();
         Arc::new(move |config: &Config, cwd: &Path| {
             let mut r = base(config, cwd, Use::Session)?;
             r.add_hook(Arc::new(AppHook { shared: shared.clone() }));
+            r.set_gate(Arc::new(AppGate { shared: shared.clone() }));
             Ok(r)
         })
     }
@@ -926,7 +940,7 @@ impl Backend {
             Start::Resume(agent) => agent.config.clone(),
         });
         opened.worker = id;
-        opened.asks = shared.asks();
+        opened.permission = shared.mode().as_str().to_string();
         *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
         let tx = worker::spawn(st, shared.clone(), make);
         let mut open = self.open.lock().map_err(err)?;
@@ -1000,7 +1014,7 @@ impl Backend {
                 workbenches,
                 models: self.model_choices(&config.provider, &config.model, &dir),
                 source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
-                asks: false,
+                permission: String::new(),
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -1302,6 +1316,14 @@ impl Backend {
     /// Resume a session by id (a unique prefix is enough).
     pub fn resume_session(&self, id: &str) -> Res<Opened> {
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        if let Some(schedule) = session.load_meta().ok().and_then(|m| m.schedule) {
+            let file = Schedules::load(&sched::default_path()).unwrap_or_default();
+            let sid = session.load_meta().map(|m| m.session_id).unwrap_or_default();
+            let running = file.get(&schedule).is_some_and(|s| s.runs.iter().any(|r| r.status == "running" && r.session.as_deref() == Some(sid.as_str())));
+            if running {
+                return Err("This scheduled run is still going. Open it once it finishes, or stop it from Scheduled.".into());
+            }
+        }
         let store = Projects::load(&project::default_path()).unwrap_or_default();
         self.install(|make| {
             let agent = worker::open_agent(session, make).map_err(|e| format!("{e:#}"))?;
@@ -1325,7 +1347,7 @@ impl Backend {
                 workbenches: workbench::active(&agent.config),
                 models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
                 source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
-                asks: false,
+                permission: String::new(),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -1479,19 +1501,17 @@ impl Backend {
         self.command(Cmd::Send(text.to_string()))
     }
 
-    /// The message box's permission picker: `ask` before each tool call, or `auto` (run them without asking), for
-    /// the open session only, from its next tool call on (a call already waiting still waits for an answer). New
-    /// sessions follow Settings > Session > Permissions. Returns whether the session now asks.
-    pub fn set_permission(&self, mode: &str) -> Res<bool> {
-        let ask = match mode {
-            "ask" => true,
-            "auto" => false,
-            other => return Err(format!("unknown permission mode {other:?}; use ask or auto")),
-        };
+    /// The message box's permission picker: `auto` (check each tool call and ask about risky ones), `bypass` (run
+    /// every call without asking) or `ask` (ask before each one), for the open session only, from its next tool call
+    /// on (a call already waiting still waits for an answer). New sessions follow Settings > Session > Permissions.
+    /// Returns the session's mode now.
+    pub fn set_permission(&self, mode: &str) -> Res<String> {
+        let m = leeway_core::permission::Mode::parse(mode)
+            .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
         let open = self.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
-        *open.shared.mode.lock().map_err(err)? = Some(ask);
-        Ok(open.shared.asks())
+        *open.shared.mode.lock().map_err(err)? = Some(m);
+        Ok(open.shared.mode().as_str().to_string())
     }
 
     /// The message box's slash menu for the open session: Leeway's own commands, then its skills and plugin
@@ -2111,6 +2131,16 @@ impl Backend {
                 let a: A = arg(&args)?;
                 self.plugin_market(&a.action, a.args)
             }
+            "schedules" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.schedules(&a.action, a.args)
+            }
             "review" => {
                 #[derive(Deserialize)]
                 struct A {
@@ -2268,6 +2298,99 @@ fn skill_origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) 
         return ("project", String::new());
     }
     ("other", String::new())
+}
+
+/// A schedule as the window shows it: the schedule, with when it runs and its permission mode in words.
+#[derive(Serialize)]
+pub struct ScheduleRow {
+    #[serde(flatten)]
+    pub schedule: sched::Schedule,
+    /// Its recurrence in words, like "weekdays at 09:00".
+    pub describe: String,
+    /// Its permission mode in words.
+    pub allows: String,
+}
+
+impl ScheduleRow {
+    pub fn of(s: &sched::Schedule) -> ScheduleRow {
+        ScheduleRow {
+            describe: s.when.describe(),
+            allows: s.permissions.describe(),
+            schedule: s.clone(),
+        }
+    }
+}
+
+impl Backend {
+    /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
+    pub fn start_scheduler(&self, kind: &str) {
+        let s = self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), kind));
+        s.start();
+    }
+
+    fn scheduler(&self) -> Arc<Scheduler> {
+        self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), "app")).clone()
+    }
+
+    /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,
+    /// `answer` (allow or decline the tool call a run is waiting on) and `preview` (the next runs of a recurrence
+    /// being edited, as Unix seconds).
+    pub fn schedules(&self, action: &str, args: Value) -> Res<Value> {
+        let path = sched::default_path();
+        let e = |e: anyhow::Error| format!("{e:#}");
+        let key = || -> Res<String> {
+            args.get("key").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs key"))
+        };
+        let draft = || -> Res<sched::Draft> { serde_json::from_value(args.get("draft").cloned().unwrap_or(json!({}))).map_err(|e| format!("bad schedule: {e}")) };
+        let row = |s: &sched::Schedule| serde_json::to_value(ScheduleRow::of(s)).map_err(err);
+        let changed = |v: Res<Value>| {
+            if v.is_ok() {
+                (self.sink)(json!({"kind": "schedules"}));
+            }
+            v
+        };
+        match action {
+            "list" => {
+                let all = Schedules::load(&path).map_err(e)?;
+                let rows: Vec<ScheduleRow> = all.schedules.iter().map(ScheduleRow::of).collect();
+                let runners: Vec<&sched::Runner> = all.live_runners();
+                Ok(json!({"schedules": rows, "runners": runners, "timezone": sched::system_timezone(), "now": leeway_core::util::now()}))
+            }
+            "create" => changed(row(&Schedules::update(&path, |all| all.create(draft().map_err(anyhow::Error::msg)?)).map_err(e)?)),
+            "edit" => changed(row(&Schedules::update(&path, |all| all.edit(&key().map_err(anyhow::Error::msg)?, draft().map_err(anyhow::Error::msg)?)).map_err(e)?)),
+            "pause" | "resume" => {
+                let d = sched::Draft { paused: Some(action == "pause"), ..sched::Draft::default() };
+                changed(row(&Schedules::update(&path, |all| all.edit(&key().map_err(anyhow::Error::msg)?, d)).map_err(e)?))
+            }
+            "remove" => changed(row(&Schedules::update(&path, |all| all.remove(&key().map_err(anyhow::Error::msg)?)).map_err(e)?)),
+            "run_now" => changed(Ok(json!({"run": self.scheduler().run_now(&key()?).map_err(e)?}))),
+            "stop" => {
+                let run = args.get("run").and_then(Value::as_str).ok_or("stop needs run")?;
+                self.scheduler().stop(&key()?, run).map_err(e)?;
+                changed(Ok(json!({})))
+            }
+            "answer" => {
+                let run = args.get("run").and_then(Value::as_str).ok_or("answer needs run")?;
+                let allow = args.get("allow").and_then(Value::as_bool).ok_or("answer needs allow")?;
+                crate::scheduler::answer(&path, &key()?, run, allow).map_err(e)?;
+                changed(Ok(json!({})))
+            }
+            "preview" => {
+                let when: sched::Recurrence = serde_json::from_value(args.get("when").cloned().unwrap_or(Value::Null)).map_err(|e| format!("bad recurrence: {e}"))?;
+                let when = when.normalized().map_err(e)?;
+                let tz = jiff::tz::TimeZone::system();
+                let mut at = leeway_core::util::now();
+                let mut next = vec![];
+                while next.len() < 3 {
+                    let Some(n) = when.next_after(&tz, at) else { break };
+                    next.push(n);
+                    at = n;
+                }
+                Ok(json!({"describe": when.describe(), "next": next}))
+            }
+            other => Err(format!("unknown schedules action {other}")),
+        }
+    }
 }
 
 #[cfg(test)]

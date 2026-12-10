@@ -1,6 +1,7 @@
 import {
   Activity as ActivityIcon,
   Atom,
+  CalendarClock,
   Contrast,
   FileText,
   FlaskConical,
@@ -75,7 +76,7 @@ function openPanel(w: WorkbenchInfo, p: PanelInfo) {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat) and a new one, Projects, Plugins and skills, then the panels of the open session's workbenches; theme and
+// chat) and a new one, Projects, Scheduled, Plugins and skills, then the panels of the open session's workbenches; theme and
 // Settings at the foot.
 export function Rail() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
@@ -105,6 +106,9 @@ export function Rail() {
         </RailButton>
         <RailButton label="Projects" active={page === "all" || page === "project"} onClick={() => railPage("all")}>
           <FolderKanban />
+        </RailButton>
+        <RailButton label="Scheduled" active={page === "scheduled" || page === "schedule"} onClick={() => railPage("scheduled")}>
+          <CalendarClock />
         </RailButton>
         <RailButton label="Plugins and skills" active={page === "extensions"} onClick={() => railPage("extensions")}>
           <Puzzle />

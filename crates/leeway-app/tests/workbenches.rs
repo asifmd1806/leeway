@@ -67,6 +67,7 @@ fn install_use_narrow_and_uninstall() {
     // The model folds a sequence, then answers.
     let model = ScriptedProvider::new(vec![
         tool_call("c1", "protein_fold", json!({"sequence": "MKTAYIAKQR", "name": "tiny"})),
+        reply("SAFE: folds a sequence"),
         reply("Folded; mean pLDDT 90."),
         reply("\"Fold a peptide\""),
     ]);
@@ -134,7 +135,8 @@ fn install_use_narrow_and_uninstall() {
         // The model was told about the workbench and got the tool's answer.
         let first = model.requests()[0].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
         assert!(first.contains("workbench_instructions"), "{first}");
-        let second = model.requests()[1].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
+        // (The request between is the Auto mode's check of the tool call.)
+        let second = model.requests()[2].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
         assert!(second.contains("tiny.pdb"), "{second}");
         assert!(work.join("structures/tiny.pdb").is_file());
         // The job queue shows the fold, kept in the session's folder, and the viewer has the structure.

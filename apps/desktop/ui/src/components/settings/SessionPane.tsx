@@ -1,4 +1,5 @@
 import { useFormContext } from "react-hook-form";
+import { PERMS } from "@/lib/permissions";
 import type { Form } from "./form";
 import { Check, Choices, Help, SegmentedField, Setting } from "./parts";
 
@@ -101,18 +102,10 @@ export function SessionPane() {
         </Help>
       </Setting>
       <Setting label="Permissions">
-        <Choices
-          name="perm"
-          label="Permissions"
-          cols={2}
-          options={[
-            { value: "ask", title: "Ask before each tool call", help: "The session stops at every command or file change until you allow it." },
-            { value: "auto", title: "Run tools without asking", help: "The agent works on its own. Stop it at any time with the stop button." },
-          ]}
-        />
+        <Choices name="perm" label="Permissions" cols={3} options={PERMS.map((p) => ({ value: p.value, title: p.title, help: p.help }))} />
         <Help>
-          Commands run with your permissions in the working folder. There is no sandbox. New sessions start with this, and open sessions follow it too unless
-          you picked their own mode in the message box.
+          Commands run with your permissions in the working folder. There is no sandbox. Auto-approve’s check is one small extra model call per tool call. New sessions
+          start with this, and open sessions follow it too unless you picked their own mode in the message box.
         </Help>
       </Setting>
       <Setting label="Archive inactive sessions" htmlFor="s-archive">

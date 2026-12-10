@@ -6,6 +6,7 @@
 //! * [`tool::Tool`]: tools the model can call (the built-in one is [`bash::BashTool`]).
 //! * [`provider::Provider`]: model APIs (see the `leeway-providers` crate).
 //! * [`hooks::Hook`]: lifecycle hooks on the person's side (audit, notifications, policy checks).
+//! * [`permission::Gate`]: where tool calls that need the person's permission go (Auto, Bypass or Ask mode).
 //! * [`skills::SkillSource`]: where skills (directories with a `SKILL.md`) come from.
 //! * [`context::ContextManager`]: optional context policies such as compaction (none by default).
 //! * [`eval::Environment`] and [`eval::Evaluator`]: prepare a task's workspace and score its outcome.
@@ -25,6 +26,7 @@ pub mod item;
 pub mod manifest;
 pub mod memory;
 pub mod meter;
+pub mod permission;
 pub mod plugin;
 pub mod project;
 pub mod provider;

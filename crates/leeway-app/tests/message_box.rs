@@ -63,9 +63,9 @@ fn slash_menu_files_and_permission_mode() {
     assert!(call("slash_commands", json!({})).is_err());
     assert!(call("set_permission", json!({"mode": "ask"})).is_err());
 
-    call("save_settings", json!({"settings": {"approve_tools": false, "session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    call("save_settings", json!({"settings": {"permissions": "bypass", "session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
     let opened = call("new_session", json!({"workdir": work.display().to_string()})).unwrap();
-    assert_eq!(opened["asks"], false, "a new session follows the setting");
+    assert_eq!(opened["permission"], "bypass", "a new session follows the setting");
 
     // The slash menu: Leeway's own commands, then the skills.
     let slash = call("slash_commands", json!({})).unwrap();
@@ -87,8 +87,8 @@ fn slash_menu_files_and_permission_mode() {
     assert!(found("new.rs").len() <= 1);
 
     // The session's own mode: ask before each tool call, though the setting says not to.
-    assert!(call("set_permission", json!({"mode": "maybe"})).unwrap_err().contains("ask or auto"));
-    assert_eq!(call("set_permission", json!({"mode": "ask"})).unwrap(), true);
+    assert!(call("set_permission", json!({"mode": "maybe"})).unwrap_err().contains("auto, bypass or ask"));
+    assert_eq!(call("set_permission", json!({"mode": "ask"})).unwrap(), "ask");
     call("send_message", json!({"text": "run it"})).unwrap();
     let seen = until(&rx, "approval");
     let worker = seen.last().unwrap()["worker"].as_u64().unwrap();
@@ -96,7 +96,7 @@ fn slash_menu_files_and_permission_mode() {
     until(&rx, "turn_end");
 
     // Back to running tools without asking: the next call runs straight away.
-    assert_eq!(call("set_permission", json!({"mode": "auto"})).unwrap(), false);
+    assert_eq!(call("set_permission", json!({"mode": "bypass"})).unwrap(), "bypass");
     call("send_message", json!({"text": "again"})).unwrap();
     let seen = until(&rx, "turn_end");
     assert!(!seen.iter().any(|e| e["kind"] == "approval"), "{seen:?}");
@@ -104,5 +104,5 @@ fn slash_menu_files_and_permission_mode() {
 
     // Another session starts from the setting again.
     let other = call("new_session", json!({"workdir": work.display().to_string()})).unwrap();
-    assert_eq!(other["asks"], false);
+    assert_eq!(other["permission"], "bypass");
 }

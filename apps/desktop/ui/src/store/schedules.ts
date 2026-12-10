@@ -1,0 +1,134 @@
+// Scheduled sessions in the window: the Scheduled page, a schedule's page, the dialog that makes or edits one, and the
+// schedules in the sidebar. The schedules live in ~/.leeway/schedules.json; the backend (Backend::schedules) reads
+// and changes them, and its `schedules` event says when they changed (a run started or ended, or another window or
+// the CLI changed one).
+
+import { create } from "zustand";
+import { invoke } from "@/lib/transport";
+import { clock, runTime } from "@/lib/format";
+import type { Recurrence, Schedule, ScheduleRun, ScheduleRunner } from "@/lib/types";
+import { toast } from "./toast";
+import { ask, refreshProjects, showPage, useApp } from "./app";
+
+interface Sched {
+  list: Schedule[];
+  runners: ScheduleRunner[];
+  /** The computer's time zone (the server's, for the web app). */
+  timezone: string;
+  loaded: boolean;
+  /** The schedule dialog: a new schedule (null) or the one being edited. */
+  dialog: { schedule: Schedule | null; project?: string | null } | null;
+}
+
+export const useSched = create<Sched>(() => ({ list: [], runners: [], timezone: "", loaded: false, dialog: null }));
+const set = useSched.setState;
+const get = useSched.getState;
+
+export const sched = <T = unknown>(action: string, args: Record<string, unknown> = {}) => invoke<T>("schedules", { action, args });
+
+let pending: ReturnType<typeof setTimeout> | null = null;
+
+export async function refreshSchedules() {
+  const r = await sched<{ schedules: Schedule[]; runners: ScheduleRunner[]; timezone: string }>("list").catch(() => null);
+  if (r) set({ list: r.schedules, runners: r.runners, timezone: r.timezone, loaded: true });
+}
+
+// A `schedules` event: read the list again (once for a burst of events), and the sessions when a run started or ended.
+export function onSchedulesEvent(ev: { status?: string }) {
+  if (pending) clearTimeout(pending);
+  pending = setTimeout(() => {
+    pending = null;
+    void refreshSchedules();
+    if (ev.status) void refreshProjects();
+  }, 150);
+}
+
+export const byScheduleId = (id: string) => get().list.find((s) => s.id === id);
+
+export function openScheduleDialog(schedule: Schedule | null, project?: string | null) {
+  set({ dialog: { schedule, project } });
+}
+
+async function act<T>(what: string, run: () => Promise<T>): Promise<T | null> {
+  try {
+    const out = await run();
+    await refreshSchedules();
+    return out;
+  } catch (e) {
+    toast(`${what}: ${String(e)}`, 7000);
+    return null;
+  }
+}
+
+// Allow or decline the tool call a run is waiting on.
+export async function answerRun(s: Schedule, run: string, allow: boolean) {
+  const ok = await act(`Couldn't answer ${s.name}`, () => sched("answer", { key: s.id, run, allow }));
+  if (ok) toast(allow ? `Allowed. ${s.name} carries on.` : `Declined. ${s.name} carries on without it.`);
+}
+
+// When a schedule runs next, on the computer's clock, or null.
+export const nextLabel = (s: Schedule) => (s.next_run && !s.paused ? runTime(s.next_run, get().timezone || undefined) : null);
+
+// The run waiting on you, if one is.
+export const waitingRun = (s: Schedule): ScheduleRun | undefined => s.runs.find((r) => r.status === "running" && r.waiting);
+
+const DAY_NAMES: Record<string, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+const nth = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
+const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+// How a schedule repeats, in words, with times in the reader's locale: "Every day at 9:00 AM".
+export function describeWhen(w: Recurrence): string {
+  if (w.every === "interval") {
+    const h = w.minutes / 60;
+    return w.minutes % 60 ? `Every ${w.minutes} minutes` : h === 1 ? "Every hour" : `Every ${h} hours`;
+  }
+  const at = `at ${list(w.times.map(clock))}`;
+  if (w.every === "daily") return `Every day ${at}`;
+  if (w.every === "monthly") return `Monthly on the ${nth(w.day)} ${at}`;
+  const order = Object.keys(DAY_NAMES).filter((d) => w.days.includes(d));
+  const key = order.join(",");
+  if (key === "mon,tue,wed,thu,fri") return `Weekdays ${at}`;
+  if (key === "sat,sun") return `Weekends ${at}`;
+  if (order.length === 7) return `Every day ${at}`;
+  return `Every ${list(order.map((d) => DAY_NAMES[d]))} ${at}`;
+}
+
+export async function runNow(s: Schedule) {
+  const ok = await act(`Couldn't run ${s.name}`, () => sched("run_now", { key: s.id }));
+  if (ok) toast(`${s.name} is running. Its session appears under it when it starts.`);
+}
+
+export async function stopRun(s: Schedule, run: string) {
+  const ok = await act(`Couldn't stop ${s.name}`, () => sched("stop", { key: s.id, run }));
+  if (ok) toast(`Asked ${s.name} to stop.`);
+}
+
+export async function setPaused(s: Schedule, paused: boolean) {
+  const row = await act(`Couldn't ${paused ? "pause" : "resume"} ${s.name}`, () => sched<Schedule>(paused ? "pause" : "resume", { key: s.id }));
+  if (row) {
+    const next = nextLabel(row);
+    toast(paused ? `Paused ${row.name}. It won't run until you resume it.` : `${row.name} runs again${next ? `: next ${next}` : ""}.`);
+  }
+}
+
+export async function removeSchedule(s: Schedule) {
+  const yes = await ask(`Delete ${s.name}?`, "It stops running. The sessions its runs made stay in your list.", "Delete schedule");
+  if (!yes) return;
+  const ok = await act(`Couldn't delete ${s.name}`, () => sched("remove", { key: s.id }));
+  if (!ok) return;
+  toast(`Deleted ${s.name}.`);
+  const page = useApp.getState().page;
+  if (page?.kind === "schedule" && page.id === s.id) showPage({ kind: "scheduled" });
+}
+
+// A run's status in words.
+export const STATUS_WORDS: Record<string, string> = {
+  running: "Running",
+  done: "Done",
+  failed: "Failed",
+  stopped: "Stopped",
+  missed: "Missed",
+  skipped: "Skipped",
+};
+
+export const statusWord = (r: ScheduleRun) => (r.status === "running" && r.waiting ? "Needs you" : STATUS_WORDS[r.status] || r.status);

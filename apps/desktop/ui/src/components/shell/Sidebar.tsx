@@ -1,12 +1,13 @@
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
-import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, Layers, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, Layers, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { openProjectDialog, ProjectMenu } from "@/components/pages/ProjectMenu";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import type { Project, Section, SessionRow } from "@/lib/types";
+import { runTime } from "@/lib/format";
+import type { Project, Schedule, Section, SessionRow } from "@/lib/types";
 import {
   createSection,
   moveSection,
@@ -21,6 +22,7 @@ import {
   toggleCollapsed,
   useApp,
 } from "@/store/app";
+import { describeWhen, nextLabel, openScheduleDialog, runNow, setPaused, useSched, waitingRun } from "@/store/schedules";
 import { macLights } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark } from "./SessionRow";
 
@@ -28,8 +30,9 @@ import { ChatMenu, InlineName, StatusMark } from "./SessionRow";
 const FIRST = 5;
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
-// The sidebar: pinned chats, then the person's sections with their projects, the projects in no section, and the
-// chats in no project. Each project lists its chats under it; every row shows only its name, with a ⋯ menu.
+// The sidebar: pinned chats, then the person's sections with their projects, the projects in no section, the
+// scheduled sessions with their runs, and the chats in no project. Each project lists its chats under it (but not its
+// scheduled runs, which are under their schedule); every row shows only its name, with a ⋯ menu.
 export function Sidebar() {
   const projects = useApp((s) => s.projects);
   const sections = useApp((s) => s.sections);
@@ -41,8 +44,12 @@ export function Sidebar() {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const q = query.trim().toLowerCase();
 
+  const schedules = useSched((s) => s.list);
   const known = new Set(projects.map((p) => p.id));
-  const shown = chats.filter((c) => withArchived || !c.archived);
+  const scheduled = new Set(schedules.map((s) => s.id));
+  const isRun = (c: SessionRow) => !!c.schedule && scheduled.has(c.schedule);
+  const all = chats.filter((c) => withArchived || !c.archived);
+  const shown = all.filter((c) => !isRun(c) || c.pinned);
   const pinned = shown.filter((c) => c.pinned && (!q || has(c.title || c.id, q)));
   // A project's chats (pinned ones are listed under Pinned instead); with a search, those that match, or all of them
   // when the project's own name matches.
@@ -53,6 +60,12 @@ export function Sidebar() {
   const live = projects.filter((p) => !p.archived && (!q || has(p.name, q) || chatsOf(p).length));
   const inSection = (id: string | null) => live.filter((p) => (id ? p.section === id : !p.section || !sections.some((s) => s.id === p.section)));
   const loose = shown.filter((c) => !c.pinned && !(c.project && known.has(c.project)) && (!q || has(c.title || c.id, q)));
+  // A schedule's runs, newest first; with a search, those that match, or all of them when its name matches.
+  const runsOf = (s: Schedule) => {
+    const mine = all.filter((c) => c.schedule === s.id && !c.pinned);
+    return !q || has(s.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
+  };
+  const liveSchedules = schedules.filter((s) => !q || has(s.name, q) || runsOf(s).length);
   const nothing = !projects.length && !chats.length;
 
   const onDragStart = (e: DragStartEvent) => setDragging(projects.find((p) => p.id === e.active.id) || null);
@@ -116,6 +129,24 @@ export function Sidebar() {
               ))}
               {!inSection(null).length && <Hint>Drop a project here to take it out of its section.</Hint>}
             </DropGroup>
+          )}
+          {!!liveSchedules.length && (
+            <Group
+              id="scheduled"
+              title="Scheduled"
+              forceOpen={!!q}
+              actions={
+                <Tip label="New scheduled session">
+                  <Button variant="ghost" size="icon" aria-label="New scheduled session" className="p-[3px] [&_svg]:size-[14px]" onClick={() => openScheduleDialog(null)}>
+                    <Plus />
+                  </Button>
+                </Tip>
+              }
+            >
+              {liveSchedules.map((s) => (
+                <ScheduleGroup key={s.id} s={s} runs={runsOf(s)} search={!!q} />
+              ))}
+            </Group>
           )}
           {!!loose.length && (
             <Group id="loose" title={projects.length ? "Other chats" : "Chats"} forceOpen={!!q}>
@@ -391,9 +422,104 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
   );
 }
 
-// One chat: its name and its status mark; on hover the ⋯ menu takes the mark's place, to rename, pin, archive or
-// delete it.
-function ChatRow({ row, indent }: { row: SessionRow; indent?: boolean }) {
+// A schedule and its runs (each a session). Its name opens its page; the chevron shows or hides its runs.
+function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; search: boolean }) {
+  const key = `sch:${s.id}`;
+  const shut = useApp((st) => !!st.collapsed[key]) && !search;
+  const onPage = useApp((st) => st.page?.kind === "schedule" && st.page.id === s.id);
+  const [more, setMore] = useState(false);
+  const rows = search || more ? runs : runs.slice(0, FIRST);
+  const busy = s.runs.some((r) => r.status === "running");
+  const asks = !!waitingRun(s);
+  const tz = useSched((st) => st.timezone);
+  const next = nextLabel(s);
+  return (
+    <div className="flex flex-col gap-px">
+      <div className={cn("group/p flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2", onPage && "bg-surface-2")}>
+        <button
+          type="button"
+          aria-expanded={!shut}
+          aria-label={`${shut ? "Show" : "Hide"} ${s.name}'s runs`}
+          onClick={() => toggleCollapsed(key)}
+          className="flex shrink-0 items-center text-text-3 hover:text-text"
+        >
+          <ChevronRight className={cn("size-3 transition-transform", !shut && "rotate-90")} />
+        </button>
+        <button
+          type="button"
+          title={`${s.name}\n${describeWhen(s.when)}${s.paused ? " (paused)" : next ? `, next ${next}` : ""}${asks ? "\nA run needs you" : ""}`}
+          onClick={() => showPage({ kind: "schedule", id: s.id })}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+        >
+          <CalendarClock className={cn("size-[14px] shrink-0", s.paused ? "text-text-3" : "text-text-2")} />
+          <span className={cn("min-w-0 flex-1 truncate font-medium", s.paused && "text-text-2")}>{s.name}</span>
+          {asks ? (
+            <span className="shrink-0 rounded-full border border-text px-1.5 text-[10.5px] font-semibold leading-[15px]">needs you</span>
+          ) : (
+            busy && <span aria-label="Running" className="size-1.5 shrink-0 animate-pulse rounded-full bg-text" />
+          )}
+        </button>
+        <span className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100">
+          {!busy && (
+            <Tip label={`Run ${s.name} now`}>
+              <Button variant="ghost" size="icon" aria-label={`Run ${s.name} now`} className="p-[3px] [&_svg]:size-[14px]" onClick={() => void runNow(s)}>
+                <Play />
+              </Button>
+            </Tip>
+          )}
+          <Menu>
+            <MenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label={`More for ${s.name}`} className="p-[3px] [&_svg]:size-[14px]">
+                <Ellipsis />
+              </Button>
+            </MenuTrigger>
+            <MenuContent>
+              <MenuItem onSelect={() => showPage({ kind: "schedule", id: s.id })}>
+                <CalendarClock />
+                Open schedule
+              </MenuItem>
+              <MenuItem onSelect={() => openScheduleDialog(s)}>
+                <Pencil />
+                Edit
+              </MenuItem>
+              <MenuItem onSelect={() => void setPaused(s, !s.paused)}>
+                {s.paused ? <Play /> : <Pause />}
+                {s.paused ? "Resume" : "Pause"}
+              </MenuItem>
+            </MenuContent>
+          </Menu>
+        </span>
+      </div>
+      {!shut && (
+        <>
+          {rows.map((c) => (
+            <ChatRow key={c.id} row={c} indent label={runLabel(c, s, tz)} />
+          ))}
+          {!runs.length && !search && <Hint>{s.paused ? "Paused. No runs yet." : next ? `First run ${next}.` : "No runs yet."}</Hint>}
+          {!search && runs.length > FIRST && (
+            <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
+              {more ? "Show fewer" : `Show ${runs.length - FIRST} more`}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// A scheduled run's row under its schedule shows only when it was due, as the schedule's page shows it: the group
+// already shows the schedule's name, and the date would be cut off after it.
+const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
+  const run = s.runs.find((r) => r.session === c.id);
+  if (run) return runTime(run.due, tz || undefined);
+  const t = c.title || "";
+  const head = `${s.name} · `;
+  return t.startsWith(head) ? t.slice(head.length) : undefined;
+};
+
+// One chat: its name (or the label given) and its status mark; on hover the ⋯ menu takes the mark's place, to
+// rename, pin, archive or delete it.
+function ChatRow({ row, indent, label }: { row: SessionRow; indent?: boolean; label?: string }) {
   const open = useApp((s) => s.sessionId === row.id && !s.page);
   const renaming = useApp((s) => s.editing === `chat:${row.id}`);
   const title = row.title || row.id;
@@ -423,7 +549,7 @@ function ChatRow({ row, indent }: { row: SessionRow; indent?: boolean }) {
         row.archived && "text-text-3",
       )}
     >
-      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="min-w-0 flex-1 truncate">{label || title}</span>
       <StatusMark
         row={row}
         className="absolute right-1 top-1/2 -translate-y-1/2 group-hover/c:opacity-0 group-has-[[data-actions]:focus-within]/c:opacity-0 group-has-[[data-state=open]]/c:opacity-0"

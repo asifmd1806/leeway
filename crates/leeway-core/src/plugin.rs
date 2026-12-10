@@ -44,6 +44,8 @@ pub struct Registry {
     instructions: Vec<(String, PathBuf)>,
     /// The plugin that added each tool, by tool name.
     tool_origins: BTreeMap<String, String>,
+    /// Where tool calls needing the person's permission go (see [`crate::permission`]). None runs every call.
+    gate: Option<Arc<dyn crate::permission::Gate>>,
 }
 
 impl Registry {
@@ -116,6 +118,16 @@ impl Registry {
         self.hooks.push(hook);
         self.hook_names.push(name);
         self
+    }
+
+    /// Set where tool calls that need the person's permission go. Subagents built from this registry share it.
+    pub fn set_gate(&mut self, gate: Arc<dyn crate::permission::Gate>) -> &mut Self {
+        self.gate = Some(gate);
+        self
+    }
+
+    pub fn gate(&self) -> Option<Arc<dyn crate::permission::Gate>> {
+        self.gate.clone()
     }
 
     pub fn add_skill_source(&mut self, source: Arc<dyn SkillSource>) -> &mut Self {

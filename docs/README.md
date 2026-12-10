@@ -10,6 +10,7 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 - [Subagents and model tiers](subagents.md): handing jobs to a fresh session on a fast, standard or deep thinking model
 - [Configuration](configuration.md): `config.json` keys, MCP servers, compaction, memory, the shell environment, hooks, skills
 - [Sessions](sessions.md): the session directory, the editable transcript, undo, the meter, results
+- [Scheduled sessions](scheduled.md): tasks that run on a schedule, with their own instructions, time zone and permission set
 - [Desktop and web apps](desktop.md): the Tauri app on Linux, macOS and Windows, and `leeway serve`
 - [Hosts](hosts.md): projects on another computer over SSH, and the host layer terminals and other features use
 - [Workbenches](workbenches.md): installable setups for one kind of work, such as dev and protein design, with panels beside the chat

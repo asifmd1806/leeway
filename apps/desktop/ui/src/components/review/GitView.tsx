@@ -61,47 +61,47 @@ export function GitView() {
             options={usable.map((f) => ({ value: f.path, label: f.root || f.path }))}
           />
         )}
-        <div className="flex items-center gap-1.5">
-          <Segmented
-            label="Compare"
-            value={mode}
-            onChange={(m) => {
-              setPicking(m === "branches");
-              setMode(m, s.refs);
-            }}
-            className="min-w-0 text-[12px] [&_button]:whitespace-nowrap [&_button]:px-2 [&_button]:py-[3px]"
-            options={[
-              { value: "uncommitted", label: "Uncommitted" },
-              { value: "last", label: "Last commit" },
-              { value: "branches", label: "Branches" },
-            ]}
-          />
-          <span className="flex-1" />
+        <Segmented
+          label="Compare"
+          value={mode}
+          onChange={(m) => {
+            setPicking(m === "branches");
+            setMode(m, s.refs);
+          }}
+          className="flex w-full text-[12px] [&_button]:min-w-0 [&_button]:flex-1 [&_button]:truncate [&_button]:whitespace-nowrap [&_button]:px-1.5 [&_button]:py-[3px]"
+          options={[
+            { value: "uncommitted", label: "Uncommitted" },
+            { value: "last", label: "Last commit" },
+            { value: "branches", label: "Branches" },
+          ]}
+        />
+        {/* What is compared, with the button that reads it again on the right. */}
+        <div className="flex items-end gap-1.5">
+          {mode === "branches" ? (
+            <div className="flex min-w-0 flex-1 flex-wrap items-end gap-1.5">
+              <RefPicker narrow label="From" value={s.base} refs={s.refs} onChange={(base) => setSides({ base })} />
+              <Tip label={local ? "The working tree can only be compared to" : "Swap from and to"}>
+                <Button variant="ghost" size="icon" aria-label="Swap from and to" disabled={local} onClick={swapSides}>
+                  <ArrowLeftRight />
+                </Button>
+              </Tip>
+              <RefPicker narrow label="To" value={s.target} refs={s.refs} local={{ changed: s.refs?.changed || 0 }} onChange={(target) => setSides({ target })} />
+            </div>
+          ) : mode === "last" ? (
+            <p className="m-0 min-w-0 flex-1 truncate text-[12px] text-text-2" title={subject}>
+              {subject ? <>The last commit on {s.refs?.current || "HEAD"}: {subject}</> : "The last commit."}
+            </p>
+          ) : (
+            <p className="m-0 min-w-0 flex-1 text-[12px] text-text-2">
+              {s.target === INDEX ? "Staged changes" : "Staged, unstaged and new files"} since the last commit{s.refs?.current ? ` on ${s.refs.current}` : ""}.
+            </p>
+          )}
           <Tip label="Read the changes again">
             <Button variant="ghost" size="act" aria-label="Read the changes again" onClick={() => void startReview(s.folder || undefined)}>
               <RotateCw className={cn(s.loading && "animate-spin")} />
             </Button>
           </Tip>
         </div>
-        {mode === "branches" ? (
-          <div className="flex flex-wrap items-end gap-1.5">
-            <RefPicker narrow label="From" value={s.base} refs={s.refs} onChange={(base) => setSides({ base })} />
-            <Tip label={local ? "The working tree can only be compared to" : "Swap from and to"}>
-              <Button variant="ghost" size="icon" aria-label="Swap from and to" disabled={local} onClick={swapSides}>
-                <ArrowLeftRight />
-              </Button>
-            </Tip>
-            <RefPicker narrow label="To" value={s.target} refs={s.refs} local={{ changed: s.refs?.changed || 0 }} onChange={(target) => setSides({ target })} />
-          </div>
-        ) : mode === "last" ? (
-          <p className="m-0 truncate text-[12px] text-text-2" title={subject}>
-            {subject ? <>The last commit on {s.refs?.current || "HEAD"}: {subject}</> : "The last commit."}
-          </p>
-        ) : (
-          <p className="m-0 text-[12px] text-text-2">
-            {s.target === INDEX ? "Staged changes" : "Staged, unstaged and new files"} since the last commit{s.refs?.current ? ` on ${s.refs.current}` : ""}.
-          </p>
-        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
         {s.error ? (

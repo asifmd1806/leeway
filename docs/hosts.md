@@ -42,6 +42,41 @@ The other computer needs a POSIX shell (`sh`); your login shell there can be bas
 terminal there starts your login shell (`$SHELL -l`) in the project's folder, or in your home folder, with a line
 saying so, if the folder is missing.
 
+### Leeway on the other computer
+
+For sessions to run on a remote project, the agent has to run where the files are, so Leeway puts its own
+command-line program on that computer. `leeway remote HOST` does it from a terminal; the apps will do it the first
+time a remote project needs it.
+
+1. Leeway connects with `ssh` and runs a small script (`crates/leeway-host/src/install.sh`, sent with the command, so
+   nothing is installed to run it). The script works out the system and processor: Linux on x86-64 or ARM64, or
+   macOS on either.
+2. If that version is already in `~/.leeway/bin/VERSION/leeway` there, nothing more happens.
+3. Otherwise the script **downloads** the matching build from the release (`leeway-VERSION-TARGET.tar.gz`, with
+   `curl` or `wget`), checks it against the release's `.sha256` file, and moves it into place. This is the usual way:
+   the other computer fetches it itself, so nothing large crosses your connection.
+4. If the download fails (no internet there, or the address needs a sign-in) and you pass `--copy`, Leeway **copies**
+   its own program over the SSH connection instead, and the script checks the copy's checksum the same way. That
+   works only from a static Linux build or a macOS build to a computer of the same kind.
+
+Each version gets its own folder, so the program on the other computer always matches the Leeway that uses it, and a
+half-finished install is never used. The other computer needs `tar` and `sha256sum` or `shasum`, which most have.
+
+```text
+leeway remote build-box --check        # what is it, and is this version there?
+leeway remote build-box                # download this version there
+leeway remote build-box --copy         # ... or copy this program over if that fails
+leeway remote build-box --url https://example.com/leeway/{version}   # download from another place
+```
+
+A build from source has no release to download, so pass `--version` with a released version. While the GitHub
+repository is private, its release files need a sign-in, so the download fails until they are published somewhere
+public; use `--url` for such a place, or `--copy`.
+
+Sessions will then run through that program: Leeway starts `~/.leeway/bin/VERSION/leeway acp` over `ssh` and talks to
+it with the Agent Client Protocol, so the agent's tools (bash, file edits, search) run there, while the window stays
+on your computer. That part is not built yet.
+
 ## For developers
 
 `crates/leeway-host` has no Leeway dependencies. Its types:
@@ -53,6 +88,7 @@ saying so, if the folder is missing.
 | `Exec` / `Output` | Input and time limit for a command (60 s by default); its exit code, stdout, stderr and whether it timed out |
 | `Entry` | A folder entry from `Place::list`: name, kind (`file`, `dir`, `link`) and size (local files only) |
 | `pty::Terminal` | A running shell: reader, writer, `Resizer`, `Process` (wait, kill) |
+| `install::{check, download, copy, ensure}` | Put a Leeway version on an SSH host (above); `install::release()` is this build's release, from `LEEWAY_RELEASE` at build time |
 
 What a `Place` does, the same on both kinds of host:
 

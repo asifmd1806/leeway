@@ -9,6 +9,8 @@
 //! * [`Place::read`], [`Place::write`], [`Place::list`]: files and folders under the folder, by a relative path
 //!   (`..` and absolute paths are refused, so a caller can't leave the folder by accident).
 //! * [`pty::spawn`] (feature `pty`, on by default): an interactive shell in a pseudo-terminal, for a terminal view.
+//! * [`install`]: put the Leeway command-line program on an SSH host (a script there downloads the matching build,
+//!   or this computer copies one over), so Leeway itself can run where a remote project lives.
 //!
 //! An SSH host is reached with the `ssh` program that is already on the computer, so the person's `~/.ssh/config`,
 //! keys, agent, `ProxyJump` and known hosts all apply, and Leeway never sees or stores a password. Commands run with
@@ -26,6 +28,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+pub mod install;
 pub mod ssh;
 
 #[cfg(feature = "pty")]

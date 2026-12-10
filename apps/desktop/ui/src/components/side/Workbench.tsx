@@ -160,7 +160,7 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
       {tabs.map((t, i) => {
         const look = tabLook(t);
         const same = tabs.slice(0, i).filter((o) => tabLook(o).label === look.label).length;
-        if (same) look.label = `${look.label} ${same + 1}`;
+        const num = same ? ` ${same + 1}` : "";
         const on = t.id === active?.id;
         return (
           <Tip key={t.id} label={look.tip}>
@@ -168,7 +168,7 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
               data-tab={t.id}
               role="tab"
               aria-selected={on}
-              aria-label={look.label}
+              aria-label={look.label + num}
               tabIndex={0}
               onClick={() => showTab(t.id)}
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
@@ -179,10 +179,13 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
               )}
             >
               {look.icon}
-              <span className={cn("truncate", t.kind === "terminal" && t.term.exited !== undefined && "text-text-3 line-through decoration-text-3/60")}>{look.label}</span>
+              <span className={cn("flex min-w-0", t.kind === "terminal" && t.term.exited !== undefined && "text-text-3 line-through decoration-text-3/60")}>
+                <span className="truncate">{look.label}</span>
+                {num && <span className="shrink-0 whitespace-pre">{num}</span>}
+              </span>
               <button
                 type="button"
-                aria-label={`Close ${look.label}`}
+                aria-label={`Close ${look.label}${num}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   void closeTab(t.id);

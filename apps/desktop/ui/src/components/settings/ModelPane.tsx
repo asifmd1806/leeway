@@ -12,6 +12,8 @@ import { useApp } from "@/store/app";
 import type { Form } from "./form";
 import { Help, Setting } from "./parts";
 import { useProviderPage } from "./sections";
+import { FormSelect } from "@/components/ui/select";
+import { EFFORTS_LONG } from "./efforts";
 
 const KEY_WORDS: Record<string, string> = { saved: "saved in Leeway", environment: "taken from the environment", missing: "not set" };
 
@@ -93,14 +95,11 @@ export function ModelPane() {
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-4 max-sm:grid-cols-1">
         <Labelled label="Provider" htmlFor="m-provider">
-          <select id="m-provider" className="field text-text" {...register("provider")}>
-            {sorted.map((x) => (
-              <option key={x.name} value={x.name}>
-                {providerName(x)}
-                {providerStatus(x, info).ready ? "" : " (not set up)"}
-              </option>
-            ))}
-          </select>
+          <FormSelect<Form>
+            id="m-provider"
+            name="provider"
+            options={sorted.map((x) => ({ value: x.name, label: providerName(x), hint: providerStatus(x, info).ready ? undefined : "Not set up yet" }))}
+          />
         </Labelled>
         <Labelled label="Model" htmlFor="m-model">
           <input
@@ -130,12 +129,7 @@ export function ModelPane() {
 
       <div>
         <Setting label="Reasoning effort" htmlFor="m-effort">
-          <select id="m-effort" className="field max-w-[280px] text-text" {...register("reasoning_effort")}>
-            <option value="">The model's default</option>
-            <option value="low">Low: answers fast</option>
-            <option value="medium">Medium</option>
-            <option value="high">High: thinks longest</option>
-          </select>
+          <FormSelect<Form> id="m-effort" name="reasoning_effort" className="max-w-[280px]" options={EFFORTS_LONG} />
           <Help>For models that reason before they answer. Higher costs more and takes longer.</Help>
         </Setting>
         <Setting label="Stop at cost" htmlFor="m-cost">

@@ -15,6 +15,7 @@ import { invoke } from "@/lib/transport";
 import type { Catalog, Project } from "@/lib/types";
 import { call, refreshProjects, showPage, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
+import { FormSelect } from "@/components/ui/select";
 
 // A project: a name, the working folder its sessions start in, the source folders the agent is told about (in the
 // order given; drag to reorder) and which workbenches its new sessions get.
@@ -143,14 +144,7 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
         <label className="flex flex-col gap-1.5">
           <span className="font-semibold">Section</span>
           <span className="text-[12.5px] text-text-2">Where the project is listed in the sidebar.</span>
-          <select className="field" aria-label="Section" {...register("section")}>
-            <option value="">No section</option>
-            {sections.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
+          <FormSelect<Form> name="section" control={control} label="Section" options={[{ value: "", label: "No section" }, ...sections.map((x) => ({ value: x.id, label: x.name }))]} />
         </label>
       )}
       <Sources form={form} />

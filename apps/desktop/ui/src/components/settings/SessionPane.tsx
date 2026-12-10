@@ -1,7 +1,7 @@
-import { useFormContext } from "react-hook-form";
 import { PERMS } from "@/lib/permissions";
 import type { Form } from "./form";
 import { Check, Choices, Help, SegmentedField, Setting } from "./parts";
+import { FormSelect } from "@/components/ui/select";
 
 const Mini = ({ children }: { children: React.ReactNode }) => (
   <svg className="mini" viewBox="0 0 160 92" aria-hidden="true">
@@ -47,7 +47,6 @@ const VERBOSE = (
 );
 
 export function SessionPane() {
-  const { register } = useFormContext<Form>();
   return (
     <div>
       <Setting label="Default transcript view">
@@ -109,12 +108,17 @@ export function SessionPane() {
         </Help>
       </Setting>
       <Setting label="Archive inactive sessions" htmlFor="s-archive">
-        <select id="s-archive" className="field self-start text-text" {...register("archive")}>
-          <option value="0">Never</option>
-          <option value="7">After 7 days without activity</option>
-          <option value="30">After 30 days without activity</option>
-          <option value="90">After 90 days without activity</option>
-        </select>
+        <FormSelect<Form>
+          id="s-archive"
+          name="archive"
+          className="w-[280px] max-w-full self-start"
+          options={[
+            { value: "0", label: "Never" },
+            { value: "7", label: "After 7 days without activity" },
+            { value: "30", label: "After 30 days without activity" },
+            { value: "90", label: "After 90 days without activity" },
+          ]}
+        />
         <Help>
           Archived sessions leave the sidebar. Show them with Show archived chats in the sidebar's ⋯ menu, or on a project's page, and bring one back from its ⋯ menu. The open session is never archived.
         </Help>

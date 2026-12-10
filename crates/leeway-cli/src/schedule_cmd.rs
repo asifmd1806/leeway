@@ -67,10 +67,12 @@ pub struct Fields {
     /// PROVIDER/MODEL for its runs (default: the model new sessions use). An empty value goes back to that.
     #[arg(long)]
     pub model: Option<String>,
-    /// How often: 30m or 2h (an interval), day, weekdays, weekends, days like mon,thu, or month:DAY (1-31).
+    /// How often: hour (with --at :MM, the minute past each hour), day, weekdays, weekends, days like mon,thu,
+    /// month:DAYS (days of the month, like month:1,15), or an interval like 30m or 2h.
     #[arg(long)]
     pub every: Option<String>,
-    /// The times of day, HH:MM on this computer's clock, comma-separated (for day, weekdays, days and month).
+    /// The times of day, HH:MM on this computer's clock, comma-separated (for day, weekdays, days and month); for
+    /// hour, the minute past the hour, like :15.
     #[arg(long, value_delimiter = ',')]
     pub at: Vec<String>,
     /// Its runs' permissions: auto (Auto-approve: a model check lets safe tool calls run, and a risky one waits
@@ -109,7 +111,17 @@ pub fn parse_when(every: &str, at: &[String]) -> anyhow::Result<Recurrence> {
         }
         Ok(Recurrence::Interval { minutes: n * unit, from: 0.0 })
     };
-    let r = if let Some(n) = e.strip_suffix('m').filter(|n| n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty()) {
+    let r = if e == "hour" || e == "hourly" {
+        let minute = match times.as_slice() {
+            [] => 0,
+            [one] => {
+                let m = one.trim_start_matches(':');
+                m.parse::<u8>().map_err(|_| anyhow::anyhow!("--every hour takes the minute past the hour, like --at :15"))?
+            }
+            _ => anyhow::bail!("--every hour takes one minute past the hour, like --at :15"),
+        };
+        Recurrence::Hourly { minute }
+    } else if let Some(n) = e.strip_suffix('m').filter(|n| n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty()) {
         interval(n, 1)?
     } else if let Some(n) = e.strip_suffix('h').filter(|n| n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty()) {
         interval(n, 60)?
@@ -120,8 +132,11 @@ pub fn parse_when(every: &str, at: &[String]) -> anyhow::Result<Recurrence> {
     } else if e == "weekend" || e == "weekends" {
         Recurrence::Weekly { days: vec!["sat".into(), "sun".into()], times: need_times(&e)? }
     } else if let Some(d) = e.strip_prefix("month:") {
-        let day: u8 = d.trim().parse().map_err(|_| anyhow::anyhow!("month:{d} needs a day of the month, 1 to 31"))?;
-        Recurrence::Monthly { day, times: need_times("month")? }
+        let days = d
+            .split(',')
+            .map(|n| n.trim().parse::<u8>().map_err(|_| anyhow::anyhow!("month:{d} needs days of the month, 1 to 31, like month:1,15")))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        Recurrence::Monthly { days, times: need_times("month")? }
     } else {
         let days: Vec<String> = e.split(',').map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).collect();
         Recurrence::Weekly { days, times: need_times(&e)? }
@@ -145,7 +160,8 @@ impl Fields {
                 Some(match &old.when {
                     Recurrence::Daily { .. } => Recurrence::Daily { times: self.at.clone() },
                     Recurrence::Weekly { days, .. } => Recurrence::Weekly { days: days.clone(), times: self.at.clone() },
-                    Recurrence::Monthly { day, .. } => Recurrence::Monthly { day: *day, times: self.at.clone() },
+                    Recurrence::Monthly { days, .. } => Recurrence::Monthly { days: days.clone(), times: self.at.clone() },
+                    Recurrence::Hourly { .. } => parse_when("hour", &self.at)?,
                     Recurrence::Interval { .. } => anyhow::bail!("it runs at an interval; give --every to change that"),
                 })
             }
@@ -466,7 +482,11 @@ mod tests {
             parse_when("fri,mon", &at(&["09:00"])).unwrap(),
             Recurrence::Weekly { days: at(&["mon", "fri"]), times: at(&["09:00"]) }
         );
-        assert_eq!(parse_when("month:15", &at(&["08:00"])).unwrap(), Recurrence::Monthly { day: 15, times: at(&["08:00"]) });
+        assert_eq!(parse_when("month:15", &at(&["08:00"])).unwrap(), Recurrence::Monthly { days: vec![15], times: at(&["08:00"]) });
+        assert_eq!(parse_when("month:15,1", &at(&["08:00"])).unwrap(), Recurrence::Monthly { days: vec![1, 15], times: at(&["08:00"]) });
+        assert_eq!(parse_when("hour", &at(&[":15"])).unwrap(), Recurrence::Hourly { minute: 15 });
+        assert_eq!(parse_when("hourly", &[]).unwrap(), Recurrence::Hourly { minute: 0 });
+        assert!(parse_when("hour", &at(&[":75"])).is_err());
         assert!(parse_when("day", &[]).is_err(), "needs --at");
         assert!(parse_when("someday", &at(&["08:00"])).is_err());
     }

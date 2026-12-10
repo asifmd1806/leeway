@@ -82,9 +82,10 @@ export function describeWhen(w: Recurrence): string {
     const h = w.minutes / 60;
     return w.minutes % 60 ? `Every ${w.minutes} minutes` : h === 1 ? "Every hour" : `Every ${h} hours`;
   }
+  if (w.every === "hourly") return w.minute ? `Every hour at ${String(w.minute).padStart(2, "0")} past` : "Every hour, on the hour";
   const at = `at ${list(w.times.map(clock))}`;
   if (w.every === "daily") return `Every day ${at}`;
-  if (w.every === "monthly") return `Monthly on the ${nth(w.day)} ${at}`;
+  if (w.every === "monthly") return `Monthly on the ${list([...w.days].sort((a, b) => a - b).map(nth))} ${at}`;
   const order = Object.keys(DAY_NAMES).filter((d) => w.days.includes(d));
   const key = order.join(",");
   if (key === "mon,tue,wed,thu,fri") return `Weekdays ${at}`;

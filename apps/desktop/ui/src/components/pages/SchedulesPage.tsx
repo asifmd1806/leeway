@@ -5,10 +5,23 @@ import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/
 import { Caption, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { ago, plural, when as whenText } from "@/lib/format";
+import { ago, plural, runTime } from "@/lib/format";
 import type { Schedule, ScheduleRun } from "@/lib/types";
 import { resume, showPage, useApp } from "@/store/app";
-import { openScheduleDialog, refreshSchedules, removeSchedule, runNow, setPaused, STATUS_WORDS, stopRun, useSched } from "@/store/schedules";
+import {
+  answerRun,
+  describeWhen,
+  nextLabel,
+  openScheduleDialog,
+  refreshSchedules,
+  removeSchedule,
+  runNow,
+  setPaused,
+  statusWord,
+  stopRun,
+  useSched,
+  waitingRun,
+} from "@/store/schedules";
 import { BackButton, BackToChat, PageHead, PageWrap } from "./common";
 
 // Scheduled sessions: every schedule, with when it runs next and how its last run went; and one schedule's page, with
@@ -75,13 +88,15 @@ export function SchedulesPage() {
 }
 
 function StatusTag({ r }: { r: ScheduleRun }) {
-  return <Tag className={cn(r.status === "running" && "border-text text-text", r.status === "failed" && "border-text-2 text-text")}>{STATUS_WORDS[r.status] || r.status}</Tag>;
+  return <Tag className={cn(r.status === "running" && "border-text text-text", r.status === "failed" && "border-text-2 text-text")}>{statusWord(r)}</Tag>;
 }
 
 function ScheduleLine({ s }: { s: Schedule }) {
   const open = () => showPage({ kind: "schedule", id: s.id });
   const last = lastRun(s);
   const now = running(s);
+  const asks = waitingRun(s);
+  const next = nextLabel(s);
   const project = useApp((st) => (s.project ? st.projects.find((p) => p.id === s.project) : undefined));
   return (
     <li
@@ -98,14 +113,14 @@ function ScheduleLine({ s }: { s: Schedule }) {
         <span className={cn("flex min-w-0 items-center gap-1.5 font-medium", s.paused && "text-text-2")}>
           <span className="truncate">{s.name}</span>
           {s.paused && <Tag>paused</Tag>}
-          {now && <Tag className="border-text text-text">running</Tag>}
+          {now && <Tag className="border-text text-text">{asks ? "needs you" : "running"}</Tag>}
         </span>
         {s.description && <span className="truncate text-[12.5px] text-text-2">{s.description}</span>}
         <span className="text-[11.5px] text-text-3">
-          {s.describe}
+          {describeWhen(s.when)}
           {project ? ` · ${project.name}` : ""}
-          {!s.paused && s.next_label ? ` · next ${s.next_label}` : ""}
-          {last && last.status !== "running" ? ` · last ${(STATUS_WORDS[last.status] || last.status).toLowerCase()} ${ago(last.finished || last.started)}` : ""}
+          {next ? ` · next ${next}` : ""}
+          {last && last.status !== "running" ? ` · last ${statusWord(last).toLowerCase()} ${ago(last.finished || last.started)}` : ""}
         </span>
       </div>
       <span onClick={(e) => e.stopPropagation()} className="flex items-center gap-0.5">
@@ -173,6 +188,7 @@ function ScheduleActions({ s, compact }: { s: Schedule; compact?: boolean }) {
 const TRIGGER_WORDS: Record<string, string> = { manual: "run now" };
 
 export function SchedulePage({ s }: { s: Schedule }) {
+  const next = nextLabel(s);
   const runs = [...s.runs].reverse();
   const done = s.runs.filter((r) => r.status === "done").length;
   return (
@@ -191,8 +207,8 @@ export function SchedulePage({ s }: { s: Schedule }) {
           }
           sub={
             <p className="m-0 text-[12.5px] text-text-3">
-              Runs {s.describe}
-              {s.paused ? " (paused)" : s.next_label ? ` · next ${s.next_label}` : ""}
+              {describeWhen(s.when)}
+              {s.paused ? " (paused)" : next ? ` · next ${next}` : ""}
             </p>
           }
         >
@@ -207,7 +223,7 @@ export function SchedulePage({ s }: { s: Schedule }) {
             <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
               {!runs.length && (
                 <li className="px-3.5 py-6 text-center text-text-3">
-                  {s.paused ? "No runs yet. It's paused." : `No runs yet. ${s.next_label ? `The first is ${s.next_label}.` : ""}`}
+                  {s.paused ? "No runs yet. It's paused." : `No runs yet. ${next ? `The first is ${next}.` : ""}`}
                 </li>
               )}
               {runs.map((r) => (
@@ -228,7 +244,7 @@ function RunLine({ s, r }: { s: Schedule; r: ScheduleRun }) {
   const go = () => {
     if (openable) void resume(r.session!);
   };
-  const bits = [whenText(r.started, tz || undefined)];
+  const bits = [runTime(r.started, tz || undefined)];
   if (TRIGGER_WORDS[r.trigger]) bits.push(TRIGGER_WORDS[r.trigger]);
   if (r.finished && r.status !== "missed" && r.status !== "skipped") bits.push(`took ${Math.max(1, Math.round((r.finished - r.started) / 60))} min`);
   if (r.cost != null) bits.push(`$${r.cost.toFixed(2)}`);
@@ -247,7 +263,26 @@ function RunLine({ s, r }: { s: Schedule; r: ScheduleRun }) {
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-[12px] text-text-3">{bits.join(" · ")}</span>
         {r.summary && <span className="line-clamp-3 whitespace-pre-wrap text-[13px] text-text-2">{r.summary}</span>}
-        {r.status === "running" && <span className="text-[12.5px] text-text-2">{r.stop ? "Stopping…" : "Under way. Its session opens once it finishes."}</span>}
+        {r.status === "running" && !r.waiting && (
+          <span className="text-[12.5px] text-text-2">{r.stop ? "Stopping…" : "Under way. Its session opens once it finishes."}</span>
+        )}
+        {r.status === "running" && r.waiting && !r.stop && (
+          <div className="mt-1 flex flex-col gap-2 rounded-sm border border-border-strong bg-surface px-3 py-2.5">
+            <span className="text-[13px]">
+              <span className="font-semibold">It wants to run {r.waiting.tool}</span>
+              {r.waiting.what ? <span className="font-code text-[12px] text-text-2"> {r.waiting.what}</span> : null}
+            </span>
+            {r.waiting.reason && <span className="text-[12.5px] text-text-2">Auto-approve's check asks you: {r.waiting.reason}</span>}
+            <span className="flex gap-1.5">
+              <Button size="sm" onClick={() => void answerRun(s, r.id, false)}>
+                Decline
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => void answerRun(s, r.id, true)}>
+                Allow
+              </Button>
+            </span>
+          </div>
+        )}
       </div>
       {r.status === "running" && !r.stop && (
         <Button size="sm" onClick={() => void stopRun(s, r.id)}>
@@ -280,16 +315,16 @@ function ScheduleDetails({ s }: { s: Schedule }) {
       </div>
       {s.description && <Detail label="What it's for">{s.description}</Detail>}
       <Detail label="When">
-        {s.describe}
+        {describeWhen(s.when)}
         <div className="text-[12px] text-text-3">On this computer's clock. Times Leeway misses are skipped.</div>
       </Detail>
-      <Detail label="Runs in">
+      <Detail label="Project">
         {project ? (
           <button type="button" className="text-left underline underline-offset-[3px]" onClick={() => showPage({ kind: "project", id: project.id })}>
             {project.name}
           </button>
         ) : (
-          <span className="font-code text-[12px]">{s.workdir}</span>
+          "None: it runs in your home folder"
         )}
       </Detail>
       <Detail label="Model">{s.model ? <span className="font-code text-[12px]">{s.model}</span> : "The one new sessions use"}</Detail>

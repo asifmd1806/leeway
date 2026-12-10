@@ -180,10 +180,18 @@ export type Recurrence =
   | { every: "monthly"; day: number; times: string[] };
 
 export interface SchedulePermissions {
-  /** The permission mode, as for any session: a call that would need you stops the run. */
-  mode: "auto" | "bypass" | "ask";
-  max_cost_usd?: number | null;
-  max_turns?: number | null;
+  /** Auto-approve (a risky tool call waits for you) or Bypass all permissions. */
+  mode: "auto" | "bypass";
+}
+
+/** A tool call a run is waiting on you to allow or decline. */
+export interface ScheduleWaiting {
+  tool: string;
+  /** The call in a few words: its description or command. */
+  what: string;
+  /** Why the Auto-approve check asks. */
+  reason?: string | null;
+  since: number;
 }
 
 export interface ScheduleRun {
@@ -192,8 +200,10 @@ export interface ScheduleRun {
   due: number;
   started: number;
   finished?: number | null;
-  /** running, done, failed, stopped, needs_you, missed or skipped. */
+  /** running, done, failed, stopped, missed or skipped. */
   status: string;
+  /** While running: the tool call it is waiting on you for. */
+  waiting?: ScheduleWaiting | null;
   /** schedule or manual. */
   trigger: string;
   summary?: string | null;
@@ -208,8 +218,8 @@ export interface Schedule {
   name: string;
   description: string;
   instructions: string;
+  /** Its project; without one its runs start in your home folder. */
   project?: string | null;
-  workdir?: string | null;
   model?: string | null;
   when: Recurrence;
   permissions: SchedulePermissions;
@@ -218,12 +228,10 @@ export interface Schedule {
   updated: number;
   next_run?: number | null;
   runs: ScheduleRun[];
-  /** The recurrence in words, like "weekdays at 09:00". */
+  /** The recurrence in words, like "weekdays at 09:00" (the window words it itself: describeWhen). */
   describe: string;
-  /** The permission set in words. */
+  /** The permission mode in words. */
   allows: string;
-  /** The next run on this computer's clock. */
-  next_label?: string | null;
 }
 
 export interface ScheduleRunner {

@@ -2279,17 +2279,15 @@ fn skill_origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) 
     ("other", String::new())
 }
 
-/// A schedule as the window shows it: the schedule, with its times and permission set in words.
+/// A schedule as the window shows it: the schedule, with when it runs and its permission mode in words.
 #[derive(Serialize)]
 pub struct ScheduleRow {
     #[serde(flatten)]
     pub schedule: sched::Schedule,
     /// Its recurrence in words, like "weekdays at 09:00".
     pub describe: String,
-    /// Its permission set in words.
+    /// Its permission mode in words.
     pub allows: String,
-    /// Its next run in the computer's time zone, like "Mon 14 Dec, 09:00".
-    pub next_label: Option<String>,
 }
 
 impl ScheduleRow {
@@ -2297,7 +2295,6 @@ impl ScheduleRow {
         ScheduleRow {
             describe: s.when.describe(),
             allows: s.permissions.describe(),
-            next_label: s.next_run.map(|n| sched::local_label(n, &s.tz())),
             schedule: s.clone(),
         }
     }
@@ -2315,7 +2312,8 @@ impl Backend {
     }
 
     /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,
-    /// `preview` (the next runs of a recurrence being edited) and `tools` (the tools a permission set can allow).
+    /// `answer` (allow or decline the tool call a run is waiting on) and `preview` (the next runs of a recurrence
+    /// being edited, as Unix seconds).
     pub fn schedules(&self, action: &str, args: Value) -> Res<Value> {
         let path = sched::default_path();
         let e = |e: anyhow::Error| format!("{e:#}");
@@ -2350,6 +2348,12 @@ impl Backend {
                 self.scheduler().stop(&key()?, run).map_err(e)?;
                 changed(Ok(json!({})))
             }
+            "answer" => {
+                let run = args.get("run").and_then(Value::as_str).ok_or("answer needs run")?;
+                let allow = args.get("allow").and_then(Value::as_bool).ok_or("answer needs allow")?;
+                crate::scheduler::answer(&path, &key()?, run, allow).map_err(e)?;
+                changed(Ok(json!({})))
+            }
             "preview" => {
                 let when: sched::Recurrence = serde_json::from_value(args.get("when").cloned().unwrap_or(Value::Null)).map_err(|e| format!("bad recurrence: {e}"))?;
                 let when = when.normalized().map_err(e)?;
@@ -2358,7 +2362,7 @@ impl Backend {
                 let mut next = vec![];
                 while next.len() < 3 {
                     let Some(n) = when.next_after(&tz, at) else { break };
-                    next.push(sched::local_label(n, &tz));
+                    next.push(n);
                     at = n;
                 }
                 Ok(json!({"describe": when.describe(), "next": next}))

@@ -186,10 +186,19 @@ function Reasoning({ item }: { item: ReasoningItem }) {
   );
 }
 
+// Why a call was not run (declined, blocked by a hook or a permission check), from its output, or null if it ran.
+function notRunWhy(t: ToolItem): string | null {
+  if (!t.done || t.ok) return null;
+  const out = t.output || "";
+  const head = `${t.name}: not run: `;
+  return out.startsWith(head) ? out.slice(head.length).split("\n")[0] : t.declined ? "you declined it" : null;
+}
+
 function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boolean } {
   if (t.waiting) return { text: "waiting for you" };
   if (t.declined && !t.done) return { text: "declined" };
   if (!t.done) return { text: "running", running: true };
+  if (notRunWhy(t) !== null) return { text: "not run" };
   if (!t.ok) return { text: "failed", fail: true };
   const lines = (t.output || "").split("\n").length;
   return { text: `${lines} line${lines === 1 ? "" : "s"}` };
@@ -240,7 +249,7 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
         <div className="flex items-center gap-2 border-t border-border bg-surface px-3 py-2.5">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-semibold">Run this?</span>
-            {tool.reason && <span className="text-[12px] text-text-3">Auto’s check asks you: {tool.reason}</span>}
+            {tool.reason && <span className="text-[12px] text-text-3">Auto-approve’s check asks you: {tool.reason}</span>}
           </span>
           <Button onClick={() => void answerApproval(tool.id, false)}>Decline</Button>
           <Button ref={allow} variant="primary" onClick={() => void answerApproval(tool.id, true)}>
@@ -254,11 +263,19 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
 
 function summarize(tools: ToolItem[]): string {
   const counts = new Map<string, number>();
-  for (const t of tools) counts.set(t.name, (counts.get(t.name) || 0) + 1);
+  const skipped = new Map<string, number>();
+  for (const t of tools) {
+    const m = notRunWhy(t) === null ? counts : skipped;
+    m.set(t.name, (m.get(t.name) || 0) + 1);
+  }
   const parts: string[] = [];
   for (const [name, n] of counts) {
     if (name === "bash") parts.push(n === 1 ? "ran a command" : `ran ${n} commands`);
     else parts.push(n === 1 ? `used ${name}` : `used ${name} ${n} times`);
+  }
+  for (const [name, n] of skipped) {
+    if (name === "bash") parts.push(n === 1 ? "didn't run a command" : `didn't run ${n} commands`);
+    else parts.push(n === 1 ? `didn't use ${name}` : `didn't use ${name} ${n} times`);
   }
   const text = parts.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -270,7 +287,8 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
   const live = tools.find((t) => !t.done);
   const waiting = tools.some((t) => t.waiting);
   const done = tools.filter((t) => t.done);
-  const failed = done.filter((t) => !t.ok).length;
+  const failed = done.filter((t) => !t.ok && notRunWhy(t) === null).length;
+  const why = done.map(notRunWhy).find((w) => w !== null);
   const label = done.length ? summarize(done) : waiting ? "Asking to run" : "Running";
   const state = waiting ? { text: "waiting for you" } : live ? { text: "running", running: true } : failed ? { text: `${failed} failed`, fail: true } : { text: "" };
   const shown = open || waiting;
@@ -284,7 +302,13 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
       >
         <Chevron open={shown} />
         <span className="shrink-0 font-[550]">{label}</span>
-        <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">{live ? describeArgs(live.args) : ""}</span>
+        {live ? (
+          <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">{describeArgs(live.args)}</span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[12px] text-text-3" title={why || undefined}>
+            {why ? `Not run: ${why}` : ""}
+          </span>
+        )}
         <StateLabel s={state} />
       </button>
       {shown && <StepsBody tools={tools} />}

@@ -1,8 +1,8 @@
 //! Scheduled sessions: a task that starts a new session on a schedule, with the same instructions each time.
 //!
-//! A schedule has a name, a description, the instructions each run starts with, where it runs (a project or a
-//! folder), when it runs (a [`Recurrence`] in the computer's own time zone), and what its runs may do (a
-//! [`Permissions`] set, in the same modes as any session: see [`leeway_core::permission`]). Each
+//! A schedule has a name, a description, the instructions each run starts with, where it runs (a project, or the
+//! person's home folder), when it runs (a [`Recurrence`] in the computer's own time zone), and its [`Permissions`]:
+//! Auto-approve or Bypass all permissions (see [`leeway_core::permission`]). Each
 //! run is an ordinary session, marked with the schedule's id, so it can be opened, continued, forked or deleted like
 //! any other.
 //!
@@ -16,7 +16,7 @@
 //!     "instructions": "Read the issues opened since yesterday and ...",
 //!     "project": "p-20261209-062211-3fa2c1",
 //!     "when": {"every": "weekly", "days": ["mon", "wed", "fri"], "times": ["09:00"]},
-//!     "permissions": {"mode": "auto", "max_cost_usd": 0.5},
+//!     "permissions": {"mode": "auto"},
 //!     "paused": false,
 //!     "next_run": 1765337400.0,
 //!     "runs": [{"session": "20261210-090000-4d5e6f", "status": "done", "...": "..."}]
@@ -218,64 +218,61 @@ impl Recurrence {
     }
 }
 
-/// What a scheduled run may do: a permission mode, as in any session, and limits. Nobody is watching a run, so a
-/// tool call that would need the person (every call in the Ask mode, one the check finds risky in the Auto mode)
-/// stops the run instead; the person can open its session and carry on from there.
+/// What a scheduled run may do: `auto` (Auto-approve: the model checks each tool call, and a risky one waits for
+/// the person to allow or decline it) or `bypass` (Bypass all permissions: every tool call runs). A session can also
+/// ask before every call, but nobody watches a scheduled run as it goes, so schedules have only these two.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Permissions {
-    /// `auto`, `bypass` or `ask` (see [`leeway_core::permission::Mode`]).
+    /// `auto` or `bypass`.
     pub mode: String,
-    /// Stop the run when it has cost this much (USD).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_cost_usd: Option<f64>,
-    /// Stop the run after this many model calls.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_turns: Option<u64>,
 }
 
 impl Default for Permissions {
     fn default() -> Permissions {
-        Permissions { mode: "auto".into(), max_cost_usd: None, max_turns: None }
+        Permissions { mode: "auto".into() }
     }
 }
 
 impl Permissions {
     pub fn normalized(mut self) -> anyhow::Result<Permissions> {
-        let mode = Mode::parse(&self.mode)
-            .ok_or_else(|| anyhow::anyhow!("unknown permission mode {:?}; use auto, bypass or ask", self.mode))?;
+        let mode = match Mode::parse(&self.mode) {
+            Some(m @ (Mode::Auto | Mode::Bypass)) => m,
+            _ => anyhow::bail!("unknown permission mode {:?} for a schedule; use auto or bypass", self.mode),
+        };
         self.mode = mode.as_str().into();
-        if let Some(c) = self.max_cost_usd {
-            if !(c > 0.0) {
-                anyhow::bail!("the cost limit must be more than $0");
-            }
-        }
-        if self.max_turns == Some(0) {
-            anyhow::bail!("the model-call limit must be at least 1");
-        }
         Ok(self)
     }
 
+    /// The run's mode: Bypass only when it says so (an older file's other modes are Auto).
     pub fn mode(&self) -> Mode {
-        Mode::parse(&self.mode).unwrap_or_default()
+        match Mode::parse(&self.mode) {
+            Some(Mode::Bypass) => Mode::Bypass,
+            _ => Mode::Auto,
+        }
     }
 
     /// In words, for lists.
     pub fn describe(&self) -> String {
-        let mut s = match self.mode() {
-            Mode::Auto => "Auto: risky tool calls stop the run",
-            Mode::Bypass => "Bypass: every tool call runs",
-            Mode::Ask => "Ask: stops at the first tool call",
+        match self.mode() {
+            Mode::Bypass => "Bypass all permissions",
+            _ => "Auto-approve",
         }
-        .to_string();
-        if let Some(c) = self.max_cost_usd {
-            s.push_str(&format!(", stops at ${c:.2}"));
-        }
-        if let Some(t) = self.max_turns {
-            s.push_str(&format!(", at most {t} model calls"));
-        }
-        s
+        .into()
     }
+}
+
+/// A tool call a run is waiting on the person to allow or decline.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Waiting {
+    pub tool: String,
+    /// The call in a few words: its description or command.
+    pub what: String,
+    /// Why the Auto-approve check asks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub since: f64,
 }
 
 /// One run of a schedule.
@@ -292,10 +289,15 @@ pub struct Run {
     pub started: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished: Option<f64>,
-    /// `running`, `done`, `failed`, `stopped` (asked to stop, or the program running it ended), `needs_you` (a tool
-    /// call needed the person's permission), `missed` (times that passed while nothing was running schedules) or
-    /// `skipped` (the previous run was still going).
+    /// `running`, `done`, `failed`, `stopped` (asked to stop, or the program running it ended), `missed` (times that
+    /// passed while nothing was running schedules) or `skipped` (the previous run was still going).
     pub status: String,
+    /// While running: the tool call it is waiting on the person for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<Waiting>,
+    /// The person's answer to `waiting`: `allow` or `decline`, until the run reads it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
     /// `schedule` or `manual` (Run now).
     pub trigger: String,
     /// The run's last reply or why it ended, shortened.
@@ -327,12 +329,10 @@ pub struct Schedule {
     pub description: String,
     /// The message each run starts with.
     pub instructions: String,
-    /// The project its runs belong to and start in (its working folder, source folders and workbenches).
+    /// The project its runs belong to and start in (its working folder, source folders and workbenches). Without
+    /// one, runs start in the person's home folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-    /// The folder its runs start in, when it has no project.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workdir: Option<PathBuf>,
     /// `provider/model` for its runs; unset uses the model new sessions use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -401,7 +401,6 @@ pub struct Draft {
     pub instructions: Option<String>,
     /// A project id; an empty string takes the schedule out of its project.
     pub project: Option<String>,
-    pub workdir: Option<String>,
     /// `provider/model`; an empty string goes back to the model new sessions use.
     pub model: Option<String>,
     pub when: Option<Recurrence>,
@@ -563,7 +562,7 @@ impl Schedules {
         Ok(self.schedules.iter_mut().find(|s| s.id == id).expect("found"))
     }
 
-    /// Add a schedule. Name, instructions and when are required; it starts in `workdir` or a project.
+    /// Add a schedule. Name, instructions and when are required.
     pub fn create(&mut self, d: Draft) -> anyhow::Result<Schedule> {
         let at = now();
         let mut s = Schedule {
@@ -572,7 +571,6 @@ impl Schedules {
             description: String::new(),
             instructions: String::new(),
             project: None,
-            workdir: None,
             model: None,
             when: d.when.clone().ok_or_else(|| anyhow::anyhow!("say when it runs"))?,
             timezone: String::new(),
@@ -643,6 +641,8 @@ impl Schedules {
                 if r.status == "running" && !r.runner.as_ref().is_some_and(|id| live.contains(id)) && at - r.started > RUNNER_STALE_S {
                     r.status = "stopped".into();
                     r.finished = Some(at);
+                    r.waiting = None;
+                    r.answer = None;
                     r.summary = Some("The program running it ended before the run finished.".into());
                     n += 1;
                 }
@@ -684,27 +684,7 @@ fn apply(s: &mut Schedule, d: Draft) -> anyhow::Result<()> {
                 anyhow::bail!("{}'s working folder is on another computer; scheduled sessions run on this one", found.name);
             }
             s.project = Some(found.id.clone());
-            s.workdir = None;
         }
-    }
-    if let Some(w) = d.workdir {
-        let w = w.trim();
-        if w.is_empty() {
-            s.workdir = None;
-        } else {
-            let p = PathBuf::from(w);
-            if !p.is_absolute() {
-                anyhow::bail!("the folder must be a full path, like /home/me/project");
-            }
-            if !p.is_dir() {
-                anyhow::bail!("{} is not a folder on this computer", p.display());
-            }
-            s.workdir = Some(p);
-            s.project = None;
-        }
-    }
-    if s.project.is_none() && s.workdir.is_none() {
-        anyhow::bail!("choose a project or a folder for its runs to work in");
     }
     if let Some(m) = d.model {
         let m = m.trim();
@@ -788,12 +768,13 @@ mod tests {
 
     #[test]
     fn permission_sets() {
-        let p = Permissions { mode: " Bypass ".into(), max_cost_usd: Some(0.5), ..Default::default() }.normalized().unwrap();
+        let p = Permissions { mode: " Bypass ".into() }.normalized().unwrap();
         assert_eq!(p.mode, "bypass");
-        assert_eq!(p.describe(), "Bypass: every tool call runs, stops at $0.50");
+        assert_eq!(p.describe(), "Bypass all permissions");
         assert_eq!(Permissions::default().mode(), Mode::Auto);
-        assert!(Permissions { mode: "allow".into(), ..Default::default() }.normalized().is_err());
-        assert!(Permissions { max_turns: Some(0), ..Default::default() }.normalized().is_err());
+        assert_eq!(Permissions::default().describe(), "Auto-approve");
+        assert!(Permissions { mode: "allow".into() }.normalized().is_err());
+        assert!(Permissions { mode: "ask".into() }.normalized().is_err(), "nobody watches a run to ask");
         // A set saved before the modes falls back to Auto.
         let old: Permissions = serde_json::from_value(json!({"mode": "none", "tools": ["bash"]})).unwrap();
         assert_eq!(old.mode(), Mode::Auto);
@@ -803,12 +784,9 @@ mod tests {
     fn store_creates_edits_and_finds() {
         let t = tempfile::tempdir().unwrap();
         let path = t.path().join("schedules.json");
-        let work = t.path().join("w");
-        std::fs::create_dir(&work).unwrap();
         let draft = Draft {
             name: Some("  Morning   triage ".into()),
             instructions: Some("Sort the issues".into()),
-            workdir: Some(work.display().to_string()),
             when: Some(Recurrence::Daily { times: vec!["09:00".into()] }),
             ..Draft::default()
         };
@@ -821,8 +799,9 @@ mod tests {
         let back = Schedules::update(&path, |all| all.edit(&s.id[..10], Draft { paused: Some(false), ..Draft::default() })).unwrap();
         assert!(back.next_run.is_some());
         assert!(s.timezone.is_empty(), "it follows the computer's zone");
-        let missing = Draft { name: Some("x".into()), instructions: Some("y".into()), when: Some(Recurrence::Daily { times: vec!["9:00".into()] }), ..Draft::default() };
-        assert!(Schedules::update(&path, |all| all.create(missing)).is_err(), "no folder or project");
+        assert!(s.project.is_none(), "without a project it runs in the home folder");
+        let missing = Draft { name: Some("x".into()), when: Some(Recurrence::Daily { times: vec!["9:00".into()] }), ..Draft::default() };
+        assert!(Schedules::update(&path, |all| all.create(missing)).is_err(), "no instructions");
         Schedules::update(&path, |all| all.remove(&s.id)).unwrap();
         assert!(Schedules::load(&path).unwrap().schedules.is_empty());
         assert!(!lock_path(&path).exists());
@@ -839,7 +818,6 @@ mod tests {
             description: String::new(),
             instructions: "y".into(),
             project: None,
-            workdir: Some("/".into()),
             model: None,
             when: Recurrence::Daily { times: vec!["09:00".into()] },
             timezone: "UTC".into(),

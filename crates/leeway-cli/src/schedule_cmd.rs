@@ -3,7 +3,7 @@
 
 use clap::{Args, Subcommand};
 use leeway_app::scheduler::{self, Scheduler};
-use leeway_app::schedules::{self, local_label, Draft, Recurrence, Schedule, Schedules};
+use leeway_app::schedules::{self, local_label, Draft, Permissions, Recurrence, Schedule, Schedules};
 use leeway_app::BaseRegistry;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,7 +14,7 @@ pub enum ScheduleCmd {
     List,
     /// One schedule in full, with its latest runs.
     Show { schedule: String },
-    /// Make a schedule. It runs in --project, or in --folder (default: this folder).
+    /// Make a schedule. It runs in --project, or in your home folder.
     Add {
         #[command(flatten)]
         fields: Fields,
@@ -62,11 +62,8 @@ pub struct Fields {
     #[arg(long, value_name = "FILE")]
     pub instructions_file: Option<PathBuf>,
     /// The project its runs belong to and start in (name or id). An empty value takes it out of its project.
-    #[arg(long, conflicts_with = "folder")]
-    pub project: Option<String>,
-    /// The folder its runs start in, when it has no project.
     #[arg(long)]
-    pub folder: Option<PathBuf>,
+    pub project: Option<String>,
     /// PROVIDER/MODEL for its runs (default: the model new sessions use). An empty value goes back to that.
     #[arg(long)]
     pub model: Option<String>,
@@ -76,16 +73,10 @@ pub struct Fields {
     /// The times of day, HH:MM on this computer's clock, comma-separated (for day, weekdays, days and month).
     #[arg(long, value_delimiter = ',')]
     pub at: Vec<String>,
-    /// Its runs' permission mode: auto (a check lets safe tool calls run; a risky one stops the run, the
-    /// default), bypass (every tool call runs) or ask (the first tool call stops the run).
+    /// Its runs' permissions: auto (Auto-approve: a model check lets safe tool calls run, and a risky one waits
+    /// for you to allow or decline it in the app; the default) or bypass (every tool call runs).
     #[arg(long, value_name = "MODE")]
     pub permissions: Option<String>,
-    /// Stop a run when it has cost this much (USD). 0 removes the limit.
-    #[arg(long, value_name = "USD")]
-    pub max_cost: Option<f64>,
-    /// Stop a run after this many model calls. 0 removes the limit.
-    #[arg(long, value_name = "N")]
-    pub max_turns: Option<u64>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -139,8 +130,8 @@ pub fn parse_when(every: &str, at: &[String]) -> anyhow::Result<Recurrence> {
 }
 
 impl Fields {
-    /// The draft these options make, over `old` permissions when editing.
-    fn draft(&self, cwd: &Path, old: Option<&Schedule>) -> anyhow::Result<Draft> {
+    /// The draft these options make (`old` is the schedule being edited).
+    fn draft(&self, old: Option<&Schedule>) -> anyhow::Result<Draft> {
         let instructions = match (&self.instructions, &self.instructions_file) {
             (Some(t), _) => Some(t.clone()),
             (None, Some(f)) => Some(std::fs::read_to_string(f).map_err(|e| anyhow::anyhow!("could not read {}: {e}", f.display()))?),
@@ -160,27 +151,7 @@ impl Fields {
             }
             None => None,
         };
-        let touched = self.permissions.is_some() || self.max_cost.is_some() || self.max_turns.is_some();
-        let permissions = if touched {
-            let mut p = old.map(|s| s.permissions.clone()).unwrap_or_default();
-            if let Some(m) = &self.permissions {
-                p.mode = m.clone();
-            }
-            if let Some(c) = self.max_cost {
-                p.max_cost_usd = (c > 0.0).then_some(c);
-            }
-            if let Some(t) = self.max_turns {
-                p.max_turns = (t > 0).then_some(t);
-            }
-            Some(p)
-        } else {
-            None
-        };
-        let folder = match &self.folder {
-            Some(f) => Some(if f.is_absolute() { f.clone() } else { cwd.join(f) }),
-            None if old.is_none() && self.project.is_none() => Some(cwd.to_path_buf()),
-            None => None,
-        };
+        let permissions = self.permissions.as_ref().map(|m| Permissions { mode: m.clone() });
         let project = match self.project.as_deref() {
             Some("") => Some(String::new()),
             Some(p) => {
@@ -193,7 +164,6 @@ impl Fields {
             description: self.description.clone(),
             instructions,
             project,
-            workdir: folder.map(|f| f.canonicalize().unwrap_or(f).display().to_string()),
             model: self.model.clone(),
             when,
             permissions,
@@ -214,10 +184,9 @@ fn print_schedule(s: &Schedule, runs: usize) {
     if !s.description.is_empty() {
         println!("  {}", s.description);
     }
-    let place = match (&s.project, &s.workdir) {
-        (Some(p), _) => format!("project {p}"),
-        (None, Some(w)) => w.display().to_string(),
-        _ => "?".into(),
+    let place = match &s.project {
+        Some(p) => format!("project {p}"),
+        None => "your home folder".into(),
     };
     println!("  Runs:        {}", s.when.describe());
     println!(
@@ -250,6 +219,9 @@ fn print_runs(s: &Schedule, limit: usize) {
         let cost = r.cost.map(|c| format!(" ${c:.2}")).unwrap_or_default();
         let session = r.session.as_deref().map(|id| format!("  session {id}")).unwrap_or_default();
         println!("    {}  {}{how}{cost}{session}", local_label(r.started, &s.tz()), r.status);
+        if let Some(w) = &r.waiting {
+            println!("      Waiting for you to allow or decline {} ({}) in the app.", w.tool, w.what);
+        }
         if let Some(sum) = &r.summary {
             let line = sum.lines().next().unwrap_or("");
             println!("      {line}");
@@ -257,7 +229,7 @@ fn print_runs(s: &Schedule, limit: usize) {
     }
 }
 
-pub fn run(cmd: &ScheduleCmd, cwd: &Path, registry: impl FnOnce() -> BaseRegistry) -> anyhow::Result<i32> {
+pub fn run(cmd: &ScheduleCmd, registry: impl FnOnce() -> BaseRegistry) -> anyhow::Result<i32> {
     let path = schedules::default_path();
     match cmd {
         ScheduleCmd::List => {
@@ -281,7 +253,7 @@ pub fn run(cmd: &ScheduleCmd, cwd: &Path, registry: impl FnOnce() -> BaseRegistr
             print_runs(s, *limit);
         }
         ScheduleCmd::Add { fields } => {
-            let d = fields.draft(cwd, None)?;
+            let d = fields.draft(None)?;
             let s = Schedules::update(&path, |all| all.create(d))?;
             println!("Made {}: it runs {}.", s.name, s.when.describe());
             if let Some(n) = s.next_run {
@@ -293,7 +265,7 @@ pub fn run(cmd: &ScheduleCmd, cwd: &Path, registry: impl FnOnce() -> BaseRegistr
         }
         ScheduleCmd::Edit { schedule, rename, fields } => {
             let old = Schedules::load(&path)?.find(schedule)?.clone();
-            let mut d = fields.draft(cwd, Some(&old))?;
+            let mut d = fields.draft(Some(&old))?;
             if rename.is_some() {
                 d.name = rename.clone();
             }

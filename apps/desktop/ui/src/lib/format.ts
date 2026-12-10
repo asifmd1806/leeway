@@ -13,12 +13,27 @@ export function ago(ts: number): string {
 // A moment as a date and time, on this window's clock, or in the time zone given (a schedule's runs use the
 // computer's zone, which for the web app is the server's, not the browser's).
 export function when(seconds: number, timeZone?: string): string {
-  const opts: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+  return fmt(seconds, { dateStyle: "medium", timeStyle: "short" }, timeZone);
+}
+
+function fmt(seconds: number, opts: Intl.DateTimeFormatOptions, timeZone?: string): string {
   try {
     return new Date(seconds * 1000).toLocaleString(undefined, timeZone ? { ...opts, timeZone } : opts);
   } catch {
     return new Date(seconds * 1000).toLocaleString(undefined, opts);
   }
+}
+
+// A scheduled run's time, the one way the window shows them all: "Thu, 10 Dec, 9:00 AM" (in the reader's locale).
+export function runTime(seconds: number, timeZone?: string): string {
+  return fmt(seconds, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }, timeZone);
+}
+
+// A time of day, "HH:MM", in the reader's locale: "9:00 AM" or "09:00".
+export function clock(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm;
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

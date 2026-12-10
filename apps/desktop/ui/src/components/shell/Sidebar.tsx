@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { runTime } from "@/lib/format";
 import type { Project, Schedule, Section, SessionRow } from "@/lib/types";
 import {
   createSection,
@@ -21,7 +22,7 @@ import {
   toggleCollapsed,
   useApp,
 } from "@/store/app";
-import { openScheduleDialog, runNow, setPaused, useSched } from "@/store/schedules";
+import { describeWhen, nextLabel, openScheduleDialog, runNow, setPaused, useSched, waitingRun } from "@/store/schedules";
 import { macLights } from "./WindowButtons";
 import { ChatMenu, InlineName } from "./SessionRow";
 
@@ -429,6 +430,9 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
   const [more, setMore] = useState(false);
   const rows = search || more ? runs : runs.slice(0, FIRST);
   const busy = s.runs.some((r) => r.status === "running");
+  const asks = !!waitingRun(s);
+  const tz = useSched((st) => st.timezone);
+  const next = nextLabel(s);
   return (
     <div className="flex flex-col gap-px">
       <div className={cn("group/p flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2", onPage && "bg-surface-2")}>
@@ -443,13 +447,17 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
         </button>
         <button
           type="button"
-          title={`${s.name}\n${s.describe}${s.paused ? " (paused)" : s.next_label ? `, next ${s.next_label}` : ""}`}
+          title={`${s.name}\n${describeWhen(s.when)}${s.paused ? " (paused)" : next ? `, next ${next}` : ""}${asks ? "\nA run needs you" : ""}`}
           onClick={() => showPage({ kind: "schedule", id: s.id })}
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
         >
           <CalendarClock className={cn("size-[14px] shrink-0", s.paused ? "text-text-3" : "text-text-2")} />
           <span className={cn("min-w-0 flex-1 truncate font-medium", s.paused && "text-text-2")}>{s.name}</span>
-          {busy && <span aria-label="Running" className="size-1.5 shrink-0 animate-pulse rounded-full bg-text" />}
+          {asks ? (
+            <span className="shrink-0 rounded-full border border-text px-1.5 text-[10.5px] font-semibold leading-[15px]">needs you</span>
+          ) : (
+            busy && <span aria-label="Running" className="size-1.5 shrink-0 animate-pulse rounded-full bg-text" />
+          )}
         </button>
         <span className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100">
           {!busy && (
@@ -485,9 +493,9 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
       {!shut && (
         <>
           {rows.map((c) => (
-            <ChatRow key={c.id} row={c} indent label={runLabel(c, s)} />
+            <ChatRow key={c.id} row={c} indent label={runLabel(c, s, tz)} />
           ))}
-          {!runs.length && !search && <Hint>{s.paused ? "Paused. No runs yet." : s.next_label ? `First run ${s.next_label}.` : "No runs yet."}</Hint>}
+          {!runs.length && !search && <Hint>{s.paused ? "Paused. No runs yet." : next ? `First run ${next}.` : "No runs yet."}</Hint>}
           {!search && runs.length > FIRST && (
             <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
               {more ? "Show fewer" : `Show ${runs.length - FIRST} more`}
@@ -499,9 +507,11 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
   );
 }
 
-// A scheduled run's row under its schedule shows only when it ran: its title starts with the schedule's name, which
-// the group already shows, and the date would be cut off after it.
-const runLabel = (c: SessionRow, s: Schedule) => {
+// A scheduled run's row under its schedule shows only when it was due, as the schedule's page shows it: the group
+// already shows the schedule's name, and the date would be cut off after it.
+const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
+  const run = s.runs.find((r) => r.session === c.id);
+  if (run) return runTime(run.due, tz || undefined);
   const t = c.title || "";
   const head = `${s.name} · `;
   return t.startsWith(head) ? t.slice(head.length) : undefined;

@@ -12,11 +12,12 @@
 //! keeping Leeway open or installing the scheduler. A run up to [`schedules::GRACE_S`] late is on time. When a run
 //! is due while the previous one is still going, it is skipped.
 //!
-//! A run follows its schedule's permission mode through a [`RunGate`]. Nobody is watching, so a tool call that
-//! would need the person stops the run (`needs_you`); they can open its session and carry on there.
+//! A run follows its schedule's permission mode through a [`RunGate`]. In Auto-approve, a tool call the model's
+//! check finds risky waits, recorded on the run in `schedules.json`, until the person allows or declines it in the
+//! app (any window, whichever program runs it); then the run carries on.
 
 use crate::backend::{session_config, BaseRegistry, Sink, Use};
-use crate::schedules::{self, local_label, Run, Runner, Schedule, Schedules};
+use crate::schedules::{self, local_label, Run, Runner, Schedule, Schedules, Waiting};
 use crate::settings::{DesktopSettings, KeyStore};
 use leeway_core::item::Item;
 use leeway_core::permission::{Gate, Mode};
@@ -34,6 +35,8 @@ use std::time::Duration;
 
 /// How often the scheduler looks for due runs and stop requests.
 const TICK: Duration = Duration::from_secs(5);
+/// How often a run waiting on the person looks for their answer.
+const ANSWER_POLL: Duration = Duration::from_millis(700);
 
 pub struct Scheduler {
     registry: BaseRegistry,
@@ -335,10 +338,6 @@ impl Scheduler {
             }
             Err(e) => ("failed", Some(format!("{e:#}"))),
         };
-        let (status, summary) = match gate.stopped.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            Some(why) => ("needs_you", Some(format!("{why} Open the session to carry on."))),
-            None => (status, summary),
-        };
         self.finish(&sched, &c.run, status, summary, cost);
     }
 
@@ -351,6 +350,8 @@ impl Scheduler {
                 r.summary = short.clone();
                 r.cost = cost;
                 r.stop = false;
+                r.waiting = None;
+                r.answer = None;
             }
             Ok(())
         });
@@ -362,7 +363,14 @@ impl Scheduler {
         let s = &c.schedule;
         let (config, dir) = run_config(&self.registry, s)?;
         let mut registry = (self.registry)(&config, &dir, Use::Session)?;
-        let gate = Arc::new(RunGate::new(s.permissions.mode()));
+        let gate = Arc::new(RunGate {
+            mode: s.permissions.mode(),
+            path: self.path.clone(),
+            schedule: s.id.clone(),
+            run: c.run.clone(),
+            sink: self.sink.clone(),
+            cancel: Mutex::new(None),
+        });
         registry.set_gate(gate.clone());
         // The session is made only once its tools and model are found, and taken away if the agent can't start
         // (an unknown provider, say), so a run that never started leaves no empty session behind.
@@ -389,19 +397,40 @@ impl Scheduler {
     }
 }
 
-/// A scheduled run's permission gate: its schedule's mode, and nobody to ask. A tool call that needs the person is
-/// not run; the run stops there and says why.
+/// A scheduled run's permission gate: its schedule's mode. A tool call that needs the person (one the Auto-approve
+/// check finds risky) waits: the run records it as `waiting` in `schedules.json`, and carries on once the person
+/// allows or declines it (see [`answer`]), or stops if the run is stopped meanwhile.
 pub struct RunGate {
     mode: Mode,
+    path: PathBuf,
+    schedule: String,
+    run: String,
+    sink: Sink,
     /// The run's cancel flag, once its agent exists.
     cancel: Mutex<Option<Arc<AtomicBool>>>,
-    /// Why the run stopped for the person, once it has.
-    stopped: Mutex<Option<String>>,
 }
 
 impl RunGate {
-    pub fn new(mode: Mode) -> RunGate {
-        RunGate { mode, cancel: Mutex::new(None), stopped: Mutex::new(None) }
+    fn cancelled(&self) -> bool {
+        self.cancel.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.load(Ordering::SeqCst))
+    }
+
+    /// Change this run's record, if it is still there.
+    fn update(&self, f: impl FnOnce(&mut Run)) -> anyhow::Result<()> {
+        Schedules::update(&self.path, |all| {
+            let r = all
+                .schedules
+                .iter_mut()
+                .find(|s| s.id == self.schedule)
+                .and_then(|s| s.run_mut(&self.run))
+                .ok_or_else(|| anyhow::anyhow!("the run's record is gone"))?;
+            f(r);
+            Ok(())
+        })
+    }
+
+    fn tell(&self) {
+        (self.sink)(json!({"kind": "schedules", "schedule": self.schedule}));
     }
 }
 
@@ -411,24 +440,57 @@ impl Gate for RunGate {
     }
 
     fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String> {
-        let what = args
-            .get("description")
-            .or_else(|| args.get("command"))
-            .and_then(Value::as_str)
-            .map(|d| format!("{tool} ({})", shorten(d, 80)))
-            .unwrap_or_else(|| tool.to_string());
-        let why = match reason {
-            Some(r) => format!("It stopped before {what}: {r}."),
-            None => format!("It stopped before {what}: its permission mode asks before every tool call."),
-        };
-        self.stopped.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(why);
-        if let Some(c) = self.cancel.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            c.store(true, Ordering::SeqCst);
+        let what = args.get("description").or_else(|| args.get("command")).and_then(Value::as_str).map(|d| shorten(d, 160)).unwrap_or_default();
+        let waiting = Waiting { tool: tool.into(), what, reason: reason.map(str::to_string), since: now() };
+        if let Err(e) = self.update(|r| {
+            r.waiting = Some(waiting);
+            r.answer = None;
+        }) {
+            return Some(format!("this scheduled run couldn't ask the person ({e:#}), so the call was not run"));
         }
-        Some("nobody is watching this scheduled run to allow it, so the run stops here; the person can open this \
-              session and carry on"
-            .into())
+        self.tell();
+        let answer = loop {
+            std::thread::sleep(ANSWER_POLL);
+            if self.cancelled() {
+                break None;
+            }
+            let file = match Schedules::load(&self.path) {
+                Ok(f) => f,
+                Err(_) => continue,
+            };
+            let Some(r) = file.get(&self.schedule).and_then(|s| s.runs.iter().rev().find(|r| r.id == self.run)) else { break None };
+            if r.stop {
+                break None;
+            }
+            if let Some(a) = &r.answer {
+                break Some(a == "allow");
+            }
+        };
+        let _ = self.update(|r| {
+            r.waiting = None;
+            r.answer = None;
+        });
+        self.tell();
+        match answer {
+            Some(true) => None,
+            Some(false) => Some("the person declined this tool call".into()),
+            None => Some("the run was stopped before the person answered".into()),
+        }
     }
+}
+
+/// Allow or decline the tool call a run of `schedule` (by its id or its session's) is waiting on.
+pub fn answer(path: &std::path::Path, schedule: &str, run: &str, allow: bool) -> anyhow::Result<()> {
+    Schedules::update(path, |all| {
+        let s = all.find_mut(schedule)?;
+        let name = s.name.clone();
+        let r = s.run_mut(run).ok_or_else(|| anyhow::anyhow!("{name} has no such run"))?;
+        if r.status != "running" || r.waiting.is_none() {
+            anyhow::bail!("that run isn't waiting for you");
+        }
+        r.answer = Some(if allow { "allow" } else { "decline" }.into());
+        Ok(())
+    })
 }
 
 /// Ask a run of `schedule` (by its id or its session's) to stop. The program running it interrupts it within a few
@@ -454,8 +516,8 @@ pub fn stop(path: &std::path::Path, schedule: &str, run: &str) -> anyhow::Result
 }
 
 /// The settings and folder a run of `s` starts with: the settings new sessions get (config.json, then the app's
-/// Settings), in its project (working folder, source folders, workbenches) or folder, on its model, with its
-/// permission set's limits. API keys saved in the app are handed to the providers first.
+/// Settings), in its project (working folder, source folders, workbenches) or the person's home folder, on its
+/// model. API keys saved in the app are handed to the providers first.
 pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Config, PathBuf)> {
     let home = leeway_core::config::home();
     KeyStore::load(&home).apply();
@@ -463,14 +525,13 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
         Some(id) => Some(Projects::load(&project::default_path())?.find(id)?.clone()),
         None => None,
     };
-    let dir = match (&project, &s.workdir) {
-        (Some(p), _) => p
+    let dir = match &project {
+        Some(p) => p
             .workdir
             .local_path()
             .ok_or_else(|| anyhow::anyhow!("{}'s working folder is on another computer", p.name))?
             .to_path_buf(),
-        (None, Some(w)) => w.clone(),
-        (None, None) => anyhow::bail!("the schedule has no project or folder"),
+        None => leeway_host::home_dir(),
     };
     if !dir.is_dir() {
         anyhow::bail!("its folder {} is not there", dir.display());
@@ -485,12 +546,6 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
         config.source_dirs = p.source_dirs();
     }
     workbench::settle(&mut config, project.as_ref().and_then(|p| p.workbenches.as_deref()));
-    if s.permissions.max_cost_usd.is_some() {
-        config.max_cost_usd = s.permissions.max_cost_usd;
-    }
-    if s.permissions.max_turns.is_some() {
-        config.max_turns = s.permissions.max_turns;
-    }
     Ok((config, dir))
 }
 
@@ -501,11 +556,8 @@ pub fn prompt_for(s: &Schedule, trigger: &str, due: f64) -> String {
         _ => format!("it runs {}", s.when.describe()),
     };
     let perms = match s.permissions.mode() {
-        Mode::Bypass => String::new(),
-        Mode::Auto => " A tool call that looks risky stops the run until the person looks at it.".to_string(),
-        Mode::Ask => " Its permission mode asks before every tool call, so a tool call stops the run until the person \
-                      looks at it: answer from what you know where you can."
-            .to_string(),
+        Mode::Bypass => "",
+        _ => " A tool call that looks risky waits until the person allows or declines it.",
     };
     format!(
         "[Scheduled run of \"{}\", {}: {why}. Nobody is watching this run, so don't wait for answers: do the work, \
@@ -557,12 +609,11 @@ mod tests {
         Scheduler::at(registry, Arc::new(|_| {}), "app", dir.join("schedules.json"))
     }
 
-    fn add(path: &std::path::Path, dir: &std::path::Path, name: &str) -> Schedule {
+    fn add(path: &std::path::Path, name: &str) -> Schedule {
         Schedules::update(path, |all| {
             all.create(Draft {
                 name: Some(name.into()),
                 instructions: Some("say hi".into()),
-                workdir: Some(dir.display().to_string()),
                 when: Some(Recurrence::Interval { minutes: 60, from: 0.0 }),
                 ..Draft::default()
             })
@@ -574,8 +625,8 @@ mod tests {
     fn due_runs_are_claimed_once_and_missed_ones_are_skipped() {
         let t = tempfile::tempdir().unwrap();
         let sch = scheduler(t.path());
-        let late = add(&sch.path, t.path(), "late");
-        let fresh = add(&sch.path, t.path(), "fresh");
+        let late = add(&sch.path, "late");
+        let fresh = add(&sch.path, "fresh");
         let at = now();
         Schedules::update(&sch.path, |all| {
             for s in &mut all.schedules {
@@ -632,17 +683,20 @@ mod tests {
     fn a_run_that_cannot_start_is_recorded_as_failed() {
         let t = tempfile::tempdir().unwrap();
         let sch = scheduler(t.path());
-        let gone = t.path().join("gone");
-        std::fs::create_dir(&gone).unwrap();
-        let s = add(&sch.path, &gone, "gone");
-        std::fs::remove_dir(&gone).unwrap();
+        let s = add(&sch.path, "gone");
+        // Its project was deleted after it was made.
+        Schedules::update(&sch.path, |all| {
+            all.schedules[0].project = Some("p-gone".into());
+            Ok(())
+        })
+        .unwrap();
         let claim = sch.claim_now(&s.id).unwrap();
         let run = claim.run.clone();
         sch.execute(claim);
         let r = Schedules::load(&sch.path).unwrap().get(&s.id).unwrap().runs.last().unwrap().clone();
         assert_eq!(r.id, run);
         assert_eq!(r.status, "failed");
-        assert!(r.summary.unwrap().contains("not there"));
+        assert!(r.summary.unwrap().starts_with("It couldn't start"));
     }
 
     #[test]
@@ -653,11 +707,10 @@ mod tests {
             description: String::new(),
             instructions: "Sort the issues.".into(),
             project: None,
-            workdir: Some("/".into()),
             model: None,
             when: Recurrence::Daily { times: vec!["09:00".into()] },
             timezone: "UTC".into(),
-            permissions: Permissions { mode: "ask".into(), ..Permissions::default() },
+            permissions: Permissions::default(),
             paused: false,
             created: 0.0,
             updated: 0.0,
@@ -667,7 +720,7 @@ mod tests {
         };
         let p = prompt_for(&s, "schedule", 0.0);
         assert!(p.starts_with("[Scheduled run of \"Triage\", Thu 1 Jan, 00:00: it runs every day at 09:00."), "{p}");
-        assert!(p.contains("asks before every tool call"));
+        assert!(p.contains("waits until the person allows or declines it"));
         assert!(p.ends_with("Sort the issues."));
     }
 }

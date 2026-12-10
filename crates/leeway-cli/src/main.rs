@@ -750,7 +750,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(Cmd::Workbench { action }) => return workbench_cmd(action.as_ref().unwrap_or(&WorkbenchCmd::List)),
         Some(Cmd::Schedule { action }) => {
             let extra = cli.plugins.clone();
-            return schedule_cmd::run(action.as_ref().unwrap_or(&schedule_cmd::ScheduleCmd::List), &cwd, || base_registry(extra));
+            return schedule_cmd::run(action.as_ref().unwrap_or(&schedule_cmd::ScheduleCmd::List), || base_registry(extra));
         }
         Some(Cmd::Scheduler { action }) => {
             let extra = cli.plugins.clone();
@@ -1106,7 +1106,7 @@ mod tests {
         use schedule_cmd::{ScheduleCmd, SchedulerCmd};
         let cli = Cli::try_parse_from([
             "leeway", "schedule", "add", "--name", "Triage", "--instructions", "Sort the issues.", "--every", "weekdays",
-            "--at", "09:00,17:30", "--permissions", "bypass", "--max-cost", "1.5",
+            "--at", "09:00,17:30", "--permissions", "bypass",
         ])
         .unwrap();
         let Some(Cmd::Schedule { action: Some(ScheduleCmd::Add { fields }) }) = cli.command else { panic!("not add") };
@@ -1114,7 +1114,7 @@ mod tests {
         assert_eq!(fields.permissions.as_deref(), Some("bypass"));
         let cli = Cli::try_parse_from(["leeway", "schedule", "edit", "triage", "--rename", "Issues", "--every", "2h"]).unwrap();
         assert!(matches!(cli.command, Some(Cmd::Schedule { action: Some(ScheduleCmd::Edit { .. }) })));
-        assert!(Cli::try_parse_from(["leeway", "schedule", "add", "--project", "x", "--folder", "/tmp"]).is_err());
+        assert!(Cli::try_parse_from(["leeway", "schedule", "add", "--folder", "/tmp"]).is_err(), "no folders: a project or home");
         assert!(matches!(
             Cli::parse_from(["leeway", "scheduler", "install"]).command,
             Some(Cmd::Scheduler { action: Some(SchedulerCmd::Install) })

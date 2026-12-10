@@ -288,11 +288,11 @@ fn with_models_dev<T>(f: impl FnOnce(&ModelsDev) -> T) -> Option<T> {
 /// models.dev's names for Leeway's built-in providers and presets.
 fn models_dev_ids(provider: &str) -> &'static [&'static str] {
     match provider {
-        "openai" | "openai-chat" | "chatgpt" => &["openai"],
+        "openai-responses" | "openai-chat" | "chatgpt" => &["openai"],
         "anthropic" => &["anthropic"],
         "bedrock" => &["amazon-bedrock"],
         "vertex" => &["google-vertex", "google-vertex-anthropic"],
-        "azure" => &["azure"],
+        "azure-openai" => &["azure"],
         "gemini" => &["google"],
         "deepseek" => &["deepseek"],
         "xai" => &["xai"],

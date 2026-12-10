@@ -493,13 +493,13 @@ pub struct Backend {
 }
 
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
-/// Whether `provider` was set up in Leeway itself: its key saved in Leeway's key store, or, for a plan, signed in.
+/// Whether `provider` was set up in Leeway itself: its own key saved in Leeway's key store, or, for a plan, signed in.
+/// The bare Chat Completions provider shares OpenAI's key, so that key adds only OpenAI.
 fn set_up_here(probe: &Registry, keys: &KeyStore, provider: &str, signed_in: bool) -> bool {
-    match auth_of(probe, provider).as_str() {
-        "account" => signed_in,
-        "key" | "optional-key" | "cloud" => keys.has(&provider_key_env(probe, provider, None)),
-        _ => false,
+    if auth_of(probe, provider) == "account" {
+        return signed_in;
     }
+    provider != "openai-chat" && probe.provider_meta(provider).and_then(|m| m.key_env).is_some_and(|env| keys.has(&env))
 }
 
 fn auth_of(probe: &Registry, provider: &str) -> String {

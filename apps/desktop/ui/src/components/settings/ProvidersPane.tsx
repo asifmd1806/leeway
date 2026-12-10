@@ -68,7 +68,7 @@ function signInText(p: ProviderInfo) {
       return "AWS sign-in or a key";
     case "anthropic":
       return "Claude models, API key";
-    case "openai":
+    case "openai-responses":
       return "GPT models, API key";
   }
   if (p.auth === "account") return "Sign in with ChatGPT";

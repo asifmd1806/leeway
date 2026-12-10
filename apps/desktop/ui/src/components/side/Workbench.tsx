@@ -159,7 +159,7 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
     <div ref={row} role="tablist" aria-label="Open views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
       {tabs.map((t, i) => {
         const look = tabLook(t);
-        const same = tabs.slice(0, i).filter((o) => tabLook(o).label === look.label).length;
+        const same = tabs.slice(0, i).filter((o) => o.kind === t.kind && tabLook(o).label === look.label).length;
         const num = same ? ` ${same + 1}` : "";
         const on = t.id === active?.id;
         return (

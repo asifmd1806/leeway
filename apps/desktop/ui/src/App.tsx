@@ -11,11 +11,11 @@ import { Rail } from "@/components/shell/Rail";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { TitleBar } from "@/components/shell/TitleBar";
 import { Toast } from "@/components/shell/Toast";
-import { RightPanel } from "@/components/side/SidePanel";
+import { ActivityDrawer } from "@/components/side/Activity";
+import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
 import { TerminalDrawer } from "@/components/terminal/TerminalDrawer";
 import { TipProvider } from "@/components/ui/tip";
 import { lookOf } from "@/lib/appearance";
-import { useWb } from "@/store/workbench";
 import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
 import { toggleTerminals } from "@/store/terminal";
 
@@ -23,51 +23,52 @@ const slide = { type: "tween", duration: 0.18, ease: [0.2, 0, 0, 1] } as const;
 
 export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
-  const right = useApp((s) => s.right);
-  const benches = useWb((s) => s.session.length);
-  const showRight = right === "activity" || (right === "workbench" && benches > 0);
+  const showRight = usePanelShown();
   const page = useApp((s) => s.page);
   const reduce = lookOf(useApp((s) => s.info?.settings?.appearance)).reduce_motion;
   useShortcuts();
+  // Each column has its own piece of the window's title bar, so the bar lines up with what is under it: the rail's
+  // mark, the sidebar's "Conversations", the session's title over the chat and the workbench tabs over the panel. The activity is a drawer over the chat.
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "user"} transition={slide}>
-        <div className="flex h-screen flex-col overflow-hidden bg-bg font-ui text-text">
-          <TitleBar />
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            <Rail />
-            <AnimatePresence initial={false}>
-              {sidebarOpen && (
-                <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
-                  <Sidebar />
-                </motion.div>
-              )}
-            </AnimatePresence>
-            <main className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-screen overflow-hidden bg-bg font-ui text-text">
+          <Rail />
+          <AnimatePresence initial={false}>
+            {sidebarOpen && !page && (
+              <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
+                <Sidebar />
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <TitleBar />
+            <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               {page ? (
                 <Pages />
               ) : (
                 <>
                   <Transcript />
                   <Composer />
+                  <ActivityDrawer />
                 </>
               )}
               <TerminalDrawer />
             </main>
-            <AnimatePresence initial={false}>
-              {showRight && !page && (
-                <motion.div
-                  key="side"
-                  className="shrink-0 overflow-hidden max-[900px]:fixed max-[900px]:bottom-0 max-[900px]:right-0 max-[900px]:top-11 max-[900px]:z-30"
-                  initial={{ width: 0 }}
-                  animate={{ width: "auto" }}
-                  exit={{ width: 0 }}
-                >
-                  <RightPanel />
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
+          <AnimatePresence initial={false}>
+            {showRight && (
+              <motion.div
+                key="side"
+                className="shrink-0 overflow-hidden max-[900px]:fixed max-[900px]:bottom-0 max-[900px]:right-0 max-[900px]:top-0 max-[900px]:z-30"
+                initial={{ width: 0 }}
+                animate={{ width: "auto" }}
+                exit={{ width: 0 }}
+              >
+                <RightPanel />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
         <SettingsDialog />
         <ProjectDialog />

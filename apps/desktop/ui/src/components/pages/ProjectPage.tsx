@@ -229,7 +229,33 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
           {cost} · {r.archived ? "archived" : r.status}
         </span>
       </div>
-      <span className="opacity-0 focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100">
+      {/* On hover (or keyboard focus): archive or bring back, delete (after asking), and the rest in the ⋯ menu. */}
+      <span
+        onClick={(e) => e.stopPropagation()}
+        className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100"
+      >
+        <Tip label={r.archived ? "Bring back" : "Archive"}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={r.archived ? `Bring back ${title}` : `Archive ${title}`}
+            className="p-[5px] [&_svg]:size-[15px]"
+            onClick={() => void archiveChats([r.id], !r.archived)}
+          >
+            {r.archived ? <ArchiveRestore /> : <Archive />}
+          </Button>
+        </Tip>
+        <Tip label="Delete">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Delete ${title}`}
+            className="p-[5px] [&_svg]:size-[15px]"
+            onClick={() => void deleteChats([r.id])}
+          >
+            <Trash2 />
+          </Button>
+        </Tip>
         <ChatMenu row={r} />
       </span>
     </li>

@@ -173,7 +173,7 @@ the middle, and the full text is kept under `log/outputs/`. Registering a tool w
 only bash (`Tool: bash.`). To name every registered tool, put `{tool_names}` in a session's prompt.md.
 
 A tool that stands for an MCP server's tool returns the server's name from `mcp_server()` (the default is `None`), so
-the activity panel counts it under MCP tools rather than the built-in tools.
+the activity drawer counts it under MCP tools rather than the built-in tools.
 
 ## Provider
 
@@ -281,7 +281,7 @@ impl Evaluator for TestsPass {
 ```
 
 Environments run once, before the first turn of a new session. An environment whose `describe()` text is about MCP
-servers, as code mode's is, returns `true` from `describes_mcp()`, so the activity panel counts that text as MCP
+servers, as code mode's is, returns `true` from `describes_mcp()`, so the activity drawer counts that text as MCP
 server instructions. Evaluators run after a headless run (`leeway -p`);
 results go to `log/result.md` and the journal.
 

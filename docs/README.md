@@ -13,6 +13,7 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 - [Desktop and web apps](desktop.md): the Tauri app on Linux, macOS and Windows, and `leeway serve`
 - [Hosts](hosts.md): projects on another computer over SSH, and the host layer terminals and other features use
 - [Workbenches](workbenches.md): installable setups for one kind of work, such as dev and protein design, with panels beside the chat
+- [Review comments](review-comments.md): comments on lines of a diff that you and the agent talk through and resolve
 - [Security](security.md): what Leeway does and does not protect against
 
 **Building on Leeway**

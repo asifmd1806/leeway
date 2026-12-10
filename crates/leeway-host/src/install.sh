@@ -5,6 +5,9 @@
 #   download VERSION URL     download leeway-VERSION-TARGET.tar.gz and its .sha256 from URL, check, install
 #   stdin VERSION SHA256     read the program itself from standard input (copied from the other computer), check,
 #                            install
+#   run VERSION URL ARGS...  as download (only when that version is missing), then start it: exec leeway ARGS...
+#                            Standard input and output are then the program's own (for `leeway acp` over ssh), so
+#                            the leeway- lines go to standard error.
 #
 # Each version goes in its own folder, ~/.leeway/bin/VERSION/leeway, and is moved into place only when complete, so a
 # half-finished install is never used. Lines Leeway reads start with "leeway-"; errors go to standard error.
@@ -14,6 +17,8 @@ set -u
 mode=${1:-}
 version=${2:-}
 arg=${3:-}
+if [ $# -ge 3 ]; then shift 3; else shift $#; fi
+say() { if [ "$mode" = run ]; then echo "$*" >&2; else echo "$*"; fi; }
 case $version in
   ''|*[!0-9A-Za-z.+_-]*) echo "leeway-install: '$version' is not a version" >&2; exit 2 ;;
 esac
@@ -28,21 +33,22 @@ case $os/$arch in
   macos/x86_64|macos/aarch64) target=universal-apple-darwin ;;
   *) target= ;;
 esac
-echo "leeway-os $os"
-echo "leeway-arch $arch"
+say "leeway-os $os"
+say "leeway-arch $arch"
 if [ -z "$target" ]; then
   echo "leeway-install: there is no Leeway build for $os on $arch" >&2
   exit 3
 fi
-echo "leeway-target $target"
+say "leeway-target $target"
 
 dir="${HOME:?}/.leeway/bin/$version"
 bin="$dir/leeway"
 if [ -x "$bin" ]; then
-  echo "leeway-path $bin"
+  say "leeway-path $bin"
+  [ "$mode" = run ] && exec "$bin" "$@"
   exit 0
 fi
-[ "$mode" = check ] && { echo "leeway-missing"; exit 10; }
+[ "$mode" = check ] && { say "leeway-missing"; exit 10; }
 
 sum() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
@@ -61,7 +67,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/leeway-install.XXXXXX") || exit 8
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
 case $mode in
-  download)
+  download|run)
     [ -n "$arg" ] || { echo "leeway-install: no download address" >&2; exit 2; }
     asset="leeway-$version-$target.tar.gz"
     fetch "$arg/$asset" "$tmp/$asset" || { echo "leeway-install: could not download $arg/$asset" >&2; exit 5; }
@@ -88,4 +94,9 @@ esac
 chmod 755 "$new" || exit 8
 mkdir -p "$dir" || { echo "leeway-install: could not make $dir" >&2; exit 8; }
 mv -f "$new" "$bin.part.$$" && mv -f "$bin.part.$$" "$bin" || { rm -f "$bin.part.$$"; echo "leeway-install: could not write $bin" >&2; exit 8; }
-echo "leeway-path $bin"
+say "leeway-path $bin"
+if [ "$mode" = run ]; then
+  rm -rf -- "$tmp"
+  trap - EXIT HUP INT TERM
+  exec "$bin" "$@"
+fi

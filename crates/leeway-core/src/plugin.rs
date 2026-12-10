@@ -55,6 +55,10 @@ impl Registry {
     pub fn core(config: &Config, cwd: &Path) -> Registry {
         let mut r = Registry::new();
         r.add_tool(Arc::new(crate::bash::BashTool::default()));
+        // Review comments on diffs (docs/review-comments.md): only where there is a repository to review.
+        if config.review_comments && crate::review::in_git_repo(cwd) {
+            r.add_tool(Arc::new(crate::review::ReviewTool));
+        }
         let mut hooks = CommandHooks::from_setting(config.hooks.as_ref());
         if !hooks.is_empty() {
             hooks.label = "config.json hooks".into();

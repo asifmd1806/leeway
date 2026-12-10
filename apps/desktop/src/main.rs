@@ -7,7 +7,7 @@
 mod shellpath;
 
 use leeway_app::backend::{
-    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, SessionQuery, SessionRow,
+    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ReviewList, SessionQuery, SessionRow,
 };
 use leeway_app::bookmarks::Bookmark;
 use leeway_app::settings::DesktopSettings;
@@ -15,6 +15,7 @@ use leeway_app::terminals::{Buffer, TerminalInfo};
 use leeway_app::{Backend, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
 use leeway_core::project::{Draft, Edit};
+use leeway_core::review::{Anchor, DiffRef, Thread};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -239,6 +240,12 @@ fn memory_file(backend: State<'_, Backend>, path: String) -> Res<String> {
     backend.memory_file(&path)
 }
 
+/// Save the user's edit of a memory file or of an instruction file the open session was sent.
+#[tauri::command(rename_all = "snake_case")]
+fn save_activity_file(backend: State<'_, Backend>, memory: Option<String>, path: Option<String>, text: String) -> Res<()> {
+    backend.save_activity_file(memory.as_deref(), path.as_deref(), &text)
+}
+
 /// Show one of the open session's folders (working, source, session or memory folder) in the file manager.
 #[tauri::command(rename_all = "snake_case")]
 fn open_folder(backend: State<'_, Backend>, path: String) -> Res<()> {
@@ -279,8 +286,21 @@ async fn workbench_panel(backend: State<'_, Backend>, workbench: String, panel: 
     backend.workbench_panel(&workbench, &panel)
 }
 
+/// The Dev workbench's Files view: list, read, save and find the open session's files (off the main thread: a
+/// remote folder is reached over SSH).
+#[tauri::command]
+async fn files(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.files(&action, args.unwrap_or(Value::Null))
+}
+
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
 /// provider can take a while).
+/// The skills a new session is told about, with where each comes from (the Plugins and skills page).
+#[tauri::command]
+async fn list_skills(backend: State<'_, Backend>) -> Res<Value> {
+    backend.list_skills()
+}
+
 #[tauri::command]
 async fn provider_models(backend: State<'_, Backend>, provider: String, refresh: Option<bool>) -> Res<Value> {
     backend.provider_models(&provider, refresh.unwrap_or(false))
@@ -291,6 +311,13 @@ async fn provider_models(backend: State<'_, Backend>, provider: String, refresh:
 #[tauri::command]
 async fn plugin_market(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
     backend.plugin_market(&action, args.unwrap_or(Value::Null))
+}
+
+/// The Dev workbench's review panel: branches, the files that differ between two sides and one file's diff (off the
+/// main thread: a big diff takes a moment). See `leeway_app::review` for the actions.
+#[tauri::command]
+async fn review(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.review(&action, args.unwrap_or(Value::Null))
 }
 
 /// Summarize the older part of the conversation now.
@@ -376,6 +403,43 @@ async fn pick_folder(app: AppHandle, start: Option<String>, title: Option<String
     Ok(d.blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }
 
+// Review comments on diffs (docs/review-comments.md). `workdir` is optional: the open session's working folder.
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_threads(backend: State<'_, Backend>, workdir: Option<String>, diff: Option<DiffRef>, include_resolved: Option<bool>) -> Res<ReviewList> {
+    backend.review_threads(workdir.as_deref(), diff.as_ref(), include_resolved.unwrap_or(false))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_add(backend: State<'_, Backend>, workdir: Option<String>, anchor: Anchor, body: String) -> Res<Thread> {
+    backend.review_add(workdir.as_deref(), anchor, &body)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_reply(backend: State<'_, Backend>, workdir: Option<String>, thread: String, body: String) -> Res<Thread> {
+    backend.review_reply(workdir.as_deref(), &thread, &body)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_edit(backend: State<'_, Backend>, workdir: Option<String>, thread: String, comment: String, body: String) -> Res<Thread> {
+    backend.review_edit(workdir.as_deref(), &thread, &comment, &body)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_delete(backend: State<'_, Backend>, workdir: Option<String>, thread: String, comment: String) -> Res<Option<Thread>> {
+    backend.review_delete(workdir.as_deref(), &thread, &comment)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_resolve(backend: State<'_, Backend>, workdir: Option<String>, thread: String, resolved: bool) -> Res<Thread> {
+    backend.review_resolve(workdir.as_deref(), &thread, resolved)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn review_send(backend: State<'_, Backend>, workdir: Option<String>, threads: Option<Vec<String>>, diff: Option<DiffRef>) -> Res<usize> {
+    backend.review_send(workdir.as_deref(), threads.as_deref(), diff.as_ref())
+}
+
 fn main() {
     // An app opened from Finder or the Dock gets a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin), so the agent's bash
     // would miss Homebrew, cargo and the rest. Take PATH from the person's login shell, before any thread starts.
@@ -427,19 +491,30 @@ fn main() {
             list_bookmarks,
             add_bookmark,
             remove_bookmark,
+            review_threads,
+            review_add,
+            review_reply,
+            review_edit,
+            review_delete,
+            review_resolve,
+            review_send,
             send_message,
             undo,
             set_model,
             session_activity,
             memory_file,
+            save_activity_file,
             open_folder,
             list_workbenches,
             install_workbench,
             uninstall_workbench,
             session_workbenches,
             workbench_panel,
+            files,
             plugin_market,
+            review,
             provider_models,
+            list_skills,
             compact,
             interrupt,
             answer_approval,

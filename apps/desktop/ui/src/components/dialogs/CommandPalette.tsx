@@ -1,3 +1,4 @@
+import { ALL_SECTIONS } from "@/components/settings/sections";
 import { Command } from "cmdk";
 import { Dialog as D } from "radix-ui";
 import {
@@ -21,6 +22,7 @@ import {
   Sun,
   Type,
   Undo2,
+  Puzzle,
 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { openProjectDialog } from "@/components/pages/ProjectMenu";
@@ -50,14 +52,7 @@ import { openTerminal, toggleTerminals } from "@/store/terminal";
 
 // Ctrl/Cmd+K: everything the window can do, and every recent session, project and bookmark, by typing.
 
-const PANES: [SettingsPane, string][] = [
-  ["model", "Model"],
-  ["session", "Session"],
-  ["appearance", "Appearance"],
-  ["tools", "Tools & plugins"],
-  ["workbenches", "Workbenches"],
-  ["plugins", "Plugins"],
-];
+const PANES: [SettingsPane, string][] = ALL_SECTIONS.map((x) => [x.id, x.title]);
 
 export function CommandPalette() {
   const open = useApp((s) => s.palette);
@@ -159,6 +154,9 @@ function Palette({ close }: { close: () => void }) {
           </Item>
           <Item value="New project" icon={<Plus />} onSelect={run(() => openProjectDialog(null))}>
             New project
+          </Item>
+          <Item value="Plugins and skills" keywords={["extensions"]} icon={<Puzzle />} onSelect={run(() => showPage({ kind: "extensions" }))}>
+            Plugins and skills
           </Item>
           <Item value="Bookmarks" icon={<Bookmark />} onSelect={run(() => showPage({ kind: "bookmarks" }))}>
             Bookmarks

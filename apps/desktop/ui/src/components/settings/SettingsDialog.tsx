@@ -1,31 +1,25 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Tabs } from "radix-ui";
+import { X } from "lucide-react";
+import { Dialog as D } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
-import { Dialog } from "@/components/ui/dialog";
+import { Mark } from "@/components/shell/Mark";
 import { Button } from "@/components/ui/button";
 import { applyAppearance, applyWidth } from "@/lib/appearance";
+import { cn } from "@/lib/cn";
 import type { AppInfo } from "@/lib/types";
 import { saveSettings, useApp, type SettingsPane } from "@/store/app";
 import { toast } from "@/store/toast";
 import { AppearancePane } from "./AppearancePane";
-import { fromInfo, keyEnvFor, lookFrom, schema, sessionFrom, toSettings, type Form } from "./form";
+import { fromInfo, lookFrom, schema, sessionFrom, toSettings, type Form } from "./form";
+import { McpPane } from "./McpPane";
 import { ModelPane } from "./ModelPane";
-import { ProvidersPane } from "./ProvidersPane";
-import { SessionPane } from "./SessionPane";
-import { ToolsPane } from "./ToolsPane";
 import { PluginsPane } from "./PluginsPane";
+import { ProvidersPane } from "./ProvidersPane";
+import { ALL_SECTIONS, SECTIONS, useProviderPage } from "./sections";
+import { SessionPane } from "./SessionPane";
+import { TiersPane } from "./TiersPane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
-
-const PANES: { id: SettingsPane; title: string }[] = [
-  { id: "model", title: "Model" },
-  { id: "providers", title: "Providers" },
-  { id: "session", title: "Session" },
-  { id: "appearance", title: "Appearance" },
-  { id: "tools", title: "Tools & plugins" },
-  { id: "workbenches", title: "Workbenches" },
-  { id: "plugins", title: "Plugins" },
-];
 
 // Closing without saving puts the saved look and transcript width back.
 function restore() {
@@ -35,41 +29,90 @@ function restore() {
   applyWidth(info?.settings?.session);
 }
 
+const go = (pane: SettingsPane) => {
+  if (pane === "providers") useProviderPage.setState({ provider: null });
+  useApp.setState({ settings: pane });
+};
+
+// Settings: the sections listed down the left, the chosen section's settings on the right, and Save at the foot.
+// Fields from every section are one form, saved together; installs, keys and sign-ins happen at once.
 export function SettingsDialog() {
   const pane = useApp((s) => s.settings);
   const info = useApp((s) => s.info);
+  const open = !!pane && !!info;
   const close = () => {
     useApp.setState({ settings: null });
+    useProviderPage.setState({ provider: null });
     restore();
   };
-  const formId = "settings-form";
   return (
-    <Dialog
-      open={!!pane && !!info}
-      onClose={close}
-      title="Settings"
-      className="w-[min(720px,calc(100vw-32px))]"
-      footer={
-        <>
-          <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" type="submit" form={formId}>
-            Save
-          </Button>
-        </>
-      }
-    >
-      {pane && info && <SettingsForm id={formId} info={info} pane={pane} />}
-    </Dialog>
+    <D.Root open={open} onOpenChange={(o) => !o && close()}>
+      <D.Portal>
+        <D.Overlay className="fixed inset-0 z-30 bg-[var(--backdrop)] data-[state=open]:animate-[fade-in_.12s_ease-out]" />
+        <D.Content
+          className="fixed left-1/2 top-1/2 z-30 flex h-[min(760px,calc(100vh-32px))] w-[min(1040px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg border border-border-strong bg-bg shadow-pop outline-none data-[state=open]:animate-[pop-in_.14s_ease-out]"
+          onEscapeKeyDown={(e) => {
+            // Escape in a field leaves the field first.
+            if (document.activeElement instanceof HTMLInputElement && document.activeElement.value && document.activeElement.type === "search") e.preventDefault();
+          }}
+        >
+          <D.Description className="sr-only">Leeway's settings</D.Description>
+          {pane && info && <SettingsForm info={info} pane={pane} onClose={close} />}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
   );
 }
 
-function SettingsForm({ id, info, pane }: { id: string; info: AppInfo; pane: SettingsPane }) {
+function Nav({ pane }: { pane: SettingsPane }) {
+  const version = useApp((s) => s.info?.version);
+  return (
+    <nav aria-label="Settings sections" className="flex w-[232px] shrink-0 flex-col border-r border-border bg-side max-[720px]:w-[64px]">
+      <div className="flex items-center gap-2.5 px-5 pb-3 pt-5 max-[720px]:justify-center max-[720px]:px-0">
+        <Mark />
+        <D.Title className="m-0 text-[15px] font-semibold max-[720px]:sr-only">Settings</D.Title>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4 max-[720px]:px-2">
+        {SECTIONS.map((g) => (
+          <div key={g.group} className="flex flex-col gap-px">
+            <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3 max-[720px]:sr-only">{g.group}</div>
+            {g.items.map((s) => {
+              const Icon = s.icon;
+              const on = s.id === pane;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-current={on ? "page" : undefined}
+                  title={s.title}
+                  onClick={() => go(s.id)}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-sm px-2.5 py-[7px] text-left text-[13.5px] text-text-2 hover:bg-surface-2 hover:text-text max-[720px]:justify-center",
+                    on && "bg-surface-2 font-semibold text-text",
+                  )}
+                >
+                  <Icon className="size-4 shrink-0" />
+                  <span className="truncate max-[720px]:sr-only">{s.title}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      {version && <div className="px-5 pb-4 text-[11.5px] text-text-3 max-[720px]:hidden">Leeway {version}</div>}
+    </nav>
+  );
+}
+
+function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPane; onClose: () => void }) {
   // The fields start from the settings as they were when the dialog opened; a sign-in that lands meanwhile only
   // changes the account lines, which read `info` directly.
   const [initial] = useState(() => fromInfo(info));
   const form = useForm<Form>({ resolver: zodResolver(schema), defaultValues: initial });
   const [error, setError] = useState<string | null>(null);
   const saved = useRef(info.settings);
+  const body = useRef<HTMLDivElement>(null);
+  const section = ALL_SECTIONS.find((s) => s.id === pane) || ALL_SECTIONS[0];
 
   // Changes show straight away: the look on the whole window, the transcript view and width behind the dialog.
   useEffect(() => {
@@ -82,67 +125,61 @@ function SettingsForm({ id, info, pane }: { id: string; info: AppInfo; pane: Set
     return () => sub.unsubscribe();
   }, [form]);
 
-  const save = async (f: Form, keys: Record<string, string>) => {
-    try {
-      await saveSettings(toSettings(saved.current, f), keys);
-      useApp.setState({ settings: null });
-      toast("Settings saved. New sessions use them.");
-    } catch (e) {
-      setError(String(e));
-    }
-  };
+  useEffect(() => {
+    body.current?.scrollTo({ top: 0 });
+  }, [pane]);
 
   const onSubmit = form.handleSubmit(
-    (f) => {
-      const key = f.key.trim();
-      return save(f, key ? { [keyEnvFor(info, f.provider, f.api_key_env)]: key } : {});
+    async (f) => {
+      try {
+        await saveSettings(toSettings(saved.current, f), {});
+        useApp.setState({ settings: null });
+        useProviderPage.setState({ provider: null });
+        toast("Settings saved. New sessions use them.");
+      } catch (e) {
+        setError(String(e));
+      }
     },
     (errs) => setError(Object.values(errs).map((e) => e?.message).filter(Boolean).join(" ") || "Some settings aren't valid."),
   );
 
-  const clearKey = () => {
-    const f = form.getValues();
-    void save(f, { [keyEnvFor(info, f.provider, f.api_key_env)]: "" });
-  };
-
+  const dirty = form.formState.isDirty;
   return (
     <FormProvider {...form}>
-      <form id={id} onSubmit={(e) => void onSubmit(e)} noValidate>
-        <Tabs.Root value={pane} onValueChange={(v) => useApp.setState({ settings: v as SettingsPane })}>
-          <Tabs.List aria-label="Settings" className="-mx-5 -mt-4 mb-4 flex gap-0.5 overflow-x-auto border-b border-border px-4">
-            {PANES.map((p) => (
-              <Tabs.Trigger
-                key={p.id}
-                value={p.id}
-                className="-mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-[13px] font-medium text-text-2 hover:text-text data-[state=active]:border-text data-[state=active]:font-semibold data-[state=active]:text-text"
-              >
-                {p.title}
-              </Tabs.Trigger>
-            ))}
-          </Tabs.List>
-          <Tabs.Content value="model" className="outline-none">
-            <ModelPane onClearKey={clearKey} />
-          </Tabs.Content>
-          <Tabs.Content value="providers" className="outline-none">
-            <ProvidersPane />
-          </Tabs.Content>
-          <Tabs.Content value="session" className="outline-none">
-            <SessionPane />
-          </Tabs.Content>
-          <Tabs.Content value="appearance" className="outline-none">
-            <AppearancePane />
-          </Tabs.Content>
-          <Tabs.Content value="tools" className="outline-none">
-            <ToolsPane />
-          </Tabs.Content>
-          <Tabs.Content value="workbenches" className="outline-none">
-            <WorkbenchesPane />
-          </Tabs.Content>
-          <Tabs.Content value="plugins" className="outline-none">
-            <PluginsPane />
-          </Tabs.Content>
-        </Tabs.Root>
-        {error && <p className="mb-0 mt-3 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error}</p>}
+      <Nav pane={pane} />
+      <form className="flex min-w-0 flex-1 flex-col" onSubmit={(e) => void onSubmit(e)} noValidate>
+        <header className="flex items-start gap-3 border-b border-border px-8 pb-4 pt-5">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <h2 className="m-0 text-[18px] font-semibold tracking-[-.01em]">{section.title}</h2>
+            <p className="m-0 text-[12.5px] text-text-2">{section.help}</p>
+          </div>
+          <D.Close asChild>
+            <Button variant="ghost" size="icon" aria-label="Close settings" className="-mr-3 -mt-1">
+              <X />
+            </Button>
+          </D.Close>
+        </header>
+        <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
+          <div className="mx-auto max-w-[760px]">
+            {pane === "model" && <ModelPane />}
+            {pane === "session" && <SessionPane />}
+            {pane === "appearance" && <AppearancePane />}
+            {pane === "providers" && <ProvidersPane />}
+            {pane === "tiers" && <TiersPane />}
+            {pane === "plugins" && <PluginsPane />}
+            {pane === "mcp" && <McpPane />}
+            {pane === "workbenches" && <WorkbenchesPane />}
+          </div>
+        </div>
+        <footer className="flex items-center gap-2 border-t border-border px-8 py-3">
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
+            {error ? <span className="text-text">{error}</span> : dirty ? "You have changes that aren't saved." : "Keys, installs and sign-ins are saved as you make them."}
+          </span>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit">
+            Save
+          </Button>
+        </footer>
       </form>
     </FormProvider>
   );

@@ -1,23 +1,24 @@
-// Settings > Providers: every provider Leeway knows, its address and key, and its models with what is known of each
-// (context size, prices, abilities). Lists come from the provider's own API through `provider_models`, cached a day;
-// details its API doesn't give come from Leeway's notes or config.json. A model can be picked for new sessions or for
-// one of the three tiers subagents run on. Picks are form fields, saved with the dialog's Save; a key is saved at once.
-import { ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+// Settings > Providers: every provider Leeway knows, ready ones first. Open one for its page: how it signs in (key or
+// account) and its models with what is known of each (context size, prices, abilities). Lists come from the provider's
+// own API through `provider_models`, cached a day; details its API doesn't give come from Leeway's notes or
+// config.json. A model can be made the default for new sessions or given to a subagent tier; those are form fields,
+// saved with Save. Keys and sign-ins are saved at once.
+import { ArrowLeft, Brain, ChevronDown, ChevronRight, Eye, RefreshCw, Wrench } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFormContext } from "react-hook-form";
-import { Facts } from "@/components/side/Workbench";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/misc";
+import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
-import { invoke } from "@/lib/transport";
+import { invoke, WEB } from "@/lib/transport";
 import type { AppInfo, ModelDetail, ModelList, ProviderInfo, TierName } from "@/lib/types";
 import { saveSettings, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { TIERS, type Form } from "./form";
-import { Help, PaneHead } from "./parts";
-
-const KEY_WORDS: Record<string, string> = { saved: "saved in the app", environment: "from the environment", missing: "not set" };
+import { providerName, providerStatus } from "./ModelPane";
+import { Help } from "./parts";
+import { useProviderPage } from "./sections";
 
 function size(n?: number) {
   if (n == null) return "";
@@ -31,147 +32,118 @@ function usd(n?: number) {
   return `$${n >= 10 ? n.toFixed(0) : n >= 0.1 ? n.toFixed(2) : n.toFixed(3)}`;
 }
 
-// Whether a provider can be used as things stand: its key is set, or it needs none of its own.
-function ready(p: ProviderInfo, info: AppInfo) {
-  if (p.auth === "account") return !!info.chatgpt?.signed_in;
-  if (p.auth === "optional-key") return true;
-  return p.key !== "missing";
+async function chatgptSignIn() {
+  try {
+    const url = await invoke<string | null>("chatgpt_login");
+    const info = useApp.getState().info;
+    if (info) useApp.setState({ info: { ...info, chatgpt: { ...(info.chatgpt || {}), signing_in: true } } });
+    if (url && WEB) toast("If no browser tab opened, check the terminal where leeway serve runs.", 8000);
+  } catch (e) {
+    toast(String(e), 8000);
+  }
 }
 
-function signIn(p: ProviderInfo, info: AppInfo) {
-  switch (p.auth) {
-    case "account":
-      return info.chatgpt?.signed_in ? `ChatGPT account (${info.chatgpt.label || "signed in"})` : "ChatGPT account, not signed in (Model tab)";
-    case "cloud":
-      return `${p.key_env}: ${KEY_WORDS[p.key || "missing"]}, or the cloud's own sign-in`;
-    case "optional-key":
-      return `No key needed; ${p.key_env} is used if set`;
-    default:
-      return `${p.key_env}: ${KEY_WORDS[p.key || "missing"] || p.key}`;
+async function chatgptSignOut() {
+  try {
+    const a = await invoke<Record<string, unknown>>("chatgpt_logout");
+    const info = useApp.getState().info;
+    if (info) useApp.setState({ info: { ...info, chatgpt: a } });
+    toast("Signed out of ChatGPT.");
+  } catch (e) {
+    toast(String(e), 8000);
   }
 }
 
 export function ProvidersPane() {
   const info = useApp((s) => s.info);
-  const { watch, setValue } = useFormContext<Form>();
-  const current = watch("provider");
-  const [picked, setPicked] = useState<string>(current || info?.effective.provider || "");
+  const open = useProviderPage((s) => s.provider);
   if (!info) return null;
-  const provider = info.providers.find((p) => p.name === picked) || info.providers[0];
+  const p = open ? info.providers.find((x) => x.name === open) : null;
+  return p ? <ProviderPage key={p.name} p={p} info={info} /> : <ProviderList info={info} />;
+}
 
-  const sorted = [...info.providers].sort((a, b) => Number(ready(b, info)) - Number(ready(a, info)) || (a.label || a.name).localeCompare(b.label || b.name));
-  const tierValues = { fast: watch("tier_fast"), standard: watch("tier_standard"), deep: watch("tier_deep") } as Record<TierName, string>;
-  const assign = (tier: TierName, value: string) => setValue(`tier_${tier}`, value, { shouldDirty: true });
+// ---- the list -------------------------------------------------------------------------------------------------------
 
+function ProviderList({ info }: { info: AppInfo }) {
+  const { watch } = useFormContext<Form>();
+  const current = watch("provider");
+  const byName = (a: ProviderInfo, b: ProviderInfo) => providerName(a).localeCompare(providerName(b));
+  const ready = info.providers.filter((p) => providerStatus(p, info).ready).sort(byName);
+  const rest = info.providers.filter((p) => !providerStatus(p, info).ready).sort(byName);
   return (
-    <div className="flex flex-col gap-3">
-      <PaneHead>Subagent models</PaneHead>
-      <Help>
-        The main agent can hand a job to a subagent and say which tier it needs. Each tier runs on the model you pick here; an empty tier runs on the session's
-        own model. Pick a model below, or type <code className="font-code text-[12px]">provider/model</code>.
-      </Help>
-      <div className="flex flex-col gap-1.5">
-        {TIERS.map((t) => (
-          <TierRow key={t.id} tier={t.id} label={t.label} help={t.help} info={info} />
+    <div className="flex flex-col gap-6">
+      <ListGroup title="Ready to use" count={ready.length}>
+        {ready.map((p) => (
+          <ProviderRow key={p.name} p={p} info={info} current={p.name === current} />
         ))}
-      </div>
-
-      <PaneHead>Providers</PaneHead>
-      <div className="grid grid-cols-[176px_1fr] gap-3 max-sm:grid-cols-1">
-        <div role="listbox" aria-label="Providers" className="flex max-h-[420px] flex-col gap-px overflow-y-auto rounded-md border border-border p-1 max-sm:max-h-40">
-          {sorted.map((p) => (
-            <button
-              key={p.name}
-              type="button"
-              role="option"
-              aria-selected={p.name === provider?.name}
-              onClick={() => setPicked(p.name)}
-              className={cn(
-                "flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] hover:bg-surface",
-                p.name === provider?.name && "bg-surface-2 font-semibold",
-              )}
-            >
-              <span
-                className={cn("size-1.5 shrink-0 rounded-full", ready(p, info) ? "bg-text" : "border border-text-3")}
-                title={ready(p, info) ? "Ready to use" : "Needs a key or sign-in"}
-              />
-              <span className="min-w-0 flex-1 truncate">{p.label || p.name}</span>
-            </button>
-          ))}
-        </div>
-        {provider && (
-          <ProviderDetail
-            key={provider.name}
-            p={provider}
-            info={info}
-            tiers={tierValues}
-            onUse={(model) => {
-              setValue("provider", provider.name, { shouldDirty: true });
-              setValue("model", model, { shouldDirty: true });
-              toast(`New sessions will use ${provider.name}/${model} once you save.`);
-            }}
-            onTier={(tier, model) => assign(tier, `${provider.name}/${model}`)}
-          />
-        )}
-      </div>
+      </ListGroup>
+      <ListGroup title="Not set up" count={rest.length}>
+        {rest.map((p) => (
+          <ProviderRow key={p.name} p={p} info={info} current={p.name === current} />
+        ))}
+      </ListGroup>
+      <Help>
+        Add your own under <code className="font-code text-[12px]">providers</code> in <code className="font-code text-[12px]">{info.home}/config.json</code>: any service
+        that speaks the OpenAI or Anthropic API.
+      </Help>
     </div>
   );
 }
 
-function TierRow({ tier, label, help, info }: { tier: TierName; label: string; help: string; info: AppInfo }) {
-  const { register, watch, setValue } = useFormContext<Form>();
-  const value = watch(`tier_${tier}`);
-  const fallback = info.tiers?.find((t) => t.tier === tier && !t.assigned);
-  const session = fallback ? `${fallback.provider}/${fallback.model}` : `${info.effective.provider}/${info.effective.model || ""}`;
+function ListGroup({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  if (!count) return null;
   return (
-    <div className="grid grid-cols-[120px_1fr_auto_auto] items-center gap-2 max-sm:grid-cols-[1fr_auto_auto]">
-      <div className="flex flex-col max-sm:col-span-3">
-        <span className="text-[12.5px] font-semibold">{label}</span>
-        <span className="text-[11.5px] leading-snug text-text-3">{help}</span>
-      </div>
-      <input className="field font-code text-[12px] text-text" spellCheck={false} placeholder={`session's model (${session})`} aria-label={`${label} model`} {...register(`tier_${tier}`)} />
-      <select className="field text-[12.5px] text-text" aria-label={`${label} reasoning effort`} title="Reasoning effort for this tier" {...register(`tier_${tier}_effort`)}>
-        <option value="">effort: model default</option>
-        <option value="low">effort: low</option>
-        <option value="medium">effort: medium</option>
-        <option value="high">effort: high</option>
-      </select>
-      <Button
-        size="icon"
-        variant="ghost"
-        aria-label={`Clear ${label}`}
-        title="Clear"
-        disabled={!value}
-        onClick={() => {
-          setValue(`tier_${tier}`, "", { shouldDirty: true });
-          setValue(`tier_${tier}_effort`, "", { shouldDirty: true });
-        }}
-      >
-        <X />
-      </Button>
-    </div>
+    <section className="flex flex-col gap-2">
+      <h3 className="m-0 flex items-baseline gap-2 text-[13px] font-semibold">
+        {title}
+        <span className="font-normal text-text-3">{count}</span>
+      </h3>
+      <div className="flex flex-col overflow-hidden rounded-md border border-border">{children}</div>
+    </section>
   );
 }
 
-function ProviderDetail({
-  p,
-  info,
-  tiers,
-  onUse,
-  onTier,
-}: {
-  p: ProviderInfo;
-  info: AppInfo;
-  tiers: Record<TierName, string>;
-  onUse: (model: string) => void;
-  onTier: (tier: TierName, model: string) => void;
-}) {
+function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; current: boolean }) {
+  const st = providerStatus(p, info);
+  return (
+    <button
+      type="button"
+      onClick={() => useProviderPage.setState({ provider: p.name })}
+      className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_16px] items-center gap-4 border-b border-border bg-bg px-4 py-3 text-left last:border-b-0 hover:bg-surface max-sm:grid-cols-[1fr_16px]"
+    >
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-[13.5px] font-semibold">{providerName(p)}</span>
+          {current && <Tag>Default</Tag>}
+          {p.custom && <Tag>config.json</Tag>}
+        </span>
+        <code className="truncate font-code text-[11.5px] text-text-3">{p.name}</code>
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-text-2 max-sm:hidden">
+        <span className={cn("size-1.5 shrink-0 rounded-full", st.ready ? "bg-text" : "border border-text-3")} />
+        <span className="truncate">{st.text}</span>
+      </span>
+      <span className="truncate font-code text-[12px] text-text-3 max-sm:hidden" title="Its default model">
+        {p.default_model || "no default model"}
+      </span>
+      <ChevronRight className="size-4 text-text-3" />
+    </button>
+  );
+}
+
+// ---- one provider ---------------------------------------------------------------------------------------------------
+
+function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
+  const { watch, setValue } = useFormContext<Form>();
   const [list, setList] = useState<ModelList | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const [key, setKey] = useState("");
   const live = useRef(true);
+  const st = providerStatus(p, info);
+  const defaultProvider = watch("provider");
+  const defaultModel = watch("model").trim();
+  const tiers = { fast: watch("tier_fast"), standard: watch("tier_standard"), deep: watch("tier_deep") } as Record<TierName, string>;
 
   const load = async (refresh: boolean) => {
     setLoading(true);
@@ -194,141 +166,243 @@ function ProviderDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.name]);
 
-  const saveKey = async () => {
-    if (!p.key_env || !key.trim()) return;
-    try {
-      await saveSettings(info.settings, { [p.key_env]: key.trim() });
-      setKey("");
-      toast(`Saved the key for ${p.label || p.name}.`);
-      if (p.lists_models) void load(true);
-    } catch (e) {
-      toast(String(e), 8000);
-    }
-  };
-
   const models = useMemo(() => {
     const q = query.trim().toLowerCase();
     const all = list?.models || [];
     return q ? all.filter((m) => m.id.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q)) : all;
   }, [list, query]);
 
-  const tierOf = (id: string) => TIERS.filter((t) => tiers[t.id] === `${p.name}/${id}`).map((t) => t.label);
-  const wantsKey = p.auth === "key" || p.auth === "cloud" || p.auth === "optional-key";
+  const isDefault = (id: string) => defaultProvider === p.name && (defaultModel || p.default_model) === id;
+  const tiersOf = (id: string) => TIERS.filter((t) => tiers[t.id] === `${p.name}/${id}`).map((t) => t.label);
+  const useForNew = (id: string) => {
+    setValue("provider", p.name, { shouldDirty: true });
+    setValue("model", id, { shouldDirty: true });
+    toast(`New sessions will start with ${p.name}/${id} once you save.`);
+  };
+  const useForTier = (tier: TierName, id: string) => {
+    setValue(`tier_${tier}`, `${p.name}/${id}`, { shouldDirty: true });
+    toast(`${TIERS.find((t) => t.id === tier)?.label} subagents will run on ${p.name}/${id} once you save.`);
+  };
 
   return (
-    <div className="flex min-w-0 flex-col gap-2.5">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <strong className="text-[14px]">{p.label || p.name}</strong>
-        <code className="font-code text-[11.5px] text-text-3">{p.name}</code>
-        {p.custom && <Tag>config.json</Tag>}
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3">
+        <Button variant="ghost" className="-ml-2 self-start py-[5px] pl-1.5 pr-[9px] text-text-3" onClick={() => useProviderPage.setState({ provider: null })}>
+          <ArrowLeft />
+          All providers
+        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h3 className="m-0 text-[17px] font-semibold">{providerName(p)}</h3>
+          <code className="font-code text-[12px] text-text-3">{p.name}</code>
+          {defaultProvider === p.name && <Tag>Default</Tag>}
+          {p.custom && <Tag>config.json</Tag>}
+        </div>
+        {p.note && <Help>{p.note}</Help>}
       </div>
-      <Facts
-        rows={[
-          ["Address", p.api_base ? <code className="font-code text-[11.5px]">{p.api_base}</code> : null],
-          ["Sign-in", signIn(p, info)],
-          ["Default model", p.default_model || "none: pick one below"],
-          ["Note", p.note],
-        ]}
-      />
-      {wantsKey && p.key_env && (
+
+      <section className="flex flex-col gap-2">
+        <h4 className="m-0 text-[13px] font-semibold">Connection</h4>
+        <div className="flex flex-col overflow-hidden rounded-md border border-border">
+          <Line label="Status">
+            <span className="flex items-center gap-1.5">
+              <span className={cn("size-1.5 rounded-full", st.ready ? "bg-text" : "border border-text-3")} />
+              {st.text}
+            </span>
+          </Line>
+          <Line label="Address">{p.api_base ? <code className="font-code text-[12px]">{p.api_base}</code> : <span className="text-text-3">the provider's own</span>}</Line>
+          {p.auth === "account" ? <AccountLine info={info} /> : p.key_env ? <KeyLine p={p} info={info} onSaved={() => p.lists_models && void load(true)} /> : null}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <h4 className="m-0 text-[13px] font-semibold">Models</h4>
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
+            {!list
+              ? "loading…"
+              : `${list.models.length}, ` +
+                (list.fetched_at ? `listed by ${providerName(p)} ${ago(list.fetched_at)}` : p.lists_models ? "not fetched yet" : "Leeway's own list (its API doesn't list models)")}
+          </span>
+          {(list?.models.length || 0) > 6 && (
+            <input
+              type="search"
+              className="field w-[180px] shrink-0 py-[5px] text-[12.5px] text-text"
+              placeholder="Filter models"
+              aria-label="Filter models"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              spellCheck={false}
+            />
+          )}
+          {p.lists_models && (
+            <Button size="sm" variant="ghost" className="shrink-0" disabled={loading} onClick={() => void load(true)}>
+              <RefreshCw className={cn(loading && "animate-spin")} />
+              Refresh
+            </Button>
+          )}
+        </div>
+        {list?.error && <p className="m-0 rounded-sm border border-border-strong px-3 py-2 text-[12.5px] text-text-2">Couldn't fetch the list: {list.error}</p>}
+        <div className="flex flex-col overflow-hidden rounded-md border border-border">
+          <div className="grid grid-cols-[minmax(0,1fr)_72px_72px_112px_64px] gap-3 border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3 max-sm:grid-cols-[minmax(0,1fr)_64px]">
+            <span>Model</span>
+            <span className="text-right">Context</span>
+            <span className="text-right max-sm:hidden">Output</span>
+            <span className="text-right max-sm:hidden" title="US dollars per million tokens, input / output">Price / 1M</span>
+            <span className="text-right max-sm:hidden">Can</span>
+          </div>
+          {models.map((m) => (
+            <ModelRow
+              key={m.id}
+              m={m}
+              open={open === m.id}
+              isDefault={isDefault(m.id)}
+              tiers={tiersOf(m.id)}
+              onToggle={() => setOpen(open === m.id ? null : m.id)}
+              onUse={() => useForNew(m.id)}
+              onTier={(t) => useForTier(t, m.id)}
+            />
+          ))}
+          {list && !models.length && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">{query ? "No model matches." : "No models known yet."}</p>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Line({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-3 border-b border-border px-4 py-2.5 text-[13px] last:border-b-0 max-sm:grid-cols-1 max-sm:gap-1">
+      <span className="text-text-3">{label}</span>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function AccountLine({ info }: { info: AppInfo }) {
+  const a = info.chatgpt || {};
+  return (
+    <Line label="Account">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="flex-1 text-text-2">
+          {a.signing_in ? "Finish signing in in your browser…" : a.signed_in ? `Signed in as ${a.label}. Sessions use your ChatGPT plan.` : "Sessions use your ChatGPT plan once you sign in."}
+        </span>
+        {a.signed_in ? (
+          <Button size="sm" variant="danger" onClick={() => void chatgptSignOut()}>
+            Sign out
+          </Button>
+        ) : (
+          <Button size="sm" variant="primary" disabled={!!a.signing_in} onClick={() => void chatgptSignIn()}>
+            Sign in with ChatGPT
+          </Button>
+        )}
+      </div>
+    </Line>
+  );
+}
+
+function KeyLine({ p, info, onSaved }: { p: ProviderInfo; info: AppInfo; onSaved: () => void }) {
+  const [key, setKey] = useState("");
+  const env = p.key_env!;
+  const st = info.keys?.[env] || p.key || "missing";
+  const save = async (value: string) => {
+    try {
+      await saveSettings(info.settings, { [env]: value });
+      setKey("");
+      toast(value ? `Saved the key for ${providerName(p)}.` : `Removed the saved key for ${providerName(p)}.`);
+      if (value) onSaved();
+    } catch (e) {
+      toast(String(e), 8000);
+    }
+  };
+  return (
+    <Line label="API key">
+      <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-2">
           <input
             className="field min-w-0 flex-1 text-text"
             type="password"
             autoComplete="off"
-            aria-label={`API key for ${p.label || p.name}`}
-            placeholder={p.key === "missing" ? `Paste a key for ${p.key_env}` : `Replace the key in ${p.key_env}`}
+            aria-label={`API key for ${providerName(p)}`}
+            placeholder={st === "missing" ? "Paste a key" : "Paste a new key to replace it"}
             value={key}
             onChange={(e) => setKey(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                void saveKey();
+                if (key.trim()) void save(key.trim());
               }
             }}
           />
-          <Button size="sm" disabled={!key.trim()} onClick={() => void saveKey()}>
+          <Button size="sm" variant={st === "missing" ? "primary" : "outline"} disabled={!key.trim()} onClick={() => void save(key.trim())}>
             Save key
           </Button>
+          {st === "saved" && (
+            <Button size="sm" variant="ghost" onClick={() => void save("")}>
+              Remove
+            </Button>
+          )}
         </div>
-      )}
-
-      <div className="mt-1 flex items-center gap-2">
-        <span className="flex-1 text-[12px] text-text-2">
-          {!list
-            ? "Loading models…"
-            : `${list.models.length} ${list.models.length === 1 ? "model" : "models"}, ` +
-              (list.fetched_at ? `list from ${p.label || p.name} ${ago(list.fetched_at)}` : p.lists_models ? "not fetched yet" : "built-in list (its API doesn't list models)")}
+        <span className="text-[12px] text-text-3">
+          Kept in <code className="font-code text-[11.5px]">{env}</code>:{" "}
+          {st === "saved" ? "saved in Leeway" : st === "environment" ? "set in the environment" : "not set"}
+          {p.auth === "cloud" ? ". Without a key it uses your cloud sign-in." : p.auth === "optional-key" ? ". This provider works without one." : "."}
         </span>
-        {p.lists_models && (
-          <Button size="sm" variant="ghost" disabled={loading} onClick={() => void load(true)} title="Fetch the list again">
-            <RefreshCw className={cn(loading && "animate-spin")} />
-            Refresh
-          </Button>
-        )}
       </div>
-      {list?.error && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-1.5 text-[12px] text-text-2">Couldn't fetch the list: {list.error}</p>}
-      {(list?.models.length || 0) > 8 && (
-        <input className="field text-text" placeholder="Filter models" aria-label="Filter models" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
-      )}
-      <div className="flex max-h-[360px] flex-col overflow-y-auto rounded-md border border-border">
-        <div className="sticky top-0 grid grid-cols-[1fr_64px_64px_88px] gap-2 border-b border-border bg-bg px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3 max-sm:grid-cols-[1fr_64px]">
-          <span>Model</span>
-          <span className="text-right">Context</span>
-          <span className="text-right max-sm:hidden">Output</span>
-          <span className="text-right max-sm:hidden" title="USD per million tokens, input / output">$ in / out</span>
-        </div>
-        {models.map((m) => (
-          <ModelRow
-            key={m.id}
-            m={m}
-            open={open === m.id}
-            tiers={tierOf(m.id)}
-            current={info.effective.provider === p.name && info.effective.model === m.id}
-            onToggle={() => setOpen(open === m.id ? null : m.id)}
-            onUse={() => onUse(m.id)}
-            onTier={(t) => onTier(t, m.id)}
-          />
-        ))}
-        {list && !models.length && <p className="m-0 px-2.5 py-3 text-[12.5px] text-text-3">{query ? "No model matches." : "No models known yet."}</p>}
-      </div>
-    </div>
+    </Line>
+  );
+}
+
+const yes = (b?: boolean) => (b == null ? "unknown" : b ? "yes" : "no");
+
+function Abilities({ m }: { m: ModelDetail }) {
+  const items: [boolean | undefined, ReactNode, string][] = [
+    [m.reasoning, <Brain key="r" />, "Reasons before it answers"],
+    [m.tools, <Wrench key="t" />, "Calls tools"],
+    [m.vision, <Eye key="v" />, "Reads images"],
+  ];
+  return (
+    <span className="flex justify-end gap-1 [&_svg]:size-3.5">
+      {items.map(([on, icon, label]) => (
+        <Tip key={label} label={`${label}: ${yes(on)}`}>
+          <span className={cn(on ? "text-text" : "text-text-3 opacity-35")}>{icon}</span>
+        </Tip>
+      ))}
+    </span>
   );
 }
 
 function ModelRow({
   m,
   open,
+  isDefault,
   tiers,
-  current,
   onToggle,
   onUse,
   onTier,
 }: {
   m: ModelDetail;
   open: boolean;
+  isDefault: boolean;
   tiers: string[];
-  current: boolean;
   onToggle: () => void;
   onUse: () => void;
   onTier: (t: TierName) => void;
 }) {
   const price = m.price_per_million;
-  const yes = (b?: boolean) => (b == null ? "unknown" : b ? "yes" : "no");
   return (
-    <div className="border-b border-border last:border-b-0">
+    <div className="border-b border-border bg-bg last:border-b-0">
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="grid w-full grid-cols-[1fr_64px_64px_88px] items-center gap-2 px-2.5 py-1.5 text-left text-[12.5px] hover:bg-surface max-sm:grid-cols-[1fr_64px]"
+        className="grid w-full grid-cols-[minmax(0,1fr)_72px_72px_112px_64px] items-center gap-3 px-3.5 py-2 text-left text-[12.5px] hover:bg-surface max-sm:grid-cols-[minmax(0,1fr)_64px]"
       >
         <span className="flex min-w-0 items-center gap-1.5">
           {open ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
-          <span className="truncate font-code text-[12px]" title={m.id}>
+          <span className="truncate font-code text-[12.5px]" title={m.id}>
             {m.id}
           </span>
-          {current && <Tag>new sessions</Tag>}
+          {isDefault && <Tag>Default</Tag>}
           {tiers.map((t) => (
             <Tag key={t}>{t}</Tag>
           ))}
@@ -336,42 +410,53 @@ function ModelRow({
         <span className="text-right tabular-nums text-text-2">{size(m.context_window) || "–"}</span>
         <span className="text-right tabular-nums text-text-2 max-sm:hidden">{size(m.max_output_tokens) || "–"}</span>
         <span className="text-right tabular-nums text-text-2 max-sm:hidden">{price ? `${usd(price.input)} / ${usd(price.output)}` : "–"}</span>
+        <span className="max-sm:hidden">
+          <Abilities m={m} />
+        </span>
       </button>
       {open && (
-        <div className="flex flex-col gap-2 bg-surface px-3 pb-3 pt-1.5">
-          {m.description && <p className="m-0 text-[12px] leading-snug text-text-2">{m.description}</p>}
-          <Facts
-            rows={[
-              ["Name", m.name],
-              ["Context window", m.context_window != null ? `${m.context_window.toLocaleString()} tokens` : "unknown"],
-              ["Max output", m.max_output_tokens != null ? `${m.max_output_tokens.toLocaleString()} tokens` : "unknown"],
-              [
-                "Price per 1M tokens",
-                price
-                  ? `${usd(price.input)} in, ${usd(price.output)} out` +
-                    (price.cached_input != null ? `, ${usd(price.cached_input)} cached in` : "") +
-                    (price.cache_write != null ? `, ${usd(price.cache_write)} cache write` : "")
-                  : "unknown",
-              ],
-              ["Long prompts", price?.long ? `above ${size(price.long.above_tokens)} input: ${usd(price.long.input)} in, ${usd(price.long.output)} out` : null],
-              ["Reasons", yes(m.reasoning)],
-              ["Calls tools", yes(m.tools)],
-              ["Reads images", yes(m.vision)],
-              ["Details from", m.sources?.join(", ")],
-            ]}
-          />
-          <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" onClick={onUse}>
-              Use for new sessions
+        <div className="flex flex-col gap-3 border-t border-border bg-side px-4 pb-3.5 pt-3">
+          {(m.name || m.description) && (
+            <p className="m-0 text-[12.5px] leading-snug text-text-2">
+              {m.name && m.name !== m.id && <strong className="text-text">{m.name}. </strong>}
+              {m.description}
+            </p>
+          )}
+          <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-2 text-[12.5px]">
+            <Fact k="Context window" v={m.context_window != null ? `${m.context_window.toLocaleString()} tokens` : "unknown"} />
+            <Fact k="Longest reply" v={m.max_output_tokens != null ? `${m.max_output_tokens.toLocaleString()} tokens` : "unknown"} />
+            <Fact k="Input / 1M tokens" v={price ? usd(price.input) : "unknown"} />
+            <Fact k="Output / 1M tokens" v={price ? usd(price.output) : "unknown"} />
+            {price?.cached_input != null && <Fact k="Cached input / 1M" v={usd(price.cached_input)} />}
+            {price?.cache_write != null && <Fact k="Cache write / 1M" v={usd(price.cache_write)} />}
+            {price?.long && <Fact k={`Above ${size(price.long.above_tokens)} input`} v={`${usd(price.long.input)} in, ${usd(price.long.output)} out`} />}
+            <Fact k="Reasons" v={yes(m.reasoning)} />
+            <Fact k="Calls tools" v={yes(m.tools)} />
+            <Fact k="Reads images" v={yes(m.vision)} />
+            {!!m.sources?.length && <Fact k="Details from" v={m.sources.join(", ")} />}
+          </dl>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant={isDefault ? "outline" : "primary"} disabled={isDefault} onClick={onUse}>
+              {isDefault ? "Default for new sessions" : "Use for new sessions"}
             </Button>
+            <span className="ml-2 text-[12px] text-text-3">Run subagents on it:</span>
             {TIERS.map((t) => (
-              <Button key={t.id} size="sm" variant="ghost" onClick={() => onTier(t.id)} title={`Run ${t.label.toLowerCase()} subagents on this model`}>
-                Set as {t.label}
+              <Button key={t.id} size="sm" variant="ghost" disabled={tiers.includes(t.label)} onClick={() => onTier(t.id)} title={t.help}>
+                {t.label}
               </Button>
             ))}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function Fact({ k, v }: { k: string; v: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <dt className="text-[11.5px] text-text-3">{k}</dt>
+      <dd className="m-0 truncate">{v}</dd>
     </div>
   );
 }

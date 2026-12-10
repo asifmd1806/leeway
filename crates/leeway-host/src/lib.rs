@@ -262,7 +262,7 @@ impl Place {
                     } else {
                         EntryKind::File
                     };
-                    let size = (kind == EntryKind::File).then(|| meta.len());
+                    let size = (kind == EntryKind::File).then_some(meta.len());
                     v.push(Entry { name: e.file_name().to_string_lossy().into_owned(), kind, size });
                 }
                 v

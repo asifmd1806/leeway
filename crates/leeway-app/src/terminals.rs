@@ -231,7 +231,6 @@ impl Drop for Terminals {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use base64::Engine as _;
     use serde_json::Value;
     use std::time::Instant;
 

@@ -67,14 +67,20 @@ leeway remote build-box --check        # what is it, and is this version there?
 leeway remote build-box                # download this version there
 leeway remote build-box --copy         # ... or copy this program over if that fails
 leeway remote build-box --url https://example.com/leeway/{version}   # download from another place
+leeway remote build-box -- acp         # download if missing, then start `leeway acp` there
 ```
+
+With arguments after `--`, the same connection downloads Leeway when it is missing and then starts it with those
+arguments, with your terminal's input and output. That is how the apps will start a remote project's Leeway: one
+`ssh` command, nothing to install by hand, and the program's output is all that comes back (the script's own lines
+go to standard error).
 
 A build from source has no release to download, so pass `--version` with a released version. While the GitHub
 repository is private, its release files need a sign-in, so the download fails until they are published somewhere
 public; use `--url` for such a place, or `--copy`.
 
-Sessions will then run through that program: Leeway starts `~/.leeway/bin/VERSION/leeway acp` over `ssh` and talks to
-it with the Agent Client Protocol, so the agent's tools (bash, file edits, search) run there, while the window stays
+Sessions will then run through that program: Leeway starts it with `acp` over `ssh` as above and talks to it with the
+Agent Client Protocol, so the agent's tools (bash, file edits, search) run there, while the window stays
 on your computer. That part is not built yet.
 
 ## For developers
@@ -88,7 +94,7 @@ on your computer. That part is not built yet.
 | `Exec` / `Output` | Input and time limit for a command (60 s by default); its exit code, stdout, stderr and whether it timed out |
 | `Entry` | A folder entry from `Place::list`: name, kind (`file`, `dir`, `link`) and size (local files only) |
 | `pty::Terminal` | A running shell: reader, writer, `Resizer`, `Process` (wait, kill) |
-| `install::{check, download, copy, ensure}` | Put a Leeway version on an SSH host (above); `install::release()` is this build's release, from `LEEWAY_RELEASE` at build time |
+| `install::{check, download, copy, ensure, start}` | Put a Leeway version on an SSH host (above); `install::release()` is this build's release, from `LEEWAY_RELEASE` at build time |
 
 What a `Place` does, the same on both kinds of host:
 

@@ -1,7 +1,8 @@
-import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Copy, Ellipsis, Minus, PanelRight, Pencil, Pin, PinOff, Square, Trash2, X } from "lucide-react";
+import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Ellipsis, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
-import { Mark } from "@/components/shell/Mark";
+import { useEffect, useRef } from "react";
+import { macLights, ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
+import { usePanelShown } from "@/components/side/SidePanel";
 import { TerminalButton } from "@/components/terminal/TerminalDrawer";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -9,7 +10,6 @@ import { Tip } from "@/components/ui/tip";
 import { DETAILS, sessionOf } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { ago, cap, markdownToText } from "@/lib/format";
-import { IS_MAC, appWindow, type AppWindow } from "@/lib/transport";
 import { useWb } from "@/store/workbench";
 import {
   chooseSessionView,
@@ -27,29 +27,29 @@ import {
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
-// The window's own title bar, in place of the system's: the open session's title with its ⋯ menu (rename, pin,
-// transcript view, archive, delete), the buttons for the two panels on the right, and, on Windows and Linux, the
-// window's minimise, maximise and close buttons. The empty parts of the bar move the window and a double-click
-// maximises it. On a Mac the system's traffic lights sit over the bar's left end. The web app has no window, so the
-// same bar is the top of its page.
+// The bar over the main column, part of the window's own title bar (each column has its piece: the rail its mark, the
+// sidebar "Conversations", the right-hand panel its tabs). It is the session's own bar: the title, starting where the
+// chat starts, with its ⋯ menu (rename, pin, transcript view, archive, delete) and bookmarks, and at the right end the
+// session's views (for now just Activity, a drawer that slides over the chat). The panel on the right is for the
+// workbenches: while it isn't showing one, the button that opens it sits here too, and while it is closed, so do the
+// window's minimise, maximise and close buttons on Windows and Linux (with the panel open they move to its bar). The empty parts of the
+// bar move the window and a double-click maximises it. The web app has no window, so the bar is the top of its page.
 export function TitleBar() {
   const worker = useApp((s) => s.worker);
   const title = useApp((s) => s.title);
   const pinned = useApp((s) => s.pinned);
   const renaming = useApp((s) => s.renaming);
   const page = useApp((s) => s.page);
-  const win = appWindow();
+  const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const panel = usePanelShown();
   const session = worker && !page;
+  // On a Mac the traffic lights spill past the rail; with no sidebar between, this bar leaves them room.
+  const lights = macLights() && (!sidebarOpen || !!page);
   return (
     <header
       data-tauri-drag-region="deep"
-      className={cn(
-        "flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5",
-        win && IS_MAC ? "pl-[84px]" : "pl-3",
-        !win && "pr-3",
-      )}
+      className={cn("flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5", lights ? "pl-[30px]" : "pl-4")}
     >
-      <Mark />
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {session ? (
           <>
@@ -65,14 +65,25 @@ export function TitleBar() {
             <SessionBookmarks />
           </>
         ) : (
-          <span className="truncate text-[13px] font-semibold text-text-2">Leeway</span>
+          <PageName />
         )}
       </div>
       <TerminalButton />
       {session ? <PanelButtons /> : null}
-      {win && !IS_MAC ? <WindowButtons /> : null}
+      {ownWindowButtons() && !panel ? <WindowButtons /> : null}
     </header>
   );
+}
+
+// The page on screen, named in the bar over it.
+function PageName() {
+  const name = useApp((s) => {
+    const p = s.page;
+    if (!p) return "";
+    if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
+    return ({ all: "Projects", bookmarks: "Bookmarks", extensions: "Plugins and skills", review: "Review" } as Record<string, string>)[p.kind] || "";
+  });
+  return <span className="truncate text-[13px] font-semibold text-text-2">{name}</span>;
 }
 
 // This session's bookmarked replies: pick one to bring it into view.
@@ -119,54 +130,15 @@ const snippet = (t: string, n = 160) => {
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
 
-// The minimise, maximise (or restore) and close buttons of Windows and Linux.
-function WindowButtons() {
-  const [max, setMax] = useState(false);
-  useEffect(() => {
-    const w = appWindow();
-    if (!w) return;
-    let off: (() => void) | undefined;
-    let live = true;
-    const check = () => void w.isMaximized().then((m) => live && setMax(m)).catch(() => {});
-    check();
-    void w.onResized(check).then((f) => (live ? (off = f) : f()));
-    return () => {
-      live = false;
-      off?.();
-    };
-  }, []);
-  const act = (f: (w: AppWindow) => Promise<void>) => () => {
-    const w = appWindow();
-    if (w) void f(w).catch(() => {});
-  };
-  const base = "flex h-8 w-10 items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text [&_svg]:size-4";
-  return (
-    <div className="ml-1 flex items-center border-l border-border pl-1.5">
-      <button type="button" aria-label="Minimise" title="Minimise" className={base} onClick={act((w) => w.minimize())}>
-        <Minus />
-      </button>
-      <button type="button" aria-label={max ? "Restore" : "Maximise"} title={max ? "Restore" : "Maximise"} className={base} onClick={act((w) => w.toggleMaximize())}>
-        {max ? <Copy className="!size-3.5" /> : <Square className="!size-3.5" />}
-      </button>
-      <button
-        type="button"
-        aria-label="Close"
-        title="Close"
-        className={cn(base, "hover:bg-[#c42b1c] hover:text-white")}
-        onClick={act((w) => w.close())}
-      >
-        <X />
-      </button>
-    </div>
-  );
-}
-
-// The two panels on the right: the session's activity, and its workbenches. Opening one closes the other.
+// The session's Activity drawer, and the workbench panel's button while that panel isn't open (its tabs take over
+// then).
 function PanelButtons() {
   const right = useApp((s) => s.right);
   const benches = useWb((s) => s.session);
   const worker = useApp((s) => s.worker);
-  const activity = right === "activity";
+  const panel = usePanelShown();
+  const session = useApp((s) => !!s.sessionId);
+  const activity = useApp((s) => s.activityOpen);
   const bench = right === "workbench";
   const one = benches.length === 1 ? benches[0].title : null;
   const benchLabel = !worker
@@ -176,19 +148,23 @@ function PanelButtons() {
       : `${bench ? "Hide" : "Show"} the ${one ? `${one} workbench` : "workbenches"}`;
   return (
     <div className="flex items-center gap-0.5">
-      <Tip label={`${activity ? "Hide" : "Show"} the activity panel (${mod}Alt+B)`}>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Activity panel"
-          aria-pressed={activity}
-          onClick={toggleActivity}
-          className={cn(activity && "bg-surface-2 text-text")}
-        >
-          <Activity />
-        </Button>
+      <Tip label={session ? `${activity ? "Hide" : "Show"} the activity panel (${mod}Alt+B)` : "The activity panel opens once the session starts, with its first message"}>
+        {/* A disabled button gets no hover, so the tip sits on a wrapper. */}
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Activity panel"
+            aria-pressed={activity && session}
+            disabled={!session}
+            onClick={toggleActivity}
+            className={cn(activity && session && "bg-surface-2 text-text")}
+          >
+            <Activity />
+          </Button>
+        </span>
       </Tip>
-      <Tip label={benchLabel}>
+      {bench && panel ? null : <Tip label={benchLabel}>
         {/* A disabled button gets no hover, so the tip sits on a wrapper. */}
         <span className="inline-flex">
           <Button
@@ -203,7 +179,7 @@ function PanelButtons() {
             <PanelRight />
           </Button>
         </span>
-      </Tip>
+      </Tip>}
     </div>
   );
 }

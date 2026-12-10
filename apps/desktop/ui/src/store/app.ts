@@ -65,20 +65,18 @@ export interface ToolItem {
 }
 export type Item = TextItem | ReasoningItem | ToolItem;
 
-export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" };
-// The two panels on the right of a session: the session's activity (its folders, instructions, memory and context)
-// and the workbench panel (the views of the session's workbenches). Opening one closes the other.
-export type RightPanel = "activity" | "workbench";
+export type Page = { kind: "all" } | { kind: "project"; id: string } | { kind: "bookmarks" } | { kind: "extensions" } | { kind: "review" };
+// The panel on the right of a session: the workbench panel (the views of the session's workbenches). The session's
+// activity (its folders, instructions, memory and context) is a drawer over the chat instead (`activityOpen`).
+export type RightPanel = "workbench";
 const RIGHT_KEY = "leeway-right-panel";
 
 function savedRight(): RightPanel | null {
   const v = localStorage.getItem(RIGHT_KEY);
-  if (v === "activity" || v === "workbench") return v;
-  // Before the split, one panel held both.
-  return localStorage.getItem("leeway-activity") === "open" ? "activity" : null;
+  return v === "workbench" ? v : null;
 }
 
-export type SettingsPane = "model" | "providers" | "session" | "appearance" | "tools" | "workbenches" | "plugins";
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "mcp" | "workbenches";
 
 interface Confirm {
   title: string;
@@ -131,7 +129,8 @@ export interface AppState {
   bookmarksLoaded: boolean;
   // panels and dialogs
   sidebarOpen: boolean;
-  right: RightPanel | null; // the panel on the right of the session: one at a time
+  right: RightPanel | null; // the panel on the right of the session
+  activityOpen: boolean; // the activity drawer over the chat
   activity: Activity | null;
   settings: SettingsPane | null;
   projectDialog: { project: Project | null; section?: string | null } | null;
@@ -180,6 +179,7 @@ export const useApp = create<AppState>(() => ({
   bookmarksLoaded: false,
   sidebarOpen: false,
   right: savedRight(),
+  activityOpen: false,
   activity: null,
   settings: null,
   projectDialog: null,
@@ -456,6 +456,8 @@ export function onEvent(ev: BackendEvent) {
       const own = get().own;
       if (own) invoke("set_session_view", { id: ev.id, view: own }).catch(() => {});
       void refreshSessions();
+      // The activity drawer can open from now on; the report it gets after the turn names the session too.
+      if (get().activityOpen) void refreshActivity();
       break;
     }
     case "title":
@@ -1006,11 +1008,22 @@ export function showPage(page: Page | null) {
   if (page?.kind === "bookmarks") void loadBookmarks();
 }
 
-// The rail's Projects and Bookmarks buttons: the page, or back to the session from it.
-export function railPage(kind: "all" | "bookmarks") {
+// The rail's Projects and Plugins and skills buttons (and Bookmarks from the bar): the page, or back to the session
+// from it.
+export function railPage(kind: "all" | "bookmarks" | "extensions") {
   const s = get();
   if (s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);
+}
+
+// The rail's Conversations button: the chat with the list of conversations beside it. On the chat it shows or hides
+// the list; from a page it goes back to the chat with the list open. The list shows only beside the chat.
+export function railConversations() {
+  const s = get();
+  if (s.page) {
+    showPage(null);
+    set({ sidebarOpen: true });
+  } else set({ sidebarOpen: !s.sidebarOpen });
 }
 
 // ---- reply actions and bookmarks -----------------------------------------------------------------------------------
@@ -1082,10 +1095,17 @@ export async function refreshActivity() {
 export function setRightPanel(right: RightPanel | null, keep = true) {
   set({ right });
   if (keep) localStorage.setItem(RIGHT_KEY, right || "closed");
-  if (right === "activity") void refreshActivity();
 }
 
-export const toggleActivity = () => setRightPanel(get().right === "activity" ? null : "activity");
+// The activity drawer slides over the chat. It is only shown once the session exists, so until then the shortcut
+// does nothing.
+export const toggleActivity = () => {
+  if (!get().sessionId) return;
+  const open = !get().activityOpen;
+  set({ activityOpen: open });
+  if (open) void refreshActivity();
+};
+export const closeActivity = () => set({ activityOpen: false });
 export const toggleWorkbench = () => setRightPanel(get().right === "workbench" ? null : "workbench");
 export const toggleSidebar = () => set((s) => ({ sidebarOpen: !s.sidebarOpen }));
 

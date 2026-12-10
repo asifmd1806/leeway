@@ -11,8 +11,9 @@
 //! when this computer has a build for the other one's system, such as a static Linux build for a Linux server
 //! ([`copyable`] says whether the running program is one).
 //!
-//! [`ensure`] does both in order: nothing when the version is already there, else download, else copy. Each version
-//! has its own folder, so the remote program always matches the Leeway that uses it.
+//! [`ensure`] does both in order: nothing when the version is already there, else download, else copy. [`start`]
+//! downloads when needed and starts the program in the same SSH connection (for `leeway acp` there). Each version has
+//! its own folder, so the remote program always matches the Leeway that uses it.
 
 use crate::ssh;
 use std::io::{Read, Write};
@@ -167,9 +168,9 @@ fn outcome(probe: Probe, code: i32, stderr: String) -> Result<Probe, InstallErro
     let message = || {
         stderr
             .lines()
-            .filter(|l| l.starts_with("leeway-install: "))
+            .rev()
+            .find(|l| l.starts_with("leeway-install: "))
             .map(|l| l.trim_start_matches("leeway-install: ").to_string())
-            .last()
             .unwrap_or_else(|| if stderr.is_empty() { format!("the install script ended with code {code}") } else { stderr.clone() })
     };
     match code {
@@ -203,6 +204,21 @@ pub fn copy(target: &str, version: &str, program: &[u8]) -> Result<Probe, Instal
     let sum = sha256_hex(program);
     let (probe, code, stderr) = run(target, &["stdin", version, &sum], Some(program))?;
     outcome(probe, code, stderr)
+}
+
+/// A command that starts `version` of Leeway on the other computer with `args`, in one SSH connection: the script
+/// downloads it from `url` first when it is missing, then replaces itself with the program, so the command's standard
+/// input and output are the program's own. This is how a remote project's Leeway is started, such as
+/// `start(host, version, url, &["acp"])` for a session spoken to over the Agent Client Protocol. The script's
+/// `leeway-` lines and any install error go to standard error; the caller sets up the pipes and runs it.
+pub fn start(target: &str, version: &str, url: &str, args: &[&str]) -> Result<Command, InstallError> {
+    ssh::check_target(target).map_err(InstallError::Failed)?;
+    let mut all = vec!["run", version, url];
+    all.extend_from_slice(args);
+    let mut cmd = Command::new("ssh");
+    cmd.args(ssh::args(false)).arg(target).arg(remote_command(&all));
+    crate::no_window(&mut cmd);
+    Ok(cmd)
 }
 
 /// The SHA-256 of `data` as lower-case hex.
@@ -325,6 +341,50 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&out.stdout), "ok\n");
         assert!(local(home.path(), &["check", "0.9.1"], None).unwrap().path.is_some());
         assert!(matches!(local(home.path(), &["check", "0.9;rm"], None), Err(InstallError::Failed(_))));
+    }
+
+    #[test]
+    fn run_downloads_once_then_starts_the_program_with_clean_output() {
+        if !supported() || Command::new("curl").arg("--version").output().is_err() {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let srv = tempfile::tempdir().unwrap();
+        let pack = tempfile::tempdir().unwrap();
+        std::fs::write(pack.path().join("leeway"), "#!/bin/sh\necho \"args: $*\"\n").unwrap();
+        let probe = local(home.path(), &["check", "0.9.3"], None).unwrap();
+        let asset = format!("leeway-0.9.3-{}.tar.gz", probe.target.unwrap());
+        let ok = Command::new("tar")
+            .arg("-czf")
+            .arg(srv.path().join(&asset))
+            .arg("-C")
+            .arg(pack.path())
+            .arg("leeway")
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let sum = sha256_hex(&std::fs::read(srv.path().join(&asset)).unwrap());
+        std::fs::write(srv.path().join(format!("{asset}.sha256")), format!("{sum}  {asset}\n")).unwrap();
+        let url = format!("file://{}", srv.path().display());
+        for args in [["acp", "--allow-all"], ["two words", "x"]] {
+            let out = Command::new("sh")
+                .arg("-c")
+                .arg(SCRIPT)
+                .arg("leeway-install")
+                .args(["run", "0.9.3", &url])
+                .args(args)
+                .env("HOME", home.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(String::from_utf8_lossy(&out.stdout), format!("args: {}\n", args.join(" ")));
+            assert!(String::from_utf8_lossy(&out.stderr).contains("leeway-path "));
+        }
+        let c = start("box", "0.9.3", &url, &["acp"]).unwrap();
+        let argv: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let last = argv.last().unwrap();
+        assert!(last.contains(" leeway-install 'run' '0.9.3' ") && last.ends_with("'acp'"));
+        assert!(start("-oProxyCommand=x", "0.9.3", &url, &[]).is_err());
     }
 
     #[test]

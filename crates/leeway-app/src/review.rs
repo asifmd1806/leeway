@@ -1,0 +1,116 @@
+//! The Dev workbench's review panel: pick two sides of a repository (branches, commits, the working tree or the
+//! index) and read what differs, file by file. The git work is [`leeway_core::git`]; this module picks the folder and
+//! the host it is on, and turns the panel's requests into calls.
+//!
+//! Only the open session's folders can be read: its working folder and the project's source folders. Each is read at
+//! its repository's top folder, so paths in a comparison are the repository's own. A folder on another computer is
+//! read over SSH on that computer ([`leeway_core::git::host_for`]), the same way the rest of a remote project's
+//! commands will run.
+//!
+//! Actions, with their arguments (all take an optional `folder`, the working folder when left out):
+//!
+//! * `folders`: the session's folders, each with its repository's top folder, or the reason it has none.
+//! * `refs`: branches, the current one and a base to suggest ([`leeway_core::git::Refs`]).
+//! * `compare {base, target, merge_base}`: the files that differ ([`leeway_core::git::Compared`]). `target` is a
+//!   revision, `:worktree` or `:index`; `merge_base` (true when left out) starts the diff where the two sides
+//!   parted, as a pull request does.
+//! * `file {base, target, merge_base, path, old_path, context, untracked}`: one file's diff as numbered lines
+//!   ([`leeway_core::git::FileDiff`]).
+
+use crate::backend::Backend;
+use leeway_core::git::{self, Repo};
+use leeway_core::project::Folder;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+type Res<T> = Result<T, String>;
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Args {
+    folder: Option<String>,
+    base: String,
+    target: String,
+    merge_base: Option<bool>,
+    path: String,
+    old_path: Option<String>,
+    context: Option<u32>,
+    untracked: bool,
+}
+
+fn e(err: anyhow::Error) -> String {
+    format!("{err:#}")
+}
+
+/// `folder` as one of `allowed`, resolved; the first of them when it is left out.
+pub fn pick_folder(allowed: &[PathBuf], folder: Option<&str>) -> Res<PathBuf> {
+    let Some(want) = folder.map(str::trim).filter(|f| !f.is_empty()) else {
+        return allowed.first().cloned().ok_or_else(|| "this session has no folder".to_string());
+    };
+    let want_c = std::fs::canonicalize(want).map_err(|_| format!("{want} doesn't exist"))?;
+    allowed
+        .iter()
+        .find(|a| std::fs::canonicalize(a).map(|a| a == want_c).unwrap_or(false))
+        .cloned()
+        .ok_or_else(|| format!("{want} is not one of this session's folders"))
+}
+
+fn host_and_dir(folder: &Path) -> (Box<dyn git::Host>, String) {
+    git::host_for(&Folder::local(folder))
+}
+
+pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
+    let a: Args = serde_json::from_value(if args.is_null() { json!({}) } else { args.clone() }).map_err(|e| format!("bad arguments: {e}"))?;
+    let allowed = backend.session_folders()?;
+    if action == "folders" {
+        let rows: Vec<Value> = allowed
+            .iter()
+            .map(|f| {
+                let (host, dir) = host_and_dir(f);
+                match Repo::new(host.as_ref(), dir).root() {
+                    Ok(root) => json!({"path": f, "root": root, "host": host.label()}),
+                    Err(err) => json!({"path": f, "root": null, "host": host.label(), "error": e(err)}),
+                }
+            })
+            .collect();
+        return Ok(Value::Array(rows));
+    }
+    let folder = pick_folder(&allowed, a.folder.as_deref())?;
+    let (host, dir) = host_and_dir(&folder);
+    let root = Repo::new(host.as_ref(), dir).root().map_err(e)?;
+    let repo = Repo::new(host.as_ref(), root);
+    let to = |v: Result<Value, serde_json::Error>| v.map_err(|e| e.to_string());
+    let merge_base = a.merge_base.unwrap_or(true);
+    match action {
+        "refs" => {
+            let mut v = to(serde_json::to_value(repo.refs().map_err(e)?))?;
+            v["folder"] = json!(folder);
+            Ok(v)
+        }
+        "compare" => to(serde_json::to_value(repo.compare(&a.base, &a.target, merge_base).map_err(e)?)),
+        "file" => to(serde_json::to_value(
+            repo.file_diff(&a.base, &a.target, merge_base, &a.path, a.old_path.as_deref(), a.context.unwrap_or(3), a.untracked).map_err(e)?,
+        )),
+        other => Err(format!("unknown review action {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_sessions_folders_can_be_read() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let allowed = vec![a.path().to_path_buf(), b.path().to_path_buf()];
+        assert_eq!(pick_folder(&allowed, None).unwrap(), a.path());
+        assert_eq!(pick_folder(&allowed, Some(&b.path().display().to_string())).unwrap(), b.path());
+        let sneaky = format!("{}/../{}", a.path().display(), other.path().file_name().unwrap().to_string_lossy());
+        assert!(pick_folder(&allowed, Some(&other.path().display().to_string())).is_err());
+        assert!(pick_folder(&allowed, Some(&sneaky)).is_err());
+        assert!(pick_folder(&[], None).is_err());
+    }
+}

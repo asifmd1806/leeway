@@ -243,6 +243,9 @@ enum Cmd {
         /// Only say what that computer is and whether the version is installed.
         #[arg(long)]
         check: bool,
+        /// Start Leeway there with these arguments after installing it, in the same connection (for example `acp`).
+        #[arg(last = true)]
+        args: Vec<String>,
     },
 }
 
@@ -546,7 +549,14 @@ fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
 
 /// `leeway serve`: the web app, with sessions built like the CLI's (compiled-in plugins, plugin folders, MCP).
 /// `leeway remote HOST`: check or install this version of Leeway on another computer.
-fn remote(target: &str, version: Option<&str>, url: Option<&str>, copy: bool, check: bool) -> anyhow::Result<i32> {
+fn remote(
+    target: &str,
+    version: Option<&str>,
+    url: Option<&str>,
+    copy: bool,
+    check: bool,
+    args: &[String],
+) -> anyhow::Result<i32> {
     use leeway_host::install;
     let Some(version) = version.or(install::release()) else {
         anyhow::bail!("this Leeway was built from source, so it has no release to install; pass --version");
@@ -561,6 +571,12 @@ fn remote(target: &str, version: Option<&str>, url: Option<&str>, copy: bool, ch
         return Ok(0);
     }
     let url = install::download_url(url.unwrap_or(install::DEFAULT_DOWNLOADS), version);
+    if !args.is_empty() && !copy {
+        // One connection: download when missing, then run it with this terminal's input and output.
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let status = install::start(target, version, &url, &args)?.status()?;
+        return Ok(status.code().unwrap_or(1));
+    }
     let program = if copy {
         let kind = install::copyable()
             .ok_or_else(|| anyhow::anyhow!("--copy needs a static Linux or a macOS build of Leeway on this computer"))?;
@@ -569,8 +585,12 @@ fn remote(target: &str, version: Option<&str>, url: Option<&str>, copy: bool, ch
         None
     };
     let path = install::ensure(target, version, Some(&url), program.as_ref().map(|(b, k)| (b.as_slice(), *k)))?;
-    println!("Leeway {version} is on {target} at {path}");
-    Ok(0)
+    if args.is_empty() {
+        println!("Leeway {version} is on {target} at {path}");
+        return Ok(0);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    Ok(install::start(target, version, &url, &args)?.status()?.code().unwrap_or(1))
 }
 
 fn serve(port: u16, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
@@ -785,8 +805,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         Some(Cmd::Logout { service }) => return Ok(login::logout(service)),
         Some(Cmd::Serve { port, no_browser }) => return serve(*port, *no_browser, cli.plugins.clone()),
-        Some(Cmd::Remote { target, version, url, copy, check }) => {
-            return remote(target, version.as_deref(), url.as_deref(), *copy, *check)
+        Some(Cmd::Remote { target, version, url, copy, check, args }) => {
+            return remote(target, version.as_deref(), url.as_deref(), *copy, *check, args)
         }
         Some(Cmd::Config) => {
             println!("{}", serde_json::to_string_pretty(&new_config(&cli)?)?);
@@ -1065,6 +1085,10 @@ mod tests {
         assert!(matches!(
             Cli::parse_from(["leeway", "remote", "box", "--copy"]).command,
             Some(Cmd::Remote { ref target, copy: true, check: false, .. }) if target == "box"
+        ));
+        assert!(matches!(
+            Cli::parse_from(["leeway", "remote", "box", "--", "acp", "--allow-all"]).command,
+            Some(Cmd::Remote { ref args, .. }) if args == &["acp", "--allow-all"]
         ));
         assert!(login::other_service("anthropic").unwrap().contains("does not allow"));
         assert!(login::other_service("gcloud").unwrap().contains("application-default login"));

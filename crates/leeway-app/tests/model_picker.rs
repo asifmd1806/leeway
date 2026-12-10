@@ -41,6 +41,7 @@ fn pick_a_model_before_and_between_turns() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
+    std::env::set_var("LEEWAY_MODELS_DEV_URL", "off");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(
         home.join("config.json"),

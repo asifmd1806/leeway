@@ -34,6 +34,7 @@ fn add_test_pick_adjust_and_remove_providers() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
+    std::env::set_var("LEEWAY_MODELS_DEV_URL", "off");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.json"), r#"{"provider":"anthropic","undo_files":false}"#).unwrap();
     let base = serve();
@@ -42,6 +43,12 @@ fn add_test_pick_adjust_and_remove_providers() {
     let backend = Backend::new(leeway_app::standard_registry(Vec::new), vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| backend.call(cmd, args);
     let find = |info: &Value, name: &str| info["providers"].as_array().unwrap().iter().find(|p| p["name"] == name).cloned();
+
+    // A fresh setup lists no provider, not even the default model's or a cloud one, and the model picker offers only
+    // the open session's model.
+    let fresh = call("get_app_info", json!({})).unwrap();
+    let listed: Vec<&Value> = fresh["providers"].as_array().unwrap().iter().filter(|p| p["listed"] == true).collect();
+    assert!(listed.is_empty(), "{listed:?}");
 
     let entry = json!({"type": "openai-chat", "label": "Acme gateway", "api_base": base, "headers": {"X-Team": "search"}});
     // Testing reads the unsaved key and headers, and says why it fails without them.

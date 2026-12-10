@@ -1,11 +1,10 @@
 // Settings > Providers: the providers the person has set up, a page for each, and a way to add more.
 //
-// The list shows only providers with settings of their own, a key or a sign-in, or that the default model or a tier
-// uses. "Add provider" offers a custom endpoint (any address that speaks the OpenAI or Anthropic API) and the services
+// The list shows only providers the person added: settings of their own, or a key or sign-in saved for that provider. "Add provider" offers a custom endpoint (any address that speaks the OpenAI or Anthropic API) and the services
 // Leeway knows; both open one form: name, the API it speaks, base URL, key, extra headers, and whether to discover the
 // models or enter them by hand. Everything here is written to `providers.NAME` in config.json at once, keys to Leeway's
-// key store. On a provider's page, ticked models are the ones the message box's picker offers. Making a model the
-// default for new sessions or giving it to a subagent tier are form fields, saved with Save.
+// key store. On a provider's page, ticked models are the ones the message box's picker offers, and opening a model
+// shows its details.
 import { ArrowLeft, Brain, ChevronDown, ChevronRight, Eye, Globe, Lock, LockOpen, Pencil, Plus, RefreshCw, Search, Trash2, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -16,12 +15,12 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { AppInfo, ModelDetail, ModelList, OwnModel, ProviderInfo, TierName } from "@/lib/types";
+import type { AppInfo, ModelDetail, ModelList, OwnModel, ProviderInfo } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { toast } from "@/store/toast";
-import { TIERS, type Form } from "./form";
+import type { Form } from "./form";
 import { providerName, providerStatus } from "./ModelPane";
-import { Help } from "./parts";
+import { Help, NoProviders } from "./parts";
 import { resetProviderPage, useProviderPage } from "./sections";
 
 function size(n?: number | null) {
@@ -66,6 +65,10 @@ function signInText(p: ProviderInfo) {
       return "Google Cloud sign-in";
     case "bedrock":
       return "AWS sign-in or a key";
+    case "anthropic":
+      return "Claude models, API key";
+    case "openai-responses":
+      return "GPT models, API key";
   }
   if (p.auth === "account") return "Sign in with ChatGPT";
   if (p.auth === "optional-key") return "This computer, no key";
@@ -160,7 +163,7 @@ function ProviderList({ info }: { info: AppInfo }) {
   const { watch } = useFormContext<Form>();
   const current = watch("provider");
   const listed = info.providers
-    .filter((p) => p.listed || p.name === current)
+    .filter((p) => p.listed)
     .sort((a, b) => Number(b.name === current) - Number(a.name === current) || providerName(a).localeCompare(providerName(b)));
   return (
     <div className="flex flex-col gap-3">
@@ -169,10 +172,12 @@ function ProviderList({ info }: { info: AppInfo }) {
           Your providers
           <span className="font-normal text-text-3">{listed.length}</span>
         </h3>
-        <Button size="sm" variant="primary" onClick={() => useProviderPage.setState({ adding: true })}>
-          <Plus />
-          Add provider
-        </Button>
+        {listed.length > 0 && (
+          <Button size="sm" variant="primary" onClick={() => useProviderPage.setState({ adding: true })}>
+            <Plus />
+            Add provider
+          </Button>
+        )}
       </div>
       {listed.length ? (
         <div className="flex flex-col overflow-hidden rounded-md border border-border">
@@ -181,12 +186,8 @@ function ProviderList({ info }: { info: AppInfo }) {
           ))}
         </div>
       ) : (
-        <p className="m-0 rounded-md border border-dashed border-border-strong px-4 py-6 text-center text-[13px] text-text-2">No providers set up yet.</p>
+        <NoProviders then="like OpenAI, Anthropic or your company's own endpoint" />
       )}
-      <Help>
-        Only the providers you've set up show here. <strong className="font-semibold text-text">Add provider</strong> has the rest: OpenAI, Gemini, Azure, Vertex,
-        Groq and others, or any endpoint of your own, like a company gateway.
-      </Help>
     </div>
   );
 }
@@ -207,12 +208,12 @@ function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; cur
       className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.9fr)_16px] items-center gap-4 border-b border-border bg-bg px-4 py-3 text-left last:border-b-0 hover:bg-surface max-sm:grid-cols-[1fr_16px]"
     >
       <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate text-[13.5px] font-semibold" title={providerName(p)}>{providerName(p)}</span>
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-[13.5px] font-semibold">{providerName(p)}</span>
+          <code className="truncate font-code text-[11.5px] text-text-3">{p.name}</code>
           {current && <Tag>Default</Tag>}
           {p.custom && <Tag>Custom</Tag>}
         </span>
-        <code className="truncate font-code text-[11.5px] text-text-3">{p.name}</code>
       </span>
       <code className="truncate font-code text-[12px] text-text-2 [font-variant-ligatures:none] max-sm:hidden" title={p.api_base || undefined}>
         {host(p.api_base) || "from your cloud settings"}
@@ -231,14 +232,12 @@ function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; cur
 
 function AddProvider({ info }: { info: AppInfo }) {
   const [query, setQuery] = useState("");
-  const { watch } = useFormContext<Form>();
-  const current = watch("provider");
   // openai-chat with no address of its own is what a custom endpoint makes, so it isn't offered twice.
-  const known = info.providers.filter((p) => !p.custom && !p.listed && p.name !== current && p.name !== "openai-chat");
-  const added = info.providers.filter((p) => !p.custom && (p.listed || p.name === current));
+  const known = info.providers.filter((p) => !p.custom && !p.listed && p.name !== "openai-chat");
+  const added = info.providers.filter((p) => !p.custom && p.listed);
   const q = query.trim().toLowerCase();
   const shown = known
-    .filter((p) => !q || providerName(p).toLowerCase().includes(q) || p.name.includes(q))
+    .filter((p) => !q || `${providerName(p)} ${p.name} ${signInText(p)}`.toLowerCase().includes(q))
     .sort((a, b) => providerName(a).localeCompare(providerName(b)));
   const pick = (name: string | null) => useProviderPage.setState({ adding: false, form: { name } });
   const names = added.map(providerName);
@@ -539,11 +538,11 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
 // ---- one provider ---------------------------------------------------------------------------------------------------
 
 function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
-  const { watch, setValue } = useFormContext<Form>();
+  const { watch } = useFormContext<Form>();
   const [list, setList] = useState<ModelList | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
-  const [only, setOnly] = useState<"all" | "picked">("all");
+  const [only, setOnly] = useState<"popular" | "all" | "picked">("popular");
   const [open, setOpen] = useState<string | null>(null);
   const [extra, setExtra] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -551,8 +550,6 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
   const st = shortStatus(p, info);
   const long = providerStatus(p, info).text;
   const defaultProvider = watch("provider");
-  const defaultModel = watch("model").trim();
-  const tiers = { fast: watch("tier_fast"), standard: watch("tier_standard"), deep: watch("tier_deep") } as Record<TierName, string>;
   const picked = pickerOf(p);
   // A provider whose API can't list its models shows the ones Leeway knows, as discovery would.
   const manual = !!p.lists_models && !p.discover;
@@ -578,12 +575,17 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.name, p.discover, p.api_base, JSON.stringify(p.headers), JSON.stringify(p.own_models)]);
 
+  // A gateway's catalog (OpenRouter's has hundreds) opens on the popular models; a search looks through all of them.
+  const top = useMemo(() => popular(list?.models || [], picked), [list, picked]);
+  const view = top ? only : only === "popular" ? "all" : only;
   const models = useMemo(() => {
     const q = query.trim().toLowerCase();
     let all = list?.models || [];
-    if (only === "picked") all = all.filter((m) => picked.includes(m.id));
-    return q ? all.filter((m) => m.id.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q)) : all;
-  }, [list, query, only, picked]);
+    if (q) return all.filter((m) => m.id.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q));
+    if (view === "picked") all = all.filter((m) => picked.includes(m.id));
+    if (view === "popular" && top) all = top;
+    return all;
+  }, [list, query, view, picked, top]);
 
   const update = async (entry: Record<string, unknown>) => {
     try {
@@ -613,17 +615,6 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
     }
   };
 
-  const isDefault = (id: string) => defaultProvider === p.name && (defaultModel || p.default_model) === id;
-  const tiersOf = (id: string) => TIERS.filter((t) => tiers[t.id] === `${p.name}/${id}`).map((t) => t.label);
-  const useForNew = (id: string) => {
-    setValue("provider", p.name, { shouldDirty: true });
-    setValue("model", id, { shouldDirty: true });
-    toast(`New sessions will start with ${p.name}/${id} once you save.`);
-  };
-  const useForTier = (tier: TierName, id: string) => {
-    setValue(`tier_${tier}`, `${p.name}/${id}`, { shouldDirty: true });
-    toast(`${TIERS.find((t) => t.id === tier)?.label} subagents will run on ${p.name}/${id} once you save.`);
-  };
   const headerCount = Object.keys(p.headers || {}).length;
   const isTheDefault = defaultProvider === p.name;
 
@@ -709,7 +700,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
                 <input
                   type="search"
                   className="field w-full py-[6px] pl-8 text-[12.5px] text-text"
-                  placeholder={`Filter ${list?.models.length || ""} models`.replace("  ", " ")}
+                  placeholder={top ? `Search all ${list?.models.length} models` : `Filter ${list?.models.length || ""} models`.replace("  ", " ")}
                   aria-label="Filter models"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -718,11 +709,12 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
               </label>
               <Segmented
                 label="Which models to show"
-                value={only}
+                value={view}
                 onChange={setOnly}
                 options={[
-                  { value: "all", label: "All" },
-                  { value: "picked", label: `In the picker ${picked.length}` },
+                  ...(top ? [{ value: "popular" as const, label: "Popular" }] : []),
+                  { value: "all" as const, label: top ? `All ${list?.models.length}` : "All" },
+                  { value: "picked" as const, label: `In the picker ${picked.length}` },
                 ]}
               />
             </div>
@@ -744,15 +736,11 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
                   picked={picked.includes(m.id)}
                   onPick={() => togglePick(m.id)}
                   open={open === m.id}
-                  isDefault={isDefault(m.id)}
-                  tiers={tiersOf(m.id)}
                   onToggle={() => setOpen(open === m.id ? null : m.id)}
-                  onUse={() => useForNew(m.id)}
-                  onTier={(t) => useForTier(t, m.id)}
                 />
               ))}
               {list && !models.length && (
-                <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">{query || only === "picked" ? "No model matches." : "No models known yet."}</p>
+                <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">{query || view === "picked" ? "No model matches." : "No models known yet."}</p>
               )}
               <div className="flex items-center gap-2 border-t border-border bg-side px-3.5 py-2">
                 <span className="shrink-0 text-[12.5px] text-text-3">Not listed?</span>
@@ -777,8 +765,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
               </div>
             </div>
             <Help>
-              Ticked models show in the message box's model picker. Untick all to hide {providerName(p)} from the picker. Open a model for its details, or to make it
-              the default for new sessions.
+              Ticked models show in the message box's model picker. Untick all to hide {providerName(p)} from the picker. Open a model for its details.
             </Help>
           </>
         )}
@@ -969,27 +956,7 @@ function Abilities({ m }: { m: ModelDetail }) {
   );
 }
 
-function ModelRow({
-  m,
-  open,
-  isDefault,
-  tiers,
-  onToggle,
-  onUse,
-  onTier,
-  picked,
-  onPick,
-}: {
-  m: ModelDetail;
-  picked: boolean;
-  onPick: () => void;
-  open: boolean;
-  isDefault: boolean;
-  tiers: string[];
-  onToggle: () => void;
-  onUse: () => void;
-  onTier: (t: TierName) => void;
-}) {
+function ModelRow({ m, open, onToggle, picked, onPick }: { m: ModelDetail; picked: boolean; onPick: () => void; open: boolean; onToggle: () => void }) {
   const price = m.price_per_million;
   return (
     <div className="border-b border-border bg-bg last:border-b-0">
@@ -1008,10 +975,6 @@ function ModelRow({
           <span className="truncate font-code text-[12.5px]" title={m.id}>
             {m.id}
           </span>
-          {isDefault && <Tag>Default</Tag>}
-          {tiers.map((t) => (
-            <Tag key={t}>{t}</Tag>
-          ))}
         </span>
         <span className="text-right tabular-nums text-text-2">{size(m.context_window) || "–"}</span>
         <span className="text-right tabular-nums text-text-2 max-sm:hidden">{size(m.max_output_tokens) || "–"}</span>
@@ -1040,24 +1003,33 @@ function ModelRow({
             <Fact k="Reasons" v={yes(m.reasoning)} />
             <Fact k="Calls tools" v={yes(m.tools)} />
             <Fact k="Reads images" v={yes(m.vision)} />
-            {!!m.sources?.length && <Fact k="Details from" v={m.sources.join(", ")} />}
+            {!!m.sources?.length && <Fact k="Details from" v={m.sources.map(sourceName).join(", ")} />}
           </dl>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant={isDefault ? "outline" : "primary"} disabled={isDefault} onClick={onUse}>
-              {isDefault ? "Default for new sessions" : "Use for new sessions"}
-            </Button>
-            <span className="ml-2 text-[12px] text-text-3">Run subagents on it:</span>
-            {TIERS.map((t) => (
-              <Button key={t.id} size="sm" variant="ghost" disabled={tiers.includes(t.label)} onClick={() => onTier(t.id)} title={t.help}>
-                {t.label}
-              </Button>
-            ))}
-          </div>
         </div>
       )}
     </div>
   );
 }
+
+// The makers whose models a gateway's popular view starts with, most used first.
+const MAKERS = ["anthropic", "openai", "google", "x-ai", "deepseek", "qwen", "moonshotai", "z-ai", "mistralai", "meta-llama"];
+
+// The popular part of a long gateway list (model ids written maker/model): the ticked models, then each well-known
+// maker's newest few. Null for a list short enough to show whole, or one that isn't a gateway's.
+function popular(all: ModelDetail[], picked: string[]): ModelDetail[] | null {
+  if (all.length <= 40 || all.filter((m) => m.id.includes("/")).length < all.length / 2) return null;
+  const out = all.filter((m) => picked.includes(m.id));
+  for (const maker of MAKERS) {
+    const mine = all
+      .filter((m) => m.id.startsWith(`${maker}/`) && !m.id.endsWith(":free") && !out.includes(m))
+      .sort((a, b) => (b.created || 0) - (a.created || 0));
+    out.push(...mine.slice(0, 3));
+  }
+  return out;
+}
+
+// Where a model's details came from, in words.
+const sourceName = (s: string) => ({ api: "the provider's API", "built-in": "Leeway", config: "your settings" })[s] || s;
 
 function Fact({ k, v }: { k: string; v: ReactNode }) {
   return (

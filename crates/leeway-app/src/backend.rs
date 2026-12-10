@@ -493,6 +493,15 @@ pub struct Backend {
 }
 
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
+/// Whether `provider` was set up in Leeway itself: its own key saved in Leeway's key store, or, for a plan, signed in.
+/// The bare Chat Completions provider shares OpenAI's key, so that key adds only OpenAI.
+fn set_up_here(probe: &Registry, keys: &KeyStore, provider: &str, signed_in: bool) -> bool {
+    if auth_of(probe, provider) == "account" {
+        return signed_in;
+    }
+    provider != "openai-chat" && probe.provider_meta(provider).and_then(|m| m.key_env).is_some_and(|env| keys.has(&env))
+}
+
 fn auth_of(probe: &Registry, provider: &str) -> String {
     match probe.provider_meta(provider) {
         Some(m) if !m.auth.is_empty() => m.auth,
@@ -658,7 +667,6 @@ impl Backend {
         let keys = self.keys.lock().map_err(err)?;
         let entries = catalog::provider_entries(&cfg);
         let names = probe.provider_names();
-        let tiered: Vec<String> = Tier::ALL.into_iter().map(|t| catalog::resolve_tier(&cfg, t, &names)).filter(|c| c.assigned).map(|c| c.provider).collect();
         let signed_in = account_info(false).signed_in;
         let providers: Vec<ProviderInfo> = probe
             .provider_names()
@@ -670,14 +678,9 @@ impl Backend {
                 let entry = entries.iter().find(|e| e.name == name);
                 let hidden = cfg.providers.get(&name).and_then(|v| v.get("hidden")).and_then(Value::as_bool) == Some(true);
                 let added = entry.is_some() && !hidden;
-                let auth = auth_of(&probe, &name);
-                let ready = match auth.as_str() {
-                    "account" => signed_in,
-                    "key" | "cloud" => settings::key_status(&keys, &key_env) != "missing",
-                    _ => false,
-                };
-                let used = name == cfg.provider || tiered.contains(&name);
-                let listed = used || (!hidden && (added || ready));
+                // Listed once the person set it up in Leeway: settings of its own, a key saved here or a sign-in.
+                // A key in the environment or cloud credentials alone don't add a provider.
+                let listed = !hidden && (added || set_up_here(&probe, &keys, &name, signed_in));
                 let discover = meta.lists_models && entry.and_then(|e| e.list_models) != Some(false);
                 ProviderInfo {
                     model_count: if listed && discover { catalog::read_cache(&name).map(|(l, _)| l.len()) } else { None },
@@ -704,7 +707,7 @@ impl Backend {
                         .unwrap_or_default(),
                     label: if meta.label.is_empty() { name.clone() } else { meta.label },
                     default_model: probe.provider_factory(&name).and_then(|f| f.default_model().map(str::to_string)),
-                    auth,
+                    auth: auth_of(&probe, &name),
                     key: settings::key_status(&keys, &key_env),
                     key_env,
                     api_base: if name == cfg.provider { cfg.api_base.clone().or(meta.api_base) } else { meta.api_base },
@@ -1509,11 +1512,23 @@ impl Backend {
         let Ok(cfg) = self.new_config(&s, cwd) else { return out };
         let Ok(probe) = (self.registry)(&cfg, cwd, Use::Probe) else { return out };
         let names = probe.provider_names();
+        let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+        let signed_in = account_info(false).signed_in;
+        let entries = catalog::provider_entries(&cfg);
+        // Only providers the person added offer models; the open session's own model is always there.
+        let added: Vec<String> = names
+            .iter()
+            .filter(|n| cfg.providers.get(n.as_str()).and_then(|v| v.get("hidden")).and_then(Value::as_bool) != Some(true))
+            .filter(|n| entries.iter().any(|e| &e.name == *n) || set_up_here(&probe, &keys, n, signed_in))
+            .cloned()
+            .collect();
         let mut rest = vec![ModelChoice::new(&cfg.provider, &cfg.model)];
+        // config.json's own `models` list is the person's pick, whatever is added.
+        let mut listed = vec![];
         if let Some(list) = cfg.extra.get("models").and_then(Value::as_array) {
             for v in list.iter().filter_map(Value::as_str) {
                 if let Some((p, m)) = v.split_once('/') {
-                    rest.push(ModelChoice::new(p, m));
+                    listed.push(ModelChoice::new(p, m));
                 }
             }
         }
@@ -1524,13 +1539,7 @@ impl Backend {
                 rest.push(ModelChoice::new(&c.provider, &c.model));
             }
         }
-        let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
-        let signed_in = || account_info(false).signed_in;
-        let entries = catalog::provider_entries(&cfg);
-        for name in &names {
-            if cfg.providers.get(name).and_then(|v| v.get("hidden")).and_then(Value::as_bool) == Some(true) {
-                continue;
-            }
+        for name in &added {
             // The models the person ticked for the picker in Settings > Providers.
             if let Some(ids) = entries.iter().find(|e| &e.name == name).and_then(|e| e.picker.as_ref()) {
                 for id in ids {
@@ -1538,18 +1547,14 @@ impl Backend {
                 }
                 continue;
             }
-            let ready = match auth_of(&probe, name).as_str() {
-                "key" => settings::key_status(&keys, &provider_key_env(&probe, name, None)) != "missing",
-                "account" => signed_in(),
-                _ => false,
-            };
             if let Some(m) = probe.provider_factory(name).and_then(|f| f.default_model().map(str::to_string)) {
-                if ready {
-                    rest.push(ModelChoice::new(name, &m));
-                }
+                rest.push(ModelChoice::new(name, &m));
             }
         }
-        rest.retain(|c| !c.model.trim().is_empty() && names.contains(&c.provider));
+        rest.retain(|c| added.contains(&c.provider));
+        listed.retain(|c| names.contains(&c.provider));
+        rest.extend(listed);
+        rest.retain(|c| !c.model.trim().is_empty());
         rest.sort_by(|a, b| (&a.provider, &a.model).cmp(&(&b.provider, &b.model)));
         for c in rest {
             if !out.iter().any(|o| o.value == c.value) {
@@ -1580,6 +1585,8 @@ impl Backend {
             cfg.request_extra = None;
             cfg.headers.clear();
         }
+        // Prices and sizes the provider's own list leaves out come from models.dev's catalog; offline, the cached copy.
+        let _ = leeway_providers::models::refresh_models_dev(refresh);
         let list = catalog::models(&probe, &cfg, provider, if refresh { Fetch::Always } else { Fetch::IfStale }).map_err(err)?;
         Ok(json!({
             "provider": list.provider,

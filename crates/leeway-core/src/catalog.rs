@@ -9,6 +9,9 @@
 //!    answer is cached in `~/.leeway/cache/models/PROVIDER.json` for a day.
 //! 3. The person's own entries under `providers.NAME.models` in config.json, which win over both.
 //!
+//! What the provider's API and Leeway's notes leave out (most APIs, OpenAI's among them, give no prices) is filled
+//! from models.dev's public catalog ([`models_dev_info`]), cached in `~/.leeway/cache/models.dev.json` for a day.
+//!
 //! The same file holds the model tiers ([`ModelTiers`]): the models a subagent runs on when the main agent asks for
 //! a fast, standard or deep-thinking one.
 
@@ -195,6 +198,139 @@ pub fn known(model: &str) -> ModelInfo {
         m.sources.push("built-in".into());
     }
     m
+}
+
+// ---- models.dev ------------------------------------------------------------------------------------------------
+
+/// Where models.dev's catalog is cached, as Leeway reads it: `{"fetched_at": .., "providers": {ID: [ModelInfo]}}`.
+pub fn models_dev_path() -> PathBuf {
+    crate::config::home().join("cache").join("models.dev.json")
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct ModelsDev {
+    fetched_at: f64,
+    providers: std::collections::BTreeMap<String, Vec<ModelInfo>>,
+}
+
+/// Read models.dev's `api.json` (`{PROVIDER: {"models": {ID: {"name", "cost": {"input", "output", "cache_read",
+/// "cache_write"}, "limit": {"context", "output"}, "reasoning", "tool_call", "attachment", "modalities"}}}}`, prices
+/// in USD per million tokens) into each provider's models.
+pub fn parse_models_dev(v: &Value) -> std::collections::BTreeMap<String, Vec<ModelInfo>> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(providers) = v.as_object() else { return out };
+    for (pid, p) in providers {
+        let Some(models) = p.get("models").and_then(Value::as_object) else { continue };
+        let mut list = vec![];
+        for (key, m) in models {
+            let id = m.get("id").and_then(Value::as_str).unwrap_or(key);
+            let mut info = ModelInfo::new(id);
+            info.name = str_of(m, "name").filter(|n| n != id);
+            if let Some(l) = m.get("limit") {
+                info.context_window = l.get("context").and_then(Value::as_u64).filter(|n| *n > 0);
+                info.max_output_tokens = l.get("output").and_then(Value::as_u64).filter(|n| *n > 0);
+            }
+            info.reasoning = m.get("reasoning").and_then(Value::as_bool);
+            info.tools = m.get("tool_call").and_then(Value::as_bool);
+            let images = m.pointer("/modalities/input").and_then(Value::as_array).map(|a| a.iter().any(|x| x == "image"));
+            info.vision = images.or_else(|| m.get("attachment").and_then(Value::as_bool));
+            if let Some(c) = m.get("cost") {
+                let mut prices = json!({});
+                for (from, to) in [("input", "input"), ("output", "output"), ("cache_read", "cached_input"), ("cache_write", "cache_write")] {
+                    if let Some(n) = c.get(from).and_then(num) {
+                        prices[to] = json!(n);
+                    }
+                }
+                info.pricing = per_million(&prices);
+            }
+            list.push(info);
+        }
+        out.insert(pid.clone(), list);
+    }
+    out
+}
+
+/// Keep models.dev's catalog (its parsed `api.json`), fetched at `fetched_at`.
+pub fn write_models_dev(raw: &Value, fetched_at: f64) -> anyhow::Result<()> {
+    let providers = parse_models_dev(raw);
+    anyhow::ensure!(!providers.is_empty(), "models.dev's answer had no providers");
+    let path = models_dev_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, serde_json::to_string(&ModelsDev { fetched_at, providers })?)?;
+    *MODELS_DEV.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    Ok(())
+}
+
+/// When the cached catalog was fetched, if there is one.
+pub fn models_dev_fetched_at() -> Option<f64> {
+    with_models_dev(|c| c.fetched_at)
+}
+
+// The cached catalog, read once per change of the file.
+type Loaded = Option<(Option<std::time::SystemTime>, PathBuf, std::sync::Arc<ModelsDev>)>;
+static MODELS_DEV: std::sync::Mutex<Loaded> = std::sync::Mutex::new(None);
+
+fn with_models_dev<T>(f: impl FnOnce(&ModelsDev) -> T) -> Option<T> {
+    let path = models_dev_path();
+    let modified = std::fs::metadata(&path).ok()?.modified().ok();
+    let mut slot = MODELS_DEV.lock().unwrap_or_else(|e| e.into_inner());
+    let stale = !matches!(&*slot, Some((m, p, _)) if *m == modified && *p == path);
+    if stale {
+        let c: ModelsDev = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+        *slot = Some((modified, path, std::sync::Arc::new(c)));
+    }
+    slot.as_ref().map(|(_, _, c)| f(c))
+}
+
+/// models.dev's names for Leeway's built-in providers and presets.
+fn models_dev_ids(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "openai-responses" | "openai-chat" | "chatgpt" => &["openai"],
+        "anthropic" => &["anthropic"],
+        "bedrock" => &["amazon-bedrock"],
+        "vertex" => &["google-vertex", "google-vertex-anthropic"],
+        "azure-openai" => &["azure"],
+        "gemini" => &["google"],
+        "deepseek" => &["deepseek"],
+        "xai" => &["xai"],
+        "mistral" => &["mistral"],
+        "groq" => &["groq"],
+        "together" => &["togetherai"],
+        "fireworks" => &["fireworks-ai"],
+        "openrouter" => &["openrouter"],
+        _ => &[],
+    }
+}
+
+/// The model makers' own lists, searched for a model a gateway or a custom endpoint serves under its usual name.
+const MAKERS: &[&str] = &["openai", "anthropic", "google", "deepseek", "xai", "mistral", "moonshotai", "zai", "alibaba"];
+
+/// What models.dev's cached catalog says of `model` as `provider` serves it: its own list first, then the model
+/// makers' lists under the model's usual name (for a gateway or a custom endpoint). None for Ollama and LM Studio,
+/// whose models run on this computer, or when nothing matches or nothing is cached.
+pub fn models_dev_info(provider: &str, model: &str) -> Option<ModelInfo> {
+    if matches!(provider, "ollama" | "lmstudio") {
+        return None;
+    }
+    with_models_dev(|c| {
+        let find = |pid: &str, id: &str| c.providers.get(pid)?.iter().find(|m| m.id.eq_ignore_ascii_case(id)).cloned();
+        for pid in models_dev_ids(provider) {
+            if let Some(m) = find(pid, model) {
+                return Some(m);
+            }
+        }
+        let slug = model.rsplit('/').next().unwrap_or(model);
+        let base = meter::base_model(model);
+        MAKERS.iter().find_map(|pid| find(pid, model).or_else(|| find(pid, slug)).or_else(|| find(pid, &base)))
+    })
+    .flatten()
+    .map(|mut m| {
+        m.id = model.to_string();
+        m
+    })
 }
 
 /// A model list as a display gets it.
@@ -419,11 +555,14 @@ pub fn assemble(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, entry: Optio
             out.push(ModelInfo::new(id));
         }
     }
-    // Leeway's notes fill only what the provider didn't say.
+    // Leeway's notes, then models.dev's catalog, fill only what the provider didn't say.
     for m in out.iter_mut() {
         let k = known(&m.id);
         if !k.sources.is_empty() {
             m.fill(&k, "built-in");
+        }
+        if let Some(d) = models_dev_info(&meta.name, &m.id) {
+            m.fill(&d, "models.dev");
         }
     }
     if let Some(e) = entry {
@@ -439,12 +578,16 @@ pub fn assemble(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, entry: Optio
 /// session and to show its context window when config.json doesn't say.
 pub fn lookup(config: &Config, provider: &str, model: &str) -> ModelInfo {
     let mut m = known(model);
+    let entry = provider_entry(config, provider);
+    if let Some(d) = models_dev_info(provider, model) {
+        m.fill(&d, "models.dev");
+    }
     if let Some((list, _)) = read_cache(provider) {
         if let Some(found) = list.iter().find(|x| x.id == model) {
             m.merge(found, "api");
         }
     }
-    if let Some(e) = provider_entry(config, provider) {
+    if let Some(e) = entry {
         if let Some(found) = e.models.iter().find(|x| x.id == model) {
             m.merge(found, "config");
         }

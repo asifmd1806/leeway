@@ -1,8 +1,33 @@
+import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Controller, useFormContext } from "react-hook-form";
+import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
+import { useApp } from "@/store/app";
 import type { Form } from "./form";
+import { useProviderPage } from "./sections";
+
+// Shown wherever models are picked before any provider has been added: one line and the way to add one.
+export function NoProviders({ then }: { then?: string }) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-md border border-dashed border-border-strong px-6 py-8 text-center">
+      <span className="text-[14px] font-semibold">No providers yet</span>
+      <span className="max-w-[420px] text-[12.5px] text-text-2">Add a provider{then ? `, ${then}` : ""}. Its models show up here once it's added.</span>
+      <Button
+        size="sm"
+        variant="primary"
+        onClick={() => {
+          useProviderPage.setState({ provider: null, adding: true, form: null });
+          useApp.setState({ settings: "providers" });
+        }}
+      >
+        <Plus />
+        Add provider
+      </Button>
+    </div>
+  );
+}
 
 export const Help = ({ children, className }: { children: ReactNode; className?: string }) => (
   <p className={cn("m-0 text-[12.5px] leading-normal text-text-2", className)}>{children}</p>

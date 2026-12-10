@@ -225,7 +225,12 @@ the meter uses for that model.
 3. `providers` in `config.json`, which wins over both.
 
 What an API gives varies: OpenRouter gives context sizes and prices, Groq and Gemini give token limits, Anthropic
-gives limits and abilities, and OpenAI gives only names. Details nobody gives show as unknown. Vertex AI, Azure OpenAI
+gives limits and abilities, and OpenAI gives only names. What is still missing is filled from
+[models.dev](https://models.dev)'s public catalog of models and prices, fetched once a day (no key, nothing about you
+is sent) and kept in `~/.leeway/cache/models.dev.json`: first the provider's own list there, then the model makers'
+lists, so a gateway or a custom endpoint serving `gpt-...` or `anthropic/claude-...` gets the maker's details. Ollama
+and LM Studio models run on your computer and get no price. Set `LEEWAY_MODELS_DEV_URL` to a copy of `api.json` (a
+company mirror, say), or to `off` to never fetch it. Details nobody gives show as unknown. Vertex AI, Azure OpenAI
 and the ChatGPT plan don't list models here, so their lists are Leeway's notes and your `config.json`.
 
 ```sh

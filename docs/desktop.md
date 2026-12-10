@@ -510,8 +510,9 @@ it in Settings > Providers.
 
 ## Providers and models
 
-Settings > Providers lists the providers you have set up: those with settings of their own, a key, a sign-in, or
-that the default model or a subagent tier uses. **Add provider** offers a custom endpoint, for any address that
+Settings > Providers lists the providers you have added in Leeway: those with settings of their own, a key saved in
+the app, or a sign-in. A key in the environment or cloud credentials alone don't add one; until something is added,
+Providers, Default model and Subagent models show **No providers yet** with **Add provider**. **Add provider** offers a custom endpoint, for any address that
 speaks the OpenAI Chat Completions, OpenAI Responses or Anthropic Messages API (a company gateway, LiteLLM, vLLM, a
 model you host), and the services Leeway knows. Both open one form:
 
@@ -531,16 +532,19 @@ with the keys saved for it, and a known service goes back off the list until you
 
 Its models come from the provider's API, kept for a day (Refresh fetches them again), or, with **Enter them
 yourself**, from a table of your own: ID, the name the picker shows, context window and price per million tokens,
-where an empty detail is filled from Leeway's notes. A model the list doesn't show can be added under it. The ticked
+where an empty detail is filled from Leeway's notes. A gateway with a long list, like OpenRouter, opens on its
+popular models (the ticked ones and each well-known maker's newest), and the search looks through the whole list. A
+model the list doesn't show can be added under it. The ticked
 models are the ones the message box's picker offers; until you tick any, it offers the provider's default model.
 The table shows context size, output limit and price per million tokens, and, when you open a model, everything known
 about it (cached and long-prompt prices, whether it reasons, calls tools and reads images, and where the details
 came from). See [Model lists](providers.md#model-lists) for where each detail comes from. Providers, keys and ticks
 are saved as you make them.
 
-From an open model, **Use for new sessions** makes it the default model, and **Fast**, **Standard** and **Deep
-thinking** pick it for a [subagent tier](subagents.md). Settings > Subagent models shows the three tiers, each with
-its model and reasoning effort. These picks are saved with the dialog's Save; a key is saved straight away.
+Settings > Default model picks the model new sessions start with, from the added providers. Settings > Subagent
+models shows the three [subagent tiers](subagents.md), each with its model, picked from the models the added providers
+offer in the picker, and its reasoning effort. These picks are saved with the dialog's Save; a key is saved straight
+away.
 
 ## Settings and keys
 

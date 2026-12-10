@@ -86,6 +86,7 @@ fn abilities(m: &ModelInfo) -> String {
 pub fn models(r: &Registry, cfg: &Config, provider: Option<&str>, model: Option<&str>, refresh: bool, json_out: bool) -> anyhow::Result<i32> {
     let provider = provider.unwrap_or(&cfg.provider);
     let fetch = if refresh { Fetch::Always } else { Fetch::IfStale };
+    let _ = leeway_providers::models::refresh_models_dev(refresh);
     let list = catalog::models(r, cfg, provider, fetch)?;
     if let Some(id) = model {
         let Some(m) = list.models.iter().find(|m| m.id == id) else {

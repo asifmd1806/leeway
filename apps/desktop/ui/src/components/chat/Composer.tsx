@@ -75,10 +75,11 @@ export function Composer() {
             }
           }}
         />
-        <div className="flex items-center gap-0.5">
+        {/* The hint goes when the message box is narrow, by its own width, since the panels beside the chat can be dragged wider. */}
+        <div className="@container/composer flex items-center gap-0.5">
           <PermissionPicker />
           <span className="flex-1" />
-          <span className="mr-2 text-[11.5px] text-text-3 max-[860px]:hidden">Enter to send, Shift+Enter for a new line</span>
+          <span className="mr-2 text-[11.5px] text-text-3 @max-[600px]/composer:hidden">Enter to send, Shift+Enter for a new line</span>
           {worker ? <ModelPicker /> : null}
           {busy ? (
             <Tip label="Stop this turn">

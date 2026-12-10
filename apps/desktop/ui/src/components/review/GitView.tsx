@@ -143,7 +143,7 @@ function Commits({ folder, tick, current, isOn, onPick }: { folder: string | nul
   };
   const branches = refs?.branches || [];
   return (
-    <Section id="commits" icon={<GitCommitHorizontal />} title="Commits" detail={shown}>
+    <Section id="commits" icon={<GitCommitHorizontal />} title="Commits" detail={shown} count={log.data?.length} more={more}>
       {branches.length > 0 && (
         <div className="px-3 pb-1.5 pt-0.5">
           <Select
@@ -212,9 +212,9 @@ function CommitRow({ c, folder, tick, open, onToggle, isOn, onPick }: { c: Commi
       {open && (
         <div className="pb-1 pl-4">
           <p className="m-0 truncate px-3 pb-0.5 pt-0.5 text-[11.5px] text-text-3">
-            {c.author}
-            {c.parents.length > 1 && ", a merge (changes against its first parent)"}
-            {!c.parents.length && ", the first commit"}
+            By {c.author}, {ago(c.date)}
+            {c.parents.length > 1 && ". A merge, shown against its first parent"}
+            {!c.parents.length && ". The first commit"}
           </p>
           <Files read={read} empty="This commit changed no files." on={(p) => isOn(sides, p)} onPick={(p) => onPick(sides, p)} />
         </div>
@@ -253,7 +253,7 @@ function CompareBranches({ folder, tick, isOn, onPick }: { folder: string | null
 }
 
 // A section that folds; whether it is folded is kept between launches.
-function Section({ id, icon, title, detail, count, children }: { id: string; icon: ReactNode; title: string; detail?: string; count?: number; children: ReactNode }) {
+function Section({ id, icon, title, detail, count, more, children }: { id: string; icon: ReactNode; title: string; detail?: string; count?: number; more?: boolean; children: ReactNode }) {
   const [folded, setFolded] = useState<boolean>(() => {
     try {
       return !!JSON.parse(localStorage.getItem(FOLD_KEY) || "{}")[id];
@@ -284,7 +284,12 @@ function Section({ id, icon, title, detail, count, children }: { id: string; ico
         <span className="shrink-0 text-[12.5px] font-semibold">{title}</span>
         {detail && <span className="min-w-0 truncate text-[12px] text-text-3">{detail}</span>}
         <span className="flex-1" />
-        {!!count && <span className="shrink-0 text-[11.5px] text-text-3">{count}</span>}
+        {!!count && (
+          <span className="shrink-0 text-[11.5px] text-text-3">
+            {count}
+            {more && "+"}
+          </span>
+        )}
       </button>
       {!folded && <div className="pb-1.5">{children}</div>}
     </section>

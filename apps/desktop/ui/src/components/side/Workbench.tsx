@@ -145,7 +145,8 @@ export function WorkbenchPanel() {
   );
 }
 
-// The open views, one tab each, in the bar; the row scrolls sideways when they don't fit. Middle-click closes one.
+// The open views, one tab each, in the bar. Tabs narrow to fit before the row scrolls sideways; two tabs with the
+// same name (two terminals in one folder) get a number after the second. Middle-click closes one.
 function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
   const row = useRef<HTMLDivElement>(null);
   // Bring the tab shown into view when it changes.
@@ -156,8 +157,10 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
   if (!tabs.length) return <span className="px-1.5 text-[12.5px] font-semibold text-text-2">Workbench</span>;
   return (
     <div ref={row} role="tablist" aria-label="Open views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
-      {tabs.map((t) => {
+      {tabs.map((t, i) => {
         const look = tabLook(t);
+        const same = tabs.slice(0, i).filter((o) => tabLook(o).label === look.label).length;
+        if (same) look.label = `${look.label} ${same + 1}`;
         const on = t.id === active?.id;
         return (
           <Tip key={t.id} label={look.tip}>
@@ -171,7 +174,7 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
               onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
               className={cn(
-                "group/tab flex h-7 max-w-[160px] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 pr-1 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+                "group/tab flex h-7 min-w-[64px] max-w-[160px] shrink cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 pr-1 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
                 on && "bg-surface-2 text-text",
               )}
             >

@@ -29,9 +29,11 @@ interface Props {
   ctx: ReviewContext;
   whole: boolean;
   onShowAll: () => void;
+  // Keep each line on one row and scroll sideways, for a narrow column where wrapping would break most lines.
+  nowrap?: boolean;
 }
 
-export function DiffView({ diff, layout, ctx, whole, onShowAll }: Props) {
+export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap }: Props) {
   const addons = useReviewAddons();
   const lang = langOf(diff.path);
   if (diff.binary) return <Note>This is a binary file, so there are no lines to show.</Note>;
@@ -41,7 +43,7 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll }: Props) {
   const cols = split ? 4 + (gutter.length ? 2 : 0) : 3 + (gutter.length ? 1 : 0);
   return (
     <div className="review-diff overflow-x-auto">
-      <table className={cn("w-full border-collapse font-code text-[var(--size-code)] leading-[1.55]", split && "table-fixed")}>
+      <table className={cn(nowrap && !split ? "w-max min-w-full" : "w-full", "border-collapse font-code text-[var(--size-code)] leading-[1.55]", split && "table-fixed")}>
         {split && (
           <colgroup>
             <col className="w-[52px]" />
@@ -72,7 +74,7 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll }: Props) {
                 {split ? (
                   <SplitRows hunk={h} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} />
                 ) : (
-                  h.lines.map((l, j) => <UnifiedRow key={j} l={l} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} />)
+                  h.lines.map((l, j) => <UnifiedRow key={j} l={l} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} nowrap={nowrap} />)
                 )}
               </Fragment>
             );
@@ -154,9 +156,10 @@ interface RowProps {
   addons: ReviewAddon[];
   gutter: ReviewAddon[];
   cols: number;
+  nowrap?: boolean;
 }
 
-function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols }: RowProps) {
+function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap }: RowProps) {
   const a = anchorOf(path, l);
   return (
     <>
@@ -164,7 +167,7 @@ function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols }: RowProps) {
         <Num n={l.old} />
         <Num n={l.new} />
         <GutterCell a={a} l={l} ctx={ctx} gutter={gutter} />
-        <td className="review-code whitespace-pre-wrap break-all pr-3 align-top">
+        <td className={cn("review-code pr-3 align-top", nowrap ? "whitespace-pre" : "whitespace-pre-wrap break-all")}>
           <span className="review-sign inline-block w-[1.4em] select-none text-center">{sign(l.kind)}</span>
           <Code l={l} lang={lang} />
         </td>

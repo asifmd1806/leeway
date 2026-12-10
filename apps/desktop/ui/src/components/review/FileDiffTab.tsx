@@ -86,7 +86,7 @@ export function FileDiffTab({ path }: { path: string }) {
             <div className="px-3 pt-2 empty:hidden">
               <Toolbars ctx={ctx} files={[f]} />
             </div>
-            <DiffView diff={state.diff} layout="unified" ctx={ctx} whole={whole} onShowAll={() => void loadFile(path, true)} />
+            <DiffView diff={state.diff} layout="unified" ctx={ctx} whole={whole} onShowAll={() => void loadFile(path, true)} nowrap />
             {addons.map((a) => {
               const node = a.afterFile?.(path, ctx);
               return node == null || node === false ? null : <div key={a.id}>{node}</div>;

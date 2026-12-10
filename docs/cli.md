@@ -123,7 +123,7 @@ Keys in the full-screen view:
 
 With prompt suggestions on (the desktop app's Settings > Session > Prompt suggestions, kept in
 `~/.leeway/desktop.json`), a likely next message shows greyed out in the empty input after each reply. It is made by
-the same model the app uses for it, by default the fast subagent model (see
+the fast subagent model, or the session's own when none is set (see
 [Desktop app](desktop.md#session-settings)). The line-by-line display has no suggestions.
 
 In the line-by-line display, Ctrl-C stops the current turn and a second press quits.

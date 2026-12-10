@@ -22,8 +22,6 @@ export interface SessionPrefs {
   transcript: Detail;
   width: Width;
   suggestions: boolean;
-  /** "" the fast subagent model (the session's when that tier has none), "session", or "provider/model". */
-  suggestion_model: string;
   titles: boolean;
   archive_after_days: number;
 }

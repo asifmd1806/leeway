@@ -13,7 +13,7 @@ import { FormSelect } from "@/components/ui/select";
 import { EFFORTS } from "./efforts";
 
 // The models a tier can run on: the ones each added provider offers in the model picker.
-export function choices(info: AppInfo): { value: string; label: string; hint?: string }[] {
+function choices(info: AppInfo): { value: string; label: string; hint?: string }[] {
   const out: { value: string; label: string; hint?: string }[] = [];
   for (const p of info.providers.filter((x) => x.listed).sort((a, b) => providerName(a).localeCompare(providerName(b)))) {
     const ids = p.picker ?? (p.default_model ? [p.default_model] : []);

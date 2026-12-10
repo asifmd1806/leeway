@@ -424,10 +424,9 @@ impl App {
 }
 
 /// The prompt-suggestion setting (the desktop app's Settings > Session), read again after each turn so a change there
-/// applies here too. None when suggestions are off.
-fn suggestion_model() -> Option<String> {
-    let s = leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).normalized();
-    s.session.suggestions.then_some(s.session.suggestion_model)
+/// applies here too.
+fn suggestions_on() -> bool {
+    leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).normalized().session.suggestions
 }
 
 const HELP: &str = "/status   tokens, cost and time so far\n/context  where the editable transcript is\n/undo     take back your last message and the file changes after it\n/compact  replace older turns with a summary\n/clear    clear the screen (the conversation is kept)\n/exit     quit\nKeys: Enter sends, Ctrl-J new line, Tab uses a suggestion, Esc interrupts, PageUp/PageDown scroll, Up recalls, Ctrl-D quits.";
@@ -475,8 +474,8 @@ fn worker(mut agent: Agent, jobs: Receiver<Job>, out: Sender<Msg>) {
         }
         let _ = out.send(Msg::Idle(status(&agent)));
         // The box is free while the guess is made; a failure only skips it.
-        if let Some(model) = replied.then(suggestion_model).flatten() {
-            if let Ok(Some(text)) = agent.suggest_next(&model) {
+        if replied && suggestions_on() {
+            if let Ok(Some(text)) = agent.suggest_next() {
                 let _ = out.send(Msg::Suggestion(text, status(&agent)));
             }
         }

@@ -90,8 +90,6 @@ pub struct Shared {
     pub mode: Mutex<Option<Mode>>,
     /// Suggest the next message after each turn (follows the setting).
     pub suggest: Arc<AtomicBool>,
-    /// The model that makes the suggestions (Settings > Session; see [`leeway_core::suggest::choose`]).
-    pub suggest_model: Arc<Mutex<String>>,
     /// Have the model name the session after its first reply (follows the setting).
     pub titles: Arc<AtomicBool>,
     /// A turn is running.
@@ -440,8 +438,7 @@ fn name(a: &mut Agent, shared: &Shared) {
 
 /// Ask for a likely next message. A failure only skips the suggestion: it is a nicety, not part of the turn.
 fn suggest(a: &mut Agent, shared: &Shared) {
-    let model = shared.suggest_model.lock().map(|m| m.clone()).unwrap_or_default();
-    if let Ok(Some(text)) = a.suggest_next(&model) {
+    if let Ok(Some(text)) = a.suggest_next() {
         let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
         (shared.emit)(UiEvent::Suggestion { text, meter });
     }

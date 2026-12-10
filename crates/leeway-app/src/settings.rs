@@ -53,9 +53,6 @@ pub struct SessionPrefs {
     /// After each turn, ask the model for a likely next message and show it in the message box.
     /// Each suggestion is a small model call, so it is off unless turned on.
     pub suggestions: bool,
-    /// The model that makes the suggestions: `""` the fast subagent tier's model (the session's own when that tier
-    /// has none), `"session"` the session's own, or `"provider/model"`.
-    pub suggestion_model: String,
     /// After the first reply, ask the model once for a short title for the session. Off keeps the first line of
     /// the first message as the title.
     pub titles: bool,
@@ -69,7 +66,6 @@ impl Default for SessionPrefs {
             transcript: "normal".into(),
             width: "medium".into(),
             suggestions: false,
-            suggestion_model: String::new(),
             titles: true,
             archive_after_days: 0,
         }
@@ -87,7 +83,6 @@ impl SessionPrefs {
             transcript: one_of(self.transcript, &["normal", "thinking", "verbose"]),
             width: one_of(self.width, &["medium", "narrow", "wide"]),
             suggestions: self.suggestions,
-            suggestion_model: self.suggestion_model.trim().to_string(),
             titles: self.titles,
             archive_after_days: if matches!(self.archive_after_days, 0 | 7 | 30 | 90) { self.archive_after_days } else { 0 },
         }
@@ -403,10 +398,10 @@ mod tests {
 
     #[test]
     fn session_choices_are_cleaned() {
-        let p = SessionPrefs { transcript: "everything".into(), width: "huge".into(), suggestions: true, suggestion_model: " groq/small ".into(), titles: true, archive_after_days: 12 }
+        let p = SessionPrefs { transcript: "everything".into(), width: "huge".into(), suggestions: true, titles: true, archive_after_days: 12 }
             .normalized();
-        assert_eq!(p, SessionPrefs { suggestions: true, suggestion_model: "groq/small".into(), ..SessionPrefs::default() });
-        let p = SessionPrefs { transcript: "thinking".into(), width: "wide".into(), suggestions: false, suggestion_model: String::new(), titles: false, archive_after_days: 30 }
+        assert_eq!(p, SessionPrefs { suggestions: true, ..SessionPrefs::default() });
+        let p = SessionPrefs { transcript: "thinking".into(), width: "wide".into(), suggestions: false, titles: false, archive_after_days: 30 }
             .normalized();
         assert_eq!((p.transcript.as_str(), p.width.as_str(), p.archive_after_days), ("thinking", "wide", 30));
     }

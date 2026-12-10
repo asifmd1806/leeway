@@ -1,8 +1,8 @@
 //! Prompt suggestions: after a reply, one short call guesses the message the person is likely to send next, for the
 //! app to offer in the empty message box. Off unless the app turns it on, because each guess is a model call.
 //!
-//! The guess is a small job, so it goes to a cheaper model than the session's when there is one: the fast subagent
-//! tier's model unless the person picked another (see [`choose`]). The session's own model is the fallback.
+//! The guess is a small job, so it goes to the fast subagent tier's model (see [`choose`]). The session's own model is the
+//! fallback.
 
 use crate::catalog::{split_model, Tier, TierChoice};
 use crate::item::Item;
@@ -13,23 +13,11 @@ message the person is most likely to type, in their voice: a short, concrete ins
 from the agent's last reply (for example \"run the tests\" or \"commit this\"). Reply with that message only, under \
 15 words, without quotes. If there is no clear next step, reply NONE.";
 
-/// What `model` (the person's choice in Settings) asks for: `""` the fast tier's model, `"session"` the session's own,
-/// or `"provider/model"`. None means the session's own model (also when the fast tier has no model, or the choice is
-/// the session's model anyway).
-pub fn choose(config: &crate::Config, model: &str, providers: &[String]) -> Option<TierChoice> {
-    let model = model.trim();
-    let choice = match model {
-        "session" => return None,
-        "" => {
-            let t = config.model_tiers.get(Tier::Fast)?;
-            let (provider, model) = split_model(&t.model, &config.provider, providers);
-            TierChoice { provider, model, reasoning_effort: t.reasoning_effort.clone(), assigned: true }
-        }
-        m => {
-            let (provider, model) = split_model(m, &config.provider, providers);
-            TierChoice { provider, model, reasoning_effort: None, assigned: true }
-        }
-    };
+/// The fast tier's model, when it has one that isn't the session's own. None means the session's model.
+pub fn choose(config: &crate::Config, providers: &[String]) -> Option<TierChoice> {
+    let t = config.model_tiers.get(Tier::Fast)?;
+    let (provider, model) = split_model(&t.model, &config.provider, providers);
+    let choice = TierChoice { provider, model, reasoning_effort: t.reasoning_effort.clone(), assigned: true };
     (choice.provider != config.provider || choice.model != config.model).then_some(choice)
 }
 
@@ -96,19 +84,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_fast_tier_or_the_picked_model_is_asked_before_the_session_s() {
+    fn the_fast_tier_is_asked_before_the_session_s_model() {
         let providers = vec!["openai".to_string(), "groq".to_string()];
         let mut cfg = crate::Config { provider: "openai".into(), model: "big".into(), ..Default::default() };
         // No fast tier: the session's model.
-        assert_eq!(choose(&cfg, "", &providers), None);
+        assert_eq!(choose(&cfg, &providers), None);
         cfg.model_tiers.set(Tier::Fast, Some(crate::catalog::TierModel { model: "groq/small".into(), reasoning_effort: Some("low".into()) }));
-        let c = choose(&cfg, "", &providers).unwrap();
+        let c = choose(&cfg, &providers).unwrap();
         assert_eq!((c.provider.as_str(), c.model.as_str(), c.reasoning_effort.as_deref()), ("groq", "small", Some("low")));
-        let c = choose(&cfg, "openai/mini", &providers).unwrap();
-        assert_eq!((c.provider.as_str(), c.model.as_str()), ("openai", "mini"));
-        assert_eq!(choose(&cfg, "session", &providers), None);
-        // Picking the session's own model is the same as no choice.
-        assert_eq!(choose(&cfg, "openai/big", &providers), None);
+        // A fast tier on the session's own model is the same as none.
+        cfg.model_tiers.set(Tier::Fast, Some(crate::catalog::TierModel { model: "big".into(), reasoning_effort: None }));
+        assert_eq!(choose(&cfg, &providers), None);
     }
 
     #[test]

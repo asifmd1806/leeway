@@ -19,7 +19,6 @@ export const schema = z.object({
   width: z.enum(["narrow", "medium", "wide"]),
   titles: z.boolean(),
   suggestions: z.boolean(),
-  suggestion_model: z.string(),
   perm: z.enum(["auto", "bypass", "ask"]),
   archive: z.enum(["0", "7", "30", "90"]),
   theme: z.enum(["system", "light", "dark"]),
@@ -87,7 +86,6 @@ export function fromInfo(info: AppInfo): Form {
     width: p.width as Form["width"],
     titles: p.titles !== false,
     suggestions: !!p.suggestions,
-    suggestion_model: p.suggestion_model || "",
     perm: settingsPerm(s),
     archive: archive(p.archive_after_days),
     theme: a.theme as Form["theme"],
@@ -149,7 +147,6 @@ export function sessionFrom(f: Partial<Form>): SessionPrefs {
     transcript: f.transcript || "normal",
     width: f.width || "medium",
     suggestions: !!f.suggestions,
-    suggestion_model: (f.suggestion_model || "").trim(),
     titles: f.titles !== false,
     archive_after_days: parseInt(f.archive || "0", 10) || 0,
   };

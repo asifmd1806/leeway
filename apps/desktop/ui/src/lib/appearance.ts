@@ -55,7 +55,6 @@ export const DEFAULT_SESSION: SessionPrefs = {
   transcript: "normal",
   width: "medium",
   suggestions: false,
-  suggestion_model: "",
   titles: true,
   archive_after_days: 0,
 };

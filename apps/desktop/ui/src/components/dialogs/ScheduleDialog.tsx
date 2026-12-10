@@ -264,7 +264,7 @@ function ScheduleForm({
       <Stepper step={step} onPick={go} />
 
       {step === 1 ? (
-        <div className="flex min-h-[520px] flex-col gap-4">
+        <div className="flex min-h-[544px] flex-col gap-4">
           <Field label="Title" htmlFor="sch-name">
             <input id="sch-name" className="field" maxLength={100} placeholder="Morning triage" autoComplete="off" autoFocus value={f.name} onChange={(e) => put("name", e.target.value)} />
           </Field>
@@ -304,7 +304,7 @@ function ScheduleForm({
         </div>
       ) : (
         // As tall as the task step, so the dialog keeps its size and an open list has room above the buttons.
-        <div className="flex min-h-[520px] flex-col gap-4">
+        <div className="flex min-h-[544px] flex-col gap-4">
           <Field label="Repeats">
             <Segmented<Repeat>
               label="Repeats"

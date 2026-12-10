@@ -1,5 +1,5 @@
 import { Select as S } from "radix-ui";
-import { Check, ChevronDown, ChevronUp } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { useController, type Control, type FieldValues, type Path } from "react-hook-form";
 import { cn } from "@/lib/cn";
@@ -52,6 +52,8 @@ export function Select<T extends string>({
   const known = options.some((o) => o.value === value);
   // The list always opens at its top, so its first choices show; the picked one is ticked (and has the keyboard)
   // wherever it is. Radix scrolls to the picked choice as the list opens, so this scrolls back once that is done.
+  // (Radix's scroll arrows would scroll to the picked choice again as they appear, so the list shows a thin
+  // scrollbar instead: select-list in index.css.)
   const fresh = useRef(false);
   const toTop = (el: HTMLElement) => {
     if (!fresh.current) return;
@@ -93,12 +95,9 @@ export function Select<T extends string>({
             contentClassName,
           )}
         >
-          <S.ScrollUpButton className="flex h-6 cursor-default items-center justify-center border-b border-border text-text-3">
-            <ChevronUp className="size-4" />
-          </S.ScrollUpButton>
           <S.Viewport
             onFocusCapture={(e) => toTop(e.currentTarget)}
-            className={cn("p-[5px]", listClassName || "max-h-[min(360px,var(--radix-select-content-available-height))]")}
+            className={cn("select-list p-[5px]", listClassName || "max-h-[min(360px,var(--radix-select-content-available-height))]")}
           >
             {options.map((o) => (
               <S.Item
@@ -119,9 +118,6 @@ export function Select<T extends string>({
               </S.Item>
             ))}
           </S.Viewport>
-          <S.ScrollDownButton className="flex h-6 cursor-default items-center justify-center border-t border-border text-text-3">
-            <ChevronDown className="size-4" />
-          </S.ScrollDownButton>
         </S.Content>
       </S.Portal>
     </S.Root>

@@ -217,8 +217,7 @@ workbench is on in new sessions; a project can pick which ones its sessions get,
 The workbench button at the right of the title bar shows or hides the workbench panel on the right of the session.
 It shows one workbench at a time, with a tab for each of the session's workbenches in the bar above it. The panel holds only the workbench's own views, such as Dev's Changes and Tests or Protein's Structure viewer
 and Jobs, laid out as the workbench asks: one at a time with a tab each, or all of them one under another. The button
-is greyed out when the session has no workbench. A new session's empty chat lists its workbenches' starter prompts;
-a click puts one in the message box. Panels refresh when the panel opens, after each tool call and when a turn
+is greyed out when the session has no workbench. Panels refresh when the panel opens, after each tool call and when a turn
 ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
 at once; sessions with messages keep the workbenches they started with.
 

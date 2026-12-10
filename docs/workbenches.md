@@ -5,7 +5,6 @@ A workbench sets Leeway up for one kind of work, such as coding, protein design 
 plugin's tools, skills, hooks and MCP servers, a workbench brings:
 
 - instructions that are added to the system prompt;
-- starter prompts, listed in a new session's empty chat;
 - panels: views beside the chat that show the workbench's own data, such as test runs, a diff or a 3D structure.
 
 You install and uninstall workbenches in **Settings > Workbenches**, or with `leeway workbench`. The workbench button
@@ -84,7 +83,7 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 | `requires` | Programs the workbench needs on `PATH`. Settings shows any that are missing. Optional. |
 | `network` | Hosts the tools reach, shown in Settings so you know what leaves your computer. Optional. |
 | `instructions` | A Markdown file, relative to the folder, added to the system prompt of sessions that use the workbench. Optional. |
-| `starters` | Starter prompts, shown in a new session's empty chat. Clicking one puts it in the message box; it is not sent. Optional. |
+| `starters` | Starter prompts. The app no longer shows them; the field is read and kept for older workbenches. Optional. |
 | `layout` | How the workbench panel lays the panels out: `tabs` (the default) shows one at a time with a tab for each; `stack` shows all of them, one under another, each under its title. Optional. |
 | `panels` | Views for the workbench panel, in order. Optional. |
 
@@ -268,7 +267,7 @@ The CLI's sessions get the same workbench tools, skills, instructions and MCP se
 ## Writing a workbench
 
 1. Make a plugin folder with tools and skills, as in [Extending](extending.md#plugin-folders).
-2. Add a `workbench` object with a title, a summary and any instructions, starters and panels.
+2. Add a `workbench` object with a title, a summary and any instructions and panels.
 3. Write each panel as a command that prints JSON for one of the views above. Keep state in `$LEEWAY_SESSION` or the
    working folder.
 4. Install it with **Settings > Workbenches > Install from a folder** or `leeway workbench install ./folder`, and

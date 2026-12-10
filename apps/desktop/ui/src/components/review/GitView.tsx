@@ -69,7 +69,7 @@ export function GitView() {
               setPicking(m === "branches");
               setMode(m, s.refs);
             }}
-            className="text-[12px] [&_button]:px-2.5 [&_button]:py-[3px]"
+            className="min-w-0 text-[12px] [&_button]:whitespace-nowrap [&_button]:px-2 [&_button]:py-[3px]"
             options={[
               { value: "uncommitted", label: "Uncommitted" },
               { value: "last", label: "Last commit" },

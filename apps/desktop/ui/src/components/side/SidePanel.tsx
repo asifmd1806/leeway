@@ -7,28 +7,25 @@ import { ownWindowButtons, WindowButtons } from "@/components/shell/WindowButton
 import { setRightPanel, useApp } from "@/store/app";
 import { useWb } from "@/store/workbench";
 import { setPanelWidth, usePanelWidth } from "@/store/panelWidth";
-import { Activity } from "./Activity";
 import { WorkbenchPanel } from "./Workbench";
 
-// Whether the panel on the right is showing: the activity panel waits for the session itself (a new chat has none
-// until its first message), the workbench panel for a workbench, and neither shows over a page.
+// Whether the panel on the right is showing: it is the workbench panel, so it waits for a workbench, and it doesn't
+// show over a page.
 export function usePanelShown() {
   const right = useApp((s) => s.right);
-  const session = useApp((s) => !!s.sessionId);
   const page = useApp((s) => !!s.page);
   const benches = useWb((s) => s.session.length);
-  return !page && ((right === "activity" && session) || (right === "workbench" && benches > 0));
+  return !page && right === "workbench" && benches > 0;
 }
 
-// The panel on the right of a session: the activity panel (Ctrl/Cmd+Alt+B) or the workbench panel, one at a time.
-// The tabs in its bar pick which.
+// The panel on the right of a session: the views of its workbenches. (The session's activity is a drawer over the
+// chat, see Activity.tsx.)
 export function RightPanel() {
-  const right = useApp((s) => s.right);
-  return right === "workbench" ? <WorkbenchPanel /> : <Activity />;
+  return <WorkbenchPanel />;
 }
 
-// The frame both panels share. Its bar is the right-hand piece of the window's title bar, level with the bar over the
-// chat: the panel's tabs (the session's views, for now just Activity, or the session's workbenches), its own tools
+// The workbench panel's frame. Its bar is the right-hand piece of the window's title bar, level with the bar over the
+// chat: a tab for each of the session's workbenches, its own tools
 // (Refresh), the close button and, on Windows and Linux, the window's buttons. Under it, a body that scrolls. Its left
 // edge can be dragged to make it wider (double-click puts it back).
 export function PanelFrame({ label, tabs, tools, closeLabel, children }: {

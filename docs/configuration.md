@@ -236,7 +236,7 @@ make it.
 
 After each tool call Leeway looks for files in the folder that were created, changed or removed, and keeps a list of
 them with the session (`memory` in `.state/meta.json`). The desktop and web apps show that list in the
-[activity panel](desktop.md#activity-panel). Only the folder's first four levels and 2,000 files are looked at.
+[activity drawer](desktop.md#activity). Only the folder's first four levels and 2,000 files are looked at.
 
 `"memory": false` leaves the folder out of the first message and stops the tracking. The notes are plain files: read,
 edit or delete them as you like.

@@ -11,6 +11,7 @@ import { Rail } from "@/components/shell/Rail";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { TitleBar } from "@/components/shell/TitleBar";
 import { Toast } from "@/components/shell/Toast";
+import { ActivityDrawer } from "@/components/side/Activity";
 import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
 import { TipProvider } from "@/components/ui/tip";
 import { lookOf } from "@/lib/appearance";
@@ -25,7 +26,7 @@ export function App() {
   const reduce = lookOf(useApp((s) => s.info?.settings?.appearance)).reduce_motion;
   useShortcuts();
   // Each column has its own piece of the window's title bar, so the bar lines up with what is under it: the rail's
-  // mark, the sidebar's "Conversations", the session's title over the chat and the panel's tabs over the panel.
+  // mark, the sidebar's "Conversations", the session's title over the chat and the workbench tabs over the panel. The activity is a drawer over the chat.
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "user"} transition={slide}>
@@ -40,13 +41,14 @@ export function App() {
           </AnimatePresence>
           <div className="flex min-w-0 flex-1 flex-col">
             <TitleBar />
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               {page ? (
                 <Pages />
               ) : (
                 <>
                   <Transcript />
                   <Composer />
+                  <ActivityDrawer />
                 </>
               )}
             </main>

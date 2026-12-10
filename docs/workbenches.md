@@ -10,8 +10,8 @@ plugin's tools, skills, hooks and MCP servers, a workbench brings:
 
 You install and uninstall workbenches in **Settings > Workbenches**, or with `leeway workbench`. The workbench button
 in the title bar opens the workbench panel on the right of the session, which shows one of the session's workbenches
-at a time (a switcher at its top picks another) and nothing but that workbench's panels. It is separate from the
-activity panel; opening one closes the other.
+at a time (a tab for each at its top picks another) and nothing but that workbench's panels. The session's activity
+is a drawer over the chat instead, so both can be open.
 
 Leeway ships two workbenches:
 
@@ -37,7 +37,7 @@ folders, such as `structures/`, stay where they are.
   you install more workbenches later. Names that are no longer installed are skipped.
 - `"workbenches": []` in `config.json` turns them all off for new sessions that have no project.
 
-The activity panel's tool list names the workbench each tool came from, and its instructions list shows each
+The activity drawer's tool list names the workbench each tool came from, and its instructions list shows each
 workbench's instructions file.
 
 ## The manifest

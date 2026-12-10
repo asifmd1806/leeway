@@ -1,20 +1,21 @@
-import { Activity as ActivityIcon, ChevronRight, Info } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Activity as ActivityIcon, ChevronRight, Info, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago, baseName, parentDir, pct, tokens, when } from "@/lib/format";
 import type { Activity as Report, Piece } from "@/lib/types";
-import { useApp } from "@/store/app";
+import { closeActivity, useApp } from "@/store/app";
+import { Button } from "@/components/ui/button";
 import { FileDialog, type OpenFile } from "./FileDialog";
-import { PanelFrame } from "./SidePanel";
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
-// The activity panel: the memory files and what this session changed in them, the session's id and folders, its
+// The activity drawer, which slides over the chat from the session's Activity button: the memory files and what this session changed in them, the session's id and folders, its
 // source folders, the instruction files sent (AGENTS.md), and how the context is spent. Each memory and instruction
 // file opens in a dialog that shows it as Markdown and lets the user edit it. The backend works the report out
-// (leeway_core::activity) when a session opens and after every turn, undo and compaction. The window shows the panel
+// (leeway_core::activity) when a session opens and after every turn, undo and compaction. The window shows the drawer
 // only once the session exists (after its first message).
 
 // Sections shown expanded; kept while the window is open.
@@ -44,17 +45,48 @@ const Actions = ({ children }: { children: ReactNode }) => (
   </span>
 );
 
-export function Activity() {
+export function ActivityDrawer() {
+  const open = useApp((s) => s.activityOpen && !!s.sessionId && !s.page);
   const [file, setFile] = useState<OpenFile | null>(null);
+  // Escape puts the drawer away, unless a file is open over it (the file's dialog takes that Escape).
+  useEffect(() => {
+    if (!open || file) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[role=dialog],[role=menu]")) closeActivity();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, file]);
   return (
-    <PanelFrame
-      label="Activity"
-      tabs={[{ id: "activity", label: "Activity", icon: <ActivityIcon />, tip: `Activity (${mod}Alt+B)`, selected: true, onSelect: () => {} }]}
-      closeLabel="Hide the activity panel"
-    >
-      <Report open={setFile} />
+    <>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.aside
+            key="activity"
+            aria-label="Activity"
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            className="absolute inset-y-0 right-0 z-20 flex w-[360px] max-w-full flex-col border-l border-border bg-side shadow-[0_0_24px_var(--backdrop)]"
+          >
+            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border pl-4 pr-1.5">
+              <ActivityIcon className="size-3.5 text-text-2" />
+              <h2 className="m-0 text-[13px] font-semibold">Activity</h2>
+              <span className="flex-1" />
+              <Tip label={`Hide the activity (${mod}Alt+B or Esc)`}>
+                <Button variant="ghost" size="icon" aria-label="Hide the activity" onClick={closeActivity}>
+                  <X />
+                </Button>
+              </Tip>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto text-[13px]">
+              <Report open={setFile} />
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
       <FileDialog file={file} onClose={() => setFile(null)} />
-    </PanelFrame>
+    </>
   );
 }
 

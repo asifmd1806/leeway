@@ -149,6 +149,8 @@ pub struct ProviderInfo {
     pub picker: Option<Vec<String>>,
     /// The models its config.json entry lists, as Settings > Providers edits them.
     pub own_models: Vec<OwnModel>,
+    /// How many models its API listed last time it was asked (the cached list), for a listed provider.
+    pub model_count: Option<usize>,
 }
 
 /// A model the person listed for a provider, with the details Settings > Providers lets them set.
@@ -675,11 +677,14 @@ impl Backend {
                     _ => false,
                 };
                 let used = name == cfg.provider || tiered.contains(&name);
+                let listed = used || (!hidden && (added || ready));
+                let discover = meta.lists_models && entry.and_then(|e| e.list_models) != Some(false);
                 ProviderInfo {
+                    model_count: if listed && discover { catalog::read_cache(&name).map(|(l, _)| l.len()) } else { None },
                     kind: if meta.kind.is_empty() { name.clone() } else { meta.kind.clone() },
                     added,
-                    listed: used || (!hidden && (added || ready)),
-                    discover: meta.lists_models && entry.and_then(|e| e.list_models) != Some(false),
+                    listed,
+                    discover,
                     headers: entry.map(|e| e.headers.clone()).unwrap_or_default(),
                     picker: entry.and_then(|e| e.picker.clone()),
                     own_models: entry

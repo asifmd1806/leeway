@@ -73,6 +73,22 @@ function signInText(p: ProviderInfo) {
   return "API key";
 }
 
+// How it signs in, in a few words, for the list and a provider's page.
+function shortStatus(p: ProviderInfo, info: AppInfo): { ready: boolean; text: string } {
+  const key = info.keys?.[p.key_env || ""] || p.key || "missing";
+  const keyText = key === "saved" ? "Key saved" : key === "environment" ? "Key in env" : null;
+  switch (p.auth) {
+    case "account":
+      return info.chatgpt?.signed_in ? { ready: true, text: "Signed in" } : { ready: false, text: "Not signed in" };
+    case "optional-key":
+      return { ready: true, text: keyText || "No key needed" };
+    case "cloud":
+      return { ready: true, text: keyText || "Cloud sign-in" };
+    default:
+      return keyText ? { ready: true, text: keyText } : { ready: false, text: "Needs a key" };
+  }
+}
+
 // The models the picker offers for `p`: the ones ticked, or its default model until any are.
 const pickerOf = (p: ProviderInfo) => p.picker ?? (p.default_model ? [p.default_model] : []);
 
@@ -176,9 +192,14 @@ function ProviderList({ info }: { info: AppInfo }) {
 }
 
 function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; current: boolean }) {
-  const st = providerStatus(p, info);
+  const st = shortStatus(p, info);
   const picked = pickerOf(p).length;
-  const models = p.lists_models && !p.discover ? `${p.own_models?.length || 0}, your own list` : `${picked} in the picker`;
+  const models =
+    p.lists_models && !p.discover
+      ? `${p.own_models?.length || 0}, your own list`
+      : p.model_count
+        ? `${picked} of ${p.model_count} in the picker`
+        : `${picked} in the picker`;
   return (
     <button
       type="button"
@@ -193,7 +214,7 @@ function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; cur
         </span>
         <code className="truncate font-code text-[11.5px] text-text-3">{p.name}</code>
       </span>
-      <code className="truncate font-code text-[12px] text-text-2 max-sm:hidden" title={p.api_base || undefined}>
+      <code className="truncate font-code text-[12px] text-text-2 [font-variant-ligatures:none] max-sm:hidden" title={p.api_base || undefined}>
         {host(p.api_base) || "from your cloud settings"}
       </code>
       <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-text-2 max-sm:hidden">
@@ -212,7 +233,8 @@ function AddProvider({ info }: { info: AppInfo }) {
   const [query, setQuery] = useState("");
   const { watch } = useFormContext<Form>();
   const current = watch("provider");
-  const known = info.providers.filter((p) => !p.custom && !p.listed && p.name !== current);
+  // openai-chat with no address of its own is what a custom endpoint makes, so it isn't offered twice.
+  const known = info.providers.filter((p) => !p.custom && !p.listed && p.name !== current && p.name !== "openai-chat");
   const added = info.providers.filter((p) => !p.custom && (p.listed || p.name === current));
   const q = query.trim().toLowerCase();
   const shown = known
@@ -247,7 +269,7 @@ function AddProvider({ info }: { info: AppInfo }) {
         {shown.length ? (
           <div className="grid grid-cols-3 gap-2.5 max-[900px]:grid-cols-2">
             {shown.map((p) => (
-              <button key={p.name} type="button" onClick={() => pick(p.name)} className="flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-bg px-3.5 py-3 text-left hover:border-border-strong hover:bg-surface">
+              <button key={p.name} type="button" onClick={() => pick(p.name)} title={providerName(p)} className="flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md border border-border bg-bg px-3.5 py-3 text-left hover:border-border-strong hover:bg-surface">
                 <span className="truncate text-[13px] font-semibold">{providerName(p)}</span>
                 <span className="truncate text-[12px] text-text-2">{signInText(p)}</span>
               </button>
@@ -380,7 +402,7 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
         <Row label="Base URL" htmlFor="pf-base">
           <input
             id="pf-base"
-            className="field w-full font-code text-[12.5px] text-text"
+            className="field w-full font-code text-[12.5px] text-text [font-variant-ligatures:none]"
             placeholder={custom ? "https://llm.example.com/v1" : p?.api_base || "worked out from your cloud settings"}
             value={base}
             onChange={(e) => setBase(e.target.value)}
@@ -450,7 +472,7 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
                 Add header
               </Button>
               <span className="text-[12px] text-text-3">
-                Sent with every request, the model list too. <code className="font-code text-[11.5px]">$NAME</code> reads an environment variable or a saved key; the lock keeps a value in Leeway instead of config.json.
+                Sent with every request, the model list too. <code className="font-code text-[11.5px]">$NAME</code> reads an environment variable or a saved key. The lock keeps a value out of config.json.
               </span>
             </div>
           </Row>
@@ -526,7 +548,8 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
   const [extra, setExtra] = useState("");
   const [confirm, setConfirm] = useState(false);
   const live = useRef(true);
-  const st = providerStatus(p, info);
+  const st = shortStatus(p, info);
+  const long = providerStatus(p, info).text;
   const defaultProvider = watch("provider");
   const defaultModel = watch("model").trim();
   const tiers = { fast: watch("tier_fast"), standard: watch("tier_standard"), deep: watch("tier_deep") } as Record<TierName, string>;
@@ -630,7 +653,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
           </code>
         </Summary>
         <Summary label={p.auth === "account" ? "Account" : "API key"}>
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-1.5" title={long}>
             <Dot on={st.ready} />
             <span className="truncate">{st.text}</span>
           </span>
@@ -646,7 +669,6 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
           <AccountLine info={info} />
         </div>
       )}
-      {p.note && !p.custom && <Help>{p.note}</Help>}
 
       <section className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">

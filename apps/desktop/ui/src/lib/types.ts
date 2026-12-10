@@ -68,6 +68,8 @@ export interface ProviderInfo {
   picker?: string[] | null;
   // The models its config.json entry lists.
   own_models?: OwnModel[];
+  // How many models its API listed last time it was asked.
+  model_count?: number | null;
 }
 
 export interface OwnModel {

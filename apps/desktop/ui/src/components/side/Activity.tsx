@@ -1,4 +1,4 @@
-import { ChevronRight, Info } from "lucide-react";
+import { Activity as ActivityIcon, ChevronRight, Info } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
@@ -8,6 +8,8 @@ import type { Activity as Report, Piece } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { FileDialog, type OpenFile } from "./FileDialog";
 import { PanelFrame } from "./SidePanel";
+
+const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 // The activity panel: the memory files and what this session changed in them, the session's id and folders, its
 // source folders, the instruction files sent (AGENTS.md), and how the context is spent. Each memory and instruction
@@ -45,7 +47,11 @@ const Actions = ({ children }: { children: ReactNode }) => (
 export function Activity() {
   const [file, setFile] = useState<OpenFile | null>(null);
   return (
-    <PanelFrame label="Activity" closeLabel="Hide the activity panel">
+    <PanelFrame
+      label="Activity"
+      tabs={[{ id: "activity", label: "Activity", icon: <ActivityIcon />, tip: `Activity (${mod}Alt+B)`, selected: true, onSelect: () => {} }]}
+      closeLabel="Hide the activity panel"
+    >
       <Report open={setFile} />
       <FileDialog file={file} onClose={() => setFile(null)} />
     </PanelFrame>

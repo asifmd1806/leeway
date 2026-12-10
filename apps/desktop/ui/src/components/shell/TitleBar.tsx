@@ -27,10 +27,11 @@ import {
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 // The bar over the main column, part of the window's own title bar (each column has its piece: the rail its mark, the
-// sidebar "Conversations", the right-hand panel its tabs). It holds the open session's title, starting where the chat
-// starts, with its ⋯ menu (rename, pin, transcript view, archive, delete) and bookmarks. While the panel on the right
-// is closed, the buttons that open it sit at the bar's right end, and on Windows and Linux so do the window's
-// minimise, maximise and close buttons (with the panel open they move to the panel's own bar). The empty parts of the
+// sidebar "Conversations", the right-hand panel its tabs). It is the session's own bar: the title, starting where the
+// chat starts, with its ⋯ menu (rename, pin, transcript view, archive, delete) and bookmarks, and at the right end the
+// session's views (for now just Activity, which opens in the panel on the right). The panel on the right is for the
+// workbenches: while it isn't showing one, the button that opens it sits here too, and while it is closed, so do the
+// window's minimise, maximise and close buttons on Windows and Linux (with the panel open they move to its bar). The empty parts of the
 // bar move the window and a double-click maximises it. The web app has no window, so the bar is the top of its page.
 export function TitleBar() {
   const worker = useApp((s) => s.worker);
@@ -66,7 +67,7 @@ export function TitleBar() {
           <PageName />
         )}
       </div>
-      {session && !panel ? <PanelButtons /> : null}
+      {session ? <PanelButtons /> : null}
       {ownWindowButtons() && !panel ? <WindowButtons /> : null}
     </header>
   );
@@ -127,11 +128,13 @@ const snippet = (t: string, n = 160) => {
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
 
-// The two panels on the right: the session's activity, and its workbenches. Opening one closes the other.
+// The session's Activity, and the workbench panel's button while that panel isn't open (its tabs take over then).
+// Both open in the panel on the right, so opening one closes the other.
 function PanelButtons() {
   const right = useApp((s) => s.right);
   const benches = useWb((s) => s.session);
   const worker = useApp((s) => s.worker);
+  const panel = usePanelShown();
   const session = useApp((s) => !!s.sessionId);
   const activity = right === "activity";
   const bench = right === "workbench";
@@ -159,7 +162,7 @@ function PanelButtons() {
           </Button>
         </span>
       </Tip>
-      <Tip label={benchLabel}>
+      {bench && panel ? null : <Tip label={benchLabel}>
         {/* A disabled button gets no hover, so the tip sits on a wrapper. */}
         <span className="inline-flex">
           <Button
@@ -174,7 +177,7 @@ function PanelButtons() {
             <PanelRight />
           </Button>
         </span>
-      </Tip>
+      </Tip>}
     </div>
   );
 }

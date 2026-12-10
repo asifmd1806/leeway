@@ -1,9 +1,8 @@
-import { ChevronDown, GitCompareArrows, RotateCw } from "lucide-react";
+import { GitCompareArrows, PanelRight, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ReviewSummary } from "@/components/review/ReviewSummary";
 import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
-import { Menu, MenuCheck, MenuContent, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { parentDir } from "@/lib/format";
@@ -36,9 +35,9 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
   );
 }
 
-// The workbench panel: one of the session's workbenches at a time, with a switcher in the header when there are
-// several. Only the workbench's own panels show, laid out as its `layout` asks: `tabs` (one panel at a time) or
-// `stack` (all of them, one under another).
+// The workbench panel: one of the session's workbenches at a time, with a tab for each in the bar above it. Only the
+// workbench's own panels show, laid out as its `layout` asks: `tabs` (one panel at a time) or `stack` (all of them,
+// one under another).
 export function WorkbenchPanel() {
   const list = useWb((s) => s.session);
   useWb((s) => s.current);
@@ -46,7 +45,14 @@ export function WorkbenchPanel() {
   return (
     <PanelFrame
       label="Workbench"
-      title={list.length > 1 && w ? <Switcher current={w} list={list} /> : null}
+      tabs={list.map((x) => ({
+        id: x.name,
+        label: x.title,
+        icon: <PanelRight />,
+        tip: `Workbench: ${x.title}`,
+        selected: x.name === w?.name,
+        onSelect: () => showWorkbench(x.name),
+      }))}
       tools={
         w?.panels.length ? (
           <Tip label="Refresh">
@@ -60,25 +66,6 @@ export function WorkbenchPanel() {
     >
       {w ? <Body w={w} /> : <div className="px-4 py-3"><Empty>This session has no workbench. Add one in Settings, under Workbenches.</Empty></div>}
     </PanelFrame>
-  );
-}
-
-function Switcher({ current, list }: { current: WorkbenchInfo; list: WorkbenchInfo[] }) {
-  return (
-    <Menu>
-      <MenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`Workbench: ${current.title}. Choose another`}>
-          <ChevronDown />
-        </Button>
-      </MenuTrigger>
-      <MenuContent align="start">
-        {list.map((x) => (
-          <MenuCheck key={x.name} checked={x.name === current.name} onSelect={() => showWorkbench(x.name)}>
-            {x.title}
-          </MenuCheck>
-        ))}
-      </MenuContent>
-    </Menu>
   );
 }
 

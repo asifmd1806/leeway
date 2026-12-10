@@ -49,8 +49,14 @@ fn projects_hold_sessions() {
     assert_eq!(made["workdir"], folder(&work));
     assert_eq!(made["chats"], 0);
     assert!(call("create_project", json!({"name": "No folder"})).unwrap_err().contains("working folder"));
+    // A project on another computer is kept; its sessions can't start there yet (its terminals can).
     let ssh = json!({"kind": "ssh", "host": "me@box", "path": "/srv"});
-    assert!(call("create_project", json!({"name": "Remote", "workdir": ssh})).unwrap_err().contains("not supported yet"));
+    let remote = call("create_project", json!({"name": "Remote", "workdir": ssh})).unwrap();
+    assert_eq!(remote["workdir"], ssh);
+    let refused = call("new_session", json!({"workdir": "", "project": remote["id"]})).unwrap_err();
+    assert!(refused.contains("not supported yet"), "{refused}");
+    assert!(call("create_project", json!({"name": "Bad", "workdir": {"kind": "ssh", "host": "-oProxyCommand=x", "path": "/srv"}})).is_err());
+    call("remove_project", json!({"id": remote["id"]})).unwrap();
     let other = call("create_project", json!({"name": "Other", "workdir": folder(&ui)})).unwrap();
 
     // A session in the project starts in its working folder, whatever folder is passed.

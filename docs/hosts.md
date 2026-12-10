@@ -1,0 +1,131 @@
+# Hosts: where Leeway runs things
+
+Some of Leeway's features work *in a project's folder*: the terminal today, and the file tree, the editor and the
+review of changes as they arrive. A project's folder can be on this computer or on another computer you reach over
+SSH (a build box, a GPU machine, a dev container). The `leeway-host` crate is the one place that knows the
+difference, so each feature is written once and works in both.
+
+## For people
+
+### A project on another computer
+
+In the desktop or web app, make a project (or edit one) and write its working folder as `host:/path`:
+
+- `build-box:/srv/billing`: a host from your `~/.ssh/config`, an absolute path there.
+- `me@10.0.0.5:~/src/app`: a user and an address, a path in the home folder there.
+- `ssh://me@box:2222/srv/app`: a port other than 22.
+
+Leeway doesn't connect when you save the project (the computer may be asleep, or need a password); it only checks
+that the host and path are well formed. A one-letter "host" is a Windows drive (`C:/src`), so it is a local folder.
+
+What works on such a project today:
+
+- **Terminals** run on that computer, in that folder: the project page's **Terminal** button, the terminal button in
+  the title bar while the project's page is open, or **Terminal in NAME** in Ctrl+K.
+- **Sessions** don't run there yet. Starting a chat in the project says so. (The agent's tools would all have to run
+  over SSH; that is planned work.)
+
+### How Leeway reaches it
+
+Leeway runs the `ssh` program that is already on your computer (OpenSSH; on Windows it ships with Windows 10 and
+later as an optional feature). So everything you have set up for `ssh` applies: `~/.ssh/config` and its `Host`
+aliases, keys, the SSH agent, `ProxyJump`, known hosts. Leeway never asks for, sees or stores a password:
+
+- A **terminal** is interactive, so if `ssh` needs a password or a key's passphrase, it asks in the terminal, and you
+  type it there, as you would in any terminal.
+- **Commands** that features run in the background (listing a folder, reading a file, `git diff`) use
+  `BatchMode=yes`: they fail rather than wait for a password. Use a key (with the agent) for those, or open a
+  terminal first: on macOS and Linux, Leeway shares connections (`ControlMaster`, sockets in `~/.leeway/ssh`, kept
+  for five minutes after the last use), so commands reuse the terminal's signed-in connection.
+
+The other computer needs a POSIX shell (`sh`); your login shell there can be bash, zsh or another POSIX-like shell. A
+terminal there starts your login shell (`$SHELL -l`) in the project's folder, or in your home folder, with a line
+saying so, if the folder is missing.
+
+### Leeway on the other computer
+
+For sessions to run on a remote project, the agent has to run where the files are, so Leeway puts its own
+command-line program on that computer. `leeway remote HOST` does it from a terminal; the apps will do it the first
+time a remote project needs it.
+
+1. Leeway connects with `ssh` and runs a small script (`crates/leeway-host/src/install.sh`, sent with the command, so
+   nothing is installed to run it). The script works out the system and processor: Linux on x86-64 or ARM64, or
+   macOS on either.
+2. If that version is already in `~/.leeway/bin/VERSION/leeway` there, nothing more happens.
+3. Otherwise the script **downloads** the matching build from the release (`leeway-VERSION-TARGET.tar.gz`, with
+   `curl` or `wget`), checks it against the release's `.sha256` file, and moves it into place. This is the usual way:
+   the other computer fetches it itself, so nothing large crosses your connection.
+4. If the download fails (no internet there, or the address needs a sign-in) and you pass `--copy`, Leeway **copies**
+   its own program over the SSH connection instead, and the script checks the copy's checksum the same way. That
+   works only from a static Linux build or a macOS build to a computer of the same kind.
+
+Each version gets its own folder, so the program on the other computer always matches the Leeway that uses it, and a
+half-finished install is never used. The other computer needs `tar` and `sha256sum` or `shasum`, which most have.
+
+```text
+leeway remote build-box --check        # what is it, and is this version there?
+leeway remote build-box                # download this version there
+leeway remote build-box --copy         # ... or copy this program over if that fails
+leeway remote build-box --url https://example.com/leeway/{version}   # download from another place
+leeway remote build-box -- acp         # download if missing, then start `leeway acp` there
+```
+
+With arguments after `--`, the same connection downloads Leeway when it is missing and then starts it with those
+arguments, with your terminal's input and output. That is how the apps will start a remote project's Leeway: one
+`ssh` command, nothing to install by hand, and the program's output is all that comes back (the script's own lines
+go to standard error).
+
+A build from source has no release to download, so pass `--version` with a released version. While the GitHub
+repository is private, its release files need a sign-in, so the download fails until they are published somewhere
+public; use `--url` for such a place, or `--copy`.
+
+Sessions will then run through that program: Leeway starts it with `acp` over `ssh` as above and talks to it with the
+Agent Client Protocol, so the agent's tools (bash, file edits, search) run there, while the window stays
+on your computer. That part is not built yet.
+
+## For developers
+
+`crates/leeway-host` has no Leeway dependencies. Its types:
+
+| Type | What it is |
+| --- | --- |
+| `Host` | `Local`, or `Ssh { target }` (an `ssh` destination, checked so it can't be an option like `-oProxyCommand=…`) |
+| `Place` | A folder on a host: `{ host, path }`. `Folder::place()` in `leeway_core::project` turns a project's folder into one. |
+| `Exec` / `Output` | Input and time limit for a command (60 s by default); its exit code, stdout, stderr and whether it timed out |
+| `Entry` | A folder entry from `Place::list`: name, kind (`file`, `dir`, `link`) and size (local files only) |
+| `pty::Terminal` | A running shell: reader, writer, `Resizer`, `Process` (wait, kill) |
+| `install::{check, download, copy, ensure, start}` | Put a Leeway version on an SSH host (above); `install::release()` is this build's release, from `LEEWAY_RELEASE` at build time |
+
+What a `Place` does, the same on both kinds of host:
+
+```rust
+use leeway_host::{Exec, Place};
+
+let place = project.workdir.place();                       // or Place::local(dir), Place::ssh("me@box", "/srv")?
+let out = place.exec(&["git", "status", "--porcelain"])?;  // a program and its arguments: no shell, no quoting
+if !out.ok() { return Err(out.failure()) }                 // the last lines of stderr, or the exit code
+let text = place.read("src/main.rs")?;                     // paths are relative to the folder;
+place.write("notes.txt", b"hello")?;                       //   `..` and absolute paths are refused
+let entries = place.list("src")?;                          // sorted by name, hidden entries included
+let sub = place.join("crates/leeway-core")?;               // a folder inside this one
+let piped = place.exec_with(&["patch", "-p1"], &Exec { stdin: Some(diff), timeout: None })?;
+let cmd = place.command(&["git", "log", "-p"])?;           // a std Command, to stream output yourself
+```
+
+On an SSH host each call runs `ssh [options] target 'exec sh -c SCRIPT leeway FOLDER PROGRAM ARGS…'`: a fixed
+script, with every value single-quoted as an argument, so the quoting is one rule whatever the login shell is. Exit
+code 125 means the folder is missing there; 255 usually means `ssh` couldn't connect. Each call is a new `ssh`
+process (fast once a shared connection exists), so a feature that needs many small reads should batch them into one
+command.
+
+Terminals (`pty::spawn`, behind the `pty` feature) use [portable-pty](https://crates.io/crates/portable-pty): a PTY on
+macOS and Linux, ConPTY on Windows. Locally the shell is `$SHELL` (`-l` on a Mac, so Homebrew's PATH is read) or
+PowerShell on Windows; on an SSH host it is `ssh -tt` inside a local PTY, so resizing reaches the other side.
+`leeway-core` uses the crate without that feature, for the types only.
+
+The app's terminals (`crates/leeway-app/src/terminals.rs`) sit on top: they belong to the backend, keep the last
+megabyte of output for a window that reloads, and stream output to the window as `terminal_output` events (base64,
+with a running byte count so a reloaded view can join its buffer and the live stream without repeats or gaps). The
+commands are `terminal_open {project?, cols, rows}`, `terminal_write {id, data}`, `terminal_resize {id, cols, rows}`,
+`terminal_close {id}`, `terminal_list` and `terminal_buffer {id}`, the same in the desktop app (Tauri commands) and
+the web app (`POST /api/<command>`, events on `/api/events`).

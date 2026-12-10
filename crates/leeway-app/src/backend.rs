@@ -5,6 +5,7 @@
 use crate::bookmarks::{self, Bookmark, Bookmarks};
 use crate::history::Entry;
 use crate::settings::{self, DesktopSettings, KeyStore};
+use crate::terminals::{Buffer, TerminalInfo};
 use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
 use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
@@ -16,6 +17,8 @@ use leeway_core::session::Session;
 use leeway_core::workbench::{self, Workbench};
 use leeway_core::title::TitleSource;
 use leeway_core::Config;
+use leeway_host::pty::{Shell, Size};
+use leeway_host::Place as HostPlace;
 use leeway_providers::chatgpt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -355,6 +358,8 @@ pub struct Backend {
     projects: Mutex<()>,
     /// Held while `bookmarks.json` is read, changed and written.
     bookmarks: Mutex<()>,
+    /// The window's terminals (see [`crate::terminals`]).
+    terminals: crate::terminals::Terminals,
 }
 
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
@@ -478,9 +483,10 @@ impl Backend {
             mcp_signing_in: Arc::new(Mutex::new(None)),
             registry,
             plugins,
-            sink,
             projects: Mutex::new(()),
             bookmarks: Mutex::new(()),
+            terminals: crate::terminals::Terminals::new(sink.clone()),
+            sink,
         };
         let _ = backend.archive_inactive(settings.session.archive_after_days);
         backend
@@ -914,7 +920,11 @@ impl Backend {
         let dir = match &project {
             Some(p) => {
                 let path = p.workdir.local_path().ok_or_else(|| {
-                    format!("{}'s working folder is on another computer; sessions over SSH are not supported yet", p.name)
+                    format!(
+                        "{}'s working folder is on another computer ({}); sessions over SSH are not supported yet, but its terminal runs there",
+                        p.name,
+                        p.workdir.label()
+                    )
                 })?;
                 check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?
             }
@@ -1694,6 +1704,52 @@ impl Backend {
         Ok(gone)
     }
 
+    /// Where a new terminal opens: a project's working folder (on this computer or, for a project kept on another
+    /// computer, there over SSH), else the open session's working folder, else the last folder used, else the home
+    /// folder. Its title and project come with it.
+    fn terminal_place(&self, project: Option<&str>) -> Res<(HostPlace, String, Option<String>)> {
+        if let Some(id) = project.map(str::trim).filter(|p| !p.is_empty()) {
+            let store = Projects::load(&project::default_path()).map_err(err)?;
+            let p = store.find(id).map_err(err)?;
+            return Ok((p.workdir.place(), p.name.clone(), Some(p.id.clone())));
+        }
+        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+            let place = HostPlace::local(&open.workdir);
+            let title = place.name();
+            return Ok((place, title, None));
+        }
+        let dir = DesktopSettings::load(&home()).last_workdir.filter(|d| d.is_dir()).unwrap_or_else(leeway_host::home_dir);
+        let place = HostPlace::local(&dir);
+        let title = place.name();
+        Ok((place, title, None))
+    }
+
+    /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells.
+    pub fn terminal_open(&self, project: Option<&str>, cols: u16, rows: u16) -> Res<TerminalInfo> {
+        let (place, title, project) = self.terminal_place(project)?;
+        self.terminals.open(&place, &title, project, Size { cols, rows }, &Shell::default())
+    }
+
+    pub fn terminal_write(&self, id: u64, data: &str) -> Res<()> {
+        self.terminals.write(id, data)
+    }
+
+    pub fn terminal_resize(&self, id: u64, cols: u16, rows: u16) -> Res<()> {
+        self.terminals.resize(id, Size { cols, rows })
+    }
+
+    pub fn terminal_close(&self, id: u64) -> Res<()> {
+        self.terminals.close(id)
+    }
+
+    pub fn terminal_list(&self) -> Res<Vec<TerminalInfo>> {
+        self.terminals.list()
+    }
+
+    pub fn terminal_buffer(&self, id: u64) -> Res<Buffer> {
+        self.terminals.buffer(id)
+    }
+
     /// Run a command by name, with its arguments as a JSON object: how the web app calls the backend.
     pub fn call(&self, cmd: &str, args: Value) -> Res<Value> {
         fn arg<T: for<'de> Deserialize<'de>>(args: &Value) -> Res<T> {
@@ -1816,6 +1872,36 @@ impl Backend {
         struct Answer {
             worker: u64,
             allow: bool,
+        }
+        #[derive(Deserialize)]
+        struct TermOpen {
+            #[serde(default)]
+            project: Option<String>,
+            #[serde(default = "cols80")]
+            cols: u16,
+            #[serde(default = "rows24")]
+            rows: u16,
+        }
+        fn cols80() -> u16 {
+            80
+        }
+        fn rows24() -> u16 {
+            24
+        }
+        #[derive(Deserialize)]
+        struct TermId {
+            id: u64,
+        }
+        #[derive(Deserialize)]
+        struct TermWrite {
+            id: u64,
+            data: String,
+        }
+        #[derive(Deserialize)]
+        struct TermSize {
+            id: u64,
+            cols: u16,
+            rows: u16,
         }
         match cmd {
             "get_app_info" => out(self.app_info()?),
@@ -2014,6 +2100,21 @@ impl Backend {
             "chatgpt_logout" => out(self.chatgpt_logout()?),
             "mcp_login" => out(self.mcp_login(&arg::<Server>(&args)?.server)?),
             "mcp_logout" => out(self.mcp_logout(&arg::<Server>(&args)?.server)?),
+            "terminal_open" => {
+                let a: TermOpen = arg(&args)?;
+                out(self.terminal_open(a.project.as_deref(), a.cols, a.rows)?)
+            }
+            "terminal_write" => {
+                let a: TermWrite = arg(&args)?;
+                out(self.terminal_write(a.id, &a.data)?)
+            }
+            "terminal_resize" => {
+                let a: TermSize = arg(&args)?;
+                out(self.terminal_resize(a.id, a.cols, a.rows)?)
+            }
+            "terminal_close" => out(self.terminal_close(arg::<TermId>(&args)?.id)?),
+            "terminal_list" => out(self.terminal_list()?),
+            "terminal_buffer" => out(self.terminal_buffer(arg::<TermId>(&args)?.id)?),
             _ => Err(format!("unknown command {cmd:?}")),
         }
     }

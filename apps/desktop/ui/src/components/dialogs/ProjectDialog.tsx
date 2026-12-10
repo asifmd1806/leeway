@@ -29,7 +29,18 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
-const local = (path: string) => ({ kind: "local", path });
+// A folder as typed: `host:/path` or `user@host:~/path` (or `ssh://user@host:2222/path`) is a folder on another
+// computer, reached over SSH; anything else is a path on this one. A one-letter host is a Windows drive (C:/src).
+const SSH_URL = /^ssh:\/\/([^/\s]+)(\/.*)$/;
+const SSH_SCP = /^([A-Za-z0-9._%@[\]-]{2,}):(\/.*|~(?:\/.*)?)$/;
+export function toFolder(text: string) {
+  const t = text.trim();
+  const url = SSH_URL.exec(t);
+  if (url) return { kind: "ssh", host: `ssh://${url[1]}`, path: url[2] };
+  const scp = SSH_SCP.exec(t);
+  if (scp) return { kind: "ssh", host: scp[1], path: scp[2] };
+  return { kind: "local", path: t };
+}
 
 export function ProjectDialog() {
   const dlg = useApp((s) => s.projectDialog);
@@ -73,14 +84,14 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
   const firstError = formState.errors.name?.message || formState.errors.workdir?.message;
 
   const save = handleSubmit(async (f) => {
-    const sources = f.sources.map((x) => x.path.trim()).filter(Boolean).map(local);
+    const sources = f.sources.map((x) => x.path.trim()).filter(Boolean).map(toFolder);
     // null: every installed workbench; otherwise the ticked names.
     const workbenches = f.allWorkbenches ? null : f.workbenches;
     const section = f.section || null;
     try {
       const row = p
-        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: local(f.workdir.trim()), sources, workbenches, section } })
-        : await invoke<Project>("create_project", { name: f.name, workdir: local(f.workdir.trim()), sources, workbenches, section });
+        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: toFolder(f.workdir), sources, workbenches, section } })
+        : await invoke<Project>("create_project", { name: f.name, workdir: toFolder(f.workdir), sources, workbenches, section });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
       await refreshProjects();
@@ -115,7 +126,10 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
       </label>
       <div className="flex flex-col gap-1.5">
         <span className="font-semibold">Working folder</span>
-        <span className="text-[12.5px] text-text-2">Where the project's sessions start: the agent's working directory.</span>
+        <span className="text-[12.5px] text-text-2">
+          Where the project's sessions start: the agent's working directory. For a folder on another computer, write
+          <code className="mx-1">host:/path</code>: its terminals run there over SSH (sessions there aren't supported yet).
+        </span>
         <div className="flex gap-1.5">
           <input className="field flex-1" placeholder="/path/to/working/folder" spellCheck={false} aria-label="Working folder" {...register("workdir")} />
           <Tip label="Choose a folder">

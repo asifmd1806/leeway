@@ -1,6 +1,7 @@
 import { GitCompareArrows, PanelRight, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ReviewSummary } from "@/components/review/ReviewSummary";
+import { TerminalButton } from "@/components/terminal/TerminalDrawer";
 import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
@@ -54,13 +55,16 @@ export function WorkbenchPanel() {
         onSelect: () => showWorkbench(x.name),
       }))}
       tools={
-        w?.panels.length ? (
-          <Tip label="Refresh">
-            <Button variant="ghost" size="icon" aria-label="Refresh the panels" onClick={() => void refreshPanels()}>
-              <RotateCw />
-            </Button>
-          </Tip>
-        ) : null
+        <>
+          {w?.name === "dev" ? <TerminalButton /> : null}
+          {w?.panels.length ? (
+            <Tip label="Refresh">
+              <Button variant="ghost" size="icon" aria-label="Refresh the panels" onClick={() => void refreshPanels()}>
+                <RotateCw />
+              </Button>
+            </Tip>
+          ) : null}
+        </>
       }
       closeLabel="Hide the workbench panel"
     >

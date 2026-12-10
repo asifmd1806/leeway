@@ -327,7 +327,25 @@ export interface Catalog {
 
 // ---- events (leeway://event) ---------------------------------------------------------------------------------------
 
+// A terminal the backend runs (see crates/leeway-app/src/terminals.rs).
+export interface TerminalInfo {
+  id: number;
+  title: string;
+  folder: string;
+  host: string;
+  remote: boolean;
+  project?: string;
+  cols: number;
+  rows: number;
+  exited?: number;
+}
+
+export type TerminalEvent =
+  | { kind: "terminal_output"; terminal: number; data: string; end: number }
+  | { kind: "terminal_exit"; terminal: number; code: number };
+
 export type BackendEvent =
+  | TerminalEvent
   | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
   | { kind: "mcp_account"; server: string; error?: string }
   | ({ worker: number } & (

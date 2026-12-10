@@ -2,11 +2,13 @@ import { Activity as ActivityIcon, ChevronRight, Info, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
+import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago, baseName, parentDir, pct, tokens, when } from "@/lib/format";
 import type { Activity as Report, Piece } from "@/lib/types";
 import { closeActivity, useApp } from "@/store/app";
+import { usePanelWidth } from "@/store/panelWidth";
 import { Button } from "@/components/ui/button";
 import { FileDialog, type OpenFile } from "./FileDialog";
 
@@ -49,6 +51,7 @@ const Actions = ({ children }: { children: ReactNode }) => (
 export function ActivityDrawer() {
   const open = useApp((s) => s.activityOpen && !!s.sessionId && !s.page);
   const [file, setFile] = useState<OpenFile | null>(null);
+  const width = usePanelWidth((s) => s.widths.activity);
   // Escape puts the drawer away, unless a file is open over it (the file's dialog takes that Escape).
   useEffect(() => {
     if (!open || file) return;
@@ -69,7 +72,9 @@ export function ActivityDrawer() {
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             className="absolute inset-y-0 right-0 z-20 flex w-[360px] max-w-full flex-col border-l border-border bg-side shadow-[0_0_24px_var(--backdrop)]"
+            style={width ? { width } : undefined}
           >
+            <ResizeHandle panel="activity" edge="left" label="Resize the activity" />
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border pl-4 pr-1.5">
               <ActivityIcon className="size-3.5 text-text-2" />
               <h2 className="m-0 text-[13px] font-semibold">Activity</h2>

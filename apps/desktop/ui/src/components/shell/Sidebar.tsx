@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { openProjectDialog, ProjectMenu } from "@/components/pages/ProjectMenu";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
+import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
@@ -23,6 +24,7 @@ import {
   useApp,
 } from "@/store/app";
 import { describeWhen, nextLabel, openScheduleDialog, runNow, setPaused, useSched, waitingRun } from "@/store/schedules";
+import { usePanelWidth } from "@/store/panelWidth";
 import { macLights } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark } from "./SessionRow";
 
@@ -40,6 +42,7 @@ export function Sidebar() {
   const withArchived = useApp((s) => s.sidebarArchived);
   const editing = useApp((s) => s.editing);
   const [query, setQuery] = useState("");
+  const width = usePanelWidth((s) => s.widths.sessions);
   const [dragging, setDragging] = useState<Project | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const q = query.trim().toLowerCase();
@@ -78,7 +81,12 @@ export function Sidebar() {
   };
 
   return (
-    <aside aria-label="Chats and projects" className="flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2 max-[860px]:w-[236px]">
+    <aside
+      aria-label="Chats and projects"
+      className={cn("relative flex h-full w-[272px] flex-col gap-2.5 border-r border-border bg-side pb-2", !width && "max-[860px]:w-[236px]")}
+      style={width ? { width } : undefined}
+    >
+      <ResizeHandle panel="sessions" edge="right" label="Resize the conversations list" />
       {/* The sidebar's piece of the window's title bar. On a Mac it leaves room for the traffic lights. */}
       <div data-tauri-drag-region="deep" className={cn("flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-2", macLights() ? "pl-[30px]" : "pl-[18px]")}>
         <h2 className="m-0 flex-1 truncate text-[13.5px] font-semibold">Conversations</h2>

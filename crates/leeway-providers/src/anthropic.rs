@@ -14,6 +14,7 @@ pub const DEFAULT_MAX_TOKENS: u64 = 32_000;
 pub struct Anthropic {
     base: String,
     key_env: String,
+    headers: std::collections::BTreeMap<String, String>,
 }
 
 impl Anthropic {
@@ -21,7 +22,26 @@ impl Anthropic {
         Anthropic {
             base: http::base_url(c.api_base.as_ref(), DEFAULT_BASE),
             key_env: c.api_key_env.clone().unwrap_or_else(|| "ANTHROPIC_API_KEY".into()),
+            headers: c.headers.clone(),
         }
+    }
+
+    /// The key, the API version and the person's own headers. A gateway that signs in through its own headers needs
+    /// no key.
+    fn headers(&self) -> Result<Vec<(String, String)>, ProviderError> {
+        let extra = http::extra_headers(&self.headers);
+        let mut out = vec![];
+        match http::api_key(&self.key_env) {
+            Some(k) => out.push(("x-api-key".to_string(), k)),
+            None if extra.is_empty() => return Err(ProviderError::Other(format!("no API key: set {}", self.key_env))),
+            None => {}
+        }
+        out.push(("anthropic-version".to_string(), "2023-06-01".to_string()));
+        for (k, v) in extra {
+            out.retain(|(h, _)| !h.eq_ignore_ascii_case(&k));
+            out.push((k, v));
+        }
+        Ok(out)
     }
 }
 
@@ -267,17 +287,15 @@ impl Provider for Anthropic {
     }
 
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
-        let key = http::api_key(&self.key_env)
-            .ok_or_else(|| ProviderError::Other(format!("no API key: set {}", self.key_env)))?;
-        let headers = vec![("x-api-key", key), ("anthropic-version", "2023-06-01".to_string())];
+        let owned = self.headers()?;
+        let headers: Vec<(&str, String)> = owned.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         let v = http::post_json(&format!("{}/messages", self.base), &headers, &request_body(req), req.config.request_timeout_s)?;
         parse_response(&v)
     }
 
     fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
-        let key = http::api_key(&self.key_env)
-            .ok_or_else(|| ProviderError::Other(format!("no API key: set {}", self.key_env)))?;
-        let headers = vec![("x-api-key", key), ("anthropic-version", "2023-06-01".to_string())];
+        let owned = self.headers()?;
+        let headers: Vec<(&str, String)> = owned.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         let mut body = request_body(req);
         body["stream"] = json!(true);
         read_stream(&format!("{}/messages", self.base), &headers, &body, req.config.request_timeout_s, sink)

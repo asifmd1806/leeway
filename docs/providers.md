@@ -176,7 +176,9 @@ API doesn't give:
       "label": "Work gateway",
       "api_base": "https://llm.example.com/v1",
       "api_key_env": "WORK_LLM_KEY",
+      "headers": {"X-Team": "search", "Authorization": "Bearer ${WORK_LLM_TOKEN}"},
       "default_model": "fast-model",
+      "picker": ["fast-model", "smart-model"],
       "models": {
         "fast-model": {"context_window": 128000, "max_output_tokens": 16000, "tools": true,
                        "pricing_per_million": {"input": 0.2, "output": 0.8}},
@@ -192,11 +194,20 @@ API doesn't give:
 
 An entry with a `type` is a new provider that speaks that provider's API (`openai-chat`, `openai-responses`,
 `anthropic`, `bedrock`, `vertex`, `azure-openai`), with its own `label`, `api_base`, `api_key_env` and
-`default_model`; one with the name of a service above replaces it. An entry without a `type` adds to the provider of
-that name. `models` is an object keyed by model id (or a list of ids) with any of `name`, `description`,
+`default_model`; one with the name of a service above replaces it. An entry without a `type` changes the provider of
+that name in place: its models, and any of `label`, `api_base`, `api_key_env`, `headers` and `default_model` it sets
+(for example, to send OpenRouter's requests through a company proxy). `models` is an object keyed by model id (or a list of ids) with any of `name`, `description`,
 `context_window`, `max_output_tokens`, `reasoning`, `tools`, `vision`, and the price as `pricing_per_million`
 (US dollars per million tokens: `input`, `output`, `cached_input`, `cache_write`) or `pricing_per_token`.
 `"list_models": false` stops Leeway asking the provider's API for its list.
+
+`headers` are sent with every request to the provider, the model list included. A value of `$NAME`, or `${NAME}`
+inside a value, is read from the key saved in the app under NAME, else the environment variable NAME; a header whose
+variable is unset is left out. A header of the same name as one Leeway sends (such as `Authorization`) replaces it.
+A top-level `headers` in `config.json` applies to the session's own provider instead.
+
+`picker` lists the models the desktop app's model picker offers for the provider. Without it the picker offers the
+provider's default model once it has a key; an empty list leaves the provider out of the picker.
 
 What you write here wins over what the provider's API says and over Leeway's own notes. A price set here is the one
 the meter uses for that model.

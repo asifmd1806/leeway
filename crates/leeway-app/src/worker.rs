@@ -215,6 +215,8 @@ pub fn switched(config: &Config, switch: &Switch) -> Config {
     if c.provider != switch.provider {
         c.api_base = switch.api_base.clone();
         c.api_key_env = switch.api_key_env.clone();
+        // Headers set for the old provider; the new one's own come from its config.json entry.
+        c.headers.clear();
     }
     c.provider = switch.provider.clone();
     c.model = switch.model.clone();

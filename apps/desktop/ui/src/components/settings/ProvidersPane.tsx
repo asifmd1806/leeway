@@ -1,35 +1,100 @@
-// Settings > Providers: every provider Leeway knows, ready ones first. Open one for its page: how it signs in (key or
-// account) and its models with what is known of each (context size, prices, abilities). Lists come from the provider's
-// own API through `provider_models`, cached a day; details its API doesn't give come from Leeway's notes or
-// config.json. A model can be made the default for new sessions or given to a subagent tier; those are form fields,
-// saved with Save. Keys and sign-ins are saved at once.
-import { ArrowLeft, Brain, ChevronDown, ChevronRight, Eye, RefreshCw, Wrench } from "lucide-react";
+// Settings > Providers: the providers the person has set up, a page for each, and a way to add more.
+//
+// The list shows only providers with settings of their own, a key or a sign-in, or that the default model or a tier
+// uses. "Add provider" offers a custom endpoint (any address that speaks the OpenAI or Anthropic API) and the services
+// Leeway knows; both open one form: name, the API it speaks, base URL, key, extra headers, and whether to discover the
+// models or enter them by hand. Everything here is written to `providers.NAME` in config.json at once, keys to Leeway's
+// key store. On a provider's page, ticked models are the ones the message box's picker offers. Making a model the
+// default for new sessions or giving it to a subagent tier are form fields, saved with Save.
+import { ArrowLeft, Brain, ChevronDown, ChevronRight, Eye, Globe, Lock, LockOpen, Pencil, Plus, RefreshCw, Search, Trash2, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Tag } from "@/components/ui/misc";
+import { Segmented, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { AppInfo, ModelDetail, ModelList, ProviderInfo, TierName } from "@/lib/types";
-import { saveSettings, useApp } from "@/store/app";
+import type { AppInfo, ModelDetail, ModelList, OwnModel, ProviderInfo, TierName } from "@/lib/types";
+import { useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { TIERS, type Form } from "./form";
 import { providerName, providerStatus } from "./ModelPane";
 import { Help } from "./parts";
-import { useProviderPage } from "./sections";
+import { resetProviderPage, useProviderPage } from "./sections";
 
-function size(n?: number) {
+function size(n?: number | null) {
   if (n == null) return "";
   if (n >= 1e6) return `${+(n / 1e6).toFixed(2)}M`;
   if (n >= 1000) return `${Math.round(n / 1000)}k`;
   return String(n);
 }
 
+// "128k", "1M", "200000" -> a number of tokens.
+function parseSize(s: string): number | null {
+  const m = s.trim().toLowerCase().replace(/[,_\s]/g, "").match(/^(\d+(?:\.\d+)?)([km]?)$/);
+  if (!m) return null;
+  return Math.round(Number(m[1]) * (m[2] === "m" ? 1e6 : m[2] === "k" ? 1000 : 1));
+}
+
 function usd(n?: number) {
   if (n == null) return "";
   return `$${n >= 10 ? n.toFixed(0) : n >= 0.1 ? n.toFixed(2) : n.toFixed(3)}`;
+}
+
+const host = (url?: string | null) => (url || "").replace(/^[a-z]+:\/\//i, "").replace(/\/+$/, "");
+
+// The APIs a custom endpoint can speak, and what Leeway calls on each.
+const KINDS = [
+  { value: "openai-chat", label: "OpenAI Chat Completions", short: "Chat Completions", calls: "/chat/completions" },
+  { value: "openai-responses", label: "OpenAI Responses", short: "Responses", calls: "/responses" },
+  { value: "anthropic", label: "Anthropic Messages", short: "Anthropic Messages", calls: "/messages" },
+] as const;
+const kindLabel = (k?: string) =>
+  KINDS.find((x) => x.value === k)?.short ||
+  ({ bedrock: "Bedrock", vertex: "Vertex AI", "azure-openai": "Azure OpenAI", chatgpt: "ChatGPT plan" } as Record<string, string>)[k || ""] ||
+  k ||
+  "";
+
+// How a service signs in, for its tile.
+function signInText(p: ProviderInfo) {
+  switch (p.name) {
+    case "azure-openai":
+      return "Key or Entra ID, your deployments";
+    case "vertex":
+      return "Google Cloud sign-in";
+    case "bedrock":
+      return "AWS sign-in or a key";
+  }
+  if (p.auth === "account") return "Sign in with ChatGPT";
+  if (p.auth === "optional-key") return "This computer, no key";
+  if (p.auth === "cloud") return "Cloud sign-in or a key";
+  return "API key";
+}
+
+// The models the picker offers for `p`: the ones ticked, or its default model until any are.
+const pickerOf = (p: ProviderInfo) => p.picker ?? (p.default_model ? [p.default_model] : []);
+
+interface Edit {
+  name: string;
+  original?: string;
+  entry: Record<string, unknown>;
+  key?: string;
+  secret_headers?: Record<string, string>;
+}
+
+async function saveProvider(edit: Edit): Promise<AppInfo> {
+  const info = await invoke<AppInfo>("save_provider", { ...edit });
+  useApp.setState({ info });
+  return info;
+}
+
+// The settings footer, which the add and edit forms fill with their own buttons.
+function Footer({ children }: { children: ReactNode }) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => setEl(document.getElementById("settings-footer")), []);
+  return el ? createPortal(children, el) : null;
 }
 
 async function chatgptSignIn() {
@@ -56,78 +121,396 @@ async function chatgptSignOut() {
 
 export function ProvidersPane() {
   const info = useApp((s) => s.info);
-  const open = useProviderPage((s) => s.provider);
+  const { provider, adding, form } = useProviderPage();
   if (!info) return null;
-  const p = open ? info.providers.find((x) => x.name === open) : null;
+  if (form) return <ProviderForm key={form.name || "new"} name={form.name} info={info} />;
+  if (adding) return <AddProvider info={info} />;
+  const p = provider ? info.providers.find((x) => x.name === provider) : null;
   return p ? <ProviderPage key={p.name} p={p} info={info} /> : <ProviderList info={info} />;
 }
+
+const BackLink = ({ children, onClick }: { children: ReactNode; onClick: () => void }) => (
+  <Button variant="ghost" className="-ml-2 self-start py-[5px] pl-1.5 pr-[9px] text-text-3" onClick={onClick}>
+    <ArrowLeft />
+    {children}
+  </Button>
+);
+
+const Dot = ({ on }: { on: boolean }) => <span className={cn("size-1.5 shrink-0 rounded-full", on ? "bg-text" : "border border-text-3")} />;
 
 // ---- the list -------------------------------------------------------------------------------------------------------
 
 function ProviderList({ info }: { info: AppInfo }) {
   const { watch } = useFormContext<Form>();
   const current = watch("provider");
-  const byName = (a: ProviderInfo, b: ProviderInfo) => providerName(a).localeCompare(providerName(b));
-  const ready = info.providers.filter((p) => providerStatus(p, info).ready).sort(byName);
-  const rest = info.providers.filter((p) => !providerStatus(p, info).ready).sort(byName);
+  const listed = info.providers
+    .filter((p) => p.listed || p.name === current)
+    .sort((a, b) => Number(b.name === current) - Number(a.name === current) || providerName(a).localeCompare(providerName(b)));
   return (
-    <div className="flex flex-col gap-6">
-      <ListGroup title="Ready to use" count={ready.length}>
-        {ready.map((p) => (
-          <ProviderRow key={p.name} p={p} info={info} current={p.name === current} />
-        ))}
-      </ListGroup>
-      <ListGroup title="Not set up" count={rest.length}>
-        {rest.map((p) => (
-          <ProviderRow key={p.name} p={p} info={info} current={p.name === current} />
-        ))}
-      </ListGroup>
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <h3 className="m-0 flex flex-1 items-baseline gap-2 text-[13px] font-semibold">
+          Your providers
+          <span className="font-normal text-text-3">{listed.length}</span>
+        </h3>
+        <Button size="sm" variant="primary" onClick={() => useProviderPage.setState({ adding: true })}>
+          <Plus />
+          Add provider
+        </Button>
+      </div>
+      {listed.length ? (
+        <div className="flex flex-col overflow-hidden rounded-md border border-border">
+          {listed.map((p) => (
+            <ProviderRow key={p.name} p={p} info={info} current={p.name === current} />
+          ))}
+        </div>
+      ) : (
+        <p className="m-0 rounded-md border border-dashed border-border-strong px-4 py-6 text-center text-[13px] text-text-2">No providers set up yet.</p>
+      )}
       <Help>
-        Add your own under <code className="font-code text-[12px]">providers</code> in <code className="font-code text-[12px]">{info.home}/config.json</code>: any service
-        that speaks the OpenAI or Anthropic API.
+        Only the providers you've set up show here. <strong className="font-semibold text-text">Add provider</strong> has the rest: OpenAI, Gemini, Azure, Vertex,
+        Groq and others, or any endpoint of your own, like a company gateway.
       </Help>
     </div>
   );
 }
 
-function ListGroup({ title, count, children }: { title: string; count: number; children: ReactNode }) {
-  if (!count) return null;
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="m-0 flex items-baseline gap-2 text-[13px] font-semibold">
-        {title}
-        <span className="font-normal text-text-3">{count}</span>
-      </h3>
-      <div className="flex flex-col overflow-hidden rounded-md border border-border">{children}</div>
-    </section>
-  );
-}
-
 function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; current: boolean }) {
   const st = providerStatus(p, info);
+  const picked = pickerOf(p).length;
+  const models = p.lists_models && !p.discover ? `${p.own_models?.length || 0}, your own list` : `${picked} in the picker`;
   return (
     <button
       type="button"
       onClick={() => useProviderPage.setState({ provider: p.name })}
-      className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_16px] items-center gap-4 border-b border-border bg-bg px-4 py-3 text-left last:border-b-0 hover:bg-surface max-sm:grid-cols-[1fr_16px]"
+      className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.9fr)_16px] items-center gap-4 border-b border-border bg-bg px-4 py-3 text-left last:border-b-0 hover:bg-surface max-sm:grid-cols-[1fr_16px]"
     >
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-[13.5px] font-semibold">{providerName(p)}</span>
           {current && <Tag>Default</Tag>}
-          {p.custom && <Tag>config.json</Tag>}
+          {p.custom && <Tag>Custom</Tag>}
         </span>
         <code className="truncate font-code text-[11.5px] text-text-3">{p.name}</code>
       </span>
+      <code className="truncate font-code text-[12px] text-text-2 max-sm:hidden" title={p.api_base || undefined}>
+        {host(p.api_base) || "from your cloud settings"}
+      </code>
       <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-text-2 max-sm:hidden">
-        <span className={cn("size-1.5 shrink-0 rounded-full", st.ready ? "bg-text" : "border border-text-3")} />
+        <Dot on={st.ready} />
         <span className="truncate">{st.text}</span>
       </span>
-      <span className="truncate font-code text-[12px] text-text-3 max-sm:hidden" title="Its default model">
-        {p.default_model || "no default model"}
-      </span>
+      <span className="truncate text-[12.5px] text-text-2 max-sm:hidden">{models}</span>
       <ChevronRight className="size-4 text-text-3" />
     </button>
+  );
+}
+
+// ---- adding one -----------------------------------------------------------------------------------------------------
+
+function AddProvider({ info }: { info: AppInfo }) {
+  const [query, setQuery] = useState("");
+  const { watch } = useFormContext<Form>();
+  const current = watch("provider");
+  const known = info.providers.filter((p) => !p.custom && !p.listed && p.name !== current);
+  const added = info.providers.filter((p) => !p.custom && (p.listed || p.name === current));
+  const q = query.trim().toLowerCase();
+  const shown = known
+    .filter((p) => !q || providerName(p).toLowerCase().includes(q) || p.name.includes(q))
+    .sort((a, b) => providerName(a).localeCompare(providerName(b)));
+  const pick = (name: string | null) => useProviderPage.setState({ adding: false, form: { name } });
+  const names = added.map(providerName);
+  return (
+    <div className="flex flex-col gap-4">
+      <BackLink onClick={resetProviderPage}>All providers</BackLink>
+      <div className="flex items-center gap-3">
+        <h3 className="m-0 flex-1 text-[17px] font-semibold">Add a provider</h3>
+        <label className="relative w-[240px] max-sm:w-[160px]">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3" />
+          <input type="search" className="field w-full py-[6px] pl-8 text-[12.5px] text-text" placeholder="Search services" aria-label="Search services" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
+        </label>
+      </div>
+      <button type="button" onClick={() => pick(null)} className="flex items-center gap-3.5 rounded-md border border-border-strong bg-bg px-4 py-3.5 text-left hover:bg-surface">
+        <span className="grid size-9 shrink-0 place-items-center rounded-sm border border-border bg-surface">
+          <Globe className="size-[18px]" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[13.5px] font-semibold">Custom endpoint</span>
+          <span className="text-[12.5px] text-text-2">Any address that speaks the OpenAI or Anthropic API: a company gateway, LiteLLM, vLLM, Portkey or a model you host.</span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-text-3" />
+      </button>
+      <section className="flex flex-col gap-2">
+        <h4 className="m-0 flex items-baseline gap-2 text-[13px] font-semibold">
+          Known services <span className="font-normal text-text-3">{shown.length}</span>
+        </h4>
+        {shown.length ? (
+          <div className="grid grid-cols-3 gap-2.5 max-[900px]:grid-cols-2">
+            {shown.map((p) => (
+              <button key={p.name} type="button" onClick={() => pick(p.name)} className="flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-bg px-3.5 py-3 text-left hover:border-border-strong hover:bg-surface">
+                <span className="truncate text-[13px] font-semibold">{providerName(p)}</span>
+                <span className="truncate text-[12px] text-text-2">{signInText(p)}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="m-0 text-[12.5px] text-text-3">{q ? "No service matches. A custom endpoint takes any address." : "Every known service is added."}</p>
+        )}
+        <Help>Each one opens the same form with its address filled in. You can change the address, for example to go through your company's proxy.</Help>
+      </section>
+      <Footer>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
+          {names.length ? `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are` : `${names[0]} is`} already added.` : "Pick a service, or a custom endpoint."}
+        </span>
+        <Button onClick={resetProviderPage}>Cancel</Button>
+      </Footer>
+    </div>
+  );
+}
+
+// ---- the form that adds or changes one ------------------------------------------------------------------------------
+
+interface HeaderRow {
+  name: string;
+  value: string;
+  // Kept in Leeway's key store, with config.json naming it as $NAME.
+  secret: boolean;
+  // A secret already saved: its value is the $NAME that reads it.
+  saved: boolean;
+}
+
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+
+function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
+  const p = name ? info.providers.find((x) => x.name === name) : undefined;
+  const isNew = !p || (!p.listed && !p.added);
+  const custom = !p || !!p.custom;
+  const [label, setLabel] = useState(p ? providerName(p) : "");
+  const [kind, setKind] = useState<string>(p?.kind || "openai-chat");
+  const [base, setBase] = useState(p?.api_base || "");
+  const [key, setKey] = useState("");
+  const [useEnv, setUseEnv] = useState(false);
+  const [env, setEnv] = useState(p?.key_env || "");
+  const [headers, setHeaders] = useState<HeaderRow[]>(() =>
+    Object.entries(p?.headers || {}).map(([n, v]) => ({ name: n, value: v, secret: v.startsWith("$LEEWAY_"), saved: v.startsWith("$LEEWAY_") })),
+  );
+  const [discover, setDiscover] = useState(p ? p.discover !== false : true);
+  const [test, setTest] = useState<{ busy?: boolean; ok?: boolean; text?: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const id = p ? p.name : slug(label);
+  const account = p?.auth === "account";
+  const canList = custom || !!p?.lists_models;
+  const kindInfo = KINDS.find((k) => k.value === kind);
+
+  const edit = (): Edit => {
+    const entry: Record<string, unknown> = {};
+    if (custom) {
+      entry.label = label.trim();
+      if (!p) entry.type = kind;
+    } else if (label.trim() && label.trim() !== providerName(p)) entry.label = label.trim();
+    if (base.trim() !== (p?.api_base || "")) entry.api_base = base.trim() || null;
+    if (useEnv && env.trim() && env.trim() !== p?.key_env) entry.api_key_env = env.trim();
+    const h: Record<string, string> = {};
+    const secrets: Record<string, string> = {};
+    for (const r of headers) {
+      const n = r.name.trim();
+      if (!n || !r.value.trim()) continue;
+      if (r.secret && !r.saved) secrets[n] = r.value;
+      else h[n] = r.value.trim();
+    }
+    entry.headers = h;
+    if (canList) entry.list_models = discover ? null : false;
+    return { name: id, entry, key: useEnv ? undefined : key.trim() || undefined, secret_headers: secrets };
+  };
+
+  const runTest = async () => {
+    setTest({ busy: true, text: "Asking the endpoint for its models…" });
+    try {
+      const r = await invoke<{ ok: boolean; count?: number; error?: string }>("test_provider", { ...edit() });
+      setTest(r.ok ? { ok: true, text: `Connected. It listed ${r.count} model${r.count === 1 ? "" : "s"}.` } : { ok: false, text: r.error || "It didn't answer." });
+    } catch (e) {
+      setTest({ ok: false, text: String(e) });
+    }
+  };
+
+  const save = async () => {
+    if (!id) return setError("Give it a name.");
+    if (custom && !base.trim()) return setError("Give the base URL it's reached at.");
+    setBusy(true);
+    setError(null);
+    try {
+      await saveProvider(edit());
+      useProviderPage.setState({ form: null, adding: false, provider: id });
+      toast(isNew ? `Added ${label.trim() || id}.` : `Saved ${label.trim() || id}.`);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = () => useProviderPage.setState(isNew ? { form: null, adding: true } : { form: null });
+  const setRow = (i: number, r: Partial<HeaderRow>) => setHeaders((hs) => hs.map((x, j) => (j === i ? { ...x, ...r } : x)));
+  const keyState = p ? info.keys?.[p.key_env || ""] || p.key || "missing" : "missing";
+
+  return (
+    <div className="flex flex-col gap-4">
+      <BackLink onClick={cancel}>{isNew ? "Add a provider" : providerName(p)}</BackLink>
+      <h3 className="m-0 text-[17px] font-semibold">{p ? (isNew ? providerName(p) : `Edit ${providerName(p)}`) : "Custom endpoint"}</h3>
+      <div className="flex flex-col overflow-hidden rounded-md border border-border">
+        <Row label="Name" htmlFor="pf-name">
+          <input id="pf-name" className="field w-full text-text" placeholder="Acme AI gateway" value={label} onChange={(e) => setLabel(e.target.value)} spellCheck={false} autoFocus={!p} />
+          <span className="text-[12px] text-text-3">
+            Shown in the model picker. Its ID is <code className="font-code text-[11.5px] text-text-2">{id || "…"}</code>.
+          </span>
+        </Row>
+        <Row label="Speaks">
+          {custom && !p ? (
+            <Segmented label="The API it speaks" value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k.value, label: k.label }))} className="max-w-full flex-wrap" />
+          ) : (
+            <span className="py-1 text-text-2">{KINDS.find((k) => k.value === kind)?.label || kindLabel(kind)}</span>
+          )}
+        </Row>
+        <Row label="Base URL" htmlFor="pf-base">
+          <input
+            id="pf-base"
+            className="field w-full font-code text-[12.5px] text-text"
+            placeholder={custom ? "https://llm.example.com/v1" : p?.api_base || "worked out from your cloud settings"}
+            value={base}
+            onChange={(e) => setBase(e.target.value)}
+            spellCheck={false}
+            disabled={account}
+          />
+          {kindInfo && (
+            <span className="text-[12px] text-text-3">
+              Leeway calls <code className="font-code text-[11.5px]">…{kindInfo.calls}</code> for replies and <code className="font-code text-[11.5px]">…/models</code> for the model list.
+            </span>
+          )}
+        </Row>
+        {account ? (
+          <AccountLine info={info} />
+        ) : (
+          <Row label="API key" htmlFor="pf-key">
+            <div className="flex items-center gap-2">
+              {useEnv ? (
+                <input id="pf-key" className="field min-w-0 flex-1 font-code text-[12.5px] text-text" placeholder="ACME_LLM_KEY" value={env} onChange={(e) => setEnv(e.target.value)} spellCheck={false} aria-label="Environment variable that holds the key" />
+              ) : (
+                <input
+                  id="pf-key"
+                  className="field min-w-0 flex-1 text-text"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={keyState === "saved" ? "Saved in Leeway. Paste a new key to replace it" : keyState === "environment" ? `Taken from ${p?.key_env}. Paste one to save it here` : "Paste a key, or leave empty"}
+                  value={key}
+                  onChange={(e) => setKey(e.target.value)}
+                />
+              )}
+              <Button size="sm" onClick={() => setUseEnv(!useEnv)}>
+                {useEnv ? "Paste a key instead" : "Use an environment variable"}
+              </Button>
+            </div>
+            {p?.auth === "cloud" && <span className="text-[12px] text-text-3">Without a key it uses your cloud sign-in.</span>}
+          </Row>
+        )}
+        {!account && (
+          <Row label="Headers">
+            {headers.map((r, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <input className="field w-[42%] min-w-0 font-code text-[12.5px] text-text" placeholder="X-Team" aria-label="Header name" value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} spellCheck={false} />
+                <input
+                  className="field min-w-0 flex-1 font-code text-[12.5px] text-text"
+                  type={r.secret && !r.saved ? "password" : "text"}
+                  autoComplete="off"
+                  placeholder="value, or $NAME"
+                  aria-label="Header value"
+                  value={r.value}
+                  readOnly={r.saved}
+                  onChange={(e) => setRow(i, { value: e.target.value })}
+                  spellCheck={false}
+                />
+                <Tip label={r.saved ? "Kept in Leeway's key store" : r.secret ? "Kept in Leeway's key store, not config.json" : "Keep the value secret"}>
+                  <Button variant="ghost" size="icon" aria-label="Keep the value secret" aria-pressed={r.secret} disabled={r.saved} onClick={() => setRow(i, { secret: !r.secret })}>
+                    {r.secret ? <Lock /> : <LockOpen className="opacity-50" />}
+                  </Button>
+                </Tip>
+                <Button variant="ghost" size="icon" aria-label="Remove the header" onClick={() => setHeaders((hs) => hs.filter((_, j) => j !== i))}>
+                  <X />
+                </Button>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center gap-3">
+              <Button size="sm" variant="ghost" className="-ml-1" onClick={() => setHeaders((hs) => [...hs, { name: "", value: "", secret: false, saved: false }])}>
+                <Plus />
+                Add header
+              </Button>
+              <span className="text-[12px] text-text-3">
+                Sent with every request, the model list too. <code className="font-code text-[11.5px]">$NAME</code> reads an environment variable or a saved key; the lock keeps a value in Leeway instead of config.json.
+              </span>
+            </div>
+          </Row>
+        )}
+        {canList && (
+          <Row label="Models">
+            <Segmented
+              label="Where its models come from"
+              value={discover ? "discover" : "manual"}
+              onChange={(v) => setDiscover(v === "discover")}
+              options={[
+                { value: "discover", label: custom ? "Discover from the endpoint" : `Discover from ${label.trim() || providerName(p)}` },
+                { value: "manual", label: "Enter them yourself" },
+              ]}
+            />
+            <span className="text-[12px] text-text-3">
+              {discover
+                ? "Discover asks the API once a day. You tick which models show in the picker after it's added."
+                : "Leeway won't ask for the model list. You add the models on the next page."}
+            </span>
+          </Row>
+        )}
+      </div>
+      <Footer>
+        {canList && (
+          <Button disabled={!!test?.busy || (custom && !base.trim())} onClick={() => void runTest()}>
+            Test connection
+          </Button>
+        )}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-[12.5px] text-text-2" title={error || test?.text}>
+          {error ? (
+            <span className="truncate text-text">{error}</span>
+          ) : test ? (
+            <>
+              {!test.busy && <Dot on={!!test.ok} />}
+              <span className="truncate">{test.ok === false ? `Couldn't connect: ${test.text}` : test.text}</span>
+            </>
+          ) : null}
+        </span>
+        <Button onClick={cancel}>Cancel</Button>
+        <Button variant="primary" disabled={busy || !id} onClick={() => void save()}>
+          {isNew ? "Add provider" : "Save"}
+        </Button>
+      </Footer>
+    </div>
+  );
+}
+
+function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[120px_minmax(0,1fr)] items-start gap-3 border-b border-border px-4 py-3 text-[13px] last:border-b-0 max-sm:grid-cols-1 max-sm:gap-1.5">
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="pt-[7px] text-text-3">
+          {label}
+        </label>
+      ) : (
+        <span className="pt-[7px] text-text-3">{label}</span>
+      )}
+      <div className="flex min-w-0 flex-col gap-1.5">{children}</div>
+    </div>
   );
 }
 
@@ -138,12 +521,18 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
   const [list, setList] = useState<ModelList | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
+  const [only, setOnly] = useState<"all" | "picked">("all");
   const [open, setOpen] = useState<string | null>(null);
+  const [extra, setExtra] = useState("");
+  const [confirm, setConfirm] = useState(false);
   const live = useRef(true);
   const st = providerStatus(p, info);
   const defaultProvider = watch("provider");
   const defaultModel = watch("model").trim();
   const tiers = { fast: watch("tier_fast"), standard: watch("tier_standard"), deep: watch("tier_deep") } as Record<TierName, string>;
+  const picked = pickerOf(p);
+  // A provider whose API can't list its models shows the ones Leeway knows, as discovery would.
+  const manual = !!p.lists_models && !p.discover;
 
   const load = async (refresh: boolean) => {
     setLoading(true);
@@ -164,13 +553,42 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
       live.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.name]);
+  }, [p.name, p.discover, p.api_base, JSON.stringify(p.headers), JSON.stringify(p.own_models)]);
 
   const models = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const all = list?.models || [];
+    let all = list?.models || [];
+    if (only === "picked") all = all.filter((m) => picked.includes(m.id));
     return q ? all.filter((m) => m.id.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q)) : all;
-  }, [list, query]);
+  }, [list, query, only, picked]);
+
+  const update = async (entry: Record<string, unknown>) => {
+    try {
+      await saveProvider({ name: p.name, entry });
+    } catch (e) {
+      toast(String(e), 8000);
+    }
+  };
+  const togglePick = (id: string) => void update({ picker: picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id] });
+  const addExtra = () => {
+    const id = extra.trim();
+    if (!id) return;
+    const own = Object.fromEntries((p.own_models || []).map((m) => [m.id, ownEntry(m)]));
+    void update({ models: { ...own, [id]: own[id] || {} }, picker: picked.includes(id) ? picked : [...picked, id] });
+    setExtra("");
+  };
+  const remove = async () => {
+    if (!confirm) return setConfirm(true);
+    try {
+      const next = await invoke<AppInfo>("remove_provider", { provider: p.name });
+      useApp.setState({ info: next });
+      resetProviderPage();
+      toast(`Removed ${providerName(p)}.`);
+    } catch (e) {
+      toast(String(e), 8000);
+      setConfirm(false);
+    }
+  };
 
   const isDefault = (id: string) => defaultProvider === p.name && (defaultModel || p.default_model) === id;
   const tiersOf = (id: string) => TIERS.filter((t) => tiers[t.id] === `${p.name}/${id}`).map((t) => t.label);
@@ -183,88 +601,298 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
     setValue(`tier_${tier}`, `${p.name}/${id}`, { shouldDirty: true });
     toast(`${TIERS.find((t) => t.id === tier)?.label} subagents will run on ${p.name}/${id} once you save.`);
   };
+  const headerCount = Object.keys(p.headers || {}).length;
+  const isTheDefault = defaultProvider === p.name;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
-        <Button variant="ghost" className="-ml-2 self-start py-[5px] pl-1.5 pr-[9px] text-text-3" onClick={() => useProviderPage.setState({ provider: null })}>
-          <ArrowLeft />
-          All providers
-        </Button>
+        <BackLink onClick={resetProviderPage}>All providers</BackLink>
         <div className="flex flex-wrap items-center gap-2.5">
           <h3 className="m-0 text-[17px] font-semibold">{providerName(p)}</h3>
           <code className="font-code text-[12px] text-text-3">{p.name}</code>
-          {defaultProvider === p.name && <Tag>Default</Tag>}
-          {p.custom && <Tag>config.json</Tag>}
+          {isTheDefault && <Tag>Default</Tag>}
+          {p.custom && <Tag>Custom</Tag>}
+          <span className="flex-1" />
+          {!isTheDefault && (
+            <Button size="sm" variant={confirm ? "danger" : "ghost"} onClick={() => void remove()} onBlur={() => setConfirm(false)}>
+              <Trash2 />
+              {confirm ? (p.custom ? "Remove it and its saved keys" : "Remove from the list") : "Remove"}
+            </Button>
+          )}
         </div>
-        {p.note && <Help>{p.note}</Help>}
       </div>
 
-      <section className="flex flex-col gap-2">
-        <h4 className="m-0 text-[13px] font-semibold">Connection</h4>
-        <div className="flex flex-col overflow-hidden rounded-md border border-border">
-          <Line label="Status">
-            <span className="flex items-center gap-1.5">
-              <span className={cn("size-1.5 rounded-full", st.ready ? "bg-text" : "border border-text-3")} />
-              {st.text}
-            </span>
-          </Line>
-          <Line label="Address">{p.api_base ? <code className="font-code text-[12px]">{p.api_base}</code> : <span className="text-text-3">the provider's own</span>}</Line>
-          {p.auth === "account" ? <AccountLine info={info} /> : p.key_env ? <KeyLine p={p} info={info} onSaved={() => p.lists_models && void load(true)} /> : null}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <h4 className="m-0 text-[13px] font-semibold">Models</h4>
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
-            {!list
-              ? "loading…"
-              : `${list.models.length}, ` +
-                (list.fetched_at ? `listed by ${providerName(p)} ${ago(list.fetched_at)}` : p.lists_models ? "not fetched yet" : "Leeway's own list (its API doesn't list models)")}
+      <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,.8fr)_auto] items-center gap-4 rounded-md border border-border px-4 py-3 max-sm:grid-cols-1">
+        <Summary label={`Base URL${p.kind ? ` · ${kindLabel(p.kind)}` : ""}`}>
+          <code className="font-code text-[12.5px]" title={p.api_base || undefined}>
+            {host(p.api_base) || "from your cloud settings"}
+          </code>
+        </Summary>
+        <Summary label={p.auth === "account" ? "Account" : "API key"}>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Dot on={st.ready} />
+            <span className="truncate">{st.text}</span>
           </span>
-          {(list?.models.length || 0) > 6 && (
-            <input
-              type="search"
-              className="field w-[180px] shrink-0 py-[5px] text-[12.5px] text-text"
-              placeholder="Filter models"
-              aria-label="Filter models"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              spellCheck={false}
+        </Summary>
+        <Summary label="Headers">{headerCount ? `${headerCount} set` : "none"}</Summary>
+        <Button size="sm" variant="ghost" onClick={() => useProviderPage.setState({ form: { name: p.name } })}>
+          <Pencil />
+          Edit
+        </Button>
+      </div>
+      {p.auth === "account" && (
+        <div className="flex flex-col overflow-hidden rounded-md border border-border">
+          <AccountLine info={info} />
+        </div>
+      )}
+      {p.note && !p.custom && <Help>{p.note}</Help>}
+
+      <section className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h4 className="m-0 text-[13px] font-semibold">Models</h4>
+          {p.lists_models && (
+            <Segmented
+              label="Where its models come from"
+              value={manual ? "manual" : "discover"}
+              onChange={(v) => void update({ list_models: v === "manual" ? false : null })}
+              options={[
+                { value: "discover", label: `Discover from ${p.custom ? "the endpoint" : providerName(p)}` },
+                { value: "manual", label: "Enter them yourself" },
+              ]}
             />
           )}
-          {p.lists_models && (
+          <span className="min-w-0 flex-1 truncate text-right text-[12.5px] text-text-3">
+            {manual
+              ? ""
+              : !list
+                ? "loading…"
+                : `${list.models.length} ` + (list.fetched_at ? `listed ${ago(list.fetched_at)}` : p.lists_models ? "known, not fetched yet" : "known (its API doesn't list models)")}
+          </span>
+          {p.lists_models && !manual && (
             <Button size="sm" variant="ghost" className="shrink-0" disabled={loading} onClick={() => void load(true)}>
               <RefreshCw className={cn(loading && "animate-spin")} />
               Refresh
             </Button>
           )}
         </div>
-        {list?.error && <p className="m-0 rounded-sm border border-border-strong px-3 py-2 text-[12.5px] text-text-2">Couldn't fetch the list: {list.error}</p>}
-        <div className="flex flex-col overflow-hidden rounded-md border border-border">
-          <div className="grid grid-cols-[minmax(0,1fr)_72px_72px_112px_64px] gap-3 border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3 max-sm:grid-cols-[minmax(0,1fr)_64px]">
-            <span>Model</span>
-            <span className="text-right">Context</span>
-            <span className="text-right max-sm:hidden">Output</span>
-            <span className="text-right max-sm:hidden" title="US dollars per million tokens, input / output">Price / 1M</span>
-            <span className="text-right max-sm:hidden">Can</span>
-          </div>
-          {models.map((m) => (
-            <ModelRow
-              key={m.id}
-              m={m}
-              open={open === m.id}
-              isDefault={isDefault(m.id)}
-              tiers={tiersOf(m.id)}
-              onToggle={() => setOpen(open === m.id ? null : m.id)}
-              onUse={() => useForNew(m.id)}
-              onTier={(t) => useForTier(t, m.id)}
-            />
-          ))}
-          {list && !models.length && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">{query ? "No model matches." : "No models known yet."}</p>}
-        </div>
+        {manual ? (
+          <ManualModels p={p} picked={picked} onSave={update} />
+        ) : (
+          <>
+            {list?.error && <p className="m-0 rounded-sm border border-border-strong px-3 py-2 text-[12.5px] text-text-2">Couldn't fetch the list: {list.error}</p>}
+            <div className="flex items-center gap-2">
+              <label className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-text-3" />
+                <input
+                  type="search"
+                  className="field w-full py-[6px] pl-8 text-[12.5px] text-text"
+                  placeholder={`Filter ${list?.models.length || ""} models`.replace("  ", " ")}
+                  aria-label="Filter models"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  spellCheck={false}
+                />
+              </label>
+              <Segmented
+                label="Which models to show"
+                value={only}
+                onChange={setOnly}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "picked", label: `In the picker ${picked.length}` },
+                ]}
+              />
+            </div>
+            <div className="flex flex-col overflow-hidden rounded-md border border-border">
+              <div className="flex items-center border-b border-border bg-side text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
+                <span className="w-[34px] shrink-0" />
+                <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_72px_72px_112px_64px] gap-3 py-2 pl-2.5 pr-3.5 max-sm:grid-cols-[minmax(0,1fr)_64px]">
+                  <span>Model</span>
+                  <span className="text-right">Context</span>
+                  <span className="text-right max-sm:hidden">Output</span>
+                  <span className="text-right max-sm:hidden" title="US dollars per million tokens, input / output">Price / 1M</span>
+                  <span className="text-right max-sm:hidden">Can</span>
+                </div>
+              </div>
+              {models.map((m) => (
+                <ModelRow
+                  key={m.id}
+                  m={m}
+                  picked={picked.includes(m.id)}
+                  onPick={() => togglePick(m.id)}
+                  open={open === m.id}
+                  isDefault={isDefault(m.id)}
+                  tiers={tiersOf(m.id)}
+                  onToggle={() => setOpen(open === m.id ? null : m.id)}
+                  onUse={() => useForNew(m.id)}
+                  onTier={(t) => useForTier(t, m.id)}
+                />
+              ))}
+              {list && !models.length && (
+                <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">{query || only === "picked" ? "No model matches." : "No models known yet."}</p>
+              )}
+              <div className="flex items-center gap-2 border-t border-border bg-side px-3.5 py-2">
+                <span className="shrink-0 text-[12.5px] text-text-3">Not listed?</span>
+                <input
+                  className="field min-w-0 flex-1 py-[5px] font-code text-[12px] text-text"
+                  placeholder="model id, like acme/private-model"
+                  aria-label="A model the list doesn't show"
+                  value={extra}
+                  onChange={(e) => setExtra(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addExtra();
+                    }
+                  }}
+                  spellCheck={false}
+                />
+                <Button size="sm" disabled={!extra.trim()} onClick={addExtra}>
+                  <Plus />
+                  Add
+                </Button>
+              </div>
+            </div>
+            <Help>
+              Ticked models show in the message box's model picker. Untick all to hide {providerName(p)} from the picker. Open a model for its details, or to make it
+              the default for new sessions.
+            </Help>
+          </>
+        )}
       </section>
+    </div>
+  );
+}
+
+const Summary = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex min-w-0 flex-col gap-1">
+    <span className="truncate text-[11.5px] text-text-3">{label}</span>
+    <div className="min-w-0 truncate text-[13px]">{children}</div>
+  </div>
+);
+
+// config.json's form of a model the person listed.
+function ownEntry(m: OwnModel) {
+  const e: Record<string, unknown> = {};
+  if (m.name?.trim()) e.name = m.name.trim();
+  if (m.context_window) e.context_window = m.context_window;
+  if (m.input != null && m.output != null) e.pricing_per_million = { input: m.input, output: m.output };
+  return e;
+}
+
+interface ManualRow {
+  id: string;
+  name: string;
+  context: string;
+  input: string;
+  output: string;
+}
+
+const toRow = (m: OwnModel): ManualRow => ({
+  id: m.id,
+  name: m.name || "",
+  context: m.context_window ? size(m.context_window) : "",
+  input: m.input != null ? String(m.input) : "",
+  output: m.output != null ? String(m.output) : "",
+});
+
+const num = (s: string) => (s.trim() && Number.isFinite(Number(s.trim())) && Number(s.trim()) >= 0 ? Number(s.trim()) : null);
+
+// The models of a provider whose list the person keeps: each saved when its field loses focus.
+function ManualModels({ p, picked, onSave }: { p: ProviderInfo; picked: string[]; onSave: (entry: Record<string, unknown>) => Promise<void> }) {
+  const [rows, setRows] = useState<ManualRow[]>(() => (p.own_models || []).map(toRow));
+  const [add, setAdd] = useState("");
+  const saved = useRef(JSON.stringify(rows));
+  useEffect(() => {
+    const next = (p.own_models || []).map(toRow);
+    saved.current = JSON.stringify(next);
+    setRows(next);
+  }, [p.own_models]);
+
+  const commit = (next: ManualRow[], pick: string[] = picked) => {
+    const clean = next.filter((r) => r.id.trim());
+    if (JSON.stringify(clean) === saved.current && pick === picked) return;
+    const models: Record<string, unknown> = {};
+    for (const r of clean) {
+      models[r.id.trim()] = ownEntry({ id: r.id, name: r.name, context_window: parseSize(r.context), input: num(r.input), output: num(r.output) });
+    }
+    const ids = clean.map((r) => r.id.trim());
+    void onSave({ models, picker: pick.filter((x) => ids.includes(x)) });
+  };
+  const set = (i: number, r: Partial<ManualRow>) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...r } : x)));
+  const addModel = () => {
+    const id = add.trim();
+    if (!id || rows.some((r) => r.id.trim() === id)) return setAdd("");
+    const next = [...rows, { id, name: "", context: "", input: "", output: "" }];
+    setRows(next);
+    setAdd("");
+    commit(next, [...picked, id]);
+  };
+  const cell = "field min-w-0 py-[5px] text-[12.5px] text-text";
+  return (
+    <div className="flex flex-col gap-2">
+      <Help>Leeway won't ask {p.custom ? "the endpoint" : providerName(p)} for its models. Use this when it has no model list, or lists more than your team may use.</Help>
+      <div className="flex flex-col overflow-hidden rounded-md border border-border">
+        <div className="grid grid-cols-[22px_minmax(0,1.4fr)_minmax(0,1fr)_74px_70px_70px_28px] items-center gap-2 border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
+          <span />
+          <span>Model ID</span>
+          <span>Name in the picker</span>
+          <span>Context</span>
+          <span title="US dollars per million input tokens">In $/1M</span>
+          <span title="US dollars per million output tokens">Out $/1M</span>
+          <span />
+        </div>
+        {rows.map((r, i) => (
+          <div key={i} className="grid grid-cols-[22px_minmax(0,1.4fr)_minmax(0,1fr)_74px_70px_70px_28px] items-center gap-2 border-b border-border bg-bg px-3.5 py-2">
+            <input
+              type="checkbox"
+              checked={picked.includes(r.id.trim())}
+              aria-label={`Show ${r.id} in the model picker`}
+              onChange={() => commit(rows, picked.includes(r.id.trim()) ? picked.filter((x) => x !== r.id.trim()) : [...picked, r.id.trim()])}
+            />
+            <input className={cn(cell, "font-code")} aria-label="Model ID" value={r.id} onChange={(e) => set(i, { id: e.target.value })} onBlur={() => commit(rows)} spellCheck={false} />
+            <input className={cell} placeholder="Display name" aria-label="Name in the picker" value={r.name} onChange={(e) => set(i, { name: e.target.value })} onBlur={() => commit(rows)} />
+            <input className={cn(cell, "tabular-nums")} placeholder="auto" aria-label="Context window" value={r.context} onChange={(e) => set(i, { context: e.target.value })} onBlur={() => commit(rows)} />
+            <input className={cn(cell, "tabular-nums")} placeholder="–" aria-label="Input price per million tokens" value={r.input} onChange={(e) => set(i, { input: e.target.value })} onBlur={() => commit(rows)} />
+            <input className={cn(cell, "tabular-nums")} placeholder="–" aria-label="Output price per million tokens" value={r.output} onChange={(e) => set(i, { output: e.target.value })} onBlur={() => commit(rows)} />
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label={`Remove ${r.id}`}
+              onClick={() => {
+                const next = rows.filter((_, j) => j !== i);
+                setRows(next);
+                commit(next);
+              }}
+            >
+              <X />
+            </Button>
+          </div>
+        ))}
+        {!rows.length && <p className="m-0 border-b border-border px-3.5 py-3 text-[12.5px] text-text-3">No models yet. Add the IDs the endpoint takes.</p>}
+        <div className="flex items-center gap-2 bg-side px-3.5 py-2">
+          <input
+            className="field min-w-0 flex-1 py-[5px] font-code text-[12px] text-text"
+            placeholder="model id"
+            aria-label="A model to add"
+            value={add}
+            onChange={(e) => setAdd(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addModel();
+              }
+            }}
+            spellCheck={false}
+          />
+          <Button size="sm" disabled={!add.trim()} onClick={addModel}>
+            <Plus />
+            Add model
+          </Button>
+        </div>
+      </div>
+      <Help>Leave a detail empty and Leeway fills it in when it knows the model, like the context window and prices of Claude Opus. Prices need both in and out.</Help>
     </div>
   );
 }
@@ -300,58 +928,6 @@ function AccountLine({ info }: { info: AppInfo }) {
   );
 }
 
-function KeyLine({ p, info, onSaved }: { p: ProviderInfo; info: AppInfo; onSaved: () => void }) {
-  const [key, setKey] = useState("");
-  const env = p.key_env!;
-  const st = info.keys?.[env] || p.key || "missing";
-  const save = async (value: string) => {
-    try {
-      await saveSettings(info.settings, { [env]: value });
-      setKey("");
-      toast(value ? `Saved the key for ${providerName(p)}.` : `Removed the saved key for ${providerName(p)}.`);
-      if (value) onSaved();
-    } catch (e) {
-      toast(String(e), 8000);
-    }
-  };
-  return (
-    <Line label="API key">
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-2">
-          <input
-            className="field min-w-0 flex-1 text-text"
-            type="password"
-            autoComplete="off"
-            aria-label={`API key for ${providerName(p)}`}
-            placeholder={st === "missing" ? "Paste a key" : "Paste a new key to replace it"}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (key.trim()) void save(key.trim());
-              }
-            }}
-          />
-          <Button size="sm" variant={st === "missing" ? "primary" : "outline"} disabled={!key.trim()} onClick={() => void save(key.trim())}>
-            Save key
-          </Button>
-          {st === "saved" && (
-            <Button size="sm" variant="ghost" onClick={() => void save("")}>
-              Remove
-            </Button>
-          )}
-        </div>
-        <span className="text-[12px] text-text-3">
-          Kept in <code className="font-code text-[11.5px]">{env}</code>:{" "}
-          {st === "saved" ? "saved in Leeway" : st === "environment" ? "set in the environment" : "not set"}
-          {p.auth === "cloud" ? ". Without a key it uses your cloud sign-in." : p.auth === "optional-key" ? ". This provider works without one." : "."}
-        </span>
-      </div>
-    </Line>
-  );
-}
-
 const yes = (b?: boolean) => (b == null ? "unknown" : b ? "yes" : "no");
 
 function Abilities({ m }: { m: ModelDetail }) {
@@ -379,8 +955,12 @@ function ModelRow({
   onToggle,
   onUse,
   onTier,
+  picked,
+  onPick,
 }: {
   m: ModelDetail;
+  picked: boolean;
+  onPick: () => void;
   open: boolean;
   isDefault: boolean;
   tiers: string[];
@@ -391,11 +971,15 @@ function ModelRow({
   const price = m.price_per_million;
   return (
     <div className="border-b border-border bg-bg last:border-b-0">
+      <div className="flex items-center hover:bg-surface">
+      <label className="flex shrink-0 cursor-pointer items-center self-stretch pl-3.5 pr-1">
+        <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Show ${m.id} in the model picker`} />
+      </label>
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="grid w-full grid-cols-[minmax(0,1fr)_72px_72px_112px_64px] items-center gap-3 px-3.5 py-2 text-left text-[12.5px] hover:bg-surface max-sm:grid-cols-[minmax(0,1fr)_64px]"
+        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_72px_72px_112px_64px] items-center gap-3 px-2.5 py-2 pr-3.5 text-left text-[12.5px] max-sm:grid-cols-[minmax(0,1fr)_64px]"
       >
         <span className="flex min-w-0 items-center gap-1.5">
           {open ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
@@ -414,6 +998,7 @@ function ModelRow({
           <Abilities m={m} />
         </span>
       </button>
+      </div>
       {open && (
         <div className="flex flex-col gap-3 border-t border-border bg-side px-4 pb-3.5 pt-3">
           {(m.name || m.description) && (

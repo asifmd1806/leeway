@@ -39,5 +39,15 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
 
 export const ALL_SECTIONS = SECTIONS.flatMap((g) => g.items);
 
-// The provider whose page the Providers section shows; null for the list of all of them.
-export const useProviderPage = create<{ provider: string | null }>(() => ({ provider: null }));
+// What the Providers section shows: the list of providers (`provider` null), one provider's page, the services to
+// add one from (`adding`), or the form that adds or changes one (`form`; a null name is a new custom endpoint).
+export interface ProviderPageState {
+  provider: string | null;
+  adding: boolean;
+  form: { name: string | null } | null;
+}
+
+export const useProviderPage = create<ProviderPageState>(() => ({ provider: null, adding: false, form: null }));
+
+// Back to the list of providers.
+export const resetProviderPage = () => useProviderPage.setState({ provider: null, adding: false, form: null });

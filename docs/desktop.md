@@ -496,24 +496,47 @@ provider. It offers:
 - the `models` list in `~/.leeway/config.json` (`"provider/model"` strings, the same list [ACP](cli.md#editors-acp) editors pick
   from);
 - the models picked for the [subagent tiers](subagents.md);
-- the default model of each provider that is ready: its key is saved in the app or set in the environment, or, for
+- the models ticked on each provider's page in Settings > Providers, under the provider's name and with the model's
+  display name where it has one;
+- for a provider with none ticked, its default model, once it is ready: its key is saved in the app or set in the environment, or, for
   `chatgpt`, you are signed in. Cloud providers (Bedrock, Vertex AI, Azure OpenAI) need settings of their own, so
   they appear only through the lists above.
 
 A pick takes effect from the session's next model call, also in a session that has not sent its first message yet,
 and is saved with the session, so it is still picked when you open the session again. When the pick changes the
 provider, the session drops the API base URL and key variable it had and takes the ones in your settings if they
-are for the new provider. The picker is unavailable while a turn runs. To use a model the picker doesn't list, add it
-to `models` in config.json, or set it in Settings for new sessions.
+are for the new provider. The picker is unavailable while a turn runs. To use a model the picker doesn't list, tick
+it in Settings > Providers.
 
 ## Providers and models
 
-Settings > Providers lists every provider Leeway knows, those ready to use first. Pick one to see its
-address, how it signs in, a box to save its API key, and its models: context size, output limit and price per million
-tokens in a table, and, when you open a model, everything known about it (cached and long-prompt prices, whether it
-reasons, calls tools and reads images, and where the details came from). The list comes from the provider's API and
-is kept for a day; Refresh fetches it again. See [Model lists](providers.md#model-lists) for where each detail comes
-from.
+Settings > Providers lists the providers you have set up: those with settings of their own, a key, a sign-in, or
+that the default model or a subagent tier uses. **Add provider** offers a custom endpoint, for any address that
+speaks the OpenAI Chat Completions, OpenAI Responses or Anthropic Messages API (a company gateway, LiteLLM, vLLM, a
+model you host), and the services Leeway knows. Both open one form:
+
+- **Name**, shown in the model picker; a custom endpoint's ID is made from it.
+- **Speaks**: the API a custom endpoint speaks. A known service keeps its own.
+- **Base URL**: filled in for a known service, and yours to change, for example to go through a company proxy.
+  Empty it to go back to the service's own.
+- **API key**: pasted and saved in the app, or the name of an environment variable that holds it.
+- **Headers** sent with every request, the model list too. `$NAME` reads a saved key or an environment variable;
+  the lock keeps a value in the app's key store, with config.json naming it as `$LEEWAY_...`.
+- **Models**: discovered from the API (asked once a day), or entered yourself.
+
+**Test connection** asks the API for its models with what the form holds, before anything is saved. The form
+writes the provider to `providers` in `~/.leeway/config.json` (see [Your own providers](providers.md#your-own-providers)).
+A provider's page shows its address, key and headers with **Edit**, and **Remove**: a custom endpoint is deleted
+with the keys saved for it, and a known service goes back off the list until you add it again.
+
+Its models come from the provider's API, kept for a day (Refresh fetches them again), or, with **Enter them
+yourself**, from a table of your own: ID, the name the picker shows, context window and price per million tokens,
+where an empty detail is filled from Leeway's notes. A model the list doesn't show can be added under it. The ticked
+models are the ones the message box's picker offers; until you tick any, it offers the provider's default model.
+The table shows context size, output limit and price per million tokens, and, when you open a model, everything known
+about it (cached and long-prompt prices, whether it reasons, calls tools and reads images, and where the details
+came from). See [Model lists](providers.md#model-lists) for where each detail comes from. Providers, keys and ticks
+are saved as you make them.
 
 From an open model, **Use for new sessions** makes it the default model, and **Fast**, **Standard** and **Deep
 thinking** pick it for a [subagent tier](subagents.md). Settings > Subagent models shows the three tiers, each with

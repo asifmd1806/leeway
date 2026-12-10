@@ -244,17 +244,25 @@ pub fn write_cache(provider: &str, models: &[ModelInfo], fetched_at: f64) -> any
     Ok(())
 }
 
+/// Forget the cached list, after the provider's address, key or headers changed.
+pub fn clear_cache(provider: &str) {
+    let _ = std::fs::remove_file(cache_path(provider));
+}
+
 /// A provider the person defines, or adjusts, under `providers.NAME` in config.json:
 ///
 /// ```json
 /// {"providers": {"my-gateway": {"type": "openai-chat", "label": "My gateway",
 ///                               "api_base": "https://llm.example.com/v1", "api_key_env": "MY_GATEWAY_KEY",
 ///                               "default_model": "big", "list_models": true,
+///                               "headers": {"X-Team": "search", "X-Gateway-Key": "$MY_GATEWAY_TOKEN"},
+///                               "picker": ["big"],
 ///                               "models": {"big": {"context_window": 200000, "reasoning": true,
 ///                                                  "pricing_per_million": {"input": 3, "output": 15}}}}}}
 /// ```
 ///
-/// Without `type`, the entry only adds or corrects models of the provider with that name.
+/// Without `type`, the entry adjusts the provider with that name: its models, and any of its label, address, key
+/// variable, headers and default model.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProviderEntry {
     pub name: String,
@@ -267,6 +275,11 @@ pub struct ProviderEntry {
     /// Whether to ask the API for its models (default: yes, where the API can list them).
     pub list_models: Option<bool>,
     pub models: Vec<ModelInfo>,
+    /// Extra HTTP headers sent with every request to it; a value `$NAME` is read from the saved key or the
+    /// environment variable NAME.
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// The models offered in the model picker; None leaves the picker as it was (the default model only).
+    pub picker: Option<Vec<String>>,
 }
 
 fn str_of(v: &Value, k: &str) -> Option<String> {
@@ -345,6 +358,25 @@ pub fn provider_entries(config: &Config) -> Vec<ProviderEntry> {
                 default_model: str_of(&v, "default_model"),
                 list_models: v.get("list_models").and_then(Value::as_bool),
                 models,
+                headers: v
+                    .get("headers")
+                    .and_then(Value::as_object)
+                    .map(|h| {
+                        h.iter()
+                            .filter_map(|(k, v)| Some((k.trim().to_string(), v.as_str()?.trim().to_string())))
+                            .filter(|(k, _)| !k.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                picker: v.get("picker").and_then(Value::as_array).map(|a| {
+                    let mut ids: Vec<String> = vec![];
+                    for id in a.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                        if !ids.iter().any(|x| x == id) {
+                            ids.push(id.to_string());
+                        }
+                    }
+                    ids
+                }),
             })
         })
         .collect()
@@ -638,6 +670,7 @@ pub fn config_for(config: &Config, provider: &str) -> Config {
     if c.provider != provider {
         c.api_base = None;
         c.api_key_env = None;
+        c.headers.clear();
         c.provider = provider.to_string();
     }
     c

@@ -241,7 +241,8 @@ fn get(url: &str, headers: &[(&str, String)]) -> Result<Value, String> {
 pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -> Result<Vec<ModelInfo>, String> {
     let base = http::base_url(config.api_base.as_ref(), default_base);
     let key = http::api_key(config.api_key_env.as_deref().unwrap_or(default_key_env));
-    let v = get(&format!("{base}/models"), &bearer(key))?;
+    let extra = http::extra_headers(&config.headers);
+    let v = get(&format!("{base}/models"), &http::with_extra(bearer(key), &extra))?;
     let openai = base.contains("api.openai.com");
     let list = parse_openai_models(&v, openai);
     if list.is_empty() {
@@ -254,8 +255,14 @@ pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -
 pub fn list_anthropic(config: &Config) -> Result<Vec<ModelInfo>, String> {
     let base = http::base_url(config.api_base.as_ref(), crate::anthropic::DEFAULT_BASE);
     let env = config.api_key_env.as_deref().unwrap_or("ANTHROPIC_API_KEY");
-    let key = http::api_key(env).ok_or_else(|| format!("{env} is not set"))?;
-    let headers = [("x-api-key", key), ("anthropic-version", "2023-06-01".to_string())];
+    let extra = http::extra_headers(&config.headers);
+    let mut headers = vec![("anthropic-version", "2023-06-01".to_string())];
+    match http::api_key(env) {
+        Some(key) => headers.insert(0, ("x-api-key", key)),
+        None if extra.is_empty() => return Err(format!("{env} is not set")),
+        None => {}
+    }
+    let headers = http::with_extra(headers, &extra);
     let mut out = vec![];
     let mut after: Option<String> = None;
     for _ in 0..20 {

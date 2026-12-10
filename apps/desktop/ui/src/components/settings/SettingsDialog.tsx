@@ -16,7 +16,7 @@ import { McpPane } from "./McpPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
-import { ALL_SECTIONS, SECTIONS, useProviderPage } from "./sections";
+import { ALL_SECTIONS, SECTIONS, resetProviderPage, useProviderPage } from "./sections";
 import { SessionPane } from "./SessionPane";
 import { TiersPane } from "./TiersPane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
@@ -30,7 +30,7 @@ function restore() {
 }
 
 const go = (pane: SettingsPane) => {
-  if (pane === "providers") useProviderPage.setState({ provider: null });
+  if (pane === "providers") resetProviderPage();
   useApp.setState({ settings: pane });
 };
 
@@ -42,7 +42,7 @@ export function SettingsDialog() {
   const open = !!pane && !!info;
   const close = () => {
     useApp.setState({ settings: null });
-    useProviderPage.setState({ provider: null });
+    resetProviderPage();
     restore();
   };
   return (
@@ -134,7 +134,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
       try {
         await saveSettings(toSettings(saved.current, f), {});
         useApp.setState({ settings: null });
-        useProviderPage.setState({ provider: null });
+        resetProviderPage();
         toast("Settings saved. New sessions use them.");
       } catch (e) {
         setError(String(e));
@@ -144,6 +144,8 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
   );
 
   const dirty = form.formState.isDirty;
+  // Adding or changing a provider puts that form's own buttons in the footer (see ProvidersPane).
+  const own = useProviderPage((s) => s.adding || !!s.form) && pane === "providers";
   return (
     <FormProvider {...form}>
       <Nav pane={pane} />
@@ -171,14 +173,24 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "workbenches" && <WorkbenchesPane />}
           </div>
         </div>
-        <footer className="flex items-center gap-2 border-t border-border px-8 py-3">
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
-            {error ? <span className="text-text">{error}</span> : dirty ? "You have changes that aren't saved." : "Keys, installs and sign-ins are saved as you make them."}
-          </span>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit">
-            Save
-          </Button>
+        <footer id="settings-footer" className="flex items-center gap-2 border-t border-border px-8 py-3">
+          {!own && (
+            <>
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
+                {error ? (
+                  <span className="text-text">{error}</span>
+                ) : dirty ? (
+                  "You have changes that aren't saved."
+                ) : (
+                  "Keys, providers, installs and sign-ins are saved as you make them."
+                )}
+              </span>
+              <Button onClick={onClose}>Cancel</Button>
+              <Button variant="primary" type="submit">
+                Save
+              </Button>
+            </>
+          )}
         </footer>
       </form>
     </FormProvider>

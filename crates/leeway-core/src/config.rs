@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -25,6 +26,11 @@ pub struct Config {
     pub keep_reasoning: bool,
     /// Extra request fields merged into every request body, e.g. `{"temperature": 0}`.
     pub request_extra: Option<Value>,
+    /// Extra HTTP headers sent with every request to the provider, the model list included, e.g. a company gateway's
+    /// `{"X-Team": "platform"}`. A value of `$NAME` is read from the key saved under NAME, else that environment
+    /// variable. A provider's own `headers` in `providers` apply when this is empty.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
     /// cwd of bash and the base for relative paths; None = the directory the session was started in.
     pub workdir: Option<PathBuf>,
     /// Default seconds before a bash command is killed (the model may pass `timeout_s` per call).
@@ -111,6 +117,7 @@ impl Default for Config {
             max_output_tokens: None,
             keep_reasoning: true,
             request_extra: None,
+            headers: BTreeMap::new(),
             workdir: None,
             bash_timeout_s: 120,
             tool_output_max_chars: 40_000,

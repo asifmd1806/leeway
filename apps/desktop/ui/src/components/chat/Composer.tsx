@@ -159,8 +159,11 @@ function ModelPicker() {
   const model = useApp((s) => s.model);
   const busy = useApp((s) => s.busy);
   const switching = useApp((s) => s.switching);
+  const providers = useApp((s) => s.info?.providers);
   if (!model) return null;
   const value = `${model.provider}/${model.model}`;
+  const shown = models.find((m) => m.value === value)?.name || model.model;
+  const label = (name: string) => providers?.find((p) => p.name === name)?.label || name;
   const groups = new Map<string, ModelChoice[]>();
   for (const m of models) groups.set(m.provider, [...(groups.get(m.provider) || []), m]);
   return (
@@ -172,7 +175,7 @@ function ModelPicker() {
             aria-label="Model"
             className="mr-1.5 inline-flex min-w-0 max-w-[240px] items-center gap-1 rounded-sm px-[9px] py-[5px] text-[12.5px] text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text disabled:opacity-60 max-[860px]:max-w-[160px]"
           >
-            <span className="truncate">{model.model}</span>
+            <span className="truncate">{shown}</span>
             <ChevronDown className="size-3 shrink-0 text-text-3" />
           </button>
         </DropdownMenu.Trigger>
@@ -182,14 +185,21 @@ function ModelPicker() {
           {[...groups].map(([provider, list], i) => (
             <div key={provider}>
               {i > 0 && <MenuSep />}
-              <MenuHeading>{provider}</MenuHeading>
+              <MenuHeading>{label(provider)}</MenuHeading>
               {list.map((m) => (
                 <DropdownMenu.RadioItem
                   key={m.value}
                   value={m.value}
                   className="relative flex cursor-pointer select-none items-center rounded-sm py-[7px] pl-2.5 pr-8 outline-none data-[highlighted]:bg-surface-2 data-[state=checked]:font-semibold"
                 >
-                  <span className="truncate">{m.model}</span>
+                  {m.name ? (
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate">{m.name}</span>
+                      <span className="truncate font-code text-[11px] font-normal text-text-3">{m.model}</span>
+                    </span>
+                  ) : (
+                    <span className="truncate">{m.model}</span>
+                  )}
                   <DropdownMenu.ItemIndicator className="absolute right-2.5 size-1.5 rounded-full bg-text" />
                 </DropdownMenu.RadioItem>
               ))}

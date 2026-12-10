@@ -76,18 +76,17 @@ the columns under it, so each piece sits over what it belongs to:
 - over the chat, the session's own bar: its **title**, starting where the chat starts, then the **⋯** button with the
   session's menu (below) and the **bookmark** button: this session's bookmarked replies, in the order they came. Pick
   one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). At its right end is the
-  session's **Activity** button (see [Activity panel](#activity-panel)) and, while the workbench panel isn't open, the
+  session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the workbench panel isn't open, the
   **workbench panel** button. On a page (Projects, Plugins and skills, Bookmarks, Review) this piece shows the page's
   name instead;
 - over the panel on the right, when it is open, the panel's tabs: one for each of the session's workbenches (see
-  [Workbenches](#workbenches)), or Activity when the activity panel shows. Then the panel's own buttons and a close
-  button. With more than three tabs, or in a narrow panel, the tabs other than the chosen one show only their icons.
+  [Workbenches](#workbenches)), then the panel's own buttons and a close button. With more than three tabs, or in a narrow panel, the tabs other than the chosen one show only their icons.
 
 On Windows and Linux the minimise, maximise and close buttons sit at the right end of the bar, over the panel when it
 is open. Drag any empty part of the bar to move the window, and double-click it to maximise.
 The web app (`leeway serve`) has the same bar at the top of the page, without the window buttons.
 
-The session's folder, id and source folders are in the activity panel, and its model is in the message box (see
+The session's folder, id and source folders are in the activity drawer, and its model is in the message box (see
 [Picking the model](#picking-the-model)). The title starts as the
 first line of your first message; after the first reply, one small call on the session's model writes a short title
 ("Fix flaky login test") in its place, once per session, counted in the session's cost. If that call fails, the first
@@ -159,15 +158,14 @@ Settings > Session has the choices about sessions:
   are kept: tick Show archived chats in the sidebar's ⋯ menu, or pick Archived on a project's page, to see them and
   bring one back.
 
-## Activity panel
+## Activity
 
-The activity button at the right of the title bar (Ctrl+Alt+B, Cmd+Alt+B on a Mac) shows or hides the activity panel
-on the right of the session. The button sits in the session's own bar, over the chat, since the activity belongs to
-the session; the panel on the right is otherwise the workbenches' place. It shows only this session's details; the session's workbenches have a panel of their
-own (see [Workbenches](#workbenches)), and opening one panel closes the other. The app remembers which one was open.
-A new chat has no activity until its first message starts the session, so until then the button is greyed out and
-the panel stays hidden; it comes up on its own once the session exists, if it was open before. On a narrow window it
-lies over the transcript. It has five parts, each of which folds:
+The Activity button at the right of the session's own bar, over the chat (Ctrl+Alt+B, Cmd+Alt+B on a Mac), slides
+the activity drawer in over the right side of the chat; the button, the X in the drawer or Esc puts it away. It shows
+only this session's details. The panel on the right of the window is the workbenches' place (see
+[Workbenches](#workbenches)), so the drawer and the workbench panel can be open together. A new chat has no activity
+until its first message starts the session, so until then the button is greyed out. It has five parts, each of which
+folds:
 
 - **Memory files:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size.
   Files the agent created or changed in this session are tagged, and files it removed are listed struck through.
@@ -280,8 +278,8 @@ A project has a name, one **working folder** and any number of **source folders*
   can be one of them, or a separate scratch folder.
 
 A project's page lists its chats, with a search box and Active, Archived and All views. Tick chats (or the box above
-the list for every chat shown) to **Archive**, **Bring back** or **Delete** them together; deleting asks first. Each
-chat also has the ⋯ menu the sidebar has. Beside the list, the **Details** panel shows the working folder and the
+the list for every chat shown) to **Archive**, **Bring back** or **Delete** them together; deleting asks first. Pointing at a chat
+shows its own **Archive** (or **Bring back**) and **Delete** buttons and the ⋯ menu the sidebar has. Beside the list, the **Details** panel shows the working folder and the
 source folders (with copy buttons, and in the desktop app open buttons), the section and the workbenches, with Edit.
 The menu on a project, on its page, its card or in the sidebar, has:
 
@@ -504,7 +502,7 @@ read them. A key already set in the environment works too, and the Settings pane
 | `apps/desktop/ui/` | The window: a React 19 app in TypeScript, built with Vite (`package.json`, with exact versions in `package-lock.json`) |
 | `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
 | `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app.ts` (sessions, transcript, pages, panels; backend events land here), `workbench.ts` (the workbench panel) and `toast.ts` |
-| `apps/desktop/ui/src/components/` | The screens: `shell/` (title bar, rail, sidebar), `chat/` (transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity panel and its file window, workbench panel and views), `settings/` (one file per section, Plugins included; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
+| `apps/desktop/ui/src/components/` | The screens: `shell/` (title bar, rail, sidebar), `chat/` (transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity drawer and its file window, workbench panel and views), `settings/` (one file per section, Plugins included; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
 | `apps/desktop/ui/src/styles/index.css` | Tailwind CSS, the colour variables for each theme, Markdown and code styles |
 | `apps/desktop/ui/public/fonts/` | The bundled fonts, each with its SIL Open Font License |
 | `apps/desktop/tauri.conf.json` | Window, security policy and bundle settings |

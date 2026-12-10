@@ -17,6 +17,8 @@ pub mod files;
 pub mod history;
 pub mod reveal;
 pub mod review;
+pub mod scheduler;
+pub mod schedules;
 pub mod settings;
 pub mod terminals;
 pub mod web;

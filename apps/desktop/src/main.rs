@@ -326,6 +326,12 @@ async fn plugin_market(backend: State<'_, Backend>, action: String, args: Option
     backend.plugin_market(&action, args.unwrap_or(Value::Null))
 }
 
+/// The Scheduled page: recurring sessions (see `Backend::schedules` for the actions).
+#[tauri::command]
+async fn schedules(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.schedules(&action, args.unwrap_or(Value::Null))
+}
+
 /// The Dev workbench's review panel: branches, the files that differ between two sides and one file's diff (off the
 /// main thread: a big diff takes a moment). See `leeway_app::review` for the actions.
 #[tauri::command]
@@ -468,6 +474,8 @@ fn main() {
     });
     let plugins = catalog().iter().map(|p| PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
     let backend = Backend::new(leeway_app::standard_registry(catalog), plugins, sink);
+    // Scheduled sessions run while the app is open (and, with `leeway scheduler install`, while it is closed).
+    backend.start_scheduler("app");
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(backend)
@@ -527,6 +535,7 @@ fn main() {
             workbench_panel,
             files,
             plugin_market,
+            schedules,
             review,
             provider_models,
             list_skills,

@@ -4,6 +4,7 @@ mod acp;
 mod login;
 mod models_cmd;
 mod plugin_cmd;
+mod schedule_cmd;
 mod tui;
 
 use clap::{Parser, Subcommand};
@@ -152,6 +153,16 @@ enum Cmd {
     Workbench {
         #[command(subcommand)]
         action: Option<WorkbenchCmd>,
+    },
+    /// Scheduled sessions: recurring tasks with instructions, a schedule and a permission set.
+    Schedule {
+        #[command(subcommand)]
+        action: Option<schedule_cmd::ScheduleCmd>,
+    },
+    /// What runs scheduled sessions: run it here, or install it as a login service so they run while the app is closed.
+    Scheduler {
+        #[command(subcommand)]
+        action: Option<schedule_cmd::SchedulerCmd>,
     },
     /// The providers Leeway knows: service, sign-in and default model.
     Providers,
@@ -593,14 +604,20 @@ fn remote(
     Ok(install::start(target, version, &url, &args)?.status()?.code().unwrap_or(1))
 }
 
-fn serve(port: u16, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
-    let registry: leeway_app::BaseRegistry = Arc::new(move |config: &Config, cwd: &Path, purpose: leeway_app::Use| {
+/// The registry the app's sessions get (and scheduled runs): core parts, providers, `extra` plugins and, for a
+/// session, MCP servers.
+fn base_registry(extra: Vec<String>) -> leeway_app::BaseRegistry {
+    Arc::new(move |config: &Config, cwd: &Path, purpose: leeway_app::Use| {
         let mut r = registry(config, cwd, &extra)?;
         if purpose == leeway_app::Use::Session {
             add_mcp(&mut r, &mcp_servers(config, cwd, &extra), cwd, &config.mcp_mode, false);
         }
         Ok(r)
-    });
+    })
+}
+
+fn serve(port: u16, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
+    let registry = base_registry(extra);
     let plugins =
         catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
     let server = leeway_app::web::Server::bind(port, registry, plugins)
@@ -731,6 +748,14 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         Some(Cmd::Sections { action }) => return section_cmd(action.as_ref().unwrap_or(&SectionCmd::List)),
         Some(Cmd::Workbench { action }) => return workbench_cmd(action.as_ref().unwrap_or(&WorkbenchCmd::List)),
+        Some(Cmd::Schedule { action }) => {
+            let extra = cli.plugins.clone();
+            return schedule_cmd::run(action.as_ref().unwrap_or(&schedule_cmd::ScheduleCmd::List), &cwd, || base_registry(extra));
+        }
+        Some(Cmd::Scheduler { action }) => {
+            let extra = cli.plugins.clone();
+            return schedule_cmd::scheduler_cmd(action.as_ref().unwrap_or(&schedule_cmd::SchedulerCmd::Status), || base_registry(extra));
+        }
         Some(Cmd::Providers) => {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
@@ -1074,6 +1099,28 @@ mod tests {
         assert_eq!(layer["provider"], "anthropic");
         assert_eq!(layer["max_turns"], 5);
         assert_eq!(cli.plugins, vec!["example"]);
+    }
+
+    #[test]
+    fn schedule_commands_parse() {
+        use schedule_cmd::{ScheduleCmd, SchedulerCmd};
+        let cli = Cli::try_parse_from([
+            "leeway", "schedule", "add", "--name", "Triage", "--instructions", "Sort the issues.", "--every", "weekdays",
+            "--at", "09:00,17:30", "--allow", "read,grep", "--allow-command", "git status", "--max-cost", "1.5",
+        ])
+        .unwrap();
+        let Some(Cmd::Schedule { action: Some(ScheduleCmd::Add { fields }) }) = cli.command else { panic!("not add") };
+        assert_eq!(fields.at, vec!["09:00", "17:30"]);
+        assert_eq!(fields.allow, vec!["read", "grep"]);
+        assert_eq!(fields.allow_command, vec!["git status"]);
+        let cli = Cli::try_parse_from(["leeway", "schedule", "edit", "triage", "--rename", "Issues", "--every", "2h"]).unwrap();
+        assert!(matches!(cli.command, Some(Cmd::Schedule { action: Some(ScheduleCmd::Edit { .. }) })));
+        assert!(Cli::try_parse_from(["leeway", "schedule", "add", "--project", "x", "--folder", "/tmp"]).is_err());
+        assert!(matches!(
+            Cli::parse_from(["leeway", "scheduler", "install"]).command,
+            Some(Cmd::Scheduler { action: Some(SchedulerCmd::Install) })
+        ));
+        assert!(matches!(Cli::parse_from(["leeway", "schedule"]).command, Some(Cmd::Schedule { action: None })));
     }
 
     #[test]

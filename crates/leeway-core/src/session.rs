@@ -43,6 +43,9 @@ pub struct Meta {
     /// The project the session belongs to (an id in `~/.leeway/projects.json`, see [`crate::project`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// The schedule that started the session, for a scheduled run (an id in `~/.leeway/schedules.json`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
     /// Files in the memory folder that the session's tool calls created, changed or removed (see
     /// [`crate::memory`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -65,6 +68,7 @@ impl Default for Meta {
             version: crate::VERSION.into(),
             forked_from: None,
             project: None,
+            schedule: None,
             memory: Vec::new(),
         }
     }
@@ -244,7 +248,7 @@ impl Session {
             }
         }
         let old = self.load_meta()?;
-        let meta = Meta { session_id: id, created: now(), status: "idle".into(), forked_from: Some(old.session_id.clone()), ..old };
+        let meta = Meta { session_id: id, created: now(), status: "idle".into(), forked_from: Some(old.session_id.clone()), schedule: None, ..old };
         s.save_meta(&meta)?;
         s.journal("fork", json!({"from": meta.forked_from}));
         Ok(s)

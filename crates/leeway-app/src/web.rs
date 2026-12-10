@@ -112,6 +112,8 @@ impl Server {
 
     /// Serve until the process ends.
     pub fn run(self) {
+        // Scheduled sessions run while the server runs.
+        self.backend.start_scheduler("serve");
         let shared = Arc::new(self);
         for conn in shared.listener.incoming() {
             let Ok(stream) = conn else { continue };

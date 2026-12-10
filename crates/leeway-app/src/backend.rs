@@ -4,6 +4,8 @@
 
 use crate::bookmarks::{self, Bookmark, Bookmarks};
 use crate::history::Entry;
+use crate::scheduler::Scheduler;
+use crate::schedules::{self as sched, Schedules};
 use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::terminals::{Buffer, TerminalInfo};
 use crate::worker::{self, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
@@ -197,6 +199,8 @@ pub struct SessionRow {
     pub pinned: bool,
     /// The transcript view chosen for this session, if one was (else the app's default applies).
     pub view: Option<String>,
+    /// The schedule that started it, for a scheduled run.
+    pub schedule: Option<String>,
 }
 
 /// A project as the window lists it: the project, and how many sessions it has.
@@ -370,6 +374,8 @@ pub struct Backend {
     /// The last walk of each folder (by its label) for the @ menu, so typing after @ doesn't walk a big repo on
     /// every key: when it was made and the files found.
     walks: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
+    /// What starts scheduled sessions in this program, once [`Backend::start_scheduler`] ran.
+    scheduler: std::sync::OnceLock<Arc<Scheduler>>,
 }
 
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
@@ -463,6 +469,27 @@ fn account_info(signing_in: bool) -> AccountInfo {
     AccountInfo { signed_in: active.is_some(), label: active.map(|a| a.label().to_string()), signing_in }
 }
 
+/// Settings for a new session: the person's config.json, then the app's settings. Picking a provider without a
+/// model picks that provider's default model, as the CLI does. Scheduled runs start from these too.
+pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Path) -> anyhow::Result<Config> {
+    let home_layer = Config::read_layer(&home().join("config.json"))?;
+    let mut cfg = Config::layered(&[home_layer.clone(), s.layer()])?;
+    let mut plugins = cfg.plugins.clone();
+    plugins.extend(s.plugins.iter().cloned());
+    plugins.sort();
+    plugins.dedup();
+    cfg.plugins = plugins;
+    if s.provider.is_some() && s.model.is_none() {
+        let probe = registry(&cfg, workdir, Use::Probe)?;
+        if let Some(m) = probe.provider_factory(&cfg.provider).and_then(|f| f.default_model().map(str::to_string)) {
+            if home_layer.get("provider") != Some(&Value::String(cfg.provider.clone())) || home_layer.get("model").is_none() {
+                cfg.model = m;
+            }
+        }
+    }
+    Ok(cfg)
+}
+
 /// Open `url` in the person's browser. Returns whether a browser was started.
 pub fn open_url(url: &str) -> bool {
     let tried = if cfg!(target_os = "macos") {
@@ -497,31 +524,16 @@ impl Backend {
             bookmarks: Mutex::new(()),
             terminals: crate::terminals::Terminals::new(sink.clone()),
             walks: Mutex::new(HashMap::new()),
+            scheduler: std::sync::OnceLock::new(),
             sink,
         };
         let _ = backend.archive_inactive(settings.session.archive_after_days);
         backend
     }
 
-    /// Settings for a new session: the person's config.json, then the app's settings. Picking a provider without a
-    /// model picks that provider's default model, as the CLI does.
+    /// Settings for a new session (see [`session_config`]).
     fn new_config(&self, s: &DesktopSettings, workdir: &Path) -> anyhow::Result<Config> {
-        let home_layer = Config::read_layer(&home().join("config.json"))?;
-        let mut cfg = Config::layered(&[home_layer.clone(), s.layer()])?;
-        let mut plugins = cfg.plugins.clone();
-        plugins.extend(s.plugins.iter().cloned());
-        plugins.sort();
-        plugins.dedup();
-        cfg.plugins = plugins;
-        if s.provider.is_some() && s.model.is_none() {
-            let probe = (self.registry)(&cfg, workdir, Use::Probe)?;
-            if let Some(m) = probe.provider_factory(&cfg.provider).and_then(|f| f.default_model().map(str::to_string)) {
-                if home_layer.get("provider") != Some(&Value::String(cfg.provider.clone())) || home_layer.get("model").is_none() {
-                    cfg.model = m;
-                }
-            }
-        }
-        Ok(cfg)
+        session_config(&self.registry, s, workdir)
     }
 
     pub fn app_info(&self) -> Res<AppInfo> {
@@ -657,6 +669,7 @@ impl Backend {
                 cwd: m.cwd.display().to_string(),
                 updated: m.updated,
                 project: m.project,
+                schedule: m.schedule,
             })
             .collect()
     }
@@ -1283,6 +1296,14 @@ impl Backend {
     /// Resume a session by id (a unique prefix is enough).
     pub fn resume_session(&self, id: &str) -> Res<Opened> {
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        if let Some(schedule) = session.load_meta().ok().and_then(|m| m.schedule) {
+            let file = Schedules::load(&sched::default_path()).unwrap_or_default();
+            let sid = session.load_meta().map(|m| m.session_id).unwrap_or_default();
+            let running = file.get(&schedule).is_some_and(|s| s.runs.iter().any(|r| r.status == "running" && r.session.as_deref() == Some(sid.as_str())));
+            if running {
+                return Err("This scheduled run is still going. Open it once it finishes, or stop it from Scheduled.".into());
+            }
+        }
         let store = Projects::load(&project::default_path()).unwrap_or_default();
         self.install(|make| {
             let agent = worker::open_agent(session, make).map_err(|e| format!("{e:#}"))?;
@@ -2090,6 +2111,16 @@ impl Backend {
                 let a: A = arg(&args)?;
                 self.plugin_market(&a.action, a.args)
             }
+            "schedules" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.schedules(&a.action, a.args)
+            }
             "review" => {
                 #[derive(Deserialize)]
                 struct A {
@@ -2247,6 +2278,106 @@ fn skill_origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) 
         return ("project", String::new());
     }
     ("other", String::new())
+}
+
+/// A schedule as the window shows it: the schedule, with its times and permission set in words.
+#[derive(Serialize)]
+pub struct ScheduleRow {
+    #[serde(flatten)]
+    pub schedule: sched::Schedule,
+    /// Its recurrence in words, like "weekdays at 09:00".
+    pub describe: String,
+    /// Its permission set in words.
+    pub allows: String,
+    /// Its next run in its own time zone, like "Mon 14 Dec, 09:00".
+    pub next_label: Option<String>,
+}
+
+impl ScheduleRow {
+    pub fn of(s: &sched::Schedule) -> ScheduleRow {
+        ScheduleRow {
+            describe: s.when.describe(),
+            allows: s.permissions.describe(),
+            next_label: s.next_run.map(|n| sched::local_label(n, &s.tz())),
+            schedule: s.clone(),
+        }
+    }
+}
+
+impl Backend {
+    /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
+    pub fn start_scheduler(&self, kind: &str) {
+        let s = self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), kind));
+        s.start();
+    }
+
+    fn scheduler(&self) -> Arc<Scheduler> {
+        self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), "app")).clone()
+    }
+
+    /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,
+    /// `preview` (the next runs of a recurrence being edited) and `tools` (the tools a permission set can allow).
+    pub fn schedules(&self, action: &str, args: Value) -> Res<Value> {
+        let path = sched::default_path();
+        let e = |e: anyhow::Error| format!("{e:#}");
+        let key = || -> Res<String> {
+            args.get("key").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs key"))
+        };
+        let draft = || -> Res<sched::Draft> { serde_json::from_value(args.get("draft").cloned().unwrap_or(json!({}))).map_err(|e| format!("bad schedule: {e}")) };
+        let row = |s: &sched::Schedule| serde_json::to_value(ScheduleRow::of(s)).map_err(err);
+        let changed = |v: Res<Value>| {
+            if v.is_ok() {
+                (self.sink)(json!({"kind": "schedules"}));
+            }
+            v
+        };
+        match action {
+            "list" => {
+                let all = Schedules::load(&path).map_err(e)?;
+                let rows: Vec<ScheduleRow> = all.schedules.iter().map(ScheduleRow::of).collect();
+                let runners: Vec<&sched::Runner> = all.live_runners();
+                Ok(json!({"schedules": rows, "runners": runners, "timezone": sched::system_timezone(), "now": leeway_core::util::now()}))
+            }
+            "create" => changed(row(&Schedules::update(&path, |all| all.create(draft().map_err(anyhow::Error::msg)?)).map_err(e)?)),
+            "edit" => changed(row(&Schedules::update(&path, |all| all.edit(&key().map_err(anyhow::Error::msg)?, draft().map_err(anyhow::Error::msg)?)).map_err(e)?)),
+            "pause" | "resume" => {
+                let d = sched::Draft { paused: Some(action == "pause"), ..sched::Draft::default() };
+                changed(row(&Schedules::update(&path, |all| all.edit(&key().map_err(anyhow::Error::msg)?, d)).map_err(e)?))
+            }
+            "remove" => changed(row(&Schedules::update(&path, |all| all.remove(&key().map_err(anyhow::Error::msg)?)).map_err(e)?)),
+            "run_now" => changed(Ok(json!({"run": self.scheduler().run_now(&key()?).map_err(e)?}))),
+            "stop" => {
+                let run = args.get("run").and_then(Value::as_str).ok_or("stop needs run")?;
+                self.scheduler().stop(&key()?, run).map_err(e)?;
+                changed(Ok(json!({})))
+            }
+            "preview" => {
+                let when: sched::Recurrence = serde_json::from_value(args.get("when").cloned().unwrap_or(Value::Null)).map_err(|e| format!("bad recurrence: {e}"))?;
+                let when = when.normalized().map_err(e)?;
+                let zone = args.get("timezone").and_then(Value::as_str).map(str::to_string).unwrap_or_else(sched::system_timezone);
+                let tz = jiff::tz::TimeZone::get(&zone).map_err(|_| format!("unknown time zone {zone}"))?;
+                let mut at = leeway_core::util::now();
+                let mut next = vec![];
+                while next.len() < 3 {
+                    let Some(n) = when.next_after(&tz, at) else { break };
+                    next.push(sched::local_label(n, &tz));
+                    at = n;
+                }
+                Ok(json!({"describe": when.describe(), "next": next}))
+            }
+            "tools" => {
+                let s = DesktopSettings::load(&home());
+                let cwd = s.last_workdir.clone().unwrap_or_else(dirs_home);
+                let cfg = self.new_config(&s, &cwd).map_err(err)?;
+                let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+                let mut tools: Vec<Value> = probe.tools().iter().map(|t| t.spec()).map(|t| json!({"name": t.name, "description": t.description.lines().next().unwrap_or("")})).collect();
+                tools.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+                tools.dedup_by(|a, b| a["name"] == b["name"]);
+                Ok(json!({"tools": tools}))
+            }
+            other => Err(format!("unknown schedules action {other}")),
+        }
+    }
 }
 
 #[cfg(test)]

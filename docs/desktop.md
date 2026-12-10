@@ -165,12 +165,14 @@ the activity drawer in over the right side of the chat; the button, the X in the
 only this session's details. The panel on the right of the window is the workbenches' place (see
 [Workbenches](#workbenches)), so the drawer and the workbench panel can be open together. A new chat has no activity
 until its first message starts the session, so until then the button is greyed out. It has five parts, each of which
-folds:
+folds, in this order: what changes every turn first, the session's own facts next, and the notes it keeps for later
+sessions last.
 
-- **Memory files:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size.
-  Files the agent created or changed in this session are tagged, and files it removed are listed struck through.
-  The info icon after a name says what the file is and, for a changed file, in which turn. With no memory files,
-  the part says only that the agent keeps notes there that later sessions read.
+- **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
+  tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
+  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools,
+  skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list is
+  empty.
 - **Session:** the session's ID, its working folder (by name; point at it for the whole path) and when it started.
 - **Sources:** the project's source folders, which the agent reads besides its working folder, each by name with
   where it is after it.
@@ -178,11 +180,10 @@ folds:
   (the working folder, its git root and each source folder) or a workbench's, by name with a size tag such as
   "~190 tokens". The info icon after the name says which kind it is, for example workbench instructions sent with
   the first message.
-- **Context:** how much of the context window is in use, and what it is made of: the system prompt, the built-in
-  tools, MCP tools, MCP server instructions, memory files (`AGENTS.md` and `MEMORY.md`), skills, the environment
-  note, and the messages, then the auto-compact buffer and the free space. Under it are lists of the MCP tools,
-  skills, built-in tools and custom agents, each with its size. Leeway has no custom agents yet, so that list is
-  empty.
+- **Memory files:** every file in the [memory folder](configuration.md#memory), `MEMORY.md` first, with its size.
+  Files the agent created or changed in this session are tagged, and files it removed are listed struck through.
+  The info icon after a name says what the file is and, for a changed file, in which turn. With no memory files,
+  the part says only that the agent keeps notes there that later sessions read.
 
 Each row is one line. Folders have open and copy buttons, which show when you point at the row.
 

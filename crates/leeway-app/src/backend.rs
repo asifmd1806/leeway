@@ -134,6 +134,34 @@ pub struct ProviderInfo {
     /// Added in config.json's `providers`.
     pub custom: bool,
     pub note: Option<String>,
+    /// The API it speaks (`openai-chat`, `anthropic`...); a built-in's own name.
+    pub kind: String,
+    /// Has settings of its own in config.json's `providers`: added or adjusted in Settings > Providers.
+    pub added: bool,
+    /// Shown in Settings > Providers' list: added, holding a key or a sign-in, or used by the default model or a
+    /// tier, and not removed from the list.
+    pub listed: bool,
+    /// Whether Leeway asks its API for its models; off when the person enters them.
+    pub discover: bool,
+    /// Extra HTTP headers sent with every request, as config.json has them (`$NAME` values are not read here).
+    pub headers: BTreeMap<String, String>,
+    /// The models the message box's picker offers, when the person chose them.
+    pub picker: Option<Vec<String>>,
+    /// The models its config.json entry lists, as Settings > Providers edits them.
+    pub own_models: Vec<OwnModel>,
+    /// How many models its API listed last time it was asked (the cached list), for a listed provider.
+    pub model_count: Option<usize>,
+}
+
+/// A model the person listed for a provider, with the details Settings > Providers lets them set.
+#[derive(Serialize)]
+pub struct OwnModel {
+    pub id: String,
+    pub name: Option<String>,
+    pub context_window: Option<u64>,
+    /// US dollars per million tokens.
+    pub input: Option<f64>,
+    pub output: Option<f64>,
 }
 
 /// A tier of model that subagents run on, as a new session would resolve it.
@@ -294,12 +322,93 @@ pub struct ModelChoice {
     pub value: String,
     pub provider: String,
     pub model: String,
+    /// The model's display name, where the provider or the person gave one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl ModelChoice {
     pub fn new(provider: &str, model: &str) -> ModelChoice {
-        ModelChoice { value: format!("{provider}/{model}"), provider: provider.into(), model: model.into() }
+        ModelChoice { value: format!("{provider}/{model}"), provider: provider.into(), model: model.into(), name: None }
     }
+}
+
+/// Numbers the keys `test_provider` holds in memory for a moment.
+static TEST_KEYS: AtomicU64 = AtomicU64::new(0);
+
+/// The APIs a provider added in Settings > Providers can speak.
+pub const ENDPOINT_KINDS: [&str; 3] = ["openai-chat", "openai-responses", "anthropic"];
+
+/// A provider name: lowercase letters, digits, `-`, `_` and `.`, starting with a letter or digit.
+fn valid_provider_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'))
+}
+
+/// `my-gateway` -> `MY_GATEWAY`, for key variable names.
+fn env_part(s: &str) -> String {
+    s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
+}
+
+/// Set the fields of `patch` on a config.json provider entry: a null or empty value removes the field.
+fn patch_entry(entry: &mut serde_json::Map<String, Value>, patch: &serde_json::Map<String, Value>) {
+    for (k, v) in patch {
+        let empty = match v {
+            Value::Null => true,
+            Value::String(s) => s.trim().is_empty(),
+            Value::Object(o) => o.is_empty() && k == "headers",
+            _ => false,
+        };
+        if empty {
+            entry.remove(k);
+        } else {
+            entry.insert(k.clone(), match v {
+                Value::String(s) => Value::String(s.trim().to_string()),
+                _ => v.clone(),
+            });
+        }
+    }
+}
+
+/// `~/.leeway/config.json` as JSON, or an empty object.
+fn read_home_config() -> Res<serde_json::Map<String, Value>> {
+    let path = home().join("config.json");
+    match std::fs::read_to_string(&path) {
+        Ok(t) if !t.trim().is_empty() => match serde_json::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))? {
+            Value::Object(o) => Ok(o),
+            _ => Err(format!("{} is not a JSON object", path.display())),
+        },
+        _ => Ok(serde_json::Map::new()),
+    }
+}
+
+fn write_home_config(c: &serde_json::Map<String, Value>) -> Res<()> {
+    let path = home().join("config.json");
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(err)?;
+    }
+    let text = serde_json::to_string_pretty(&Value::Object(c.clone())).map_err(err)?;
+    std::fs::write(&path, text + "\n").map_err(err)
+}
+
+/// Settings > Providers: a provider to add or change. `entry` holds the config.json fields to set (`type`, `label`,
+/// `api_base`, `api_key_env`, `headers`, `list_models`, `models`, `picker`, `default_model`); a null or empty value
+/// removes one. `key` is saved in the app as the provider's key; `secret_headers` are header values kept in the app's
+/// key store, with config.json naming them as `$NAME`.
+#[derive(Deserialize, Default)]
+pub struct ProviderEdit {
+    pub name: String,
+    /// The provider's name before a rename.
+    #[serde(default)]
+    pub original: Option<String>,
+    #[serde(default)]
+    pub entry: serde_json::Map<String, Value>,
+    #[serde(default)]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub secret_headers: BTreeMap<String, String>,
 }
 
 /// The review threads of a repository, as `review_threads` lists them.
@@ -547,6 +656,10 @@ impl Backend {
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
         let keys = self.keys.lock().map_err(err)?;
+        let entries = catalog::provider_entries(&cfg);
+        let names = probe.provider_names();
+        let tiered: Vec<String> = Tier::ALL.into_iter().map(|t| catalog::resolve_tier(&cfg, t, &names)).filter(|c| c.assigned).map(|c| c.provider).collect();
+        let signed_in = account_info(false).signed_in;
         let providers: Vec<ProviderInfo> = probe
             .provider_names()
             .into_iter()
@@ -554,10 +667,44 @@ impl Backend {
                 let key_env =
                     provider_key_env(&probe, &name, if name == cfg.provider { cfg.api_key_env.as_deref() } else { None });
                 let meta = probe.provider_meta(&name).unwrap_or_default();
+                let entry = entries.iter().find(|e| e.name == name);
+                let hidden = cfg.providers.get(&name).and_then(|v| v.get("hidden")).and_then(Value::as_bool) == Some(true);
+                let added = entry.is_some() && !hidden;
+                let auth = auth_of(&probe, &name);
+                let ready = match auth.as_str() {
+                    "account" => signed_in,
+                    "key" | "cloud" => settings::key_status(&keys, &key_env) != "missing",
+                    _ => false,
+                };
+                let used = name == cfg.provider || tiered.contains(&name);
+                let listed = used || (!hidden && (added || ready));
+                let discover = meta.lists_models && entry.and_then(|e| e.list_models) != Some(false);
                 ProviderInfo {
+                    model_count: if listed && discover { catalog::read_cache(&name).map(|(l, _)| l.len()) } else { None },
+                    kind: if meta.kind.is_empty() { name.clone() } else { meta.kind.clone() },
+                    added,
+                    listed,
+                    discover,
+                    headers: entry.map(|e| e.headers.clone()).unwrap_or_default(),
+                    picker: entry.and_then(|e| e.picker.clone()),
+                    own_models: entry
+                        .map(|e| {
+                            let per_m = |x: f64| (x * 1e6 * 10_000.0).round() / 10_000.0;
+                            e.models
+                                .iter()
+                                .map(|m| OwnModel {
+                                    id: m.id.clone(),
+                                    name: m.name.clone(),
+                                    context_window: m.context_window,
+                                    input: m.pricing.as_ref().map(|p| per_m(p.input)),
+                                    output: m.pricing.as_ref().map(|p| per_m(p.output)),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                     label: if meta.label.is_empty() { name.clone() } else { meta.label },
                     default_model: probe.provider_factory(&name).and_then(|f| f.default_model().map(str::to_string)),
-                    auth: auth_of(&probe, &name),
+                    auth,
                     key: settings::key_status(&keys, &key_env),
                     key_env,
                     api_base: if name == cfg.provider { cfg.api_base.clone().or(meta.api_base) } else { meta.api_base },
@@ -568,7 +715,6 @@ impl Backend {
                 }
             })
             .collect();
-        let names = probe.provider_names();
         let tiers = Tier::ALL
             .into_iter()
             .map(|t| {
@@ -1380,7 +1526,18 @@ impl Backend {
         }
         let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
         let signed_in = || account_info(false).signed_in;
+        let entries = catalog::provider_entries(&cfg);
         for name in &names {
+            if cfg.providers.get(name).and_then(|v| v.get("hidden")).and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            // The models the person ticked for the picker in Settings > Providers.
+            if let Some(ids) = entries.iter().find(|e| &e.name == name).and_then(|e| e.picker.as_ref()) {
+                for id in ids {
+                    rest.push(ModelChoice::new(name, id));
+                }
+                continue;
+            }
             let ready = match auth_of(&probe, name).as_str() {
                 "key" => settings::key_status(&keys, &provider_key_env(&probe, name, None)) != "missing",
                 "account" => signed_in(),
@@ -1395,9 +1552,12 @@ impl Backend {
         rest.retain(|c| !c.model.trim().is_empty() && names.contains(&c.provider));
         rest.sort_by(|a, b| (&a.provider, &a.model).cmp(&(&b.provider, &b.model)));
         for c in rest {
-            if !out.contains(&c) {
+            if !out.iter().any(|o| o.value == c.value) {
                 out.push(c);
             }
+        }
+        for c in out.iter_mut() {
+            c.name = catalog::lookup(&cfg, &c.provider, &c.model).name.filter(|n| n != &c.model);
         }
         out
     }
@@ -1418,6 +1578,7 @@ impl Backend {
             cfg.api_base = None;
             cfg.api_key_env = None;
             cfg.request_extra = None;
+            cfg.headers.clear();
         }
         let list = catalog::models(&probe, &cfg, provider, if refresh { Fetch::Always } else { Fetch::IfStale }).map_err(err)?;
         Ok(json!({
@@ -1426,6 +1587,207 @@ impl Backend {
             "error": list.error,
             "models": list.models.iter().map(catalog::to_display).collect::<Vec<_>>(),
         }))
+    }
+
+    /// Settings > Providers: add a provider, or change one, in `~/.leeway/config.json`. A built-in or a preset keeps
+    /// its API and is adjusted in place (an entry without `type`); a new one speaks one of [`ENDPOINT_KINDS`].
+    pub fn save_provider(&self, edit: ProviderEdit) -> Res<AppInfo> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        let name = edit.name.trim().to_string();
+        if !valid_provider_name(&name) {
+            return Err("Use lowercase letters, digits, - or _ for the name, starting with a letter or digit.".into());
+        }
+        let original = edit.original.as_deref().map(str::trim).filter(|o| !o.is_empty()).unwrap_or(&name).to_string();
+        let meta = |n: &str| probe.provider_meta(n);
+        let builtin = |n: &str| meta(n).is_some_and(|m| !m.custom);
+        if original != name {
+            if builtin(&original) {
+                return Err(format!("{original} is built in, so it can't be renamed."));
+            }
+            if meta(&name).is_some() {
+                return Err(format!("There is already a provider named {name}."));
+            }
+        }
+        let mut entry = edit.entry.clone();
+        if builtin(&name) {
+            // A built-in keeps its own API.
+            entry.remove("type");
+        } else {
+            let existing = cfg.providers.get(&original).and_then(|v| v.get("type")).and_then(Value::as_str).map(str::to_string);
+            let kind = entry.get("type").and_then(Value::as_str).map(str::to_string).or(existing);
+            match kind {
+                Some(k) if ENDPOINT_KINDS.contains(&k.as_str()) => {}
+                Some(k) => return Err(format!("{k} isn't an API a new provider can speak.")),
+                None => return Err("Pick the API the endpoint speaks.".into()),
+            }
+            if edit.original.is_none() && meta(&name).is_some() {
+                return Err(format!("There is already a provider named {name}."));
+            }
+        }
+        let mut config = read_home_config()?;
+        let mut providers = match config.remove("providers") {
+            Some(Value::Object(p)) => p,
+            _ => serde_json::Map::new(),
+        };
+        let mut e = match providers.remove(&original) {
+            Some(Value::Object(o)) => o,
+            _ => serde_json::Map::new(),
+        };
+        e.remove("hidden");
+        patch_entry(&mut e, &entry);
+        let mut ks = self.keys.lock().map_err(err)?;
+        let mut keys_changed = false;
+        // A new endpoint gets a key variable of its own, so it never borrows another service's key.
+        if !builtin(&name) && e.get("api_key_env").and_then(Value::as_str).is_none_or(|v| v.trim().is_empty()) {
+            e.insert("api_key_env".into(), json!(format!("{}_API_KEY", env_part(&name))));
+        }
+        if !edit.secret_headers.is_empty() {
+            let mut headers = e.get("headers").and_then(Value::as_object).cloned().unwrap_or_default();
+            for (h, v) in &edit.secret_headers {
+                let h = h.trim();
+                if h.is_empty() || v.trim().is_empty() {
+                    continue;
+                }
+                let var = format!("LEEWAY_{}_{}", env_part(&name), env_part(h));
+                ks.set(&var, v);
+                leeway_providers::http::set_api_key(&var, Some(v.trim().to_string()));
+                headers.insert(h.to_string(), json!(format!("${var}")));
+                keys_changed = true;
+            }
+            e.insert("headers".into(), Value::Object(headers));
+        }
+        if let Some(key) = edit.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+            let var = e
+                .get("api_key_env")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| provider_key_env(&probe, &name, None));
+            if var.is_empty() || !var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(format!("{var:?} is not an environment variable name"));
+            }
+            ks.set(&var, key);
+            leeway_providers::http::set_api_key(&var, Some(key.to_string()));
+            keys_changed = true;
+        }
+        if keys_changed {
+            ks.save(&home()).map_err(err)?;
+        }
+        drop(ks);
+        providers.insert(name.clone(), Value::Object(e));
+        config.insert("providers".into(), Value::Object(providers));
+        write_home_config(&config)?;
+        catalog::clear_cache(&name);
+        catalog::clear_cache(&original);
+        if original != name && s.provider.as_deref() == Some(original.as_str()) {
+            let mut s = s.clone();
+            s.provider = Some(name.clone());
+            s.save(&home()).map_err(err)?;
+        }
+        self.app_info()
+    }
+
+    /// Settings > Providers: take a provider off the list. One added there is deleted with the keys saved for it;
+    /// a built-in loses its adjustments and is hidden until it is added again. The default model's provider stays.
+    pub fn remove_provider(&self, name: &str) -> Res<AppInfo> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        let Some(meta) = probe.provider_meta(name) else { return Err(format!("unknown provider {name:?}")) };
+        if cfg.provider == name {
+            return Err("New sessions use this provider. Pick another default model first.".into());
+        }
+        let mut config = read_home_config()?;
+        let mut providers = match config.remove("providers") {
+            Some(Value::Object(p)) => p,
+            _ => serde_json::Map::new(),
+        };
+        let old = providers.remove(name);
+        if meta.custom {
+            // Forget the keys that belong to it alone.
+            let mut ks = self.keys.lock().map_err(err)?;
+            let mut vars: Vec<String> = vec![];
+            if let Some(v) = old.as_ref().and_then(|o| o.get("api_key_env")).and_then(Value::as_str) {
+                let shared = providers.values().any(|p| p.get("api_key_env").and_then(Value::as_str) == Some(v));
+                if !shared && v.starts_with(&env_part(name)) {
+                    vars.push(v.to_string());
+                }
+            }
+            if let Some(h) = old.as_ref().and_then(|o| o.get("headers")).and_then(Value::as_object) {
+                let own = format!("$LEEWAY_{}_", env_part(name));
+                vars.extend(h.values().filter_map(Value::as_str).filter(|v| v.starts_with(&own)).map(|v| v[1..].to_string()));
+            }
+            for v in &vars {
+                ks.set(v, "");
+                leeway_providers::http::set_api_key(v, None);
+            }
+            if !vars.is_empty() {
+                ks.save(&home()).map_err(err)?;
+            }
+        } else {
+            providers.insert(name.to_string(), json!({"hidden": true}));
+        }
+        config.insert("providers".into(), Value::Object(providers));
+        write_home_config(&config)?;
+        catalog::clear_cache(name);
+        self.app_info()
+    }
+
+    /// Settings > Providers: ask a provider's API for its models with settings not saved yet, and say what came back.
+    pub fn test_provider(&self, edit: ProviderEdit) -> Res<Value> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let mut cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let name = edit.name.trim().to_string();
+        let name = if valid_provider_name(&name) { name } else { "leeway-test-endpoint".to_string() };
+        let original = edit.original.clone().unwrap_or_else(|| name.clone());
+        let mut e = cfg.providers.get(&original).and_then(Value::as_object).cloned().unwrap_or_default();
+        e.remove("hidden");
+        patch_entry(&mut e, &edit.entry);
+        // Keys typed into the form but not saved yet live in memory for the test only.
+        let n = TEST_KEYS.fetch_add(1, Ordering::SeqCst);
+        let mut temp: Vec<String> = vec![];
+        if let Some(key) = edit.key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+            let var = format!("LEEWAY_TEST_KEY_{n}");
+            leeway_providers::http::set_api_key(&var, Some(key.to_string()));
+            e.insert("api_key_env".into(), json!(var));
+            temp.push(var);
+        }
+        if !edit.secret_headers.is_empty() {
+            let mut headers = e.get("headers").and_then(Value::as_object).cloned().unwrap_or_default();
+            for (i, (h, v)) in edit.secret_headers.iter().enumerate() {
+                if h.trim().is_empty() || v.trim().is_empty() {
+                    continue;
+                }
+                let var = format!("LEEWAY_TEST_HEADER_{n}_{i}");
+                leeway_providers::http::set_api_key(&var, Some(v.trim().to_string()));
+                headers.insert(h.trim().to_string(), json!(format!("${var}")));
+                temp.push(var);
+            }
+            e.insert("headers".into(), Value::Object(headers));
+        }
+        if original != name {
+            cfg.providers.remove(&original);
+        }
+        cfg.providers.insert(name.clone(), Value::Object(e));
+        let result = (|| -> Res<Value> {
+            let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+            let factory = probe.provider_factory(&name).ok_or_else(|| "Pick the API the endpoint speaks.".to_string())?;
+            if !factory.meta(&name).lists_models {
+                return Ok(json!({"ok": false, "error": "This API doesn't list its models, so it can't be tested without sending a request."}));
+            }
+            Ok(match factory.list_models(&catalog::config_for(&cfg, &name)) {
+                Ok(list) => json!({"ok": true, "count": list.len(), "models": list.iter().take(8).map(|m| m.id.clone()).collect::<Vec<_>>()}),
+                Err(e) => json!({"ok": false, "error": e}),
+            })
+        })();
+        for v in temp {
+            leeway_providers::http::set_api_key(&v, None);
+        }
+        result
     }
 
     /// Every skill a new session in the last working folder is told about, with where each comes from: the
@@ -2091,6 +2453,9 @@ impl Backend {
                 let a: ProviderModels = arg(&args)?;
                 self.provider_models(&a.provider, a.refresh)
             }
+            "save_provider" => out(self.save_provider(arg(&args)?)?),
+            "remove_provider" => out(self.remove_provider(&arg::<ProviderModels>(&args)?.provider)?),
+            "test_provider" => self.test_provider(arg(&args)?),
             "list_skills" => self.list_skills(),
             "slash_commands" => self.slash_commands(),
             "set_permission" => out(self.set_permission(&arg::<Mode>(&args)?.mode)?),

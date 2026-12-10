@@ -20,6 +20,7 @@ pub struct Azure {
     chat: bool,
     key_env: String,
     tokens: TokenCache,
+    headers: std::collections::BTreeMap<String, String>,
 }
 
 /// The v1 base URL for an Azure endpoint, whether or not it already ends with `/openai/v1`.
@@ -36,7 +37,7 @@ impl Azure {
         let key_env = cloud::setting(c, "azure", "api_key_env", &[])
             .or_else(|| c.api_key_env.clone())
             .unwrap_or_else(|| "AZURE_OPENAI_API_KEY".into());
-        Azure { base: endpoint.map(|e| v1_base(&e)), chat: api == "chat", key_env, tokens: TokenCache::default() }
+        Azure { base: endpoint.map(|e| v1_base(&e)), chat: api == "chat", key_env, tokens: TokenCache::default(), headers: c.headers.clone() }
     }
 
     fn url(&self) -> Result<String, ProviderError> {
@@ -52,9 +53,10 @@ impl Azure {
 
     /// Call with the API key if there is one, else with an Entra ID token.
     fn call<T>(&self, mut f: impl FnMut(&[(&str, String)]) -> Result<T, ProviderError>) -> Result<T, ProviderError> {
+        let extra = http::extra_headers(&self.headers);
         match http::api_key(&self.key_env) {
-            Some(k) => f(&[("api-key", k)]),
-            None => self.tokens.with(cloud::azure_token, |t| f(&[("Authorization", format!("Bearer {t}"))])),
+            Some(k) => f(&http::with_extra(vec![("api-key", k)], &extra)),
+            None => self.tokens.with(cloud::azure_token, |t| f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra))),
         }
     }
 }

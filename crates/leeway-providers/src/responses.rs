@@ -13,6 +13,7 @@ pub const DEFAULT_BASE: &str = "https://api.openai.com/v1";
 pub struct Responses {
     base: String,
     key_env: String,
+    headers: std::collections::BTreeMap<String, String>,
 }
 
 impl Responses {
@@ -20,6 +21,7 @@ impl Responses {
         Responses {
             base: http::base_url(c.api_base.as_ref(), DEFAULT_BASE),
             key_env: c.api_key_env.clone().unwrap_or_else(|| "OPENAI_API_KEY".into()),
+            headers: c.headers.clone(),
         }
     }
 }
@@ -195,19 +197,23 @@ impl Provider for Responses {
     }
 
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
+        let extra = http::extra_headers(&self.headers);
         let mut headers = vec![("session_id", req.session_id.to_string())];
         if let Some(k) = http::api_key(&self.key_env) {
             headers.push(("Authorization", format!("Bearer {k}")));
         }
+        let headers = http::with_extra(headers, &extra);
         let v = http::post_json(&format!("{}/responses", self.base), &headers, &request_body(req), req.config.request_timeout_s)?;
         parse_response(&v)
     }
 
     fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
+        let extra = http::extra_headers(&self.headers);
         let mut headers = vec![("session_id", req.session_id.to_string())];
         if let Some(k) = http::api_key(&self.key_env) {
             headers.push(("Authorization", format!("Bearer {k}")));
         }
+        let headers = http::with_extra(headers, &extra);
         let mut body = request_body(req);
         body["stream"] = json!(true);
         read_stream(&format!("{}/responses", self.base), &headers, &body, req.config.request_timeout_s, sink)

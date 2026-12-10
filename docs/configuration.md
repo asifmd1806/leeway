@@ -50,6 +50,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `max_output_tokens` | none | Cap on output tokens per model call. |
 | `keep_reasoning` | `true` | Keep the model's reasoning items in the transcript for the next call. |
 | `request_extra` | none | Fields merged into every request body. |
+| `headers` | none | Extra HTTP headers sent with every request to the session's provider; `$NAME` values are read from a saved key or the environment. A provider's own `headers` (see [Providers](providers.md#your-own-providers)) apply when this is empty. |
 | `workdir` | session's start directory | Where commands run, and the base for relative paths. |
 | `source_dirs` | `[]` | Folders where the project's code lives, besides the working directory. The model is told about each one, and their `AGENTS.md` files are read. A [project](desktop.md#projects) sets this for its sessions. |
 | `bash_timeout_s` | `120` | Seconds before a command is killed, unless the model passes its own `timeout_s` (1 to 86,400). |

@@ -2,7 +2,7 @@
 
 use leeway_core::provider::ProviderError;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
 
@@ -32,6 +32,50 @@ pub fn api_key(env_name: &str) -> Option<String> {
         return Some(k.clone());
     }
     std::env::var(env_name).ok().filter(|v| !v.trim().is_empty())
+}
+
+/// The extra headers in `headers` with their values filled in: `$NAME` as the whole value, or `${NAME}` anywhere in
+/// it (`Bearer ${TOKEN}`), is the key saved under NAME, else that environment variable; a header naming a variable
+/// that is unset is left out.
+pub fn extra_headers(headers: &BTreeMap<String, String>) -> Vec<(String, String)> {
+    let is_name = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    headers
+        .iter()
+        .filter(|(k, _)| !k.trim().is_empty())
+        .filter_map(|(k, v)| {
+            let v = v.trim();
+            let value = match v.strip_prefix('$') {
+                Some(name) if is_name(name) => api_key(name)?,
+                _ => {
+                    let mut out = String::new();
+                    let mut rest = v;
+                    while let Some(i) = rest.find("${") {
+                        let Some(j) = rest[i + 2..].find('}') else { break };
+                        let name = &rest[i + 2..i + 2 + j];
+                        out.push_str(&rest[..i]);
+                        if is_name(name) {
+                            out.push_str(&api_key(name)?);
+                        } else {
+                            out.push_str(&rest[i..i + 3 + j]);
+                        }
+                        rest = &rest[i + 3 + j..];
+                    }
+                    out.push_str(rest);
+                    out
+                }
+            };
+            Some((k.trim().to_string(), value))
+        })
+        .collect()
+}
+
+/// `headers` followed by `extra`, as the request functions take them.
+pub fn with_extra<'a>(mut headers: Vec<(&'a str, String)>, extra: &'a [(String, String)]) -> Vec<(&'a str, String)> {
+    for (k, v) in extra {
+        headers.retain(|(h, _)| !h.eq_ignore_ascii_case(k));
+        headers.push((k.as_str(), v.clone()));
+    }
+    headers
 }
 
 /// An HTTP agent for `url`, through the proxy the environment names. `overall_s` bounds the whole request;
@@ -155,6 +199,31 @@ mod tests {
         assert!(std::env::var(name).is_err(), "the key must not enter the environment");
         set_api_key(name, Some(String::new()));
         assert_eq!(api_key(name), None);
+    }
+
+    #[test]
+    fn extra_headers_read_variables() {
+        let name = "LEEWAY_TEST_ONLY_HEADER_9c1d";
+        set_api_key(name, Some("tenant-7".into()));
+        let mut h = BTreeMap::new();
+        h.insert("X-Team".to_string(), " platform ".to_string());
+        h.insert("X-Tenant".to_string(), format!("${name}"));
+        h.insert("X-Missing".to_string(), "$LEEWAY_TEST_ONLY_UNSET_44".to_string());
+        h.insert("Authorization".to_string(), format!("Bearer ${{{name}}} and ${{not a name}}"));
+        h.insert("X-Missing-Inside".to_string(), "a ${LEEWAY_TEST_ONLY_UNSET_44} b".to_string());
+        let got = extra_headers(&h);
+        assert_eq!(
+            got,
+            vec![
+                ("Authorization".to_string(), "Bearer tenant-7 and ${not a name}".to_string()),
+                ("X-Team".to_string(), "platform".to_string()),
+                ("X-Tenant".to_string(), "tenant-7".to_string())
+            ]
+        );
+        let merged = with_extra(vec![("Authorization", "Bearer a".to_string()), ("x-team", "old".to_string())], &got);
+        assert_eq!(merged.iter().filter(|(k, _)| k.eq_ignore_ascii_case("x-team")).count(), 1);
+        assert_eq!(merged[0].0, "Authorization");
+        set_api_key(name, None);
     }
 
     #[test]

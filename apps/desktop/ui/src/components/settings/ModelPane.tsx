@@ -53,7 +53,7 @@ export function useModelList(provider: string) {
 }
 
 export function openProvider(name: string) {
-  useProviderPage.setState({ provider: name });
+  useProviderPage.setState({ provider: name, adding: false, form: null });
   useApp.setState({ settings: "providers" });
 }
 

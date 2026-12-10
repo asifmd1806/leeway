@@ -47,6 +47,7 @@ struct Factory {
     list: Option<List>,
     api_base: Option<String>,
     key_env: Option<String>,
+    headers: std::collections::BTreeMap<String, String>,
     meta: ProviderMeta,
 }
 
@@ -58,6 +59,9 @@ impl Factory {
         }
         if c.api_key_env.is_none() {
             c.api_key_env = self.key_env.clone();
+        }
+        if c.headers.is_empty() {
+            c.headers = self.headers.clone();
         }
         c
     }
@@ -104,7 +108,7 @@ fn builtin(kind: &str, label: &str, make: Make, list: Option<List>, base: Option
         note: (!note.is_empty()).then(|| note.to_string()),
         custom: false,
     };
-    (kind.to_string(), Factory { make, list, api_base: None, key_env: None, meta })
+    (kind.to_string(), Factory { make, list, api_base: None, key_env: None, headers: Default::default(), meta })
 }
 
 fn list_responses(c: &Config) -> Result<Vec<ModelInfo>, String> {
@@ -173,7 +177,7 @@ fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_
         note: None,
         custom,
     };
-    Factory { make: base.make, list: base.list, api_base, key_env, meta }
+    Factory { make: base.make, list: base.list, api_base, key_env, headers: base.headers.clone(), meta }
 }
 
 /// Every provider this plugin registers for `config`: the built-ins, the presets, then those under `providers` in
@@ -188,13 +192,36 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
         out.push((name.to_string(), f));
     }
     for e in catalog::provider_entries(config) {
-        let Some(kind) = e.kind.as_deref() else { continue };
+        let Some(kind) = e.kind.as_deref() else {
+            // An entry without a type adjusts the provider of that name in place.
+            if let Some((_, f)) = out.iter_mut().find(|(n, _)| n == &e.name) {
+                if let Some(l) = &e.label {
+                    f.meta.label = l.clone();
+                }
+                if let Some(b) = &e.api_base {
+                    f.api_base = Some(b.clone());
+                    f.meta.api_base = Some(b.clone());
+                }
+                if let Some(k) = &e.api_key_env {
+                    f.key_env = Some(k.clone());
+                    f.meta.key_env = Some(k.clone());
+                }
+                if !e.headers.is_empty() {
+                    f.headers = e.headers.clone();
+                }
+                if let Some(d) = &e.default_model {
+                    f.meta.default_model = Some(d.clone());
+                }
+            }
+            continue;
+        };
         let Some(base) = out.iter().find(|(n, _)| n == kind).map(|(_, f)| f.clone()) else { continue };
         let featured: Vec<String> = e.models.iter().map(|m| m.id.clone()).collect();
         let default = e.default_model.clone().or_else(|| featured.first().cloned()).or_else(|| base.meta.default_model.clone().filter(|_| e.api_base.is_none()));
         let mut f = alias(&e.name, &base, e.label.as_deref().unwrap_or(&e.name), e.api_base.clone().or(base.api_base.clone()),
                           e.api_key_env.clone().or(base.key_env.clone()), None, default, featured, true);
         f.meta.note = Some(format!("Defined in config.json; speaks {}.", base.meta.kind));
+        f.headers = e.headers.clone();
         out.retain(|(n, _)| n != &e.name);
         out.push((e.name.clone(), f));
     }

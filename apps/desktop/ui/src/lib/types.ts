@@ -54,6 +54,31 @@ export interface ProviderInfo {
   lists_models?: boolean;
   custom?: boolean;
   note?: string | null;
+  // The API it speaks: "openai-chat", "openai-responses", "anthropic"..., a built-in's own name.
+  kind?: string;
+  // Has settings of its own in config.json (added or changed in Settings > Providers).
+  added?: boolean;
+  // Shown in Settings > Providers' list.
+  listed?: boolean;
+  // Leeway asks its API for its models; off when the person enters them.
+  discover?: boolean;
+  // Extra HTTP headers sent with every request; "$NAME" values are read from a saved key or the environment.
+  headers?: Record<string, string>;
+  // The models the message box's picker offers, when the person chose them.
+  picker?: string[] | null;
+  // The models its config.json entry lists.
+  own_models?: OwnModel[];
+  // How many models its API listed last time it was asked.
+  model_count?: number | null;
+}
+
+export interface OwnModel {
+  id: string;
+  name?: string | null;
+  context_window?: number | null;
+  // US dollars per million tokens.
+  input?: number | null;
+  output?: number | null;
 }
 
 export type TierName = "fast" | "standard" | "deep";
@@ -249,6 +274,8 @@ export interface ModelChoice {
   value: string;
   provider: string;
   model: string;
+  // The model's display name, where the provider or the person gave one.
+  name?: string;
 }
 
 export interface HistoryEntry {

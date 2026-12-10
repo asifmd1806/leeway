@@ -7,7 +7,7 @@
 mod shellpath;
 
 use leeway_app::backend::{
-    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ReviewList, SessionQuery, SessionRow,
+    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ProviderEdit, ReviewList, SessionQuery, SessionRow,
 };
 use leeway_app::bookmarks::Bookmark;
 use leeway_app::settings::DesktopSettings;
@@ -331,6 +331,38 @@ async fn provider_models(backend: State<'_, Backend>, provider: String, refresh:
     backend.provider_models(&provider, refresh.unwrap_or(false))
 }
 
+/// Settings > Providers: add or change a provider in `~/.leeway/config.json` (see `Backend::save_provider`).
+#[tauri::command(rename_all = "snake_case")]
+async fn save_provider(
+    backend: State<'_, Backend>,
+    name: String,
+    original: Option<String>,
+    entry: Option<serde_json::Map<String, Value>>,
+    key: Option<String>,
+    secret_headers: Option<BTreeMap<String, String>>,
+) -> Res<AppInfo> {
+    backend.save_provider(ProviderEdit { name, original, entry: entry.unwrap_or_default(), key, secret_headers: secret_headers.unwrap_or_default() })
+}
+
+/// Settings > Providers: take a provider off the list.
+#[tauri::command]
+async fn remove_provider(backend: State<'_, Backend>, provider: String) -> Res<AppInfo> {
+    backend.remove_provider(&provider)
+}
+
+/// Settings > Providers: ask a provider's API for its models with settings not saved yet.
+#[tauri::command(rename_all = "snake_case")]
+async fn test_provider(
+    backend: State<'_, Backend>,
+    name: String,
+    original: Option<String>,
+    entry: Option<serde_json::Map<String, Value>>,
+    key: Option<String>,
+    secret_headers: Option<BTreeMap<String, String>>,
+) -> Res<Value> {
+    backend.test_provider(ProviderEdit { name, original, entry: entry.unwrap_or_default(), key, secret_headers: secret_headers.unwrap_or_default() })
+}
+
 /// Settings > Plugins: marketplaces and the plugins installed from them (off the main thread: fetching can take a
 /// while). See `Backend::plugin_market` for the actions.
 #[tauri::command]
@@ -552,6 +584,9 @@ fn main() {
             schedules,
             review,
             provider_models,
+            save_provider,
+            remove_provider,
+            test_provider,
             list_skills,
             compact,
             interrupt,

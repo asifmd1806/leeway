@@ -407,14 +407,18 @@ const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   </button>
 );
 
-// A time of day as an hour and a minute, each a dropdown, on the 24-hour clock the schedule is stored in.
+// An hour as this computer's clock shows it: "9 AM" on a 12-hour clock, "09" on a 24-hour one.
+const hourLabel = (n: number) => new Date(2000, 0, 1, n).toLocaleTimeString([], { hour: "numeric" });
+
+// A time of day as an hour and a minute, each a dropdown. The hours read the way the computer's clock does; the
+// schedule stores them on the 24-hour clock.
 function TimePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [h, m] = (value || "09:00").split(":").map((x) => Number(x) || 0);
-  const hours = useMemo(() => Array.from({ length: 24 }, (_, n) => ({ value: String(n), label: pad(n) })), []);
+  const hours = useMemo(() => Array.from({ length: 24 }, (_, n) => ({ value: String(n), label: hourLabel(n) })), []);
   const minutes = useMemo(() => Array.from({ length: 60 }, (_, n) => ({ value: String(n), label: pad(n) })), []);
   return (
     <div className="flex items-center gap-1.5">
-      <Select label="Hour" className="w-[84px] tabular-nums" value={String(h)} onChange={(v) => onChange(`${pad(Number(v))}:${pad(m)}`)} options={hours} />
+      <Select label="Hour" className="w-[100px] tabular-nums" value={String(h)} onChange={(v) => onChange(`${pad(Number(v))}:${pad(m)}`)} options={hours} />
       <span className="font-semibold text-text-3">:</span>
       <Select label="Minute" className="w-[84px] tabular-nums" value={String(m)} onChange={(v) => onChange(`${pad(h)}:${pad(Number(v))}`)} options={minutes} />
     </div>

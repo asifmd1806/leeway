@@ -67,6 +67,7 @@ export const schema = z.object({
   art_images: z.boolean(),
   // Settings > Workbenches: where a Markdown file's preview shows.
   preview: z.enum(["side", "tab"]),
+  canvas_open: z.boolean(),
 });
 
 export const TIERS: { id: TierName; label: string; help: string }[] = [
@@ -211,6 +212,7 @@ export function fromInfo(info: AppInfo): Form {
     art_copy: String(s.artifacts?.copy_max_mb ?? 100),
     art_images: s.artifacts?.images !== false,
     preview: s.panels?.preview === "tab" ? "tab" : "side",
+    canvas_open: s.panels?.open_canvas !== false,
   };
 }
 
@@ -286,7 +288,7 @@ export function toSettings(saved: Settings, f: Form): Settings {
 }
 
 export function panelsFrom(f: Partial<Form>): PanelPrefs {
-  return { preview: f.preview === "tab" ? "tab" : "side" };
+  return { preview: f.preview === "tab" ? "tab" : "side", open_canvas: f.canvas_open !== false };
 }
 
 export function artifactsFrom(f: Partial<Form>): ArtifactPrefs {

@@ -1567,7 +1567,8 @@ impl Backend {
 
     /// The side panel's Artifacts view and the project's Artifacts tab (see [`leeway_core::artifact`]):
     /// `list {session?}` (newest first), `text {session?, id}` (a text artifact's start, up to 1 MB, for the viewer),
-    /// `remove {session?, id}` and `project {project}` (every artifact of the
+    /// `canvas {session?, id}` (a canvas page with its media, tables and plan filled in, see
+    /// [`leeway_core::canvas::shown`]), `remove {session?, id}` and `project {project}` (every artifact of the
     /// project's chats and threads, newest first, each with `chat` and `gone`). Without `session`, the open session's.
     pub fn artifacts(&self, action: &str, args: Value) -> Res<Value> {
         use leeway_core::artifact;
@@ -1599,6 +1600,11 @@ impl Backend {
                 let cut = buf.len() as u64 > TEXT_SHOW_MAX;
                 buf.truncate(TEXT_SHOW_MAX as usize);
                 Ok(json!({"text": String::from_utf8_lossy(&buf), "cut": cut}))
+            }
+            "canvas" => {
+                let s = session.ok_or("the session has no artifacts")?;
+                let id = args.get("id").and_then(Value::as_str).ok_or("canvas needs an id")?;
+                leeway_core::canvas::shown(&s.dir, id, TEXT_SHOW_MAX).ok_or_else(|| format!("no canvas {id}"))
             }
             "remove" => {
                 let s = session.ok_or("the session has no artifacts")?;

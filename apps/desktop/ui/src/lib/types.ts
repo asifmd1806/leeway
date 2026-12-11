@@ -131,6 +131,7 @@ export interface Settings {
 // Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own.
 export interface PanelPrefs {
   preview: "side" | "tab";
+  open_canvas: boolean; // open the side panel on a canvas the agent writes
 }
 
 export interface ProviderInfo {
@@ -412,7 +413,7 @@ export interface HistoryEntry {
 }
 
 // A file kept in a session's artifacts folder: an image, a video, a recording, a PDF, a page or any other file.
-export type ArtifactKind = "image" | "video" | "audio" | "pdf" | "html" | "file";
+export type ArtifactKind = "image" | "video" | "audio" | "pdf" | "html" | "file" | "canvas";
 
 export interface Artifact {
   id: string;
@@ -428,7 +429,8 @@ export interface Artifact {
   turn: number;
   how: "auto" | "saved" | "you";
   created: number; // seconds since 1970
-  hash: string;
+  hash: string; // changes with every edit of a canvas, whose id stays
+  updated?: number; // when a canvas last changed
 }
 
 // An artifact of one of a project's chats or threads (the backend's `artifacts project`).

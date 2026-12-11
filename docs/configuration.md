@@ -87,6 +87,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `artifacts_auto` | `true` | Keep the images, videos, recordings and PDFs that tool calls make, without the agent saving them. |
 | `artifact_copy_max_mb` | `100` | Copy artifact files up to this size into the session; bigger ones stay where they are. |
 | `artifact_images` | `true` | Let `artifact_read` show images to the model. |
+| `canvas` | `true` | Give the agent `canvas_write`, `canvas_edit` and `canvas_read`, to write pages you read beside the chat. Needs `artifacts`. See [Canvases](canvas.md). |
 | `review_comments` | `true` | In a git repository, give the agent the `review_comments` tool, to answer and resolve [review comments](review-comments.md) on diffs. |
 | `sandbox` | off | The sandbox the model's commands run in; see below. |
 

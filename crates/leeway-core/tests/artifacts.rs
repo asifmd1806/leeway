@@ -115,3 +115,42 @@ fn a_document_the_agent_writes_is_kept_but_an_edit_to_one_is_not() {
     let titles: Vec<String> = Index::load(&session.dir).artifacts.iter().map(|a| a.title.clone()).collect();
     assert_eq!(titles, vec!["report.md", "table.csv"]);
 }
+
+#[test]
+fn a_canvas_is_shown_when_written_and_again_when_it_changes() {
+    use leeway_core::canvas;
+    let (_tmp, mut agent, provider, session, seen) = setup(json!({"undo_files": false}));
+    let names: Vec<String> = agent.tool_specs().iter().map(|t| t.name.clone()).collect();
+    for t in canvas::TOOLS {
+        assert!(names.iter().any(|n| n == t), "{t} missing from {names:?}");
+    }
+    provider.push(vec![
+        call("c1", canvas::WRITE, json!({"title": "Plan", "kind": "plan", "blocks": [{"type": "markdown", "text": "Steps"}]})),
+        reply("Wrote the plan."),
+    ]);
+    agent.submit("Plan it on a canvas.", vec![]).unwrap();
+    let index = Index::load(&session.dir);
+    assert_eq!(index.artifacts.len(), 1, "{index:?}");
+    let id = index.artifacts[0].id.clone();
+    assert_eq!(index.artifacts[0].kind, artifact::Kind::Canvas);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+
+    provider.push(vec![
+        call("c2", canvas::EDIT, json!({"canvas": id, "ops": [{"op": "update", "id": "b1", "block": {"text": "Steps, done"}}]})),
+        call("c3", canvas::READ, json!({"canvas": id})),
+        reply("Updated."),
+    ]);
+    agent.submit("Tick it.", vec![]).unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "the change is shown as the same artifact with a new hash");
+    assert_eq!(seen[1].id, id);
+    assert_ne!(seen[1].hash, seen[0].hash);
+    assert_eq!(Index::load(&session.dir).artifacts.len(), 1);
+}
+
+#[test]
+fn no_canvas_tools_when_canvas_is_off() {
+    let (_tmp, agent, _provider, _session, _) = setup(json!({"undo_files": false, "canvas": false}));
+    let names: Vec<String> = agent.tool_specs().iter().map(|t| t.name.clone()).collect();
+    assert!(!names.iter().any(|n| n.starts_with("canvas_")), "{names:?}");
+}

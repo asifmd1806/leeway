@@ -123,6 +123,9 @@ pub struct Config {
     pub plan: bool,
     /// Give the model the artifact tools, to keep files for the person to see in the app (see [`crate::artifact`]).
     pub artifacts: bool,
+    /// Give the model the canvas tools, to write plans, reports and notes as pages the app shows (see
+    /// [`crate::canvas`]). Needs `artifacts`.
+    pub canvas: bool,
     /// Keep as artifacts, without the model saving them, the images, videos, recordings and PDFs that tool calls make
     /// and the documents they create (see [`crate::artifact::capture`]).
     pub artifacts_auto: bool,
@@ -185,6 +188,7 @@ impl Default for Config {
             review_comments: true,
             plan: true,
             artifacts: true,
+            canvas: true,
             artifacts_auto: true,
             artifact_copy_max_mb: 100,
             artifact_images: true,

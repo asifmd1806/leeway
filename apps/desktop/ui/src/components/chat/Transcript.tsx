@@ -15,7 +15,7 @@ import { toast } from "@/store/toast";
 import { PlanCard, PlanMeter } from "./Plan";
 import { MessageActions, ReplyActions } from "./ReplyActions";
 
-const QUIET_TOOLS = new Set(["artifact_save", "artifact_list", "artifact_read", "update_plan"]);
+const QUIET_TOOLS = new Set(["artifact_save", "artifact_list", "artifact_read", "canvas_write", "canvas_edit", "canvas_read", "update_plan"]);
 
 // What is drawn: each visible item, with runs of tool calls folded into one row in Normal and Thinking.
 type Block = { kind: "item"; item: Item } | { kind: "group"; id: number; tools: ToolItem[] };

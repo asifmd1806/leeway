@@ -59,6 +59,8 @@ pub enum Kind {
     Pdf,
     Html,
     File,
+    /// A page the model writes with the canvas tools (see [`crate::canvas`]).
+    Canvas,
 }
 
 impl Kind {
@@ -70,10 +72,11 @@ impl Kind {
             Kind::Pdf => "pdf",
             Kind::Html => "html",
             Kind::File => "file",
+            Kind::Canvas => "canvas",
         }
     }
 
-    fn parse(s: &str) -> Option<Kind> {
+    pub(crate) fn parse(s: &str) -> Option<Kind> {
         Some(match s.trim().to_ascii_lowercase().as_str() {
             "image" => Kind::Image,
             "video" => Kind::Video,
@@ -81,6 +84,7 @@ impl Kind {
             "pdf" => Kind::Pdf,
             "html" => Kind::Html,
             "file" => Kind::File,
+            "canvas" => Kind::Canvas,
             _ => return None,
         })
     }
@@ -149,8 +153,11 @@ pub struct Entry {
     pub turn: u64,
     pub how: How,
     pub created: f64,
-    /// The content hash the id comes from.
+    /// The content hash the id comes from (a canvas's id stays when it changes; its hash is the page's now).
     pub hash: String,
+    /// When a canvas last changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<f64>,
 }
 
 impl Entry {
@@ -289,6 +296,7 @@ pub fn add(session_dir: &Path, src: &Path, opts: &Add) -> Result<(Entry, bool), 
         how: opts.how,
         created: now(),
         hash,
+        updated: None,
     };
     index.artifacts.push(entry.clone());
     index.store(session_dir).map_err(|e| format!("could not save the artifacts list: {e}"))?;
@@ -345,7 +353,7 @@ pub fn in_project(root: &Path, project: &str) -> Vec<Found> {
 }
 
 /// The project of the session in `session_dir`, if it has one.
-fn project_of(session_dir: &Path) -> Option<String> {
+pub(crate) fn project_of(session_dir: &Path) -> Option<String> {
     crate::session::Session { dir: session_dir.to_path_buf() }.load_meta().ok()?.project.filter(|p| !p.is_empty())
 }
 
@@ -355,7 +363,7 @@ fn root_of(session_dir: &Path) -> PathBuf {
 }
 
 /// The artifacts of the project of the session in `session_dir` made by its other sessions.
-fn others(session_dir: &Path) -> Vec<Found> {
+pub(crate) fn others(session_dir: &Path) -> Vec<Found> {
     let Some(project) = project_of(session_dir) else { return vec![] };
     let me = std::fs::canonicalize(session_dir).unwrap_or_else(|_| session_dir.to_path_buf());
     in_project(&root_of(session_dir), &project)
@@ -364,7 +372,7 @@ fn others(session_dir: &Path) -> Vec<Found> {
         .collect()
 }
 
-fn clean_title(t: Option<&str>) -> Option<String> {
+pub(crate) fn clean_title(t: Option<&str>) -> Option<String> {
     let t: String = t?.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.is_empty() {
         return None;
@@ -434,7 +442,7 @@ pub fn human_size(n: u64) -> String {
 /// A content hash, as 32 hex digits (two 64-bit FNV-1a runs with different starts). With `partial` (the file's
 /// size), only the size, the first and the last megabyte count: enough to tell big linked files apart without
 /// reading gigabytes.
-fn hash_file(path: &Path, partial: Option<u64>) -> std::io::Result<String> {
+pub(crate) fn hash_file(path: &Path, partial: Option<u64>) -> std::io::Result<String> {
     let mut a: u64 = 0xcbf2_9ce4_8422_2325;
     let mut b: u64 = 0x6c62_272e_07bb_0142;
     let mut feed = |bytes: &[u8]| {
@@ -623,6 +631,7 @@ pub fn install(registry: &mut crate::plugin::Registry, config: &crate::Config, s
         registry.add_tool(Arc::new(ListTool));
         registry.add_tool(Arc::new(ReadTool));
     }
+    crate::canvas::install(registry, config);
 }
 
 /// Who is making an artifact from a tool call, and on which model call: from the session's own record.
@@ -680,6 +689,9 @@ impl Tool for SaveTool {
             Some(k) => Some(Kind::parse(k).ok_or_else(|| format!("{SAVE}: unknown kind {k:?}"))?),
             None => None,
         };
+        if kind == Some(Kind::Canvas) {
+            return Err(format!("{SAVE}: write canvases with {}", crate::canvas::WRITE));
+        }
         let (made_by, turn) = made_by(ctx.session_dir);
         let opts = Add {
             title: args.get("title").and_then(Value::as_str).map(String::from),
@@ -710,7 +722,7 @@ impl Tool for ListTool {
                 "type": "object",
                 "properties": {
                     "scope": {"type": "string", "enum": ["session", "project"], "description": "Leave out for this chat's."},
-                    "kind": {"type": "string", "enum": ["image", "video", "audio", "pdf", "html", "file"]},
+                    "kind": {"type": "string", "enum": ["image", "video", "audio", "pdf", "html", "file", "canvas"]},
                     "query": {"type": "string", "description": "Words in the title or file name."}
                 }
             }),
@@ -808,6 +820,7 @@ impl Tool for ReadTool {
                 continue;
             }
             match a.kind {
+                Kind::Canvas => text.push_str(&format!("\n  a canvas: read it with {}", crate::canvas::READ)),
                 Kind::Image if !ctx.config.artifact_images => text.push_str("\n  showing images is off in settings"),
                 Kind::Image if images.len() >= MAX_IMAGES => text.push_str(&format!("\n  not shown: at most {MAX_IMAGES} images a call")),
                 Kind::Image if a.size > ctx.config.image_max_bytes => text.push_str("\n  too big to show you"),

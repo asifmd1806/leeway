@@ -15,8 +15,9 @@ and the app lists them in the side panel's **Artifacts** view and in its project
   which files it kept, by id.
 - **Saved**: the agent keeps any file with `artifact_save`, and can give it a title. Saving a file that was picked up
   gives it the new title.
+- **Written**: a page the agent writes with the canvas tools is a [canvas](canvas.md), an artifact of kind `canvas`.
 
-The same file kept twice is one artifact: its id comes from its contents. Files up to 100 MB are copied into the
+The same file kept twice is one artifact: its id comes from its contents (a canvas keeps its id as it changes). Files up to 100 MB are copied into the
 session, so they stay as they were; a bigger file stays where it is and the artifact points at it.
 
 ## Agent tools
@@ -60,6 +61,7 @@ Settings > Session > Artifacts, for new sessions:
 
 - **Pick up new files automatically** (`artifacts_auto`)
 - **Show images to the agent** (`artifact_images`)
+- **Open the side panel on a new canvas** (the window's own setting)
 - **Copy files into the chat up to** a size in MB (`artifact_copy_max_mb`)
 
 Turn the tools off with `"artifacts": false` in `config.json`.
@@ -69,4 +71,5 @@ Turn the tools off with `"artifacts": false` in `config.json`.
 ```
 artifacts/index.json   the list: id, kind, title, where the file came from, size, who made it and when
 artifacts/files/       the copies, as <id>.<ext>
+artifacts/canvases/    canvases, as <id>.json
 ```

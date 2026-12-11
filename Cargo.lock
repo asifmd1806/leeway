@@ -2533,6 +2533,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "leeway-browser"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "flate2",
+ "leeway-core",
+ "leeway-providers",
+ "libc",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "leeway-cli"
 version = "0.1.0"
 dependencies = [

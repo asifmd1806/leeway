@@ -225,7 +225,7 @@ impl Agent {
         self.cancel = cancel;
     }
 
-    /// Record spending in `book` and keep to the limits it holds (see [`crate::spend`]).
+    /// Keep to the limits `book` holds (see [`crate::spend`]).
     pub fn set_spend_book(&mut self, book: crate::spend::SpendBook) {
         self.spend = Some(book);
     }
@@ -238,7 +238,7 @@ impl Agent {
     pub fn spend_report(&self) -> crate::spend::SpendReport {
         match &self.spend {
             Some(book) => book.report(&self.meta.meter),
-            None => crate::spend::report(&crate::spend::Limits::default(), &self.meta.meter, 0.0),
+            None => crate::spend::report(&crate::spend::Limits::default(), &self.meta.meter),
         }
     }
 
@@ -254,12 +254,9 @@ impl Agent {
         (self.meta.meter.cost_usd >= max).then(|| format!("max_cost_usd={max} reached"))
     }
 
-    /// Count one model call: the meter, the day's ledger, and a [`Event::Spend`] for displays.
+    /// Count one model call on the meter, and send an [`Event::Spend`] for displays.
     fn charge(&mut self, what: &str, usage: &crate::provider::Usage, pricing: Option<&Pricing>) {
-        let usd = self.meta.meter.charge(what, usage, pricing);
-        if let (Some(book), Some(usd)) = (&self.spend, usd) {
-            book.record(&self.meta.session_id, what, usd, usage.cost_usd.is_some());
-        }
+        self.meta.meter.charge(what, usage, pricing);
         self.publish_spend();
     }
 

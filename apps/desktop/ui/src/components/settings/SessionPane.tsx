@@ -131,17 +131,17 @@ export function SessionPane() {
 }
 
 
-// Spend limits: off, nothing shows; on, the session's bar shows its cost, warns near a limit and the session stops at
-// one. The amounts are optional: on with none set only shows the cost.
+// Spend limit: off, nothing shows; on, the session's bar shows its cost, warns near the limit and the session stops
+// at it. The amount is optional: on with none set only shows the cost.
 function SpendLimits() {
   const { register, watch } = useFormContext<Form>();
   const on = watch("spend_on");
   return (
-    <Setting label="Spend limits">
-      <Check name="spend_on">Limit what sessions spend</Check>
+    <Setting label="Spend limit">
+      <Check name="spend_on">Limit what each session spends</Check>
       <Help>
-        While this is on, each session’s bar shows what it has cost, and a session stops before its next model call once a limit is reached. Leave an amount empty
-        for no limit of that kind.
+        While this is on, each session’s bar shows what it has cost, and a session stops before its next model call once it reaches the limit. Leave the
+        amount empty to only see the cost.
       </Help>
       {on && (
         <div className="mt-1.5 grid max-w-[560px] grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5">
@@ -149,10 +149,6 @@ function SpendLimits() {
             Per session
           </label>
           <Dollars id="s-spend-session" placeholder="No limit" {...register("spend_session")} />
-          <label htmlFor="s-spend-daily" className="text-[13px] font-medium">
-            Per day, all sessions
-          </label>
-          <Dollars id="s-spend-daily" placeholder="No limit" {...register("spend_daily")} />
           <label htmlFor="s-spend-warn" className="text-[13px] font-medium">
             Warn me at
           </label>
@@ -161,19 +157,19 @@ function SpendLimits() {
             name="spend_warn"
             className="w-[200px]"
             options={[
-              { value: "50", label: "50% of a limit" },
-              { value: "75", label: "75% of a limit" },
-              { value: "80", label: "80% of a limit" },
-              { value: "90", label: "90% of a limit" },
+              { value: "50", label: "50% of the limit" },
+              { value: "75", label: "75% of the limit" },
+              { value: "80", label: "80% of the limit" },
+              { value: "90", label: "90% of the limit" },
             ]}
           />
         </div>
       )}
       {on && (
         <Help className="mt-1">
-          A session’s cost counts its subagents, prompt suggestions, titles and Auto-approve checks. The day’s limit counts every session and scheduled run, and
-          starts again at midnight. Where the provider reports what a call cost (OpenRouter, xAI), that is used; otherwise the tokens are priced at the model’s
-          rates, with prompt-cache reads and writes at their own. Calls to a model with no known price can’t be counted.
+          A session’s cost counts its subagents, prompt suggestions, titles and Auto-approve checks, and scheduled runs keep to the same limit. Where the
+          provider reports what a call cost (OpenRouter, xAI), that is used; otherwise the tokens are priced at the model’s rates, with prompt-cache reads and
+          writes at their own. Calls to a model with no known price can’t be counted.
         </Help>
       )}
     </Setting>

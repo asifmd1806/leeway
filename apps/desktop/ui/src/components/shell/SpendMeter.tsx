@@ -5,17 +5,17 @@ import { cn } from "@/lib/cn";
 import type { SpendReport } from "@/lib/types";
 import { openSettings, useApp } from "@/store/app";
 
-// What the open session has cost, in the session's bar, while spend limits are on (Settings › Session). With a
-// session limit it reads "$0.42 / $5.00" over a thin bar; near a limit it says so, and at one it turns solid. A click
-// opens what the money went on, today's spend across all sessions, and where the figures come from.
+// What the open session has cost, in the session's bar, while the spend limit is on (Settings › Session). With a
+// limit it reads "$0.42 / $5.00" over a thin bar; near the limit it says so, and at it it turns solid. A click opens
+// what the money went on and where the figures come from.
 export function SpendMeter() {
   const spend = useApp((s) => s.spend);
   if (!spend?.enabled) return null;
   const cap = spend.session_cap ?? null;
-  const reached = !!spend.reached;
+  const reached = spend.reached;
   const share = cap ? Math.min(1, spend.session_usd / cap) : null;
   const label = cap ? `${usd(spend.session_usd)} / ${usd(cap)}` : usd(spend.session_usd);
-  const state = reached ? (spend.reached === "daily" ? "Today's limit reached" : "Limit reached") : spend.warning ? "Near limit" : null;
+  const state = reached ? "Limit reached" : spend.warning ? "Near limit" : null;
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
@@ -60,7 +60,6 @@ const PARTS: [string, string][] = [
 
 function Details({ spend }: { spend: SpendReport }) {
   const cap = spend.session_cap ?? null;
-  const daily = spend.daily_cap ?? null;
   const parts = PARTS.filter(([k]) => (spend.parts[k] || 0) > 0);
   const estimated = Math.max(0, spend.session_usd - spend.reported_usd);
   return (
@@ -71,8 +70,8 @@ function Details({ spend }: { spend: SpendReport }) {
           <span className="text-[20px] font-semibold tabular-nums tracking-[-.01em]">{usd(spend.session_usd)}</span>
           <span className="text-text-2">{cap ? `of ${usd(cap)} (${Math.round((spend.session_usd / cap) * 100)}%)` : "no session limit"}</span>
         </div>
-        {cap ? <Bar share={spend.session_usd / cap} strong={spend.warning || spend.reached === "session"} /> : null}
-        {spend.reached === "session" && <p className="m-0 text-text">The session stopped at its limit. Raise or turn off the limit to go on.</p>}
+        {cap ? <Bar share={spend.session_usd / cap} strong={spend.warning || spend.reached} /> : null}
+        {spend.reached && <p className="m-0 text-text">The session stopped at its limit. Raise or turn off the limit to go on.</p>}
       </div>
       {parts.length > 0 && (
         <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
@@ -81,16 +80,6 @@ function Details({ spend }: { spend: SpendReport }) {
           ))}
         </dl>
       )}
-      {daily ? (
-        <div className="flex flex-col gap-1.5 border-t border-border pt-3">
-          <span className="text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">Today, all sessions</span>
-          <span>
-            <strong className="tabular-nums">{usd(spend.today_usd)}</strong> <span className="text-text-2">of {usd(daily)}</span>
-          </span>
-          <Bar share={spend.today_usd / daily} strong={spend.warning || spend.reached === "daily"} />
-          {spend.reached === "daily" && <p className="m-0 text-text">Today’s limit is reached, so sessions stop until tomorrow unless you raise it.</p>}
-        </div>
-      ) : null}
       <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-t border-border pt-3 text-text-2">
         <Row name="Input tokens" value={n(spend.input_tokens)} />
         <Row name="Read from cache" value={n(spend.cached_tokens)} />
@@ -103,7 +92,7 @@ function Details({ spend }: { spend: SpendReport }) {
           ` ${spend.unpriced_calls} ${spend.unpriced_calls === 1 ? "call" : "calls"} went to a model with no known price and ${spend.unpriced_calls === 1 ? "isn't" : "aren't"} counted.`}
       </p>
       <Button size="sm" className="self-start" onClick={() => void openSettings("session")}>
-        Change limits
+        Change limit
       </Button>
     </div>
   );

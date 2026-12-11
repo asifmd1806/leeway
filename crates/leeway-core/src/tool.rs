@@ -36,7 +36,7 @@ pub struct ToolContext<'a> {
 /// spending counted as the session's.
 #[derive(Clone, Debug, Default)]
 pub struct Budget {
-    /// The person's spend book (limits and daily ledger), when the agent has one.
+    /// The person's spend book (where the limits are), when the agent has one.
     pub book: Option<crate::spend::SpendBook>,
     /// What the session had spent when the tool started, in USD.
     pub session_spent: f64,

@@ -14,7 +14,6 @@ export const schema = z.object({
   reasoning_effort: z.enum(["", "low", "medium", "high"]),
   spend_on: z.boolean(),
   spend_session: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
-  spend_daily: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
   spend_warn: z.enum(["50", "75", "80", "90"]),
   key: z.string(),
   plugins: z.array(z.string()),
@@ -76,7 +75,6 @@ export function spendFrom(f: Partial<Form>): SpendLimits {
   return {
     enabled: !!f.spend_on,
     session_usd: amount(f.spend_session),
-    daily_usd: amount(f.spend_daily),
     warn_percent: parseInt(f.spend_warn || "80", 10) || 80,
   };
 }
@@ -102,7 +100,6 @@ export function fromInfo(info: AppInfo): Form {
     reasoning_effort: (["low", "medium", "high"].includes(s.reasoning_effort || "") ? s.reasoning_effort : "") as Form["reasoning_effort"],
     spend_on: !!s.spend?.enabled,
     spend_session: s.spend?.session_usd != null ? String(s.spend.session_usd) : "",
-    spend_daily: s.spend?.daily_usd != null ? String(s.spend.daily_usd) : "",
     spend_warn: warnOf(s.spend?.warn_percent),
     key: "",
     plugins: s.plugins || [],

@@ -34,20 +34,17 @@ export interface SessionPrefs {
 export interface SpendLimits {
   enabled: boolean;
   session_usd?: number | null;
-  daily_usd?: number | null;
   warn_percent: number;
 }
 
-// Where the open session stands: what it has spent and against which limits.
+// Where the open session stands: what it has spent, against its limit.
 export interface SpendReport {
   enabled: boolean;
   session_usd: number;
   session_cap?: number | null;
-  today_usd: number;
-  daily_cap?: number | null;
   warn_percent: number;
   warning: boolean;
-  reached?: "session" | "daily" | null;
+  reached: boolean;
   reported_usd: number;
   reported_calls: number;
   unpriced_calls: number;

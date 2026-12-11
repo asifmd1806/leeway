@@ -289,4 +289,4 @@ counted as $0, since your plan covers them. Every other provider reports tokens 
 from the price.
 
 Without a known price or a reported cost, the meter shows tokens but no cost, and `max_cost_usd` and
-[spend limits](desktop.md#spend-limits) can't stop the run.
+the [spend limit](desktop.md#spend-limit) can't stop the run.

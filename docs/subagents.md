@@ -67,7 +67,7 @@ The agent gets back a header line, then the subagent's final reply:
 ```
 
 When the subagent finishes, its cost is added to the parent's meter, so `max_cost_usd` and
-[spend limits](desktop.md#spend-limits) count it; the subagent stops at what is left of the session's limit. A subagent
+the [spend limit](desktop.md#spend-limit) count it; the subagent stops at what is left of the session's limit. A subagent
 that is stopped, runs out of turns or fails comes back as a tool error with what it managed. Interrupting the session
 stops a running subagent too.
 

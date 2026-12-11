@@ -84,8 +84,8 @@ fn cost_is_counted_for_known_models() {
 }
 
 #[test]
-fn spend_limits_stop_the_session_and_fill_the_day_ledger() {
-    use leeway_core::spend::{Limits, Reached, SpendBook};
+fn spend_limits_stop_the_session() {
+    use leeway_core::spend::{Limits, SpendBook};
     let f = fixture();
     let book = SpendBook::new(f.root.join("spend"));
     // Each call costs $0.006 on this model: the session limit is reached after the second.
@@ -100,8 +100,8 @@ fn spend_limits_stop_the_session_and_fill_the_day_ledger() {
     assert_eq!(status, RunStatus::StoppedMaxCost);
     assert!(why.contains("spend limit of $0.01"), "{why}");
     assert_eq!(p.requests().len(), 2);
-    assert_eq!(a.spend_report().reached, Some(Reached::Session));
-    assert!((book.spent_today() - 0.012).abs() < 1e-9);
+    assert!(a.spend_report().reached);
+    assert!((a.spend_report().session_usd - 0.012).abs() < 1e-9);
     // No suggestion or title is asked for once a limit is reached.
     assert_eq!(a.suggest_next().unwrap(), None);
     // Turned off, nothing stops it.

@@ -292,7 +292,7 @@ export interface AppInfo {
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
-  browser?: { install: BrowserInstall; installed_chrome: boolean };
+  browser?: { install: BrowserInstall; installed_chrome: boolean; override?: boolean };
 }
 
 export interface Folder {

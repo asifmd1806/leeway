@@ -17,10 +17,11 @@ export interface BrowserState {
   list: BrowserTab[];
   install: BrowserInstall;
   installed: boolean; // a Chrome is installed on this computer (Settings > Browser > Installed Chrome)
+  override: boolean; // LEEWAY_CHROME names the Chrome to run
   waiting: boolean; // a new tab waits for Leeway's Chrome to arrive
 }
 
-export const useBrowser = create<BrowserState>(() => ({ owner: null, project: null, list: [], install: { state: "missing" }, installed: false, waiting: false }));
+export const useBrowser = create<BrowserState>(() => ({ owner: null, project: null, list: [], install: { state: "missing" }, installed: false, override: false, waiting: false }));
 const get = useBrowser.getState;
 const set = useBrowser.setState;
 
@@ -112,8 +113,8 @@ export async function browserAdopt(worker: number, session: string) {
   }
 }
 
-export function setBrowserInstall(install: BrowserInstall | undefined, installed: boolean) {
-  if (install) set({ install, installed });
+export function setBrowserInstall(info: { install: BrowserInstall; installed_chrome: boolean; override?: boolean } | undefined) {
+  if (info) set({ install: info.install, installed: info.installed_chrome, override: !!info.override });
 }
 
 // ---- tabs ----------------------------------------------------------------------------------------------------------
@@ -133,7 +134,7 @@ export async function openBrowser(url?: string): Promise<string | null> {
     opened?.(r.tab.id, true);
     return r.tab.id;
   } catch (e) {
-    if (get().install.state !== "ready" && !get().installed) {
+    if (get().install.state !== "ready" && !get().installed && !get().override) {
       set({ waiting: true });
       opened?.(WAITING_TAB, true);
       return WAITING_TAB;

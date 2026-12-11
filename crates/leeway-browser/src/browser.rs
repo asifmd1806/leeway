@@ -497,6 +497,8 @@ impl Browsers {
         let scale = if scale.is_finite() { scale.clamp(1.0, 2.0) } else { 1.0 };
         conn.call(Some(&cdp), "Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false})).map_err(|e| anyhow!(e))?;
         let _ = conn.call(Some(&cdp), "Emulation.setFocusEmulationEnabled", json!({"enabled": true}));
+        // The panel scrolls with the wheel; Chrome's classic scrollbars would only take room from the page.
+        let _ = conn.call(Some(&cdp), "Emulation.setScrollbarsHidden", json!({"hidden": true}));
         let was_visible = self.tab(tab).is_some_and(|t| t.visible);
         if was_visible {
             let _ = conn.call(Some(&cdp), "Page.stopScreencast", json!({}));
@@ -588,6 +590,13 @@ impl Browsers {
                 if main {
                     let loading = ev.method == "Page.frameStartedLoading";
                     self.update(&id, |t| t.loading = loading);
+                    if !loading {
+                        // Chrome's title change can come after the load ends, or not at all: read it.
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(150));
+                            self.refresh(&id);
+                        });
+                    }
                 }
             }
             "Page.screencastFrame" => {

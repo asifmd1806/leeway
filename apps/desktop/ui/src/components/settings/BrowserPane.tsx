@@ -122,7 +122,9 @@ const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
 function ChromeStatus() {
   const install = useBrowser((s) => s.install);
   const installed = useBrowser((s) => s.installed);
+  const override = useBrowser((s) => s.override);
   const { watch } = useFormContext<Form>();
+  if (override) return <span className="text-[12.5px] text-text-3">Set by LEEWAY_CHROME</span>;
   if (watch("br_chrome") === "installed") {
     return <span className="text-[12.5px] text-text-3">{installed ? "Found on this computer" : "Not found on this computer"}</span>;
   }

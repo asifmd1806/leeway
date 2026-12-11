@@ -1375,9 +1375,9 @@ export async function start() {
   const info = await call<AppInfo>("get_app_info");
   set({ info, workdirInput: info.settings.last_workdir || "" });
   // Where Leeway's Chrome stands comes with the app's info, and as events after that.
-  setBrowserInstall(info.browser?.install, !!info.browser?.installed_chrome);
+  setBrowserInstall(info.browser);
   useApp.subscribe((st, prev) => {
-    if (st.info !== prev.info && st.info?.browser) setBrowserInstall(st.info.browser.install, st.info.browser.installed_chrome);
+    if (st.info !== prev.info) setBrowserInstall(st.info?.browser);
   });
   applyAppearance(info.settings.appearance);
   applyWidth(info.settings.session);

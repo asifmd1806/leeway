@@ -103,6 +103,8 @@ pub fn info() -> Value {
     json!({
         "install": install::status().to_json(),
         "installed_chrome": install::installed_chrome().is_some(),
+        // LEEWAY_CHROME names the Chrome to run, whatever the settings say.
+        "override": std::env::var_os("LEEWAY_CHROME").is_some_and(|p| !p.is_empty()),
     })
 }
 

@@ -428,23 +428,26 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
         )}
       >
         <ChevronRight className={cn("size-3 shrink-0 text-text-3 transition-transform", !shut && "rotate-90")} />
-        <Folder className="size-[14px] shrink-0 text-text-2" />
-        <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+        <Folder className={cn("size-[14px] shrink-0", p.offline ? "text-text-3" : "text-text-2")} />
+        <span className={cn("min-w-0 flex-1 truncate font-medium", p.offline && "text-text-3")}>{p.name}</span>
+        {p.offline && <span className="shrink-0 text-[11px] text-text-3 group-hover/p:hidden">offline</span>}
         <span className="flex opacity-0 focus-within:opacity-100 group-hover/p:opacity-100 has-[[data-state=open]]:opacity-100" onPointerDown={(e) => e.stopPropagation()}>
-          <Tip label={`New chat in ${p.name}`}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`New chat in ${p.name}`}
-              className="p-[3px] [&_svg]:size-[14px]"
-              onClick={(e) => {
-                e.stopPropagation();
-                void newChatIn(p.id);
-              }}
-            >
-              <Plus />
-            </Button>
-          </Tip>
+          {!p.offline && (
+            <Tip label={`New chat in ${p.name}`}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`New chat in ${p.name}`}
+                className="p-[3px] [&_svg]:size-[14px]"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void newChatIn(p.id);
+                }}
+              >
+                <Plus />
+              </Button>
+            </Tip>
+          )}
           <ProjectMenu p={p} inSidebar />
         </span>
       </div>
@@ -452,7 +455,7 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
         {rows.map(({ row, depth }) => (
           <ChatRow key={row.id} row={row} indent depth={depth} />
         ))}
-        {!chats.length && !search && (
+        {!chats.length && !search && !p.offline && (
           <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => void newChatIn(p.id)}>
             No chats yet. Start one
           </button>

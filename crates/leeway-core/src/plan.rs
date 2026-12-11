@@ -72,7 +72,7 @@ pub struct Plan {
 }
 
 /// How far a plan is, for a thread's row: "3 of 5", and the step in progress.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
     pub done: usize,
     pub total: usize,

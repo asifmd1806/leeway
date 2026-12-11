@@ -31,8 +31,15 @@ What works on such a project today:
 
 - **Terminals** run on that computer, in that folder: the project page's **Terminal** button, the terminal button in
   the title bar while the project's page is open, or **Terminal in NAME** in Ctrl+K.
-- **Sessions** don't run there yet. Starting a chat in the project says so. (The agent's tools would all have to run
-  over SSH; that is planned work.)
+- **Sessions** run there. A new chat in the project starts on that computer, through the relay: the agent, its
+  commands, the sandbox and the session's transcript are all that computer's, under its `~/.leeway`. Nothing of the
+  chat is kept on this computer; the app keeps only the project. The model and its key, the permission mode and
+  your settings are this computer's: the app hands them to the relay, which keeps them in memory only.
+- While the host isn't connected, the project stays in the sidebar, greyed out and marked **offline**, with none of
+  its chats: they show again once the host connects. A chat that was open when the connection dropped asks to be
+  opened again (its turn goes on there).
+- Not yet: the file tree, the editor, the review of changes and the files panel of a chat on another computer, and
+  forking or bookmarking such a chat. Spend limits and a ChatGPT sign-in aren't handed to the host yet either.
 
 ### Settings > SSH hosts
 
@@ -207,6 +214,20 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   The window has nothing to set about it; `set_downloads` (another download address, kept in `hosts.json`) and
   `LEEWAY_RELAY_VERSION` are for testing.
 
+- Sessions on a host (`leeway_app::onhost`, `backend/on_host.rs`): the commands for a session in a project whose
+  working folder is on a host go to that host's relay instead of this computer's pool. `new_session` in such a
+  project finds the host's own project for the folder (or makes it there, `list_projects`/`create_project`) and
+  calls `new_session` there; commands that name a session (`resume_session`, `rename_session`, `archive_session`,
+  ...) go to the host the session was seen on, and commands for the open session (`send_message`,
+  `set_permission`, `interrupt`, ...) to the host it was opened on, as long as the relay is the same one
+  (`Relay::serial`). Before each, `use_settings {settings, config, keys}` hands the relay this computer's settings,
+  `config.json` (without `memory_dir`) and model keys, which the relay keeps in memory (`settings::hold`,
+  `config::set_home_layer`). `OnHost::localize` turns the host's answers and events into the window's: a host's
+  worker number becomes `2^40 * (slot + 1) + n`, the host's project ids become this computer's, and each session
+  id seen is noted with its host. `list_sessions` adds the connected hosts' sessions (each host asked at once, 5 s at
+  most), `running_sessions` the hosts' running ones, and `list_projects` gives each row `offline` (its host isn't
+  connected) with its chats counted on the host. `Hosts::adopt` takes a relay started without SSH for tests:
+  `tests/remote_sessions.rs` runs the test program itself as the host.
 - `browse_folder {host, path, hidden, name}` (`leeway_app::browse`): one folder's subfolders (`path`, `parent`,
   `home`, `dirs`, `truncated`); an empty path is the home folder, `~/` is expanded, and `name` makes that folder first.
   With `host` it runs on that host's relay (`Relay::call`), so the listing is that computer's; a host that isn't

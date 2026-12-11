@@ -62,12 +62,18 @@ export function ProjectPage({ p }: { p: Project }) {
             </h1>
             {p.description && <p className="m-0 whitespace-pre-line text-[13px] text-text-2 [overflow-wrap:anywhere]">{p.description}</p>}
             <p className="m-0 text-[12.5px] text-text-3">
-              {plural(p.chats, "chat", "chats")}
-              {archivedCount ? `, ${archivedCount} archived` : ""} · active {ago(p.last_active)}
+              {p.offline ? (
+                `${p.workdir.host} offline`
+              ) : (
+                <>
+                  {plural(p.chats, "chat", "chats")}
+                  {archivedCount ? `, ${archivedCount} archived` : ""} · active {ago(p.last_active)}
+                </>
+              )}
             </p>
           </div>
           <span className="flex-1" />
-          <Button variant="primary" onClick={() => void newChatIn(p.id)}>
+          <Button variant="primary" disabled={p.offline} onClick={() => void newChatIn(p.id)}>
             <Plus />
             New chat
           </Button>

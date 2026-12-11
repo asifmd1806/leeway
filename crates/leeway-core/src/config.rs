@@ -180,6 +180,11 @@ impl Config {
 
     /// Read a JSON object from `path`; a missing file is an empty object.
     pub fn read_layer(path: &Path) -> anyhow::Result<Value> {
+        if let Some(v) = HOME_LAYER.read().ok().and_then(|l| l.clone()) {
+            if path == home().join("config.json") {
+                return Ok(v);
+            }
+        }
         match std::fs::read_to_string(path) {
             Ok(s) => {
                 let v: Value = serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
@@ -201,6 +206,17 @@ impl Config {
     /// A plugin's own setting.
     pub fn plugin_setting(&self, key: &str) -> Option<&Value> {
         self.extra.get(key)
+    }
+}
+
+/// The home `config.json` layer this process uses in place of the file, when set: Leeway's relay on another computer
+/// runs sessions with the settings of the app that connected to it, held in memory and never written there.
+static HOME_LAYER: std::sync::RwLock<Option<Value>> = std::sync::RwLock::new(None);
+
+/// Use `layer` in place of the home `config.json` (see [`HOME_LAYER`]); `None` goes back to the file.
+pub fn set_home_layer(layer: Option<Value>) {
+    if let Ok(mut l) = HOME_LAYER.write() {
+        *l = layer.filter(Value::is_object);
     }
 }
 

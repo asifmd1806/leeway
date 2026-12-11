@@ -27,8 +27,21 @@ impl Backend {
             "skills" => self.page_skills(&p, &dir),
             "plugins" => {
                 let store = leeway_market::Store::default();
-                let rows = store.installed().map_err(|e| format!("{e:#}"))?;
-                Ok(json!({"plugins": rows.into_iter().filter(|r| r.enabled).collect::<Vec<_>>(), "workbench": p.workbench}))
+                // What its sessions get: the plugins on for every session and the project's own (as
+                // Store::for_session picks them), each marked with where it comes from.
+                let rows: Vec<Value> = store
+                    .installed()
+                    .map_err(|e| format!("{e:#}"))?
+                    .into_iter()
+                    .filter(|r| (r.enabled && !r.project_only) || p.plugins.contains(&r.id))
+                    .map(|r| {
+                        let own = p.plugins.contains(&r.id);
+                        let mut v = json!(r);
+                        v["project"] = json!(own);
+                        v
+                    })
+                    .collect();
+                Ok(json!({"plugins": rows, "workbench": p.workbench}))
             }
             "memory" => {
                 let cfg = self.project_config(&p, &dir)?;
@@ -61,6 +74,7 @@ impl Backend {
         let s = DesktopSettings::load(&home());
         let mut config = self.new_config(&s, dir).map_err(err)?;
         config.source_dirs = p.source_dirs();
+        p.apply(&mut config);
         catalog().settle(&mut config, p.workbench.as_deref());
         if let Some(m) = p.model.as_deref() {
             self.use_project_model(&mut config, dir, m);

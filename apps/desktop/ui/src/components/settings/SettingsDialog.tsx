@@ -15,7 +15,6 @@ import { toast } from "@/store/toast";
 import { AppearancePane } from "./AppearancePane";
 import { fromInfo, lookFrom, schema, sessionFrom, toSettings, type Form } from "./form";
 import { HostsPane } from "./HostsPane";
-import { McpPane } from "./McpPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
@@ -175,7 +174,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           </D.Close>
         </header>
         <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
-          <div key={pane} className="enter-fade mx-auto max-w-[760px]">
+          <div key={pane} className={cn("enter-fade mx-auto", pane === "appearance" ? "max-w-[1000px]" : "max-w-[760px]")}>
             {pane === "model" && <ModelPane />}
             {pane === "session" && <SessionPane />}
             {pane === "sandbox" && <SandboxPane />}
@@ -183,7 +182,6 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "providers" && <ProvidersPane />}
             {pane === "tiers" && <TiersPane />}
             {pane === "plugins" && <PluginsPane />}
-            {pane === "mcp" && <McpPane />}
             {pane === "workbenches" && <WorkbenchesPane />}
             {pane === "hosts" && <HostsPane />}
           </div>
@@ -192,13 +190,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           {!own && (
             <>
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
-                {error ? (
-                  <span className="text-text">{error}</span>
-                ) : dirty ? (
-                  "You have changes that aren't saved."
-                ) : (
-                  "Keys, providers, installs and sign-ins are saved as you make them."
-                )}
+                {error ? <span className="text-text">{error}</span> : dirty ? "You have changes that aren't saved." : null}
               </span>
               <Button onClick={onClose}>Cancel</Button>
               <Button variant="primary" type="submit">

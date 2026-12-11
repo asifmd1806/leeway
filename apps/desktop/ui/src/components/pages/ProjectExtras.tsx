@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Caption, Tag } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
+import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { baseName, plural, tokens } from "@/lib/format";
 import type { Project } from "@/lib/types";
 import { updateProject } from "@/store/app";
@@ -81,14 +82,24 @@ export function ProjectSkills({ p }: { p: Project }) {
 
 // ---- Plugins ----
 
+// What the project's chats get: its own plugins (added in its settings) and those on for every chat.
 export function ProjectPlugins({ p }: { p: Project }) {
-  const { data, error } = usePage<{ plugins: PluginRow[] }>(p, "plugins");
+  const { data, error, reload } = usePage<{ plugins: PluginRow[] }>(p, "plugins");
   const [open, setOpen] = useState<string | null>(null);
+  // Adding or removing one in the project's settings changes the project's list.
+  const own = (p.plugins || []).join(",");
+  useEffect(() => void reload(), [own, reload]);
   if (error) return <Note>{error}</Note>;
   if (!data) return <Note>Loading…</Note>;
   return (
     <section aria-label="Plugins" className="flex min-w-0 flex-col gap-2.5">
-      <span className="text-[12.5px] text-text-3">{plural(data.plugins.length, "plugin", "plugins")}</span>
+      <div className="flex items-center gap-2">
+        <span className="flex-1 text-[12.5px] text-text-3">{plural(data.plugins.length, "plugin", "plugins")}</span>
+        <Button variant="outline" onClick={() => openProjectSettings(p.id, "plugins")}>
+          <Plus />
+          Add plugins
+        </Button>
+      </div>
       {data.plugins.length ? (
         <List>
           {data.plugins.map((r) => {
@@ -103,6 +114,7 @@ export function ProjectPlugins({ p }: { p: Project }) {
                     <span className="flex items-center gap-1.5 font-medium">
                       <span className="truncate">{r.name}</span>
                       {r.version && <span className="text-[12px] font-normal text-text-3">{r.version}</span>}
+                      <Tag>{r.project ? "this project" : "all chats"}</Tag>
                       {r.error && <Tag>error</Tag>}
                     </span>
                     {s?.description && <span className="truncate text-[12.5px] text-text-2">{s.description}</span>}

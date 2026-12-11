@@ -122,7 +122,9 @@ working folder. When paths in two lists overlap, the deeper one wins; `deny_read
 ## MCP servers
 
 Each server in `mcp_servers` is started (a local program, over stdio) or reached (a URL, over Streamable HTTP) when
-a session starts, and every tool it lists becomes a tool the model can call, named `SERVER__TOOL`:
+a session starts, and every tool it lists becomes a tool the model can call, named `SERVER__TOOL`. A project's own
+servers (`mcp_servers` on the project in `~/.leeway/projects.json`, set in the app's project settings) join these for
+that project's sessions, and win over a server of the same name here:
 
 ```json
 {"mcp_servers": {
@@ -149,7 +151,8 @@ A remote server either takes credentials you give it, or a sign-in:
 - **Credentials you give it.** An `Authorization` header in `headers`, or `"bearer_token_env_var": "NAME"`, which
   sends `Authorization: Bearer` with the value of the environment variable NAME. Leeway sends these as they are.
 - **A sign-in.** Any other remote server is signed in to with the MCP authorization flow (OAuth 2.1): run
-  `leeway mcp login NAME`, or press Sign in next to it under MCP servers in the desktop or web app's Settings.
+  `leeway mcp login NAME`, or press Sign in next to it under MCP servers in a project's settings in the desktop or
+  web app.
   Your browser opens on the server's own sign-in page; nothing is asked for in Leeway itself.
 
 What Leeway does for a sign-in, following the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization):
@@ -207,7 +210,7 @@ If a server's process exits, or a remote server stops answering or forgets its s
 again, up to 3 times with a growing wait (1, 2 and 4 seconds), and sends the call that found it gone once more. A
 local server is watched, so one that exits between calls is restarted before the next call. When all 3 tries fail
 the server is reported disconnected: its tools answer with the error, the desktop and web app show it as
-Disconnected under MCP servers with a Retry button and send a notification, and the next call to one of its tools
+Disconnected under MCP servers in the project's settings with a Retry button and send a notification, and the next call to one of its tools
 tries again. A server that says its tool list changed (`notifications/tools/list_changed`) is listed again.
 
 ### Finding a tool

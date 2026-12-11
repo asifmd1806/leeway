@@ -68,6 +68,7 @@ export interface PluginRow {
   marketplace: string;
   version?: string | null;
   enabled: boolean;
+  project: boolean; // added in this project's settings, not on for every chat
   error?: string | null;
   summary?: {
     description: string;

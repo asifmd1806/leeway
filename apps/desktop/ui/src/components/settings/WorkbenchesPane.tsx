@@ -34,7 +34,7 @@ async function afterInstall(info: { name: string; title: string }, update: boole
       // keep the open session
     }
   }
-  toast(`${update ? "Updated" : "Installed"} ${info.title}. Pick it for a project, under Edit project, and the project's new sessions get it.`, 6000);
+  toast(`${update ? "Updated" : "Installed"} ${info.title}. Create a new project with it to use it.`, 6000);
 }
 
 async function install(args: { name?: string; path?: string; replace?: boolean }, label: string, update = false): Promise<void> {

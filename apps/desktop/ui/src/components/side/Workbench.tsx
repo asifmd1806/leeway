@@ -1,4 +1,4 @@
-import { Atom, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
+import { Atom, Beaker, BookOpen, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -77,7 +77,10 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
   }
   const id = p?.id || "";
   if (/change|diff/.test(id)) return <GitCompareArrows />;
+  if (/experiment/.test(id)) return <Beaker />;
   if (/test/.test(id)) return <FlaskConical />;
+  if (/librar/.test(id)) return <Library />;
+  if (/paper/.test(id)) return <BookOpen />;
   if (/job|queue|run/.test(id)) return <ListChecks />;
   return <List />;
 }

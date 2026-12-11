@@ -302,7 +302,50 @@ td.review-empty { background: var(--surface); background-image: repeating-linear
 @keyframes blink { 50% { opacity: 0; } }
 @keyframes spin-dot { to { transform: rotate(360deg); } }
 @keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+@keyframes pop-out { to { opacity: 0; transform: translateY(4px) scale(.985); } }
+@keyframes float-in { from { opacity: 0; transform: translate(var(--float-x, 0), var(--float-y, 0)) scale(.97); } }
+@keyframes float-out { to { opacity: 0; transform: scale(.98); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(var(--rise, 6px)); } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(var(--slide, 14px)); } }
+
+/* How long things move, and how: quick, and easing out so they arrive fast and settle. Leaving is quicker than arriving. */
+:root {
+  --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-in: cubic-bezier(.4, 0, 1, 1);
+  --t-quick: 100ms;
+  --t-short: 150ms;
+  --t-medium: 200ms;
+}
+
+/* Menus, dropdowns, popovers and tooltips grow out of the button that opened them, a few pixels from its side, and
+   fade away on closing (Radix keeps them on screen until the closing animation ends). A tooltip that opens straight
+   after another, as the pointer moves along a row of buttons, just appears. */
+.float { transform-origin: var(--radix-popper-transform-origin); }
+.float[data-side="bottom"] { --float-y: -4px; }
+.float[data-side="top"] { --float-y: 4px; }
+.float[data-side="left"] { --float-x: 4px; }
+.float[data-side="right"] { --float-x: -4px; }
+.float[data-state="open"], .float[data-state="delayed-open"] { animation: float-in var(--t-short) var(--ease-out); }
+.float[data-state="closed"] { animation: float-out var(--t-quick) var(--ease-in) forwards; }
+
+/* Dialogs: the backdrop fades and the dialog rises into place; both fade out faster on closing. */
+.backdrop[data-state="open"] { animation: fade-in var(--t-medium) var(--ease-out); }
+.backdrop[data-state="closed"] { animation: fade-out var(--t-short) var(--ease-in) forwards; }
+.modal[data-state="open"] { animation: pop-in var(--t-medium) var(--ease-out); }
+.modal[data-state="closed"] { animation: pop-out var(--t-quick) var(--ease-in) forwards; }
+
+/* Something that just arrived: a new message or step in the chat, a page, a settings pane, a workbench view. It plays
+   once, when the element is added, so a reply streaming into its message doesn't move. */
+.enter { animation: rise-in var(--t-medium) var(--ease-out); }
+.enter-fade { animation: fade-in var(--t-medium) var(--ease-out); }
+.enter-side { animation: slide-in var(--t-medium) var(--ease-out); }
+
+/* Buttons and links ease their hover and pressed colors instead of snapping. */
+@layer base {
+  button, a { transition: background-color var(--t-quick) ease-out, color var(--t-quick) ease-out, border-color var(--t-quick) ease-out, box-shadow var(--t-quick) ease-out; }
+}
 @keyframes flash { 0%, 30% { background: var(--surface-2); box-shadow: 0 0 0 6px var(--surface-2); } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
 
 /* A small dot that pulses beside "running". */
@@ -340,11 +383,10 @@ td.review-empty { background: var(--surface); background-image: repeating-linear
 
 /* ---- accessibility (Settings > Appearance) ---------------------------------------------------------------------- */
 
-@media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition: none !important; }
-}
-:root.resizing, :root.resizing * { cursor: col-resize !important; user-select: none !important; }
+/* Reduce motion (Settings > Appearance): on, or System while the computer asks for less motion. The class is set by
+   src/lib/appearance.ts, so Off can keep the animations even when the computer asks for less. */
 :root.reduce-motion * { animation: none !important; transition: none !important; }
+:root.resizing, :root.resizing * { cursor: col-resize !important; user-select: none !important; }
 :root.high-contrast[data-scheme="light"] {
   --text-2: #1e1e1e; --text-3: #383838; --border: #8f8f8f; --border-strong: #3d3d3d; --surface: #ededed;
 }

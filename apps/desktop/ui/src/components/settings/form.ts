@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
-import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, OTHER, sessionOf } from "@/lib/appearance";
+import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, motionOf, OTHER, sessionOf } from "@/lib/appearance";
 import type { AppInfo, Appearance, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
 
 export const schema = z.object({
@@ -34,7 +34,7 @@ export const schema = z.object({
   code_dark: z.string(),
   line_spacing: z.enum(["compact", "normal", "relaxed"]),
   high_contrast: z.boolean(),
-  reduce_motion: z.boolean(),
+  reduce_motion: z.enum(["system", "on", "off"]),
   terminal_scrollback: z.string(),
   terminal_charset: z.string(),
   tier_fast: z.string(),
@@ -120,7 +120,7 @@ export function fromInfo(info: AppInfo): Form {
     code_dark: a.code_dark,
     line_spacing: a.line_spacing as Form["line_spacing"],
     high_contrast: !!a.high_contrast,
-    reduce_motion: !!a.reduce_motion,
+    reduce_motion: motionOf(a.reduce_motion),
     terminal_scrollback: String(a.terminal_scrollback),
     terminal_charset: a.terminal_charset,
     tier_fast: fast,
@@ -159,7 +159,7 @@ export function lookFrom(f: Partial<Form>): Appearance {
     code_light: f.code_light || DEFAULT_LOOK.code_light,
     code_dark: f.code_dark || DEFAULT_LOOK.code_dark,
     line_spacing: f.line_spacing || DEFAULT_LOOK.line_spacing,
-    reduce_motion: !!f.reduce_motion,
+    reduce_motion: motionOf(f.reduce_motion),
     high_contrast: !!f.high_contrast,
     terminal_scrollback: parseInt(f.terminal_scrollback || "", 10) || DEFAULT_LOOK.terminal_scrollback,
     terminal_charset: f.terminal_charset || DEFAULT_LOOK.terminal_charset,

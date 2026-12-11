@@ -7,6 +7,7 @@ import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/
 import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
+import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
@@ -131,12 +132,33 @@ export function WorkbenchPanel() {
     >
       <div className="flex h-full min-h-0">
         <div className="relative min-w-0 flex-1">
-          {active ? <TabBody tab={active} /> : <NoTab kinds={kinds} />}
+          <FadeOnChange id={active?.id || ""}>{active ? <TabBody tab={active} /> : <NoTab kinds={kinds} />}</FadeOnChange>
           <TerminalsLayer list={terms} shown={active?.kind === "terminal" ? active.term.id : null} />
         </div>
         <ViewStrip kinds={kinds} active={active} />
       </div>
     </PanelFrame>
+  );
+}
+
+// The tab's view fades in when another tab is picked. The view isn't drawn again for it, so it keeps its state.
+function FadeOnChange({ id, children }: { id: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    const el = box.current;
+    if (first.current || !el) {
+      first.current = false;
+      return;
+    }
+    el.classList.remove("enter-fade");
+    void el.offsetWidth;
+    el.classList.add("enter-fade");
+  }, [id]);
+  return (
+    <div ref={box} className="h-full">
+      {children}
+    </div>
   );
 }
 
@@ -438,8 +460,8 @@ function ListRow({ it, pkey, review }: { it: ListItem; pkey: string; review?: Di
       >
         {head}
       </div>
-      {open &&
-        (it.format === "diff" && review && it.review?.path ? (
+      <Reveal open={open}>
+        {it.format === "diff" && review && it.review?.path ? (
           <ReviewDiff path={it.review.path} oldPath={it.review.old_path} text={it.body} diff={review} className="border-t border-border" />
         ) : it.format === "diff" ? (
           <Diff text={it.body} />
@@ -447,7 +469,8 @@ function ListRow({ it, pkey, review }: { it: ListItem; pkey: string; review?: Di
           <pre className="m-0 max-h-[260px] overflow-y-auto whitespace-pre-wrap border-t border-border p-2.5 font-code text-[11.5px] leading-normal text-text-2 [overflow-wrap:anywhere]">
             {String(it.body)}
           </pre>
-        ))}
+        )}
+      </Reveal>
     </div>
   );
 }

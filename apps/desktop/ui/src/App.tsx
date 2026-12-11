@@ -15,23 +15,26 @@ import { Toast } from "@/components/shell/Toast";
 import { ActivityDrawer } from "@/components/side/Activity";
 import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
 import { TipProvider } from "@/components/ui/tip";
-import { lookOf } from "@/lib/appearance";
+import { useMotionReduced } from "@/lib/appearance";
 import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
 import { toggleTerminalTab } from "@/store/workbench";
 
-const slide = { type: "tween", duration: 0.18, ease: [0.2, 0, 0, 1] } as const;
+// Panels and drawers slide in this long, easing out (the same curve as the CSS animations in index.css). With Reduce
+// motion they move in no time at all.
+const slide = { type: "tween", duration: 0.2, ease: [0.2, 0, 0, 1] } as const;
+const still = { duration: 0 } as const;
 
 export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const showRight = usePanelShown();
   const page = useApp((s) => s.page);
-  const reduce = lookOf(useApp((s) => s.info?.settings?.appearance)).reduce_motion;
+  const reduce = useMotionReduced();
   useShortcuts();
   // Each column has its own piece of the window's title bar, so the bar lines up with what is under it: the rail's
   // mark, the sidebar's "Conversations", the session's title over the chat and the workbench tabs over the panel. The activity is a drawer over the chat.
   return (
     <TipProvider>
-      <MotionConfig reducedMotion={reduce ? "always" : "user"} transition={slide}>
+      <MotionConfig reducedMotion={reduce ? "always" : "never"} transition={reduce ? still : slide}>
         <div className="flex h-screen overflow-hidden bg-bg font-ui text-text">
           <Rail />
           <AnimatePresence initial={false}>
@@ -47,11 +50,11 @@ export function App() {
               {page ? (
                 <Pages />
               ) : (
-                <>
+                <div key="chat" className="enter-fade relative flex min-h-0 min-w-0 flex-1 flex-col">
                   <Transcript />
                   <Composer />
                   <ActivityDrawer />
-                </>
+                </div>
               )}
             </main>
           </div>

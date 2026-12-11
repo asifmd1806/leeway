@@ -439,8 +439,13 @@ Appearance has:
     opened from a Mac's Finder or Dock), a UTF-8 terminal gets `LANG=en_US.UTF-8` on a Mac or `LANG=C.UTF-8` on
     Linux, as macOS Terminal does, so the shell prints accents and symbols instead of escapes. Shells on a Windows
     computer always use UTF-8, so there another set only changes terminals on SSH hosts.
-- **Accessibility:** Increase contrast (darker secondary text and stronger borders) and Reduce motion (no
-  animations; the window also does this when the computer asks for less motion).
+- **Accessibility:** Increase contrast (darker secondary text and stronger borders) and Reduce motion: System (the
+  default: animations, unless the computer's own reduce-motion setting is on), On (no animations and no blinking
+  terminal cursor) or Off (animations even when the computer asks for less motion). Settings saved when Reduce motion
+  was a tick box keep their choice: ticked is On, unticked is System. The animations are short (a fifth of a second at
+  most): menus, tooltips and dialogs grow out of what opened them and fade away, the sidebar, panels and activity
+  slide, folds slide open and shut, pages, settings sections and workbench tabs fade in, and new messages and steps
+  ease into the chat once, as they arrive (a streaming reply doesn't move).
 
 Changes show as you make them, with previews in the panel. Save keeps them; Cancel puts the old look back. The
 choices are kept in `desktop.json` with the other settings, so the desktop app and `leeway serve` look the same. The

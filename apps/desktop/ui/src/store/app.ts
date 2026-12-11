@@ -124,6 +124,7 @@ export interface AppState {
   draft: string;
   focusInput: number;
   scrollDown: number; // bumped to put the transcript at its end
+  historyEnd: number; // the last item read from a saved session: it and those before it are drawn without the arrival animation
   flash: { key: string; turn: number; nonce: number } | null;
   // the sidebar
   workdirInput: string;
@@ -181,6 +182,7 @@ export const useApp = create<AppState>(() => ({
   draft: "",
   focusInput: 0,
   scrollDown: 0,
+  historyEnd: 0,
   flash: null,
   workdirInput: "",
   focusWorkdir: 0,
@@ -303,7 +305,7 @@ function renderHistory(entries: HistoryEntry[]) {
     else if (e.kind === "tool")
       push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: true, done: true, waiting: false });
   }
-  set((s) => ({ items, scrollDown: s.scrollDown + 1 }));
+  set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
 }
 
 // ---- streaming -----------------------------------------------------------------------------------------------------

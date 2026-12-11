@@ -41,7 +41,7 @@ export function SpendMeter() {
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} collisionPadding={8} className="z-40 w-[320px] rounded-md border border-border-strong bg-bg p-3.5 shadow-pop">
+        <Popover.Content align="end" sideOffset={6} collisionPadding={8} className="float z-40 w-[320px] rounded-md border border-border-strong bg-bg p-3.5 shadow-pop">
           <Details spend={spend} />
         </Popover.Content>
       </Popover.Portal>

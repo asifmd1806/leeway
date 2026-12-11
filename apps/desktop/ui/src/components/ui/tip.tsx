@@ -12,7 +12,7 @@ export function Tip({ label, children, side = "bottom" }: { label: ReactNode; ch
           side={side}
           sideOffset={6}
           collisionPadding={8}
-          className="z-50 max-w-72 whitespace-pre-line rounded-sm bg-invert px-2 py-1 text-[12px] leading-snug text-invert-text shadow-pop"
+          className="float z-50 max-w-72 whitespace-pre-line rounded-sm bg-invert px-2 py-1 text-[12px] leading-snug text-invert-text shadow-pop"
         >
           {label}
         </Tooltip.Content>

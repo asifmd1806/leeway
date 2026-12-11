@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
+import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
 import type { Project, Schedule, Section, SessionRow } from "@/lib/types";
@@ -273,7 +274,9 @@ function Group({ id, title, children, forceOpen, actions }: { id: string; title:
   return (
     <section className="flex flex-col">
       <Heading title={title} open={!shut} onToggle={() => toggleCollapsed(id)} actions={actions} />
-      {!shut && <div className="flex flex-col gap-px">{children}</div>}
+      <Reveal open={!shut} className="flex flex-col gap-px">
+        {children}
+      </Reveal>
     </section>
   );
 }
@@ -302,7 +305,9 @@ function DropGroup({ id, title, groupKey, children, search }: { id: string; titl
   return (
     <section ref={setNodeRef} className={cn("flex flex-col rounded-sm", isOver && "bg-surface-2 outline outline-1 outline-border-strong")}>
       <Heading title={title} open={!shut} onToggle={() => toggleCollapsed(groupKey)} />
-      {!shut && <div className="flex flex-col gap-px">{children}</div>}
+      <Reveal open={!shut} className="flex flex-col gap-px">
+        {children}
+      </Reveal>
     </section>
   );
 }
@@ -381,14 +386,12 @@ function SectionBlock({
           }
         />
       )}
-      {!shut && (
-        <div className="flex flex-col gap-px">
-          {projects.map((p) => (
-            <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={search} />
-          ))}
-          {!projects.length && <Hint>Drag a project here, or use its ⋯ menu to move it.</Hint>}
-        </div>
-      )}
+      <Reveal open={!shut} className="flex flex-col gap-px">
+        {projects.map((p) => (
+          <ProjectGroup key={p.id} p={p} chats={chatsOf(p)} search={search} />
+        ))}
+        {!projects.length && <Hint>Drag a project here, or use its ⋯ menu to move it.</Hint>}
+      </Reveal>
     </section>
   );
 }
@@ -445,23 +448,21 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
           <ProjectMenu p={p} inSidebar />
         </span>
       </div>
-      {!shut && (
-        <>
-          {rows.map(({ row, depth }) => (
-            <ChatRow key={row.id} row={row} indent depth={depth} />
-          ))}
-          {!chats.length && !search && (
-            <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => void newChatIn(p.id)}>
-              No chats yet. Start one
-            </button>
-          )}
-          {!search && chats.length > FIRST && (
-            <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
-              {more ? "Show fewer" : `Show ${chats.length - FIRST} more`}
-            </button>
-          )}
-        </>
-      )}
+      <Reveal open={!shut} className="flex flex-col gap-px">
+        {rows.map(({ row, depth }) => (
+          <ChatRow key={row.id} row={row} indent depth={depth} />
+        ))}
+        {!chats.length && !search && (
+          <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => void newChatIn(p.id)}>
+            No chats yet. Start one
+          </button>
+        )}
+        {!search && chats.length > FIRST && (
+          <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
+            {more ? "Show fewer" : `Show ${chats.length - FIRST} more`}
+          </button>
+        )}
+      </Reveal>
     </div>
   );
 }
@@ -534,19 +535,17 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
           </Menu>
         </span>
       </div>
-      {!shut && (
-        <>
-          {rows.map((c) => (
-            <ChatRow key={c.id} row={c} indent label={runLabel(c, s, tz)} />
-          ))}
-          {!runs.length && !search && <Hint>{s.paused ? "Paused. No runs yet." : next ? `First run ${next}.` : "No runs yet."}</Hint>}
-          {!search && runs.length > FIRST && (
-            <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
-              {more ? "Show fewer" : `Show ${runs.length - FIRST} more`}
-            </button>
-          )}
-        </>
-      )}
+      <Reveal open={!shut} className="flex flex-col gap-px">
+        {rows.map((c) => (
+          <ChatRow key={c.id} row={c} indent label={runLabel(c, s, tz)} />
+        ))}
+        {!runs.length && !search && <Hint>{s.paused ? "Paused. No runs yet." : next ? `First run ${next}.` : "No runs yet."}</Hint>}
+        {!search && runs.length > FIRST && (
+          <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
+            {more ? "Show fewer" : `Show ${runs.length - FIRST} more`}
+          </button>
+        )}
+      </Reveal>
     </div>
   );
 }

@@ -38,6 +38,9 @@ tab with an editor, and each terminal is a tab (**+ > New
 terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open
 views are kept for the next session.
 
+A Markdown file's preview shows beside its editor, or in a tab of its own (Settings > Workbenches > Markdown
+preview).
+
 ## The crates
 
 | Crate | What is in it |
@@ -180,7 +183,7 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 | `instructions` | A Markdown file, relative to the folder, added to the system prompt of sessions that use the workbench. Optional. |
 | `starters` | Starter prompts. The app no longer shows them; the field is read and kept for older workbenches. Optional. |
 | `layout` | How the side panel lays the workbench's panels out: `tabs` (the default) shows one at a time, with a tab for each in the panel's bar; `stack` shows all of them, one under another, each under its title. Optional. |
-| `panels` | Views for the side panel, in order, after the app's Files and Terminal. Optional. |
+| `panels` | Views for the side panel, in order, after the app's Files, Artifacts and Terminal. Optional. |
 
 A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `review` view, which
 the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the command again every

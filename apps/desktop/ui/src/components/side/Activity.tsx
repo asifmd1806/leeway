@@ -466,7 +466,6 @@ function Context({ a }: { a: Report }) {
       <div className="mt-2 flex flex-col border-t border-border">
         <PieceList title="MCP tools" items={c.mcp_tools} none="No MCP tools are offered as tools." />
         <PieceList title="Skills" items={c.skills} none="No skills were listed." />
-        <PieceList title="System tools" items={c.system_tools} none="No tools." />
         <PieceList title="Agents" items={c.custom_agents} none="No agents." />
       </div>
       <Foot>Sizes are estimates, at about four characters a token.</Foot>

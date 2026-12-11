@@ -62,6 +62,18 @@ export interface SpendReport {
   cached_tokens: number;
   cache_write_tokens: number;
   output_tokens: number;
+  models?: ModelSpend[]; // the same tokens and cost by model, the one that ran most first
+}
+
+export interface ModelSpend {
+  model: string;
+  calls: number;
+  input_tokens: number;
+  cached_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  parts?: Record<string, number>;
 }
 
 // The sandbox commands run in (Settings > Sandbox), as config.json's `sandbox` keeps it.
@@ -112,7 +124,13 @@ export interface Settings {
   model_tiers?: Partial<Record<TierName, TierSetting>> | null;
   sandbox?: SandboxPolicy | null;
   artifacts?: ArtifactPrefs | null;
+  panels?: Partial<PanelPrefs>;
   [k: string]: unknown;
+}
+
+// Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own.
+export interface PanelPrefs {
+  preview: "side" | "tab";
 }
 
 export interface ProviderInfo {

@@ -302,7 +302,13 @@ impl Agent {
 
     /// Count one model call on the meter, and send an [`Event::Spend`] for displays.
     fn charge(&mut self, what: &str, usage: &crate::provider::Usage, pricing: Option<&Pricing>) {
-        self.meta.meter.charge(what, usage, pricing);
+        let model = self.config.model.clone();
+        self.charge_on(what, &model, usage, pricing);
+    }
+
+    /// [`Agent::charge`] for a call that ran on `model` rather than the session's own.
+    fn charge_on(&mut self, what: &str, model: &str, usage: &crate::provider::Usage, pricing: Option<&Pricing>) {
+        self.meta.meter.charge_on(what, model, usage, pricing);
         self.publish_spend();
     }
 
@@ -811,7 +817,7 @@ impl Agent {
             let pricing = model_details(&mut cfg);
             if let Ok(provider) = self.registry.provider(&cfg) {
                 if let Ok((text, usage)) = crate::suggest::suggest(provider.as_ref(), &cfg, &self.items, &self.meta.session_id) {
-                    self.charge(crate::meter::kind::SUGGESTIONS, &usage, pricing.as_ref());
+                    self.charge_on(crate::meter::kind::SUGGESTIONS, &cfg.model, &usage, pricing.as_ref());
                     self.save_meta();
                     return Ok(text);
                 }

@@ -88,7 +88,8 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
             Item::ToolResult { call_id, output } => {
                 if let Some(&(_, idx)) = calls.iter().rev().find(|(c, _)| c == call_id) {
                     if let Some(Entry::Tool { output: o, .. }) = out.get_mut(idx) {
-                        *o = Some(output.clone());
+                        // The line naming the full output file is for the model; the person sees the output.
+                        *o = Some(leeway_core::util::strip_output_header(output).to_string());
                     }
                 }
             }
@@ -140,7 +141,7 @@ mod tests {
             Item::user_text("<context>\n<environment>x</environment>\n</context>\n\nFix the build"),
             Item::Assistant { text: "Looking.".into() },
             Item::ToolCall { call_id: "c1".into(), name: "bash".into(), arguments: r#"{"command":"ls"}"#.into() },
-            Item::ToolResult { call_id: "c1".into(), output: "Cargo.toml".into() },
+            Item::ToolResult { call_id: "c1".into(), output: "[full output: /s/log/outputs/t001_c1.txt, 11 bytes]\nCargo.toml".into() },
             Item::note("[harness] turn 1 | context 10 tokens"),
             Item::note("[harness] loaded your edited transcript.json"),
             Item::note(format!("{COMPACTED_NOTE} into a summary (9 -> 3 items).")),

@@ -528,7 +528,7 @@ fn replay(conn: &Conn, session: &str, cwd: &Path, items: &[Item]) {
                 let mut u = tool_call_fields(&id, &name, &args, cwd);
                 u["sessionUpdate"] = json!("tool_call");
                 u["status"] = json!("completed");
-                u["content"] = text_content(output);
+                u["content"] = text_content(leeway_core::util::strip_output_header(output));
                 conn.update(session, u);
             }
             _ => {}

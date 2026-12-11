@@ -64,6 +64,10 @@ fn a_subagent_runs_on_its_tiers_model_and_its_reply_comes_back() {
             _ => None,
         })
         .unwrap();
+    let result = result.split_once('\n').map(|(header, rest)| {
+        assert!(header.starts_with("[full output: ") && header.ends_with(" bytes]"), "{header}");
+        rest.to_string()
+    }).unwrap();
     assert!(result.starts_with("[subagent, fast tier, on cheap/small: done, 1 model call(s)"), "{result}");
     assert!(result.ends_with("The config lives in src/config.rs."), "{result}");
 }

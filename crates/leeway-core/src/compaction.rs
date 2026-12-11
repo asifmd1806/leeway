@@ -84,7 +84,7 @@ pub fn render(items: &[Item], max_chars: usize) -> String {
             }
             Item::Assistant { text } => format!("ASSISTANT:\n{text}"),
             Item::ToolCall { name, arguments, .. } => format!("TOOL CALL {name}: {arguments}"),
-            Item::ToolResult { output, .. } => format!("TOOL RESULT:\n{}", crate::util::truncate_middle(output, 3000, None)),
+            Item::ToolResult { output, .. } => format!("TOOL RESULT:\n{}", crate::util::truncate_tool_output(output, 3000)),
             Item::Note { text } => format!("HARNESS NOTE: {text}"),
             Item::Reasoning { .. } => continue,
         };

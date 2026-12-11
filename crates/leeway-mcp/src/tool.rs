@@ -204,7 +204,7 @@ pub fn render_result(result: &Value, ctx: &ToolContext<'_>) -> Result<String, St
     let limit = ctx.config.tool_output_max_chars;
     let text = if limit > 0 && text.chars().count() > limit {
         let _ = std::fs::write(&ctx.output_path, &text);
-        leeway_core::util::truncate_middle(&text, limit, ctx.output_path.to_str())
+        leeway_core::util::truncate_middle(&text, limit, None)
     } else {
         text
     };

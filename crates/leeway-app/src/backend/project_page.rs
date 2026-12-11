@@ -151,7 +151,14 @@ impl Backend {
             .iter()
             .map(|k| {
                 let (kind, from) = skill_origin(&k.path, &home(), dir);
+                // A plugin's commands and agents reach a chat as skills too; say which they were.
+                let role = match k.path.parent().and_then(|d| d.file_name()).and_then(|n| n.to_str()) {
+                    Some("commands") if kind == "plugin" => "command",
+                    Some("agents") if kind == "plugin" => "agent",
+                    _ => "skill",
+                };
                 json!({
+                    "role": role,
                     "name": k.name,
                     "description": k.description,
                     "path": k.path.display().to_string(),

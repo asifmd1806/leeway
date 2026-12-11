@@ -55,7 +55,13 @@ export function ProjectSkills({ p }: { p: Project }) {
   if (!data) return <Note>Loading…</Note>;
   return (
     <section aria-label="Skills" className="flex min-w-0 flex-col gap-2.5">
-      <span className="text-[12.5px] text-text-3">{plural(data.skills.length, "skill", "skills")}</span>
+      <span className="text-[12.5px] text-text-3">{[
+        plural(data.skills.filter((k) => k.role === "skill").length, "skill", "skills"),
+        ...(["command", "agent"] as const).flatMap((r) => {
+          const n = data.skills.filter((k) => k.role === r).length;
+          return n ? [plural(n, `plugin ${r}`, `plugin ${r}s`)] : [];
+        }),
+      ].join(" · ")}</span>
       {data.skills.length ? (
         <List>
           {data.skills.map((k) => (
@@ -64,6 +70,7 @@ export function ProjectSkills({ p }: { p: Project }) {
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex items-center gap-1.5 font-medium">
                   <span className="truncate">{k.name}</span>
+                  {k.role !== "skill" && <Tag>{k.role}</Tag>}
                   {!k.model_invocation && <Tag>slash only</Tag>}
                 </span>
                 {k.description && <span className="line-clamp-2 text-[12.5px] text-text-2">{k.description}</span>}

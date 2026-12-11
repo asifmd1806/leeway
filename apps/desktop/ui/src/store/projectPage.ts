@@ -59,6 +59,7 @@ export interface SkillRow {
   path: string;
   model_invocation: boolean;
   kind: "yours" | "project" | "plugin" | "workbench" | "other";
+  role: "skill" | "command" | "agent"; // a plugin's command or agent, which chats get as a skill
   from: string;
 }
 

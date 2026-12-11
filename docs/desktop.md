@@ -184,7 +184,7 @@ Settings > Session has the choices about sessions:
   the session's cost. With no fast model set, or when it can't be reached or fails, the session's own model makes
   that suggestion. The terminal's full-screen view follows the same setting.
 - **Permissions:** Auto-approve (the default), Bypass all permissions or Ask every time, as in the message box's
-  picker. Auto-approve's check is one small model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder; there is no sandbox.
+  picker. Auto-approve's check is one small model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder, inside the sandbox when it's on (Settings › Sandbox; see [Security](security.md#the-sandbox)).
 - **Spend limit:** off by default. See [Spend limit](#spend-limit).
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions

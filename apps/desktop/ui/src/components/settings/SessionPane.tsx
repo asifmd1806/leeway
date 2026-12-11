@@ -105,8 +105,8 @@ export function SessionPane() {
       <Setting label="Permissions">
         <Choices name="perm" label="Permissions" cols={3} options={PERMS.map((p) => ({ value: p.value, title: p.title, help: p.help }))} />
         <Help>
-          Commands run with your permissions in the working folder. There is no sandbox. Auto-approve’s check is one small extra model call per tool call. New sessions
-          start with this, and open sessions follow it too unless you picked their own mode in the message box.
+          Commands run with your permissions in the working folder, inside the sandbox when it's on (Settings › Sandbox). Auto-approve’s check is one small extra model
+          call per tool call. New sessions start with this, and open sessions follow it too unless you picked their own mode in the message box.
         </Help>
       </Setting>
       <SpendLimits />

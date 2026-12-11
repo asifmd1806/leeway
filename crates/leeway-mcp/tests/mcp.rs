@@ -128,6 +128,7 @@ impl Ctx {
             cancel: self.cancel.clone(),
             env: Default::default(),
             budget: Default::default(),
+            sandbox: None,
         }
     }
 }

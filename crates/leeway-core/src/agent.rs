@@ -101,6 +101,9 @@ pub struct Agent {
     snapshots_off: Option<String>,
     /// The hooks that ran in the current (or last) turn.
     hook_stats: HookStats,
+    /// The person agreed to run commands without the sandbox for the rest of the session, because it can't start
+    /// here.
+    sandbox_waived: bool,
 }
 
 /// What [`Agent::undo`] did.
@@ -167,6 +170,7 @@ impl Agent {
             started: now(),
             snapshots_off: None,
             hook_stats: HookStats::default(),
+            sandbox_waived: false,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -1034,6 +1038,72 @@ impl Agent {
         }
     }
 
+    /// The sandbox for one call of a tool that runs commands (see [`crate::sandbox`]), and whether the person was
+    /// already asked about the call (their yes stands in for the permission check). An error says why the call may not
+    /// run.
+    ///
+    /// * The sandbox is off: no sandbox.
+    /// * The model asks to leave it (`outside_sandbox: true`): the person decides, whatever the permission mode, unless
+    ///   the policy says never, the mode is Bypass, or nobody is there to ask; then the call is refused.
+    /// * It can't start here: the person is asked once whether to run commands without it for the rest of the
+    ///   session; with the policy set to refuse, in Bypass, or with nobody there, the call is refused.
+    fn confine(
+        &mut self,
+        name: &str,
+        args: &Value,
+        env: &crate::tool::ToolEnv,
+    ) -> Result<(Option<crate::sandbox::Confine>, bool), String> {
+        use crate::permission::Mode;
+        use crate::sandbox::sb;
+        let policy = crate::sandbox::policy(&self.config).effective();
+        if !policy.enabled {
+            return Ok((None, false));
+        }
+        let gate = self.registry.gate();
+        let can_ask = gate.as_ref().is_some_and(|g| g.mode() != Mode::Bypass);
+        if args.get("outside_sandbox").and_then(Value::as_bool) == Some(true) {
+            if policy.escape == sb::Escape::Never {
+                return Err("the sandbox settings don't let commands run outside it".into());
+            }
+            let Some(gate) = gate.filter(|_| can_ask) else {
+                return Err("commands can't leave the sandbox without the person's yes, and nobody can be asked here".into());
+            };
+            let why = "It asks to run outside the sandbox, with no limits on files or network.";
+            if let Some(reason) = gate.ask(name, args, Some(why)) {
+                return Err(reason);
+            }
+            self.session.journal("sandbox_escape", json!({"tool": name, "args": args}));
+            return Ok((None, true));
+        }
+        if self.sandbox_waived {
+            return Ok((None, false));
+        }
+        match sb::backend() {
+            Ok(backend) => {
+                let vars = crate::sandbox::vars(&self.config, &self.workdir, &self.session.dir, env);
+                let resolved = vars.resolve(&policy);
+                Ok((Some(crate::sandbox::Confine { resolved, backend: backend.clone() }), false))
+            }
+            Err(problem) => {
+                let gate = gate.filter(|_| can_ask && policy.if_unavailable == sb::Unavailable::Ask);
+                let Some(gate) = gate else {
+                    let fix = problem.fix.as_deref().map(|f| format!(" {f}")).unwrap_or_default();
+                    return Err(format!("the sandbox can't start here ({}).{fix}", problem.reason));
+                };
+                let why = format!(
+                    "The sandbox can't start here ({}). Run commands without it for the rest of this session?",
+                    problem.reason
+                );
+                if let Some(reason) = gate.ask(name, args, Some(&why)) {
+                    return Err(reason);
+                }
+                self.sandbox_waived = true;
+                self.session.journal("sandbox_waived", json!({"reason": problem.reason}));
+                Ok((None, true))
+            }
+        }
+    }
+
     fn run_tool(&mut self, k: usize, name: &str, arguments: &str) -> String {
         self.meta.meter.tool_calls += 1;
         let args: Value = match serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments }) {
@@ -1065,7 +1135,24 @@ impl Agent {
                 return out;
             }
         }
-        if let Some(reason) = self.permission(name, &args) {
+        let mut env = crate::tool::ToolEnv::default();
+        for e in self.registry.environments() {
+            env.extend(e.tool_env());
+        }
+        let (sandbox, asked) = if tool.runs_commands() {
+            match self.confine(name, &args, &env) {
+                Ok(c) => c,
+                Err(reason) => {
+                    let out = format!("{name}: not run: {reason}");
+                    self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));
+                    self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
+                    return out;
+                }
+            }
+        } else {
+            (None, false)
+        };
+        if let Some(reason) = if asked { None } else { self.permission(name, &args) } {
             let out = format!("{name}: not run: {reason}");
             self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));
             self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
@@ -1075,10 +1162,6 @@ impl Agent {
         let memory_before = memory.as_deref().map(crate::memory::snapshot);
         let t0 = now();
         let result = {
-            let mut env = crate::tool::ToolEnv::default();
-            for e in self.registry.environments() {
-                env.extend(e.tool_env());
-            }
             let budget = crate::tool::Budget {
                 book: self.spend.clone(),
                 session_spent: self.meta.meter.cost_usd,
@@ -1093,6 +1176,7 @@ impl Agent {
                 cancel: self.cancel.clone(),
                 env,
                 budget,
+                sandbox,
             };
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.call(&args, &ctx)))
                 .unwrap_or_else(|_| Err(format!("{name}: the tool call failed (the tool panicked)")));
@@ -1137,6 +1221,10 @@ impl Agent {
             json!({"tool": name, "ok": ok, "duration_s": (dur * 10.0).round() / 10.0, "chars": output.chars().count(),
                    "output": output_path}),
         );
+        if output.contains(crate::sandbox::sb::report::BLOCKED) {
+            let lines: Vec<&str> = output.lines().filter(|l| l.starts_with(crate::sandbox::sb::report::BLOCKED)).collect();
+            self.session.journal("sandbox_blocked", json!({"tool": name, "notes": lines}));
+        }
         self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });
         // The model's copy starts with where the full output is kept, so the path survives any later shortening.
         let header = crate::util::output_header(&output_path);
@@ -1191,6 +1279,10 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
             dir.display(),
             crate::memory::INDEX
         ));
+    }
+    let sandbox = crate::sandbox::policy(config).effective();
+    if sandbox.enabled && registry.tools().iter().any(|t| t.runs_commands()) {
+        env.push_str(&format!("\nsandbox: {}", sandbox.summary()));
     }
     for e in registry.environments() {
         if let Some(text) = e.describe() {

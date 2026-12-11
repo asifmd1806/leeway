@@ -57,6 +57,7 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway sections [list]` | The sidebar's sections, in order, with the projects in each. |
 | `leeway sections add NAME` / `rename SECTION NAME` / `move SECTION POSITION` / `remove SECTION` | Make, rename, reorder (1 is the top) or remove a section, by name or id. Removing one keeps its projects, in no section. |
 | `leeway sections file PROJECT [SECTION]` | File a project under a section, or take it out of its section when SECTION is left out. |
+| `leeway sandbox` | Whether the [sandbox](security.md#the-sandbox) can start here (and how to fix it if not), the policy in force, and a quick check that a command in it can change its working folder but not your home folder. Exits 1 if the check fails. |
 | `leeway skills` | The skills a session started here would be told about, or, if there are none, the directories searched. |
 | `leeway plugins` | The plugins compiled into this binary, the plugin folders found, each marked when it is on, and the plugins installed from marketplaces. |
 | `leeway plugin [list]` | The plugins installed from marketplaces or folders (see [Plugins from other harnesses](plugins.md)): on or off, version, format, and whether their hooks are allowed. |

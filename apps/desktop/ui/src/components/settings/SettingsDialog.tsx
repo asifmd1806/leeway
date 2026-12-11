@@ -18,6 +18,7 @@ import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
 import { ALL_SECTIONS, SECTIONS, resetProviderPage, useProviderPage } from "./sections";
+import { SandboxPane } from "./SandboxPane";
 import { SessionPane } from "./SessionPane";
 import { TiersPane } from "./TiersPane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
@@ -172,6 +173,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           <div key={pane} className="enter-fade mx-auto max-w-[760px]">
             {pane === "model" && <ModelPane />}
             {pane === "session" && <SessionPane />}
+            {pane === "sandbox" && <SandboxPane />}
             {pane === "appearance" && <AppearancePane />}
             {pane === "providers" && <ProvidersPane />}
             {pane === "tiers" && <TiersPane />}

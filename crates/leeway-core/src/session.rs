@@ -304,7 +304,8 @@ impl Session {
     }
 
     /// A copy of this session under a new id, to branch the conversation: the settings, prompt, first message and
-    /// transcript, with the meter carried over. Logs, tool outputs and undo history stay with the original.
+    /// transcript. Logs, tool outputs, undo history and spending stay with the original: the fork's meter starts at
+    /// zero, so its cost is only what is spent in it and adding up sessions counts nothing twice.
     pub fn fork(&self, root: &Path) -> anyhow::Result<Session> {
         let id = crate::util::new_session_id();
         let s = Session { dir: root.join(&id) };
@@ -329,6 +330,9 @@ impl Session {
             forked_from: Some(old.session_id.clone()),
             replied: None,
             schedule: None,
+            meter: Meter { cost_known: true, ..Meter::default() },
+            transcript_edits: 0,
+            memory: Vec::new(),
             ..old
         };
         s.save_meta(&meta)?;
@@ -337,15 +341,21 @@ impl Session {
     }
 
     /// A fork that keeps only the first `keep` items of the transcript: the conversation up to a reply, to go on from
-    /// there in a new session. The fork is titled after the original, and keeps its hook stats.
+    /// there in a new session. `keep` may be 0, for a fork that starts again from the first message. The fork is
+    /// titled after the original, and keeps its hook stats.
     pub fn fork_at(&self, root: &Path, keep: usize) -> anyhow::Result<Session> {
-        let items = crate::agent::parse_transcript(&std::fs::read(self.transcript_path())?)
-            .map_err(|e| anyhow::anyhow!("{}: {e}", self.transcript_path().display()))?;
-        anyhow::ensure!(keep > 0 && keep <= items.len(), "the transcript has {} items; cannot keep {keep}", items.len());
+        let items = self.items()?;
+        anyhow::ensure!(keep <= items.len(), "the transcript has {} items; cannot keep {keep}", items.len());
         let s = self.fork(root)?;
         let raw = serde_json::to_vec_pretty(&json!({"items": items[..keep]}))?;
         std::fs::write(s.transcript_path(), &raw)?;
-        std::fs::write(s.last_good_path(), &raw)?;
+        if keep > 0 {
+            std::fs::write(s.last_good_path(), &raw)?;
+        } else {
+            // Nothing was sent yet: the first message starts the session again, with its context block.
+            let _ = std::fs::remove_file(s.last_good_path());
+            let _ = std::fs::remove_file(s.task_path());
+        }
         std::fs::create_dir_all(s.log_dir())?;
         if self.hooks_log_path().is_file() {
             std::fs::copy(self.hooks_log_path(), s.hooks_log_path())?;
@@ -356,6 +366,30 @@ impl Session {
         s.save_meta(&meta)?;
         s.journal("fork_at", json!({"items": keep, "of": items.len()}));
         Ok(s)
+    }
+
+    /// A fork that ends just before the person's message number `message` (0 for the first): the conversation as it
+    /// stood when they sent it, to send it again, changed, in a new session. Returns the fork and the message's text
+    /// as they typed it (without the context block the first message carries), or None for the text when the session
+    /// has fewer messages than that, in which case the fork holds the whole conversation.
+    pub fn fork_before(&self, root: &Path, message: usize) -> anyhow::Result<(Session, Option<String>)> {
+        let items = self.items()?;
+        let at = items.iter().enumerate().filter(|(_, i)| matches!(i, crate::Item::User { .. })).nth(message);
+        let (keep, text) = match at {
+            Some((i, it)) => (i, Some(message_text(it))),
+            None => (items.len(), None),
+        };
+        Ok((self.fork_at(root, keep)?, text))
+    }
+
+    /// The transcript's items; none when nothing was sent yet.
+    pub fn items(&self) -> anyhow::Result<Vec<crate::Item>> {
+        match std::fs::read(self.transcript_path()) {
+            Ok(raw) => crate::agent::parse_transcript(&raw)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", self.transcript_path().display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// The session with exactly this id.
@@ -391,6 +425,15 @@ impl Session {
             0 => anyhow::bail!("no session starts with {prefix:?}"),
             n => anyhow::bail!("{n} sessions start with {prefix:?}; give more of the id"),
         }
+    }
+}
+
+/// The text of a message as the person typed it: the first message's `<context>` block left out.
+pub fn message_text(item: &crate::Item) -> String {
+    let t = item.text();
+    match t.strip_prefix("<context>").and_then(|rest| rest.split_once("</context>")) {
+        Some((_, after)) => after.trim_start().to_string(),
+        None => t,
     }
 }
 

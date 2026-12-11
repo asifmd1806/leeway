@@ -464,7 +464,39 @@ fn fork_at_keeps_the_conversation_up_to_a_reply() {
     let orig = leeway_core::agent::parse_transcript(&std::fs::read(s.transcript_path()).unwrap()).unwrap();
     assert!(orig.len() > keep);
     assert!(s.fork_at(&f.root, orig.len() + 1).is_err());
-    assert!(s.fork_at(&f.root, 0).is_err());
+    // The fork's spending starts at zero: what the original spent stays the original's.
+    assert!(s.load_meta().unwrap().meter.turn > 0);
+    assert_eq!((meta.meter.turn, meta.meter.cost_usd), (0, 0.0));
+}
+
+#[test]
+fn fork_before_a_message_gives_it_back_to_send_again() {
+    let f = fixture();
+    let (mut a, _p, s) = agent(&f, json!({"status_line": false, "undo_files": false}), vec![reply("One."), reply("Two.")]);
+    a.submit("first", vec![]).unwrap();
+    let before_second = a.items.len();
+    a.submit("second", vec![]).unwrap();
+    // Before the second message: the first turn only, and the second message's text.
+    let (fork, text) = s.fork_before(&f.root, 1).unwrap();
+    assert_eq!(text.as_deref(), Some("second"));
+    assert_eq!(fork.items().unwrap().len(), before_second);
+    // Before the first message: nothing sent yet, and the text without its context block.
+    let (fresh, text) = s.fork_before(&f.root, 0).unwrap();
+    assert_eq!(text.as_deref(), Some("first"));
+    assert!(fresh.items().unwrap().is_empty());
+    assert!(!fresh.task_path().exists() && !fresh.last_good_path().exists());
+    assert_eq!(fresh.load_meta().unwrap().forked_from.as_deref(), Some(s.load_meta().unwrap().session_id.as_str()));
+    // A fork from before the first message starts again: the first message gets the context block.
+    let cfg = Config::layered(&[json!({"status_line": false, "undo_files": false})]).unwrap();
+    let p2 = ScriptedProvider::new(vec![reply("Again.")]);
+    let mut b = Agent::with_provider(cfg.clone(), fresh.clone(), Registry::core(&cfg, &f.work), Box::new(p2.clone())).unwrap();
+    b.submit("first, changed", vec![]).unwrap();
+    let sent = p2.requests()[0][0].text();
+    assert!(sent.starts_with("<context>") && sent.ends_with("first, changed"), "{sent}");
+    // Past the last message: the whole conversation, and no text.
+    let (all, text) = s.fork_before(&f.root, 5).unwrap();
+    assert!(text.is_none());
+    assert_eq!(all.items().unwrap().len(), s.items().unwrap().len());
 }
 
 #[test]

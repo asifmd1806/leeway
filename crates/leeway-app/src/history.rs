@@ -131,6 +131,43 @@ pub fn fork_point(items: &[Item], turn: usize, key: &str) -> Option<usize> {
     Some(items[at + 1..].iter().position(|i| matches!(i, Item::User { .. })).map_or(items.len(), |p| at + 1 + p))
 }
 
+/// Where to cut `items` to fork the conversation just before the person's message number `message` (from 0): the
+/// index of that message's item. `text` is the message as the window shows it; the message at that number is used when
+/// its text matches, else the last message whose text does (compaction folds earlier messages away, which moves the
+/// numbers), else the message at that number when nothing was folded away (a `/skill` message is kept expanded, so its
+/// text differs). None when the message isn't there.
+pub fn message_point(items: &[Item], message: usize, text: &str) -> Option<usize> {
+    let want = shown_text(text);
+    let users: Vec<(usize, String)> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| matches!(i, Item::User { .. }))
+        .map(|(i, it)| (i, shown_text(&leeway_core::session::message_text(it))))
+        .collect();
+    if let Some((i, _)) = users.get(message).filter(|(_, t)| *t == want) {
+        return Some(*i);
+    }
+    if let Some((i, _)) = users.iter().rev().find(|(_, t)| *t == want) {
+        return Some(*i);
+    }
+    let folded = items.iter().any(|i| match i {
+        Item::Note { text } => text.starts_with(COMPACTED_NOTE),
+        Item::User { .. } => i.text().starts_with(leeway_core::compaction::SUMMARY_HEADER),
+        _ => false,
+    });
+    (!folded).then(|| users.get(message).map(|(i, _)| *i)).flatten()
+}
+
+/// A message's text for comparing: trimmed, without the line the chat adds for attached images.
+fn shown_text(text: &str) -> String {
+    let t = text.trim();
+    let t = match t.rsplit_once('\n') {
+        Some((head, last)) if last.starts_with('[') && last.ends_with(" image(s) attached]") => head.trim_end(),
+        _ => t,
+    };
+    t.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +194,29 @@ mod tests {
         assert!(matches!(&e[5], Entry::Note { verbose: false, .. }));
         assert_eq!(e.len(), 6);
         assert_eq!(status.as_deref(), Some("[harness] turn 1 | context 10 tokens"));
+    }
+
+    #[test]
+    fn message_points_follow_the_message() {
+        let items = vec![
+            Item::user_text("<context>\n<environment>x</environment>\n</context>\n\nSame"),
+            Item::Assistant { text: "A.".into() },
+            Item::user_text("Other"),
+            Item::Assistant { text: "B.".into() },
+            Item::user_text("Same"),
+            Item::Assistant { text: "C.".into() },
+        ];
+        assert_eq!(message_point(&items, 0, "Same"), Some(0));
+        assert_eq!(message_point(&items, 2, " Same\n"), Some(4));
+        assert_eq!(message_point(&items, 1, "Other"), Some(2));
+        // The number moved (folded messages): the last with that text.
+        assert_eq!(message_point(&items, 5, "Other"), Some(2));
+        // Text that differs (an expanded /skill message): the number, when nothing was folded away.
+        assert_eq!(message_point(&items, 1, "/review"), Some(2));
+        let mut folded = items.clone();
+        folded.insert(1, Item::user_text(format!("{}\n\nEarlier work.", leeway_core::compaction::SUMMARY_HEADER)));
+        assert_eq!(message_point(&folded, 2, "/review"), None);
+        assert_eq!(message_point(&items, 9, "Gone"), None);
     }
 
     #[test]

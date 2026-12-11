@@ -9,6 +9,7 @@ import {
   CircleStop,
   Contrast,
   FoldVertical,
+  GitFork,
   Folder,
   FolderKanban,
   Gauge,
@@ -32,6 +33,7 @@ import { ago, cap } from "@/lib/format";
 import { DETAILS } from "@/lib/appearance";
 import {
   chooseDetail,
+  forkCopy,
   interrupt,
   newChatIn,
   newSession,
@@ -120,6 +122,11 @@ function Palette({ close }: { close: () => void }) {
               <Item value="Compact the conversation" icon={<FoldVertical />} onSelect={run(() => runCommand("compact"))}>
                 Compact the conversation
               </Item>
+              {s.sessionId && (
+                <Item value="Fork into a new session" icon={<GitFork />} onSelect={run(() => forkCopy().catch(() => {}))}>
+                  Fork into a new session
+                </Item>
+              )}
             </>
           )}
           {s.worker && s.busy && (

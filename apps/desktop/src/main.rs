@@ -202,6 +202,18 @@ fn fork_session(backend: State<'_, Backend>, session_id: String, turn: usize, re
     backend.fork_session(&session_id, turn, &reply_key)
 }
 
+/// Go on in a copy of a session (the /fork command) and open it.
+#[tauri::command(rename_all = "snake_case")]
+fn fork_copy(backend: State<'_, Backend>, session_id: String) -> Res<Opened> {
+    backend.fork_copy(&session_id)
+}
+
+/// Fork a session just before one of the person's messages and open the fork.
+#[tauri::command(rename_all = "snake_case")]
+fn fork_before_message(backend: State<'_, Backend>, session_id: String, message: usize, text: String) -> Res<Opened> {
+    backend.fork_before_message(&session_id, message, &text)
+}
+
 #[tauri::command]
 fn list_bookmarks(backend: State<'_, Backend>) -> Res<Vec<BookmarkRow>> {
     backend.list_bookmarks()
@@ -555,6 +567,8 @@ fn main() {
             resume_session,
             hook_stats,
             fork_session,
+            fork_before_message,
+            fork_copy,
             list_bookmarks,
             add_bookmark,
             remove_bookmark,

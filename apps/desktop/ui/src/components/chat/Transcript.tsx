@@ -9,7 +9,7 @@ import { Markdown, PlainText } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
 import { answerApproval, useApp, useDetail, type Item, type ReasoningItem, type TextItem, type ToolItem } from "@/store/app";
 import { toast } from "@/store/toast";
-import { ReplyActions } from "./ReplyActions";
+import { MessageActions, ReplyActions } from "./ReplyActions";
 
 // What is drawn: each visible item, with runs of tool calls folded into one row in Normal and Thinking.
 type Block = { kind: "item"; item: Item } | { kind: "group"; id: number; tools: ToolItem[] };
@@ -25,6 +25,15 @@ function layout(items: Item[], detail: Detail): Block[] {
     } else out.push({ kind: "item", item: it });
   }
   return out;
+}
+
+// Each of the person's messages: its number, counted from 0 (the fork before it needs it). A summary that compaction
+// left in the transcript reads as a message too, and is counted but gets no actions.
+function messageNumbers(items: Item[]) {
+  const map = new Map<number, number>();
+  let n = 0;
+  for (const it of items) if (it.kind === "user") map.set(it.id, n++);
+  return map;
 }
 
 // Under the last reply of each finished turn: which turn it ends and the message it answers.
@@ -52,6 +61,7 @@ export function Transcript() {
   const detail = useDetail();
   const blocks = useMemo(() => layout(items, detail), [items, detail]);
   const replies = useMemo(() => replyTurns(items, busy), [items, busy]);
+  const numbers = useMemo(() => messageNumbers(items), [items]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -106,7 +116,7 @@ export function Transcript() {
         b.kind === "group" ? (
           <StepsGroup key={`g${b.id}`} tools={b.tools} />
         ) : (
-          <Message key={b.item.id} item={b.item} detail={detail} reply={replies.get(b.item.id)} />
+          <Message key={b.item.id} item={b.item} detail={detail} reply={replies.get(b.item.id)} number={numbers.get(b.item.id)} />
         ),
       )}
       {waiting && <div className="wait-dots flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
@@ -114,14 +124,15 @@ export function Transcript() {
   );
 }
 
-function Message({ item, detail, reply }: { item: Item; detail: Detail; reply?: { turn: number; message: string } }) {
+function Message({ item, detail, reply, number }: { item: Item; detail: Detail; reply?: { turn: number; message: string }; number?: number }) {
   switch (item.kind) {
     case "user":
       return (
-        <div className="flex justify-end">
+        <div className="group/m flex flex-col items-end">
           <div className="max-w-[85%] whitespace-pre-wrap rounded-[14px_14px_4px_14px] border border-border bg-surface px-4 py-2.5 [overflow-wrap:anywhere] [&_.code]:my-2 [&_.code]:whitespace-normal">
             <PlainText text={item.text} />
           </div>
+          {number !== undefined && !item.text.startsWith("[harness]") && <MessageActions text={item.text} number={number} />}
         </div>
       );
     case "assistant":

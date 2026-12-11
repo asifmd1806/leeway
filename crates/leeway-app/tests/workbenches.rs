@@ -174,8 +174,10 @@ fn install_use_narrow_and_uninstall() {
     assert_eq!(wbs[0]["mcp_servers"], json!(["alphaxiv"]), "{wbs}");
     let papers = call("workbench_panel", json!({"workbench": "research", "panel": "papers"})).unwrap();
     assert_eq!(papers["items"][0]["title"], "Open models on one GPU", "{papers}");
-    let library = call("workbench_panel", json!({"workbench": "research", "panel": "library"})).unwrap();
-    assert_eq!(library["items"], json!([]), "{library}");
+    // The Library is drawn by the app from its own library command.
+    let panels = wbs[0]["panels"].as_array().unwrap();
+    assert!(panels.iter().any(|p| p["id"] == "library" && p["view"] == "library"), "{wbs}");
+    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "library"})).unwrap_err().contains("the app fills"));
     let mcp = call("project_mcp", json!({"action": "list", "args": {"project": r["id"]}})).unwrap();
     let ax = mcp.as_array().unwrap().iter().find(|m| m["name"] == "alphaxiv").cloned().unwrap();
     assert_eq!(ax["from"], "workbench:research", "{mcp}");

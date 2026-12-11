@@ -362,6 +362,12 @@ async fn artifacts(backend: State<'_, Backend>, action: String, args: Option<Val
     backend.artifacts(&action, args.unwrap_or(Value::Null))
 }
 
+/// The Research workbench's paper library (see `Backend::library`).
+#[tauri::command]
+async fn library(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.library(&action, args.unwrap_or(Value::Null))
+}
+
 /// Open an artifact in the default app for its kind, or show it in the file manager.
 #[tauri::command(rename_all = "snake_case")]
 fn open_artifact(backend: State<'_, Backend>, session: String, id: String, reveal: Option<bool>) -> Res<()> {
@@ -838,6 +844,7 @@ fn main() {
             files,
             artifacts,
             project_page,
+            library,
             open_artifact,
             plugin_market,
             project_mcp,

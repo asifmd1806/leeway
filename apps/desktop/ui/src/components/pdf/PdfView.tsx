@@ -1,7 +1,7 @@
 // The PDF viewer: every PDF the app shows (an artifact, a file in the session's folders, later a paper in the
 // Library and a paper's built preview) opens here, drawn by PDF.js, so it looks the same on every system, Linux
 // included. Pages draw as they scroll into view. Text can be selected, copied, quoted into the chat or searched.
-import { ChevronDown, ChevronUp, Copy, MessageSquareQuote, Minus, PanelLeft, Plus, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Highlighter, MessageSquareQuote, Minus, NotebookPen, PanelLeft, Plus, Search, StickyNote, Trash2, X } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
@@ -24,8 +24,25 @@ const PAD = 16; // around them
 // The PDF's pages' text, for search, read once per document.
 type Texts = (string | null)[];
 
+// A paper's notes and highlights (a Library paper's; store/library.ts), when the PDF has them.
+export interface PdfNote {
+  id: string;
+  page: number;
+  quote?: string;
+  text?: string;
+  created: number;
+}
+export interface PdfNotes {
+  list: PdfNote[];
+  add: (page: number, quote: string, text: string) => void;
+  edit: (id: string, text: string) => void;
+  remove: (id: string) => void;
+}
+
+const squash = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+
 // `onFail`, when given, takes over when the PDF can't be opened (the artifact viewer then offers the computer's own app).
-export function PdfView({ source, title, onFail }: { source: PdfSource; title: string; onFail?: () => void }) {
+export function PdfView({ source, title, onFail, notes }: { source: PdfSource; title: string; onFail?: () => void; notes?: PdfNotes }) {
   const key = sourceKey(source);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<Size[] | null>(null);
@@ -34,6 +51,7 @@ export function PdfView({ source, title, onFail }: { source: PdfSource; title: s
   const [width, setWidth] = useState(0);
   const [page, setPage] = useState(1);
   const [thumbs, setThumbs] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<number[]>([]); // the pages with a match, a page once per match
@@ -188,6 +206,12 @@ export function PdfView({ source, title, onFail }: { source: PdfSource; title: s
   };
 
   const total = sizes?.length || 0;
+  // The quotes highlighted on each page.
+  const marks = useMemo(() => {
+    const out: Record<number, string[]> = {};
+    for (const n of notes?.list || []) if (n.page > 0 && n.quote) (out[n.page] ||= []).push(n.quote);
+    return out;
+  }, [notes?.list]);
   return (
     <div className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
       <div className="@container/bar flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1 text-[12.5px]">
@@ -223,6 +247,14 @@ export function PdfView({ source, title, onFail }: { source: PdfSource; title: s
             <Plus />
           </Button>
         </Tip>
+        {notes && (
+          <Tip label={showNotes ? "Hide notes" : "Notes"}>
+            <Button variant="ghost" size="icon" aria-label={showNotes ? "Hide notes" : "Show notes"} aria-pressed={showNotes} onClick={() => setShowNotes(!showNotes)}>
+              <StickyNote />
+              {!!notes.list.length && <span className="text-[11.5px] tabular-nums">{notes.list.length}</span>}
+            </Button>
+          </Tip>
+        )}
         <Tip label="Find in the PDF">
           <Button
             variant="ghost"
@@ -293,12 +325,13 @@ export function PdfView({ source, title, onFail }: { source: PdfSource; title: s
           ) : (
             <div className="flex flex-col items-center" style={{ padding: PAD, gap: GAP, minWidth: widest * scale + PAD * 2 }}>
               {sizes.map((s, i) => (
-                <Page key={i} doc={doc} n={i + 1} size={s} scale={scale} root={scroller} query={query.trim()} />
+                <Page key={i} doc={doc} n={i + 1} size={s} scale={scale} root={scroller} query={query.trim()} marks={marks[i + 1]} />
               ))}
             </div>
           )}
-          {doc && <Selection scroller={scroller} title={title} />}
+          {doc && <Selection scroller={scroller} title={title} notes={notes} />}
         </div>
+        {notes && showNotes && <NotesList notes={notes} onGo={goTo} />}
       </div>
     </div>
   );
@@ -335,6 +368,7 @@ const Page = memo(function Page({
   scale,
   root,
   query,
+  marks,
 }: {
   doc: PDFDocumentProxy;
   n: number;
@@ -342,6 +376,7 @@ const Page = memo(function Page({
   scale: number;
   root: RefObject<HTMLDivElement | null>;
   query: string;
+  marks?: string[];
 }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -429,6 +464,32 @@ const Page = memo(function Page({
     }
   }, [query, drawn]);
 
+  // Mark the text pieces a highlight or note was made on: the page's text is joined, the quote found in it, and
+  // every piece that overlaps it marked.
+  useEffect(() => {
+    const t = textBox.current;
+    if (!t) return;
+    const spans = [...t.querySelectorAll<HTMLElement>("span")].filter((s) => !s.querySelector("span"));
+    spans.forEach((s) => s.classList.remove("pdf-mark"));
+    if (!marks?.length) return;
+    let joined = "";
+    const at: { s: HTMLElement; from: number; to: number }[] = [];
+    for (const s of spans) {
+      const piece = squash(s.textContent || "");
+      if (!piece) continue;
+      if (joined) joined += " ";
+      at.push({ s, from: joined.length, to: joined.length + piece.length });
+      joined += piece;
+    }
+    for (const m of marks) {
+      const q = squash(m);
+      if (!q) continue;
+      const i = joined.indexOf(q);
+      if (i < 0) continue;
+      for (const a of at) if (a.to > i && a.from < i + q.length) a.s.classList.add("pdf-mark");
+    }
+  }, [marks, drawn]);
+
   return (
     <div
       ref={box}
@@ -509,8 +570,9 @@ function Thumb({ doc, n, size, on, root }: { doc: PDFDocumentProxy; n: number; s
 }
 
 // Text selected on a page: a small bar over it to quote it into the chat or copy it.
-function Selection({ scroller, title }: { scroller: RefObject<HTMLDivElement | null>; title: string }) {
+function Selection({ scroller, title, notes }: { scroller: RefObject<HTMLDivElement | null>; title: string; notes?: PdfNotes }) {
   const [sel, setSel] = useState<{ text: string; page: number; x: number; y: number } | null>(null);
+  const [writing, setWriting] = useState<{ text: string; page: number; x: number; y: number } | null>(null);
   const chat = useApp((s) => !!s.worker);
   useEffect(() => {
     const el = scroller.current;
@@ -539,6 +601,18 @@ function Selection({ scroller, title }: { scroller: RefObject<HTMLDivElement | n
       document.removeEventListener("selectionchange", clear);
     };
   }, [scroller]);
+  if (writing && notes)
+    return (
+      <NoteBox
+        x={writing.x}
+        y={writing.y}
+        onCancel={() => setWriting(null)}
+        onSave={(text) => {
+          notes.add(writing.page, writing.text, text);
+          setWriting(null);
+        }}
+      />
+    );
   if (!sel) return null;
   const quote = () => {
     const lines = sel.text.split("\n").map((l) => `> ${l}`).join("\n");
@@ -554,6 +628,34 @@ function Selection({ scroller, title }: { scroller: RefObject<HTMLDivElement | n
       style={{ left: sel.x, top: sel.y }}
       onMouseDown={(e) => e.preventDefault()}
     >
+      {notes && (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              notes.add(sel.page, sel.text, "");
+              window.getSelection()?.removeAllRanges();
+              setSel(null);
+            }}
+          >
+            <Highlighter />
+            Highlight
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setWriting(sel);
+              window.getSelection()?.removeAllRanges();
+              setSel(null);
+            }}
+          >
+            <NotebookPen />
+            Add note
+          </Button>
+        </>
+      )}
       {chat && (
         <Button variant="ghost" size="sm" onClick={quote}>
           <MessageSquareQuote />
@@ -572,5 +674,116 @@ function Selection({ scroller, title }: { scroller: RefObject<HTMLDivElement | n
         Copy
       </Button>
     </div>
+  );
+}
+
+// The box a note is written in, over the text it is made on.
+function NoteBox({ x, y, onSave, onCancel }: { x: number; y: number; onSave: (text: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState("");
+  return (
+    <div
+      role="dialog"
+      aria-label="Add a note"
+      className="absolute z-10 flex w-[280px] -translate-x-1/2 -translate-y-[calc(100%+6px)] flex-col gap-2 rounded-md border border-border-strong bg-bg p-2 shadow-pop"
+      style={{ left: x, top: y }}
+    >
+      <textarea
+        autoFocus
+        aria-label="Note"
+        className="field min-h-[72px] resize-y text-[13px]"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onCancel();
+          } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim()) onSave(text);
+        }}
+      />
+      <div className="flex justify-end gap-1.5">
+        <Button size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" variant="primary" disabled={!text.trim()} onClick={() => onSave(text)}>
+          Save
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// The paper's notes and highlights down the right, by page; a click goes to the page.
+function NotesList({ notes, onGo }: { notes: PdfNotes; onGo: (page: number) => void }) {
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const list = [...notes.list].sort((a, b) => a.page - b.page || a.created - b.created);
+  return (
+    <aside aria-label="Notes" className="flex w-[260px] shrink-0 flex-col border-l border-border bg-side">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        {!list.length ? (
+          <p className="m-0 text-[12.5px] text-text-3">Select text on a page to highlight it or add a note.</p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {list.map((n) => (
+              <li key={n.id} className="group flex flex-col gap-1">
+                <div className="flex items-center gap-2 text-[11.5px] text-text-3">
+                  {n.page > 0 ? (
+                    <button type="button" className="font-medium text-text-2 underline-offset-2 hover:underline" onClick={() => onGo(n.page)}>
+                      Page {n.page}
+                    </button>
+                  ) : (
+                    <span className="font-medium text-text-2">On the paper</span>
+                  )}
+                  <span>{new Date(n.created * 1000).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
+                  <span className="flex-1" />
+                  <Button variant="ghost" size="act" aria-label="Remove this note" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" onClick={() => notes.remove(n.id)}>
+                    <Trash2 />
+                  </Button>
+                </div>
+                {n.quote && <blockquote className="m-0 line-clamp-4 border-l-2 border-[rgba(255,196,0,.8)] pl-2 text-[12.5px] text-text-2">{n.quote}</blockquote>}
+                {editing?.id === n.id ? (
+                  <textarea
+                    autoFocus
+                    aria-label="Note"
+                    className="field min-h-[60px] resize-y text-[12.5px]"
+                    value={editing.text}
+                    onChange={(e) => setEditing({ id: n.id, text: e.target.value })}
+                    onBlur={() => {
+                      if (editing.text.trim() !== (n.text || "")) notes.edit(n.id, editing.text);
+                      setEditing(null);
+                    }}
+                    onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                  />
+                ) : (
+                  <button type="button" className="whitespace-pre-wrap text-left text-[13px] text-text [overflow-wrap:anywhere]" onClick={() => setEditing({ id: n.id, text: n.text || "" })}>
+                    {n.text || <span className="text-text-3">Add a note</span>}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <form
+        className="border-t border-border p-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!draft.trim()) return;
+          notes.add(0, "", draft);
+          setDraft("");
+        }}
+      >
+        <textarea
+          aria-label="A note on the paper"
+          placeholder="A note on the paper"
+          className="field min-h-[56px] w-full resize-y text-[12.5px]"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+          }}
+        />
+      </form>
+    </aside>
   );
 }

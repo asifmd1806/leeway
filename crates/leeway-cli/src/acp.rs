@@ -290,6 +290,25 @@ fn text_content(text: &str) -> Value {
     json!([{"type": "content", "content": {"type": "text", "text": text}}])
 }
 
+/// The session's plan as an ACP `plan` update: the whole list each time, empty when the plan was removed.
+fn plan_update(plan: Option<&leeway_core::plan::Plan>) -> Value {
+    use leeway_core::plan::Status;
+    let entries: Vec<Value> = plan
+        .map(|p| p.steps.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|s| {
+            let status = match s.status {
+                Status::Pending => "pending",
+                Status::InProgress => "in_progress",
+                Status::Done => "completed",
+            };
+            json!({"content": s.text, "priority": "medium", "status": status})
+        })
+        .collect();
+    json!({"sessionUpdate": "plan", "entries": entries})
+}
+
 fn message(conn: &Conn, session: &str, text: &str) {
     conn.update(session, json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}));
 }
@@ -684,6 +703,7 @@ impl Server {
                            "_meta": {RETRY_META: {"attempt": attempt, "waitSeconds": wait_s, "reason": reason}}}),
                 );
             }
+            Event::Plan { plan } => conn.update(&sid, plan_update(plan.as_ref())),
             _ => {}
         });
         let steer = agent.steer_handle();

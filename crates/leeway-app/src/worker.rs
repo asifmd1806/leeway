@@ -39,6 +39,8 @@ pub enum UiEvent {
     /// Reports from the session's threads came in as a message (they start a turn when the session was idle): each
     /// a [`crate::history::Entry::Report`].
     Report { reports: Vec<crate::history::Entry> },
+    /// The session's plan changed (see [`leeway_core::plan`]); None: it has none now.
+    Plan { plan: Option<leeway_core::plan::Plan> },
     /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode).
     Approval { tool: String, args: Value, reason: Option<String> },
     ApprovalDone { allowed: bool },
@@ -79,6 +81,7 @@ impl From<&Event> for UiEvent {
             Event::TranscriptEdit { before, after, .. } => UiEvent::TranscriptEdit { before: *before, after: *after },
             Event::Spend { report } => UiEvent::Spend { spend: report.clone() },
             Event::Report { text } => UiEvent::Report { reports: crate::history::reports(text) },
+            Event::Plan { plan } => UiEvent::Plan { plan: plan.clone() },
         }
     }
 }

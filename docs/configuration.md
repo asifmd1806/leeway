@@ -80,6 +80,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `model_tiers` | none | The models subagents run on: `fast`, `standard` and `deep`, each `"provider/model"` or `{"model": ..., "reasoning_effort": ...}`. An unset tier uses the session's own model. See [Subagents](subagents.md). |
 | `subagents` | `true` | Give the agent the `subagent` tool, to hand self-contained jobs to a fresh session on a tier's model. |
 | `threads` | `true` | Give the agent the thread tools in the desktop and web apps, to start background sessions that report back. See [Threads](threads.md). |
+| `plan` | `true` | Give the agent the `update_plan` tool, to keep the steps of longer work where you can see them. See [Plans](plan.md). |
 | `review_comments` | `true` | In a git repository, give the agent the `review_comments` tool, to answer and resolve [review comments](review-comments.md) on diffs. |
 | `sandbox` | off | The sandbox the model's commands run in; see below. |
 

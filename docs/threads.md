@@ -28,7 +28,7 @@ Four tools:
 - `start_thread`: a title, the task written out (the thread sees none of the conversation) and, if it likes, a tier.
 - `message_thread`: more work, an answer to a thread's question, or a change of plan. A thread that is working takes
   the message in before its next step; one that finished starts a new turn with it.
-- `list_threads`: each thread's state, unread messages and the start of its last report.
+- `list_threads`: each thread's state, unread messages, how far its plan is and the start of its last report.
 - `read_thread`: the messages since the parent last read the thread (its replies, and what you and the parent wrote
   to it), or all of them. Reading moves the parent's mark, so the next read starts where this one ended.
 
@@ -70,6 +70,8 @@ thread and scheduled run.
   The web app asks the browser's permission first.
 - **In the chat**: the parent shows a row for each thread it started and a card for each report; a thread shows its
   parent's messages apart from yours.
+- **Goal and plan**: a thread shows the brief it was started with above the chat, with its [plan](plan.md); the
+  parent's rows and the Threads list show how far the plan is ("3 of 5") and the step it is on.
 
 ## Your word wins
 

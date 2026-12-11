@@ -12,15 +12,17 @@ import type { Detail } from "@/lib/types";
 import { answerApproval, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
 import { useThreads } from "@/store/threads";
 import { toast } from "@/store/toast";
+import { PlanCard, PlanMeter } from "./Plan";
 import { MessageActions, ReplyActions } from "./ReplyActions";
 
 // What is drawn: each visible item, with runs of tool calls folded into one row in Normal and Thinking.
 type Block = { kind: "item"; item: Item } | { kind: "group"; id: number; tools: ToolItem[] };
 
-function layout(items: Item[], detail: Detail): Block[] {
+function layout(items: Item[], detail: Detail, goal: Item | null): Block[] {
   const out: Block[] = [];
   for (const it of items) {
     if (RANK[detail] < RANK[it.level]) continue; // kept, and drawn when the view allows
+    if (it === goal) continue; // shown in the card above the transcript
     if (it.kind === "tool" && detail !== "verbose" && it.name !== START_THREAD) {
       const last = out[out.length - 1];
       if (last?.kind === "group") last.tools.push(it);
@@ -67,7 +69,11 @@ export function Transcript() {
   const flash = useApp((s) => s.flash);
   const historyEnd = useApp((s) => s.historyEnd);
   const detail = useDetail();
-  const blocks = useMemo(() => layout(items, detail), [items, detail]);
+  const threadOf = useApp((s) => s.threadOf);
+  // In a thread, the brief it was started with heads the chat as its goal, instead of being its first message.
+  const goal = useMemo(() => (threadOf ? items.find((i) => i.kind === "from_parent") || null : null), [items, threadOf]);
+  const blocks = useMemo(() => layout(items, detail, goal), [items, detail, goal]);
+  const [scrolled, setScrolled] = useState(false);
   const replies = useMemo(() => replyTurns(items, busy), [items, busy]);
   const numbers = useMemo(() => messageNumbers(items), [items]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -128,27 +134,33 @@ export function Transcript() {
   }
 
   return (
-    <div
-      ref={scroller}
-      aria-live="polite"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      }}
-      className="flex flex-1 flex-col gap-[18px] overflow-y-auto px-6 pb-3 pt-7 font-chat text-chat leading-[var(--leading)] [&>*]:w-full [&>*]:max-w-[calc(var(--measure)*var(--size-chat))] [&>*]:self-center"
-    >
-      {blocks.map((b) =>
-        b.kind === "group" ? (
-          <div key={`g${b.id}`} className={cn(b.id > floor && "enter")}>
-            <StepsGroup tools={b.tools} />
-          </div>
-        ) : (
-          <div key={b.item.id} className={cn(b.item.id > floor && "enter")}>
-            <Message item={b.item} detail={detail} reply={replies.get(b.item.id)} number={numbers.get(b.item.id)} />
-          </div>
-        ),
-      )}
-      {waiting && <div className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PlanCard goal={goal && "text" in goal ? goal.text : null} scrolled={scrolled} />
+      <div
+        ref={scroller}
+        aria-live="polite"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          // Once the chat is scrolled away from its start, the card above shrinks to a line (and opens again near the top).
+          if (!scrolled && el.scrollTop > 48) setScrolled(true);
+          else if (scrolled && el.scrollTop < 8) setScrolled(false);
+        }}
+        className="flex flex-1 flex-col gap-[18px] overflow-y-auto px-6 pb-3 pt-7 font-chat text-chat leading-[var(--leading)] [&>*]:w-full [&>*]:max-w-[calc(var(--measure)*var(--size-chat))] [&>*]:self-center"
+      >
+        {blocks.map((b) =>
+          b.kind === "group" ? (
+            <div key={`g${b.id}`} className={cn(b.id > floor && "enter")}>
+              <StepsGroup tools={b.tools} />
+            </div>
+          ) : (
+            <div key={b.item.id} className={cn(b.item.id > floor && "enter")}>
+              <Message item={b.item} detail={detail} reply={replies.get(b.item.id)} number={numbers.get(b.item.id)} />
+            </div>
+          ),
+        )}
+        {waiting && <div className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
+      </div>
     </div>
   );
 }
@@ -248,15 +260,23 @@ function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
   const info = useThreads((s) => s.threads.find((t) => t.id === id));
   if (!id || !tool.ok) return <ToolCard tool={tool} detail={detail} />;
   const title = info?.title || (tool.args as { title?: string } | null)?.title || id;
+  const live = info && (info.state === "working" || info.state === "starting" || info.state === "waiting");
+  const now = live && info.plan?.now;
   return (
-    <div className="flex items-center gap-2.5 rounded-md border border-border px-3 py-2 font-ui text-[13px]">
-      <Split className="size-3.5 shrink-0 text-text-3" />
-      <span className="shrink-0 text-text-3">Started a thread</span>
-      <span className="min-w-0 truncate font-semibold">{title}</span>
-      {info && <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", info.state === "waiting" && "font-semibold text-text")}>{threadState(info.state)}</span>}
-      <Button size="sm" variant="ghost" className={cn(!info && "ml-auto")} onClick={() => void resume(id).catch(() => {})}>
-        Open
-      </Button>
+    <div className="rounded-md border border-border px-3 py-2 font-ui text-[13px]">
+      <div className="flex items-center gap-2.5">
+        <Split className="size-3.5 shrink-0 text-text-3" />
+        <span className="shrink-0 text-text-3">Started a thread</span>
+        <span className="min-w-0 truncate font-semibold">{title}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-2.5">
+          {info?.plan && <PlanMeter p={info.plan} />}
+          {info && <span className={cn("text-[11.5px] text-text-3", info.state === "waiting" && "font-semibold text-text")}>{threadState(info.state)}</span>}
+        </span>
+        <Button size="sm" variant="ghost" onClick={() => void resume(id).catch(() => {})}>
+          Open
+        </Button>
+      </div>
+      {now && <div className="ml-6 mt-0.5 truncate text-[12px] text-text-2">Now: {now}</div>}
     </div>
   );
 }
@@ -381,6 +401,7 @@ function summarize(tools: ToolItem[]): string {
   const parts: string[] = [];
   for (const [name, n] of counts) {
     if (name === "bash") parts.push(n === 1 ? "ran a command" : `ran ${n} commands`);
+    else if (name === "update_plan") parts.push("updated the plan");
     else parts.push(n === 1 ? `used ${name}` : `used ${name} ${n} times`);
   }
   for (const [name, n] of skipped) {

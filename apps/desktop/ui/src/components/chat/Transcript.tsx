@@ -15,7 +15,7 @@ import { toast } from "@/store/toast";
 import { PlanCard, PlanMeter } from "./Plan";
 import { MessageActions, ReplyActions } from "./ReplyActions";
 
-const QUIET_TOOLS = new Set(["artifact_save", "artifact_list", "artifact_read"]);
+const QUIET_TOOLS = new Set(["artifact_save", "artifact_list", "artifact_read", "update_plan"]);
 
 // What is drawn: each visible item, with runs of tool calls folded into one row in Normal and Thinking.
 type Block = { kind: "item"; item: Item } | { kind: "group"; id: number; tools: ToolItem[] };
@@ -25,8 +25,8 @@ function layout(items: Item[], detail: Detail, goal: Item | null): Block[] {
   for (const it of items) {
     if (RANK[detail] < RANK[it.level]) continue; // kept, and drawn when the view allows
     if (it === goal) continue; // shown in the card above the transcript
-    // The artifact tools keep the side panel's Artifacts list; the chat shows them only in Verbose (or while one
-    // waits on the person).
+    // The artifact tools and update_plan have their own places (the Artifacts list, the plan card); the chat shows
+    // them only in Verbose (or while one waits on the person).
     if (it.kind === "tool" && detail !== "verbose" && QUIET_TOOLS.has(it.name) && !it.waiting) continue;
     if (it.kind === "tool" && detail !== "verbose" && it.name !== START_THREAD) {
       const last = out[out.length - 1];

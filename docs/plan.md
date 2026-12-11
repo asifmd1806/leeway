@@ -34,6 +34,7 @@ Subagents don't get the tool. Turn it off for every session with `"plan": false`
   open it again.
 - **Done**: once every step is ticked and the turn ended (or, in a thread without a plan, once it replied), the card
   folds to one line.
+- **Chat**: the agent's `update_plan` calls show only in the Verbose view (or while one waits for your approval).
 - **Thread rows**: the parent's row for each thread and the header's Threads list show "3 of 5" and, while the thread
   works, the step it is on.
 

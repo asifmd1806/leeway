@@ -286,9 +286,10 @@ own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when t
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
 that session so the workbench shows at once; sessions with messages keep what they started with.
 
-Dev's **Git** view shows the uncommitted changes, a branch's commits (pick one to see the files it changed) and two
-branches compared, and opens each changed file's diff in a tab, showing the changes or the whole file. **Review all** opens every file's diff in the main column,
-unified or side by side; **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
+Dev's **Changes** view shows the uncommitted changes, all the changes against the base branch, or two sides compared,
+with the changed files beside the diff: a click shows one file's diff, a double click every file's one after another.
+Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
+words. See [The `review` view](workbenches.md#review).
 
 ## Plugins
 

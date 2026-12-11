@@ -14,8 +14,8 @@
 //! * `compare {base, target, merge_base}`: the files that differ ([`leeway_core::git::Compared`]). `target` is a
 //!   revision, `:worktree` or `:index`; `merge_base` (true when left out) starts the diff where the two sides
 //!   parted, as a pull request does.
-//! * `file {base, target, merge_base, path, old_path, context, untracked}`: one file's diff as numbered lines
-//!   ([`leeway_core::git::FileDiff`]).
+//! * `file {base, target, merge_base, path, old_path, context, untracked, ignore_whitespace}`: one file's diff as
+//!   numbered lines ([`leeway_core::git::FileDiff`]); `ignore_whitespace` leaves out changes to spaces only.
 //! * `log {base, skip, limit}`: the history of `base` (a branch or commit), newest first
 //!   ([`leeway_core::git::Commit`]). A commit's own changes are `compare` from its first parent to it, or from
 //!   `:empty` for the first commit.
@@ -40,6 +40,7 @@ struct Args {
     old_path: Option<String>,
     context: Option<u32>,
     untracked: bool,
+    ignore_whitespace: bool,
     skip: Option<usize>,
     limit: Option<usize>,
 }
@@ -95,7 +96,7 @@ pub fn run(backend: &Backend, action: &str, args: &Value) -> Res<Value> {
         }
         "compare" => to(serde_json::to_value(repo.compare(&a.base, &a.target, merge_base).map_err(e)?)),
         "file" => to(serde_json::to_value(
-            repo.file_diff(&a.base, &a.target, merge_base, &a.path, a.old_path.as_deref(), a.context.unwrap_or(3), a.untracked).map_err(e)?,
+            repo.file_diff(&a.base, &a.target, merge_base, &a.path, a.old_path.as_deref(), a.context.unwrap_or(3), a.untracked, a.ignore_whitespace).map_err(e)?,
         )),
         "log" => to(serde_json::to_value(repo.log(&a.base, a.skip.unwrap_or(0), a.limit.unwrap_or(50)).map_err(e)?)),
         other => Err(format!("unknown review action {other}")),

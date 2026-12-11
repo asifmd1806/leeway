@@ -1,11 +1,12 @@
 // The open session's artifacts: the images, videos, recordings, PDFs, pages and other files the agent made or kept
 // (leeway-core's artifact.rs). The backend keeps the list in the session's folder (`artifacts/index.json`); the window
 // asks for it when a session opens and adds to it as the agent keeps more during a turn. The side panel's Artifacts
-// view lists them and each opens in a tab of its own (store/workbench.ts, `a:ID`).
+// view lists them, then those of the project's other chats (`others`, read-only), and each opens in a tab of its own
+// (store/workbench.ts, `a:ID`). The project page's Artifacts tab asks for a whole project's with projectArtifacts.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import type { Artifact } from "@/lib/types";
+import type { Artifact, ProjectArtifact } from "@/lib/types";
 import { onArtifacts, onSessionOpened, useApp } from "./app";
 import { toast } from "./toast";
 
@@ -14,9 +15,10 @@ interface Arts {
   list: Artifact[]; // newest first
   missing: string[]; // ids whose file is gone (a file too big to copy that was moved or deleted)
   loaded: boolean;
+  others: ProjectArtifact[]; // the project's other chats' and threads', newest first
 }
 
-export const useArt = create<Arts>(() => ({ session: null, list: [], missing: [], loaded: false }));
+export const useArt = create<Arts>(() => ({ session: null, list: [], missing: [], loaded: false, others: [] }));
 
 const get = useArt.getState;
 const set = useArt.setState;
@@ -26,6 +28,7 @@ let gen = 0;
 export async function refreshArtifacts() {
   const mine = ++gen;
   const session = useApp.getState().sessionId;
+  void refreshOthers();
   if (!session) {
     set({ session: null, list: [], missing: [], loaded: true });
     return;
@@ -36,6 +39,30 @@ export async function refreshArtifacts() {
     set({ session: r.session, list: r.artifacts || [], missing: r.missing || [], loaded: true });
   } catch {
     if (mine === gen) set({ session, list: [], missing: [], loaded: true });
+  }
+}
+
+// Every artifact of a project's chats and threads, newest first.
+export async function projectArtifacts(project: string): Promise<ProjectArtifact[]> {
+  const r = await invoke<{ artifacts: ProjectArtifact[] }>("artifacts", { action: "project", args: { project } });
+  return r.artifacts || [];
+}
+
+let othersGen = 0;
+
+// The open session's project's artifacts that other chats made.
+export async function refreshOthers() {
+  const mine = ++othersGen;
+  const { projectId, sessionId } = useApp.getState();
+  if (!projectId) {
+    set({ others: [] });
+    return;
+  }
+  try {
+    const all = await projectArtifacts(projectId);
+    if (mine === othersGen) set({ others: all.filter((a) => a.made_by.session !== sessionId) });
+  } catch {
+    if (mine === othersGen) set({ others: [] });
   }
 }
 
@@ -52,8 +79,7 @@ export async function removeArtifact(id: string) {
 }
 
 // Opens an artifact's file with the computer's own app for it, or shows it in its folder (`reveal`). Desktop only.
-export async function openArtifactOutside(id: string, reveal = false) {
-  const session = get().session;
+export async function openArtifactOutside(id: string, reveal = false, session = get().session) {
   if (!session) return;
   try {
     await invoke("open_artifact", { session, id, reveal });
@@ -62,14 +88,14 @@ export async function openArtifactOutside(id: string, reveal = false) {
   }
 }
 
-export const artifactById = (id: string) => get().list.find((a) => a.id === id);
+export const artifactById = (id: string): Artifact | undefined => get().list.find((a) => a.id === id) || get().others.find((a) => a.id === id);
 
 let started = false;
 export function startArtifacts() {
   if (started) return;
   started = true;
   onSessionOpened(() => {
-    set({ session: null, list: [], missing: [], loaded: false });
+    set({ session: null, list: [], missing: [], loaded: false, others: [] });
     void refreshArtifacts();
   });
   onArtifacts((added) => {

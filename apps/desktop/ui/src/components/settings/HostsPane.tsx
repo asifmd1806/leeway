@@ -118,7 +118,11 @@ function HostCard({ h }: { h: HostRow }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-baseline gap-2">
             <strong className="truncate text-[14px]">{h.name}</strong>
-            {h.ssh_config && <Tag title="Named in ~/.ssh/config">~/.ssh/config</Tag>}
+            {h.ssh_config && (
+              <Tag className="font-code font-medium normal-case tracking-normal" title="Named in ~/.ssh/config">
+                ~/.ssh/config
+              </Tag>
+            )}
           </div>
           <span className="truncate font-code text-[12px] text-text-3 [font-variant-ligatures:none]">{address(h)}</span>
         </div>

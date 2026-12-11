@@ -2594,7 +2594,9 @@ impl Backend {
     /// An installed workbench's own settings section: `list {workbench}` (its MCP servers, each with its address,
     /// whether it is signed in or has an API key), `login {workbench, name}` (sign in in the browser; returns the
     /// address to open), `logout {workbench, name}` (forget the sign-in and the key) and `key {workbench, name, key}`
-    /// (keep an API key instead of a sign-in; an empty key forgets it).
+    /// (keep an API key instead of a sign-in; an empty key forgets it). Each server's row carries its `title` and, when
+    /// the workbench gives one, `api_key_url`, the server's own page on getting a key; `key_page {workbench, name}`
+    /// opens that page in the browser.
     pub fn workbench_settings(&self, action: &str, args: Value) -> Res<Value> {
         let s = |k: &str| -> Res<String> {
             args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
@@ -2603,6 +2605,12 @@ impl Backend {
         let path = leeway_mcp::auth_path();
         match action {
             "list" => {}
+            "key_page" => {
+                let name = s("name")?;
+                let (entry, ..) = self.workbench_mcp_entry(&wb, &name)?;
+                let url = entry.get("api_key_url").and_then(Value::as_str).filter(|u| u.starts_with("https://")).ok_or_else(|| format!("{name} has no page about API keys"))?;
+                return Ok(json!({"url": url, "opened": open_url(url)}));
+            }
             "login" => {
                 let name = s("name")?;
                 let (entry, ..) = self.workbench_mcp_entry(&wb, &name)?;
@@ -2633,6 +2641,9 @@ impl Backend {
                 let mut row = serde_json::to_value(&i).ok()?;
                 row["url"] = json!(url);
                 row["title"] = json!(title);
+                if let Some(k) = entry.get("api_key_url").and_then(Value::as_str).filter(|u| u.starts_with("https://")) {
+                    row["api_key_url"] = json!(k);
+                }
                 Some(row)
             })
             .collect();

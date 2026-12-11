@@ -284,8 +284,8 @@ dialog and the project page only show it. A chat with no project gets no workben
 skills or instructions.
 
 Each installed workbench that ships an MCP server gets its own section in Settings, under Workbenches. **Settings >
-Research** has alphaXiv's **Account** (Connect signs in in the browser, Disconnect forgets it) and **API key** (Save,
-or Remove once one is kept). Either one serves every project that picks Research.
+Research** has alphaXiv's **API key** (Save, or Remove once one is kept), with a link to alphaXiv's page on getting
+one. The key serves every project that picks Research.
 
 The side panel button at the right of the title bar shows or hides the side panel on the right of the session. Every
 session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down

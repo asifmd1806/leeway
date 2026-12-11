@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
 import { invoke, WEB } from "@/lib/transport";
 import type { McpInfo } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { PaneHead } from "./parts";
 
-// One MCP server a workbench ships, with how it is reached: a sign-in in the browser, or an API key the user gives.
+// One MCP server a workbench ships, and whether an API key is kept for it.
 interface ServerRow extends McpInfo {
   title: string;
   url?: string | null;
   api_key?: boolean;
+  api_key_url?: string;
 }
 
 interface WorkbenchSettings {
@@ -22,55 +22,35 @@ interface WorkbenchSettings {
 
 const call = (action: string, args: Record<string, unknown>) => invoke<WorkbenchSettings>("workbench_settings", { action, args });
 
-function Line({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-h-[48px] items-center gap-3 border-b border-border py-2 last:border-b-0">
-      <label htmlFor={htmlFor} className="w-[140px] shrink-0 font-semibold">
-        {label}
-      </label>
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-2">{children}</div>
-    </div>
-  );
-}
-
-function account(m: ServerRow) {
-  if (m.signing_in) return "Waiting for the browser…";
-  if (m.api_key) return "API key";
-  return m.signed_in ? "Connected" : "Not connected";
+// The server's own page on getting a key: the desktop app opens it in the browser, the web app in a new tab.
+async function openKeyPage(wb: string, m: ServerRow) {
+  if (!m.api_key_url) return;
+  if (WEB) {
+    window.open(m.api_key_url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  try {
+    const r = await invoke<{ url: string; opened: boolean }>("workbench_settings", { action: "key_page", args: { workbench: wb, name: m.name } });
+    if (!r.opened) toast(`Open ${r.url} in your browser.`, 8000);
+  } catch (e) {
+    toast(String(e), 8000);
+  }
 }
 
 function Server({ wb, m, busy, run }: { wb: string; m: ServerRow; busy: boolean; run: (action: string, args: Record<string, unknown>, done?: string) => Promise<boolean> }) {
   const [key, setKey] = useState("");
   const id = `wb-${wb}-${m.name}-key`;
-  const connect = async () => {
-    try {
-      const url = await invoke<string | null>("workbench_settings", { action: "login", args: { workbench: wb, name: m.name } });
-      if (url && WEB) toast("If no browser tab opened, check the terminal where leeway serve runs.", 8000);
-    } catch (e) {
-      toast(String(e), 8000);
-    }
-    await run("list", {});
+  const save = () => {
+    if (key.trim()) void run("key", { name: m.name, key }, `Saved the API key for ${m.title}.`).then((ok) => ok && setKey(""));
   };
   return (
     <section className="flex flex-col">
       <PaneHead>{m.title}</PaneHead>
-      <div className="flex flex-col">
-        <Line label="Account">
-          <span className="flex items-center gap-1.5 text-[12.5px] text-text-2">
-            <span className={cn("size-1.5 shrink-0 rounded-full", m.signed_in ? "bg-text" : "border border-text-3")} />
-            {account(m)}
-          </span>
-          {m.signed_in ? (
-            <Button size="sm" disabled={busy} onClick={() => void run("logout", { name: m.name }, `Disconnected ${m.title}.`)}>
-              Disconnect
-            </Button>
-          ) : (
-            <Button size="sm" variant="primary" disabled={busy || !!m.signing_in} onClick={() => void connect()}>
-              Connect
-            </Button>
-          )}
-        </Line>
-        <Line label="API key" htmlFor={id}>
+      <div className="flex min-h-[48px] items-center gap-3 border-b border-border py-2">
+        <label htmlFor={id} className="w-[140px] shrink-0 font-semibold">
+          API key
+        </label>
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
           {m.api_key ? (
             <>
               <span className="font-code text-[12.5px] text-text-3">••••••••••••</span>
@@ -91,28 +71,28 @@ function Server({ wb, m, busy, run }: { wb: string; m: ServerRow; busy: boolean;
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    if (key.trim()) void run("key", { name: m.name, key }, `Saved the API key for ${m.title}.`).then((ok) => ok && setKey(""));
+                    save();
                   }
                 }}
               />
-              <Button
-                size="sm"
-                disabled={busy || !key.trim()}
-                onClick={() => void run("key", { name: m.name, key }, `Saved the API key for ${m.title}.`).then((ok) => ok && setKey(""))}
-              >
+              <Button size="sm" variant="primary" disabled={busy || !key.trim()} onClick={save}>
                 Save
               </Button>
             </>
           )}
-        </Line>
+        </div>
       </div>
+      {m.api_key_url && (
+        <button type="button" className="self-end pt-2 text-[12.5px] text-text-2 underline decoration-text-3 underline-offset-[3px] hover:text-text hover:decoration-text" onClick={() => void openKeyPage(wb, m)}>
+          How to get a {m.title} API key
+        </button>
+      )}
     </section>
   );
 }
 
-// An installed workbench's own section of Settings: for each MCP server it ships, Connect (a sign-in in the
-// browser) or an API key, whichever the user likes. Both are kept once for every project. They take effect at once,
-// without Save. A sign-in that finishes in the browser changes `info`, which reloads the section.
+// An installed workbench's own section of Settings: an API key for each MCP server it ships, kept once for every
+// project, with a link to the server's page on getting one. It takes effect at once, without Save.
 export function WorkbenchSettingsPane({ name }: { name: string }) {
   const info = useApp((s) => s.info);
   const [data, setData] = useState<WorkbenchSettings | null>(null);

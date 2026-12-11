@@ -372,14 +372,13 @@ the app). [Review comments](review-comments.md#hooking-a-diff-view-up) are one s
 ## The research workbench
 
 Its projects' sessions connect to alphaXiv's MCP server (`https://api.alphaxiv.org/mcp/v1`) for searching papers,
-reading them and keeping a library. Every alphaXiv tool is offered except publishing a paper. Connect once, in
-**Settings > Research**, and every project that picks Research uses it:
+reading them and keeping a library. Every alphaXiv tool is offered except publishing a paper. Enter an alphaXiv API
+key once, under **API key** in **Settings > Research**, and every project that picks Research uses it. The link under
+it opens [alphaXiv's MCP page](https://alphaxiv.org/docs/mcp), which says where keys are made (Settings > MCP/API on
+alphaXiv). The key is kept in `~/.leeway/auth/mcp.json` and sent as a Bearer token.
 
-- **Connect** signs in in the browser (OAuth). The sign-in is kept in `~/.leeway/auth/mcp.json`.
-- **API key** takes a key made on alphaXiv instead. It is kept in the same file and sent as a Bearer token.
-
-From the command line, `leeway mcp login alphaxiv` signs in and `leeway mcp key alphaxiv` takes a key (from standard
-input). Set `LEEWAY_ALPHAXIV_URL` to point the server somewhere else.
+From the command line, `leeway mcp key alphaxiv` takes a key (from standard input), and `leeway mcp login alphaxiv`
+signs in in the browser instead. Set `LEEWAY_ALPHAXIV_URL` to point the server somewhere else.
 
 Its views:
 

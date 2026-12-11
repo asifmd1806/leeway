@@ -185,6 +185,7 @@ fn install_use_narrow_and_uninstall() {
     assert_eq!(s["title"], "Research");
     assert_eq!((s["mcp"][0]["name"].clone(), s["mcp"][0]["title"].clone()), (json!("alphaxiv"), json!("alphaXiv")));
     assert_eq!(s["mcp"][0]["url"], alphaxiv.as_str());
+    assert_eq!(s["mcp"][0]["api_key_url"], "https://alphaxiv.org/docs/mcp");
     assert_eq!((s["mcp"][0]["signs_in"].clone(), s["mcp"][0]["signed_in"].clone()), (json!(true), json!(false)));
     let s = ws("key", json!({"workbench": "research", "name": "alphaxiv", "key": "ax-test-key"})).unwrap();
     assert_eq!((s["mcp"][0]["signed_in"].clone(), s["mcp"][0]["api_key"].clone()), (json!(true), json!(true)), "{s}");

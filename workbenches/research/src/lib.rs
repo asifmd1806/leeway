@@ -1,7 +1,8 @@
 //! The Research workbench: find and read papers with alphaXiv, keep experiments, and write papers beside the chat.
 //!
-//! * MCP server: alphaXiv (`https://api.alphaxiv.org/mcp/v1`), signed in once with Connect (OAuth in the browser) or
-//!   an API key, under Settings > Research. Its tools reach the model as `alphaxiv__...`.
+//! * MCP server: alphaXiv (`https://api.alphaxiv.org/mcp/v1`), reached with an API key the person enters once under
+//!   Settings > Research (`leeway mcp login alphaxiv` still signs in instead). Its tools reach the model as
+//!   `alphaxiv__...`.
 //! * Panels: Library, Experiments and Papers (the `.tex` papers in the working folder).
 //!
 //! alphaXiv's `publish_paper` is left out: it posts a paper in public. The server's address can be changed with
@@ -16,6 +17,9 @@ pub const NAME: &str = "research";
 
 /// alphaXiv's MCP server.
 pub const ALPHAXIV_URL: &str = "https://api.alphaxiv.org/mcp/v1";
+
+/// alphaXiv's page on its MCP server, which says where an API key is made (Settings > MCP/API on alphaXiv).
+pub const ALPHAXIV_KEY_DOCS: &str = "https://alphaxiv.org/docs/mcp";
 
 /// The alphaXiv address sessions use: [`ALPHAXIV_URL`], or `LEEWAY_ALPHAXIV_URL` when set.
 pub fn alphaxiv_url() -> String {
@@ -97,7 +101,7 @@ impl Workbench for Research {
 
     fn mcp_servers(&self, _dir: &Path) -> Map<String, Value> {
         let mut m = Map::new();
-        m.insert("alphaxiv".into(), json!({"title": "alphaXiv", "url": alphaxiv_url(), "tools": ALPHAXIV_TOOLS}));
+        m.insert("alphaxiv".into(), json!({"title": "alphaXiv", "url": alphaxiv_url(), "tools": ALPHAXIV_TOOLS, "api_key_url": ALPHAXIV_KEY_DOCS}));
         m
     }
 }

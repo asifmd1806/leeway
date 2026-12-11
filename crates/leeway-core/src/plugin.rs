@@ -46,6 +46,8 @@ pub struct Registry {
     tool_origins: BTreeMap<String, String>,
     /// Where tool calls needing the person's permission go (see [`crate::permission`]). None runs every call.
     gate: Option<Arc<dyn crate::permission::Gate>>,
+    /// What runs the threads a session starts (see [`crate::thread`]); without one, sessions get no thread tools.
+    thread_host: Option<Arc<dyn crate::thread::ThreadHost>>,
 }
 
 impl Registry {
@@ -124,6 +126,16 @@ impl Registry {
     pub fn set_gate(&mut self, gate: Arc<dyn crate::permission::Gate>) -> &mut Self {
         self.gate = Some(gate);
         self
+    }
+
+    /// Run threads with `host`: the program that hosts sessions (the app) runs them in the background.
+    pub fn set_thread_host(&mut self, host: Arc<dyn crate::thread::ThreadHost>) -> &mut Self {
+        self.thread_host = Some(host);
+        self
+    }
+
+    pub fn thread_host(&self) -> Option<Arc<dyn crate::thread::ThreadHost>> {
+        self.thread_host.clone()
     }
 
     pub fn gate(&self) -> Option<Arc<dyn crate::permission::Gate>> {

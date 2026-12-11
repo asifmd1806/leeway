@@ -20,6 +20,7 @@ leeway-app = { workspace = true, features = ["keyring"] }
 leeway-plugin-example.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
 
 [dev-dependencies]
 tempfile.workspace = true

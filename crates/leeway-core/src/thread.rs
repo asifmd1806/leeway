@@ -1,0 +1,722 @@
+//! Threads: background sessions a session hands work to, which report back.
+//!
+//! A thread is an ordinary session with a parent link ([`crate::session::Meta::thread_of`]). Unlike a subagent
+//! (see [`crate::subagent`]), which the model calls and waits for inside one turn, a thread runs in the background
+//! while the session that started it (its parent) goes on; the person can open it, write to it, or stop it; it keeps
+//! its own history; and each time one of its turns ends, its last reply goes to the parent as a report, which wakes
+//! the parent.
+//!
+//! The parent gets four tools: [`START`], [`MESSAGE`], [`LIST`] and [`READ`]. Threads get none of them, so only the
+//! parent starts threads. What the parent keeps about its threads is in its own folder:
+//!
+//! ```text
+//! .state/threads.json   one link per thread: its id and title, and how far the parent has read it
+//! .state/inbox.jsonl    reports and notes from its threads that the parent hasn't taken in yet
+//! ```
+//!
+//! Reports wake the parent: the program that runs threads (the [`ThreadHost`]) starts a parent turn with them, or the
+//! parent's running turn takes them in before its next model call. A note that the person wrote in a thread doesn't
+//! wake the parent; it is added to the parent's next turn. Each turn of the parent starts with one status line per
+//! thread when anything changed since it last saw them, so the parent knows where its threads stand without keeping
+//! every report.
+//!
+//! Threads share the parent's working folder; the parent is told not to give two threads the same files. (A worktree
+//! per thread can replace that later: see [`ThreadHost`].)
+
+use crate::catalog::{self, Tier};
+use crate::meter::Meter;
+use crate::plugin::Registry;
+use crate::session::{Meta, Session};
+use crate::tool::{Tool, ToolContext, ToolSpec};
+use crate::util::now;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub const START: &str = "start_thread";
+pub const MESSAGE: &str = "message_thread";
+pub const LIST: &str = "list_threads";
+pub const READ: &str = "read_thread";
+pub const TOOLS: [&str; 4] = [START, MESSAGE, LIST, READ];
+
+/// How a message from the parent starts, so the thread (and anyone reading it) can tell it from the person's.
+pub const FROM_PARENT: &str = "[from the session that started this thread]";
+/// The first line of each report in the parent's transcript: `[thread report] <id> <state> <title>`.
+pub const REPORT_HEAD: &str = "[thread report]";
+/// The start of the note that tells the parent where its threads stand.
+pub const STATUS_NOTE: &str = "[harness] your threads:";
+
+/// Added to a thread's system prompt.
+pub const THREAD_NOTE: &str = "\nYou are a thread: a background session that another session (your parent) started \
+to do one piece of work. Your parent's messages start with \"[from the session that started this thread]\"; any \
+other message is from the person, who can open this thread and write to you. The person's word is final: when it \
+differs from your parent's, do what the person says and mention it in your next reply. Each reply that ends your \
+turn goes to your parent as your report, so end each turn with a short report: what you did, what you found, and \
+anything you need. Other threads may be working in the same folder: change only the files your task is about.\n";
+
+/// What runs threads: the program hosting the session (the app runs them on background threads).
+pub trait ThreadHost: Send + Sync {
+    /// Have `thread` (a session id) take `text` as its next message, in the background: open and run its session if
+    /// it isn't running, or add the message to its running turn. The first message of a new thread is its task.
+    fn send(&self, thread: &str, text: &str) -> anyhow::Result<()>;
+    /// A thread of `parent` sent a report: run a turn of `parent` that takes in its inbox, now or once its running
+    /// turn ends. Nothing to do when the parent is running a turn that takes the inbox in on its own.
+    fn wake(&self, parent: &str);
+}
+
+/// Where a thread stands, from its session's own state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Made, its first turn not started yet.
+    Starting,
+    Working,
+    /// A tool call waits for the person's yes.
+    Waiting,
+    /// Its last turn ended with a reply.
+    Done,
+    /// Stopped by the person (or a limit) before its turn ended.
+    Stopped,
+    Failed,
+}
+
+impl State {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            State::Starting => "starting",
+            State::Working => "working",
+            State::Waiting => "waiting on you",
+            State::Done => "done",
+            State::Stopped => "stopped",
+            State::Failed => "failed",
+        }
+    }
+
+    pub fn of(session: &Session, meta: &Meta) -> State {
+        if session.is_running() {
+            return if session.waiting().is_some() { State::Waiting } else { State::Working };
+        }
+        match meta.status.as_str() {
+            "new" => State::Starting,
+            // A turn that is marked running but holds no lock was cut off when its program stopped.
+            "idle" | "done" => State::Done,
+            "interrupted" | "running" | "stopped_max_turns" | "stopped_max_cost" => State::Stopped,
+            _ => State::Failed,
+        }
+    }
+}
+
+/// The parent's link to one thread.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Link {
+    pub id: String,
+    pub title: String,
+    pub started: f64,
+    /// The parent has read the thread's messages up to this time (journal time).
+    pub read: f64,
+}
+
+/// The threads a session started (`.state/threads.json`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Links {
+    pub threads: Vec<Link>,
+    /// The status note the parent was last given, so it is given again only when something changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub noted: Option<String>,
+}
+
+fn links_path(parent: &Path) -> PathBuf {
+    parent.join(".state").join("threads.json")
+}
+
+impl Links {
+    /// The links of the session in `parent` (empty when it started no threads).
+    pub fn load(parent: &Path) -> Links {
+        std::fs::read(links_path(parent)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    /// Written whole through a temporary file, so a reader never sees half of it. Only the parent's own turn writes
+    /// it (its tools and its status note), so there is one writer.
+    pub fn save(&self, parent: &Path) -> anyhow::Result<()> {
+        let path = links_path(parent);
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(())
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Link> {
+        self.threads.iter().find(|l| l.id == id).or_else(|| {
+            let mut hits = self.threads.iter().filter(|l| !id.is_empty() && l.id.starts_with(id));
+            match (hits.next(), hits.next()) {
+                (Some(l), None) => Some(l),
+                _ => None,
+            }
+        })
+    }
+}
+
+/// Something a thread sent its parent (`.state/inbox.jsonl`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Delivery {
+    pub t: f64,
+    pub thread: String,
+    pub title: String,
+    /// `report` (the thread's turn ended; wakes the parent) or `person` (the person wrote in the thread).
+    pub kind: String,
+    /// The thread's state when it was sent (for a report).
+    #[serde(default)]
+    pub state: String,
+    pub text: String,
+}
+
+impl Delivery {
+    pub fn wakes(&self) -> bool {
+        self.kind == "report"
+    }
+}
+
+fn inbox_path(parent: &Path) -> PathBuf {
+    parent.join(".state").join("inbox.jsonl")
+}
+
+/// Held while the inbox is written or taken, so a report sent while the parent takes its inbox is neither lost nor
+/// read twice.
+fn inbox_lock(parent: &Path) -> Option<std::fs::File> {
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(parent.join(".state").join("inbox.lock"))
+        .ok()?;
+    f.lock().ok()?;
+    Some(f)
+}
+
+/// Add `d` to the inbox of the session in `parent`.
+pub fn deliver(parent: &Path, d: &Delivery) -> anyhow::Result<()> {
+    let _held = inbox_lock(parent);
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(inbox_path(parent))?;
+    writeln!(f, "{}", serde_json::to_string(d)?)?;
+    Ok(())
+}
+
+/// Take everything in the inbox of the session in `parent`, oldest first, leaving it empty.
+pub fn take_inbox(parent: &Path) -> Vec<Delivery> {
+    let _held = inbox_lock(parent);
+    let path = inbox_path(parent);
+    let Ok(raw) = std::fs::read_to_string(&path) else { return vec![] };
+    let _ = std::fs::remove_file(&path);
+    raw.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+/// Whether the inbox of the session in `parent` holds a report (something that wakes it).
+pub fn has_reports(parent: &Path) -> bool {
+    let _held = inbox_lock(parent);
+    std::fs::read_to_string(inbox_path(parent))
+        .map(|raw| raw.lines().filter_map(|l| serde_json::from_str::<Delivery>(l).ok()).any(|d| d.wakes()))
+        .unwrap_or(false)
+}
+
+/// The text of one report, as the parent's transcript holds it.
+pub fn report_text(d: &Delivery) -> String {
+    format!("{REPORT_HEAD} {} {} {}\n{}", d.thread, d.state, d.title, d.text.trim())
+}
+
+/// A parent's report entry read back: thread id, state, title and text (for displays).
+pub fn parse_reports(text: &str) -> Vec<(String, String, String, String)> {
+    let mut out: Vec<(String, String, String, String)> = vec![];
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix(REPORT_HEAD) {
+            let mut parts = rest.trim().splitn(2, ' ');
+            let id = parts.next().unwrap_or("").to_string();
+            let rest = parts.next().unwrap_or("");
+            // The state can be two words ("waiting on you").
+            let (state, title) = [State::Waiting, State::Starting, State::Working, State::Done, State::Stopped, State::Failed]
+                .iter()
+                .find_map(|s| rest.strip_prefix(s.as_str()).map(|t| (s.as_str().to_string(), t.trim().to_string())))
+                .unwrap_or_else(|| (String::new(), rest.trim().to_string()));
+            out.push((id, state, title, String::new()));
+        } else if let Some(last) = out.last_mut() {
+            if !last.3.is_empty() {
+                last.3.push('\n');
+            }
+            last.3.push_str(line);
+        }
+    }
+    out
+}
+
+/// The sessions root a session's folder is in.
+fn root_of(session_dir: &Path) -> PathBuf {
+    session_dir.parent().map(Path::to_path_buf).unwrap_or_else(Session::root)
+}
+
+/// A thread's session, by id, next to its parent's.
+fn thread_session(parent_dir: &Path, id: &str) -> Option<(Session, Meta)> {
+    let s = Session::find_exact(&root_of(parent_dir), id)?;
+    let m = s.load_meta().ok()?;
+    Some((s, m))
+}
+
+/// One thread as the parent's tools and the app show it.
+#[derive(Clone, Debug, Serialize)]
+pub struct Info {
+    pub id: String,
+    pub title: String,
+    pub state: State,
+    pub started: f64,
+    pub updated: f64,
+    /// The start of its last report.
+    pub last: Option<String>,
+    /// Messages the parent hasn't read (the thread's and the person's).
+    pub unread: usize,
+    /// What it waits on the person for, when it does.
+    pub waiting: Option<crate::session::Waiting>,
+    pub cost: Option<f64>,
+}
+
+/// The threads the session in `parent` started, oldest first.
+pub fn list(parent: &Path) -> Vec<Info> {
+    let links = Links::load(parent);
+    links
+        .threads
+        .iter()
+        .filter_map(|l| {
+            let (s, m) = thread_session(parent, &l.id)?;
+            // What the parent wrote itself isn't news to it.
+            let unread = messages(&s, l.read).iter().filter(|m| m.from != "parent").count();
+            Some(Info {
+                id: l.id.clone(),
+                title: m.title.clone().unwrap_or_else(|| l.title.clone()),
+                state: State::of(&s, &m),
+                started: l.started,
+                updated: m.updated,
+                last: m.last_reply.clone(),
+                unread,
+                waiting: s.waiting(),
+                cost: m.meter.cost_known.then_some(m.meter.cost_usd),
+            })
+        })
+        .collect()
+}
+
+/// A message of a thread, as [`READ`] shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub t: f64,
+    /// `parent`, `person` or `thread`.
+    pub from: &'static str,
+    pub text: String,
+}
+
+/// The thread's messages after time `after`: its task, what the parent and the person wrote, and its replies (not
+/// its tool calls). Read from its journal, which compaction leaves alone.
+pub fn messages(s: &Session, after: f64) -> Vec<Message> {
+    let mut out = vec![];
+    let Ok(raw) = std::fs::read_to_string(s.journal_path()) else { return out };
+    let mut first = true;
+    for line in raw.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let t = v["t"].as_f64().unwrap_or(0.0);
+        let kind = v["kind"].as_str().unwrap_or("");
+        let (from, text) = match kind {
+            "start" if first => {
+                first = false;
+                let task = std::fs::read_to_string(s.task_path()).unwrap_or_default();
+                ("parent", task.strip_prefix(FROM_PARENT).unwrap_or(&task).trim().to_string())
+            }
+            "user" | "steer" => {
+                let text = v["text"].as_str().unwrap_or("").to_string();
+                match text.strip_prefix(FROM_PARENT) {
+                    Some(rest) => ("parent", rest.trim().to_string()),
+                    None => ("person", text),
+                }
+            }
+            "assistant" => ("thread", v["text"].as_str().unwrap_or("").to_string()),
+            _ => continue,
+        };
+        if t > after && !text.trim().is_empty() {
+            out.push(Message { t, from, text });
+        }
+    }
+    out
+}
+
+/// The status note for a parent, when its threads' state changed since it was last given one (and records it as
+/// given). None when nothing changed or it has no threads.
+pub fn status_note(parent: &Path) -> Option<String> {
+    let mut links = Links::load(parent);
+    if links.threads.is_empty() {
+        return None;
+    }
+    let mut lines = vec![STATUS_NOTE.to_string()];
+    for i in list(parent) {
+        let last = i.last.as_deref().map(|l| format!(": {}", one_line(l, 120))).unwrap_or_default();
+        let unread = if i.unread > 0 { format!(", {} unread", i.unread) } else { String::new() };
+        lines.push(format!("- \"{}\" ({}): {}{unread}{last}", i.title, i.id, i.state.as_str()));
+    }
+    let note = lines.join("\n");
+    if links.noted.as_deref() == Some(note.as_str()) {
+        return None;
+    }
+    links.noted = Some(note.clone());
+    let _ = links.save(parent);
+    Some(note)
+}
+
+/// Forget the status note given last, so the next turn gets one again (after compaction took it out).
+pub fn forget_status_note(parent: &Path) {
+    let mut links = Links::load(parent);
+    if links.noted.take().is_some() {
+        let _ = links.save(parent);
+    }
+}
+
+fn one_line(text: &str, max: usize) -> String {
+    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        flat
+    } else {
+        format!("{}…", flat.chars().take(max).collect::<String>())
+    }
+}
+
+/// What a thread's turn ending sends its parent: its reply as a report (which wakes the parent), and the start of the
+/// reply kept in its meta. `meta` is the thread's.
+pub fn report(thread: &Session, meta: &mut Meta, state: State, reply: &str) -> Option<String> {
+    let parent = meta.thread_of.clone()?;
+    let parent_dir = root_of(&thread.dir).join(&parent);
+    if !parent_dir.is_dir() {
+        return None;
+    }
+    let text = if reply.trim().is_empty() { "(the thread's turn ended without a reply)".to_string() } else { reply.to_string() };
+    meta.last_reply = Some(text.chars().take(500).collect());
+    let d = Delivery {
+        t: now(),
+        thread: meta.session_id.clone(),
+        title: meta.title.clone().unwrap_or_default(),
+        kind: "report".into(),
+        state: state.as_str().into(),
+        text,
+    };
+    deliver(&parent_dir, &d).ok()?;
+    Some(parent)
+}
+
+/// The person wrote `text` in a thread: tell its parent with its next turn (without waking it).
+pub fn note_person_message(thread: &Session, meta: &Meta, text: &str) {
+    let Some(parent) = &meta.thread_of else { return };
+    let parent_dir = root_of(&thread.dir).join(parent);
+    if !parent_dir.is_dir() {
+        return;
+    }
+    let d = Delivery {
+        t: now(),
+        thread: meta.session_id.clone(),
+        title: meta.title.clone().unwrap_or_default(),
+        kind: "person".into(),
+        state: String::new(),
+        text: one_line(text, 400),
+    };
+    let _ = deliver(&parent_dir, &d);
+}
+
+/// The meters of the threads the session in `parent` started (to count their spending as the parent's). `skip`: a
+/// thread to leave out.
+pub fn thread_meters(parent: &Path, skip: Option<&str>) -> Vec<Meter> {
+    Links::load(parent)
+        .threads
+        .iter()
+        .filter(|l| Some(l.id.as_str()) != skip)
+        .filter_map(|l| thread_session(parent, &l.id).map(|(_, m)| m.meter))
+        .collect()
+}
+
+/// Give the parent the thread tools when `threads` is on, the program hosts threads and the session isn't a thread
+/// itself; take them away otherwise.
+pub fn install(registry: &mut Registry, config: &crate::Config, meta: &Meta) {
+    for name in TOOLS {
+        registry.remove_tool(name);
+    }
+    let Some(host) = registry.thread_host() else { return };
+    if !config.threads || meta.thread_of.is_some() {
+        return;
+    }
+    let tiers = catalog::tiers_summary(config, &registry.provider_names());
+    let shared = Arc::new(Shared { host, registry: registry.clone(), tiers });
+    registry.add_tool(Arc::new(StartTool(shared.clone())));
+    registry.add_tool(Arc::new(MessageTool(shared.clone())));
+    registry.add_tool(Arc::new(ListTool));
+    registry.add_tool(Arc::new(ReadTool));
+}
+
+struct Shared {
+    host: Arc<dyn ThreadHost>,
+    /// The registry threads' models are looked up in.
+    registry: Registry,
+    tiers: String,
+}
+
+struct StartTool(Arc<Shared>);
+struct MessageTool(Arc<Shared>);
+struct ListTool;
+struct ReadTool;
+
+fn parent_meta(ctx: &ToolContext<'_>) -> Result<Meta, String> {
+    Session::open(ctx.session_dir).and_then(|s| s.load_meta()).map_err(|e| format!("could not read this session: {e:#}"))
+}
+
+/// Make a thread of the session in `ctx` (its session folder, link and prompt), without starting it. Returns its id.
+pub fn create(ctx: &ToolContext<'_>, registry: &Registry, title: &str, tier: Option<Tier>) -> Result<String, String> {
+    let parent = parent_meta(ctx)?;
+    if parent.thread_of.is_some() {
+        return Err("a thread can't start threads; only the session that started it can".into());
+    }
+    let mut config = match tier {
+        Some(t) => {
+            let choice = catalog::resolve_tier(ctx.config, t, &registry.provider_names());
+            let mut c = catalog::subagent_config(ctx.config, &choice);
+            c.subagents = ctx.config.subagents;
+            c
+        }
+        None => ctx.config.clone(),
+    };
+    config.threads = false;
+    config.workdir = Some(ctx.workdir.to_path_buf());
+    let root = root_of(ctx.session_dir);
+    let s = Session::create_with(&root, ctx.workdir, &config, true).map_err(|e| format!("could not make the thread's session: {e:#}"))?;
+    let prompt = std::fs::read_to_string(s.prompt_path()).unwrap_or_default();
+    std::fs::write(s.prompt_path(), format!("{prompt}{THREAD_NOTE}")).map_err(|e| e.to_string())?;
+    let title = crate::title::tidy(title).unwrap_or_else(|| "Thread".into());
+    let meta = s.load_meta().map_err(|e| e.to_string())?;
+    let id = meta.session_id.clone();
+    s.save_meta(&Meta {
+        thread_of: Some(parent.session_id.clone()),
+        project: parent.project.clone(),
+        title: Some(title.clone()),
+        title_by: crate::title::TitleSource::Model,
+        ..meta
+    })
+    .map_err(|e| e.to_string())?;
+    let mut links = Links::load(ctx.session_dir);
+    let t = now();
+    links.threads.push(Link { id: id.clone(), title, started: t, read: t });
+    links.save(ctx.session_dir).map_err(|e| format!("could not record the thread: {e:#}"))?;
+    Ok(id)
+}
+
+fn arg<'a>(args: &'a Value, key: &str) -> &'a str {
+    args.get(key).and_then(Value::as_str).unwrap_or("").trim()
+}
+
+/// The parent's link to the thread `id` names (its own threads only).
+fn own_link(ctx: &ToolContext<'_>, id: &str) -> Result<Link, String> {
+    Links::load(ctx.session_dir)
+        .find(id)
+        .cloned()
+        .ok_or_else(|| format!("no thread {id:?} of this session; {LIST} shows its threads"))
+}
+
+impl Tool for StartTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: START.into(),
+            description: format!(
+                "Start a thread: a background session that works on a task while you go on with the person. Use a \
+                 thread for work the person may want to follow, steer or come back to (a feature, an investigation, \
+                 a long fix); use `subagent` instead for a quick job inside this turn whose answer is all you need. \
+                 The thread gets your tools and working folder but none of this conversation, so write the task to \
+                 stand alone. It reports back when each of its turns ends: its report arrives as a message and you \
+                 continue then; don't wait or poll for it. The person can open a thread and write to it; their word \
+                 wins over yours. Threads share this working folder, so never give two threads the same files. \
+                 `tier` picks the model as for subagents (left out: this session's model). Current tiers: {}.",
+                self.0.tiers
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "A short name for the thread, a few words."},
+                    "task": {"type": "string", "description": "The whole task, written for someone who hasn't seen this conversation: what to do, where, which files are its own, and what to report."},
+                    "tier": {"type": "string", "enum": ["fast", "standard", "deep"], "description": "Which model runs it (optional)."}
+                },
+                "required": ["title", "task"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let task = arg(args, "task");
+        if task.is_empty() {
+            return Err(format!("{START}: `task` is empty; no thread was started"));
+        }
+        let tier = match arg(args, "tier") {
+            "" => None,
+            t => Some(Tier::parse(t).ok_or_else(|| format!("{START}: unknown tier {t:?}; use fast, standard or deep"))?),
+        };
+        let id = create(ctx, &self.0.registry, arg(args, "title"), tier).map_err(|e| format!("{START}: {e}"))?;
+        self.0.host.send(&id, &format!("{FROM_PARENT}\n{task}")).map_err(|e| format!("{START}: the thread {id} was made but couldn't start: {e:#}"))?;
+        Ok(format!(
+            "Started thread {id}. It works in the background and its report arrives as a message when its turn ends; \
+             carry on meanwhile."
+        ))
+    }
+}
+
+impl Tool for MessageTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: MESSAGE.into(),
+            description: format!(
+                "Send a message to one of your threads: more work, an answer to its question, or a change of plan. A \
+                 thread that is working takes it in before its next step; one that finished starts a new turn with \
+                 it. Its next report comes back as a message. Threads are named by the id {START} gave."
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The thread's id."},
+                    "message": {"type": "string"}
+                },
+                "required": ["id", "message"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let link = own_link(ctx, arg(args, "id")).map_err(|e| format!("{MESSAGE}: {e}"))?;
+        let message = arg(args, "message");
+        if message.is_empty() {
+            return Err(format!("{MESSAGE}: `message` is empty; nothing was sent"));
+        }
+        self.0
+            .host
+            .send(&link.id, &format!("{FROM_PARENT}\n{message}"))
+            .map_err(|e| format!("{MESSAGE}: couldn't send to {}: {e:#}", link.id))?;
+        Ok(format!("Sent to thread \"{}\" ({}). Its report will arrive as a message.", link.title, link.id))
+    }
+}
+
+impl Tool for ListTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: LIST.into(),
+            description: "List the threads this session started: each one's id, title, state (starting, working, \
+                          waiting on you, done, stopped, failed), messages you haven't read and the start of its last \
+                          report."
+                .into(),
+            parameters: json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    fn call(&self, _args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let all = list(ctx.session_dir);
+        if all.is_empty() {
+            return Ok("This session has started no threads.".into());
+        }
+        let lines: Vec<String> = all
+            .iter()
+            .map(|i| {
+                let last = i.last.as_deref().map(|l| format!("\n  last report: {}", one_line(l, 300))).unwrap_or_default();
+                let waiting = i.waiting.as_ref().map(|w| format!(" (asks to run {}: {})", w.tool, w.what)).unwrap_or_default();
+                format!("- {} \"{}\": {}{waiting}, {} unread{last}", i.id, i.title, i.state.as_str(), i.unread)
+            })
+            .collect();
+        Ok(lines.join("\n"))
+    }
+}
+
+impl Tool for ReadTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: READ.into(),
+            description: "Read one of your threads: the messages since you last read it (its replies, and what you and the \
+                 person wrote to it), not its tool calls. Set `all` to read it from the start. Reports already \
+                 reach you as messages, so read a thread only when you need more than its report."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The thread's id."},
+                    "all": {"type": "boolean", "description": "Read every message, not only the unread ones."}
+                },
+                "required": ["id"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let link = own_link(ctx, arg(args, "id")).map_err(|e| format!("{READ}: {e}"))?;
+        let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
+        let (s, m) = thread_session(ctx.session_dir, &link.id).ok_or_else(|| format!("{READ}: thread {} is gone", link.id))?;
+        let msgs = messages(&s, if all { 0.0 } else { link.read });
+        let state = State::of(&s, &m);
+        let mut out = format!(
+            "Thread \"{}\" ({}), {}. {} message(s){}:",
+            link.title,
+            link.id,
+            state.as_str(),
+            msgs.len(),
+            if all { "" } else { " since you last read it" }
+        );
+        for msg in &msgs {
+            let who = match msg.from {
+                "parent" => "you",
+                "person" => "the person",
+                _ => "thread",
+            };
+            out.push_str(&format!("\n\n[{who}]\n{}", msg.text.trim()));
+        }
+        if let Some(last) = msgs.last() {
+            let mut links = Links::load(ctx.session_dir);
+            if let Some(l) = links.threads.iter_mut().find(|l| l.id == link.id) {
+                l.read = l.read.max(last.t);
+            }
+            let _ = links.save(ctx.session_dir);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_read_back() {
+        let d = Delivery {
+            t: 1.0,
+            thread: "abc".into(),
+            title: "Fix the login".into(),
+            kind: "report".into(),
+            state: State::Waiting.as_str().into(),
+            text: "line one\nline two".into(),
+        };
+        let both = format!("{}\n\n{}", report_text(&d), report_text(&Delivery { state: "done".into(), ..d.clone() }));
+        let r = parse_reports(&both);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].0, "abc");
+        assert_eq!(r[0].1, "waiting on you");
+        assert_eq!(r[0].2, "Fix the login");
+        assert_eq!(r[0].3.trim(), "line one\nline two");
+        assert_eq!(r[1].1, "done");
+    }
+
+    #[test]
+    fn inbox_is_taken_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".state")).unwrap();
+        let d = |kind: &str| Delivery { t: 1.0, thread: "t".into(), title: "x".into(), kind: kind.into(), state: String::new(), text: "hi".into() };
+        deliver(dir.path(), &d("person")).unwrap();
+        assert!(!has_reports(dir.path()));
+        deliver(dir.path(), &d("report")).unwrap();
+        assert!(has_reports(dir.path()));
+        let got = take_inbox(dir.path());
+        assert_eq!(got.len(), 2);
+        assert!(take_inbox(dir.path()).is_empty());
+    }
+}

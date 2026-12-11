@@ -2,6 +2,7 @@
 
 use leeway_core::agent::COMPACTED_NOTE;
 use leeway_core::item::{Item, Part};
+use leeway_core::thread;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -11,6 +12,10 @@ use serde_json::Value;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Entry {
     User { text: String },
+    /// A message from the session that started this thread (see [`leeway_core::thread`]).
+    FromParent { text: String },
+    /// A report from one of the session's threads: its id, state and title, and what it said.
+    Report { thread: String, state: String, title: String, text: String },
     Assistant { text: String },
     /// The model's readable reasoning (thinking text, or a summary of it), where the provider gave one.
     Thinking { text: String },
@@ -53,6 +58,22 @@ fn strip_context(text: &str) -> &str {
     text
 }
 
+/// A message as the person sees it: theirs, or the parent session's in a thread.
+fn user_entry(text: String) -> Entry {
+    match text.strip_prefix(thread::FROM_PARENT) {
+        Some(rest) => Entry::FromParent { text: rest.trim_start().to_string() },
+        None => Entry::User { text },
+    }
+}
+
+/// The reports in a message of `[thread report]` blocks.
+pub fn reports(text: &str) -> Vec<Entry> {
+    thread::parse_reports(text)
+        .into_iter()
+        .map(|(thread, state, title, text)| Entry::Report { thread, state, title, text: text.trim().to_string() })
+        .collect()
+}
+
 /// The entries to show for `items`, and the last status line in them.
 pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
     let mut out: Vec<Entry> = Vec::new();
@@ -77,7 +98,14 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
                 if images > 0 {
                     text.push_str(&format!("\n[{images} image(s) attached]"));
                 }
-                out.push(Entry::User { text });
+                out.push(user_entry(text));
+                if let Some(Entry::User { text }) = out.last() {
+                    if text.starts_with(thread::REPORT_HEAD) {
+                        let text = text.clone();
+                        out.pop();
+                        out.extend(reports(&text));
+                    }
+                }
             }
             Item::Assistant { text } => out.push(Entry::Assistant { text: text.clone() }),
             Item::ToolCall { call_id, name, arguments } => {

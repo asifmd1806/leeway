@@ -753,6 +753,7 @@ pub fn subagent_config(parent: &Config, choice: &TierChoice) -> Config {
         c.reasoning_effort = Some(e.clone());
     }
     c.subagents = false;
+    c.threads = false;
     c.compaction = parent.compaction.clone();
     c
 }

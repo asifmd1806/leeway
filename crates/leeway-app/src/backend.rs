@@ -9,7 +9,8 @@ use crate::scheduler::Scheduler;
 use crate::schedules::{self as sched, Schedules};
 use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::terminals::{Buffer, TerminalInfo};
-use crate::worker::{self, AppGate, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
+use crate::pool::{Open, Pool};
+use crate::worker::{self, Cmd, RegistryFn, Start};
 use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
@@ -28,7 +29,6 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -249,6 +249,38 @@ pub struct SessionRow {
     pub schedule: Option<String>,
     /// The session it was forked from, for a fork: the sidebar lists it under that one.
     pub forked_from: Option<String>,
+    /// How many threads it started (see [`leeway_core::thread`]). Threads themselves are listed only when asked for.
+    pub threads: usize,
+    /// A tool call of the session, or of one of its threads, waits for the person's approval.
+    pub waiting: bool,
+}
+
+/// The session header's threads list (see [`Backend::session_threads`]).
+#[derive(Serialize)]
+pub struct SessionThreads {
+    /// The session that started this one, for a thread.
+    pub parent: Option<ForkParent>,
+    /// The threads this session started, oldest first.
+    pub threads: Vec<leeway_core::thread::Info>,
+}
+
+/// A tool call waiting for the person's approval (see [`Backend::waiting_on_you`]).
+#[derive(Serialize)]
+pub struct WaitingItem {
+    /// The session it waits in.
+    pub session: String,
+    pub title: Option<String>,
+    /// The session that started it, for a thread.
+    pub thread_of: Option<ForkParent>,
+    /// The schedule, by name, for a scheduled run.
+    pub schedule: Option<String>,
+    /// The schedule's id, for a scheduled run.
+    pub schedule_id: Option<String>,
+    pub tool: String,
+    /// The call in a few words: its description or command.
+    pub what: String,
+    pub reason: Option<String>,
+    pub since: f64,
 }
 
 /// A project as the window lists it: the project, and how many sessions it has.
@@ -300,6 +332,9 @@ pub struct SessionQuery {
     /// Include archived sessions (each row says whether it is).
     #[serde(default)]
     pub include_archived: bool,
+    /// Include threads (sessions another session started), which the sidebar shows under their session instead.
+    #[serde(default)]
+    pub include_threads: bool,
     pub limit: Option<usize>,
 }
 
@@ -331,6 +366,12 @@ pub struct Opened {
     pub permission: String,
     /// The session it was forked from, for a fork.
     pub forked_from: Option<ForkParent>,
+    /// The session that started it, for a thread (see [`leeway_core::thread`]).
+    pub thread_of: Option<ForkParent>,
+    /// A turn is running: the session was still at work in the background when it was opened.
+    pub busy: bool,
+    /// The tool call waiting for the person's approval, as an `approval` event, when one waits.
+    pub asking: Option<Value>,
 }
 
 /// The session a fork was made from, as its header names it.
@@ -495,26 +536,12 @@ pub struct ReviewComment {
     pub body: String,
 }
 
-struct Open {
-    id: u64,
-    tx: Sender<Cmd>,
-    shared: Arc<Shared>,
-    workdir: PathBuf,
-    /// The session's source folders, which the review panel may also read.
-    sources: Vec<PathBuf>,
-    workbenches: Vec<String>,
-    /// The session's project, by id.
-    project: Option<String>,
-    /// The settings the session started with, for its slash menu.
-    config: Box<Config>,
-}
-
 /// How long a walk of a folder serves the message box's @ menu before the folder is walked again.
 const WALK_FRESH: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub struct Backend {
-    open: Mutex<Option<Open>>,
-    next_id: AtomicU64,
+    /// The open session, and those running in the background (see [`crate::pool`]).
+    pool: Arc<Pool>,
     approve: Arc<std::sync::atomic::AtomicU8>,
     suggest: Arc<AtomicBool>,
     titles: Arc<AtomicBool>,
@@ -673,12 +700,14 @@ impl Backend {
         keys.apply();
         let settings = DesktopSettings::load(&home()).normalized();
         sandbox_for_new_installs();
+        let approve = Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8()));
+        let suggest = Arc::new(AtomicBool::new(settings.session.suggestions));
+        let titles = Arc::new(AtomicBool::new(settings.session.titles));
         let backend = Backend {
-            open: Mutex::new(None),
-            next_id: AtomicU64::new(0),
-            approve: Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8())),
-            suggest: Arc::new(AtomicBool::new(settings.session.suggestions)),
-            titles: Arc::new(AtomicBool::new(settings.session.titles)),
+            pool: Pool::new(registry.clone(), sink.clone(), approve.clone(), suggest.clone(), titles.clone()),
+            approve,
+            suggest,
+            titles,
             keys: Mutex::new(keys),
             signing_in: Arc::new(AtomicBool::new(false)),
             mcp_signing_in: Arc::new(Mutex::new(None)),
@@ -869,6 +898,7 @@ impl Backend {
             .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w))
             .filter(|(_, m)| q.project.as_ref().is_none_or(|p| m.project.as_ref() == Some(p)))
             .filter(|(_, m)| q.include_archived || !store.is_archived(&m.session_id))
+            .filter(|(_, m)| q.include_threads || m.thread_of.is_none())
             .collect();
         // Pinned sessions first; each part stays newest first (the sort is stable).
         found.sort_by_key(|(_, m)| !store.is_pinned(&m.session_id));
@@ -876,6 +906,8 @@ impl Backend {
             .into_iter()
             .take(q.limit.unwrap_or(200))
             .map(|(s, m)| SessionRow {
+                threads: leeway_core::thread::Links::load(&s.dir).threads.len(),
+                waiting: s.waiting().is_some() || leeway_core::thread::list(&s.dir).iter().any(|t| t.waiting.is_some()),
                 running: s.is_running(),
                 unseen: s.unseen(&m),
                 archived: store.is_archived(&m.session_id),
@@ -912,7 +944,8 @@ impl Backend {
         projects
             .into_iter()
             .map(|p| {
-                let mine: Vec<_> = sessions.iter().filter(|(_, m)| m.project.as_ref() == Some(&p.id)).collect();
+                let mine: Vec<_> =
+                    sessions.iter().filter(|(_, m)| m.project.as_ref() == Some(&p.id) && m.thread_of.is_none()).collect();
                 let archived = mine.iter().filter(|(_, m)| store.is_archived(&m.session_id)).count();
                 let newest = mine.iter().map(|(_, m)| m.updated).fold(p.updated, f64::max);
                 ProjectRow { chats: mine.len() - archived, archived_chats: archived, last_active: newest, project: p }
@@ -1018,7 +1051,7 @@ impl Backend {
     }
 
     fn open_session_id(&self) -> Option<String> {
-        let open = self.open.lock().ok()?;
+        let open = self.pool.open.lock().ok()?;
         let id = open.as_ref()?.shared.session_id.lock().ok()?.clone();
         id
     }
@@ -1093,8 +1126,11 @@ impl Backend {
     pub fn delete_session(&self, id: &str) -> Res<()> {
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
+        if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
+            return Err("a turn is still running; stop it before deleting the session".into());
+        }
         {
-            let mut open = self.open.lock().map_err(err)?;
+            let mut open = self.pool.open.lock().map_err(err)?;
             let is_open = open.as_ref().is_some_and(|o| {
                 o.shared.session_id.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(sid.as_str())
             });
@@ -1115,41 +1151,11 @@ impl Backend {
         })
     }
 
-    /// The registry a session gets: the host's, plus the app's hook and permission gate.
-    fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
-        let base = self.registry.clone();
-        Arc::new(move |config: &Config, cwd: &Path| {
-            let mut r = base(config, cwd, Use::Session)?;
-            r.add_hook(Arc::new(AppHook { shared: shared.clone() }));
-            r.set_gate(Arc::new(AppGate { shared: shared.clone() }));
-            Ok(r)
-        })
-    }
-
-    /// Replace the open session: the old one is interrupted and its thread ends after its current step.
+    /// Open a session in the window: `start` gets the registry its worker uses. The session open before keeps
+    /// running in the background while its turn runs (see [`Pool::show`]).
     fn install(&self, start: impl FnOnce(&RegistryFn) -> Res<(Start, Opened)>) -> Res<Opened> {
-        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
-        let sink = self.sink.clone();
-        let emit: worker::Emit = Arc::new(move |ev: UiEvent| {
-            let mut v = serde_json::to_value(&ev).unwrap_or(Value::Null);
-            if let Some(o) = v.as_object_mut() {
-                o.insert("worker".into(), id.into());
-            }
-            sink(v);
-        });
-        let shared = Arc::new(Shared {
-            cancel: Mutex::new(None),
-            pending: Mutex::new(None),
-            approve: self.approve.clone(),
-            mode: Mutex::new(None),
-            suggest: self.suggest.clone(),
-            titles: self.titles.clone(),
-            busy: AtomicBool::new(false),
-            activity: Mutex::new(None),
-            session_id: Mutex::new(None),
-            emit,
-        });
-        let make = self.registry_fn(shared.clone());
+        let (id, shared) = self.pool.shared();
+        let make = self.pool.registry_fn(shared.clone());
         let (st, mut opened) = start(&make)?;
         let config = Box::new(match &st {
             Start::New { config, .. } => (**config).clone(),
@@ -1159,12 +1165,7 @@ impl Backend {
         opened.permission = shared.mode().as_str().to_string();
         *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
         let tx = worker::spawn(st, shared.clone(), make);
-        let mut open = self.open.lock().map_err(err)?;
-        if let Some(old) = open.take() {
-            old.shared.interrupt();
-            old.shared.answer(false);
-        }
-        *open = Some(Open {
+        self.pool.show(Open {
             id,
             tx,
             shared,
@@ -1232,10 +1233,13 @@ impl Backend {
                 source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
                 forked_from: None,
+                thread_of: None,
+                busy: false,
+                asking: None,
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
-        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
             *open.shared.activity.lock().map_err(err)? = preview;
         }
         Ok(opened)
@@ -1280,7 +1284,7 @@ impl Backend {
     /// The open session's activity report (see [`leeway_core::activity`]): its instruction files, memory, folders
     /// and context use. Updated after every turn; the window also hears each update as an `activity` event.
     pub fn session_activity(&self) -> Res<Value> {
-        let open = self.open.lock().map_err(err)?;
+        let open = self.pool.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
         let a = open.shared.activity.lock().map_err(err)?;
         Ok(a.clone().unwrap_or(Value::Null))
@@ -1290,7 +1294,7 @@ impl Backend {
     /// [`leeway_core::spend`]), for the header after the limits change. During a turn the window hears each update as
     /// a `spend` event; this reads the meter saved with the session, so it can lag a turn's last calls.
     pub fn session_spend(&self) -> Res<leeway_core::spend::SpendReport> {
-        let id = match self.open.lock().map_err(err)?.as_ref() {
+        let id = match self.pool.open.lock().map_err(err)?.as_ref() {
             Some(open) => open.shared.session_id.lock().map_err(err)?.clone(),
             None => None,
         };
@@ -1321,7 +1325,7 @@ impl Backend {
             let dir = activity["memory"]["dir"].as_str().filter(|d| !d.is_empty()).ok_or_else(|| "memory is off for this session".to_string())?;
             leeway_core::activity::write_memory_file(Path::new(dir), rel, text)?;
             let files = serde_json::to_value(leeway_core::activity::memory_files(Path::new(dir))).map_err(err)?;
-            if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+            if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
                 if let Some(a) = open.shared.activity.lock().map_err(err)?.as_mut() {
                     a["memory"]["files"] = files;
                 }
@@ -1370,7 +1374,7 @@ impl Backend {
 
     /// The open session's folders: its working folder, then its source folders. The review panel reads only these.
     pub(crate) fn session_folders(&self) -> Res<Vec<PathBuf>> {
-        let open = self.open.lock().map_err(err)?;
+        let open = self.pool.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
         let mut out = vec![open.workdir.clone()];
         out.extend(open.sources.iter().filter(|s| **s != open.workdir).cloned());
@@ -1387,7 +1391,7 @@ impl Backend {
     /// on whichever computer they are, or the session's working folder and source folders.
     fn file_roots(&self) -> Res<Vec<crate::files::Root>> {
         let (workdir, project) = {
-            let open = self.open.lock().map_err(err)?;
+            let open = self.pool.open.lock().map_err(err)?;
             let open = open.as_ref().ok_or("no session is open")?;
             (open.workdir.clone(), open.project.clone())
         };
@@ -1518,7 +1522,7 @@ impl Backend {
 
     /// The open session's workbenches, with their panels and starters, for the right side of the window.
     pub fn session_workbench_list(&self) -> Res<Vec<WorkbenchInfo>> {
-        let open = self.open.lock().map_err(err)?;
+        let open = self.pool.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
         Ok(open
             .workbenches
@@ -1531,7 +1535,7 @@ impl Backend {
     /// Run one of an open session's workbench panels and return what it prints (JSON for one of the built-in views).
     pub fn workbench_panel(&self, name: &str, panel: &str) -> Res<Value> {
         let (workdir, session) = {
-            let open = self.open.lock().map_err(err)?;
+            let open = self.pool.open.lock().map_err(err)?;
             let open = open.as_ref().ok_or("no session is open")?;
             if !open.workbenches.iter().any(|n| n == name) {
                 return Err(format!("this session does not use the {name} workbench"));
@@ -1555,6 +1559,21 @@ impl Backend {
             }
         }
         let store = Projects::load(&project::default_path()).unwrap_or_default();
+        // A session still at work (in the background, or open and asked for again) is shown as it runs.
+        let sid = session.load_meta().map_err(err)?.session_id;
+        if let Some(o) = self.pool.take_bg(&sid) {
+            let opened = self.live_opened(&session, &o, &store)?;
+            self.pool.show(o);
+            return Ok(opened);
+        }
+        {
+            let open = self.pool.open.lock().map_err(err)?;
+            if let Some(o) = open.as_ref().filter(|o| o.session_id().as_deref() == Some(sid.as_str())) {
+                if o.shared.busy.load(Ordering::SeqCst) {
+                    return self.live_opened(&session, o, &store);
+                }
+            }
+        }
         self.install(|make| {
             let agent = worker::open_agent(session, make).map_err(|e| format!("{e:#}"))?;
             let (history, meter) = worker::snapshot(&agent);
@@ -1579,8 +1598,109 @@ impl Backend {
                 source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
                 forked_from: ForkParent::of(agent.meta.forked_from.as_deref()),
+                thread_of: ForkParent::of(agent.meta.thread_of.as_deref()),
+                busy: false,
+                asking: None,
             };
             Ok((Start::Resume(Box::new(agent)), opened))
+        })
+    }
+
+    /// The threads session `id` started, with their state and last report, and the session that started it, for
+    /// a thread.
+    pub fn session_threads(&self, id: &str) -> Res<SessionThreads> {
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let meta = session.load_meta().map_err(err)?;
+        Ok(SessionThreads {
+            parent: ForkParent::of(meta.thread_of.as_deref()),
+            threads: leeway_core::thread::list(&session.dir),
+        })
+    }
+
+    /// Every tool call waiting for the person's approval: in sessions and threads (run by this window or another)
+    /// and in scheduled runs. Oldest first.
+    pub fn waiting_on_you(&self) -> Res<Vec<WaitingItem>> {
+        let mut out = vec![];
+        for (s, m) in Session::list(&Session::root()) {
+            let Some(w) = s.waiting() else { continue };
+            out.push(WaitingItem {
+                session: m.session_id,
+                title: m.title,
+                thread_of: ForkParent::of(m.thread_of.as_deref()),
+                schedule: None,
+                schedule_id: None,
+                tool: w.tool,
+                what: w.what,
+                reason: w.reason,
+                since: w.since,
+            });
+        }
+        let file = Schedules::load(&sched::default_path()).unwrap_or_default();
+        for sch in &file.schedules {
+            for r in sch.runs.iter().filter(|r| r.status == "running") {
+                let (Some(w), Some(sid)) = (&r.waiting, &r.session) else { continue };
+                let title = Session::find_exact(&Session::root(), sid).and_then(|s| s.load_meta().ok()).and_then(|m| m.title);
+                out.push(WaitingItem {
+                    session: sid.clone(),
+                    title,
+                    thread_of: None,
+                    schedule: Some(sch.name.clone()),
+                    schedule_id: Some(sch.id.clone()),
+                    tool: w.tool.clone(),
+                    what: w.what.clone(),
+                    reason: w.reason.clone(),
+                    since: w.since,
+                });
+            }
+        }
+        out.sort_by(|a, b| a.since.total_cmp(&b.since));
+        Ok(out)
+    }
+
+    /// Stop the turn running in session `id`, open in the window or in the background. Returns whether one ran here.
+    pub fn stop_session(&self, id: &str) -> Res<bool> {
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        Ok(match self.pool.live(&sid) {
+            Some((_, shared)) if shared.busy.load(Ordering::SeqCst) => {
+                shared.interrupt();
+                true
+            }
+            _ => false,
+        })
+    }
+
+    /// What the window shows for `session`, whose worker `o` is live: its transcript as saved so far (the rest
+    /// arrives as the worker's events), and the approval prompt if one waits.
+    fn live_opened(&self, session: &Session, o: &Open, store: &Projects) -> Res<Opened> {
+        let meta = session.load_meta().map_err(err)?;
+        let items = session.items().map_err(err)?;
+        let (history, last) = crate::history::entries(&items);
+        let config = &o.config;
+        let sid = &meta.session_id;
+        Ok(Opened {
+            worker: o.id,
+            session_id: Some(sid.clone()),
+            title: meta.title.clone(),
+            workdir: o.workdir.display().to_string(),
+            provider: config.provider.clone(),
+            model: config.model.clone(),
+            history,
+            meter: last.unwrap_or_else(|| meta.meter.status_line(config.context_window, meta.meter.elapsed_s)),
+            transcript: Some(session.transcript_path().display().to_string()),
+            project: meta.project.clone(),
+            title_by: meta.title_by,
+            pinned: store.is_pinned(sid),
+            archived: store.is_archived(sid),
+            view: store.view_of(sid).map(str::to_string),
+            workbenches: o.workbenches.clone(),
+            models: self.model_choices(&config.provider, &config.model, &o.workdir),
+            source_dirs: o.sources.iter().map(|d| d.display().to_string()).collect(),
+            permission: o.shared.mode().as_str().to_string(),
+            forked_from: ForkParent::of(meta.forked_from.as_deref()),
+            thread_of: ForkParent::of(meta.thread_of.as_deref()),
+            busy: o.shared.busy.load(Ordering::SeqCst),
+            asking: o.shared.asking.lock().map_err(err)?.clone(),
         })
     }
 
@@ -1933,7 +2053,7 @@ impl Backend {
 
     /// Hand `cmd` to the open session, unless a turn is running.
     fn command(&self, cmd: Cmd) -> Res<()> {
-        let open = self.open.lock().map_err(err)?;
+        let open = self.pool.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
         if open.shared.busy.swap(true, Ordering::SeqCst) {
             return Err("a turn is still running; wait for it or press Stop".into());
@@ -1959,7 +2079,7 @@ impl Backend {
     pub fn set_permission(&self, mode: &str) -> Res<String> {
         let m = leeway_core::permission::Mode::parse(mode)
             .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
-        let open = self.open.lock().map_err(err)?;
+        let open = self.pool.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
         *open.shared.mode.lock().map_err(err)? = Some(m);
         Ok(open.shared.mode().as_str().to_string())
@@ -1969,7 +2089,7 @@ impl Backend {
     /// commands (as `/name`, which [`leeway_core::skills::slash_prompt`] turns into an ask to follow the skill).
     pub fn slash_commands(&self) -> Res<Value> {
         let (config, workdir) = {
-            let open = self.open.lock().map_err(err)?;
+            let open = self.pool.open.lock().map_err(err)?;
             let open = open.as_ref().ok_or("no session is open")?;
             (open.config.clone(), open.workdir.clone())
         };
@@ -2001,7 +2121,7 @@ impl Backend {
 
     /// Stop the current turn: a running command is killed and the turn ends after the current model call.
     pub fn interrupt(&self) -> Res<()> {
-        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
             open.shared.interrupt();
         }
         Ok(())
@@ -2009,7 +2129,7 @@ impl Backend {
 
     /// Allow or decline the tool call waiting for approval.
     pub fn answer_approval(&self, worker: u64, allow: bool) -> Res<bool> {
-        let open = self.open.lock().map_err(err)?;
+        let open = self.pool.open.lock().map_err(err)?;
         match open.as_ref() {
             Some(o) if o.id == worker => Ok(o.shared.answer(allow)),
             _ => Ok(false),
@@ -2127,7 +2247,7 @@ impl Backend {
     /// The review store of `workdir`'s repository (one of the open session's folders), or of the session's working
     /// folder; with the session's id and project, which a new thread records.
     fn reviews(&self, workdir: Option<&str>) -> Res<(Reviews, Option<String>, Option<String>)> {
-        let open = self.open.lock().map_err(err)?;
+        let open = self.pool.open.lock().map_err(err)?;
         let o = open.as_ref().ok_or("no session is open")?;
         let session = o.shared.session_id.lock().map_err(err)?.clone();
         let activity = o.shared.activity.lock().map_err(err)?.clone().unwrap_or(Value::Null);
@@ -2263,7 +2383,7 @@ impl Backend {
 
     /// A fork is refused while a turn runs in the open session: the transcript is still being written.
     fn not_busy(&self) -> Res<()> {
-        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
             if open.shared.busy.load(Ordering::SeqCst) {
                 return Err("a turn is still running; wait for it or press Stop, then fork".into());
             }
@@ -2323,7 +2443,7 @@ impl Backend {
             let p = store.find(id).map_err(err)?;
             return Ok((p.workdir.place(), p.name.clone(), Some(p.id.clone())));
         }
-        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+        if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
             let place = HostPlace::local(&open.workdir);
             let title = place.name();
             return Ok((place, title, None));
@@ -2565,6 +2685,9 @@ impl Backend {
             "delete_session" => out(self.delete_session(&arg::<Id>(&args)?.id)?),
             "running_sessions" => out(self.running_sessions()),
             "mark_seen" => out(self.mark_seen(&arg::<Id>(&args)?.id)?),
+            "session_threads" => out(self.session_threads(&arg::<Id>(&args)?.id)?),
+            "waiting_on_you" => out(self.waiting_on_you()?),
+            "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
             "create_project" => out(self.create_project(arg(&args)?)?),
             "update_project" => {

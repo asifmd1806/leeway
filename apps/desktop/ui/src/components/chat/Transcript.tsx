@@ -1,4 +1,5 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, CornerDownRight, Split } from "lucide-react";
+import { threadState } from "@/components/shell/Threads";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Mark } from "@/components/shell/Mark";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,8 @@ import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, PlainText } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
-import { answerApproval, useApp, useDetail, type Item, type ReasoningItem, type TextItem, type ToolItem } from "@/store/app";
+import { answerApproval, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
+import { useThreads } from "@/store/threads";
 import { toast } from "@/store/toast";
 import { MessageActions, ReplyActions } from "./ReplyActions";
 
@@ -19,7 +21,7 @@ function layout(items: Item[], detail: Detail): Block[] {
   const out: Block[] = [];
   for (const it of items) {
     if (RANK[detail] < RANK[it.level]) continue; // kept, and drawn when the view allows
-    if (it.kind === "tool" && detail !== "verbose") {
+    if (it.kind === "tool" && detail !== "verbose" && it.name !== START_THREAD) {
       const last = out[out.length - 1];
       if (last?.kind === "group") last.tools.push(it);
       else out.push({ kind: "group", id: it.id, tools: [it] });
@@ -30,10 +32,14 @@ function layout(items: Item[], detail: Detail): Block[] {
 
 // Each of the person's messages: its number, counted from 0 (the fork before it needs it). A summary that compaction
 // left in the transcript reads as a message too, and is counted but gets no actions.
+// A message from the session that started a thread, and the reports of threads that came in together, count as one
+// message each, as they do in the saved transcript.
+const startsTurn = (it: Item) => it.kind === "user" || it.kind === "from_parent" || (it.kind === "report" && it.first);
+
 function messageNumbers(items: Item[]) {
   const map = new Map<number, number>();
   let n = 0;
-  for (const it of items) if (it.kind === "user") map.set(it.id, n++);
+  for (const it of items) if (startsTurn(it)) map.set(it.id, n++);
   return map;
 }
 
@@ -41,7 +47,7 @@ function messageNumbers(items: Item[]) {
 function replyTurns(items: Item[], busy: boolean) {
   const turns: { message: string; last: TextItem | null }[] = [];
   for (const it of items) {
-    if (it.kind === "user") turns.push({ message: it.text, last: null });
+    if (startsTurn(it)) turns.push({ message: "text" in it ? it.text : "", last: null });
     else if (it.kind === "assistant" && !it.streaming && it.text.trim() && turns.length) turns[turns.length - 1].last = it;
   }
   const map = new Map<number, { turn: number; message: string }>();
@@ -158,6 +164,10 @@ function Message({ item, detail, reply, number }: { item: Item; detail: Detail; 
           {number !== undefined && !item.text.startsWith("[harness]") && <MessageActions text={item.text} number={number} />}
         </div>
       );
+    case "from_parent":
+      return <FromParent text={item.text} />;
+    case "report":
+      return <Report item={item} />;
     case "assistant":
       return (
         <div
@@ -190,8 +200,65 @@ function Message({ item, detail, reply, number }: { item: Item; detail: Detail; 
     case "reasoning":
       return <Reasoning item={item} />;
     case "tool":
-      return <ToolCard tool={item} detail={detail} />;
+      return item.name === START_THREAD ? <ThreadStarted tool={item} detail={detail} /> : <ToolCard tool={item} detail={detail} />;
   }
+}
+
+const START_THREAD = "start_thread";
+
+// In a thread, a message from the session that started it: the task, or more work.
+function FromParent({ text }: { text: string }) {
+  const parent = useApp((s) => s.threadOf);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <span className="flex items-center gap-1 font-ui text-[11.5px] font-medium text-text-3">
+        <CornerDownRight className="size-3" />
+        From {parent?.title || "the chat that started this thread"}
+      </span>
+      <div className="max-w-[85%] whitespace-pre-wrap rounded-[14px_14px_14px_4px] border border-dashed border-border-strong bg-surface px-4 py-2.5 [overflow-wrap:anywhere]">
+        <PlainText text={text} />
+      </div>
+    </div>
+  );
+}
+
+// A thread's report, as it came back to this session.
+function Report({ item }: { item: ReportItem }) {
+  return (
+    <div className="overflow-hidden rounded-md border border-border font-ui">
+      <div className="flex items-center gap-2 border-b border-border bg-surface px-3 py-2 text-[13px]">
+        <Split className="size-3.5 shrink-0 text-text-3" />
+        <span className="shrink-0 text-text-3">Report from</span>
+        <span className="min-w-0 truncate font-semibold">{item.title}</span>
+        <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", item.state === "waiting" && "font-semibold text-text")}>{threadState(item.state)}</span>
+        <Button size="sm" variant="ghost" onClick={() => void resume(item.thread).catch(() => {})}>
+          Open
+        </Button>
+      </div>
+      <div className="px-3.5 py-2.5 font-chat text-[calc(var(--size-chat)*.95)]">
+        <Markdown text={item.text} />
+      </div>
+    </div>
+  );
+}
+
+// The session started a thread: one row for it, with its state now, to open it.
+function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
+  const id = /Started thread (\S+?)\./.exec(tool.output || "")?.[1];
+  const info = useThreads((s) => s.threads.find((t) => t.id === id));
+  if (!id || !tool.ok) return <ToolCard tool={tool} detail={detail} />;
+  const title = info?.title || (tool.args as { title?: string } | null)?.title || id;
+  return (
+    <div className="flex items-center gap-2.5 rounded-md border border-border px-3 py-2 font-ui text-[13px]">
+      <Split className="size-3.5 shrink-0 text-text-3" />
+      <span className="shrink-0 text-text-3">Started a thread</span>
+      <span className="min-w-0 truncate font-semibold">{title}</span>
+      {info && <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", info.state === "waiting" && "font-semibold text-text")}>{threadState(info.state)}</span>}
+      <Button size="sm" variant="ghost" className={cn(!info && "ml-auto")} onClick={() => void resume(id).catch(() => {})}>
+        Open
+      </Button>
+    </div>
+  );
 }
 
 function Chevron({ open }: { open: boolean }) {

@@ -257,6 +257,8 @@ export interface SessionRow {
   schedule?: string | null;
   /** The session it was forked from, for a fork: the sidebar lists it under that one. */
   forked_from?: string | null;
+  threads?: number; // how many threads it started
+  waiting?: boolean; // a tool call of it or of one of its threads waits for the person
 }
 
 // ---- scheduled sessions (Backend::schedules) ------------------------------------------------------------------------
@@ -340,8 +342,12 @@ export interface ModelChoice {
 }
 
 export interface HistoryEntry {
-  kind: "user" | "assistant" | "thinking" | "note" | "status" | "tool";
+  kind: "user" | "from_parent" | "report" | "assistant" | "thinking" | "note" | "status" | "tool";
   text?: string;
+  // A thread's report: the thread's id, state and title.
+  thread?: string;
+  state?: string;
+  title?: string;
   verbose?: boolean;
   name?: string;
   args?: unknown;
@@ -364,6 +370,40 @@ export interface Opened {
   workbenches?: string[];
   permission?: string;
   forked_from?: ForkParent | null;
+  thread_of?: ForkParent | null; // the session that started it, for a thread
+  busy?: boolean; // a turn is running: it was still at work in the background
+  asking?: { tool: string; args: unknown; reason?: string | null } | null; // the tool call waiting for approval
+}
+
+// A thread a session started (Backend::session_threads).
+export type ThreadState = "starting" | "working" | "waiting" | "done" | "stopped" | "failed";
+export interface ThreadInfo {
+  id: string;
+  title: string;
+  state: ThreadState;
+  started: number;
+  updated: number;
+  last?: string | null; // the start of its last report
+  unread: number;
+  waiting?: { tool: string; what: string; reason?: string | null; since: number } | null;
+  cost?: number | null;
+}
+export interface SessionThreads {
+  parent?: ForkParent | null;
+  threads: ThreadInfo[];
+}
+
+// A tool call waiting for the person, in any session, thread or scheduled run (Backend::waiting_on_you).
+export interface WaitingItem {
+  session: string;
+  title?: string | null;
+  thread_of?: ForkParent | null;
+  schedule?: string | null; // the schedule's name, for a scheduled run
+  schedule_id?: string | null;
+  tool: string;
+  what: string;
+  reason?: string | null;
+  since: number;
 }
 
 // The session a fork was made from, as its header names it.
@@ -540,6 +580,7 @@ export type BackendEvent =
   | { kind: "mcp_account"; server: string; error?: string }
   | { kind: "schedules"; schedule?: string; session?: string; status?: string }
   | { kind: "hosts"; hosts: import("@/store/hosts").HostStatus[] }
+  | { kind: "threads" }
   | ({ worker: number } & (
       | { kind: "model_call"; turn: number | string }
       | { kind: "delta"; text: string; reasoning?: boolean }
@@ -548,6 +589,7 @@ export type BackendEvent =
       | { kind: "tool_end"; name: string; ok: boolean; output: string }
       | { kind: "approval"; tool: string; args: unknown; reason?: string | null }
       | { kind: "approval_done" }
+      | { kind: "report"; reports: HistoryEntry[] }
       | { kind: "note"; text: string; verbose?: boolean }
       | { kind: "retry"; attempt: number; wait_s: number; reason: string }
       | { kind: "transcript_edit"; before: number; after: number }

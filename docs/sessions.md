@@ -27,6 +27,9 @@ log/result.md        how the last headless run ended: status, summary and evalua
                      and a process that dies mid-turn leaves no false mark
 .state/seen          when you last had the session open in the desktop or web app; with `replied` in meta.json
                      (when a turn last ended, other than a stop you asked for) it decides the sidebar's green dot
+.state/waiting       the tool call a turn waits on you to approve, while it waits (the apps' "waiting on you" count)
+.state/threads.json  the threads the session started, and how far it has read each (see Threads)
+.state/inbox.jsonl   reports and notes from its threads that the session hasn't taken in yet
 .state/checkpoints/  one checkpoint per message you sent, for undo
 .state/snapshots.git a private git store of the working directory's files, for undo
 ```

@@ -3,6 +3,8 @@
 //!
 //! * [`backend`]: the commands the window calls (open a session, send a message, undo, settings, sign-in).
 //! * [`worker`]: the thread an open session runs on, and the events it sends to the window.
+//! * [`pool`]: the open session's worker and those running in the background (threads, and sessions the person
+//!   left while a turn ran).
 //! * [`bookmarks`]: replies the person bookmarked, across sessions.
 //! * [`files`]: the session's folders for the Dev workbench's Files view, on this computer or another one.
 //! * [`workbenches`]: the workbenches that ship with Leeway, for Settings to install.
@@ -17,6 +19,7 @@ pub mod backend;
 pub mod bookmarks;
 pub use leeway_workbench_shared::files;
 pub mod history;
+pub mod pool;
 pub mod relay;
 pub mod remote;
 pub mod reveal;

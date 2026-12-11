@@ -1,0 +1,130 @@
+use leeway_core::config::Config;
+use leeway_core::item::Item;
+use leeway_core::plugin::Registry;
+use leeway_core::session::Session;
+use leeway_core::testing::{call, reply, ScriptedProvider};
+use leeway_core::thread::{self, ThreadHost};
+use leeway_core::{Agent, RunStatus};
+use serde_json::json;
+use std::sync::{Arc, Mutex};
+
+/// A host that only records what it was asked to do; the test runs the threads itself.
+#[derive(Default)]
+struct Recorder {
+    sent: Mutex<Vec<(String, String)>>,
+    woken: Mutex<Vec<String>>,
+}
+
+impl ThreadHost for Recorder {
+    fn send(&self, thread: &str, text: &str) -> anyhow::Result<()> {
+        self.sent.lock().unwrap().push((thread.into(), text.into()));
+        Ok(())
+    }
+    fn wake(&self, parent: &str) {
+        self.woken.lock().unwrap().push(parent.into());
+    }
+}
+
+fn tool_output(items: &[Item], n: usize) -> String {
+    items
+        .iter()
+        .filter_map(|i| match i {
+            Item::ToolResult { output, .. } => Some(output.clone()),
+            _ => None,
+        })
+        .nth(n)
+        .unwrap()
+}
+
+#[test]
+fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let root = tmp.path().join("sessions");
+    let cfg = Config::layered(&[json!({"provider": "main", "model": "big", "status_line": false})]).unwrap();
+    let host = Arc::new(Recorder::default());
+    let mut reg = Registry::core(&cfg, &work);
+    reg.set_thread_host(host.clone());
+
+    // The parent starts a thread and ends its turn.
+    let parent_model = ScriptedProvider::new(vec![
+        call("c1", "start_thread", json!({"title": "Fix the login", "task": "Make the login form keep the email."})),
+        reply("I started a thread for the login fix."),
+    ]);
+    let ps = Session::create(&root, &work, &cfg).unwrap();
+    let mut parent = Agent::with_provider(cfg.clone(), ps.clone(), reg.clone(), Box::new(parent_model.clone())).unwrap();
+    let names: Vec<String> = parent.tool_specs().into_iter().map(|t| t.name).collect();
+    for t in thread::TOOLS {
+        assert!(names.contains(&t.to_string()), "{t} missing from {names:?}");
+    }
+    let (status, _) = parent.submit("Fix the login and tell me", vec![]).unwrap();
+    assert_eq!(status, RunStatus::Replied);
+    let sent = host.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    let (tid, task) = sent[0].clone();
+    assert_eq!(task, format!("{}\nMake the login form keep the email.", thread::FROM_PARENT));
+    assert!(tool_output(&parent_model.requests()[1], 0).contains(&format!("Started thread {tid}")));
+
+    // The thread is a session of its own, linked to the parent, without the thread tools.
+    let ts = Session::find_exact(&root, &tid).unwrap();
+    let tm = ts.load_meta().unwrap();
+    assert_eq!(tm.thread_of.as_deref(), Some(parent.meta.session_id.as_str()));
+    assert_eq!(tm.title.as_deref(), Some("Fix the login"));
+    let tcfg: Config = serde_json::from_str(&std::fs::read_to_string(ts.config_path()).unwrap()).unwrap();
+    assert!(!tcfg.threads);
+    let thread_model = ScriptedProvider::new(vec![reply("Done: the form keeps the email now (src/login.ts)."), reply("Renamed it.")]);
+    let mut th = Agent::with_provider(tcfg, ts.clone(), reg.clone(), Box::new(thread_model.clone())).unwrap();
+    assert!(th.tool_specs().iter().all(|t| !thread::TOOLS.contains(&t.name.as_str())));
+    assert!(th.prompt().contains("You are a thread"));
+    assert_eq!(thread::list(&ps.dir)[0].state, thread::State::Starting);
+
+    // Its turn ends with a report to the parent, which wakes it.
+    th.submit(&task, vec![]).unwrap();
+    assert_eq!(host.woken.lock().unwrap().as_slice(), &[parent.meta.session_id.clone()]);
+    let info = &thread::list(&ps.dir)[0];
+    assert_eq!(info.state, thread::State::Done);
+    assert!(info.last.as_deref().unwrap().starts_with("Done: the form"));
+    assert_eq!(info.unread, 1);
+
+    // The person writes in the thread: the parent hears of it with its next turn, without being woken.
+    th.submit("Also rename the field to email_address", vec![]).unwrap();
+    assert_eq!(host.woken.lock().unwrap().len(), 2, "a turn after the person's message still reports");
+
+    // The parent's wake turn gets the reports as a message, with a status note.
+    parent_model_push(&parent_model, vec![reply("The login fix is done.")]);
+    let woke = parent.wake().unwrap().expect("there were reports");
+    assert_eq!(woke.0, RunStatus::Replied);
+    let reqs = parent_model.requests();
+    let last = reqs.last().unwrap();
+    let texts: Vec<String> = last.iter().map(|i| i.text()).collect();
+    let reports = texts.iter().find(|t| t.starts_with(thread::REPORT_HEAD)).expect("reports in the request");
+    assert_eq!(thread::parse_reports(reports).len(), 2);
+    assert!(texts.iter().any(|t| t.contains("the person wrote in your thread") && t.contains("email_address")));
+    assert!(texts.iter().any(|t| t.contains(thread::STATUS_NOTE)));
+    // Nothing left: another wake does nothing.
+    assert!(parent.wake().unwrap().is_none());
+
+    // read_thread shows the unread messages once, then nothing new.
+    parent_model_push(
+        &parent_model,
+        vec![call("r1", "read_thread", json!({"id": tid})), call("r2", "read_thread", json!({"id": tid})), reply("ok")],
+    );
+    parent.submit("what did it say?", vec![]).unwrap();
+    let reqs = parent_model.requests();
+    let first = tool_output(reqs.last().unwrap(), 1);
+    assert!(first.contains("[thread]\nDone: the form") && first.contains("[the person]\nAlso rename"), "{first}");
+    let second = tool_output(reqs.last().unwrap(), 2);
+    assert!(second.contains("0 message(s)"), "{second}");
+
+    // The thread's spending counts against the parent's limit, and the parent's against the thread's.
+    let family = parent.family_meter();
+    assert!(family.cost_usd >= parent.meta.meter.cost_usd);
+    assert_eq!(family.input_tokens, parent.meta.meter.input_tokens + th.meta.meter.input_tokens);
+    assert_eq!(th.family_meter().input_tokens, family.input_tokens);
+}
+
+fn parent_model_push(p: &ScriptedProvider, more: Vec<Result<leeway_core::Response, leeway_core::ProviderError>>) {
+    p.push(more);
+}

@@ -7,7 +7,8 @@
 mod shellpath;
 
 use leeway_app::backend::{
-    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ProviderEdit, ReviewList, SessionQuery, SessionRow,
+    AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ProviderEdit, ReviewList, SessionQuery, SessionRow, SessionThreads,
+    WaitingItem,
 };
 use leeway_app::bookmarks::Bookmark;
 use leeway_app::settings::DesktopSettings;
@@ -55,9 +56,16 @@ fn list_sessions(
     workdir: Option<String>,
     project: Option<String>,
     include_archived: Option<bool>,
+    include_threads: Option<bool>,
     limit: Option<usize>,
 ) -> Vec<SessionRow> {
-    backend.query_sessions(SessionQuery { workdir, project, include_archived: include_archived.unwrap_or(false), limit })
+    backend.query_sessions(SessionQuery {
+        workdir,
+        project,
+        include_archived: include_archived.unwrap_or(false),
+        include_threads: include_threads.unwrap_or(false),
+        limit,
+    })
 }
 
 /// Start a new session in `workdir`, or in a project's working folder. Nothing is written until the first message
@@ -413,6 +421,24 @@ fn compact(backend: State<'_, Backend>) -> Res<()> {
     backend.compact()
 }
 
+/// The threads a session started, and the session that started it, for a thread.
+#[tauri::command]
+fn session_threads(backend: State<'_, Backend>, id: String) -> Res<SessionThreads> {
+    backend.session_threads(&id)
+}
+
+/// Every tool call waiting for the person's approval, in sessions, threads and scheduled runs.
+#[tauri::command]
+fn waiting_on_you(backend: State<'_, Backend>) -> Res<Vec<WaitingItem>> {
+    backend.waiting_on_you()
+}
+
+/// Stop the turn running in a session, open or in the background.
+#[tauri::command]
+fn stop_session(backend: State<'_, Backend>, id: String) -> Res<bool> {
+    backend.stop_session(&id)
+}
+
 /// Stop the current turn: a running command is killed and the turn ends after the current model call.
 #[tauri::command]
 fn interrupt(backend: State<'_, Backend>) -> Res<()> {
@@ -478,6 +504,13 @@ fn terminal_list(backend: State<'_, Backend>) -> Res<Vec<TerminalInfo>> {
 #[tauri::command]
 fn terminal_buffer(backend: State<'_, Backend>, id: u64) -> Res<Buffer> {
     backend.terminal_buffer(id)
+}
+
+/// Show a system notification (a tool call waiting on the person).
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) -> Res<()> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -549,6 +582,7 @@ fn main() {
     backend.start_hosts();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(backend)
         .setup(move |app| {
             let _ = handle.set(app.handle().clone());
@@ -558,6 +592,10 @@ fn main() {
             get_app_info,
             save_settings,
             list_sessions,
+            session_threads,
+            waiting_on_you,
+            stop_session,
+            notify,
             new_session,
             archive_session,
             rename_session,

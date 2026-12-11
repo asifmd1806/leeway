@@ -7,6 +7,7 @@ import type { SettingsPane } from "@/store/app";
 export interface SectionInfo {
   id: SettingsPane;
   title: string;
+  /** A line under the section's title; empty for none. */
   help: string;
   icon: LucideIcon;
 }
@@ -32,7 +33,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
     group: "Extensions",
     items: [
       { id: "plugins", title: "Plugins", help: "Marketplaces, the plugins installed from them, and Leeway's own plugins.", icon: Puzzle },
-      { id: "mcp", title: "MCP servers", help: "The MCP servers sessions connect to, and signing in to those that need it.", icon: Plug },
+      { id: "mcp", title: "MCP servers", help: "", icon: Plug },
       { id: "workbenches", title: "Workbenches", help: "Tools, skills and side panels for one kind of work.", icon: LayoutPanelLeft },
     ],
   },

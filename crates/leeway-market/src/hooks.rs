@@ -121,7 +121,9 @@ impl PluginHooks {
         for r in self.rules_for(event, subject) {
             match run_handler(&r.handler, payload, cwd, &self.vars) {
                 Outcome::Block(reason) => return Some(reason),
-                Outcome::Failed(e) => eprintln!("leeway: {} {event} hook ({}): {e}", self.label, r.handler.shown()),
+                Outcome::Failed(e) => {
+                    tracing::warn!(target: "hook", plugin = %self.label, event = %event, handler = %r.handler.shown(), "{} {event} hook ({}): {e}", self.label, r.handler.shown())
+                }
                 Outcome::Ok => {}
             }
         }

@@ -1,0 +1,18 @@
+[package]
+name = "leeway-log"
+description = "Leeway's app log: one JSON line per event in ~/.leeway/logs, with secrets taken out, kept for a set number of days"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+jiff.workspace = true
+leeway-core.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "json", "env-filter", "registry", "ansi"] }
+
+[dev-dependencies]
+tempfile.workspace = true

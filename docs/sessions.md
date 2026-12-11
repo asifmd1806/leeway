@@ -148,3 +148,21 @@ The summary the model gave.
 The same status, summary and evaluations go to the journal as a `finish` event. Because every run leaves its task,
 transcript, journal and scores on disk, runs can be compared, or fed to other tools that improve skills,
 environments or evaluators. See [Extending](extending.md#environment-and-evaluator).
+
+## The app log
+
+What Leeway itself runs into, outside any one session's transcript, goes to `~/.leeway/logs/leeway-YYYY-MM-DD.jsonl`,
+a file per day, one JSON object per line: an MCP server that didn't start (and the lines it wrote to its standard
+error, at most 60 a minute), a workbench or hook that failed, a scheduled run that couldn't start, the window's own
+errors, and a crash with its backtrace. Each line has `timestamp` (UTC), `level`, `target` (the part of Leeway:
+`mcp`, `scheduler`, `workbench`, `hook`, `ui`, `panic`, `secrets`, `backend`), `message` and fields such as `server`
+or `session`.
+
+- Saved keys, environment variables whose names end in `_KEY`, `_TOKEN`, `_SECRET`, `_PASSWORD` or `_PASSPHRASE`,
+  and common token shapes (`sk-…`, `Bearer …`, `ghp_…`) are taken out before a line is written.
+- The level is `info`. Starting Leeway with `--debug` (the CLI, `leeway serve` or the desktop app) writes debug lines
+  too, and `LEEWAY_LOG` (the same syntax as `RUST_LOG`, such as `LEEWAY_LOG=debug` or `LEEWAY_LOG=info,mcp=debug`)
+  wins over both.
+- Files are kept 14 days unless Settings says otherwise, and the folder is held under 100 MB.
+- The CLI and `leeway serve` still print warnings and errors on standard error as before.
+- `leeway logs` reads it. Settings > Session > Logs and telemetry sets how many days are kept.

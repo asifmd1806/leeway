@@ -103,6 +103,26 @@ export function SessionPane() {
           ]}
         />
       </Setting>
+      <Setting label="Logs and telemetry">
+        <Check name="traces">Keep a trace of each session</Check>
+        <div className="mt-1.5 flex items-center gap-3">
+          <label htmlFor="s-log-keep" className="text-[13px] font-medium">
+            Keep logs for
+          </label>
+          <FormSelect<Form>
+            id="s-log-keep"
+            name="log_keep"
+            className="w-[200px] max-w-full"
+            options={[
+              { value: "3", label: "3 days" },
+              { value: "7", label: "7 days" },
+              { value: "14", label: "14 days" },
+              { value: "30", label: "30 days" },
+              { value: "90", label: "90 days" },
+            ]}
+          />
+        </div>
+      </Setting>
     </div>
   );
 }

@@ -87,12 +87,13 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
         if purpose == Use::Session && !servers.is_empty() {
             let c = leeway_mcp::connect(&servers, cwd);
             if let Err(e) = c.register(&mut r, &config.mcp_mode) {
-                eprintln!("leeway: {e}");
+                tracing::warn!(target: "mcp", "{e}");
             }
             leeway_mcp::search::add_search_tool(&mut r, Some(&c), config);
             if !c.failures.is_empty() {
-                let failed: Vec<String> = c.failures.iter().map(|f| format!("{}: {}", f.server, f.error)).collect();
-                eprintln!("leeway: MCP servers that did not start: {}", failed.join("; "));
+                for f in &c.failures {
+                    tracing::warn!(target: "mcp", server = %f.server, "MCP server {} did not start: {}", f.server, f.error);
+                }
             }
         }
         Ok(r)
@@ -205,6 +206,8 @@ pub struct AppInfo {
     pub keys: BTreeMap<String, &'static str>,
     /// Where saved keys and sign-ins are kept, and why they can't be read if they can't.
     pub secrets: leeway_secrets::Status,
+    /// The folder the app log's files are in.
+    pub logs_dir: String,
     /// The ChatGPT account, for the `chatgpt` provider.
     pub chatgpt: AccountInfo,
     /// The MCP servers a new session would use, and whether each is signed in.
@@ -595,10 +598,10 @@ pub fn migrate_secrets() {
     match leeway_secrets::Vault::here().migrate() {
         Ok(moved) if !moved.is_empty() => {
             let names: Vec<String> = moved.iter().map(|p| p.display().to_string()).collect();
-            eprintln!("leeway: encrypted the saved keys and sign-ins in {}", names.join(", "));
+            tracing::info!(target: "secrets", "encrypted the saved keys and sign-ins in {}", names.join(", "));
         }
         Ok(_) => {}
-        Err(e) => eprintln!("leeway: saved keys are still unencrypted: {e}"),
+        Err(e) => tracing::warn!(target: "secrets", "saved keys are still unencrypted: {e}"),
     }
 }
 
@@ -675,7 +678,7 @@ pub fn market_plugins(config: &Config) -> Vec<leeway_market::MarketPlugin> {
     for p in leeway_market::Store::default().for_session(&config.project_plugins) {
         match p {
             Ok(p) => out.push(p),
-            Err(e) => eprintln!("leeway: {e}; the session goes on without it"),
+            Err(e) => tracing::warn!(target: "backend", "{e}; the session goes on without it"),
         }
     }
     out
@@ -918,6 +921,7 @@ impl Backend {
                 }
                 st
             },
+            logs_dir: leeway_log::dir().display().to_string(),
             chatgpt: account_info(self.signing_in.load(Ordering::SeqCst)),
             mcp: mcp_info(&mcp_servers(&cfg, &cwd), self.mcp_signing_in.lock().map_err(err)?.as_deref()),
             sandbox: SandboxInfo {
@@ -977,6 +981,7 @@ impl Backend {
             }
         }
         s.save(&home()).map_err(err)?;
+        leeway_log::set_keep_days(s.logs.keep_days);
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
@@ -1551,6 +1556,18 @@ impl Backend {
             return Err(format!("{path} is not one of {}'s folders", p.name));
         }
         crate::reveal::open(&want)
+    }
+
+    /// Something the window ran into (a component that crashed, a command that failed), for the app log.
+    pub fn log_from_ui(&self, level: &str, message: &str, place: Option<&str>) {
+        let message: String = message.chars().take(4000).collect();
+        let place = place.unwrap_or("").chars().take(200).collect::<String>();
+        match level {
+            "error" => tracing::error!(target: "ui", place = %place, "{message}"),
+            "warn" => tracing::warn!(target: "ui", place = %place, "{message}"),
+            "debug" => tracing::debug!(target: "ui", place = %place, "{message}"),
+            _ => tracing::info!(target: "ui", place = %place, "{message}"),
+        }
     }
 
     /// The open session's folders: its working folder, then its source folders. The review panel reads only these.
@@ -3178,6 +3195,17 @@ impl Backend {
                 }
                 let a: Use = arg(&args)?;
                 out(self.use_key_store(&a.mode)?)
+            }
+            "log_message" => {
+                #[derive(Deserialize)]
+                struct Log {
+                    level: String,
+                    message: String,
+                    place: Option<String>,
+                }
+                let a: Log = arg(&args)?;
+                self.log_from_ui(&a.level, &a.message, a.place.as_deref());
+                out(())
             }
             "list_sessions" => out(self.query_sessions(arg(&args)?)),
             "new_session" => {

@@ -125,7 +125,14 @@ export interface Settings {
   sandbox?: SandboxPolicy | null;
   artifacts?: ArtifactPrefs | null;
   panels?: Partial<PanelPrefs>;
+  logs?: LogPrefs;
   [k: string]: unknown;
+}
+
+// Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces.
+export interface LogPrefs {
+  keep_days: number;
+  traces: boolean;
 }
 
 // Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own.

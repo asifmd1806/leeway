@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles/index.css";
 import { applyAppearance, applyWidth, storedLook, storedSession } from "./lib/appearance";
 import { App } from "./App";
+import { onReactError, startAppLog } from "./lib/applog";
 import { start } from "./store/app";
 import { startReviewComments } from "./components/review/comments";
 import { startReviewStore } from "./store/compare";
@@ -14,7 +15,9 @@ import { startArtifacts } from "./store/artifacts";
 applyAppearance(storedLook());
 applyWidth(storedSession());
 
-createRoot(document.getElementById("root")!).render(
+startAppLog();
+
+createRoot(document.getElementById("root")!, { onUncaughtError: onReactError, onCaughtError: onReactError }).render(
   <StrictMode>
     <App />
   </StrictMode>,

@@ -499,8 +499,13 @@ impl Client {
                 let stderr = Arc::new(Mutex::new(String::new()));
                 {
                     let stderr = stderr.clone();
+                    let server = spec.name.clone();
                     std::thread::spawn(move || {
+                        let mut cap = LogCap::default();
                         for line in BufReader::new(stderr_pipe).lines().map_while(Result::ok) {
+                            if let Some(line) = cap.admit(&line) {
+                                tracing::info!(target: "mcp", server = %server, stream = "stderr", "{line}");
+                            }
                             if let Ok(mut s) = stderr.lock() {
                                 if s.len() < 8000 {
                                     s.push_str(&line);
@@ -744,5 +749,63 @@ impl Drop for Client {
                 let _ = c.wait();
             }
         }
+    }
+}
+
+/// What of a server's standard error goes to the app log: lines cut to 1,000 characters, and at most 60 a minute,
+/// with a note when lines were left out.
+#[derive(Default)]
+struct LogCap {
+    window: Option<std::time::Instant>,
+    sent: usize,
+    dropped: usize,
+}
+
+impl LogCap {
+    const PER_MINUTE: usize = 60;
+    const LINE: usize = 1000;
+
+    fn admit(&mut self, line: &str) -> Option<String> {
+        let now = std::time::Instant::now();
+        let mut note = String::new();
+        if self.window.is_none_or(|w| now.duration_since(w).as_secs() >= 60) {
+            if self.dropped > 0 {
+                note = format!("[{} lines left out] ", self.dropped);
+            }
+            self.window = Some(now);
+            self.sent = 0;
+            self.dropped = 0;
+        }
+        if line.trim().is_empty() {
+            return None;
+        }
+        if self.sent >= Self::PER_MINUTE {
+            self.dropped += 1;
+            return None;
+        }
+        self.sent += 1;
+        let mut text = line.chars().take(Self::LINE).collect::<String>();
+        if text.len() < line.len() {
+            text.push('…');
+        }
+        Some(note + &text)
+    }
+}
+
+#[cfg(test)]
+mod log_cap_tests {
+    use super::LogCap;
+
+    #[test]
+    fn long_lines_are_cut_and_a_flood_is_capped() {
+        let mut c = LogCap::default();
+        assert_eq!(c.admit("   "), None);
+        let long = "x".repeat(1500);
+        let cut = c.admit(&long).unwrap();
+        assert_eq!(cut.chars().count(), 1001);
+        assert!(cut.ends_with('…'));
+        let let_in = (0..100).filter(|i| c.admit(&format!("line {i}")).is_some()).count();
+        assert_eq!(let_in, 59);
+        assert_eq!(c.dropped, 41);
     }
 }

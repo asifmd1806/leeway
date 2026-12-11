@@ -66,6 +66,43 @@ pub struct DesktopSettings {
     /// Where a Markdown preview shows (Settings > Workbenches) and whether a new canvas opens the side panel
     /// (Settings > Session). Only the window reads it.
     pub panels: PanelPrefs,
+    /// Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces. The
+    /// CLI, the scheduler and `leeway serve` read it too.
+    pub logs: LogPrefs,
+}
+
+/// Settings > Session > Logs and telemetry (see [`leeway_log`]). The log's level isn't a setting: it is `info`, or `debug` when
+/// the program is started with `--debug` (or `LEEWAY_LOG` says otherwise).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LogPrefs {
+    /// Days of log files kept.
+    pub keep_days: u32,
+    /// Whether sessions keep traces (what the model and tools did, step by step). Off until the person turns it on.
+    pub traces: bool,
+}
+
+impl Default for LogPrefs {
+    fn default() -> LogPrefs {
+        LogPrefs { keep_days: leeway_log::KEEP_DAYS, traces: false }
+    }
+}
+
+impl LogPrefs {
+    pub fn normalized(mut self) -> LogPrefs {
+        self.keep_days = self.keep_days.clamp(1, 365);
+        self
+    }
+
+    /// Start the app log of the program `app` with these settings, at `debug` when it was started with `--debug`.
+    pub fn start_log(&self, app: &str, stderr: bool, debug: bool) {
+        leeway_log::init(leeway_log::Options {
+            app: app.into(),
+            level: Some(if debug { "debug" } else { "info" }.into()),
+            keep_days: Some(self.keep_days),
+            stderr,
+        });
+    }
 }
 
 /// Where the window shows a Markdown file's preview, and whether it opens the side panel on a new canvas.
@@ -363,6 +400,7 @@ impl DesktopSettings {
         self.appearance = self.appearance.normalized();
         self.session = self.session.normalized();
         self.panels = self.panels.normalized();
+        self.logs = self.logs.normalized();
         if let Some(a) = &mut self.artifacts {
             a.copy_max_mb = a.copy_max_mb.min(10_000);
         }
@@ -495,6 +533,7 @@ impl KeyStore {
     /// Hand every key to the providers, in memory.
     pub fn apply(&self) {
         for (name, key) in &self.keys {
+            leeway_log::redact::remember(name, key);
             leeway_providers::http::set_api_key(name, Some(key.clone()));
         }
     }

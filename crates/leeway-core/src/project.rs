@@ -66,6 +66,14 @@ impl Folder {
         }
     }
 
+    /// The computer the folder is on: none for this one, else the SSH host's name (lower case, without user or port).
+    pub fn machine(&self) -> Option<String> {
+        match self {
+            Folder::Local { .. } => None,
+            Folder::Ssh { host, .. } => Some(leeway_host::hosts::host_part(host).to_lowercase()),
+        }
+    }
+
     /// The folder as a place things run in (see [`leeway_host`]).
     pub fn place(&self) -> leeway_host::Place {
         match self {
@@ -332,6 +340,11 @@ impl Projects {
             None => None,
         };
         let workdir = edit.workdir.as_ref().map(Folder::checked).transpose()?;
+        if let Some(w) = &workdir {
+            if w.machine() != self.projects[i].workdir.machine() {
+                anyhow::bail!("A project's computer is picked when the project is created and can't be changed.");
+            }
+        }
         let sources = edit.sources.as_deref().map(Self::checked_sources).transpose()?;
         if let Some(w) = edit.workbench {
             if checked_workbench(w) != self.projects[i].workbench {

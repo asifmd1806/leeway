@@ -3,7 +3,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Folder, GripVertical, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -11,19 +11,23 @@ import { Dialog } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { folderLabel } from "@/lib/format";
-import { invoke } from "@/lib/transport";
-import type { Catalog, Project } from "@/lib/types";
+import { invoke, WEB } from "@/lib/transport";
+import type { Catalog, Folder as FolderSpec, Project } from "@/lib/types";
 import { call, refreshProjects, showPage, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { FormSelect } from "@/components/ui/select";
 import { useKept } from "@/lib/kept";
+import { refreshHosts, useHosts, type HostStatus } from "@/store/hosts";
+import { chooseFolder } from "./FolderBrowser";
 
-// A project: a name, the working folder its sessions start in, the source folders the agent is told about (in the
+// A project: a name, the computer it lives on (this one or an SSH host, picked when it is created), the working folder
+// its sessions start in, the source folders the agent is told about (in the
 // order given; drag to reorder) and the one workbench its new sessions get, or none. The workbench is picked when the
 // project is created and stays: editing shows it and doesn't send it.
 
 const schema = z.object({
   name: z.string().trim().min(1, "Give the project a name."),
+  computer: z.string(),
   workdir: z.string().trim().min(1, "Choose the working folder."),
   sources: z.array(z.object({ path: z.string() })),
   workbench: z.string(),
@@ -31,17 +35,32 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
-// A folder as typed: `host:/path` or `user@host:~/path` (or `ssh://user@host:2222/path`) is a folder on another
-// computer, reached over SSH; anything else is a path on this one. A one-letter host is a Windows drive (C:/src).
+// A folder as typed, on the project's computer (`computer` empty: this one). `host:/path`, `user@host:~/path` or
+// `ssh://user@host:2222/path` names a folder on another computer, as older projects' source folders may; a one-letter
+// host is a Windows drive (C:/src).
 const SSH_URL = /^ssh:\/\/([^/\s]+)(\/.*)$/;
 const SSH_SCP = /^([A-Za-z0-9._%@[\]-]{2,}):(\/.*|~(?:\/.*)?)$/;
-export function toFolder(text: string) {
+export function toFolder(text: string, computer = "") {
   const t = text.trim();
   const url = SSH_URL.exec(t);
   if (url) return { kind: "ssh", host: `ssh://${url[1]}`, path: url[2] };
   const scp = SSH_SCP.exec(t);
   if (scp) return { kind: "ssh", host: scp[1], path: scp[2] };
-  return { kind: "local", path: t };
+  return computer ? { kind: "ssh", host: computer, path: t } : { kind: "local", path: t };
+}
+
+// The computer a folder is on: "" for this one, else its SSH host as the project names it.
+const computerOf = (f: FolderSpec | null | undefined) => (f && f.kind === "ssh" ? f.host || "" : "");
+// A folder as shown in a field: its path, or host:path when it's on another computer than the project's.
+const shownIn = (f: FolderSpec, computer: string) => (computerOf(f) === computer ? f.path : folderLabel(f));
+
+// How a host's connection reads in the computer list.
+function hostState(s: HostStatus | undefined) {
+  if (!s) return "Not connected";
+  if (s.connection === "connected") return s.relay === "running" ? "Connected" : "Connecting";
+  if (s.connection === "connecting") return "Connecting";
+  if (s.connection === "offline") return "Offline";
+  return "Not connected";
 }
 
 export function ProjectDialog() {
@@ -71,12 +90,14 @@ export function ProjectDialog() {
 function ProjectForm({ project: p, section, onDone }: { project: Project | null; section: string | null; onDone: () => void }) {
   const s = useApp.getState();
   const sections = useApp((st) => st.sections);
+  const computer0 = p ? computerOf(p.workdir) : "";
   const form = useForm<Form>({
     resolver: zodResolver(schema),
     defaultValues: {
       name: p ? p.name : "",
-      workdir: p ? folderLabel(p.workdir) : s.workdirInput.trim() || s.info?.settings?.last_workdir || "",
-      sources: (p ? p.sources : []).map((f) => ({ path: folderLabel(f) })),
+      computer: computer0,
+      workdir: p ? p.workdir.path : s.workdirInput.trim() || s.info?.settings?.last_workdir || "",
+      sources: (p ? p.sources : []).map((f) => ({ path: shownIn(f, computer0) })),
       workbench: p?.workbench || "",
       section: (p ? p.section : section) || "",
     },
@@ -86,14 +107,18 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
   const firstError = formState.errors.name?.message || formState.errors.workdir?.message;
 
   const save = handleSubmit(async (f) => {
-    const sources = f.sources.map((x) => x.path.trim()).filter(Boolean).map(toFolder);
+    const sources = f.sources
+      .map((x) => x.path.trim())
+      .filter(Boolean)
+      .map((x) => toFolder(x, f.computer));
+    const workdir = f.computer ? { kind: "ssh", host: f.computer, path: f.workdir.trim() } : { kind: "local", path: f.workdir.trim() };
     // null: no workbench.
     const workbench = f.workbench || null;
     const section = f.section || null;
     try {
       const row = p
-        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: toFolder(f.workdir), sources, section } })
-        : await invoke<Project>("create_project", { name: f.name, workdir: toFolder(f.workdir), sources, workbench, section });
+        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir, sources, section } })
+        : await invoke<Project>("create_project", { name: f.name, workdir, sources, workbench, section });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
       await refreshProjects();
@@ -104,8 +129,8 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
   });
 
   const pickWorkdir = async () => {
-    const dir = await call<string | null>("pick_folder", { start: getValues("workdir").trim() || null, title: "Working folder for the project" }).catch(() => null);
-    if (dir) setValue("workdir", dir);
+    const dir = await pickFolder(getValues("computer"), getValues("workdir"), "Working folder");
+    if (dir) setValue("workdir", dir, { shouldValidate: formState.isSubmitted });
   };
 
   return (
@@ -126,14 +151,18 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
         <span className="font-semibold">Name</span>
         <input className="field" maxLength={100} placeholder="Billing" spellCheck={false} autoComplete="off" autoFocus {...register("name")} />
       </label>
+      <Computer form={form} locked={!!p} />
       <div className="flex flex-col gap-1.5">
         <span className="font-semibold">Working folder</span>
-        <span className="text-[12.5px] text-text-2">
-          Where the project's sessions start: the agent's working directory. For a folder on another computer, write
-          <code className="mx-1">host:/path</code>: its terminals run there over SSH (sessions there aren't supported yet).
-        </span>
+        <span className="text-[12.5px] text-text-2">Where the project's sessions start: the agent's working directory.</span>
         <div className="flex gap-1.5">
-          <input className="field flex-1" placeholder="/path/to/working/folder" spellCheck={false} aria-label="Working folder" {...register("workdir")} />
+          <input
+            className="field flex-1"
+            placeholder={form.watch("computer") ? "~/src/app" : "/path/to/working/folder"}
+            spellCheck={false}
+            aria-label="Working folder"
+            {...register("workdir")}
+          />
           <Tip label="Choose a folder">
             <Button size="icon" aria-label="Choose the working folder" onClick={() => void pickWorkdir()}>
               <Folder />
@@ -155,6 +184,50 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
   );
 }
 
+// A folder on the project's computer: this computer's own folder picker in the desktop app, else Leeway's folder browser
+// (an SSH host's folders, or this computer's from the web app, which can't show the server's picker).
+async function pickFolder(computer: string, start: string, title: string) {
+  if (!computer && !WEB) return call<string | null>("pick_folder", { start: start.trim() || null, title }).catch(() => null);
+  return chooseFolder({ host: computer || null, start, title });
+}
+
+// Where the project lives: this computer or one of the SSH hosts (Settings > SSH hosts). Picked when it's created; a
+// project's sessions, commands and files are on its computer.
+function Computer({ form, locked }: { form: UseFormReturn<Form>; locked: boolean }) {
+  const list = useHosts((s) => s.list);
+  useEffect(() => {
+    void refreshHosts();
+  }, []);
+  const current = form.watch("computer");
+  // Another computer: the folders typed were for the last one.
+  const last = useRef(current);
+  useEffect(() => {
+    if (last.current === current) return;
+    last.current = current;
+    form.setValue("workdir", "");
+    form.setValue("sources", []);
+  }, [current, form]);
+  const rows = list?.hosts || [];
+  const options = [
+    { value: "", label: "This computer" },
+    ...rows.map((h) => ({ value: h.name, label: h.name, hint: hostState(h.status) })),
+  ];
+  if (current && !rows.some((h) => h.name === current)) options.push({ value: current, label: current, hint: "Not in SSH hosts" });
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="font-semibold">Computer</span>
+      <FormSelect<Form>
+        name="computer"
+        control={form.control}
+        label="Computer"
+        disabled={locked}
+        options={options}
+      />
+      {!locked && !rows.length && <span className="text-[12.5px] text-text-2">Settings &gt; SSH hosts adds other computers.</span>}
+    </label>
+  );
+}
+
 function Sources({ form }: { form: UseFormReturn<Form> }) {
   const { control, register, getValues, setValue, setFocus } = form;
   const { fields, append, remove, move } = useFieldArray({ control, name: "sources" });
@@ -166,8 +239,8 @@ function Sources({ form }: { form: UseFormReturn<Form> }) {
     if (from >= 0 && to >= 0) move(from, to);
   };
   const pick = async (i: number) => {
-    const start = getValues(`sources.${i}.path`).trim() || getValues("workdir").trim() || null;
-    const dir = await call<string | null>("pick_folder", { start, title: "Source folder" }).catch(() => null);
+    const start = getValues(`sources.${i}.path`).trim() || getValues("workdir").trim();
+    const dir = await pickFolder(getValues("computer"), start, "Source folder");
     if (dir) setValue(`sources.${i}.path`, dir);
   };
   return (

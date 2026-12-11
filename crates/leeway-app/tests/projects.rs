@@ -55,6 +55,11 @@ fn projects_hold_sessions() {
     assert_eq!(remote["workdir"], ssh);
     let refused = call("new_session", json!({"workdir": "", "project": remote["id"]})).unwrap_err();
     assert!(refused.contains("not supported yet"), "{refused}");
+    // Its folder can move on that computer, not to another one.
+    let moved = call("update_project", json!({"id": remote["id"], "edit": {"workdir": {"kind": "ssh", "host": "box", "path": "/srv/app"}}})).unwrap();
+    assert_eq!(moved["workdir"]["path"], "/srv/app");
+    let refused = call("update_project", json!({"id": remote["id"], "edit": {"workdir": folder(&work)}})).unwrap_err();
+    assert!(refused.contains("computer"), "{refused}");
     assert!(call("create_project", json!({"name": "Bad", "workdir": {"kind": "ssh", "host": "-oProxyCommand=x", "path": "/srv"}})).is_err());
     call("remove_project", json!({"id": remote["id"]})).unwrap();
     let other = call("create_project", json!({"name": "Other", "workdir": folder(&ui)})).unwrap();

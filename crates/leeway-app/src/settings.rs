@@ -62,6 +62,29 @@ pub struct DesktopSettings {
     /// What new sessions keep as artifacts (Settings > Session). None: config.json's own settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<ArtifactPrefs>,
+    /// Where a Markdown preview shows (Settings > Workbenches). Only the window reads it.
+    pub panels: PanelPrefs,
+}
+
+/// Where the window shows a Markdown file's preview.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelPrefs {
+    /// A Markdown file's preview: `side` (beside the editor, in the file's tab) or `tab` (a tab of its own).
+    pub preview: String,
+}
+
+impl Default for PanelPrefs {
+    fn default() -> PanelPrefs {
+        PanelPrefs { preview: "side".into() }
+    }
+}
+
+impl PanelPrefs {
+    pub fn normalized(mut self) -> PanelPrefs {
+        self.preview = one_of(self.preview, &["side", "tab"]);
+        self
+    }
 }
 
 /// What sessions keep as artifacts (see [`leeway_core::artifact`]).
@@ -335,6 +358,7 @@ impl DesktopSettings {
         self.plugins.dedup();
         self.appearance = self.appearance.normalized();
         self.session = self.session.normalized();
+        self.panels = self.panels.normalized();
         if let Some(a) = &mut self.artifacts {
             a.copy_max_mb = a.copy_max_mb.min(10_000);
         }
@@ -617,5 +641,14 @@ mod tests {
         s.model_tiers = Some(t);
         let back: DesktopSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.layer()["model_tiers"]["fast"]["model"], "groq/llama");
+    }
+
+    #[test]
+    fn markdown_preview_is_side_or_tab() {
+        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"preview": "window"}})).unwrap();
+        assert_eq!(s.normalized().panels.preview, "side");
+        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"preview": "tab"}})).unwrap();
+        assert_eq!(s.normalized().panels.preview, "tab");
+        assert_eq!(DesktopSettings::default().panels.preview, "side");
     }
 }

@@ -30,6 +30,7 @@ log/result.md        how the last headless run ended: status, summary and evalua
 .state/waiting       the tool call a turn waits on you to approve, while it waits (the apps' "waiting on you" count)
 .state/threads.json  the threads the session started, and how far it has read each (see Threads)
 .state/inbox.jsonl   reports and notes from its threads that the session hasn't taken in yet
+.state/plan.json     the steps the agent keeps with update_plan (see Plans)
 .state/checkpoints/  one checkpoint per message you sent, for undo
 .state/snapshots.git a private git store of the working directory's files, for undo
 ```

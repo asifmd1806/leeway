@@ -278,6 +278,8 @@ pub struct Info {
     /// What it waits on the person for, when it does.
     pub waiting: Option<crate::session::Waiting>,
     pub cost: Option<f64>,
+    /// How far its plan is, when it keeps one (see [`crate::plan`]).
+    pub plan: Option<crate::plan::Progress>,
 }
 
 /// The threads the session in `parent` started, oldest first.
@@ -300,6 +302,7 @@ pub fn list(parent: &Path) -> Vec<Info> {
                 unread,
                 waiting: s.waiting(),
                 cost: m.meter.cost_known.then_some(m.meter.cost_usd),
+                plan: crate::plan::Plan::load(&s.dir).map(|p| p.progress()),
             })
         })
         .collect()
@@ -623,7 +626,15 @@ impl Tool for ListTool {
             .map(|i| {
                 let last = i.last.as_deref().map(|l| format!("\n  last report: {}", one_line(l, 300))).unwrap_or_default();
                 let waiting = i.waiting.as_ref().map(|w| format!(" (asks to run {}: {})", w.tool, w.what)).unwrap_or_default();
-                format!("- {} \"{}\": {}{waiting}, {} unread{last}", i.id, i.title, i.state.as_str(), i.unread)
+                let plan = i
+                    .plan
+                    .as_ref()
+                    .map(|p| {
+                        let now = p.now.as_deref().map(|n| format!(", now: {}", one_line(n, 120))).unwrap_or_default();
+                        format!(", plan {} of {} done{now}", p.done, p.total)
+                    })
+                    .unwrap_or_default();
+                format!("- {} \"{}\": {}{waiting}{plan}, {} unread{last}", i.id, i.title, i.state.as_str(), i.unread)
             })
             .collect();
         Ok(lines.join("\n"))

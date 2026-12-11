@@ -87,6 +87,19 @@ fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
     assert_eq!(info.state, thread::State::Done);
     assert!(info.last.as_deref().unwrap().starts_with("Done: the form"));
     assert_eq!(info.unread, 1);
+    assert!(info.plan.is_none(), "no plan kept yet");
+    // A thread that keeps a plan shows how far it is, to the parent's tools and the app.
+    leeway_core::plan::Plan::store(
+        &ts.dir,
+        Some(&leeway_core::plan::Plan::parse(&json!({"steps": [
+            {"text": "Find the form", "status": "done"},
+            {"text": "Keep the email", "status": "in_progress"},
+            {"text": "Test it", "status": "pending"}
+        ]})).unwrap()),
+    )
+    .unwrap();
+    let p = thread::list(&ps.dir)[0].plan.clone().expect("progress");
+    assert_eq!((p.done, p.total, p.now.as_deref()), (1, 3, Some("Keep the email")));
 
     // The person writes in the thread: the parent hears of it with its next turn, without being woken.
     th.submit("Also rename the field to email_address", vec![]).unwrap();

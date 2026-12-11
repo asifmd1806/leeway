@@ -3,6 +3,7 @@ import { DropdownMenu } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuHeading, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
+import { PlanMeter } from "@/components/chat/Plan";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import type { ThreadInfo, WaitingItem } from "@/lib/types";
@@ -79,7 +80,14 @@ export function ThreadsButton() {
 
 function ThreadRow({ t }: { t: ThreadInfo }) {
   const live = t.state === "working" || t.state === "starting" || t.state === "waiting";
-  const line = t.waiting ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}` : t.last ? oneLine(t.last) : "";
+  const working = t.state === "working" || t.state === "starting";
+  const line = t.waiting
+    ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}`
+    : working && t.plan?.now
+      ? `Now: ${t.plan.now}`
+      : t.last
+        ? oneLine(t.last)
+        : "";
   return (
     <DropdownMenu.Item
       onSelect={() => void resume(t.id).catch(() => {})}
@@ -94,9 +102,12 @@ function ThreadRow({ t }: { t: ThreadInfo }) {
           <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", t.state === "waiting" && "font-semibold text-text")}>{threadState(t.state)}</span>
         </span>
         {line && <span className="line-clamp-2 text-[12px] leading-snug text-text-2">{line}</span>}
-        <span className="text-[11.5px] text-text-3">
-          {ago(t.updated)}
-          {t.unread ? ` · ${t.unread} unread` : ""}
+        <span className="flex items-center gap-2 text-[11.5px] text-text-3">
+          <span>
+            {ago(t.updated)}
+            {t.unread ? ` · ${t.unread} unread` : ""}
+          </span>
+          {t.plan && <PlanMeter p={t.plan} className="ml-auto" />}
         </span>
       </span>
       {live && (

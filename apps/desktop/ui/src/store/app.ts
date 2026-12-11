@@ -30,6 +30,7 @@ import type {
   ForkParent,
   Opened,
   Deleted,
+  Plan,
   Project,
   Section,
   SessionPrefs,
@@ -123,6 +124,7 @@ export interface AppState {
   title: string | null;
   parent: ForkParent | null; // the session the open one was forked from
   threadOf: ForkParent | null; // the session that started the open one, when it is a thread
+  plan: Plan | null; // the open session's plan (update_plan), shown above the transcript
   pinned: boolean;
   archived: boolean;
   renaming: boolean;
@@ -182,6 +184,7 @@ export const useApp = create<AppState>(() => ({
   title: null,
   parent: null,
   threadOf: null,
+  plan: null,
   pinned: false,
   archived: false,
   renaming: false,
@@ -425,7 +428,7 @@ function setBusy(b: boolean) {
 }
 
 // Events that change what threads and questions wait (the header's threads list, the waiting-on-you counts).
-const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", "idle", "session"]);
+const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", "idle", "session", "plan"]);
 
 // ---- events from the session thread --------------------------------------------------------------------------------
 
@@ -537,6 +540,9 @@ export function onEvent(ev: BackendEvent) {
     case "activity":
       set({ activity: ev.activity });
       break;
+    case "plan":
+      set({ plan: ev.plan && ev.plan.steps.length ? ev.plan : null });
+      break;
     case "model":
       showModel(ev.provider, ev.model);
       break;
@@ -589,6 +595,7 @@ export function showOpened(o: Opened) {
     title: o.title || o.session_id || "New session",
     parent: o.forked_from || null,
     threadOf: o.thread_of || null,
+    plan: o.plan && o.plan.steps.length ? o.plan : null,
     models: o.models || [],
     perm: asPerm(o.permission),
     permOwn: false,

@@ -375,6 +375,8 @@ pub struct Opened {
     pub busy: bool,
     /// The tool call waiting for the person's approval, as an `approval` event, when one waits.
     pub asking: Option<Value>,
+    /// The session's plan, when it keeps one (see [`leeway_core::plan`]); later changes arrive as `plan` events.
+    pub plan: Option<leeway_core::plan::Plan>,
 }
 
 /// The session a fork was made from, as its header names it.
@@ -1245,6 +1247,7 @@ impl Backend {
                 thread_of: None,
                 busy: false,
                 asking: None,
+                plan: None,
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -1610,6 +1613,7 @@ impl Backend {
                 thread_of: ForkParent::of(agent.meta.thread_of.as_deref()),
                 busy: false,
                 asking: None,
+                plan: agent.plan(),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -1710,6 +1714,7 @@ impl Backend {
             thread_of: ForkParent::of(meta.thread_of.as_deref()),
             busy: o.shared.busy.load(Ordering::SeqCst),
             asking: o.shared.asking.lock().map_err(err)?.clone(),
+            plan: leeway_core::plan::Plan::load(&session.dir),
         })
     }
 

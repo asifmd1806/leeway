@@ -90,7 +90,7 @@ above.
 `sandbox` keeps the programs the model starts (bash, plugin command tools, the Dev workbench's test runner) to the
 files and network it allows; see [Security](security.md#the-sandbox) for what it covers. Settings › Sandbox in the
 apps writes it to `~/.leeway/config.json`, and that copy is read before every command, so a change reaches running
-sessions; a project's `config.json` can't loosen it.
+sessions; a project's `config.json` can't loosen it. The pane shows the file lists and network only when Custom is picked.
 
 ```json
 {"sandbox": {"enabled": true, "preset": "workspace"}}

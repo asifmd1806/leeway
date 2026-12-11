@@ -23,6 +23,11 @@ leeway-host = { workspace = true, features = ["pty"] }
 base64.workspace = true
 jiff.workspace = true
 encoding_rs.workspace = true
+# Passwords for SSH hosts in the system's keyring: only the desktop app turns this on (the CLI is a static build).
+keyring = { version = "3.6", optional = true, default-features = false, features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
+
+[features]
+keyring = ["dep:keyring"]
 
 [dev-dependencies]
 tempfile.workspace = true

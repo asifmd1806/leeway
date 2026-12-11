@@ -25,11 +25,38 @@ What works on such a project today:
 - **Sessions** don't run there yet. Starting a chat in the project says so. (The agent's tools would all have to run
   over SSH; that is planned work.)
 
+### Settings > SSH hosts
+
+Settings > SSH hosts lists the computers Leeway knows: the hosts you added there, and every `Host` in your
+`~/.ssh/config` (marked as such). Each row shows the address, whether Leeway is connected, and the state of Leeway's
+**relay** there (the Leeway program that runs that computer's projects): not installed, installing, starting,
+running, stopped or failed. The button on the row does the next thing: **Trust** a host whose key `ssh` doesn't know
+yet, **Connect**, **Install** after a failed install, or **Stop**.
+
+**Add host** asks for a name, the host name or address, the user, the port, how to sign in (a key, with its
+identity file, or a password) and a jump host. Editing a `~/.ssh/config` host keeps only what you change in Leeway;
+the rest still comes from `~/.ssh/config`. Hosts are kept in `~/.leeway/hosts.json`; Leeway also writes
+`~/.leeway/ssh/config` from them and gives it to every `ssh` it runs, with your own `~/.ssh/config` included after
+Leeway's hosts, so a field set in Leeway wins and everything else is as `ssh` would do it without Leeway.
+
+A **password** is kept in the system's keyring (the macOS Keychain, Windows Credential Manager, or the Secret Service
+on Linux), never in a file; `ssh` gets it from the app itself, which it runs as its password program, and only for
+that host's own password prompt. Only the desktop app keeps passwords; `leeway serve` asks you to use a key.
+
+Every host you added, and every host a project's folder is on, is **connected when the app starts**, each on its
+own, so a slow or unreachable host never holds up another, a local project or the window. When the relay isn't on
+that computer, the computer downloads it (the same release as your app, from GitHub releases, or from the address
+under **Relay > Download from**, with `{version}` for the version). When a connection drops, Leeway tries again after
+a pause that grows from 2 seconds to a minute. Some failures wait for you instead: a host key to trust, a refused
+sign-in (fix the password or key, then Connect), a key that changed (sort out `known_hosts` yourself), a failed
+install (Install).
+
 ### How Leeway reaches it
 
 Leeway runs the `ssh` program that is already on your computer (OpenSSH; on Windows it ships with Windows 10 and
 later as an optional feature). So everything you have set up for `ssh` applies: `~/.ssh/config` and its `Host`
-aliases, keys, the SSH agent, `ProxyJump`, known hosts. Leeway never asks for, sees or stores a password:
+aliases, keys, the SSH agent, `ProxyJump`, known hosts. Apart from passwords saved in Settings > SSH hosts (above),
+Leeway never asks for, sees or stores a password:
 
 - A **terminal** is interactive, so if `ssh` needs a password or a key's passphrase, it asks in the terminal, and you
   type it there, as you would in any terminal.
@@ -129,3 +156,25 @@ with a running byte count so a reloaded view can join its buffer and the live st
 commands are `terminal_open {project?, cols, rows}`, `terminal_write {id, data}`, `terminal_resize {id, cols, rows}`,
 `terminal_close {id}`, `terminal_list` and `terminal_buffer {id}`, the same in the desktop app (Tauri commands) and
 the web app (`POST /api/<command>`, events on `/api/events`).
+
+### SSH hosts and the relay
+
+- `leeway_host::hosts`: `~/.leeway/hosts.json` (`HostsFile`, `HostEntry`, `HostRow`), and the `~/.leeway/ssh/config`
+  written from it. `leeway_host::sshconfig` reads `~/.ssh/config` (with `Include`) for the rows.
+- `leeway_host::ssh::{options, command}`: what every `ssh` Leeway runs gets: `-F ~/.leeway/ssh/config` when it
+  exists, and for a password host `SSH_ASKPASS` (the app itself), `SSH_ASKPASS_REQUIRE=force` and
+  `LEEWAY_ASKPASS_HOST`, with `NumberOfPasswordPrompts=1` in place of `BatchMode`. `leeway_app::secrets` keeps the
+  password in the keyring (feature `keyring`, on in the desktop app only) and answers `ssh`'s prompt
+  (`askpass_if_asked`, first thing in each program's `main`), only when the prompt is that host's own.
+- `leeway relay` (`leeway_app::relay`): a backend spoken to as JSON lines on stdin and stdout. It says
+  `{"hello": {"protocol", "version", "home", "os", "arch"}}` first; then `{"id", "cmd", "args"}` in (any command of
+  `Backend::call`, each on its own thread, plus `ping`), `{"id", "ok"}` or `{"id", "error"}` out, and the backend's
+  events as `{"event": ...}`. It ends when its input ends.
+- `leeway_app::remote::Hosts`: a slot per host, each with its own thread: `install::check`, `install::download` when
+  missing, `install::start(.., ["relay"])`, wait for the hello, then wait for the connection to end and try again
+  (2 s doubling to 60 s; a run over a minute resets it). Untrusted keys, refused sign-ins, changed keys and failed
+  installs wait for an action instead. `Relay::call(cmd, args, timeout)` runs a command there. Statuses go to the
+  window as `{"kind": "hosts", "hosts": [HostStatus]}`; `Backend::hosts(action, args)` (`list`, `save`, `remove`,
+  `connect`, `trust`, `stop`, `set_downloads`) is the Settings pane's command. The version a host runs is
+  `LEEWAY_RELAY_VERSION`, else this build's release (`LEEWAY_RELEASE`, set by the release workflow for the app too).
+

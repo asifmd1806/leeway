@@ -7,6 +7,7 @@ import { asPerm, type Perm } from "@/lib/permissions";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
+import { onHostsEvent } from "./hosts";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import {
   applyAppearance,
@@ -89,7 +90,7 @@ function savedRight(): RightPanel | null {
   return v === "workbench" ? v : null;
 }
 
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "mcp" | "workbenches" | "sandbox";
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "mcp" | "workbenches" | "sandbox" | "hosts";
 
 interface Confirm {
   title: string;
@@ -413,6 +414,7 @@ export function onEvent(ev: BackendEvent) {
     return;
   }
   if (ev.kind === "schedules") return onSchedulesEvent(ev);
+  if (ev.kind === "hosts") return onHostsEvent(ev);
   if (ev.kind === "mcp_account") {
     if (ev.error) toast(`Sign-in to ${ev.server}: ${ev.error}`, 8000);
     else toast(`Signed in to ${ev.server}. New sessions use it.`);

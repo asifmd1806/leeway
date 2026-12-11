@@ -115,9 +115,8 @@ pub fn remote_command(args: &[&str]) -> String {
 
 fn run(target: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<(Probe, i32, String), InstallError> {
     ssh::check_target(target).map_err(InstallError::Failed)?;
-    let mut cmd = Command::new("ssh");
-    cmd.args(ssh::args(false)).arg(target).arg(remote_command(args));
-    crate::no_window(&mut cmd);
+    let mut cmd = ssh::command(target, false);
+    cmd.arg(target).arg(remote_command(args));
     run_command(cmd, stdin)
 }
 
@@ -215,9 +214,8 @@ pub fn start(target: &str, version: &str, url: &str, args: &[&str]) -> Result<Co
     ssh::check_target(target).map_err(InstallError::Failed)?;
     let mut all = vec!["run", version, url];
     all.extend_from_slice(args);
-    let mut cmd = Command::new("ssh");
-    cmd.args(ssh::args(false)).arg(target).arg(remote_command(&all));
-    crate::no_window(&mut cmd);
+    let mut cmd = ssh::command(target, false);
+    cmd.arg(target).arg(remote_command(&all));
     Ok(cmd)
 }
 

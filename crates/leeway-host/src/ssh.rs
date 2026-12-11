@@ -75,6 +75,8 @@ pub fn remote_terminal(dir: &str) -> String {
 
 /// The options Leeway gives `ssh`. A terminal (`interactive`) gets a pseudo-terminal on the other side and may ask
 /// for a password; a command never asks (`BatchMode`) and gives up connecting after 15 seconds.
+///
+/// Prefer [`options`] or [`command`], which add what Settings > SSH hosts keeps for the host.
 pub fn args(interactive: bool) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
     if interactive {
@@ -95,6 +97,51 @@ pub fn args(interactive: bool) -> Vec<String> {
         ]);
     }
     a
+}
+
+/// What Leeway gives `ssh` to reach `target`: the arguments that go before the destination, and environment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// The environment variable that tells the app, started by `ssh` as its `SSH_ASKPASS` program, which host's password
+/// to give (see [`crate::hosts`]).
+pub const ASKPASS_HOST: &str = "LEEWAY_ASKPASS_HOST";
+
+/// [`args`], plus Leeway's ssh config file (`-F`, see [`crate::hosts`]) when it exists, and for a host that signs in
+/// with a password, the app as `ssh`'s password program in place of `BatchMode` (which would turn it off).
+pub fn options(target: &str, interactive: bool) -> Options {
+    let mut o = Options { args: args(interactive), env: Vec::new() };
+    let config = crate::hosts::config_path();
+    if config.is_file() {
+        o.args.splice(0..0, ["-F".to_string(), config.display().to_string()]);
+    }
+    let entry = crate::hosts::entry_for(target);
+    if entry.as_ref().is_some_and(|e| e.auth == crate::hosts::Auth::Password) {
+        if let (Some(e), Ok(exe)) = (entry, std::env::current_exe()) {
+            if let Some(i) = o.args.iter().position(|a| a == "BatchMode=yes") {
+                o.args[i] = "NumberOfPasswordPrompts=1".into();
+            }
+            o.env.push(("SSH_ASKPASS".into(), exe.display().to_string()));
+            o.env.push(("SSH_ASKPASS_REQUIRE".into(), "force".into()));
+            o.env.push((ASKPASS_HOST.into(), e.name));
+        }
+    }
+    o
+}
+
+/// An `ssh` command with [`options`] for `target`; the caller adds the destination and the remote command.
+pub fn command(target: &str, interactive: bool) -> std::process::Command {
+    let o = options(target, interactive);
+    let mut c = std::process::Command::new("ssh");
+    c.args(&o.args);
+    for (k, v) in o.env {
+        c.env(k, v);
+    }
+    crate::no_window(&mut c);
+    c
 }
 
 /// Where shared connections' sockets go: `~/.leeway/ssh`, made private. None (no sharing) when it can't be made, or

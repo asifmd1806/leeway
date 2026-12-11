@@ -82,15 +82,21 @@ impl Ssh {
             remote.push(' ');
             remote.push_str(&sh_quote(a));
         }
-        Ok(vec!["-o".into(), "BatchMode=yes".into(), "-T".into(), self.host.clone(), "--".into(), remote])
+        // Leeway's ssh options (Settings > SSH hosts), then the host and the command.
+        let mut line = leeway_host::ssh::options(&self.host, false).args;
+        line.extend([self.host.clone(), "--".into(), remote]);
+        Ok(line)
     }
 }
 
 impl Host for Ssh {
     fn run(&self, dir: &str, program: &str, args: &[&str]) -> anyhow::Result<Output> {
         let line = self.command_line(dir, program, args)?;
-        Command::new("ssh")
-            .args(&line)
+        let mut cmd = Command::new("ssh");
+        for (k, v) in leeway_host::ssh::options(&self.host, false).env {
+            cmd.env(k, v);
+        }
+        cmd.args(&line)
             .stdin(Stdio::null())
             .output()
             .map_err(|e| anyhow::anyhow!("could not run ssh: {e}"))
@@ -842,8 +848,10 @@ mod tests {
     fn ssh_quotes_every_argument() {
         let s = Ssh { host: "me@box".into() };
         let line = s.command_line("/srv/my app", "git", &["diff", "it's"]).unwrap();
-        assert_eq!(line[..5], ["-o", "BatchMode=yes", "-T", "me@box", "--"].map(String::from));
-        assert_eq!(line[5], "cd '/srv/my app' && GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 LC_ALL=C exec git diff 'it'\\''s'");
+        let n = line.len();
+        assert!(line.contains(&"BatchMode=yes".to_string()));
+        assert_eq!(line[n - 3..n - 1], ["me@box", "--"].map(String::from));
+        assert_eq!(line[n - 1], "cd '/srv/my app' && GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 LC_ALL=C exec git diff 'it'\\''s'");
         assert!(Ssh { host: "-oProxyCommand=x".into() }.command_line("/", "git", &[]).is_err());
     }
 }

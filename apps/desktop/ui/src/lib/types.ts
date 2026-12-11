@@ -539,6 +539,7 @@ export type BackendEvent =
   | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
   | { kind: "mcp_account"; server: string; error?: string }
   | { kind: "schedules"; schedule?: string; session?: string; status?: string }
+  | { kind: "hosts"; hosts: import("@/store/hosts").HostStatus[] }
   | ({ worker: number } & (
       | { kind: "model_call"; turn: number | string }
       | { kind: "delta"; text: string; reasoning?: boolean }

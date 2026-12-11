@@ -157,7 +157,7 @@ export interface AppState {
   sections: Section[];
   collapsed: Record<string, boolean>; // sidebar groups folded shut: "pinned", "loose", "s:<section id>", "p:<project id>"
   sidebarArchived: boolean; // the sidebar also lists archived chats
-  editing: string | null; // what the sidebar is renaming inline: "chat:<id>", "section:<id>" or "new-section"
+  editing: string | null; // what the sidebar is renaming inline: "chat:<id>" or "section:<id>"
   chats: SessionRow[];
   running: string[]; // ids of the sessions with a turn running now, wherever they run (polled, see `watchRunning`)
   page: Page | null;
@@ -173,6 +173,7 @@ export interface AppState {
   spend: SpendReport | null; // the open session's cost against the spend limits (shown only while they're on)
   settings: SettingsPane | null;
   projectDialog: { project: Project | null; section?: string | null } | null;
+  sectionDialog: { project: string | null } | null; // naming a new section (and filing that project under it)
   palette: boolean;
   confirm: Confirm | null;
 }
@@ -230,6 +231,7 @@ export const useApp = create<AppState>(() => ({
   spend: null,
   settings: null,
   projectDialog: null,
+  sectionDialog: null,
   palette: false,
   confirm: null,
 }));
@@ -617,10 +619,6 @@ export function showOpened(o: Opened) {
   }));
   showModel(o.provider, o.model);
   renderHistory(o.history || []);
-  if (!o.session_id) {
-    const where = o.project ? `in ${projectName(o.project)}'s working folder` : "in this folder";
-    addMessage("note", `New session. The agent works ${where} with bash, under your user. The session is saved when you send the first message.`);
-  }
   setBusy(!!o.busy);
   // A thread still at work in the background, waiting on a question: the question shows under its tool's card.
   if (o.asking) {
@@ -745,7 +743,7 @@ export async function runCommand(cmd: "undo" | "compact") {
 
 export const interrupt = () => call("interrupt").catch(() => {});
 
-// The message box's permission picker: this session's mode (Auto, Bypass or Ask). Other sessions keep following
+// The message box's permission picker: this session's mode (Auto-approve, Approve all or Ask). Other sessions keep following
 // Settings > Session > Permissions.
 export async function setPermission(mode: Perm) {
   if (!get().worker) return;
@@ -1102,14 +1100,18 @@ export function toggleCollapsed(key: string, open?: boolean) {
   });
 }
 
-export async function createSection(name: string) {
-  set({ editing: null });
-  if (!name.trim()) return;
+// A new section, at the end of the list; from a project's menu, the project moves into it. False when it failed.
+export async function createSection(name: string, project: string | null = null): Promise<boolean> {
+  if (!name.trim()) return false;
   try {
-    await call("create_section", { name });
+    const s = await call<Section>("create_section", { name: name.trim() });
     await refreshProjects();
+    const p = project ? get().projects.find((x) => x.id === project) : null;
+    if (p) await setProjectSection(p, s.id);
+    return true;
   } catch {
     // call() showed the error
+    return false;
   }
 }
 

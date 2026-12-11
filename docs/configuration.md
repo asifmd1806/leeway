@@ -112,8 +112,8 @@ sessions; a project's `config.json` can't loosen it. The pane shows the file lis
 | `filesystem.deny_write` | the preset's | Paths kept read-only inside those, such as `{workdir}/.git/hooks`. |
 | `filesystem.deny_read` | the preset's | Secrets hidden from commands, such as `~/.ssh`. |
 | `network.mode` | `"all"` | `all` or `off`. |
-| `escape` | `"ask"` | `ask`: the model may ask to run one command outside the sandbox, and you decide (never in Bypass, never with nobody to ask). `never`: it can't. |
-| `if_unavailable` | `"ask"` | When the sandbox can't start here: `ask` once per session in the apps (refused in Bypass, the CLI and scheduled runs), or `refuse`. |
+| `escape` | `"ask"` | `ask`: the model may ask to run one command outside the sandbox, and you decide (never in Approve all, never with nobody to ask). `never`: it can't. |
+| `if_unavailable` | `"ask"` | When the sandbox can't start here: `ask` once per session in the apps (refused in Approve all, the CLI and scheduled runs), or `refuse`. |
 
 Paths may start with `~` and use `{workdir}`, `{source_dirs}`, `{session_tmp}` (the session's own temporary folder,
 given to commands as `TMPDIR`), `{memory}`, `{tmp}` and `{leeway}` (Leeway's folder); a relative path is inside the

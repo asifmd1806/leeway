@@ -1,10 +1,11 @@
 import { Dialog as D } from "radix-ui";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
 
-// A centred dialog with a title, a body that scrolls and a row of buttons at the foot.
+// A centred dialog with a title, a body that scrolls and a row of buttons at the foot. `initialFocus`: the field that
+// takes the focus when it opens (otherwise the first button does).
 export function Dialog({
   open,
   onClose,
@@ -13,6 +14,7 @@ export function Dialog({
   footer,
   className,
   describe,
+  initialFocus,
 }: {
   open: boolean;
   onClose: () => void;
@@ -21,6 +23,7 @@ export function Dialog({
   footer?: ReactNode;
   className?: string;
   describe?: string;
+  initialFocus?: RefObject<HTMLElement | null>;
 }) {
   return (
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
@@ -28,6 +31,11 @@ export function Dialog({
         <D.Overlay className="backdrop fixed inset-0 z-30 bg-[var(--backdrop)]" />
         <D.Content
           aria-describedby={describe ? undefined : undefined}
+          onOpenAutoFocus={(e) => {
+            if (!initialFocus?.current) return;
+            e.preventDefault();
+            initialFocus.current.focus();
+          }}
           className={cn(
             "fixed left-1/2 top-1/2 z-30 flex max-h-[min(86vh,760px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border-strong bg-bg shadow-pop modal outline-none",
             className,

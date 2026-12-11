@@ -62,10 +62,10 @@ bubblewrap`, `dnf install bubblewrap`, `pacman -S bubblewrap`). Windows has none
   `[sandbox] blocked:` lines saying what was stopped, the app marks the call "blocked by the sandbox", and the
   session's journal records a `sandbox_blocked` event.
 - **Leaving it.** The model can ask to run one command outside the sandbox (`outside_sandbox: true`). You are asked
-  every time, in any permission mode but Bypass, which never lets a command out; with nobody to ask (the CLI,
+  every time, in any permission mode but Approve all, which never lets a command out; with nobody to ask (the CLI,
   scheduled runs) the command is refused. Set "Leaving the sandbox" to Never to refuse every such request.
 - **When it can't start.** With the sandbox on but nothing here to enforce it, the app asks once per session whether
-  to run commands without it; Bypass, the CLI and scheduled runs refuse them. "If it can't start" set to Don't run
+  to run commands without it; Approve all, the CLI and scheduled runs refuse them. "If it can't start" set to Don't run
   commands refuses them everywhere.
 
 What it doesn't cover: MCP servers and hooks (programs Leeway starts itself, not the model), the terminal you type

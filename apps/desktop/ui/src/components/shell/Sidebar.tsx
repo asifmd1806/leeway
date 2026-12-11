@@ -11,7 +11,6 @@ import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
 import type { Project, Schedule, Section, SessionRow } from "@/lib/types";
 import {
-  createSection,
   moveSection,
   newChatIn,
   newChatInFolder,
@@ -27,7 +26,7 @@ import {
 import { describeWhen, nextLabel, openScheduleDialog, runNow, setPaused, useSched, waitingRun } from "@/store/schedules";
 import { usePanelWidth } from "@/store/panelWidth";
 import { macLights } from "./WindowButtons";
-import { ChatMenu, InlineName, StatusMark } from "./SessionRow";
+import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
 
 // How many of a project's chats show before "Show more".
 const FIRST = 5;
@@ -74,7 +73,6 @@ export function Sidebar() {
   const sections = useApp((s) => s.sections);
   const chats = useApp((s) => s.chats);
   const withArchived = useApp((s) => s.sidebarArchived);
-  const editing = useApp((s) => s.editing);
   const [query, setQuery] = useState("");
   const width = usePanelWidth((s) => s.widths.sessions);
   const [dragging, setDragging] = useState<Project | null>(null);
@@ -156,11 +154,6 @@ export function Sidebar() {
               ))}
             </Group>
           )}
-          {editing === "new-section" && (
-            <div className="px-1.5">
-              <InlineName value="" label="Name of the new section" onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : createSection(v))} />
-            </div>
-          )}
           {sections.map((s, i) => (
             <SectionBlock key={s.id} s={s} index={i} count={sections.length} projects={inSection(s.id)} chatsOf={chatsOf} search={!!q} hidden={!!q && !inSection(s.id).length} />
           ))}
@@ -232,7 +225,7 @@ function NewMenu() {
           <FolderPlus />
           New project
         </MenuItem>
-        <MenuItem onSelect={() => useApp.setState({ editing: "new-section" })}>
+        <MenuItem onSelect={() => useApp.setState({ sectionDialog: { project: null } })}>
           <Layers />
           New section
         </MenuItem>
@@ -564,12 +557,13 @@ const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
 };
 
 // One chat: its name (or the label given) and its status mark; on hover the ⋯ menu takes the mark's place, to
-// rename, pin, archive or delete it. A fork listed under its chat (`depth` > 0) sits further in, marked with a fork.
+// rename, pin, archive or delete it (a right-click on the row opens that menu too). A fork listed under its chat (`depth` > 0) sits further in, marked with a fork.
 function ChatRow({ row, indent, label, depth = 0 }: { row: SessionRow; indent?: boolean; label?: string; depth?: number }) {
   const open = useApp((s) => s.sessionId === row.id && !s.page);
   const renaming = useApp((s) => s.editing === `chat:${row.id}`);
   const title = row.title || row.id;
   const pad = (indent ? 46 : 10) + Math.min(depth, 3) * 14;
+  const menu = useRowMenu();
   if (renaming)
     return (
       <div className="flex py-0.5 pr-1" style={{ paddingLeft: pad - 4 }}>
@@ -583,6 +577,7 @@ function ChatRow({ row, indent, label, depth = 0 }: { row: SessionRow; indent?: 
       title={`${title}${row.archived ? " (archived)" : ""}${depth ? "\nA fork of the chat above it" : ""}`}
       aria-current={open || undefined}
       onClick={() => void resume(row.id)}
+      onContextMenu={menu.onContextMenu}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
@@ -603,7 +598,7 @@ function ChatRow({ row, indent, label, depth = 0 }: { row: SessionRow; indent?: 
         className="absolute right-1 top-1/2 -translate-y-1/2 group-hover/c:opacity-0 group-has-[[data-actions]:focus-within]/c:opacity-0 group-has-[[data-state=open]]/c:opacity-0"
       />
       <span data-actions className="absolute right-1 top-1/2 flex -translate-y-1/2 opacity-0 focus-within:opacity-100 group-hover/c:opacity-100 has-[[data-state=open]]:opacity-100">
-        <ChatMenu row={row} />
+        <ChatMenu row={row} open={menu.open} onOpenChange={menu.onOpenChange} />
       </span>
     </div>
   );

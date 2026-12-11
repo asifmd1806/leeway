@@ -1,12 +1,13 @@
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useEffect } from "react";
 import { Composer } from "@/components/chat/Composer";
-import { Transcript } from "@/components/chat/Transcript";
+import { EmptyChat, Transcript, useEmptyChat } from "@/components/chat/Transcript";
 import { CommandPalette } from "@/components/dialogs/CommandPalette";
 import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
 import { FolderBrowser } from "@/components/dialogs/FolderBrowser";
 import { ProjectDialog } from "@/components/dialogs/ProjectDialog";
 import { ScheduleDialog } from "@/components/dialogs/ScheduleDialog";
+import { SectionDialog } from "@/components/dialogs/SectionDialog";
 import { Pages } from "@/components/pages/Pages";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { Rail } from "@/components/shell/Rail";
@@ -30,6 +31,7 @@ export function App() {
   const showRight = usePanelShown();
   const page = useApp((s) => s.page);
   const reduce = useMotionReduced();
+  const empty = useEmptyChat();
   useShortcuts();
   // Each column has its own piece of the window's title bar, so the bar lines up with what is under it: the rail's
   // mark, the sidebar's "Conversations", the session's title over the chat and the workbench tabs over the panel. The activity is a drawer over the chat.
@@ -52,8 +54,18 @@ export function App() {
                 <Pages />
               ) : (
                 <div key="chat" className="enter-fade relative flex min-h-0 min-w-0 flex-1 flex-col">
-                  <Transcript />
-                  <Composer />
+                  {/* A chat with no messages yet has its message box a little above the middle, under a welcome. */}
+                  {empty ? (
+                    <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto pb-[12vh]">
+                      <EmptyChat />
+                      <Composer />
+                    </div>
+                  ) : (
+                    <>
+                      <Transcript />
+                      <Composer />
+                    </>
+                  )}
                   <ActivityDrawer />
                 </div>
               )}
@@ -77,6 +89,7 @@ export function App() {
         <ProjectDialog />
         <FolderBrowser />
         <ScheduleDialog />
+        <SectionDialog />
         <ConfirmDialog />
         <CommandPalette />
         <Toast />
@@ -100,7 +113,7 @@ function useShortcuts() {
         return;
       }
       if (e.target instanceof Element && e.target.closest(".xterm")) return;
-      const dialog = !!(s.settings || s.projectDialog || s.confirm);
+      const dialog = !!(s.settings || s.projectDialog || s.sectionDialog || s.confirm);
       const key = e.key.toLowerCase();
       if (!e.shiftKey && !e.altKey && key === "k") {
         e.preventDefault();

@@ -293,7 +293,7 @@ export type Recurrence =
   | { every: "monthly"; days: number[]; times: string[] };
 
 export interface SchedulePermissions {
-  /** Auto-approve (a risky tool call waits for you) or Bypass all permissions. */
+  /** Auto-approve (a risky tool call waits for you) or Approve all. */
   mode: "auto" | "bypass";
 }
 

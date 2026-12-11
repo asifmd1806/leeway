@@ -63,7 +63,7 @@ impl Mode {
     pub fn label(self) -> &'static str {
         match self {
             Mode::Auto => "Auto: checks each tool call and asks about risky ones",
-            Mode::Bypass => "Bypass: runs every tool call without asking",
+            Mode::Bypass => "Approve all: runs every tool call without asking",
             Mode::Ask => "Ask: asks before every tool call",
         }
     }

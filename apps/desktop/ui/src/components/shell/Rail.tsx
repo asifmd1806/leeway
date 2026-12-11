@@ -68,9 +68,8 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's views (Files, Terminal and
-// its workbench's panels); theme and
-// Settings at the foot.
+// chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's workbench
+// panels (the app's own Files, Artifacts and Terminal are only in the side panel); theme and Settings at the foot.
 export function Rail() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const page = useApp((s) => s.page?.kind);
@@ -81,7 +80,7 @@ export function Rail() {
   const theme = lookOf(useApp((s) => s.info?.settings?.appearance)).theme;
   const themeWord = theme === "system" ? "follow the system" : theme;
   const onChat = !page;
-  const items: ViewKind[] = worker ? viewKinds(benches) : [];
+  const items: ViewKind[] = worker ? viewKinds(benches).filter((k) => k.workbench.name) : [];
   return (
     <div className="flex w-[52px] shrink-0 flex-col border-r border-border bg-side">
       {/* The rail's piece of the title bar: the mark, or on a Mac the room for the traffic lights. */}

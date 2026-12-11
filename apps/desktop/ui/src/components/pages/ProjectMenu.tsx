@@ -58,7 +58,7 @@ export function ProjectMenu({ p, outlined, inSidebar }: { p: Project; outlined?:
             {!p.section || !sections.some((s) => s.id === p.section) ? <Check /> : <span className="size-4" />}
             No section
           </MenuItem>
-          <MenuItem onSelect={() => useApp.setState({ editing: "new-section", sidebarOpen: true })}>
+          <MenuItem onSelect={() => useApp.setState({ sectionDialog: { project: p.id } })}>
             <Plus />
             New section…
           </MenuItem>

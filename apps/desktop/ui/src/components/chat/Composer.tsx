@@ -101,7 +101,7 @@ export function Composer() {
   );
 }
 
-// The open session's permission mode: Auto, Bypass or Ask. It changes this session only, from its next tool call; new
+// The open session's permission mode: Auto-approve, Approve all or Ask. It changes this session only, from its next tool call; new
 // sessions follow Settings > Session > Permissions.
 function PermissionPicker() {
   const worker = useApp((s) => s.worker);

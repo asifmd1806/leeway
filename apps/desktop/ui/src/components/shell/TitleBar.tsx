@@ -1,7 +1,7 @@
 import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Ellipsis, GitFork, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef } from "react";
-import { macLights, ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
+import { ownWindowButtons, useMacLights, WindowButtons } from "@/components/shell/WindowButtons";
 import { SpendMeter } from "@/components/shell/SpendMeter";
 import { ThreadOf, ThreadsButton, WaitingPill } from "@/components/shell/Threads";
 import { usePanelShown } from "@/components/side/SidePanel";
@@ -46,7 +46,7 @@ export function TitleBar() {
   const panel = usePanelShown();
   const session = worker && !page;
   // On a Mac the traffic lights spill past the rail; with no sidebar between, this bar leaves them room.
-  const lights = macLights() && (!sidebarOpen || !!page);
+  const lights = useMacLights() && (!sidebarOpen || !!page);
   return (
     <header
       data-tauri-drag-region="deep"

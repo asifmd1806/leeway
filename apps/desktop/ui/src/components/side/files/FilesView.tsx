@@ -344,7 +344,7 @@ export function FileView({ doc }: { doc: Doc }) {
                 />
               </div>
               {md && preview && (
-                <div aria-label={`Preview of ${name}`} className="min-h-0 min-w-0 flex-1 overflow-auto border-t border-border px-4 py-3 text-[13px] @2xl:border-t-0 @2xl:border-l">
+                <div aria-label={`Preview of ${name}`} className="min-h-0 min-w-0 flex-1 overflow-auto border-t border-border px-4 py-3 font-chat text-chat leading-[var(--leading)] @2xl:border-t-0 @2xl:border-l">
                   <Markdown text={doc.draft} />
                 </div>
               )}

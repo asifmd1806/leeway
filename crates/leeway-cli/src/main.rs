@@ -357,7 +357,7 @@ fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Reg
     for w in leeway_app::backend::session_workbenches(config) {
         r.install(&w, config)?;
     }
-    for p in leeway_app::backend::market_plugins() {
+    for p in leeway_app::backend::market_plugins(config) {
         r.install(&p, config)?;
     }
     Ok(r)
@@ -365,7 +365,7 @@ fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Reg
 
 /// The MCP servers to start: `mcp_servers`, then those of enabled plugin folders (a name in `mcp_servers` wins).
 fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Value> {
-    let mut all = config.mcp_servers.clone();
+    let mut all = config.session_mcp_servers();
     for name in enabled_plugins(config, extra) {
         if let Some(Ok(p)) = DirPlugin::find(&name, cwd, config.load_project_files) {
             for (k, v) in p.mcp_servers() {
@@ -378,7 +378,7 @@ fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Val
             all.entry(k).or_insert(v);
         }
     }
-    for p in leeway_app::backend::market_plugins() {
+    for p in leeway_app::backend::market_plugins(config) {
         for (k, v) in p.mcp_servers(cwd) {
             all.entry(k).or_insert(v);
         }

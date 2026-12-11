@@ -32,6 +32,10 @@
 //! it. Its sessions get that workbench's tools, skills, instructions and panels; sessions without a project get no
 //! workbench.
 //!
+//! A project also keeps the MCP servers its sessions connect to (`mcp_servers`, in config.json's form) and the plugins
+//! installed for it (`plugins`, by id `name@marketplace`; see `leeway_market`). The app hands both to each of its
+//! sessions when the session starts or resumes, over the person's own settings.
+//!
 //! A folder is tagged with its kind, so a project can live on another computer: `{"kind": "ssh", "host":
 //! "me@build-box", "path": "/srv/billing"}`. Such a project's terminals run on that computer (see
 //! [`leeway_host`]); its sessions can't run there yet, so starting one says so.
@@ -147,11 +151,23 @@ pub struct Project {
     /// The section it is filed under in the sidebar, by id; None: no section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// The MCP servers its sessions connect to, by name, as in config.json's `mcp_servers`.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub mcp_servers: Map<String, Value>,
+    /// Plugins installed for it, by id (`name@marketplace`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<String>,
     pub created: f64,
     pub updated: f64,
 }
 
 impl Project {
+    /// Hand a session of this project its MCP servers and plugins (see `Config::project_mcp_servers`).
+    pub fn apply(&self, config: &mut crate::Config) {
+        config.project_mcp_servers = self.mcp_servers.clone();
+        config.project_plugins = self.plugins.clone();
+    }
+
     /// The local source folders, for a session's `source_dirs`.
     pub fn source_dirs(&self) -> Vec<PathBuf> {
         self.sources.iter().filter_map(|f| f.local_path().map(Path::to_path_buf)).collect()
@@ -278,6 +294,54 @@ impl Projects {
             .ok_or_else(|| anyhow::anyhow!("no project {want:?}"))
     }
 
+    /// Add or replace the MCP server `name` of project `id`. `entry` is as in config.json's `mcp_servers`: a
+    /// `command` (with `args`, `env`) or a `url`.
+    pub fn set_mcp_server(&mut self, id: &str, name: &str, entry: Value) -> anyhow::Result<Project> {
+        let name = name.trim();
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
+            anyhow::bail!("{name:?} is not a server name (letters, digits, -, _ or .)");
+        }
+        let has = |k: &str| entry.get(k).and_then(Value::as_str).is_some_and(|v| !v.trim().is_empty());
+        if !entry.is_object() || !(has("command") || has("url")) {
+            anyhow::bail!("an MCP server needs a command or a url");
+        }
+        let i = self.index(id)?;
+        let p = &mut self.projects[i];
+        p.mcp_servers.insert(name.to_string(), entry);
+        p.updated = now();
+        Ok(p.clone())
+    }
+
+    /// Take the MCP server `name` off project `id`.
+    pub fn remove_mcp_server(&mut self, id: &str, name: &str) -> anyhow::Result<Project> {
+        let i = self.index(id)?;
+        let p = &mut self.projects[i];
+        if p.mcp_servers.remove(name.trim()).is_none() {
+            anyhow::bail!("{} has no MCP server {name:?}", p.name);
+        }
+        p.updated = now();
+        Ok(p.clone())
+    }
+
+    /// Add (`on`) or take off the plugin `plugin` (`name@marketplace`) of project `id`.
+    pub fn set_plugin(&mut self, id: &str, plugin: &str, on: bool) -> anyhow::Result<Project> {
+        let i = self.index(id)?;
+        let p = &mut self.projects[i];
+        let plugin = plugin.trim().to_string();
+        p.plugins.retain(|x| x != &plugin);
+        if on {
+            p.plugins.push(plugin);
+            p.plugins.sort();
+        }
+        p.updated = now();
+        Ok(p.clone())
+    }
+
+    /// Whether any project but `except` lists the plugin `plugin`.
+    pub fn plugin_used(&self, plugin: &str, except: Option<&str>) -> bool {
+        self.projects.iter().any(|p| Some(p.id.as_str()) != except && p.plugins.iter().any(|x| x == plugin))
+    }
+
     fn index(&self, id: &str) -> anyhow::Result<usize> {
         self.projects.iter().position(|p| p.id == id).ok_or_else(|| anyhow::anyhow!("no project {id:?}"))
     }
@@ -342,6 +406,8 @@ impl Projects {
             archived: false,
             workbench,
             section,
+            mcp_servers: Map::new(),
+            plugins: Vec::new(),
             created: t,
             updated: t,
         };
@@ -752,5 +818,38 @@ mod tests {
         // A file from before sections reads and writes without them.
         let old = Projects::default();
         assert!(!serde_json::to_string(&old).unwrap().contains("sections"));
+    }
+
+    #[test]
+    fn a_project_keeps_its_mcp_servers_and_plugins() {
+        let (_t, work, _) = dirs();
+        let mut ps = Projects::default();
+        let p = ps.create(Draft { name: "M".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+        assert!(ps.set_mcp_server(&p.id, "bad name", serde_json::json!({"command": "x"})).is_err());
+        assert!(ps.set_mcp_server(&p.id, "gh", serde_json::json!({"args": []})).is_err());
+        ps.set_mcp_server(&p.id, "gh", serde_json::json!({"command": "npx", "args": ["-y", "gh"]})).unwrap();
+        ps.set_plugin(&p.id, "b@m", true).unwrap();
+        let p = ps.set_plugin(&p.id, "a@m", true).unwrap();
+        assert_eq!(p.plugins, vec!["a@m".to_string(), "b@m".to_string()]);
+        assert!(ps.plugin_used("a@m", None));
+        assert!(!ps.plugin_used("a@m", Some(&p.id)));
+
+        // A session's config gets them, and the project's servers win over config.json's of the same name.
+        let mut config = crate::Config::default();
+        config.mcp_servers.insert("gh".into(), serde_json::json!({"command": "old"}));
+        config.mcp_servers.insert("other".into(), serde_json::json!({"command": "o"}));
+        p.apply(&mut config);
+        let all = config.session_mcp_servers();
+        assert_eq!(all["gh"]["command"], "npx");
+        assert!(all.contains_key("other"));
+        assert_eq!(config.project_plugins, p.plugins);
+        // Never written into a session's own config.
+        let saved = serde_json::to_value(&config).unwrap();
+        assert!(saved.get("project_mcp_servers").is_none() && saved.get("project_plugins").is_none());
+
+        let p = ps.remove_mcp_server(&p.id, "gh").unwrap();
+        assert!(p.mcp_servers.is_empty());
+        let p = ps.set_plugin(&p.id, "a@m", false).unwrap();
+        assert_eq!(p.plugins, vec!["b@m".to_string()]);
     }
 }

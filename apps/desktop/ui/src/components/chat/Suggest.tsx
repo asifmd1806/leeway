@@ -214,8 +214,9 @@ export function useSuggest(ref: React.RefObject<HTMLTextAreaElement | null>, dra
   };
 }
 
+// Where a row comes from, shown on its right; Leeway's own commands show nothing there.
 const KIND: Record<SlashCommand["kind"], string> = {
-  command: "Leeway",
+  command: "",
   yours: "Your skill",
   workbench: "Workbench",
   plugin: "Plugin",
@@ -272,7 +273,7 @@ function SlashRow({ c }: { c: SlashCommand }) {
       <span className="text-text-3">{c.kind === "command" ? <SquareSlash /> : <Sparkles />}</span>
       <span className="shrink-0 font-mono text-[12.5px] font-medium text-text">/{c.name}</span>
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">{c.description}</span>
-      <span className="ml-2 shrink-0 text-[11px] text-text-3">{c.from ? `${KIND[c.kind]} · ${c.from}` : KIND[c.kind]}</span>
+      {c.kind !== "command" && <span className="ml-2 shrink-0 text-[11px] text-text-3">{c.from ? `${KIND[c.kind]} · ${c.from}` : KIND[c.kind]}</span>}
     </>
   );
 }

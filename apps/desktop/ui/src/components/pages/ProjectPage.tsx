@@ -1,6 +1,6 @@
 import { Archive, ArchiveRestore, FolderOpen, Pencil, Pin, Plus, Search, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { ChatMenu, InlineName, StatusMark } from "@/components/shell/SessionRow";
+import { ChatMenu, InlineName, StatusMark, useRowMenu } from "@/components/shell/SessionRow";
 import { Button } from "@/components/ui/button";
 import { Caption, CopyButton, Segmented, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
@@ -10,9 +10,10 @@ import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
 import type { Catalog, Project, SessionRow } from "@/lib/types";
 import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
-import { BackButton, BackToChat } from "./common";
+import { BackButton } from "./common";
 import { ProjectArtifacts } from "./ProjectArtifacts";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
+import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 
 type Which = "active" | "archived" | "all";
 type Show = "chats" | "artifacts";
@@ -53,10 +54,7 @@ export function ProjectPage({ p }: { p: Project }) {
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
-        <div className="flex flex-wrap gap-1.5">
-          <BackButton onClick={() => showPage({ kind: "all" })}>All projects</BackButton>
-          <BackToChat />
-        </div>
+        <BackButton onClick={() => showPage({ kind: "all" })}>All projects</BackButton>
         <header className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="m-0 flex flex-wrap items-center gap-2 text-[22px] font-semibold tracking-[-.015em] [overflow-wrap:anywhere]">
@@ -218,12 +216,14 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
   const status = useChatStatus(r);
   // A turn that stopped without ending (its process went away) leaves "running" in the session's details.
   const state = r.archived ? "archived" : status === "running" ? "running" : r.status === "running" ? "stopped" : r.status;
+  const menu = useRowMenu();
   return (
     <li
       role="link"
       tabIndex={0}
       title={r.id}
       onClick={() => (selecting ? onPick(!picked) : void resume(r.id))}
+      onContextMenu={menu.onContextMenu}
       onKeyDown={(e) => {
         if (e.key === "Enter" && e.target === e.currentTarget) void resume(r.id);
       }}
@@ -248,7 +248,7 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
           </span>
         )}
         <span className="text-[11.5px] text-text-3">
-          {ago(r.updated)} · {plural(r.turns, "turn", "turns")}
+          {ago(r.updated)}
           {cost} · {state}
         </span>
       </div>
@@ -283,7 +283,7 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
               <Trash2 />
             </Button>
           </Tip>
-          <ChatMenu row={r} />
+          <ChatMenu row={r} open={menu.open} onOpenChange={menu.onOpenChange} />
         </span>
       </span>
     </li>
@@ -325,6 +325,12 @@ function Details({ p, section }: { p: Project; section?: string }) {
       <Detail label="Workbench">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
       </Detail>
+      <Detail label="MCP servers">
+        <SettingsLink onClick={() => openProjectSettings(p.id, "mcp")} count={Object.keys(p.mcp_servers || {}).length} one="server" many="servers" />
+      </Detail>
+      <Detail label="Plugins">
+        <SettingsLink onClick={() => openProjectSettings(p.id, "plugins")} count={(p.plugins || []).length} one="plugin" many="plugins" />
+      </Detail>
     </aside>
   );
 }
@@ -342,6 +348,15 @@ function BenchTitle({ name }: { name: string }) {
     };
   }, [name]);
   return <>{title || name}</>;
+}
+
+// Opens the project's settings on one tab: "2 servers", or Add when it has none.
+function SettingsLink({ onClick, count, one, many }: { onClick: () => void; count: number; one: string; many: string }) {
+  return (
+    <button type="button" onClick={onClick} className="self-start text-left text-[13px] underline decoration-border-strong underline-offset-2 hover:decoration-text">
+      {count ? plural(count, one, many) : "Add"}
+    </button>
+  );
 }
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {

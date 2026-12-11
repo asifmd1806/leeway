@@ -40,10 +40,16 @@ length, and code in its own font.
   the side panel's tabs sit over the panel on the right. See [The title bar](#the-title-bar).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a spend limit (under Session) and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
-  place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
-  out (see [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)). A server an open session
-  uses shows whether it is connected; one that went away and couldn't be reached again shows Disconnected with Retry,
-  and a notification says so (see [When a server goes away](configuration.md#when-a-server-goes-away)).
+  place of a key.
+- **Project settings:** a project's ⋯ menu > **Settings**, or MCP servers or Plugins in its Details, opens the MCP
+  servers and plugins that project's sessions get beside everyone's. **MCP servers** lists the project's own servers
+  (Add server: a name and a command or URL) and the ones it gets from `config.json`, plugins and its workbench.
+  Remote servers that take a sign-in have Sign in or Sign out (see
+  [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)). A server an open session uses
+  shows whether it is connected; one that went away and couldn't be reached again shows Disconnected with Retry, and
+  a notification says so (see [When a server goes away](configuration.md#when-a-server-goes-away)). **Plugins** is
+  the plugins view below, where Install installs a plugin for this project only. Both are kept in
+  `~/.leeway/projects.json` and reach the project's next session and any it resumes.
 - **Stop:** interrupts the current turn, the way Ctrl-C does in the CLI.
 - **Slash menu:** type `/` at the start of a message to list Leeway's own commands, `/undo` (take back the last
   message and the file changes after it, see [Sessions](sessions.md#undo)) and `/compact` (summarize the older part
@@ -56,13 +62,14 @@ length, and code in its own font.
   reads it from there. Picking a folder keeps the menu open on what's inside it. The folders are walked at most once
   every 15 seconds, skipping `.git`, `node_modules`, `target` and other build folders, so the menu stays quick in a
   big repository.
-- **Permissions:** the picker at the left of the message box sets the open session's mode. **Auto-approve** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. If the check can't judge a call (the model call fails, or its answer is empty or unclear), the call waits too, and says "Auto-approve couldn't check this" and why. **Bypass all permissions** runs every tool call without asking. **Ask every time** waits for you on every tool call. A call that
+- **Permissions:** the picker at the left of the message box sets the open session's mode. **Auto-approve** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. If the check can't judge a call (the model call fails, or its answer is empty or unclear), the call waits too, and says "Auto-approve couldn't check this" and why. **Approve all** runs every tool call without asking. **Ask every time** waits for you on every tool call. A call that
   waits shows Allow and Decline. The picker changes this session only, from its next tool call; new sessions start
   with the mode in Settings > Session. The menu's "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
   takes it.
-- **Appearance:** theme, fonts and sizes for chat text and code, code colors for the light and dark themes, line
-  spacing, and accessibility choices. See [Appearance](#appearance).
+- **Appearance:** light, dark or synced with the computer, a color theme for each, fonts and sizes for chat text,
+  code and the terminal, code colors, line spacing and accessibility, with a live preview. See
+  [Appearance](#appearance).
 - **Commands (Ctrl+K, Cmd+K on a Mac):** type to find any action (new session, undo, compact, stop, transcript
   view, theme, a Settings section, the panels), a recent session, a project, a new chat in a project, or a bookmark.
 
@@ -187,7 +194,7 @@ Settings > Session has the choices about sessions:
   suggestion is one small extra model call on the fast subagent model (see [Subagents](subagents.md)), counted in
   the session's cost. With no fast model set, or when it can't be reached or fails, the session's own model makes
   that suggestion. The terminal's full-screen view follows the same setting.
-- **Permissions:** Auto-approve (the default), Bypass all permissions or Ask every time, as in the message box's
+- **Permissions:** Auto-approve (the default), Approve all or Ask every time, as in the message box's
   picker. Auto-approve's check is one small model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder, inside the sandbox when it's on (Settings › Sandbox; see [Security](security.md#the-sandbox)).
 - **Spend limit:** off by default. See [Spend limit](#spend-limit).
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
@@ -197,7 +204,7 @@ Settings > Session has the choices about sessions:
 
 ### Spend limit
 
-Tick **Limit what each session spends** in Settings > Session to set:
+Tick **Show each session's cost and stop it at a limit** in Settings > Session to set:
 
 - **Per session:** stop a session when what it has cost reaches this many US dollars. Leave it empty to only see the
   cost.
@@ -270,9 +277,8 @@ files they list.
 ## Workbenches
 
 **Settings > Workbenches** lists the [workbenches](workbenches.md) that ship with Leeway (Dev and Protein) and any
-you have installed, with the tools, skills, panels and MCP servers each adds, the programs it needs and the hosts it
-reaches. None is installed until you install it. Install and Uninstall are on each card, and **Install from a
-folder…** installs your own. Installing one turns it on nowhere: a project picks one installed workbench, or none, in
+you have installed, one line each. None is installed until you install it. Install and Uninstall are on each line;
+`leeway workbench install ./folder` installs your own. Installing one turns it on nowhere: a project picks one installed workbench, or none, in
 its New project dialog (**Workbench**), and the project's sessions get it. The pick can't be changed later: the Edit
 dialog and the project page only show it. A chat with no project gets no workbench, so none of a workbench's tools,
 skills or instructions.
@@ -286,18 +292,23 @@ own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when t
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
 that session so the workbench shows at once; sessions with messages keep what they started with.
 
-Dev's **Git** view shows the uncommitted changes, a branch's commits (pick one to see the files it changed) and two
-branches compared, and opens each changed file's diff in a tab, showing the changes or the whole file. **Review all** opens every file's diff in the main column,
-unified or side by side; **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
+Dev's **Changes** view shows the uncommitted changes, all the changes against the base branch, or two sides compared,
+with the changed files beside the diff: a click shows one file's diff, a double click every file's one after another.
+Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
+words. See [The `review` view](workbenches.md#review).
 
 ## Plugins
 
-**Settings > Plugins** adds marketplaces (GitHub `owner/repo`, a git address, a folder or a `marketplace.json`
-address), lists what each offers with **Browse**, and installs plugins made for Claude Code, Codex, OpenCode, the Agent
-Plugins format or Leeway. Each installed plugin's card shows its skills, commands, agents, tools and MCP servers, and
-what Leeway leaves out of it, with **Turn off**, **Update** and **Uninstall**. A plugin with hooks lists the commands
-they would run, and they stay off until you press **Allow hooks**. Changes apply to new sessions. See
-[Plugins from other harnesses](plugins.md).
+**Settings > Plugins** holds the plugins every session gets; a project's settings hold the ones only its sessions get
+(see [What it does](#what-it-does)). Both show one list of every plugin the added marketplaces offer, with a search
+box, All or Installed, and a marketplace filter. **Add marketplace** adds one (GitHub `owner/repo`, a git address, a
+folder or a `marketplace.json` address) and lists the added ones with Update and Remove; **Add plugin** installs from a
+folder, `owner/repo`, a git address or `npm:package`. Anthropic's official directory,
+`anthropics/claude-plugins-official`, is added the first time the list opens; remove it like any other. Plugins made
+for Claude Code, Codex, OpenCode, the Agent Plugins format or Leeway install. Clicking a plugin shows its skills,
+commands, agents, tools, MCP servers and hooks, and what Leeway leaves out, with Install, on or off, Update and
+Uninstall. A plugin with hooks lists the commands they would run, and they stay off until you press **Allow hooks**.
+Changes apply to new sessions. See [Plugins from other harnesses](plugins.md).
 
 ## The sidebar
 
@@ -417,24 +428,29 @@ they can the agent's own commands.
 
 Settings (Ctrl+, or Cmd+,) lists its sections down the left side and shows the chosen one on the right:
 General (Default model, Session (see [Session settings](#session-settings)), Appearance), Models (Providers,
-Subagent models) and Extensions (Plugins (see [Plugins](#plugins)), MCP servers with their sign-ins, Workbenches
+Subagent models) and Extensions (Plugins (see [Plugins](#plugins)), Workbenches
 (see [Workbenches](#workbenches))). On a narrow window the list shrinks to icons.
-Appearance has:
+Appearance shows its choices on the left and, on the right, a preview of a session (a message, a folded tool row,
+a reply with a heading, a list and code, a terminal and the message box) drawn in the look being picked; its own
+Light and Dark switch shows the other mode without changing the window. It has:
 
-- **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button near the bottom of the
-  rail steps through the three.
+- **Theme:** Mode is Light, Dark or Sync with OS (follows the computer's light or dark mode); the button near the
+  bottom of the rail steps through the three. **Light theme** (Leeway Light, Paper, Mist, Solarized Light) and
+  **Dark theme** (Leeway Dark, Graphite, Midnight, Nord, Solarized Dark) pick the colors for each mode.
 - **Text:** the chat font and size, for messages and the box you type in: Inter (the default), IBM Plex Sans,
   Source Serif, the system's sans-serif or serif, or any font installed on the computer, by name, at 13 to 22 px
   (15 by default). Line spacing: Compact, Normal or Relaxed.
 - **Code:** the code font and size, for code blocks, commands and tool output: JetBrains Mono (the default), IBM
   Plex Mono, the system's monospace, or any installed font, by name, at 11 to 20 px (13 by default). Code colors are
-  chosen separately for the light and the dark theme, each with a sample: Monochrome (shades of grey, the default),
-  Quiet color, Vivid, or High contrast.
-- **Terminal:** terminals take the font, sixteen colors and cursor of the computer's own terminal app (macOS
-  Terminal's SF Mono and Basic colors, Windows Terminal's Cascadia Mono and Campbell colors, or on Linux the
-  desktop's monospace font and GNOME Terminal's colors) on the window's light or dark background, at the code size.
+  chosen separately for light and dark: Monochrome (the theme's own greys, the default), Quiet color, Vivid, or High
+  contrast.
+- **Terminal:** terminals take the sixteen colors and cursor of the computer's own terminal app (macOS Terminal's
+  Basic colors, Windows Terminal's Campbell colors, or on Linux GNOME Terminal's colors) on the theme's background.
   Colors too faint on that background are darkened or lightened until they read (more so with Increase contrast),
-  and the cursor stops blinking with Reduce motion. Two choices:
+  and the cursor stops blinking with Reduce motion. The choices:
+  - **Terminal font:** Terminal default (the system terminal's own font: SF Mono on a Mac, Cascadia Mono on Windows,
+    the desktop's monospace on Linux), Same as code, JetBrains Mono, IBM Plex Mono or any installed font, with a size
+    from 10 to 20 px (13 by default).
   - **Scrollback:** how many lines each terminal keeps to scroll back through: 1,000, 5,000, 10,000 (the default),
     50,000 or 100,000. Open terminals change straight away.
   - **Character set:** the set the terminal reads what programs print in and sends typing in: Unicode (UTF-8, the
@@ -451,7 +467,7 @@ Appearance has:
   slide, folds slide open and shut, pages, settings sections and workbench tabs fade in, and new messages and steps
   ease into the chat once, as they arrive (a streaming reply doesn't move).
 
-Changes show as you make them, with previews in the panel. Save keeps them; Cancel puts the old look back. The
+Changes show as you make them, in the window and the preview. Save keeps them; Cancel puts the old look back. The
 choices are kept in `desktop.json` with the other settings, so the desktop app and `leeway serve` look the same. The
 bundled fonts ship inside both binaries (about 400 KB, Latin characters), so they look the same on every system and
 need no network; text in other scripts falls back to the system's fonts.

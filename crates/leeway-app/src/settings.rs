@@ -164,6 +164,10 @@ impl SessionPrefs {
 pub struct Appearance {
     /// `system` (follow the computer), `light` or `dark`.
     pub theme: String,
+    /// The colors used while the window is light: one of [`LIGHT_THEMES`].
+    pub light_theme: String,
+    /// The colors used while the window is dark: one of [`DARK_THEMES`].
+    pub dark_theme: String,
     pub chat_font: String,
     /// Chat text size in CSS pixels.
     pub chat_size: u32,
@@ -189,7 +193,16 @@ pub struct Appearance {
     /// The character set a terminal reads what programs print in and sends typing in: a WHATWG encoding name from
     /// [`TERMINAL_CHARSETS`], `utf-8` unless a program or server uses an older one.
     pub terminal_charset: String,
+    /// The terminal's font: `system` (the font of the computer's own terminal app), `code` (the code font), one of
+    /// the window's monospace fonts or the family name of an installed font.
+    pub terminal_font: String,
+    /// The terminal's text size in CSS pixels.
+    pub terminal_size: u32,
 }
+
+/// The window's color themes for light and for dark (the colors are in the window's index.css).
+pub const LIGHT_THEMES: &[&str] = &["leeway", "paper", "mist", "solarized"];
+pub const DARK_THEMES: &[&str] = &["leeway", "graphite", "midnight", "nord", "solarized"];
 
 const CODE_THEMES: &[&str] = &["mono", "quiet", "vivid", "contrast"];
 
@@ -231,6 +244,8 @@ impl Default for Appearance {
     fn default() -> Appearance {
         Appearance {
             theme: "system".into(),
+            light_theme: "leeway".into(),
+            dark_theme: "leeway".into(),
             chat_font: "inter".into(),
             chat_size: 15,
             code_font: "jetbrains-mono".into(),
@@ -242,6 +257,8 @@ impl Default for Appearance {
             high_contrast: false,
             terminal_scrollback: 10_000,
             terminal_charset: "utf-8".into(),
+            terminal_font: "system".into(),
+            terminal_size: 13,
         }
     }
 }
@@ -262,6 +279,8 @@ impl Appearance {
         let d = Appearance::default();
         Appearance {
             theme: if matches!(self.theme.as_str(), "system" | "light" | "dark") { self.theme } else { d.theme },
+            light_theme: one_of(self.light_theme, LIGHT_THEMES),
+            dark_theme: one_of(self.dark_theme, DARK_THEMES),
             chat_font: clean_font(&self.chat_font, &d.chat_font),
             chat_size: self.chat_size.clamp(12, 22),
             code_font: clean_font(&self.code_font, &d.code_font),
@@ -273,6 +292,8 @@ impl Appearance {
             high_contrast: self.high_contrast,
             terminal_scrollback: self.terminal_scrollback.clamp(100, 100_000),
             terminal_charset: one_of(self.terminal_charset.trim().to_ascii_lowercase(), TERMINAL_CHARSETS),
+            terminal_font: clean_font(&self.terminal_font, &d.terminal_font),
+            terminal_size: self.terminal_size.clamp(9, 24),
         }
     }
 }
@@ -548,9 +569,15 @@ mod tests {
             high_contrast: false,
             terminal_scrollback: 7,
             terminal_charset: " Shift_JIS ".into(),
+            light_theme: "paper".into(),
+            dark_theme: "plasma".into(),
+            terminal_font: "".into(),
+            terminal_size: 60,
         }
         .normalized();
         assert_eq!(a.theme, "system");
+        assert_eq!((a.light_theme.as_str(), a.dark_theme.as_str()), ("paper", "leeway"));
+        assert_eq!((a.terminal_font.as_str(), a.terminal_size), ("system", 24));
         assert_eq!((a.terminal_scrollback, a.terminal_charset.as_str()), (100, "shift_jis"));
         let b = Appearance { terminal_scrollback: 5_000_000, terminal_charset: "ebcdic".into(), ..Appearance::default() }.normalized();
         assert_eq!((b.terminal_scrollback, b.terminal_charset.as_str()), (100_000, "utf-8"));

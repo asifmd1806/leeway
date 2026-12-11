@@ -1,158 +1,218 @@
+import { useEffect, useState } from "react";
 import { useFormContext } from "react-hook-form";
-import { CHARSETS, CODE_THEMES, FONTS, OTHER, SCROLLBACK_LINES, SIZES } from "@/lib/appearance";
+import { Markdown } from "@/lib/markdown";
+import { CHARSETS, CODE_THEMES, DARK_THEMES, FONTS, LIGHT_THEMES, OTHER, paletteOf, resolvedScheme, SCROLLBACK_LINES, SIZES } from "@/lib/appearance";
+import { Segmented } from "@/components/ui/misc";
+import { terminalFont, TERMINAL_FONT_NAME } from "@/components/terminal/look";
 import type { Form } from "./form";
-import { Check, Help, PaneHead, SegmentedField, Setting } from "./parts";
+import { Check, PaneHead, SegmentedField } from "./parts";
 import { FormSelect } from "@/components/ui/select";
 
-function FontPick({ kind }: { kind: "chat" | "code" }) {
+// Settings > Appearance: the controls on the left, and on the right a preview of a session drawn in the look being
+// picked, light or dark. Labels and controls only.
+
+type Kind = "chat" | "code" | "terminal";
+
+function FontPick({ kind, label }: { kind: Kind; label: string }) {
   const { register, watch } = useFormContext<Form>();
   const font = watch(`${kind}_font`);
   const size = parseInt(watch(`${kind}_size`), 10);
-  const sizes = SIZES[kind].includes(size) ? SIZES[kind] : [...SIZES[kind], size];
-  const what = kind === "chat" ? "Chat" : "Code";
+  const sizes = SIZES[kind].includes(size) || !size ? SIZES[kind] : [...SIZES[kind], size].sort((a, b) => a - b);
+  const names = FONTS[kind].map((f) => ({ value: f.id, label: f.id === "system" && kind === "terminal" ? `Terminal default (${TERMINAL_FONT_NAME})` : f.label }));
   return (
-    <>
+    <Row label={label} htmlFor={`a-${kind}-font`}>
       <div className="flex gap-2">
-        <FormSelect<Form>
-          id={`a-${kind}-font`}
-          name={`${kind}_font`}
-          className="flex-1"
-          options={[...FONTS[kind].map((f) => ({ value: f.id, label: f.label })), { value: OTHER, label: "Other installed font…" }]}
-        />
-        <FormSelect<Form>
-          name={`${kind}_size`}
-          label={`${what} text size`}
-          className="w-[92px]"
-          options={sizes.map((n) => ({ value: String(n), label: `${n} px` }))}
-        />
+        <FormSelect<Form> id={`a-${kind}-font`} name={`${kind}_font`} className="min-w-0 flex-1" options={[...names, { value: OTHER, label: "Other installed font…" }]} />
+        <FormSelect<Form> name={`${kind}_size`} label={`${label} size`} className="w-[84px] shrink-0" options={sizes.map((n) => ({ value: String(n), label: `${n} px` }))} />
       </div>
-      {font === OTHER && (
-        <input className="field text-text" spellCheck={false} placeholder="Name of a font installed on this computer" {...register(`${kind}_custom`)} />
-      )}
-    </>
+      {font === OTHER && <input className="field text-text" spellCheck={false} placeholder="Installed font name" aria-label={`${label}: installed font name`} {...register(`${kind}_custom`)} />}
+    </Row>
   );
 }
 
-function CodeSample({ scheme, code }: { scheme: "light" | "dark"; code: string }) {
+// A label over its control.
+function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
-    <div className="code code-sample" data-scheme={scheme} data-code={code}>
-      <pre>
-        <code>
-          <span className="tok-k">fn</span> retry(tries: <span className="tok-k">u32</span>) {"{\n    "}
-          <span className="tok-c">// Try three times at most.</span>
-          {"\n    "}
-          <span className="tok-k">let</span> wait = <span className="tok-n">250</span> * tries;{"\n    "}agent.run(<span className="tok-s">"fix the test"</span>
-          {")?;\n}\n"}
-          <span className="tok-del">-    let limit = 2;</span>
-          {"\n"}
-          <span className="tok-add">+    let limit = 3;</span>
-        </code>
-      </pre>
+    <div className="flex min-w-0 flex-col gap-1.5 py-2">
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="text-[12.5px] font-semibold">
+          {label}
+        </label>
+      ) : (
+        <span className="text-[12.5px] font-semibold">{label}</span>
+      )}
+      {children}
     </div>
   );
 }
 
-function TerminalSettings() {
-  const { watch } = useFormContext<Form>();
-  const lines = parseInt(watch("terminal_scrollback"), 10);
-  const presets = SCROLLBACK_LINES.includes(lines) || !lines ? SCROLLBACK_LINES : [...SCROLLBACK_LINES, lines].sort((a, b) => a - b);
-  return (
-    <>
-      <div className="grid grid-cols-2 gap-3.5 border-b border-border py-3.5 max-sm:grid-cols-1">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="a-term-scrollback" className="font-semibold">
-            Scrollback
-          </label>
-          <FormSelect<Form>
-            id="a-term-scrollback"
-            name="terminal_scrollback"
-            options={presets.map((n) => ({ value: String(n), label: `${n.toLocaleString("en-US")} lines` }))}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="a-term-charset" className="font-semibold">
-            Character set
-          </label>
-          <FormSelect<Form> id="a-term-charset" name="terminal_charset" options={CHARSETS.map((c) => ({ value: c.id, label: c.label }))} />
-        </div>
-      </div>
-    </>
-  );
-}
+const Pair = ({ children }: { children: React.ReactNode }) => <div className="grid grid-cols-2 gap-x-3">{children}</div>;
 
-export function AppearancePane() {
+const REPLY = `### Fixed the retry test
+
+It waited a fixed **250 ms**. \`retry()\` now backs off:
+
+- first wait stays short
+- three tries at most
+
+\`\`\`rust
+fn wait(tries: u32) -> u64 {
+    250 * tries as u64 // grows each try
+}
+\`\`\`
+`;
+
+function Preview() {
   const { watch } = useFormContext<Form>();
-  const light = watch("code_light");
-  const dark = watch("code_dark");
+  const theme = watch("theme");
+  const [scheme, setScheme] = useState<"light" | "dark">(() => resolvedScheme(theme));
+  // Picking Light or Dark (or Sync with OS) shows that in the preview; its own switch shows the other.
+  useEffect(() => setScheme(resolvedScheme(theme)), [theme]);
+  const look = { light_theme: watch("light_theme"), dark_theme: watch("dark_theme") };
+  const code = scheme === "dark" ? watch("code_dark") : watch("code_light");
+  const termFont = watch("terminal_font");
+  const termCustom = watch("terminal_custom");
+  const termSize = parseInt(watch("terminal_size"), 10) || 13;
   return (
-    <div>
-      <Setting label="Theme">
-        <SegmentedField
-          name="theme"
-          label="Theme"
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12.5px] font-semibold">Preview</span>
+        <Segmented<"light" | "dark">
+          label="Preview in"
+          value={scheme}
+          onChange={setScheme}
           options={[
-            { value: "system", label: "System" },
             { value: "light", label: "Light" },
             { value: "dark", label: "Dark" },
           ]}
         />
-      </Setting>
-      <PaneHead>Text</PaneHead>
-      <Setting label="Chat font" htmlFor="a-chat-font">
-        <FontPick kind="chat" />
-      </Setting>
-      <Setting label="Line spacing">
-        <SegmentedField
-          name="line_spacing"
-          label="Line spacing"
-          options={[
-            { value: "compact", label: "Compact" },
-            { value: "normal", label: "Normal" },
-            { value: "relaxed", label: "Relaxed" },
-          ]}
-        />
-      </Setting>
-      <div aria-label="Text preview" className="my-2 rounded-md border border-border bg-surface px-4 py-3">
-        <div className="md font-chat text-chat">
-          <p>
-            <strong>Preview.</strong> The agent reads <code>src/main.rs</code>, runs the tests and explains what it changed, in sentences you can read without
-            squinting.
-          </p>
+      </div>
+      <div
+        aria-label="Preview"
+        data-palette={paletteOf(scheme, look)}
+        data-scheme={scheme}
+        data-code={code}
+        className="flex flex-col overflow-hidden rounded-md border border-border-strong bg-bg text-text shadow-pop"
+      >
+        <div className="flex items-center gap-2 border-b border-border bg-side px-3 py-2 font-ui text-[12.5px]">
+          <span className="size-2 rounded-full bg-unseen" />
+          <span className="min-w-0 flex-1 truncate font-semibold">Fix the flaky retry test</span>
+          <span className="rounded-sm border border-border px-1.5 py-px text-[11px] text-text-3">Dev</span>
+        </div>
+        <div className="flex flex-col gap-2.5 px-4 pb-1 pt-3.5 font-chat text-chat leading-[var(--leading)]">
+          <div className="flex justify-end">
+            <div className="max-w-[85%] rounded-[14px_14px_4px_14px] border border-border bg-surface px-3.5 py-2">Can you fix the failing retry test?</div>
+          </div>
+          <div className="flex items-center gap-2.5 font-ui text-[13px] leading-[1.45] text-text-2">
+            <svg viewBox="0 0 16 16" className="size-3 text-text-3" aria-hidden="true">
+              <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+            </svg>
+            <span className="font-[550]">Ran 3 commands, edited 1 file</span>
+          </div>
+          <Markdown text={REPLY} />
+        </div>
+        <div className="border-t border-border bg-bg px-3 py-2" style={{ fontFamily: terminalFont(termFont === OTHER ? termCustom : termFont), fontSize: `${termSize}px`, lineHeight: 1.35 }}>
+          <div>
+            <span className="text-text-3">~/retry $</span> cargo test retry
+          </div>
+          <div>
+            test result: <span className="text-unseen">ok</span>. 12 passed
+          </div>
+        </div>
+        <div className="border-t border-border bg-side px-3 py-2.5">
+          <div className="rounded-md border border-border-strong bg-bg px-3 py-2 font-ui text-[13px] text-text-3">Ask for a change…</div>
         </div>
       </div>
-      <PaneHead>Code</PaneHead>
-      <Setting label="Code font" htmlFor="a-code-font">
-        <FontPick kind="code" />
-      </Setting>
-      <div className="grid grid-cols-2 gap-3.5 max-sm:grid-cols-1">
-        <Setting label="In the light theme" htmlFor="a-code-light">
-          <FormSelect<Form> id="a-code-light" name="code_light" options={CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))} />
-          <CodeSample scheme="light" code={light} />
-        </Setting>
-        <Setting label="In the dark theme" htmlFor="a-code-dark">
-          <FormSelect<Form> id="a-code-dark" name="code_dark" options={CODE_THEMES.map((t) => ({ value: t.id, label: t.label }))} />
-          <CodeSample scheme="dark" code={dark} />
-        </Setting>
+    </div>
+  );
+}
+
+function TerminalRows() {
+  const { watch } = useFormContext<Form>();
+  const lines = parseInt(watch("terminal_scrollback"), 10);
+  const presets = SCROLLBACK_LINES.includes(lines) || !lines ? SCROLLBACK_LINES : [...SCROLLBACK_LINES, lines].sort((a, b) => a - b);
+  return (
+    <Pair>
+      <Row label="Scrollback" htmlFor="a-term-scrollback">
+        <FormSelect<Form> id="a-term-scrollback" name="terminal_scrollback" options={presets.map((n) => ({ value: String(n), label: `${n.toLocaleString("en-US")} lines` }))} />
+      </Row>
+      <Row label="Character set" htmlFor="a-term-charset">
+        <FormSelect<Form> id="a-term-charset" name="terminal_charset" options={CHARSETS.map((c) => ({ value: c.id, label: c.label }))} />
+      </Row>
+    </Pair>
+  );
+}
+
+export function AppearancePane() {
+  const codeThemes = CODE_THEMES.map((t) => ({ value: t.id, label: t.label }));
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-start gap-7 max-[960px]:grid-cols-1">
+      <div className="flex min-w-0 flex-col">
+        <PaneHead>Theme</PaneHead>
+        <Row label="Mode">
+          <SegmentedField
+            name="theme"
+            label="Mode"
+            options={[
+              { value: "light", label: "Light" },
+              { value: "dark", label: "Dark" },
+              { value: "system", label: "Sync with OS" },
+            ]}
+          />
+        </Row>
+        <Pair>
+          <Row label="Light theme" htmlFor="a-light-theme">
+            <FormSelect<Form> id="a-light-theme" name="light_theme" options={LIGHT_THEMES.map((t) => ({ value: t.id, label: t.label }))} />
+          </Row>
+          <Row label="Dark theme" htmlFor="a-dark-theme">
+            <FormSelect<Form> id="a-dark-theme" name="dark_theme" options={DARK_THEMES.map((t) => ({ value: t.id, label: t.label }))} />
+          </Row>
+        </Pair>
+        <PaneHead>Text</PaneHead>
+        <FontPick kind="chat" label="Chat font" />
+        <Row label="Line spacing">
+          <SegmentedField
+            name="line_spacing"
+            label="Line spacing"
+            options={[
+              { value: "compact", label: "Compact" },
+              { value: "normal", label: "Normal" },
+              { value: "relaxed", label: "Relaxed" },
+            ]}
+          />
+        </Row>
+        <PaneHead>Code</PaneHead>
+        <FontPick kind="code" label="Code font" />
+        <Pair>
+          <Row label="Colors when light" htmlFor="a-code-light">
+            <FormSelect<Form> id="a-code-light" name="code_light" options={codeThemes} />
+          </Row>
+          <Row label="Colors when dark" htmlFor="a-code-dark">
+            <FormSelect<Form> id="a-code-dark" name="code_dark" options={codeThemes} />
+          </Row>
+        </Pair>
+        <PaneHead>Terminal</PaneHead>
+        <FontPick kind="terminal" label="Terminal font" />
+        <TerminalRows />
+        <PaneHead>Accessibility</PaneHead>
+        <div className="py-2">
+          <Check name="high_contrast">Increase contrast</Check>
+        </div>
+        <Row label="Reduce motion">
+          <SegmentedField
+            name="reduce_motion"
+            label="Reduce motion"
+            options={[
+              { value: "system", label: "Sync with OS" },
+              { value: "on", label: "On" },
+              { value: "off", label: "Off" },
+            ]}
+          />
+        </Row>
       </div>
-      <PaneHead>Terminal</PaneHead>
-      <TerminalSettings />
-      <PaneHead>Accessibility</PaneHead>
-      <Setting>
-        <Check name="high_contrast">Increase contrast</Check>
-        <Help>Darker text and stronger borders.</Help>
-      </Setting>
-      <Setting label="Reduce motion">
-        <SegmentedField
-          name="reduce_motion"
-          label="Reduce motion"
-          options={[
-            { value: "system", label: "System" },
-            { value: "on", label: "On" },
-            { value: "off", label: "Off" },
-          ]}
-        />
-        <Help>On turns off the window's animations and the terminal's blinking cursor. System does that while your computer's own reduce-motion setting is on.</Help>
-      </Setting>
+      <div className="sticky top-0 min-w-0 max-[960px]:static">
+        <Preview />
+      </div>
     </div>
   );
 }

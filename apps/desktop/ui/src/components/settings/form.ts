@@ -24,6 +24,8 @@ export const schema = z.object({
   perm: z.enum(["auto", "bypass", "ask"]),
   archive: z.enum(["0", "7", "30", "90"]),
   theme: z.enum(["system", "light", "dark"]),
+  light_theme: z.string(),
+  dark_theme: z.string(),
   chat_font: z.string(),
   chat_custom: z.string(),
   chat_size: z.string(),
@@ -37,6 +39,9 @@ export const schema = z.object({
   reduce_motion: z.enum(["system", "on", "off"]),
   terminal_scrollback: z.string(),
   terminal_charset: z.string(),
+  terminal_font: z.string(),
+  terminal_custom: z.string(),
+  terminal_size: z.string(),
   tier_fast: z.string(),
   tier_fast_effort: z.enum(["", "low", "medium", "high"]),
   tier_standard: z.string(),
@@ -157,6 +162,7 @@ export function fromInfo(info: AppInfo): Form {
   const p = sessionOf(s.session);
   const chatKnown = isKnownFont("chat", a.chat_font);
   const codeKnown = isKnownFont("code", a.code_font);
+  const termKnown = isKnownFont("terminal", a.terminal_font);
   return {
     provider: s.provider || info.effective.provider || "",
     model: s.model || "",
@@ -175,6 +181,8 @@ export function fromInfo(info: AppInfo): Form {
     perm: settingsPerm(s),
     archive: archive(p.archive_after_days),
     theme: a.theme as Form["theme"],
+    light_theme: a.light_theme,
+    dark_theme: a.dark_theme,
     chat_font: chatKnown ? a.chat_font : OTHER,
     chat_custom: chatKnown ? "" : a.chat_font,
     chat_size: String(a.chat_size),
@@ -188,6 +196,9 @@ export function fromInfo(info: AppInfo): Form {
     reduce_motion: motionOf(a.reduce_motion),
     terminal_scrollback: String(a.terminal_scrollback),
     terminal_charset: a.terminal_charset,
+    terminal_font: termKnown ? a.terminal_font : OTHER,
+    terminal_custom: termKnown ? "" : a.terminal_font,
+    terminal_size: String(a.terminal_size),
     tier_fast: fast,
     tier_fast_effort: fastE,
     tier_standard: standard,
@@ -216,12 +227,14 @@ export function tiersFrom(saved: Settings, f: Form): Settings["model_tiers"] {
 }
 
 export function lookFrom(f: Partial<Form>): Appearance {
-  const font = (kind: "chat" | "code") => {
+  const font = (kind: "chat" | "code" | "terminal") => {
     const v = f[`${kind}_font`] || DEFAULT_LOOK[`${kind}_font`];
     return v === OTHER ? cleanFontName(f[`${kind}_custom`]) || DEFAULT_LOOK[`${kind}_font`] : v;
   };
   return {
     theme: f.theme || "system",
+    light_theme: f.light_theme || DEFAULT_LOOK.light_theme,
+    dark_theme: f.dark_theme || DEFAULT_LOOK.dark_theme,
     chat_font: font("chat"),
     chat_size: parseInt(f.chat_size || "", 10) || DEFAULT_LOOK.chat_size,
     code_font: font("code"),
@@ -233,6 +246,8 @@ export function lookFrom(f: Partial<Form>): Appearance {
     high_contrast: !!f.high_contrast,
     terminal_scrollback: parseInt(f.terminal_scrollback || "", 10) || DEFAULT_LOOK.terminal_scrollback,
     terminal_charset: f.terminal_charset || DEFAULT_LOOK.terminal_charset,
+    terminal_font: font("terminal"),
+    terminal_size: parseInt(f.terminal_size || "", 10) || DEFAULT_LOOK.terminal_size,
   };
 }
 

@@ -1,4 +1,5 @@
-import { Archive, ArchiveRestore, Check, Ellipsis, FolderOpen, Layers, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Check, Ellipsis, FolderOpen, Layers, Pencil, Pin, PinOff, Plus, Settings2, Trash2 } from "lucide-react";
+import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
@@ -42,6 +43,10 @@ export function ProjectMenu({ p, outlined, inSidebar }: { p: Project; outlined?:
           <Pencil />
           Edit
         </MenuItem>
+        <MenuItem onSelect={() => openProjectSettings(p.id)}>
+          <Settings2 />
+          Settings
+        </MenuItem>
         <MenuItem onSelect={() => void updateProject(p, { pinned: !p.pinned })}>
           {p.pinned ? <PinOff /> : <Pin />}
           {p.pinned ? "Unpin" : "Pin"}
@@ -58,7 +63,7 @@ export function ProjectMenu({ p, outlined, inSidebar }: { p: Project; outlined?:
             {!p.section || !sections.some((s) => s.id === p.section) ? <Check /> : <span className="size-4" />}
             No section
           </MenuItem>
-          <MenuItem onSelect={() => useApp.setState({ editing: "new-section", sidebarOpen: true })}>
+          <MenuItem onSelect={() => useApp.setState({ sectionDialog: { project: p.id } })}>
             <Plus />
             New section…
           </MenuItem>

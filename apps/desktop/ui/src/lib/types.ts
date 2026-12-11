@@ -9,6 +9,9 @@ export type Motion = "system" | "on" | "off";
 
 export interface Appearance {
   theme: Theme;
+  /** The colors while the window is light, and while it is dark (index.css's palettes). */
+  light_theme: string;
+  dark_theme: string;
   chat_font: string;
   chat_size: number;
   code_font: string;
@@ -23,6 +26,9 @@ export interface Appearance {
   terminal_scrollback: number;
   /** The terminal's character set, a WHATWG encoding name such as "utf-8". */
   terminal_charset: string;
+  /** `system` (the computer's own terminal font), `code` (the code font), a monospace font id or an installed font. */
+  terminal_font: string;
+  terminal_size: number;
 }
 
 export interface SessionPrefs {
@@ -266,6 +272,17 @@ export interface Project {
   offline?: boolean; // its folder is on an SSH host that isn't connected: no chats to list or open
   workbench?: string | null; // the installed workbench its sessions use; none when left out
   section?: string | null;
+  mcp_servers?: Record<string, McpEntry>; // the MCP servers its sessions connect to; left out when none
+  plugins?: string[]; // plugins installed for it (name@marketplace); left out when none
+}
+
+// An MCP server as config.json's `mcp_servers` holds it.
+export interface McpEntry {
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  enabled?: boolean;
 }
 
 // A named group of projects in the sidebar.
@@ -311,7 +328,7 @@ export type Recurrence =
   | { every: "monthly"; days: number[]; times: string[] };
 
 export interface SchedulePermissions {
-  /** Auto-approve (a risky tool call waits for you) or Bypass all permissions. */
+  /** Auto-approve (a risky tool call waits for you) or Approve all. */
   mode: "auto" | "bypass";
 }
 

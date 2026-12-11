@@ -346,7 +346,9 @@ too, or opens the projects page. The search box filters chats and projects by na
 
 ## Projects
 
-A project has a name, one **working folder**, any number of **source folders** and one **workbench** or none:
+A project has a name, a description (optional), one **working folder**, any number of **source folders** and one
+**workbench** or none. **New project** asks for them in steps: the name and description, then the computer and the
+folders on it (see [SSH hosts](hosts.md)), then the workbench and section; **Edit** shows them all at once.
 
 - The working folder is where the project's sessions start: the agent's working directory, where commands run.
 - The source folders are where the project's code lives. A session in the project is told about each one in its

@@ -9,18 +9,23 @@ difference, so each feature is written once and works in both.
 
 ### A project on another computer
 
-In the desktop or web app, **New project** asks which **Computer** the project is on: **This computer**, or one of
-the hosts in Settings > SSH hosts (each shown with whether it's connected). Pick the working folder and the source
-folders with the folder button: on this computer the desktop app shows its own folder picker; on an SSH host (and in
-the web app) Leeway's folder browser lists that computer's folders, through Leeway's relay there, so the host has to
-be connected. The browser goes up a folder, back to the home folder, shows or hides hidden folders, takes a path
-typed in, and makes a **New folder**. Double-click a folder to open it; **Choose** takes the folder picked, or the
-one that is open.
+In the desktop or web app, **New project** goes in three steps, with **Back** and **Next**:
+
+1. **Project:** the name and a description (optional).
+2. **Location:** which **Computer** the project is on (**This computer**, or one of the hosts in Settings > SSH hosts,
+   each shown with whether it's connected), then the working folder and the source folders, all on that computer.
+3. **Details:** the workbench and the section.
+
+Pick the folders with the folder button: on this computer the desktop app shows its own folder picker; on an SSH host
+(and in the web app) Leeway's folder browser lists that computer's folders, through Leeway's relay there, so the host
+has to be connected. The browser goes up a folder, back to the home folder, shows or hides hidden folders, takes a
+path typed in, and makes a **New folder**. Double-click a folder to open it; **Choose** takes the folder picked, or
+the one that is open.
 
 The computer is picked when the project is made and can't be changed afterwards (its folders can move on that
-computer). In `projects.json` and the API a folder on another computer is `{"kind": "ssh", "host": ..., "path": ...}`;
-a source folder may still be written `host:/path` (`me@10.0.0.5:~/src/app`, `ssh://me@box:2222/srv/app`) for one on
-a different computer from the project's.
+computer). A project's folders are all on its computer: a source folder on another one is refused (an older project
+keeps any it already has). In `projects.json` and the API a folder on another computer is
+`{"kind": "ssh", "host": ..., "path": ...}`.
 
 What works on such a project today:
 

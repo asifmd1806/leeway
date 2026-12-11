@@ -252,7 +252,7 @@ function Report({ item }: { item: ReportItem }) {
           Open
         </Button>
       </div>
-      <div className="px-3.5 py-2.5 font-chat text-[calc(var(--size-chat)*.95)]">
+      <div className="px-3.5 py-2.5 font-chat text-chat">
         <Markdown text={item.text} />
       </div>
     </div>

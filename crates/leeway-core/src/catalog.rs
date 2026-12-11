@@ -305,6 +305,23 @@ fn models_dev_ids(provider: &str) -> &'static [&'static str] {
     }
 }
 
+/// models.dev's whole list for `provider`, from the cached catalog: what a gateway serves when its own API can't be
+/// asked (OpenRouter's list needs a key). None when nothing is cached for it.
+pub fn models_dev_list(provider: &str) -> Option<Vec<ModelInfo>> {
+    with_models_dev(|c| {
+        let mut out: Vec<ModelInfo> = vec![];
+        for pid in models_dev_ids(provider) {
+            for m in c.providers.get(*pid).into_iter().flatten() {
+                if !out.iter().any(|x| x.id == m.id) {
+                    out.push(m.clone());
+                }
+            }
+        }
+        out
+    })
+    .filter(|l| !l.is_empty())
+}
+
 /// The model makers' own lists, searched for a model a gateway or a custom endpoint serves under its usual name.
 const MAKERS: &[&str] = &["openai", "anthropic", "google", "deepseek", "xai", "mistral", "moonshotai", "zai", "alibaba"];
 
@@ -526,6 +543,10 @@ pub fn provider_entry(config: &Config, provider: &str) -> Option<ProviderEntry> 
 /// Put a provider's models together: the featured and known models, then a fetched list (if any), then the
 /// person's own entries. The order is the fetched list's (newest first where it says when), then the rest.
 pub fn assemble(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, entry: Option<&ProviderEntry>) -> Vec<ModelInfo> {
+    assemble_from(meta, fetched, "api", entry)
+}
+
+fn assemble_from(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, source: &str, entry: Option<&ProviderEntry>) -> Vec<ModelInfo> {
     let mut out: Vec<ModelInfo> = vec![];
     let push = |m: ModelInfo, out: &mut Vec<ModelInfo>, source: &str| match out.iter_mut().find(|x| x.id == m.id) {
         Some(x) => x.merge(&m, source),
@@ -541,7 +562,7 @@ pub fn assemble(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, entry: Optio
             list.sort_by(|a, b| b.created.unwrap_or(0).cmp(&a.created.unwrap_or(0)).then(a.id.cmp(&b.id)));
         }
         for m in list {
-            push(m, &mut out, "api");
+            push(m, &mut out, source);
         }
     }
     let mut featured: Vec<String> = meta.featured.clone();
@@ -570,7 +591,7 @@ pub fn assemble(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, entry: Optio
             push(m.clone(), &mut out, "config");
         }
     }
-    out.sort_by_key(|m| m.sources.first().map(|s| s != "api").unwrap_or(true) as u8);
+    out.sort_by_key(|m| m.sources.first().map(|s| s != source).unwrap_or(true) as u8);
     out
 }
 
@@ -849,9 +870,15 @@ pub fn models(registry: &crate::plugin::Registry, config: &Config, provider: &st
         }
     }
     let fetched = cached.as_ref().filter(|_| can_list).map(|(l, _)| l.as_slice());
+    // Never listed (no key yet, say): a gateway's models as models.dev knows them, rather than an empty list.
+    let known_list = if can_list && fetched.is_none() && matches!(provider, "openrouter") { models_dev_list(provider) } else { None };
+    let models = match &known_list {
+        Some(list) => assemble_from(&meta, Some(list), "models.dev", entry.as_ref()),
+        None => assemble(&meta, fetched, entry.as_ref()),
+    };
     Ok(ModelList {
         provider: provider.to_string(),
-        models: assemble(&meta, fetched, entry.as_ref()),
+        models,
         fetched_at: cached.filter(|_| can_list).map(|(_, at)| at),
         error,
     })

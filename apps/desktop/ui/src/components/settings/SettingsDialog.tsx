@@ -175,7 +175,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           </D.Close>
         </header>
         <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
-          <div key={pane} className="enter-fade mx-auto max-w-[760px]">
+          <div key={pane} className={cn("enter-fade mx-auto", pane === "appearance" ? "max-w-[1000px]" : "max-w-[760px]")}>
             {pane === "model" && <ModelPane />}
             {pane === "session" && <SessionPane />}
             {pane === "sandbox" && <SandboxPane />}

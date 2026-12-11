@@ -212,7 +212,7 @@ threads are placed and what a new thread's anchor records. `base` and `head` mus
 
 A workbench panel turns comments on without code of its own: a `list` panel whose data has `review: {base, head}`
 and whose diff items have `review: {path}` gets the bar and commentable diffs (see
-[Workbenches](workbenches.md#list)). Dev's Git view and its file diffs take comments through the same store.
+[Workbenches](workbenches.md#list)). Dev's Changes view and its file diffs take comments through the same store.
 
 ## Later
 

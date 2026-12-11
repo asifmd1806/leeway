@@ -1,4 +1,4 @@
-// One file's diff in a tab of the side panel, opened from the Git view: in the Git view's comparison, the lines around
+// One file's diff in a tab of the side panel, in the Changes view's comparison: the lines around
 // the changes, or with Whole file the whole file with its changes marked. Review comments work here as on the review
 // page.
 

@@ -2,11 +2,12 @@
 // left, the compared side on the right). Lines are numbered on each side and carry their anchor (see addons.ts) as
 // `data-anchor`, so features built on the review can find, mark and annotate a line.
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { highlight } from "@/lib/markdown";
 import type { DiffLine, FileDiff, Hunk, ReviewLayout } from "@/store/compare";
 import { anchorKey, anchorOf, useReviewAddons, type LineAnchor, type ReviewAddon, type ReviewContext } from "./addons";
+import { changedWords, partners, type Piece } from "./words";
 
 // The language a file's extension suggests, for the highlighter.
 export function langOf(path: string): string {
@@ -31,11 +32,36 @@ interface Props {
   onShowAll: () => void;
   // Keep each line on one row and scroll sideways, for a narrow column where wrapping would break most lines.
   nowrap?: boolean;
+  // Mark the words that changed between a removed line and the line that replaces it.
+  words?: boolean;
+  // Text searched for in the changes: lines that hold it carry `data-match`.
+  find?: string;
 }
 
-export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap }: Props) {
+// What a row needs besides its line: the pieces of its changed words, and whether it holds the searched text.
+interface Marks {
+  words: Map<DiffLine, Piece[]>;
+  find: string;
+}
+
+export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap, words, find }: Props) {
   const addons = useReviewAddons();
   const lang = langOf(diff.path);
+  const wordMap = useMemo(() => {
+    const m = new Map<DiffLine, Piece[]>();
+    if (!words) return m;
+    for (const h of diff.hunks)
+      for (const [a, b] of partners(h.lines)) {
+        if (a.kind !== "del" || m.has(a)) continue;
+        const w = changedWords(a.text, b.text);
+        if (w) {
+          m.set(a, w[0]);
+          m.set(b, w[1]);
+        }
+      }
+    return m;
+  }, [diff, words]);
+  const marks: Marks = { words: wordMap, find: (find || "").trim().toLowerCase() };
   if (diff.binary) return <Note>This is a binary file, so there are no lines to show.</Note>;
   if (!diff.hunks.length) return <Note>{diff.old_path ? "Renamed without changes to its content." : "No changes to the content (only the file's mode or kind changed)."}</Note>;
   const gutter = addons.filter((a) => a.gutter);
@@ -43,7 +69,7 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap }: Props)
   const cols = split ? 4 + (gutter.length ? 2 : 0) : 3 + (gutter.length ? 1 : 0);
   return (
     <div className="review-diff overflow-x-auto">
-      <table className={cn(nowrap && !split ? "w-max min-w-full" : "w-full", "border-collapse font-code text-[var(--size-code)] leading-[1.55]", split && "table-fixed")}>
+      <table className={cn(nowrap ? "w-max min-w-full" : "w-full", "border-collapse font-code text-[var(--size-code)] leading-[1.55]", split && !nowrap && "table-fixed")}>
         {split && (
           <colgroup>
             <col className="w-[52px]" />
@@ -72,9 +98,9 @@ export function DiffView({ diff, layout, ctx, whole, onShowAll, nowrap }: Props)
                   </tr>
                 )}
                 {split ? (
-                  <SplitRows hunk={h} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} />
+                  <SplitRows hunk={h} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} nowrap={nowrap} marks={marks} />
                 ) : (
-                  h.lines.map((l, j) => <UnifiedRow key={j} l={l} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} nowrap={nowrap} />)
+                  h.lines.map((l, j) => <UnifiedRow key={j} l={l} path={diff.path} lang={lang} ctx={ctx} addons={addons} gutter={gutter} cols={cols} nowrap={nowrap} marks={marks} />)
                 )}
               </Fragment>
             );
@@ -120,10 +146,14 @@ function GutterCell({ a, l, ctx, gutter }: { a: LineAnchor | null; l: DiffLine |
   );
 }
 
-function Code({ l, lang }: { l: DiffLine; lang: string }) {
+function Code({ l, lang, pieces }: { l: DiffLine; lang: string; pieces?: Piece[] }) {
   return (
     <>
-      {l.text ? highlight(l.text, lang) : " "}
+      {pieces
+        ? pieces.map((p, i) => (p.changed ? <span key={i} className="review-word">{highlight(p.text, lang)}</span> : <Fragment key={i}>{highlight(p.text, lang)}</Fragment>))
+        : l.text
+          ? highlight(l.text, lang)
+          : " "}
       {l.no_newline && (
         <span className="ml-2 select-none font-ui text-[11px] text-text-3" title="No newline at end of file">
           ⏎̸
@@ -157,19 +187,22 @@ interface RowProps {
   gutter: ReviewAddon[];
   cols: number;
   nowrap?: boolean;
+  marks: Marks;
 }
 
-function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap }: RowProps) {
+const matches = (l: DiffLine | null, m: Marks) => (m.find && l && l.text.toLowerCase().includes(m.find) ? "" : undefined);
+
+function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap, marks }: RowProps) {
   const a = anchorOf(path, l);
   return (
     <>
-      <tr className={cn("review-line group/line", rowTone(l.kind))} data-anchor={anchorKey(a)}>
+      <tr className={cn("review-line group/line", rowTone(l.kind))} data-anchor={anchorKey(a)} data-match={matches(l, marks)}>
         <Num n={l.old} />
         <Num n={l.new} />
         <GutterCell a={a} l={l} ctx={ctx} gutter={gutter} />
         <td className={cn("review-code pr-3 align-top", nowrap ? "whitespace-pre" : "whitespace-pre-wrap break-all")}>
           <span className="review-sign inline-block w-[1.4em] select-none text-center">{sign(l.kind)}</span>
-          <Code l={l} lang={lang} />
+          <Code l={l} lang={lang} pieces={marks.words.get(l)} />
         </td>
       </tr>
       <Below a={a} l={l} ctx={ctx} addons={addons} cols={cols} />
@@ -197,7 +230,8 @@ export function pairLines(lines: DiffLine[]): [DiffLine | null, DiffLine | null]
   return rows;
 }
 
-function SplitRows({ hunk, path, lang, ctx, addons, gutter, cols }: Omit<RowProps, "l"> & { hunk: Hunk }) {
+function SplitRows({ hunk, path, lang, ctx, addons, gutter, cols, nowrap, marks }: Omit<RowProps, "l"> & { hunk: Hunk }) {
+  const wrap = nowrap ? "whitespace-pre" : "whitespace-pre-wrap break-all";
   return (
     <>
       {pairLines(hunk.lines).map(([left, right], i) => {
@@ -207,16 +241,16 @@ function SplitRows({ hunk, path, lang, ctx, addons, gutter, cols }: Omit<RowProp
         const rightKind = right ? (right.kind === "context" ? "context" : "add") : "empty";
         return (
           <Fragment key={i}>
-            <tr className="review-line group/line">
+            <tr className="review-line group/line" data-match={matches(left, marks) ?? matches(right, marks)}>
               <Num n={left?.old} />
               <GutterCell a={la} l={left} ctx={ctx} gutter={gutter} />
-              <td className={cn("review-code whitespace-pre-wrap break-all border-r border-border pr-2 align-top", rowTone(leftKind))} data-anchor={la ? anchorKey(la) : undefined}>
-                {left && <Code l={left} lang={lang} />}
+              <td className={cn("review-code border-r border-border pr-2 align-top", wrap, rowTone(leftKind))} data-anchor={la ? anchorKey(la) : undefined}>
+                {left && <Code l={left} lang={lang} pieces={marks.words.get(left)} />}
               </td>
               <Num n={right?.new} />
               <GutterCell a={ra} l={right} ctx={ctx} gutter={gutter} />
-              <td className={cn("review-code whitespace-pre-wrap break-all pr-2 align-top", rowTone(rightKind))} data-anchor={ra ? anchorKey(ra) : undefined}>
-                {right && <Code l={right} lang={lang} />}
+              <td className={cn("review-code pr-2 align-top", wrap, rowTone(rightKind))} data-anchor={ra ? anchorKey(ra) : undefined}>
+                {right && <Code l={right} lang={lang} pieces={marks.words.get(right)} />}
               </td>
             </tr>
             {left && left.kind === "del" && la && <Below a={la} l={left} ctx={ctx} addons={addons} cols={cols} />}

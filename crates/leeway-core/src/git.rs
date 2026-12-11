@@ -478,9 +478,9 @@ impl<'a> Repo<'a> {
 
     /// One file's diff between the two sides, as numbered lines. `context` is the number of unchanged lines kept
     /// around each change (3 by default; a large number shows the whole file). `untracked` reads an untracked file
-    /// of the working tree as wholly added.
+    /// of the working tree as wholly added. `ignore_whitespace` leaves out changes that only add or remove spaces.
     #[allow(clippy::too_many_arguments)]
-    pub fn file_diff(&self, base: &str, target: &str, merge_base: bool, path: &str, old_path: Option<&str>, context: u32, untracked: bool) -> anyhow::Result<FileDiff> {
+    pub fn file_diff(&self, base: &str, target: &str, merge_base: bool, path: &str, old_path: Option<&str>, context: u32, untracked: bool, ignore_whitespace: bool) -> anyhow::Result<FileDiff> {
         let path = check_path(path)?;
         let old_path = old_path.map(check_path).transpose()?;
         let unified = format!("-U{}", context.min(1_000_000));
@@ -492,6 +492,9 @@ impl<'a> Repo<'a> {
         } else {
             let (_, target_side, _, from, _) = self.sides(base, target, merge_base)?;
             let mut args: Vec<String> = ["diff", "-M", "--no-color", "--no-ext-diff", "--no-textconv", &unified].iter().map(|s| s.to_string()).collect();
+            if ignore_whitespace {
+                args.push("--ignore-all-space".into());
+            }
             args.extend(Self::side_args(&from, &target_side));
             args.push("--".into());
             if let Some(o) = old_path.filter(|o| *o != path) {
@@ -751,7 +754,7 @@ mod tests {
         // The first commit, against nothing, adds every file.
         let first = r.compare(EMPTY, &log[1].commit, false).unwrap();
         assert!(first.files.iter().all(|f| f.status == "added") && first.files.len() == 3, "{:?}", first.files);
-        let d = r.file_diff(EMPTY, &log[1].commit, false, "a.txt", None, 3, false).unwrap();
+        let d = r.file_diff(EMPTY, &log[1].commit, false, "a.txt", None, 3, false, false).unwrap();
         assert_eq!(d.hunks[0].lines.len(), 5);
         assert!(r.log("-x", 0, 5).is_err());
     }
@@ -795,15 +798,28 @@ mod tests {
         assert!(w.target.commit.is_none());
         let i = r.compare("feature", INDEX, true).unwrap();
         assert_eq!(i.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), vec!["staged.txt"]);
-        let fresh = r.file_diff("feature", WORKTREE, true, "fresh.txt", None, 3, true).unwrap();
+        let fresh = r.file_diff("feature", WORKTREE, true, "fresh.txt", None, 3, true, false).unwrap();
         assert_eq!(fresh.hunks[0].lines.iter().map(|l| (l.kind, l.new)).collect::<Vec<_>>(), vec![("add", Some(1)), ("add", Some(2))]);
+    }
+
+    #[test]
+    fn hides_changes_that_only_touch_spaces_when_asked() {
+        let t = repo();
+        let d = t.path();
+        fs::write(d.join("a.txt"), "one\n  two\nTHREE\nfour\nfive\nsix\nseven\n").unwrap();
+        let r = Repo::new(&Local, d.display().to_string());
+        let all = r.file_diff("HEAD", WORKTREE, false, "a.txt", None, 0, false, false).unwrap();
+        let some = r.file_diff("HEAD", WORKTREE, false, "a.txt", None, 0, false, true).unwrap();
+        let texts = |f: &FileDiff| f.hunks.iter().flat_map(|h| h.lines.iter().filter(|l| l.kind != "context").map(|l| l.text.clone())).collect::<Vec<_>>();
+        assert!(texts(&all).iter().any(|t| t.trim() == "two"));
+        assert_eq!(texts(&some), vec!["seven".to_string()]);
     }
 
     #[test]
     fn a_file_diff_numbers_each_side() {
         let t = repo();
         let r = Repo::new(&Local, t.path().display().to_string());
-        let d = r.file_diff("main", "feature", true, "a.txt", None, 3, false).unwrap();
+        let d = r.file_diff("main", "feature", true, "a.txt", None, 3, false, false).unwrap();
         assert!(!d.binary && !d.truncated);
         let lines: Vec<(&str, Option<u32>, Option<u32>, &str)> = d.hunks[0].lines.iter().map(|l| (l.kind, l.old, l.new, l.text.as_str())).collect();
         assert_eq!(lines, vec![
@@ -815,7 +831,7 @@ mod tests {
             ("context", Some(5), Some(5), "five"),
             ("add", None, Some(6), "six"),
         ]);
-        let renamed = r.file_diff("main", "feature", true, "moved.txt", Some("move-me.txt"), 3, false).unwrap();
+        let renamed = r.file_diff("main", "feature", true, "moved.txt", Some("move-me.txt"), 3, false, false).unwrap();
         assert_eq!(renamed.old_path.as_deref(), Some("move-me.txt"));
         assert!(renamed.hunks.is_empty());
     }
@@ -827,8 +843,8 @@ mod tests {
         assert!(r.compare("--output=/tmp/x", "feature", true).is_err());
         assert!(r.compare("main", "-p", true).is_err());
         assert!(r.compare("nope", "feature", true).unwrap_err().to_string().contains("not a branch"));
-        assert!(r.file_diff("main", "feature", true, "../etc/passwd", None, 3, false).is_err());
-        assert!(r.file_diff("main", "feature", true, "--output=x", None, 3, false).is_err());
+        assert!(r.file_diff("main", "feature", true, "../etc/passwd", None, 3, false, false).is_err());
+        assert!(r.file_diff("main", "feature", true, "--output=x", None, 3, false, false).is_err());
     }
 
     #[test]

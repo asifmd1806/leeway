@@ -1,8 +1,8 @@
 //! The Dev workbench: what changed in the repository beside the chat, and the project's test runs. (Files and
 //! terminals are the app's own, in every session's panel.)
 //!
-//! * Panels: Git (the app's comparison: the uncommitted changes, a branch's commits and two branches compared, with
-//!   each file's diff in a tab) and Tests (this session's runs of `run_tests`).
+//! * Panels: Changes (the app's comparison: the uncommitted changes, all the changes against the base branch, or two
+//!   sides picked by hand, with the file list beside the diff) and Tests (this session's runs of `run_tests`).
 //! * Tool: `run_tests`, which runs the project's tests and keeps the result for the Tests panel.
 //!
 //! Test runs are kept in the session's folder (`SESSION/workbench/dev/tests.json`, with each run's output beside it).
@@ -36,7 +36,7 @@ impl Workbench for Dev {
 
     fn panels(&self) -> Vec<Panel> {
         vec![
-            Panel::new("git", "Git", ViewKind::Review),
+            Panel::new("git", "Changes", ViewKind::Review),
             Panel::new("tests", "Tests", ViewKind::List),
         ]
     }

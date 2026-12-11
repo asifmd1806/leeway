@@ -224,6 +224,8 @@ pub struct SandboxInfo {
     /// The folder lists of the Workspace and Read-only presets, to start a custom policy from.
     pub workspace: leeway_sandbox::Files,
     pub read_only: leeway_sandbox::Files,
+    /// The sites an allowlist starts with.
+    pub sites: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -929,6 +931,7 @@ impl Backend {
                 set: sandbox_set,
                 workspace: leeway_sandbox::Files::workspace(),
                 read_only: leeway_sandbox::Files::read_only(),
+                sites: leeway_sandbox::DEFAULT_SITES.iter().map(|s| s.to_string()).collect(),
             },
         })
     }

@@ -2,8 +2,9 @@
 //!
 //! The whole file system is mounted read-only, then the writable folders are mounted writable over it, the protected
 //! paths read-only again, and the secrets hidden (an empty folder, or `/dev/null` for a file), from the shortest
-//! path to the longest, so the more specific entry wins. The command gets its own process, IPC and (with the network
-//! off) network namespaces, and dies with Leeway.
+//! path to the longest, so the more specific entry wins. The command gets its own process, IPC and (unless the
+//! network is fully on) network namespaces, and dies with Leeway. With only some sites allowed, the relay in
+//! [`crate::net`] carries the command's connections to the proxy outside.
 //!
 //! Paths that don't exist when the command starts can't be mounted over, so a protected or secret file made later
 //! isn't covered; writable folders that don't exist are left out.
@@ -47,7 +48,7 @@ pub fn args(r: &Resolved, disable_userns: bool) -> Vec<OsString> {
     push("--new-session");
     push("--unshare-pid");
     push("--unshare-ipc");
-    if r.network == NetMode::Off {
+    if r.network != NetMode::All {
         push("--unshare-net");
     }
     if disable_userns {
@@ -100,7 +101,10 @@ mod tests {
             deny_write: vec![home.join(".leeway"), home.join("proj/.git/hooks"), PathBuf::from("/etc/elsewhere")],
             deny_read: vec![home.join(".ssh"), home.join(".netrc"), home.join(".leeway/auth")],
             network: NetMode::Off,
+            allow: vec![],
             loopback_ports: vec![],
+            proxy_port: None,
+            relay: vec![],
             session_tmp: root.join("tmp"),
             escape: Escape::Ask,
             home: home.clone(),

@@ -615,6 +615,8 @@ fn review_send(backend: State<'_, Backend>, workdir: Option<String>, threads: Op
 }
 
 fn main() {
+    // Inside a sandboxed command's own network, this program carries its connections to the proxy (see leeway-sandbox).
+    leeway_core::sandbox::sb::net::relay_if_asked();
     // `ssh` runs this program to ask for a host's password (see leeway_app::secrets): answer and exit.
     leeway_app::secrets::askpass_if_asked();
     // What the app runs into (servers that didn't start, crashes) goes to ~/.leeway/logs, since there's no terminal;

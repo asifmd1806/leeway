@@ -296,8 +296,15 @@ pub fn spawn(start: Start, shared: Arc<Shared>, make_registry: RegistryFn) -> Se
 pub fn open_agent(session: Session, make_registry: &RegistryFn) -> anyhow::Result<Agent> {
     let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
     let own = Config::read_layer(&session.config_path())?;
-    let config = Config::layered(&[home, own])?;
+    let mut config = Config::layered(&[home, own])?;
     let meta = session.load_meta()?;
+    // The project's MCP servers and plugins as they are now, so a change to them reaches its sessions.
+    if let Some(id) = meta.project.as_deref() {
+        let store = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
+        if let Some(p) = store.get(id) {
+            p.apply(&mut config);
+        }
+    }
     let workdir = config.workdir.clone().unwrap_or(meta.cwd);
     let registry = make_registry(&config, &workdir)?;
     Agent::new(config, session, registry)

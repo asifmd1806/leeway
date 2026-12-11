@@ -254,6 +254,17 @@ export interface Project {
   offline?: boolean; // its folder is on an SSH host that isn't connected: no chats to list or open
   workbench?: string | null; // the installed workbench its sessions use; none when left out
   section?: string | null;
+  mcp_servers?: Record<string, McpEntry>; // the MCP servers its sessions connect to; left out when none
+  plugins?: string[]; // plugins installed for it (name@marketplace); left out when none
+}
+
+// An MCP server as config.json's `mcp_servers` holds it.
+export interface McpEntry {
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  enabled?: boolean;
 }
 
 // A named group of projects in the sidebar.

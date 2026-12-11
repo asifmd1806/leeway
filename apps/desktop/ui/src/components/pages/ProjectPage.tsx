@@ -11,13 +11,17 @@ import { ago, folderLabel, plural } from "@/lib/format";
 import type { Catalog, Project, SessionRow } from "@/lib/types";
 import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
 import { BackButton, BackToChat } from "./common";
+import { ProjectArtifacts } from "./ProjectArtifacts";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 
 type Which = "active" | "archived" | "all";
+type Show = "chats" | "artifacts";
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
-// One project: its chats as a list (search, select, archive, delete), and its folders in a details panel beside it.
+// One project: its chats as a list (search, select, archive, delete) or the files they kept (Artifacts), and its
+// folders in a details panel beside them.
 export function ProjectPage({ p }: { p: Project }) {
+  const [show, setShow] = useState<Show>("chats");
   const chats = useApp((s) => s.chats);
   const sections = useApp((s) => s.sections);
   const [query, setQuery] = useState("");
@@ -80,102 +84,116 @@ export function ProjectPage({ p }: { p: Project }) {
           <ProjectMenu p={p} outlined />
         </header>
 
-        <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[900px]:grid-cols-1">
-          <section aria-label="Chats" className="flex min-w-0 flex-col gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex min-w-[200px] flex-1 items-center gap-[7px] rounded-sm border border-border-strong bg-bg px-[9px] text-text-3 focus-within:border-text">
-                <Search className="size-4 shrink-0" />
-                <input
-                  type="search"
-                  value={query}
-                  placeholder={`Search ${p.name}'s chats`}
-                  aria-label="Search this project's chats"
-                  spellCheck={false}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape" && query) {
-                      e.preventDefault();
-                      setQuery("");
-                    }
-                  }}
-                  className="flex-1 border-0 bg-transparent py-[7px] text-text outline-none"
-                />
-              </label>
-              <Segmented<Which>
-                label="Which chats"
-                value={which}
-                onChange={setWhich}
-                options={[
-                  { value: "active", label: "Active" },
-                  { value: "archived", label: `Archived${archivedCount ? ` (${archivedCount})` : ""}` },
-                  { value: "all", label: "All" },
-                ]}
-              />
-            </div>
+        <Segmented<Show>
+          label="Show"
+          value={show}
+          onChange={setShow}
+          options={[
+            { value: "chats", label: "Chats" },
+            { value: "artifacts", label: "Artifacts" },
+          ]}
+        />
 
-            <div className="overflow-hidden rounded-md border border-border">
-              <div className={cn("flex min-h-[42px] items-center gap-2.5 border-b border-border bg-side px-3.5 py-1.5", chosen.length && "bg-surface-2")}>
-                <input
-                  type="checkbox"
-                  className="m-0"
-                  aria-label={allPicked ? "Unselect every chat" : "Select every chat shown"}
-                  disabled={!rows.length}
-                  checked={allPicked}
-                  ref={(el) => {
-                    if (el) el.indeterminate = !!chosen.length && !allPicked;
-                  }}
-                  onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())}
+        <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[900px]:grid-cols-1">
+          {show === "artifacts" ? (
+            <ProjectArtifacts p={p} />
+          ) : (
+            <section aria-label="Chats" className="flex min-w-0 flex-col gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex min-w-[200px] flex-1 items-center gap-[7px] rounded-sm border border-border-strong bg-bg px-[9px] text-text-3 focus-within:border-text">
+                  <Search className="size-4 shrink-0" />
+                  <input
+                    type="search"
+                    value={query}
+                    placeholder={`Search ${p.name}'s chats`}
+                    aria-label="Search this project's chats"
+                    spellCheck={false}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && query) {
+                        e.preventDefault();
+                        setQuery("");
+                      }
+                    }}
+                    className="flex-1 border-0 bg-transparent py-[7px] text-text outline-none"
+                  />
+                </label>
+                <Segmented<Which>
+                  label="Which chats"
+                  value={which}
+                  onChange={setWhich}
+                  options={[
+                    { value: "active", label: "Active" },
+                    { value: "archived", label: `Archived${archivedCount ? ` (${archivedCount})` : ""}` },
+                    { value: "all", label: "All" },
+                  ]}
                 />
-                {chosen.length ? (
-                  <>
-                    <span className="text-[12.5px] font-semibold">{chosen.length} selected</span>
-                    <span className="flex-1" />
-                    {chosen.some((r) => !r.archived) && (
-                      <Bulk onClick={() => void archiveChats(chosen.filter((r) => !r.archived).map((r) => r.id), true).then(clear)}>
-                        <Archive />
-                        Archive
-                      </Bulk>
-                    )}
-                    {chosen.some((r) => r.archived) && (
-                      <Bulk onClick={() => void archiveChats(chosen.filter((r) => r.archived).map((r) => r.id), false).then(clear)}>
-                        <ArchiveRestore />
-                        Bring back
-                      </Bulk>
-                    )}
-                    <Bulk danger onClick={() => void deleteChats(ids).then((gone) => gone.length && clear())}>
-                      <Trash2 />
-                      Delete
-                    </Bulk>
-                    <Button variant="ghost" size="icon" aria-label="Clear the selection" className="p-1" onClick={clear}>
-                      <X />
-                    </Button>
-                  </>
-                ) : (
-                  <span className="text-[12.5px] text-text-3">
-                    {q ? `${plural(rows.length, "chat matches", "chats match")}` : plural(rows.length, "chat", "chats")}
-                  </span>
-                )}
               </div>
-              <ul className="[&>li+li]:border-t [&>li+li]:border-border">
-                {!rows.length && (
-                  <li className="px-3.5 py-6 text-center text-text-3">
-                    {p.offline && p.workdir.kind === "ssh"
-                      ? `Chats show when ${p.workdir.host} connects.`
-                      : q
-                        ? "No chats match."
-                        : which === "archived"
-                          ? "No archived chats."
-                          : which === "active" && archivedCount
-                            ? "Every chat here is archived."
-                            : "No chats yet. Start one with New chat."}
-                  </li>
-                )}
-                {rows.map((r) => (
-                  <ChatLine key={r.id} r={r} picked={picked.has(r.id)} selecting={!!chosen.length} onPick={(on) => pick(r.id, on)} />
-                ))}
-              </ul>
-            </div>
-          </section>
+
+              <div className="overflow-hidden rounded-md border border-border">
+                <div className={cn("flex min-h-[42px] items-center gap-2.5 border-b border-border bg-side px-3.5 py-1.5", chosen.length && "bg-surface-2")}>
+                  <input
+                    type="checkbox"
+                    className="m-0"
+                    aria-label={allPicked ? "Unselect every chat" : "Select every chat shown"}
+                    disabled={!rows.length}
+                    checked={allPicked}
+                    ref={(el) => {
+                      if (el) el.indeterminate = !!chosen.length && !allPicked;
+                    }}
+                    onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())}
+                  />
+                  {chosen.length ? (
+                    <>
+                      <span className="text-[12.5px] font-semibold">{chosen.length} selected</span>
+                      <span className="flex-1" />
+                      {chosen.some((r) => !r.archived) && (
+                        <Bulk onClick={() => void archiveChats(chosen.filter((r) => !r.archived).map((r) => r.id), true).then(clear)}>
+                          <Archive />
+                          Archive
+                        </Bulk>
+                      )}
+                      {chosen.some((r) => r.archived) && (
+                        <Bulk onClick={() => void archiveChats(chosen.filter((r) => r.archived).map((r) => r.id), false).then(clear)}>
+                          <ArchiveRestore />
+                          Bring back
+                        </Bulk>
+                      )}
+                      <Bulk danger onClick={() => void deleteChats(ids).then((gone) => gone.length && clear())}>
+                        <Trash2 />
+                        Delete
+                      </Bulk>
+                      <Button variant="ghost" size="icon" aria-label="Clear the selection" className="p-1" onClick={clear}>
+                        <X />
+                      </Button>
+                    </>
+                  ) : (
+                    <span className="text-[12.5px] text-text-3">
+                      {q ? `${plural(rows.length, "chat matches", "chats match")}` : plural(rows.length, "chat", "chats")}
+                    </span>
+                  )}
+                </div>
+                <ul className="[&>li+li]:border-t [&>li+li]:border-border">
+                  {!rows.length && (
+                    <li className="px-3.5 py-6 text-center text-text-3">
+                      {p.offline && p.workdir.kind === "ssh"
+                        ? `Chats show when ${p.workdir.host} connects.`
+                        : q
+                          ? "No chats match."
+                          : which === "archived"
+                            ? "No archived chats."
+                            : which === "active" && archivedCount
+                              ? "Every chat here is archived."
+                              : "No chats yet. Start one with New chat."}
+                    </li>
+                  )}
+                  {rows.map((r) => (
+                    <ChatLine key={r.id} r={r} picked={picked.has(r.id)} selecting={!!chosen.length} onPick={(on) => pick(r.id, on)} />
+                  ))}
+                </ul>
+              </div>
+            </section>
+          )}
 
           <Details p={p} section={section?.name} />
         </div>

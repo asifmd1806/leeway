@@ -1262,7 +1262,14 @@ impl Agent {
                         self.charge(crate::meter::kind::CHECKS, &usage, pricing.as_ref());
                         v
                     }
-                    Err(e) => crate::permission::Verdict { safe: false, reason: format!("the check failed ({e})") },
+                    Err(e) => crate::permission::Verdict {
+                        safe: false,
+                        reason: format!(
+                            "{}the model call failed ({})",
+                            crate::permission::COULDNT_CHECK,
+                            e.to_string().chars().take(200).collect::<String>()
+                        ),
+                    },
                 };
                 self.session.journal("tool_checked", json!({"tool": name, "safe": verdict.safe, "reason": verdict.reason}));
                 if verdict.safe {

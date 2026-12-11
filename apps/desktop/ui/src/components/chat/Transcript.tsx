@@ -326,6 +326,13 @@ const blocked = (t: ToolItem) => !!t.done && /(^|\n)\[sandbox\] blocked:/.test(t
 // A question from the sandbox rather than from Auto-approve's check.
 const sandboxAsk = (reason: string | null | undefined) => !!reason && /^(It asks to run outside the sandbox|The sandbox can't start here)/.test(reason);
 
+// What the person reads under "Run this?". Auto-approve's check marks a reason "Couldn't check: " when it couldn't judge the call.
+function askReason(reason: string): string {
+  if (sandboxAsk(reason)) return reason;
+  const couldnt = "Couldn't check: ";
+  return reason.startsWith(couldnt) ? `Auto-approve couldn’t check this: ${reason.slice(couldnt.length)}` : `Auto-approve’s check asks you: ${reason}`;
+}
+
 function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boolean } {
   if (t.waiting) return { text: "waiting for you" };
   if (t.declined && !t.done) return { text: "declined" };
@@ -383,7 +390,7 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-semibold">{sandboxAsk(tool.reason) ? "Run this without the sandbox?" : "Run this?"}</span>
             {tool.reason && (
-              <span className="text-[12px] text-text-3">{sandboxAsk(tool.reason) ? tool.reason : `Auto-approve’s check asks you: ${tool.reason}`}</span>
+              <span className="text-[12px] text-text-3">{askReason(tool.reason)}</span>
             )}
           </span>
           <Button onClick={() => void answerApproval(tool.id, false)}>Decline</Button>

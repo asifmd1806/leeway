@@ -54,7 +54,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `workdir` | session's start directory | Where commands run, and the base for relative paths. |
 | `source_dirs` | `[]` | Folders where the project's code lives, besides the working directory. The model is told about each one, and their `AGENTS.md` files are read. A [project](desktop.md#projects) sets this for its sessions. |
 | `bash_timeout_s` | `120` | Seconds before a command is killed, unless the model passes its own `timeout_s` (1 to 86,400). |
-| `tool_output_max_chars` | `40000` | A longer tool result is cut in the middle; the full output stays in `log/outputs/`. |
+| `tool_output_max_chars` | `40000` | A longer tool result is cut in the middle; the full output stays in `log/outputs/`, and every result's first line names its file. |
 | `image_max_bytes` | `4000000` | Largest image file the model can view. |
 | `status_line` | `true` | Append the meter line after every turn. |
 | `max_turns` | `1000` | Loop iterations per run or message; `null` for no limit. |

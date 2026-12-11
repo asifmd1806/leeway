@@ -1071,7 +1071,13 @@ impl Agent {
                    "output": output_path}),
         );
         self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });
-        output
+        // The model's copy starts with where the full output is kept, so the path survives any later shortening.
+        let header = crate::util::output_header(&output_path);
+        if output.is_empty() {
+            header
+        } else {
+            format!("{header}\n{output}")
+        }
     }
 }
 

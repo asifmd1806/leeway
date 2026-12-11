@@ -27,8 +27,9 @@ impl ContextManager for TrimOldToolOutput {
         let mut trimmed = 0;
         for it in items[..cut].iter_mut() {
             if let Item::ToolResult { output, .. } = it {
-                if output.chars().count() > self.keep_chars {
-                    *output = crate::util::truncate_middle(output, self.keep_chars, None);
+                // The header line naming the full output file is kept whole; only the body is shortened.
+                if crate::util::split_output_header(output).1.chars().count() > self.keep_chars {
+                    *output = crate::util::truncate_tool_output(output, self.keep_chars);
                     trimmed += 1;
                 }
             }
@@ -54,5 +55,21 @@ mod tests {
         assert!(p.before_call(&mut items, &busy).is_some());
         assert!(items[0].text().len() < 100);
         assert_eq!(items[1].text().len(), 100);
+    }
+
+    #[test]
+    fn trimming_keeps_the_full_output_line() {
+        let header = "[full output: /s/log/outputs/t003_c1.txt, 120000 bytes]";
+        let mut items = vec![
+            Item::ToolResult { call_id: "a".into(), output: format!("{header}\nrunning 412 tests\n{}\ntest result: FAILED", "x".repeat(5000)) },
+            Item::ToolResult { call_id: "b".into(), output: "recent".into() },
+        ];
+        let p = TrimOldToolOutput { threshold_tokens: 10, keep_recent: 1, keep_chars: 200 };
+        let busy = Meter { last_context_tokens: 50, ..Default::default() };
+        assert!(p.before_call(&mut items, &busy).is_some());
+        let out = items[0].text();
+        assert!(out.starts_with(&format!("{header}\nrunning 412 tests")), "{out}");
+        assert!(out.ends_with("test result: FAILED"));
+        assert!(out.chars().count() < 200 + header.len() + 60);
     }
 }

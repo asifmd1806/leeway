@@ -4,6 +4,7 @@ use leeway_core::plugin::Registry;
 use leeway_core::provider::ProviderError;
 use leeway_core::session::Session;
 use leeway_core::testing::{call, reply, ScriptedProvider};
+use leeway_core::util::strip_output_header;
 use leeway_core::{Agent, Config, RunStatus};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -53,7 +54,10 @@ fn runs_bash_then_finishes_with_meter_and_files() {
     assert!(first.ends_with("Write hello to out.txt"));
     // the second call sees the tool result and the meter
     let second = &reqs[1];
-    assert!(matches!(&second[2], Item::ToolResult { output, .. } if output.starts_with("hello\n[exit 0, ")));
+    // the result starts with the line naming its full output file and size, then the output
+    let out_file = s.outputs_dir().join("t001_c1.txt");
+    let header = format!("[full output: {}, {} bytes]\n", out_file.display(), std::fs::metadata(&out_file).unwrap().len());
+    assert!(matches!(&second[2], Item::ToolResult { output, .. } if output.starts_with(&format!("{header}hello\n[exit 0, "))), "{:?}", second[2]);
     assert!(matches!(&second[3], Item::Note { text } if text.starts_with("[harness] turn 1 | context 1,100 tokens")));
     // the prompt names the transcript path and the tool
     let system = p.last_system.lock().unwrap().clone();
@@ -181,7 +185,7 @@ fn command_hook_blocks_a_call() {
     ]);
     a.run("x").unwrap();
     let last = p.requests().pop().unwrap();
-    let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(output.clone()), _ => None }).collect();
+    let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()), _ => None }).collect();
     assert_eq!(results[0], "bash: blocked by hook: no deleting");
     assert!(results[1].starts_with("fine\n"));
 }
@@ -202,7 +206,7 @@ fn bad_calls_get_explanations() {
     ]);
     a.run("x").unwrap();
     let last = p.requests().pop().unwrap();
-    let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(output.clone()), _ => None }).collect();
+    let results: Vec<String> = last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()), _ => None }).collect();
     assert_eq!(results[0], "unknown tool nope");
     assert_eq!(results[1], r#"bash: missing or invalid argument(s) command; nothing was run. Received: {"description":"List files"}"#);
     assert!(results[2].starts_with("bash: arguments are not valid JSON ("), "{}", results[2]);
@@ -507,7 +511,7 @@ fn gated(mode: leeway_core::permission::Mode, script: Vec<Result<leeway_core::Re
 
 fn results(p: &ScriptedProvider) -> Vec<String> {
     let last = p.requests().pop().unwrap();
-    last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(output.clone()), _ => None }).collect()
+    last.iter().filter_map(|i| match i { Item::ToolResult { output, .. } => Some(strip_output_header(output).to_string()), _ => None }).collect()
 }
 
 #[test]

@@ -200,7 +200,7 @@ impl Tool for BashTool {
             out.read_exact(&mut head).map_err(|e| e.to_string())?;
             raw.extend(head);
             raw.extend(
-                format!("\n…[{} bytes omitted here; full output: {}]…\n", size - READ_LIMIT, ctx.output_path.display())
+                format!("\n…[{} bytes omitted here]…\n", size - READ_LIMIT)
                     .into_bytes(),
             );
             out.seek(SeekFrom::Start(size - half)).map_err(|e| e.to_string())?;
@@ -208,7 +208,7 @@ impl Tool for BashTool {
         }
         let text = String::from_utf8_lossy(&raw).to_string();
         let text = text.strip_prefix(prefix.as_str()).map(str::to_string).unwrap_or(text);
-        let shown = truncate_middle(&text, ctx.config.tool_output_max_chars, Some(&ctx.output_path.display().to_string()));
+        let shown = truncate_middle(&text, ctx.config.tool_output_max_chars, None);
         let tail = if killed { format!("[killed after {timeout}s timeout]") } else { format!("[exit {rc}, {dur:.1}s]") };
         let body = if shown.trim().is_empty() { String::new() } else { format!("{}\n", shown.trim_end_matches('\n')) };
         let result = body + &tail;
@@ -346,7 +346,7 @@ mod tests {
     fn truncates_long_output() {
         let cfg = Config { tool_output_max_chars: 100, ..Config::default() };
         let out = run(json!({"command": "seq 1 10000", "description": "x"}), &cfg).unwrap();
-        assert!(out.contains("chars truncated; full output:"));
+        assert!(out.contains("chars truncated]"));
         assert!(out.ends_with("s]"));
     }
 }

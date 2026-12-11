@@ -197,7 +197,7 @@ mod tests {
         });
         assert!(clock.unwrap().ends_with('Z'));
         // the setup command ran before the first turn
-        assert!(agent.items.iter().any(|i| i.text().starts_with("seeded")));
+        assert!(agent.items.iter().any(|i| leeway_core::util::strip_output_header(&i.text()).starts_with("seeded")));
         // both calls were audited
         assert_eq!(std::fs::read_to_string(&audit).unwrap().lines().count(), 2);
         // the evaluator passed, and result.md says so

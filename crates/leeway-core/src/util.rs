@@ -24,6 +24,47 @@ pub fn truncate_middle(text: &str, limit: usize, full_path: Option<&str>) -> Str
     format!("{head_s}\n…[{removed} chars truncated{where_}]…\n{tail_s}")
 }
 
+/// How the first line of every tool result the model gets starts: `[full output: <path>, <n> bytes]`.
+pub const OUTPUT_HEADER_PREFIX: &str = "[full output: ";
+
+/// The first line of a tool result: where the tool's full output is kept and how big that file is. It goes first so
+/// that later shortening, which keeps the start of a result, never drops it.
+pub fn output_header(path: &Path) -> String {
+    let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    format!("{OUTPUT_HEADER_PREFIX}{}, {bytes} bytes]", path.display())
+}
+
+/// A tool result split into its header line (when it has one) and the rest.
+pub fn split_output_header(text: &str) -> (Option<&str>, &str) {
+    if text.starts_with(OUTPUT_HEADER_PREFIX) {
+        let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+        if first.ends_with(']') {
+            return (Some(first), rest);
+        }
+    }
+    (None, text)
+}
+
+/// A tool result without its header line, for showing to the person.
+pub fn strip_output_header(text: &str) -> &str {
+    split_output_header(text).1
+}
+
+/// Shorten a tool result's body to `limit` characters like [`truncate_middle`], keeping its header line whole.
+pub fn truncate_tool_output(text: &str, limit: usize) -> String {
+    match split_output_header(text) {
+        (Some(header), body) => {
+            let body = truncate_middle(body, limit, None);
+            if body.is_empty() {
+                header.to_string()
+            } else {
+                format!("{header}\n{body}")
+            }
+        }
+        (None, body) => truncate_middle(body, limit, None),
+    }
+}
+
 /// The MIME type of image bytes (png, jpeg, gif, webp), or None.
 pub fn image_mime(data: &[u8]) -> Option<&'static str> {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -137,5 +178,36 @@ mod tests {
     fn detects_images() {
         assert_eq!(image_mime(b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
         assert_eq!(image_mime(b"hello"), None);
+    }
+
+    #[test]
+    fn output_header_names_the_file_and_its_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("t003_c1.txt");
+        std::fs::write(&p, "x".repeat(1234)).unwrap();
+        assert_eq!(output_header(&p), format!("[full output: {}, 1234 bytes]", p.display()));
+    }
+
+    #[test]
+    fn header_survives_shortening() {
+        let text = format!("[full output: /s/log/outputs/t003_c1.txt, 120000 bytes]\n{}{}", "a".repeat(5000), "b".repeat(5000));
+        let short = truncate_tool_output(&text, 100);
+        let (header, body) = split_output_header(&short);
+        assert_eq!(header, Some("[full output: /s/log/outputs/t003_c1.txt, 120000 bytes]"));
+        assert!(body.starts_with(&"a".repeat(50)));
+        assert!(body.contains("chars truncated"));
+        assert!(body.ends_with(&"b".repeat(50)));
+        // Short enough already: unchanged.
+        assert_eq!(truncate_tool_output("[full output: /x, 2 bytes]\nok", 100), "[full output: /x, 2 bytes]\nok");
+        // No header: plain middle cut.
+        assert!(truncate_tool_output(&"z".repeat(500), 10).contains("chars truncated"));
+    }
+
+    #[test]
+    fn only_a_real_header_line_is_stripped() {
+        assert_eq!(strip_output_header("[full output: /x, 3 bytes]\nabc"), "abc");
+        assert_eq!(strip_output_header("[full output: /x, 3 bytes]"), "");
+        assert_eq!(strip_output_header("abc"), "abc");
+        assert_eq!(strip_output_header("[full output: not a header\nabc"), "[full output: not a header\nabc");
     }
 }

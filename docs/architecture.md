@@ -79,6 +79,7 @@ the model is told about all follow what was registered.
    If the API rejects an edited transcript, restore the last good one and tell the model.
 6. **Run the tool calls.** For each call: check the arguments, run `pre_tool` hooks (any of them can block it), run
    the tool, keep its full output in `log/outputs/`, truncate what goes back to the model, and run `post_tool` hooks.
+   What goes back starts with `[full output: <path>, <n> bytes]`, naming that file.
 7. **End the turn.** Append the meter line, save the transcript and the session's state, and run `post_turn` hooks.
 8. **Repeat** until the model replies without calling a tool. That reply is the summary (headless) or the answer to
    your message (interactive).

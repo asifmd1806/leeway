@@ -373,11 +373,7 @@ impl Tool for CommandTool {
         out.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
         out.take(64 * 1024 * 1024).read_to_end(&mut raw).map_err(|e| e.to_string())?;
         let text = String::from_utf8_lossy(&raw);
-        let shown = crate::util::truncate_middle(
-            text.trim_end(),
-            ctx.config.tool_output_max_chars,
-            Some(&ctx.output_path.display().to_string()),
-        );
+        let shown = crate::util::truncate_middle(text.trim_end(), ctx.config.tool_output_max_chars, None);
         let rc = status.and_then(|s| s.code()).unwrap_or(-1);
         if killed {
             Err(format!("{shown}\n[killed after {}s timeout]", self.timeout_s).trim_start().to_string())

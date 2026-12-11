@@ -416,6 +416,12 @@ export interface Artifact {
   hash: string;
 }
 
+// An artifact of one of a project's chats or threads (the backend's `artifacts project`).
+export interface ProjectArtifact extends Artifact {
+  chat: string; // the title of the chat that made it
+  gone: boolean; // the file is no longer where it was
+}
+
 export interface Opened {
   worker: number;
   session_id?: string | null;

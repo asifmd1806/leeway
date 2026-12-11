@@ -590,6 +590,32 @@ fn auto_mode_runs_safe_calls_and_asks_about_risky_ones() {
 }
 
 #[test]
+fn auto_mode_lets_a_plain_file_edit_through_and_says_when_it_couldnt_check() {
+    use leeway_core::permission::{Mode, COULDNT_CHECK};
+    // A model that reasons before it answers: the check gets room for that, and the edit runs without asking.
+    let (f, mut a, p, gate) = gated(Mode::Auto, vec![
+        call("c1", "bash", bash("printf 'hello\\n' > notes.md")),
+        reply("<think>Writes notes.md inside the working folder, as asked.</think>\nSAFE: writes the file the request asked for"),
+        reply("done"),
+    ]);
+    a.run("Write hello to notes.md").unwrap();
+    assert!(gate.asked.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(f.work.join("notes.md")).unwrap(), "hello\n");
+    let check = &p.configs.lock().unwrap()[1];
+    assert!(check.max_output_tokens.unwrap() >= 4096);
+
+    // The check's model call fails: the person is asked, and the reason says the check couldn't run and why.
+    let (_f, mut a, _p, gate) = gated(Mode::Auto, vec![
+        call("c1", "bash", bash("printf 'hello\\n' > notes.md")),
+        Err(ProviderError::Other("no API key".into())),
+        reply("ok"),
+    ]);
+    a.run("x").unwrap();
+    let asked = gate.asked.lock().unwrap();
+    assert_eq!(asked[0].1.as_deref(), Some(format!("{COULDNT_CHECK}the model call failed (no API key)").as_str()));
+}
+
+#[test]
 fn ask_and_bypass_modes() {
     use leeway_core::permission::Mode;
     let (_f, mut a, p, gate) = gated(Mode::Ask, vec![call("c1", "bash", bash("echo hi")), reply("ok")]);

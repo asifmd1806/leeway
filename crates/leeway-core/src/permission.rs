@@ -95,18 +95,57 @@ history; sending messages, mail or data to other services; spending money; chang
 credentials or keys; long-running or hard-to-undo commands; and anything you can't tell is safe.\n\
 Reply with SAFE or ASK, a colon, and the reason in under 15 words.";
 
+/// What a reason starts with when the check couldn't judge the call (no answer, an unclear one, or an error), so the
+/// app can say so instead of presenting it as the check's own verdict.
+pub const COULDNT_CHECK: &str = "Couldn't check: ";
+
+/// The most the check's answer may use. The answer itself is one short line, but a model that reasons first spends
+/// its reasoning from the same budget: with too little room it stops before writing anything.
+pub const CHECK_OUTPUT_TOKENS: u64 = 4096;
+
+/// The answer without the reasoning some models write inline (`<think>...</think>`).
+fn strip_thinking(answer: &str) -> String {
+    let mut out = String::new();
+    let mut rest = answer;
+    while let Some(i) = rest.find("<think>") {
+        out.push_str(&rest[..i]);
+        match rest[i..].find("</think>") {
+            Some(j) => rest = &rest[i + j + "</think>".len()..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Clean the judge's answer. Anything but a clear SAFE counts as ASK.
 pub fn parse_verdict(answer: &str) -> Verdict {
+    let answer = strip_thinking(answer);
     let line = answer.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-    let line = line.trim_matches(|c| matches!(c, '*' | '`' | '"'));
+    if line.is_empty() {
+        return Verdict { safe: false, reason: format!("{COULDNT_CHECK}the model sent back an empty answer") };
+    }
+    let mut line = line.trim_matches(|c| matches!(c, '*' | '`' | '"' | '#' | ' '));
+    for label in ["verdict", "answer", "decision"] {
+        if let Some(after) = line.get(..label.len()).filter(|h| h.eq_ignore_ascii_case(label)).map(|_| &line[label.len()..]) {
+            if after.starts_with([':', '*']) {
+                line = after.trim_start_matches([':', '*', ' ']);
+            }
+        }
+    }
     let (word, rest) = match line.find([':', '-', '.', ' ']) {
         Some(i) => (&line[..i], line[i + 1..].trim_start_matches([':', '-', '.', ' '])),
         None => (line, ""),
     };
-    let safe = word.trim_matches(|c: char| c == '*' || c == '`' || c.is_whitespace()).eq_ignore_ascii_case("safe");
-    let mut reason: String = rest.trim().chars().take(200).collect();
+    let word = word.trim_matches(|c: char| c == '*' || c == '`' || c.is_whitespace());
+    let safe = word.eq_ignore_ascii_case("safe");
+    if !safe && !word.eq_ignore_ascii_case("ask") {
+        let said: String = line.chars().take(80).collect();
+        return Verdict { safe: false, reason: format!("{COULDNT_CHECK}the answer wasn't SAFE or ASK (\"{said}\")") };
+    }
+    let mut reason: String = rest.trim().trim_matches(|c| matches!(c, '*' | '`')).chars().take(200).collect();
     if reason.is_empty() {
-        reason = if safe { "looks safe".into() } else { "the check couldn't tell it was safe".into() };
+        reason = if safe { "looks safe".into() } else { "no reason given".into() };
     }
     Verdict { safe, reason }
 }
@@ -160,7 +199,7 @@ pub fn judge(
     let ask = vec![Item::user_text(text)];
     let mut cfg = config.clone();
     cfg.stream = false;
-    cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(256, |m| m.min(256)));
+    cfg.max_output_tokens = Some(cfg.max_output_tokens.map_or(CHECK_OUTPUT_TOKENS, |m| m.min(CHECK_OUTPUT_TOKENS)));
     let req = Request { system: "You check an agent's tool calls for safety.", items: &ask, tools: &[], config: &cfg, session_id };
     let resp = provider.complete(&req)?;
     let answer: String = resp
@@ -172,7 +211,14 @@ pub fn judge(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    Ok((parse_verdict(&answer), resp.usage))
+    let verdict = match &resp.incomplete {
+        Some(_) if strip_thinking(&answer).trim().is_empty() => Verdict {
+            safe: false,
+            reason: format!("{COULDNT_CHECK}the model ran out of output tokens before answering"),
+        },
+        _ => parse_verdict(&answer),
+    };
+    Ok((verdict, resp.usage))
 }
 
 #[cfg(test)]
@@ -195,6 +241,52 @@ mod tests {
         assert!(!parse_verdict("ASK: deletes the build folder").safe);
         assert!(!parse_verdict("I think it's probably fine").safe);
         assert!(!parse_verdict("").safe);
+    }
+
+    #[test]
+    fn reasoning_and_labels_around_the_answer_are_read_through() {
+        let v = parse_verdict("<think>It writes notes.md in the working folder.</think>\nSAFE: edits a file the request asked for");
+        assert_eq!(v, Verdict { safe: true, reason: "edits a file the request asked for".into() });
+        assert!(parse_verdict("**Verdict:** SAFE - edits the README").safe);
+        assert!(parse_verdict("Answer: safe").safe);
+        assert_eq!(parse_verdict("ASK").reason, "no reason given");
+    }
+
+    #[test]
+    fn an_answer_the_check_cant_use_says_so() {
+        for answer in ["", "  \n", "<think>still thinking", "I think it's probably fine", "Answers vary"] {
+            let v = parse_verdict(answer);
+            assert!(!v.safe, "{answer}");
+            assert!(v.reason.starts_with(COULDNT_CHECK), "{answer}: {}", v.reason);
+        }
+        assert_eq!(parse_verdict("").reason, "Couldn't check: the model sent back an empty answer");
+    }
+
+    #[test]
+    fn the_check_leaves_room_for_a_model_that_reasons_first() {
+        use crate::testing::{reply, ScriptedProvider};
+        let items = vec![Item::user_text("Add a line to notes.md")];
+        let args = serde_json::json!({"command": "echo hi >> notes.md"});
+        let p = ScriptedProvider::new(vec![reply("SAFE: appends to a file in the working folder")]);
+        let (v, _) = judge(&p, &crate::Config::default(), &items, Path::new("/w"), "bash", &args, "s").unwrap();
+        assert!(v.safe);
+        assert_eq!(p.configs.lock().unwrap()[0].max_output_tokens, Some(CHECK_OUTPUT_TOKENS));
+        // A smaller limit the person set stays.
+        let cfg = crate::Config { max_output_tokens: Some(1000), ..Default::default() };
+        let p = ScriptedProvider::new(vec![reply("SAFE: ok")]);
+        judge(&p, &cfg, &items, Path::new("/w"), "bash", &args, "s").unwrap();
+        assert_eq!(p.configs.lock().unwrap()[0].max_output_tokens, Some(1000));
+
+        // Cut off before any text: the reason says the model ran out of room, not that the call looked risky.
+        let cut = Ok(crate::provider::Response {
+            items: vec![Item::Reasoning { provider: "openai".into(), data: serde_json::json!({}) }],
+            usage: Default::default(),
+            incomplete: Some("max_output_tokens".into()),
+        });
+        let p = ScriptedProvider::new(vec![cut]);
+        let (v, _) = judge(&p, &crate::Config::default(), &items, Path::new("/w"), "bash", &args, "s").unwrap();
+        assert!(!v.safe);
+        assert_eq!(v.reason, "Couldn't check: the model ran out of output tokens before answering");
     }
 
     #[test]

@@ -1562,10 +1562,15 @@ impl Backend {
         }
     }
 
-    /// The side panel's Artifacts view (see [`leeway_core::artifact`]): `list {session?}` (newest first) and
-    /// `remove {session?, id}`. Without `session`, the open session's.
+    /// The side panel's Artifacts view and the project's Artifacts tab (see [`leeway_core::artifact`]):
+    /// `list {session?}` (newest first), `remove {session?, id}` and `project {project}` (every artifact of the
+    /// project's chats and threads, newest first, each with `chat` and `gone`). Without `session`, the open session's.
     pub fn artifacts(&self, action: &str, args: Value) -> Res<Value> {
         use leeway_core::artifact;
+        if action == "project" {
+            let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty()).ok_or("project needs a project id")?;
+            return Ok(json!({"project": project, "artifacts": artifact::in_project(&Session::root(), project)}));
+        }
         let session = self.artifact_session(&args)?;
         match action {
             "list" => {

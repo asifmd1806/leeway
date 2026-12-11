@@ -62,7 +62,7 @@ length, and code in its own font.
   reads it from there. Picking a folder keeps the menu open on what's inside it. The folders are walked at most once
   every 15 seconds, skipping `.git`, `node_modules`, `target` and other build folders, so the menu stays quick in a
   big repository.
-- **Permissions:** the picker at the left of the message box sets the open session's mode. **Auto-approve** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. **Bypass all permissions** runs every tool call without asking. **Ask every time** waits for you on every tool call. A call that
+- **Permissions:** the picker at the left of the message box sets the open session's mode. **Auto-approve** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. If the check can't judge a call (the model call fails, or its answer is empty or unclear), the call waits too, and says "Auto-approve couldn't check this" and why. **Bypass all permissions** runs every tool call without asking. **Ask every time** waits for you on every tool call. A call that
   waits shows Allow and Decline. The picker changes this session only, from its next tool call; new sessions start
   with the mode in Settings > Session. The menu's "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab

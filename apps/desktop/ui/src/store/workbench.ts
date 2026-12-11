@@ -27,7 +27,7 @@ export const SHOW_KEY = "leeway-workbench-show";
 //   f:ROOT:PATH        an open file, by its key in store/files.ts
 //   t:ID               a terminal
 //   d:PATH             one file's diff in the Git view's comparison
-//   a:ID               one of the session's artifacts (store/artifacts.ts)
+//   a:ID               one of the session's artifacts, or of the project's other chats (store/artifacts.ts)
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbench (one at most)
   opened: Opened | null; // the open session as new_session or resume_session returned it
@@ -163,13 +163,15 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const activeId = useWb((s) => s.active);
   const docs = useFiles((s) => s.docs);
   const terms = useTerm((s) => s.list);
-  const arts = useArt((s) => s.list);
-  const tabs = tabsOf(order, session, docs, terms, arts);
+  const own = useArt((s) => s.list);
+  const others = useArt((s) => s.others);
+  const tabs = tabsOf(order, session, docs, terms, [...own, ...others]);
   return { tabs, active: tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
 }
 
 function currentTabs() {
-  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, useArt.getState().list);
+  const a = useArt.getState();
+  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others]);
 }
 
 function activeTab(): Tab | null {
@@ -221,7 +223,7 @@ export async function openFileTab(root: number, path: string) {
   if (doc) showTab(`f:${doc.key}`);
 }
 
-// Opens one of the session's artifacts in a tab of its own.
+// Opens one of the session's artifacts, or one of the project's other chats', in a tab of its own.
 export function openArtifactTab(id: string) {
   showTab(`a:${id}`);
 }

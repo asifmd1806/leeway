@@ -541,7 +541,7 @@ fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
             for e in &list.errors {
                 println!("  unreadable: {e}");
             }
-            println!("A project picks one workbench (or none) in the app, and its new sessions use it; sessions without a project use none.");
+            println!("A project picks one workbench (or none) when it is created in the app, and its sessions use it; sessions without a project use none.");
             Ok(0)
         }
         WorkbenchCmd::Install { what, replace } => {
@@ -555,7 +555,7 @@ fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
                 }
                 catalog.install(what, *replace)?
             };
-            println!("Installed {} in {}. Pick it for a project in the app, and the project's new sessions use it.", w.name(), w.dir.display());
+            println!("Installed {} in {}. Pick it for a new project in the app, and the project's sessions use it.", w.name(), w.dir.display());
             Ok(0)
         }
         WorkbenchCmd::Uninstall { name } => {

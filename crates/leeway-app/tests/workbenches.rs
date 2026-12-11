@@ -160,23 +160,30 @@ fn install_use_narrow_and_uninstall() {
         assert!(call("workbench_panel", json!({"workbench": "protein", "panel": "nope"})).is_err());
     }
 
+    // A project keeps the workbench it was created with: an edit can't change it.
+    let id = p["id"].as_str().unwrap();
+    let err = call("update_project", json!({"id": id, "edit": {"workbench": "dev"}})).unwrap_err();
+    assert!(format!("{err:?}").contains("can't be changed"), "{err:?}");
+    assert!(call("update_project", json!({"id": id, "edit": {"workbench": null}})).is_err());
+    let p = call("update_project", json!({"id": id, "edit": {"name": "Lab", "workbench": "protein"}})).unwrap();
+    assert_eq!(p["workbench"], "protein");
+    let p = call("update_project", json!({"id": id, "edit": {"pinned": true}})).unwrap();
+    assert_eq!(p["workbench"], "protein");
     // Another workbench: Dev has the Git view (the app draws it) and Tests. Files and terminals are the app's own,
     // in every session's panel, so no workbench lists them.
-    let id = p["id"].as_str().unwrap();
-    let p = call("update_project", json!({"id": id, "edit": {"workbench": "dev"}})).unwrap();
-    assert_eq!(p["workbench"], "dev");
-    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab"})).unwrap()["workbenches"], json!(["dev"]));
+    let dev = call("create_project", json!({"name": "Lab dev", "workdir": folder, "workbench": "dev"})).unwrap();
+    assert_eq!(dev["workbench"], "dev");
+    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab dev"})).unwrap()["workbenches"], json!(["dev"]));
     let wbs = call("session_workbenches", json!({})).unwrap();
     let panels = wbs[0]["panels"].as_array().unwrap();
     assert!(panels.iter().any(|p| p["id"] == "git" && p["view"] == "review"), "{wbs}");
     assert!(!panels.iter().any(|p| p["view"] == "files" || p["view"] == "terminal"), "{wbs}");
     // No workbench: the project's sessions get none.
-    let p = call("update_project", json!({"id": id, "edit": {"workbench": null}})).unwrap();
-    assert!(p.get("workbench").is_none() || p["workbench"].is_null(), "{p}");
-    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab"})).unwrap()["workbenches"], json!([]));
+    let bare = call("create_project", json!({"name": "Lab plain", "workdir": folder})).unwrap();
+    assert!(bare.get("workbench").is_none() || bare["workbench"].is_null(), "{bare}");
+    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab plain"})).unwrap()["workbenches"], json!([]));
 
     // Uninstalled: new sessions go without it, and Settings offers it again.
-    call("update_project", json!({"id": id, "edit": {"workbench": "protein"}})).unwrap();
     call("uninstall_workbench", json!({"name": "protein"})).unwrap();
     assert!(call("uninstall_workbench", json!({"name": "protein"})).is_err());
     assert_eq!(call("new_session", json!({"workdir": "", "project": "lab"})).unwrap()["workbenches"], json!([]));

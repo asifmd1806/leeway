@@ -12,7 +12,7 @@ A workbench is Rust code that implements one interface, the `Workbench` trait in
 is a workbench too, for people who would rather not write Rust (see [Folder workbenches](#folder-workbenches)).
 
 Nothing is on until you install it. You install and uninstall workbenches in **Settings > Workbenches**, or with
-`leeway workbench`. A project then picks one installed workbench, or none, and the project's new sessions get it
+`leeway workbench`. A project picks one installed workbench, or none, when it is created, and the project's sessions get it
 (see [Which sessions get which workbenches](#which-sessions-get-which-workbenches)). A session has one workbench at
 most, and a chat with no project has none. The side panel on the right of every session has the app's own
 **Files** and **Terminal**, with or without a workbench; a workbench adds its views to them. The side panel button in
@@ -65,17 +65,17 @@ where they are.
 
 ## Which sessions get which workbenches
 
-- A project picks one installed workbench, or none: the project dialog's **Workbench** field. It is saved as
-  `workbench` in `projects.json`; a missing key or `null` means none. A session in the project gets that workbench's
+- A project picks one installed workbench, or none, when it is created: the New project dialog's **Workbench**
+  field. It is saved as `workbench` in `projects.json`; a missing key or `null` means none. It can't be changed later:
+  the Edit dialog shows it, and the backend refuses an edit that changes it. A session in the project gets that workbench's
   tools, skills, instructions, MCP servers and views, in the app, `leeway --project NAME`, and a scheduled run in the
   project.
 - A session with no project gets no workbench: a chat started outside a project in the app, `leeway` and `leeway -p`
   without `--project`, a connected editor's session (`leeway acp`), the web app's chats outside a project, and a
   scheduled run without a project. It still has the app's Files and Terminal in its side panel.
 - A new session saves what it got as `workbenches` in its `config.json` (a list of one name, or empty). A resumed
-  session keeps it, even if the project picks another workbench later. A workbench that is no longer installed is
-  skipped.
-- Installing a workbench doesn't turn it on anywhere: pick it for a project.
+  session keeps it. A workbench that is no longer installed is skipped.
+- Installing a workbench doesn't turn it on anywhere: pick it for a new project.
 
 The activity drawer's tool list names the workbench each tool came from, and its instructions list shows each
 workbench's instructions file.

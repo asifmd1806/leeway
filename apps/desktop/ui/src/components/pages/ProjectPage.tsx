@@ -295,7 +295,7 @@ function Details({ p, section }: { p: Project; section?: string }) {
       <Detail label="Section">
         <span className="text-[13px]">{section || <span className="text-text-3">None</span>}</span>
       </Detail>
-      <Detail label="Workbench">
+      <Detail label="Workbench" help="Picked when the project was created.">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
       </Detail>
     </aside>

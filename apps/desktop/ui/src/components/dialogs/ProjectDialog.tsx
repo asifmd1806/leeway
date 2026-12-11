@@ -18,7 +18,8 @@ import { toast } from "@/store/toast";
 import { FormSelect } from "@/components/ui/select";
 
 // A project: a name, the working folder its sessions start in, the source folders the agent is told about (in the
-// order given; drag to reorder) and the one workbench its new sessions get, or none.
+// order given; drag to reorder) and the one workbench its new sessions get, or none. The workbench is picked when the
+// project is created and stays: editing shows it and doesn't send it.
 
 const schema = z.object({
   name: z.string().trim().min(1, "Give the project a name."),
@@ -89,7 +90,7 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
     const section = f.section || null;
     try {
       const row = p
-        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: toFolder(f.workdir), sources, workbench, section } })
+        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: toFolder(f.workdir), sources, section } })
         : await invoke<Project>("create_project", { name: f.name, workdir: toFolder(f.workdir), sources, workbench, section });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
@@ -146,7 +147,7 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
         </label>
       )}
       <Sources form={form} />
-      <WorkbenchChoice form={form} control={control} />
+      <WorkbenchChoice form={form} control={control} locked={!!p} />
       {(error || firstError) && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>}
     </form>
   );
@@ -233,24 +234,34 @@ function SourceRow({ id, many, children }: { id: string; many: boolean; children
   );
 }
 
-// The one workbench the project's sessions get, or none. A project's workbench brings its tools, skills, instructions
-// and panels; with none, its sessions have the app's files and terminals only, as a chat with no project does.
-function WorkbenchChoice({ form, control }: { form: UseFormReturn<Form>; control: UseFormReturn<Form>["control"] }) {
+// The one workbench the project's sessions get, or none, picked when the project is created. A project's workbench
+// brings its tools, skills, instructions and panels; with none, its sessions have the app's files and terminals only,
+// as a chat with no project does. Editing a project shows the one it has.
+function WorkbenchChoice({ form, control, locked }: { form: UseFormReturn<Form>; control: UseFormReturn<Form>["control"]; locked: boolean }) {
   const [rows, setRows] = useState<{ name: string; title: string }[] | null>(null);
   useEffect(() => {
     invoke<Catalog>("list_workbenches")
       .then((c) => setRows(c.workbenches.filter((r) => r.installed).map((r) => ({ name: r.name, title: r.title || r.name }))))
       .catch(() => setRows([]));
   }, []);
-  // One the project names that is no longer installed stays listed, so saving keeps it.
   const current = form.getValues("workbench");
-  const gone = current && rows && !rows.some((r) => r.name === current) ? [{ name: current, title: `${current} (not installed)` }] : [];
-  const options = [{ value: "", label: "None" }, ...[...(rows || []), ...gone].map((r) => ({ value: r.name, label: r.title }))];
+  const options = [{ value: "", label: "None" }, ...(rows || []).map((r) => ({ value: r.name, label: r.title }))];
+  if (locked) {
+    const title = !current ? "None" : rows?.find((r) => r.name === current)?.title || (rows ? `${current} (not installed)` : current);
+    return (
+      <div className="flex flex-col gap-1.5">
+        <span className="font-semibold">Workbench</span>
+        <span className="text-[13px]">{title}</span>
+        <span className="text-[12.5px] text-text-2">Picked when the project was created, and it can't be changed.</span>
+      </div>
+    );
+  }
   return (
     <label className="flex flex-col gap-1.5">
       <span className="font-semibold">Workbench</span>
       <span className="text-[12.5px] text-text-2">
-        The tools, skills and side panels this project's new sessions get, for one kind of work. Every session also has its files and a terminal.
+        The tools, skills and side panels this project's sessions get, for one kind of work. Every session also has its files and a terminal. You
+        can't change it later.
       </span>
       {rows === null ? (
         <span className="text-[12.5px] text-text-2">Loading…</span>

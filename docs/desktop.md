@@ -271,8 +271,9 @@ files they list.
 you have installed, with the tools, skills, panels and MCP servers each adds, the programs it needs and the hosts it
 reaches. None is installed until you install it. Install and Uninstall are on each card, and **Install from a
 folder…** installs your own. Installing one turns it on nowhere: a project picks one installed workbench, or none, in
-its New project or Edit dialog (**Workbench**), and the project's new sessions get it. A chat with no project gets no
-workbench, so none of a workbench's tools, skills or instructions.
+its New project dialog (**Workbench**), and the project's sessions get it. The pick can't be changed later: the Edit
+dialog and the project page only show it. A chat with no project gets no workbench, so none of a workbench's tools,
+skills or instructions.
 
 The side panel button at the right of the title bar shows or hides the side panel on the right of the session. Every
 session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down
@@ -351,8 +352,9 @@ A project has a name, one **working folder**, any number of **source folders** a
 - The source folders are where the project's code lives. A session in the project is told about each one in its
   first message, along with each one's `AGENTS.md`, and reads and changes them as the task needs. The working folder
   can be one of them, or a separate scratch folder.
-- The workbench, picked from the installed ones, gives the project's sessions its tools, skills, instructions and
-  side panel views (see [Workbenches](#workbenches)). With none, they get the files and terminals every session has.
+- The workbench, picked from the installed ones when the project is created, gives the project's sessions its tools,
+  skills, instructions and side panel views (see [Workbenches](#workbenches)). With none, they get the files and
+  terminals every session has. It can't be changed later; for another workbench, make another project.
 
 A project's page lists its chats, with a search box and Active, Archived and All views. Tick chats (or the box above
 the list for every chat shown) to **Archive**, **Bring back** or **Delete** them together; deleting asks first. Pointing at a chat
@@ -362,8 +364,8 @@ source folders (with copy buttons, and in the desktop app open buttons), the sec
 The menu on a project, on its page, its card or in the sidebar, has:
 
 - **New chat:** a session in the project's working folder, told about its source folders.
-- **Edit:** change the name, the folders or the [workbench](#workbenches). Sessions already started keep the
-  folders and workbench they started with.
+- **Edit:** change the name or the folders. The [workbench](#workbenches) is shown but can't be changed. Sessions
+  already started keep the folders they started with.
 - **Pin** or **Unpin:** pinned projects come first on the projects page, and show under Pinned.
 - **Move to section:** file the project under a section, or under none.
 - **Archive all chats:** hides the project's chats from the lists. Nothing is deleted, and "Show archived" brings

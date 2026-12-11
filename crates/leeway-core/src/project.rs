@@ -28,8 +28,9 @@
 //! A session belongs to a project through its meta (`.state/meta.json` `project`), written when it is created; its
 //! settings carry the source folders (`source_dirs`) so the agent is told about them, also when resumed elsewhere.
 //!
-//! A project picks one installed workbench (`workbench`) or none. Its sessions get that workbench's tools, skills,
-//! instructions and panels; sessions without a project get no workbench.
+//! A project picks one installed workbench (`workbench`) or none when it is created, and keeps it: an edit can't change
+//! it. Its sessions get that workbench's tools, skills, instructions and panels; sessions without a project get no
+//! workbench.
 //!
 //! A folder is tagged with its kind, so a project can live on another computer: `{"kind": "ssh", "host":
 //! "me@build-box", "path": "/srv/billing"}`. Such a project's terminals run on that computer (see
@@ -177,7 +178,7 @@ pub struct Edit {
     pub sources: Option<Vec<Folder>>,
     pub pinned: Option<bool>,
     pub archived: Option<bool>,
-    /// Left out: unchanged; `null` or blank: no workbench; a name: that workbench.
+    /// A project keeps the workbench it was created with: left out or the same is fine, anything else is an error.
     #[serde(default, deserialize_with = "present")]
     pub workbench: Option<Option<String>>,
     /// Left out: unchanged; `null`: no section; a section's id or name: that section.
@@ -332,6 +333,11 @@ impl Projects {
         };
         let workdir = edit.workdir.as_ref().map(Folder::checked).transpose()?;
         let sources = edit.sources.as_deref().map(Self::checked_sources).transpose()?;
+        if let Some(w) = edit.workbench {
+            if checked_workbench(w) != self.projects[i].workbench {
+                anyhow::bail!("A project's workbench is picked when the project is created and can't be changed.");
+            }
+        }
         let section = match &edit.section {
             Some(Some(s)) if !s.trim().is_empty() => Some(Some(self.find_section(s)?.id.clone())),
             Some(_) => Some(None),
@@ -352,9 +358,6 @@ impl Projects {
         }
         if let Some(v) = edit.archived {
             p.archived = v;
-        }
-        if let Some(w) = edit.workbench {
-            p.workbench = checked_workbench(w);
         }
         if let Some(s) = section {
             p.section = s;
@@ -562,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn one_workbench_none_or_unchanged() {
+    fn one_workbench_kept_from_creation() {
         let (_t, work, _src) = dirs();
         let mut ps = Projects::default();
         let draft: Draft = serde_json::from_value(serde_json::json!({
@@ -574,16 +577,19 @@ mod tests {
         let edit = |v: serde_json::Value| -> Edit { serde_json::from_value(v).unwrap() };
         let p = ps.update(&p.id, edit(serde_json::json!({"pinned": true}))).unwrap();
         assert_eq!(p.workbench.as_deref(), Some("dev"));
-        let p = ps.update(&p.id, edit(serde_json::json!({"workbench": "protein"}))).unwrap();
-        assert_eq!(p.workbench.as_deref(), Some("protein"));
-        let p = ps.update(&p.id, edit(serde_json::json!({"workbench": " "}))).unwrap();
-        assert_eq!(p.workbench, None);
-        let p = ps.update(&p.id, edit(serde_json::json!({"workbench": "dev"}))).unwrap();
-        let p = ps.update(&p.id, edit(serde_json::json!({"workbench": null}))).unwrap();
-        assert_eq!(p.workbench, None);
-        assert!(!serde_json::to_string(&p).unwrap().contains("workbench"));
+        let p = ps.update(&p.id, edit(serde_json::json!({"workbench": "dev", "name": "P2"}))).unwrap();
+        assert_eq!((p.name.as_str(), p.workbench.as_deref()), ("P2", Some("dev")));
+        for change in [serde_json::json!({"workbench": "protein"}), serde_json::json!({"workbench": null}), serde_json::json!({"workbench": " ", "name": "P3"})] {
+            let err = ps.update(&p.id, edit(change)).unwrap_err().to_string();
+            assert!(err.contains("can't be changed"), "{err}");
+        }
+        assert_eq!(ps.get(&p.id).unwrap().name, "P2");
+        assert_eq!(ps.get(&p.id).unwrap().workbench.as_deref(), Some("dev"));
         let bare = ps.create(Draft { name: "Q".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
         assert_eq!(bare.workbench, None);
+        assert!(!serde_json::to_string(&bare).unwrap().contains("workbench"));
+        assert!(ps.update(&bare.id, edit(serde_json::json!({"workbench": "dev"}))).is_err());
+        assert!(ps.update(&bare.id, edit(serde_json::json!({"workbench": null}))).is_ok());
     }
 
     #[test]

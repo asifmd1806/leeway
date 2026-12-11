@@ -125,7 +125,14 @@ export interface Settings {
   sandbox?: SandboxPolicy | null;
   artifacts?: ArtifactPrefs | null;
   panels?: Partial<PanelPrefs>;
+  logs?: LogPrefs;
   [k: string]: unknown;
+}
+
+// The app log (Settings > Logs & telemetry): its level and how many days of files are kept.
+export interface LogPrefs {
+  level: "error" | "warn" | "info" | "debug" | "trace";
+  keep_days: number;
 }
 
 // Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own.
@@ -250,6 +257,7 @@ export interface AppInfo {
   keys: Record<string, string>;
   // Where saved keys and sign-ins are kept: their key in the keychain, a passphrase or a file.
   secrets?: SecretsStatus;
+  logs_dir?: string;
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;

@@ -66,6 +66,45 @@ pub struct DesktopSettings {
     /// Where a Markdown preview shows (Settings > Workbenches) and whether a new canvas opens the side panel
     /// (Settings > Session). Only the window reads it.
     pub panels: PanelPrefs,
+    /// The app log (Settings > Logs & telemetry): its level and how many days of files are kept. The CLI, the
+    /// scheduler and `leeway serve` read it too.
+    pub logs: LogPrefs,
+}
+
+/// The app log's settings (see [`leeway_log`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LogPrefs {
+    /// error, warn, info, debug or trace.
+    pub level: String,
+    /// Days of log files kept.
+    pub keep_days: u32,
+}
+
+impl Default for LogPrefs {
+    fn default() -> LogPrefs {
+        LogPrefs { level: "info".into(), keep_days: leeway_log::KEEP_DAYS }
+    }
+}
+
+impl LogPrefs {
+    pub fn normalized(mut self) -> LogPrefs {
+        if !leeway_log::LEVELS.contains(&self.level.as_str()) {
+            self.level = "info".into();
+        }
+        self.keep_days = self.keep_days.clamp(1, 365);
+        self
+    }
+
+    /// Start the app log of the program `app` with these settings.
+    pub fn start_log(&self, app: &str, stderr: bool) {
+        leeway_log::init(leeway_log::Options {
+            app: app.into(),
+            level: Some(self.level.clone()),
+            keep_days: Some(self.keep_days),
+            stderr,
+        });
+    }
 }
 
 /// Where the window shows a Markdown file's preview, and whether it opens the side panel on a new canvas.
@@ -363,6 +402,7 @@ impl DesktopSettings {
         self.appearance = self.appearance.normalized();
         self.session = self.session.normalized();
         self.panels = self.panels.normalized();
+        self.logs = self.logs.normalized();
         if let Some(a) = &mut self.artifacts {
             a.copy_max_mb = a.copy_max_mb.min(10_000);
         }
@@ -495,6 +535,7 @@ impl KeyStore {
     /// Hand every key to the providers, in memory.
     pub fn apply(&self) {
         for (name, key) in &self.keys {
+            leeway_log::redact::remember(name, key);
             leeway_providers::http::set_api_key(name, Some(key.clone()));
         }
     }

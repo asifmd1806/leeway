@@ -1,6 +1,6 @@
 // The sections of Settings, in the order the list on its left shows them, and which provider the Providers section
 // has open (so Default model can send you to a provider's page).
-import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
+import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, ScrollText, Server, Shield, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { Catalog } from "@/lib/types";
@@ -22,6 +22,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
       { id: "sandbox", title: "Sandbox", help: "Which files and network the model's commands can reach.", icon: Shield },
       { id: "appearance", title: "Appearance", help: "Themes, fonts, code colors, terminal and accessibility.", icon: Palette },
       { id: "hosts", title: "SSH hosts", icon: Network },
+      { id: "logs", title: "Logs & telemetry", icon: ScrollText },
     ],
   },
   {

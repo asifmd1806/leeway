@@ -315,7 +315,7 @@ impl Installed {
     pub fn info(&self) -> Info {
         let mut r = Registry::new();
         if let Err(e) = self.workbench.register(&mut r, &Config::default(), &self.dir) {
-            eprintln!("leeway: workbench {}: {e:#}", self.name);
+            tracing::warn!(target: "workbench", workbench = %self.name, "workbench {}: {e:#}", self.name);
         }
         let tools = r.tools().iter().map(|t| t.spec().name).collect();
         let skills = r.skills(Path::new(".")).into_iter().map(|s| s.name).collect();

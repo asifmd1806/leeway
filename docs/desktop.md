@@ -301,6 +301,13 @@ with the changed files beside the diff: a click shows one file's diff, a double 
 Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
 words. See [The `review` view](workbenches.md#review).
 
+## Logs
+
+**Settings > Logs & telemetry** sets the [app log](sessions.md#the-app-log)'s level (Errors, Warnings, Info, Debug,
+Trace) and how many days of files are kept, and opens its folder (the web app copies the folder's path instead).
+Since the desktop app has no terminal, what it runs into (an MCP server that didn't start, a crash, an error in the
+window itself) is kept there.
+
 ## Plugins
 
 **Settings > Plugins** holds the plugins every session gets; a project's settings hold the ones only its sessions get

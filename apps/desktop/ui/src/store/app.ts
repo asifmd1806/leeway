@@ -111,7 +111,7 @@ function savedRight(): RightPanel | null {
 }
 
 // `wb:NAME` is an installed workbench's own section (its MCP servers' sign-in or API key).
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "hosts" | `wb:${string}`;
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "hosts" | "logs" | `wb:${string}`;
 
 interface Confirm {
   title: string;

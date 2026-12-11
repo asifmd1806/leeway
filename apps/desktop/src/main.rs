@@ -53,6 +53,18 @@ fn use_key_store(backend: State<'_, Backend>, mode: String) -> Res<AppInfo> {
     backend.use_key_store(&mode)
 }
 
+/// Something the window ran into, for the app log.
+#[tauri::command]
+fn log_message(backend: State<'_, Backend>, level: String, message: String, place: Option<String>) {
+    backend.log_from_ui(&level, &message, place.as_deref());
+}
+
+/// Show the app log's folder in the file manager.
+#[tauri::command]
+fn open_logs_folder(backend: State<'_, Backend>) -> Res<()> {
+    backend.open_logs_folder()
+}
+
 // Arguments keep their snake_case names, as the web app sends them.
 
 /// Sessions, newest first: in a folder or a project, or all of them; archived ones only when asked for.
@@ -611,6 +623,8 @@ fn review_send(backend: State<'_, Backend>, workdir: Option<String>, threads: Op
 fn main() {
     // `ssh` runs this program to ask for a host's password (see leeway_app::secrets): answer and exit.
     leeway_app::secrets::askpass_if_asked();
+    // What the app runs into (servers that didn't start, crashes) goes to ~/.leeway/logs, since there's no terminal.
+    leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).logs.start_log("desktop", false);
     // An app opened from Finder or the Dock gets a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin), so the agent's bash
     // would miss Homebrew, cargo and the rest. Take PATH from the person's login shell, before any thread starts.
     #[cfg(target_os = "macos")]
@@ -665,6 +679,8 @@ fn main() {
             get_app_info,
             save_settings,
             use_key_store,
+            log_message,
+            open_logs_folder,
             list_sessions,
             session_threads,
             waiting_on_you,

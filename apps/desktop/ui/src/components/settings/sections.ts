@@ -1,14 +1,13 @@
 // The sections of Settings, in the order the list on its left shows them, and which provider the Providers section
 // has open (so Default model can send you to a provider's page).
-import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Palette, Plug, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
+import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Plug, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import type { SettingsPane } from "@/store/app";
 
 export interface SectionInfo {
   id: SettingsPane;
   title: string;
-  /** A line under the section's title; empty for none. */
-  help: string;
+  help?: string;
   icon: LucideIcon;
 }
 
@@ -20,6 +19,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
       { id: "session", title: "Session", help: "How the chat shows a session, and whether tools ask before they run.", icon: MessageSquare },
       { id: "sandbox", title: "Sandbox", help: "Which files and network the model's commands can reach.", icon: Shield },
       { id: "appearance", title: "Appearance", help: "Theme, fonts and sizes, code colours and accessibility.", icon: Palette },
+      { id: "hosts", title: "SSH hosts", icon: Network },
     ],
   },
   {
@@ -33,7 +33,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
     group: "Extensions",
     items: [
       { id: "plugins", title: "Plugins", help: "Marketplaces, the plugins installed from them, and Leeway's own plugins.", icon: Puzzle },
-      { id: "mcp", title: "MCP servers", help: "", icon: Plug },
+      { id: "mcp", title: "MCP servers", icon: Plug },
       { id: "workbenches", title: "Workbenches", help: "Tools, skills and side panels for one kind of work.", icon: LayoutPanelLeft },
     ],
   },

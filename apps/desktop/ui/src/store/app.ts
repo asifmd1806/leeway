@@ -7,6 +7,7 @@ import { asPerm, type Perm } from "@/lib/permissions";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
+import { onHostsEvent } from "./hosts";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import { notify, threadsChanged, watchWaiting } from "./threads";
 import {
@@ -105,7 +106,7 @@ function savedRight(): RightPanel | null {
   return v === "workbench" ? v : null;
 }
 
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "mcp" | "workbenches" | "sandbox";
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "mcp" | "workbenches" | "sandbox" | "hosts";
 
 interface Confirm {
   title: string;
@@ -442,6 +443,7 @@ export function onEvent(ev: BackendEvent) {
     return;
   }
   if (ev.kind === "schedules") return onSchedulesEvent(ev);
+  if (ev.kind === "hosts") return onHostsEvent(ev);
   if (ev.kind === "threads") return threadsChanged();
   // A question came or was answered, or a turn ended, in any session this window runs: the counts change.
   if ("worker" in ev && THREAD_NEWS.has(ev.kind)) threadsChanged();

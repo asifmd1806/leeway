@@ -264,8 +264,9 @@ impl Ssh {
             remote.push(' ');
             remote.push_str(&sh_quote(a));
         }
-        let mut c = Command::new("ssh");
-        c.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", &self.host, &remote]);
+        // Leeway's ssh options (Settings > SSH hosts: its config file, a password host's password program).
+        let mut c = leeway_host::ssh::command(&self.host, false);
+        c.args(["--", &self.host, &remote]);
         c
     }
 }
@@ -842,9 +843,10 @@ mod tests {
         assert_eq!(sh_quote("it's"), r"'it'\''s'");
         let c = Ssh { host: "me@box".into() }.command("echo \"$1\"", &["a b", "c'd"]);
         let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().to_string()).collect();
-        assert_eq!(args[..5], ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--"]);
-        assert_eq!(args[5], "me@box");
-        assert_eq!(args[6], r#"sh -c 'echo "$1"' sh 'a b' 'c'\''d'"#);
+        let n = args.len();
+        assert!(args.contains(&"BatchMode=yes".to_string()));
+        assert_eq!(args[n - 3..n - 1], ["--", "me@box"]);
+        assert_eq!(args[n - 1], r#"sh -c 'echo "$1"' sh 'a b' 'c'\''d'"#);
         let rs = roots(&[(Folder::Ssh { host: "me@box".into(), path: "/srv/app/".into() }, "working")]);
         assert_eq!((rs[0].info.name.as_str(), rs[0].info.host.as_str(), rs[0].info.label.as_str()), ("app", "ssh me@box", "me@box:/srv/app/"));
     }

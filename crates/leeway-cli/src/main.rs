@@ -254,6 +254,10 @@ enum Cmd {
         #[arg(long)]
         no_browser: bool,
     },
+    /// The backend for the app on another computer, spoken to over this program's standard input and output: what
+    /// the app starts on an SSH host to run that host's projects there (see docs/hosts.md).
+    #[command(hide = true)]
+    Relay,
     /// Put this version of Leeway on another computer over SSH (for projects whose folder lives there): a script there
     /// downloads the matching build, or with --copy this program is sent over when the download fails.
     Remote {
@@ -650,7 +654,18 @@ fn serve(port: u16, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32>
     Ok(0)
 }
 
+/// `leeway relay` (see `leeway_app::relay`).
+fn relay(extra: Vec<String>) -> anyhow::Result<i32> {
+    let registry = base_registry(extra);
+    let plugins =
+        catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
+    let input = Box::new(std::io::BufReader::new(std::io::stdin()));
+    leeway_app::relay::serve(registry, plugins, input, Box::new(std::io::stdout()));
+    Ok(0)
+}
+
 fn main() {
+    leeway_app::secrets::askpass_if_asked();
     let cli = Cli::parse();
     let code = match run(cli) {
         Ok(c) => c,
@@ -857,6 +872,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         Some(Cmd::Logout { service }) => return Ok(login::logout(service)),
         Some(Cmd::Serve { port, no_browser }) => return serve(*port, *no_browser, cli.plugins.clone()),
+        Some(Cmd::Relay) => return relay(cli.plugins.clone()),
         Some(Cmd::Remote { target, version, url, copy, check, args }) => {
             return remote(target, version.as_deref(), url.as_deref(), *copy, *check, args)
         }

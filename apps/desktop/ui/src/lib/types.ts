@@ -229,6 +229,7 @@ export interface Folder {
 export interface Project {
   id: string;
   name: string;
+  description?: string; // left out when empty
   workdir: Folder;
   sources: Folder[];
   pinned: boolean;
@@ -611,6 +612,7 @@ export type BackendEvent =
   | { kind: "mcp_account"; server: string; error?: string }
   | ({ kind: "mcp_health" } & McpHealth)
   | { kind: "schedules"; schedule?: string; session?: string; status?: string }
+  | { kind: "hosts"; hosts: import("@/store/hosts").HostStatus[] }
   | { kind: "threads" }
   | ({ worker: number } & (
       | { kind: "model_call"; turn: number | string }

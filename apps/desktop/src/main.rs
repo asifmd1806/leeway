@@ -402,6 +402,24 @@ async fn schedules(backend: State<'_, Backend>, action: String, args: Option<Val
     backend.schedules(&action, args.unwrap_or(Value::Null))
 }
 
+/// The folders in one folder, here or on an SSH host: the folder browser a project's folders are picked with.
+#[tauri::command]
+async fn browse_folder(
+    backend: State<'_, Backend>,
+    host: Option<String>,
+    path: Option<String>,
+    hidden: Option<bool>,
+    name: Option<String>,
+) -> Res<Value> {
+    backend.browse_folder(leeway_app::backend::Browse { host, path, hidden: hidden.unwrap_or(false), name })
+}
+
+/// Settings > SSH hosts (see `Backend::hosts` for the actions).
+#[tauri::command]
+async fn hosts(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.hosts(&action, args.unwrap_or(Value::Null))
+}
+
 /// The Dev workbench's review panel: branches, the files that differ between two sides and one file's diff (off the
 /// main thread: a big diff takes a moment). See `leeway_app::review` for the actions.
 #[tauri::command]
@@ -561,6 +579,8 @@ fn review_send(backend: State<'_, Backend>, workdir: Option<String>, threads: Op
 }
 
 fn main() {
+    // `ssh` runs this program to ask for a host's password (see leeway_app::secrets): answer and exit.
+    leeway_app::secrets::askpass_if_asked();
     // An app opened from Finder or the Dock gets a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin), so the agent's bash
     // would miss Homebrew, cargo and the rest. Take PATH from the person's login shell, before any thread starts.
     #[cfg(target_os = "macos")]
@@ -577,6 +597,7 @@ fn main() {
     let backend = Backend::new(leeway_app::standard_registry(catalog), plugins, sink);
     // Scheduled sessions run while the app is open (and, with `leeway scheduler install`, while it is closed).
     backend.start_scheduler("app");
+    backend.start_hosts();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -647,6 +668,7 @@ fn main() {
             files,
             plugin_market,
             schedules,
+            hosts,
             review,
             provider_models,
             save_provider,
@@ -667,7 +689,8 @@ fn main() {
             terminal_close,
             terminal_list,
             terminal_buffer,
-            pick_folder
+            pick_folder,
+            browse_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Leeway desktop app");

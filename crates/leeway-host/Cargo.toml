@@ -13,9 +13,9 @@ pty = ["dep:portable-pty"]
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
 ring.workspace = true
 portable-pty = { version = "0.9", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
-serde_json.workspace = true

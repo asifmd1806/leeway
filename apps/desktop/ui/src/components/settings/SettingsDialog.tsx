@@ -10,9 +10,11 @@ import { cn } from "@/lib/cn";
 import { useKept } from "@/lib/kept";
 import type { AppInfo } from "@/lib/types";
 import { saveSettings, useApp, type SettingsPane } from "@/store/app";
+import { useHosts } from "@/store/hosts";
 import { toast } from "@/store/toast";
 import { AppearancePane } from "./AppearancePane";
 import { fromInfo, lookFrom, schema, sessionFrom, toSettings, type Form } from "./form";
+import { HostsPane } from "./HostsPane";
 import { McpPane } from "./McpPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
@@ -153,7 +155,10 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
 
   const dirty = form.formState.isDirty;
   // Adding or changing a provider puts that form's own buttons in the footer (see ProvidersPane).
-  const own = useProviderPage((s) => s.adding || !!s.form) && pane === "providers";
+  const providerForm = useProviderPage((s) => s.adding || !!s.form);
+  // So does the SSH host form (see HostsPane).
+  const hostForm = useHosts((s) => !!s.form);
+  const own = (providerForm && pane === "providers") || (hostForm && pane === "hosts");
   return (
     <FormProvider {...form}>
       <Nav pane={pane} />
@@ -180,6 +185,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "plugins" && <PluginsPane />}
             {pane === "mcp" && <McpPane />}
             {pane === "workbenches" && <WorkbenchesPane />}
+            {pane === "hosts" && <HostsPane />}
           </div>
         </div>
         <footer id="settings-footer" className="flex items-center gap-2 border-t border-border px-8 py-3">

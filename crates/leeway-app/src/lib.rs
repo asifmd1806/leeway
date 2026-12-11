@@ -17,13 +17,17 @@
 
 pub mod backend;
 pub mod bookmarks;
+pub mod browse;
 pub use leeway_workbench_shared::files;
 pub mod history;
 pub mod pool;
+pub mod relay;
+pub mod remote;
 pub mod reveal;
 pub mod review;
 pub mod scheduler;
 pub mod schedules;
+pub mod secrets;
 pub mod settings;
 pub mod terminals;
 pub mod web;

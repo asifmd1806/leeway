@@ -348,7 +348,9 @@ too, or opens the projects page. The search box filters chats and projects by na
 
 ## Projects
 
-A project has a name, one **working folder**, any number of **source folders** and one **workbench** or none:
+A project has a name, a description (optional), one **working folder**, any number of **source folders** and one
+**workbench** or none. **New project** asks for them in steps: the name and description, then the computer and the
+folders on it (see [SSH hosts](hosts.md)), then the workbench and section; **Edit** shows them all at once.
 
 - The working folder is where the project's sessions start: the agent's working directory, where commands run.
 - The source folders are where the project's code lives. A session in the project is told about each one in its
@@ -382,7 +384,7 @@ match, and clicking one opens it.
 Projects are kept in `~/.leeway/projects.json` (or `$LEEWAY_HOME/projects.json`), with the sections (`sections`, in
 order; a project's `section` is a section's id) and the list of archived sessions; each session's `.state/meta.json` records the project it belongs to. Folders are stored with their kind:
 `{"kind": "local", "path": ...}`, or `{"kind": "ssh", "host": ..., "path": ...}` for a folder on another computer,
-written `host:/path` in the project dialog. A project on another computer gets terminals there; its sessions can't run
+picked with the project dialog's **Computer** (this computer or an SSH host) and its folder browser. A project on another computer gets terminals there; its sessions can't run
 there yet (see [Hosts](hosts.md)). In the CLI, `leeway projects` lists them, `leeway sections` makes and
 files sections, and `leeway --project NAME` starts a session in one (see the [CLI reference](cli.md)).
 

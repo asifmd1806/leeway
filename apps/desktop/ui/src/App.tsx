@@ -4,6 +4,7 @@ import { Composer } from "@/components/chat/Composer";
 import { Transcript } from "@/components/chat/Transcript";
 import { CommandPalette } from "@/components/dialogs/CommandPalette";
 import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
+import { FolderBrowser } from "@/components/dialogs/FolderBrowser";
 import { ProjectDialog } from "@/components/dialogs/ProjectDialog";
 import { ScheduleDialog } from "@/components/dialogs/ScheduleDialog";
 import { Pages } from "@/components/pages/Pages";
@@ -74,6 +75,7 @@ export function App() {
         </div>
         <SettingsDialog />
         <ProjectDialog />
+        <FolderBrowser />
         <ScheduleDialog />
         <ConfirmDialog />
         <CommandPalette />

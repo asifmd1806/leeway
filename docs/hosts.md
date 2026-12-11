@@ -9,14 +9,23 @@ difference, so each feature is written once and works in both.
 
 ### A project on another computer
 
-In the desktop or web app, make a project (or edit one) and write its working folder as `host:/path`:
+In the desktop or web app, **New project** goes in three steps, with **Back** and **Next**:
 
-- `build-box:/srv/billing`: a host from your `~/.ssh/config`, an absolute path there.
-- `me@10.0.0.5:~/src/app`: a user and an address, a path in the home folder there.
-- `ssh://me@box:2222/srv/app`: a port other than 22.
+1. **Project:** the name and a description (optional).
+2. **Location:** which **Computer** the project is on (**This computer**, or one of the hosts in Settings > SSH hosts,
+   each shown with whether it's connected), then the working folder and the source folders, all on that computer.
+3. **Details:** the workbench and the section.
 
-Leeway doesn't connect when you save the project (the computer may be asleep, or need a password); it only checks
-that the host and path are well formed. A one-letter "host" is a Windows drive (`C:/src`), so it is a local folder.
+Pick the folders with the folder button: on this computer the desktop app shows its own folder picker; on an SSH host
+(and in the web app) Leeway's folder browser lists that computer's folders, through Leeway's relay there, so the host
+has to be connected. The browser goes up a folder, back to the home folder, shows or hides hidden folders, takes a
+path typed in, and makes a **New folder**. Double-click a folder to open it; **Choose** takes the folder picked, or
+the one that is open.
+
+The computer is picked when the project is made and can't be changed afterwards (its folders can move on that
+computer). A project's folders are all on its computer: a source folder on another one is refused (an older project
+keeps any it already has). In `projects.json` and the API a folder on another computer is
+`{"kind": "ssh", "host": ..., "path": ...}`.
 
 What works on such a project today:
 
@@ -25,11 +34,40 @@ What works on such a project today:
 - **Sessions** don't run there yet. Starting a chat in the project says so. (The agent's tools would all have to run
   over SSH; that is planned work.)
 
+### Settings > SSH hosts
+
+Settings > SSH hosts lists the computers Leeway knows: the hosts you added there. **Import from SSH config** lists
+the hosts your `~/.ssh/config` names that aren't added yet, each with an **Add** button; an added one is marked
+`~/.ssh/config` and keeps taking its address, user, port, key and jump host from there. Each row shows the address, whether Leeway is connected, and the state of Leeway's
+**relay** there (the Leeway program that runs that computer's projects): not installed, installing, starting,
+running, stopped or failed. The button on the row does the next thing: **Trust** a host whose key `ssh` doesn't know
+yet, **Connect**, **Install** after a failed install, or **Stop**.
+
+**Add host** asks for a name, the host name or address, the user, the port, how to sign in (a key, with its
+identity file, or a password) and a jump host: another computer `ssh` connects through first, for a host that can
+only be reached from inside a network (`ProxyJump` in `~/.ssh/config`). Editing a `~/.ssh/config` host keeps only what you change in Leeway;
+the rest still comes from `~/.ssh/config`. Hosts are kept in `~/.leeway/hosts.json`; Leeway also writes
+`~/.leeway/ssh/config` from them and gives it to every `ssh` it runs, with your own `~/.ssh/config` included after
+Leeway's hosts, so a field set in Leeway wins and everything else is as `ssh` would do it without Leeway.
+
+A **password** is kept in the system's keyring (the macOS Keychain, Windows Credential Manager, or the Secret Service
+on Linux), never in a file; `ssh` gets it from the app itself, which it runs as its password program, and only for
+that host's own password prompt. Only the desktop app keeps passwords; `leeway serve` asks you to use a key.
+
+Every host you added, and every host a project's folder is on, is **connected when the app starts**, each on its
+own, so a slow or unreachable host never holds up another, a local project or the window. The relay there is always
+the same version as your app: when it isn't on that computer yet, the computer downloads that release itself. When
+a connection drops, Leeway tries again after
+a pause that grows from 2 seconds to a minute. Some failures wait for you instead: a host key to trust, a refused
+sign-in (fix the password or key, then Connect), a key that changed (sort out `known_hosts` yourself), a failed
+install (Install).
+
 ### How Leeway reaches it
 
 Leeway runs the `ssh` program that is already on your computer (OpenSSH; on Windows it ships with Windows 10 and
 later as an optional feature). So everything you have set up for `ssh` applies: `~/.ssh/config` and its `Host`
-aliases, keys, the SSH agent, `ProxyJump`, known hosts. Leeway never asks for, sees or stores a password:
+aliases, keys, the SSH agent, `ProxyJump`, known hosts. Apart from passwords saved in Settings > SSH hosts (above),
+Leeway never asks for, sees or stores a password:
 
 - A **terminal** is interactive, so if `ssh` needs a password or a key's passphrase, it asks in the terminal, and you
   type it there, as you would in any terminal.
@@ -61,6 +99,14 @@ time a remote project needs it.
 
 Each version gets its own folder, so the program on the other computer always matches the Leeway that uses it, and a
 half-finished install is never used. The other computer needs `tar` and `sha256sum` or `shasum`, which most have.
+
+**Upgrades don't cut running work.** When you update the app, the new relay version is installed beside the old one
+and new sessions go to it. The old relay stops taking work but doesn't stop what it is doing: every turn it is
+running finishes, with its commands and tool calls, and only then does the old relay end and remove its folder. The
+same happens when you quit the app or the connection drops: the relay on the other computer finishes its turns
+first. While a turn finishes that way, its session shows as running, and it can be opened once it ends. A turn that
+waits for your yes on a tool call is stopped instead, since nobody is left to answer it. Terminals are different:
+they end with the connection, as any `ssh` session does.
 
 ```text
 leeway remote build-box --check        # what is it, and is this version there?
@@ -129,3 +175,40 @@ with a running byte count so a reloaded view can join its buffer and the live st
 commands are `terminal_open {project?, cols, rows}`, `terminal_write {id, data}`, `terminal_resize {id, cols, rows}`,
 `terminal_close {id}`, `terminal_list` and `terminal_buffer {id}`, the same in the desktop app (Tauri commands) and
 the web app (`POST /api/<command>`, events on `/api/events`).
+
+### SSH hosts and the relay
+
+- `leeway_host::hosts`: `~/.leeway/hosts.json` (`HostsFile`, `HostEntry`, `HostRow`), and the `~/.leeway/ssh/config`
+  written from it. `leeway_host::sshconfig` reads `~/.ssh/config` (with `Include`) for the rows.
+- `leeway_host::ssh::{options, command}`: what every `ssh` Leeway runs gets: `-F ~/.leeway/ssh/config` when it
+  exists, and for a password host `SSH_ASKPASS` (the app itself), `SSH_ASKPASS_REQUIRE=force` and
+  `LEEWAY_ASKPASS_HOST`, with `NumberOfPasswordPrompts=1` in place of `BatchMode`. `leeway_app::secrets` keeps the
+  password in the keyring (feature `keyring`, on in the desktop app only) and answers `ssh`'s prompt
+  (`askpass_if_asked`, first thing in each program's `main`), only when the prompt is that host's own.
+- `leeway relay` (`leeway_app::relay`): a backend spoken to as JSON lines on stdin and stdout. It says
+  `{"hello": {"protocol", "version", "home", "os", "arch"}}` first; then `{"id", "cmd", "args"}` in (any command of
+  `Backend::call`, each on its own thread, plus `ping`), `{"id", "ok"}` or `{"id", "error"}` out, and the backend's
+  events as `{"event": ...}`. When its input ends it answers what it was asked, then waits until no turn runs in
+  it (`relay::drain`; a turn waiting for approval is answered no), with SIGHUP ignored and stdio pointed at
+  `/dev/null`, and only then ends. A relay installed in `~/.leeway/bin/VERSION/` marks that folder with
+  `.relay-PID` while it runs; the install script's `run` writes the version it starts to `~/.leeway/bin/current`.
+  A relay that ends removes its folder when it isn't the current version and no other relay's mark names a live
+  process; a relay that starts removes other versions' folders that nothing uses and that haven't changed for ten
+  minutes (`relay::Installed`). `tests/relay_drain.rs` covers a turn finishing after the input ends and a waiting
+  turn being stopped.
+- `leeway_app::remote::Hosts`: a slot per host, each with its own thread: `install::check`, `install::download` when
+  missing, `install::start(.., ["relay"])`, wait for the hello, then wait for the connection to end and try again
+  (2 s doubling to 60 s; a run over a minute resets it). Untrusted keys, refused sign-ins, changed keys and failed
+  installs wait for an action instead. `Relay::call(cmd, args, timeout)` runs a command there. Statuses go to the
+  window as `{"kind": "hosts", "hosts": [HostStatus]}`; `Backend::hosts(action, args)` (`list`, `save`, `remove`,
+  `import`, `connect`, `trust`, `stop`, `set_downloads`; `list` also gives `importable`, the `~/.ssh/config` hosts
+  not added yet) is the Settings pane's command. The version a host runs is
+  `LEEWAY_RELAY_VERSION`, else this build's release (`LEEWAY_RELEASE`, set by the release workflow for the app too).
+  The window has nothing to set about it; `set_downloads` (another download address, kept in `hosts.json`) and
+  `LEEWAY_RELAY_VERSION` are for testing.
+
+- `browse_folder {host, path, hidden, name}` (`leeway_app::browse`): one folder's subfolders (`path`, `parent`,
+  `home`, `dirs`, `truncated`); an empty path is the home folder, `~/` is expanded, and `name` makes that folder first.
+  With `host` it runs on that host's relay (`Relay::call`), so the listing is that computer's; a host that isn't
+  connected is an error. `Folder::machine` is the computer a folder is on, and `Projects::update` refuses a working
+  folder on another one.

@@ -29,7 +29,7 @@ import { cycleTheme, openSettings, railConversations, railNew, railPage, setRigh
 import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
 import { WaitingRailButton } from "./Threads";
-import { macLights } from "./WindowButtons";
+import { useMacLights } from "./WindowButtons";
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
@@ -68,11 +68,11 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's views (Files, Terminal and
-// its workbench's panels); theme and
-// Settings at the foot.
+// chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's workbench
+// panels (the app's own Files, Artifacts and Terminal are only in the side panel); theme and Settings at the foot.
 export function Rail() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const lights = useMacLights();
   const page = useApp((s) => s.page?.kind);
   const right = useApp((s) => s.right);
   const worker = useApp((s) => s.worker);
@@ -81,12 +81,12 @@ export function Rail() {
   const theme = lookOf(useApp((s) => s.info?.settings?.appearance)).theme;
   const themeWord = theme === "system" ? "follow the system" : theme;
   const onChat = !page;
-  const items: ViewKind[] = worker ? viewKinds(benches) : [];
+  const items: ViewKind[] = worker ? viewKinds(benches).filter((k) => k.workbench.name) : [];
   return (
     <div className="flex w-[52px] shrink-0 flex-col border-r border-border bg-side">
       {/* The rail's piece of the title bar: the mark, or on a Mac the room for the traffic lights. */}
       <div data-tauri-drag-region="deep" className="flex h-11 shrink-0 items-center justify-center border-b border-border">
-        {macLights() ? null : <Mark />}
+        {lights ? null : <Mark />}
       </div>
       <nav aria-label="Leeway" className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5">
         <RailButton label={onChat ? `${sidebarOpen ? "Hide" : "Show"} conversations (${mod}B)` : "Conversations"} active={onChat} onClick={railConversations}>

@@ -26,7 +26,11 @@ export function MenuContent({
     <DropdownMenu.Portal>
       <DropdownMenu.Content
         align={align}
-        onCloseAutoFocus={onCloseAutoFocus}
+        // An item that opened a dialog keeps the focus in it, instead of the menu taking it back to its button.
+        onCloseAutoFocus={(e) => {
+          onCloseAutoFocus?.(e);
+          if (document.querySelector('[role="dialog"], [role="alertdialog"]')) e.preventDefault();
+        }}
         sideOffset={4}
         collisionPadding={8}
         className={cn(

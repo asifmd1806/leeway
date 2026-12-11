@@ -639,6 +639,16 @@ fn main() {
             let _ = handle.set(app.handle().clone());
             Ok(())
         })
+        // On a Mac, AppKit moves the traffic lights back to its own spot when the window is zoomed, resized or leaves
+        // full screen, under the title bar's left end. Setting the title puts them back where tauri.macos.conf.json
+        // says, and the window's bars leave room for them there.
+        .on_window_event(|window, event| {
+            if cfg!(target_os = "macos") && matches!(event, tauri::WindowEvent::Resized(_)) {
+                if let Ok(title) = window.title() {
+                    let _ = window.set_title(&title);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             save_settings,

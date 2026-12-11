@@ -46,7 +46,8 @@ export function PlanCard({ goal, scrolled }: { goal: string | null; scrolled: bo
 
   const folded = choice ?? (scrolled || finished);
   const title = goal ? firstLine(goal) : progress?.now || "Plan";
-  const line = finished ? (progress ? "Plan done" : "") : busy ? (progress?.now ?? "Working") : progress?.now ? `Next: ${progress.now}` : "";
+  // Finished: the meter already says "5 of 5", so the line holds only the goal.
+  const line = finished ? "" : busy ? (progress?.now ?? "Working") : progress?.now ? `Next: ${progress.now}` : "";
   return (
     <div className="shrink-0 border-b border-border bg-bg px-6 font-ui">
       <div className="mx-auto w-full max-w-[calc(var(--measure)*var(--size-chat))]">
@@ -59,8 +60,9 @@ export function PlanCard({ goal, scrolled }: { goal: string | null; scrolled: bo
           {goal ? <CornerDownRight className="size-3.5 shrink-0 text-text-3" /> : <ListMark />}
           {folded ? (
             <>
-              <span className="min-w-0 truncate font-medium">{title}</span>
-              {line && <span className="min-w-0 shrink truncate text-text-3">· {line}</span>}
+              <span className="min-w-[5rem] truncate font-medium">{title}</span>
+              {/* The step is what changes, so the goal gives way first; the step keeps up to about half the line. */}
+              {line && <span className="max-w-[55%] shrink-0 truncate text-text-3">· {line}</span>}
             </>
           ) : (
             <span className="min-w-0 truncate text-[12px] font-medium text-text-3">

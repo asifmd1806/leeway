@@ -217,6 +217,7 @@ export interface Folder {
 export interface Project {
   id: string;
   name: string;
+  description?: string; // left out when empty
   workdir: Folder;
   sources: Folder[];
   pinned: boolean;

@@ -66,6 +66,14 @@ impl Folder {
         }
     }
 
+    /// The computer the folder is on: none for this one, else the SSH host's name (lower case, without user or port).
+    pub fn machine(&self) -> Option<String> {
+        match self {
+            Folder::Local { .. } => None,
+            Folder::Ssh { host, .. } => Some(leeway_host::hosts::host_part(host).to_lowercase()),
+        }
+    }
+
     /// The folder as a place things run in (see [`leeway_host`]).
     pub fn place(&self) -> leeway_host::Place {
         match self {
@@ -121,6 +129,9 @@ impl Folder {
 pub struct Project {
     pub id: String,
     pub name: String,
+    /// A few words on what the project is; empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
     /// Where the project's sessions start: the agent's working directory.
     pub workdir: Folder,
     /// Where the project's code lives. The agent is told about them; the working folder may be one of them.
@@ -151,6 +162,8 @@ impl Project {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Draft {
     pub name: String,
+    #[serde(default)]
+    pub description: String,
     pub workdir: Option<Folder>,
     #[serde(default)]
     pub sources: Vec<Folder>,
@@ -174,6 +187,7 @@ pub struct Section {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Edit {
     pub name: Option<String>,
+    pub description: Option<String>,
     pub workdir: Option<Folder>,
     pub sources: Option<Vec<Folder>>,
     pub pinned: Option<bool>,
@@ -298,11 +312,20 @@ impl Projects {
         Ok(out)
     }
 
+    /// Source folders are on the working folder's computer: a project lives on one computer.
+    fn same_machine(workdir: &Folder, sources: &[Folder]) -> anyhow::Result<()> {
+        match sources.iter().find(|f| f.machine() != workdir.machine()) {
+            Some(f) => anyhow::bail!("{} isn't on the same computer as the working folder", f.label()),
+            None => Ok(()),
+        }
+    }
+
     /// Add a project. Folders must exist on this computer.
     pub fn create(&mut self, draft: Draft) -> anyhow::Result<Project> {
         let name = self.checked_name(&draft.name, None)?;
         let workdir = draft.workdir.ok_or_else(|| anyhow::anyhow!("choose the working folder"))?.checked()?;
         let sources = Self::checked_sources(&draft.sources)?;
+        Self::same_machine(&workdir, &sources)?;
         let t = now();
         let workbench = checked_workbench(draft.workbench);
         let section = match draft.section.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -312,6 +335,7 @@ impl Projects {
         let p = Project {
             id: new_id(),
             name,
+            description: draft.description.trim().to_string(),
             workdir,
             sources,
             pinned: false,
@@ -332,7 +356,17 @@ impl Projects {
             None => None,
         };
         let workdir = edit.workdir.as_ref().map(Folder::checked).transpose()?;
+        if let Some(w) = &workdir {
+            if w.machine() != self.projects[i].workdir.machine() {
+                anyhow::bail!("A project's computer is picked when the project is created and can't be changed.");
+            }
+        }
         let sources = edit.sources.as_deref().map(Self::checked_sources).transpose()?;
+        if let Some(s) = &sources {
+            // Folders the project already had stay, as an older project's may be elsewhere; new ones are on its computer.
+            let added: Vec<Folder> = s.iter().filter(|f| !self.projects[i].sources.contains(f)).cloned().collect();
+            Self::same_machine(workdir.as_ref().unwrap_or(&self.projects[i].workdir), &added)?;
+        }
         if let Some(w) = edit.workbench {
             if checked_workbench(w) != self.projects[i].workbench {
                 anyhow::bail!("A project's workbench is picked when the project is created and can't be changed.");
@@ -346,6 +380,9 @@ impl Projects {
         let p = &mut self.projects[i];
         if let Some(n) = name {
             p.name = n;
+        }
+        if let Some(d) = &edit.description {
+            p.description = d.trim().to_string();
         }
         if let Some(w) = workdir {
             p.workdir = w;
@@ -524,6 +561,7 @@ mod tests {
                 sources: vec![Folder::local(&src), Folder::local(""), Folder::local(&src), Folder::local(&work)],
                 workbench: None,
                 section: None,
+                description: String::new(),
             })
             .unwrap();
         assert_eq!(p.name, "Billing api");
@@ -545,6 +583,20 @@ mod tests {
     }
 
     #[test]
+    fn a_description_is_kept_and_can_change() {
+        let (_t, work, _) = dirs();
+        let mut ps = Projects::default();
+        let p = ps.create(Draft { name: "D".into(), description: "  billing  ".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+        assert_eq!(p.description, "billing");
+        let p = ps.update(&p.id, Edit { description: Some("payments".into()), ..Edit::default() }).unwrap();
+        assert_eq!(p.description, "payments");
+        let p = ps.update(&p.id, Edit { name: Some("E".into()), ..Edit::default() }).unwrap();
+        assert_eq!(p.description, "payments");
+        let json = serde_json::to_value(ps.update(&p.id, Edit { description: Some(" ".into()), ..Edit::default() }).unwrap()).unwrap();
+        assert!(json.get("description").is_none());
+    }
+
+    #[test]
     fn ssh_folders_are_kept_when_well_formed() {
         let (_t, work, _) = dirs();
         let raw = r#"{"kind": "ssh", "host": "me@box", "path": "/srv/app/"}"#;
@@ -556,8 +608,15 @@ mod tests {
         assert_eq!(p.workdir, Folder::Ssh { host: "me@box".into(), path: "/srv/app".into() });
         assert_eq!(p.workdir.place().label(), "me@box:/srv/app");
         assert!(p.source_dirs().is_empty());
-        let mixed = ps.create(Draft { name: "mixed".into(), workdir: Some(Folder::local(&work)), sources: vec![f], ..Draft::default() }).unwrap();
-        assert_eq!(mixed.source_dirs(), Vec::<PathBuf>::new());
+        let mixed = Draft { name: "mixed".into(), workdir: Some(Folder::local(&work)), sources: vec![f.clone()], ..Draft::default() };
+        assert!(ps.create(mixed).unwrap_err().to_string().contains("same computer"));
+        let other = Folder::Ssh { host: "me@other".into(), path: "/srv/lib".into() };
+        let elsewhere = ps.create(Draft { name: "elsewhere".into(), workdir: Some(f.clone()), sources: vec![other.clone()], ..Draft::default() });
+        assert!(elsewhere.is_err());
+        let lib = Folder::Ssh { host: "box".into(), path: "/srv/lib".into() };
+        let both = ps.create(Draft { name: "both".into(), workdir: Some(f), sources: vec![lib], ..Draft::default() }).unwrap();
+        assert_eq!(both.sources.len(), 1);
+        assert!(ps.update(&both.id, Edit { sources: Some(vec![other]), ..Edit::default() }).is_err());
         for (host, path) in [("-oProxyCommand=x", "/srv"), ("me@box", "srv"), ("me box", "/srv"), ("", "/srv")] {
             let bad = Folder::Ssh { host: host.into(), path: path.into() };
             assert!(ps.create(Draft { name: format!("bad {host}{path}"), workdir: Some(bad), ..Draft::default() }).is_err(), "{host} {path}");

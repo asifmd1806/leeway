@@ -694,6 +694,19 @@ pub fn open_url(url: &str) -> bool {
     tried.map(|s| s.success()).unwrap_or(false)
 }
 
+/// `browse_folder`'s arguments: the folder (empty for the home folder), on which computer, and a folder to make in it.
+#[derive(Deserialize)]
+pub struct Browse {
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
 impl Backend {
     /// A backend whose sessions use `registry`, offering `plugins` in the Settings panel. API keys saved in the app
     /// are handed to the providers now.
@@ -2712,6 +2725,10 @@ impl Backend {
                 out(self.update_project(&a.id, a.edit)?)
             }
             "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
+            "browse_folder" => {
+                let a: Browse = arg(&args)?;
+                self.browse_folder(a)
+            }
             "archive_project_chats" => out(self.archive_project_chats(&arg::<Id>(&args)?.id)?),
             "archive_sessions" => {
                 let a: Ids = arg(&args)?;
@@ -3010,6 +3027,23 @@ impl Backend {
             }
         }
         targets
+    }
+
+    /// The folders in one folder, on this computer or (with `host`) on an SSH host through its relay: the folder
+    /// browser a project's folders are picked with. With `name`, that folder is made first and its listing returned.
+    pub fn browse_folder(&self, a: Browse) -> Res<Value> {
+        let host = a.host.as_deref().map(str::trim).filter(|h| !h.is_empty());
+        if let Some(host) = host {
+            let relay = self.hosts.relay(host).ok_or_else(|| format!("{host} isn't connected."))?;
+            let args = serde_json::json!({"path": a.path, "hidden": a.hidden, "name": a.name});
+            return relay.call("browse_folder", args, std::time::Duration::from_secs(20));
+        }
+        let path = a.path.as_deref().unwrap_or("");
+        let listing = match a.name.as_deref() {
+            Some(name) => crate::browse::make(path, name, a.hidden)?,
+            None => crate::browse::list(path, a.hidden)?,
+        };
+        serde_json::to_value(listing).map_err(err)
     }
 
     /// Connect every host that should be connected (see [`crate::remote`]), each on its own thread. The desktop app

@@ -60,6 +60,7 @@ export function ProjectPage({ p }: { p: Project }) {
               {p.pinned && <Pin aria-label="Pinned" className="size-4 text-text-3" />}
               {p.archived && <Tag>archived</Tag>}
             </h1>
+            {p.description && <p className="m-0 whitespace-pre-line text-[13px] text-text-2 [overflow-wrap:anywhere]">{p.description}</p>}
             <p className="m-0 text-[12.5px] text-text-3">
               {plural(p.chats, "chat", "chats")}
               {archivedCount ? `, ${archivedCount} archived` : ""} · active {ago(p.last_active)}

@@ -159,13 +159,15 @@ export function ProjectPage({ p }: { p: Project }) {
               <ul className="[&>li+li]:border-t [&>li+li]:border-border">
                 {!rows.length && (
                   <li className="px-3.5 py-6 text-center text-text-3">
-                    {q
-                      ? "No chats match."
-                      : which === "archived"
-                        ? "No archived chats."
-                        : which === "active" && archivedCount
-                          ? "Every chat here is archived."
-                          : "No chats yet. Start one with New chat."}
+                    {p.offline && p.workdir.kind === "ssh"
+                      ? `Chats show when ${p.workdir.host} connects.`
+                      : q
+                        ? "No chats match."
+                        : which === "archived"
+                          ? "No archived chats."
+                          : which === "active" && archivedCount
+                            ? "Every chat here is archived."
+                            : "No chats yet. Start one with New chat."}
                   </li>
                 )}
                 {rows.map((r) => (
@@ -283,10 +285,10 @@ function Details({ p, section }: { p: Project; section?: string }) {
           Edit
         </Button>
       </div>
-      <Detail label="Working folder" help="Sessions start here.">
+      <Detail label="Working folder">
         <FolderLine project={p.id} path={wd} />
       </Detail>
-      <Detail label={`Source folders${p.sources.length ? ` (${p.sources.length})` : ""}`} help={p.sources.length ? "The agent is told about each one." : undefined}>
+      <Detail label={`Source folders${p.sources.length ? ` (${p.sources.length})` : ""}`}>
         {p.sources.length ? (
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {p.sources.map((f, i) => (
@@ -296,13 +298,13 @@ function Details({ p, section }: { p: Project; section?: string }) {
             ))}
           </ul>
         ) : (
-          <span className="text-[12.5px] text-text-3">None yet. Edit the project to add the folders its code lives in.</span>
+          <span className="text-[13px] text-text-3">None</span>
         )}
       </Detail>
       <Detail label="Section">
         <span className="text-[13px]">{section || <span className="text-text-3">None</span>}</span>
       </Detail>
-      <Detail label="Workbench" help="Picked when the project was created.">
+      <Detail label="Workbench">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
       </Detail>
     </aside>
@@ -324,12 +326,11 @@ function BenchTitle({ name }: { name: string }) {
   return <>{title || name}</>;
 }
 
-function Detail({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
+function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-[12px] font-semibold text-text-2">{label}</span>
       {children}
-      {help && <span className="text-[11.5px] text-text-3">{help}</span>}
     </div>
   );
 }

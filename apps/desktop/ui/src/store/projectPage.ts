@@ -100,16 +100,23 @@ export interface Instruction {
   text: string;
 }
 
+// A file the Context section shows: AGENTS.md or memory's MEMORY.md.
+export interface ContextFile {
+  path: string;
+  exists: boolean;
+  text?: string | null;
+  words: number;
+  tokens: number;
+}
+
 export interface ProjectContext {
   model: string;
   project_model?: string | null;
   settings_model: string;
   models: ModelChoice[];
-  activity: {
-    instructions: Instruction[];
-    context: { window?: number | null; used: number; categories: { key: string; label: string; tokens: number }[] };
-  } | null;
-  agents_md: { path: string; exists: boolean };
+  agents_md: ContextFile;
+  claude_md: "link" | "file" | null; // a CLAUDE.md beside AGENTS.md, and whether it links to it
+  memory_md: ContextFile | null; // null: memory is off
 }
 
 // Runs of the general subagent (no named agent) are listed under this key.

@@ -4,15 +4,14 @@
 import { ChevronDown, ChevronRight, FileText, Plus, Puzzle, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { Caption, Tag } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
 import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
-import { baseName, plural, tokens } from "@/lib/format";
+import { plural, tokens } from "@/lib/format";
 import type { Project } from "@/lib/types";
 import { updateProject } from "@/store/app";
-import { projectPage, type Instruction, type PluginRow, type ProjectContext, type ProjectMemory, type SkillRow } from "@/store/projectPage";
+import { projectPage, type ContextFile, type PluginRow, type ProjectContext, type ProjectMemory, type SkillRow } from "@/store/projectPage";
 import { toast } from "@/store/toast";
 
 // One action's answer for a project, loaded when the page opens and again on reload().
@@ -233,149 +232,83 @@ export function ProjectMemoryTab({ p }: { p: Project }) {
   );
 }
 
-// The right column's memory card: the first few files, and the way to all of them.
-export function MemoryCard({ p, onAll }: { p: Project; onAll: () => void }) {
-  const { data, reload } = useMemory(p);
+// ---- Context ----
+
+// The right column's Context section: the model new chats start on, the project's AGENTS.md and the memory index
+// (MEMORY.md) every chat reads first, each with its size. A file opens to read or edit.
+export function ContextCard({ p }: { p: Project }) {
+  const { data, error, reload, setData } = usePage<ProjectContext>(p, "context");
   const [file, setFile] = useState<OpenFile | null>(null);
-  const files = data?.files || [];
+  // The project's own model changes what the section shows.
+  useEffect(() => void reload(), [p.model, reload]);
+  const pick = async (v: string) => {
+    try {
+      await updateProject(p, { model: v || null });
+      setData(await projectPage<ProjectContext>(p.id, "context"));
+    } catch (e) {
+      toast(String(e), 6000);
+    }
+  };
+  if (error || !data) {
+    return (
+      <Card title="Context">
+        <span className="text-[13px] text-text-3">{error || "Loading…"}</span>
+      </Card>
+    );
+  }
+  const options = [{ value: "", label: `Default (${data.settings_model})` }, ...data.models.filter((m) => m.value !== "").map((m) => ({ value: m.value, label: m.name ? `${m.name} (${m.value})` : m.value }))];
+  if (data.project_model && !options.some((o) => o.value === data.project_model)) options.push({ value: data.project_model, label: data.project_model });
+  const agents = data.agents_md;
+  const openAgents = () =>
+    setFile({
+      name: "AGENTS.md",
+      path: agents.path,
+      facts: agents.path,
+      text: agents.text ?? "",
+      editNow: !agents.exists,
+      write: (text) => projectPage<ProjectContext>(p.id, "save_instructions", { path: agents.path, text }).then(setData),
+    });
+  const mem = data.memory_md;
   return (
-    <Card title="Memory" action={data?.enabled && files.length > 5 ? <Button variant="link" className="text-[12.5px]" onClick={onAll}>All {files.length}</Button> : null}>
-      {!data ? (
-        <span className="text-[13px] text-text-3">Loading…</span>
-      ) : !data.enabled ? (
-        <span className="text-[13px] text-text-3">Off</span>
-      ) : files.length ? (
-        <ul className="m-0 flex list-none flex-col p-0">
-          {files.slice(0, 5).map((f) => (
-            <li key={f.path}>
-              <button type="button" onClick={() => setFile(memoryFile(p, f.path))} className="-mx-1.5 flex w-[calc(100%+12px)] items-center gap-2 rounded-sm px-1.5 py-1 text-left hover:bg-surface-2">
-                <span className="min-w-0 flex-1 truncate font-code text-[12px]">{f.path}</span>
-                <span className="shrink-0 text-[11.5px] text-text-3">{tokens(f.tokens)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+    <Card title="Context">
+      <div className="flex flex-col gap-1">
+        <span className="text-[12px] font-semibold text-text-2">Model</span>
+        <Select<string> label="Model" size="sm" value={data.project_model || ""} onChange={(v) => void pick(v)} options={options} className="w-full" />
+      </div>
+      <FileLine
+        name="AGENTS.md"
+        file={agents}
+        tag={data.claude_md === "link" ? "CLAUDE.md links here" : data.claude_md === "file" ? "CLAUDE.md not read" : undefined}
+        onOpen={openAgents}
+      />
+      {mem ? (
+        <FileLine name="MEMORY.md" file={mem} onOpen={() => setFile({ ...memoryFile(p, "MEMORY.md", !mem.exists, mem.path), name: "MEMORY.md" })} />
       ) : (
-        <span className="text-[13px] text-text-3">No memory files</span>
+        <div className="flex items-center gap-2 text-[13px]">
+          <span className="flex-1 font-code text-[12px]">MEMORY.md</span>
+          <span className="text-text-3">Memory off</span>
+        </div>
       )}
       <FileDialog file={file} onClose={() => (setFile(null), void reload())} />
     </Card>
   );
 }
 
-// ---- Context ----
-
-// The right column's context card: the model a new chat starts on and what it is sent. A click opens it.
-export function ContextCard({ p }: { p: Project }) {
-  const { data, error, reload, setData } = usePage<ProjectContext>(p, "context");
-  const [open, setOpen] = useState(false);
-  // The project's own model changes what the card shows.
-  useEffect(() => void reload(), [p.model, reload]);
-  const a = data?.activity;
+function FileLine({ name, file, tag, onOpen }: { name: string; file: ContextFile; tag?: string; onOpen: () => void }) {
   return (
-    <Card title="Context">
-      <button
-        type="button"
-        disabled={!data}
-        onClick={() => setOpen(true)}
-        className="-mx-1.5 flex w-[calc(100%+12px)] flex-col gap-1 rounded-sm px-1.5 py-1 text-left hover:enabled:bg-surface-2"
-      >
-        {error ? (
-          <span className="text-[13px] text-text-3">{error}</span>
-        ) : !data ? (
-          <span className="text-[13px] text-text-3">Loading…</span>
-        ) : (
-          <>
-            <span className="truncate font-code text-[12px]">{data.model}</span>
-            <span className="text-[12px] text-text-3">
-              {plural(a?.instructions.length || 0, "instruction file", "instruction files")}
-              {a ? ` · ${tokens(a.context.used)} tokens` : ""}
-            </span>
-          </>
-        )}
-      </button>
-      {data && <ContextDialog p={p} open={open} data={data} onClose={() => setOpen(false)} onChange={setData} />}
-    </Card>
-  );
-}
-
-function ContextDialog({ p, open, data, onClose, onChange }: { p: Project; open: boolean; data: ProjectContext; onClose: () => void; onChange: (d: ProjectContext) => void }) {
-  const [file, setFile] = useState<OpenFile | null>(null);
-  const a = data.activity;
-  const options = [{ value: "", label: `Default (${data.settings_model})` }, ...data.models.filter((m) => m.value !== "").map((m) => ({ value: m.value, label: m.name ? `${m.name} (${m.value})` : m.value }))];
-  if (data.project_model && !options.some((o) => o.value === data.project_model)) options.push({ value: data.project_model, label: data.project_model });
-  const pick = async (v: string) => {
-    try {
-      await updateProject(p, { model: v || null });
-      onChange(await projectPage<ProjectContext>(p.id, "context"));
-    } catch (e) {
-      toast(String(e), 6000);
-    }
-  };
-  const instruction = (f: Pick<Instruction, "path" | "text">, editNow = false): OpenFile => ({
-    name: baseName(f.path),
-    path: f.path,
-    facts: f.path,
-    text: f.text,
-    editNow,
-    write: (text) => projectPage<ProjectContext>(p.id, "save_instructions", { path: f.path, text }).then(onChange),
-  });
-  const window = a?.context.window;
-  return (
-    <Dialog open={open} onClose={onClose} title="Context" className="w-[min(620px,calc(100vw-32px))]">
-      <div className="flex flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[12px] font-semibold text-text-2">Model</span>
-          <Select<string> label="Model" value={data.project_model || ""} onChange={(v) => void pick(v)} options={options} className="self-start" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center">
-            <span className="flex-1 text-[12px] font-semibold text-text-2">Instruction files</span>
-            {!data.agents_md.exists && (
-              <Button variant="outline" size="sm" onClick={() => setFile(instruction({ path: data.agents_md.path, text: "" }, true))}>
-                <Plus className="size-[13px]" />
-                AGENTS.md
-              </Button>
-            )}
-          </div>
-          {a?.instructions.length ? (
-            <List>
-              {a.instructions.map((f) => (
-                <li key={f.path}>
-                  <button type="button" title={f.path} onClick={() => setFile(instruction(f))} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-side">
-                    <FileText className="size-[15px] shrink-0 text-text-2" />
-                    <span className="min-w-0 flex-1 truncate font-code text-[12.5px]">{f.path}</span>
-                    <Tag className="shrink-0">{f.kind}</Tag>
-                    <span className="shrink-0 text-[12px] text-text-3">{tokens(f.tokens)}</span>
-                  </button>
-                </li>
-              ))}
-            </List>
-          ) : (
-            <span className="text-[13px] text-text-3">None</span>
-          )}
-        </div>
-        {a && (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-semibold text-text-2">
-              Starts with {tokens(a.context.used)}
-              {window ? ` of ${tokens(window)}` : ""} tokens
-            </span>
-            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
-              {a.context.categories
-                .filter((c) => c.tokens > 0)
-                .map((c) => (
-                  <li key={c.key} className="flex items-center gap-2">
-                    <span className="flex-1">{c.label}</span>
-                    <span className="text-text-3">{tokens(c.tokens)}</span>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        )}
-      </div>
-      <FileDialog file={file} onClose={() => setFile(null)} />
-    </Dialog>
+    <button type="button" title={file.path} onClick={onOpen} className="-mx-1.5 flex w-[calc(100%+12px)] flex-col gap-0.5 rounded-sm px-1.5 py-1 text-left hover:bg-surface-2">
+      <span className="flex items-center gap-1.5">
+        <FileText className="size-[14px] shrink-0 text-text-2" />
+        <span className="flex-1 truncate font-code text-[12px]">{name}</span>
+        {!file.exists && <span className="text-[12px] text-text-3">Create</span>}
+      </span>
+      {file.exists && (
+        <span className="text-[12px] text-text-3">
+          {plural(file.words, "word", "words")} · {tokens(file.tokens)} tokens
+        </span>
+      )}
+      {tag && <Tag className="self-start">{tag}</Tag>}
+    </button>
   );
 }
 

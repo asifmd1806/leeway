@@ -171,14 +171,24 @@ impl Backend {
         let s = DesktopSettings::load(&home());
         let base = self.new_config(&s, dir).map_err(err)?;
         let activity = self.preview_activity(&cfg, dir).unwrap_or(Value::Null);
-        let agents_md = dir.join("AGENTS.md");
+        let agents_md = project_agents_md(dir);
+        // Leeway reads AGENTS.md only; a CLAUDE.md beside it is often a link to it, and then it is the same file.
+        let claude = agents_md.with_file_name("CLAUDE.md");
+        let claude_md = match claude.symlink_metadata() {
+            Err(_) => Value::Null,
+            Ok(_) if same_file(&claude, &agents_md) => json!("link"),
+            Ok(_) => json!("file"),
+        };
+        let memory_md = cfg.memory_folder().map(|f| f.join(leeway_core::memory::INDEX));
         Ok(json!({
             "model": format!("{}/{}", cfg.provider, cfg.model),
             "project_model": p.model,
             "settings_model": format!("{}/{}", base.provider, base.model),
             "models": self.model_choices(&base.provider, &base.model, dir),
             "activity": activity,
-            "agents_md": {"path": agents_md, "exists": agents_md.is_file()},
+            "agents_md": file_facts(&agents_md),
+            "claude_md": claude_md,
+            "memory_md": memory_md.as_deref().map(file_facts),
         }))
     }
 
@@ -188,7 +198,7 @@ impl Backend {
         let cfg = self.project_config(p, dir)?;
         let activity = self.preview_activity(&cfg, dir).unwrap_or(Value::Null);
         let sent = activity["instructions"].as_array().into_iter().flatten().any(|f| f["path"].as_str() == Some(path));
-        let own = Path::new(path) == dir.join("AGENTS.md");
+        let own = Path::new(path) == dir.join("AGENTS.md") || Path::new(path) == project_agents_md(dir);
         if !sent && !own {
             return Err(format!("{path} is not one of this project's instruction files"));
         }
@@ -198,6 +208,30 @@ impl Backend {
         std::fs::write(path, text).map_err(|e| format!("{path}: {e}"))?;
         self.page_context(p, dir)
     }
+}
+
+/// The project's own AGENTS.md: at the top of its repository, or in its working folder when that isn't in one.
+fn project_agents_md(dir: &Path) -> PathBuf {
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    leeway_core::skills::git_root(&dir).unwrap_or(dir).join("AGENTS.md")
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
+/// A text file as the Context section shows it: where it is, whether it is there, its text and its size in words and
+/// (estimated) tokens.
+fn file_facts(path: &Path) -> Value {
+    let text = std::fs::read_to_string(path).ok();
+    let t = text.as_deref().unwrap_or("");
+    json!({
+        "path": path,
+        "exists": text.is_some(),
+        "text": text.as_deref().filter(|t| t.len() as u64 <= leeway_core::activity::FULL_TEXT_BYTES),
+        "words": t.split_whitespace().count(),
+        "tokens": leeway_core::activity::estimate_tokens(t),
+    })
 }
 
 /// Make the empty file `rel` in the memory folder when it isn't there yet, so a new memory file can be saved. The

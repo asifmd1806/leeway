@@ -13,12 +13,12 @@ import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useA
 import { BackButton } from "./common";
 import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
-import { ContextCard, MemoryCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
+import { ContextCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
-import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
+import { McpServers } from "@/components/dialogs/ProjectSettingsDialog";
 
 type Which = "active" | "archived" | "all";
-type Show = "chats" | "artifacts" | "agents" | "skills" | "plugins" | "memory";
+type Show = "chats" | "artifacts" | "agents" | "skills" | "mcp" | "plugins" | "memory";
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
 // One project: its chats as a list (search, select, archive, delete) or the files they kept (Artifacts), and its
@@ -93,6 +93,7 @@ export function ProjectPage({ p }: { p: Project }) {
             { value: "artifacts", label: "Artifacts" },
             { value: "agents", label: "Agents" },
             { value: "skills", label: "Skills" },
+            { value: "mcp", label: "MCP servers" },
             { value: "plugins", label: "Plugins" },
             { value: "memory", label: "Memory" },
           ]}
@@ -107,6 +108,10 @@ export function ProjectPage({ p }: { p: Project }) {
             <ProjectAgents p={p} />
           ) : show === "skills" ? (
             <ProjectSkills p={p} />
+          ) : show === "mcp" ? (
+            <section aria-label="MCP servers" className="flex min-w-0 flex-col gap-2.5">
+              <McpServers projectId={p.id} />
+            </section>
           ) : show === "plugins" ? (
             <ProjectPlugins p={p} />
           ) : show === "memory" ? (
@@ -212,10 +217,7 @@ export function ProjectPage({ p }: { p: Project }) {
           <div className="flex min-w-0 flex-col gap-4 max-[900px]:order-first">
             <Details p={p} section={section?.name} />
             {p.workdir.kind !== "ssh" && (
-              <>
-                <ContextCard p={p} />
-                <MemoryCard p={p} onAll={() => setShow("memory")} />
-              </>
+              <ContextCard p={p} />
             )}
           </div>
         </div>
@@ -349,12 +351,6 @@ function Details({ p, section }: { p: Project; section?: string }) {
       <Detail label="Workbench">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
       </Detail>
-      <Detail label="MCP servers">
-        <SettingsLink onClick={() => openProjectSettings(p.id, "mcp")} count={Object.keys(p.mcp_servers || {}).length} one="server" many="servers" />
-      </Detail>
-      <Detail label="Plugins">
-        <SettingsLink onClick={() => openProjectSettings(p.id, "plugins")} count={(p.plugins || []).length} one="plugin" many="plugins" />
-      </Detail>
     </aside>
   );
 }
@@ -374,14 +370,6 @@ function BenchTitle({ name }: { name: string }) {
   return <>{title || name}</>;
 }
 
-// Opens the project's settings on one tab: "2 servers", or Add when it has none.
-function SettingsLink({ onClick, count, one, many }: { onClick: () => void; count: number; one: string; many: string }) {
-  return (
-    <button type="button" onClick={onClick} className="self-start text-left text-[13px] underline decoration-border-strong underline-offset-2 hover:decoration-text">
-      {count ? plural(count, one, many) : "Add"}
-    </button>
-  );
-}
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (

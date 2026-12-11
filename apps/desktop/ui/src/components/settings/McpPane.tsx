@@ -5,7 +5,7 @@ import { Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { invoke, WEB } from "@/lib/transport";
 import type { McpInfo } from "@/lib/types";
-import { refreshInfo, useApp } from "@/store/app";
+import { MCP_RETRIES, refreshInfo, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { Help } from "./parts";
 
@@ -32,10 +32,33 @@ async function signOut(server: string) {
   }
 }
 
+async function retry(server: string) {
+  try {
+    const list = await invoke<McpInfo[]>("mcp_retry", { server });
+    const info = useApp.getState().info;
+    if (info) useApp.setState({ info: { ...info, mcp: list } });
+    toast(`Reconnected to ${server}.`);
+  } catch (e) {
+    toast(String(e), 8000);
+  }
+}
+
 function status(m: McpInfo) {
+  const c = m.connection;
+  if (c?.state === "reconnecting") return `Reconnecting, try ${c.attempt} of ${MCP_RETRIES}…`;
+  if (c?.state === "disconnected") return "Disconnected";
   if (m.signing_in) return "Finish signing in in your browser…";
   if (!m.signs_in) return "Connects without a sign-in";
-  return m.signed_in ? "Signed in" : "Needs a sign-in";
+  if (m.signs_in && !m.signed_in) return "Needs a sign-in";
+  if (c?.state === "connected") return "Connected";
+  return m.signs_in ? "Signed in" : "Connects without a sign-in";
+}
+
+function dot(m: McpInfo) {
+  const state = m.connection?.state;
+  if (state === "disconnected") return "bg-text-3";
+  if (state === "reconnecting") return "animate-pulse bg-text-3";
+  return !m.signs_in || m.signed_in ? "bg-text" : "border border-text-3";
 }
 
 export function McpPane() {
@@ -57,11 +80,16 @@ export function McpPane() {
                   <strong className="truncate text-[13.5px]">{m.name}</strong>
                   {m.signs_in && <Tag>Sign-in</Tag>}
                 </span>
-                <span className="flex items-center gap-1.5 text-[12.5px] text-text-2">
-                  <span className={cn("size-1.5 rounded-full", !m.signs_in || m.signed_in ? "bg-text" : "border border-text-3")} />
-                  {status(m)}
+                <span className="flex items-center gap-1.5 text-[12.5px] text-text-2" title={m.connection?.error || undefined}>
+                  <span className={cn("size-1.5 shrink-0 rounded-full", dot(m))} />
+                  <span className="truncate">{status(m)}</span>
                 </span>
               </span>
+              {m.connection?.state === "disconnected" && (
+                <Button size="sm" onClick={() => void retry(m.name)}>
+                  Retry
+                </Button>
+              )}
               {m.signs_in && (
                 <Button size="sm" variant={m.signed_in ? "danger" : "primary"} disabled={!!m.signing_in} onClick={() => void (m.signed_in ? signOut(m.name) : signIn(m.name))}>
                   {m.signed_in ? "Sign out" : "Sign in"}

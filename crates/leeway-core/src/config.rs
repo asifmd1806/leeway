@@ -84,6 +84,11 @@ pub struct Config {
     /// the `mcp` command or over local HTTP, so their schemas stay out of the context), or `both`. A server's own
     /// `"mode"` overrides it.
     pub mcp_mode: String,
+    /// The lowest match score (0 to 1) a tool needs for `search_tools` and `leeway tools search` to return it.
+    pub tool_search_threshold: f64,
+    /// The model tool search matches meaning with: a Hugging Face repository of a Model2Vec model (downloaded once
+    /// into `~/.leeway/models`), a folder holding one, or `off` to match words only.
+    pub tool_search_model: String,
     /// Tell the model about a memory folder that lasts across sessions, and read the `MEMORY.md` in it at the start
     /// of each session (see [`crate::memory`]).
     pub memory: bool,
@@ -147,6 +152,8 @@ impl Default for Config {
             compaction: None,
             mcp_servers: Map::new(),
             mcp_mode: "tools".into(),
+            tool_search_threshold: 0.45,
+            tool_search_model: "minishlab/potion-base-8M".into(),
             memory: true,
             memory_dir: None,
             providers: Map::new(),

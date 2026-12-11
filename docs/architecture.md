@@ -60,6 +60,9 @@ environments and evaluators. It is built in three steps:
    reads its own settings from `config`.
 4. For a session, the tools of the MCP servers in `mcp_servers` and in enabled plugin folders are added, as tools,
    through code mode (an environment that serves the `mcp` command), or both, by `mcp_mode` and each server's `mode`.
+   Each server sits behind a `Link` that reconnects it when it goes away and reports its health to the app. Then
+   `search_tools` is added, which searches the session's tools (see
+   [Finding a tool](configuration.md#finding-a-tool)).
 
 The agent reads everything from the registry, so the tools the model is offered, the hooks that run and the skills
 the model is told about all follow what was registered.

@@ -72,6 +72,8 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `compaction` | none (off) | Automatic compaction; see below. |
 | `mcp_servers` | none | MCP servers whose tools the model gets; see below. |
 | `mcp_mode` | `"tools"` | How MCP tools reach the model: `tools`, `code` (the `mcp` command in bash) or `both`; see below. |
+| `tool_search_threshold` | `0.45` | The lowest match score (0 to 1) a tool needs to be returned by tool search; see [Finding a tool](#finding-a-tool). |
+| `tool_search_model` | `"minishlab/potion-base-8M"` | The embedding model tool search matches meaning with: a Hugging Face model name, a folder, or `"off"` for words only. |
 | `memory` | `true` | Give the agent a memory folder that lasts across sessions; see below. |
 | `memory_dir` | `~/.leeway/memory` | Where the memory folder is. |
 | `workbenches` | none | The session's [workbench](workbenches.md), as a list of one name or none. Leeway writes it: a new session gets its [project](desktop.md#projects)'s workbench and saves it here, so a resumed session keeps it, and a session without a project gets none. A value in your own `config.json` is not used. |
@@ -180,6 +182,7 @@ that makes several calls and prints only what it needs:
 mcp servers                        the servers and their tool counts
 mcp tools [SERVER]                 tool names and one-line descriptions
 mcp schema SERVER TOOL             a tool's description and input schema
+mcp search WORDS                   the tools that fit WORDS, with match scores
 mcp call SERVER TOOL ['JSON'|-]    call a tool with a JSON object of arguments (- reads stdin)
 ```
 
@@ -192,6 +195,36 @@ the header `Authorization: Bearer $LEEWAY_MCP_TOKEN` and the arguments as the JS
 Set `"mcp_mode": "code"` for every server, or `"mode": "code"` on one server. `"both"` offers a server's tools as
 tools and in code mode. The `mcp` command needs `curl`. Calls made this way go through the bash tool, so hooks and
 the desktop app's approval prompt see the bash command, not each MCP call.
+
+### When a server goes away
+
+If a server's process exits, or a remote server stops answering or forgets its session, Leeway starts or reaches it
+again, up to 3 times with a growing wait (1, 2 and 4 seconds), and sends the call that found it gone once more. A
+local server is watched, so one that exits between calls is restarted before the next call. When all 3 tries fail
+the server is reported disconnected: its tools answer with the error, the desktop and web app show it as
+Disconnected under MCP servers with a Retry button and send a notification, and the next call to one of its tools
+tries again. A server that says its tool list changed (`notifications/tools/list_changed`) is listed again.
+
+### Finding a tool
+
+A session with MCP servers gets a `search_tools` tool: the model gives a few words on what it needs, and gets the
+session's tools that fit, each with where it comes from, a match score, how to call it and its arguments, or
+"No tool found". It searches every tool of the session, including MCP tools offered only through code mode, and names
+the servers that didn't start or are disconnected. In code mode, `mcp search WORDS` does the same from bash.
+`leeway tools search WORDS` searches from the command line, across every configured server (see [CLI](cli.md)).
+
+A tool's score is 0.7 times how close its name and description are in meaning to the words (cosine similarity of
+embeddings) plus 0.3 times the share of the words found in them; only tools scoring at least
+`tool_search_threshold` are returned. The embeddings come from a small static model (Model2Vec, about 30 MB) that
+runs in Leeway itself, with no service and no GPU. It is downloaded from Hugging Face the first time a search needs
+it, at a fixed revision checked against its SHA-256, into `~/.leeway/models`; until then, or with
+`"tool_search_model": "off"`, matching is by words alone and results say so. `leeway tools model` downloads it now.
+`LEEWAY_MODELS_URL` replaces `https://huggingface.co` for a mirror. Another Model2Vec model works by its Hugging
+Face name (not checksummed) or a folder holding its `config.json`, `tokenizer.json` and `model.safetensors`.
+
+Every server's tools, as last listed, are kept in `~/.leeway/cache/tools.json`, with the error of a server that
+could not be reached and when. It is updated whenever a server is started, restarted or says its tools changed;
+`leeway tools search` uses it to still show a server's tools, marked as saved, while the server is down.
 
 ## Compaction
 

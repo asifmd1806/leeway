@@ -181,11 +181,23 @@ export interface ModelList {
   error?: string | null;
 }
 
+/** How an open session's connection to an MCP server is doing. */
+export interface McpHealth {
+  server: string;
+  state: "connected" | "reconnecting" | "disconnected";
+  /** The try under way while reconnecting. */
+  attempt: number;
+  error?: string | null;
+  since: number;
+}
+
 export interface McpInfo {
   name: string;
   signs_in?: boolean;
   signed_in?: boolean;
   signing_in?: boolean;
+  /** None when no open session uses the server. */
+  connection?: McpHealth | null;
 }
 
 export interface ChatgptAccount {
@@ -578,6 +590,7 @@ export type BackendEvent =
   | TerminalEvent
   | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
   | { kind: "mcp_account"; server: string; error?: string }
+  | ({ kind: "mcp_health" } & McpHealth)
   | { kind: "schedules"; schedule?: string; session?: string; status?: string }
   | { kind: "threads" }
   | ({ worker: number } & (

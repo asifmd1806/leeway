@@ -5,6 +5,7 @@ mod login;
 mod models_cmd;
 mod plugin_cmd;
 mod schedule_cmd;
+mod tools_cmd;
 mod tui;
 
 use clap::{Parser, Subcommand};
@@ -208,6 +209,12 @@ enum Cmd {
         #[arg(long)]
         login: bool,
     },
+    /// Every tool Leeway can reach (built in, plugins, workbenches, MCP servers); `tools search WORDS` finds the ones
+    /// that fit a job, by meaning and words, with a match score.
+    Tools {
+        #[command(subcommand)]
+        action: Option<tools_cmd::ToolsCmd>,
+    },
     /// The MCP servers in mcp_servers: start each and list its tools; or sign in to one.
     Mcp {
         #[command(subcommand)]
@@ -376,7 +383,7 @@ fn mcp_servers(config: &Config, cwd: &Path, extra: &[String]) -> Map<String, Val
 }
 
 /// Start the MCP servers in `mcp_servers` and add their tools. A server that fails is reported, not fatal.
-fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, mode: &str, quiet: bool) -> Vec<Arc<leeway_mcp::Client>> {
+fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, config: &Config, quiet: bool) -> Vec<Arc<leeway_mcp::Link>> {
     if servers.is_empty() {
         return vec![];
     }
@@ -386,9 +393,10 @@ fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, mod
             eprintln!("leeway: MCP server {}: {}", f.server, f.error);
         }
     }
-    if let Err(e) = c.register(reg, mode) {
+    if let Err(e) = c.register(reg, &config.mcp_mode) {
         eprintln!("leeway: {e}");
     }
+    leeway_mcp::search::add_search_tool(reg, Some(&c), config);
     c.clients
 }
 
@@ -620,7 +628,7 @@ fn base_registry(extra: Vec<String>) -> leeway_app::BaseRegistry {
     Arc::new(move |config: &Config, cwd: &Path, purpose: leeway_app::Use| {
         let mut r = registry(config, cwd, &extra)?;
         if purpose == leeway_app::Use::Session {
-            add_mcp(&mut r, &mcp_servers(config, cwd, &extra), cwd, &config.mcp_mode, false);
+            add_mcp(&mut r, &mcp_servers(config, cwd, &extra), cwd, config, false);
         }
         Ok(r)
     })
@@ -802,6 +810,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             acp::serve(stdin.lock(), Box::new(std::io::stdout()), setup);
             return Ok(0);
         }
+        Some(Cmd::Tools { action }) => {
+            let cfg = new_config(&cli)?;
+            let r = registry(&cfg, &cwd, &cli.plugins)?;
+            return tools_cmd::run(action.as_ref(), &r, &cfg, &cwd, mcp_servers(&cfg, &cwd, &cli.plugins));
+        }
         Some(Cmd::Mcp { action }) => {
             let cfg = new_config(&cli)?;
             let servers = mcp_servers(&cfg, &cwd, &cli.plugins);
@@ -817,19 +830,19 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let store = leeway_mcp::auth::Store::load(&leeway_mcp::auth_path()).unwrap_or_default();
             for client in &c.clients {
                 let tools: Vec<&Arc<leeway_mcp::McpTool>> =
-                    c.tools.iter().filter(|t| t.server() == client.name).collect();
+                    c.tools.iter().filter(|t| t.server() == client.name()).collect();
                 let mode = tools.first().and_then(|t| t.mode).unwrap_or(default);
                 let how = match mode {
                     leeway_mcp::Mode::Tools => "",
                     leeway_mcp::Mode::Code => ", code mode (the mcp command)",
                     leeway_mcp::Mode::Both => ", as tools and in code mode",
                 };
-                let url = servers.get(&client.name).and_then(|v| v.get("url")).and_then(Value::as_str);
+                let url = servers.get(client.name()).and_then(|v| v.get("url")).and_then(Value::as_str);
                 let signed = match url.and_then(|u| store.get(u)) {
                     Some(e) if e.signed_in() => ", signed in",
                     _ => "",
                 };
-                println!("{}: {} tool(s){how}{signed}", client.name, tools.len());
+                println!("{}: {} tool(s){how}{signed}", client.name(), tools.len());
                 for t in tools {
                     println!("  {}", leeway_core::tool::Tool::spec(t.as_ref()).name);
                 }
@@ -916,7 +929,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     loop {
         let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
         let mut reg = registry(&config, &workdir, &cli.plugins)?;
-        let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, &config.mcp_mode, cli.json);
+        let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, &config, cli.json);
         let mut agent = Agent::new(config, session, reg)?;
         // The spend limits set in the app (Settings › Session) apply here too.
         agent.set_spend_book(leeway_core::spend::SpendBook::default_book());

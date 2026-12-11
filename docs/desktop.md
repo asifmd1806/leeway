@@ -41,7 +41,9 @@ length, and code in its own font.
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a spend limit (under Session) and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
-  out (see [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)).
+  out (see [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)). A server an open session
+  uses shows whether it is connected; one that went away and couldn't be reached again shows Disconnected with Retry,
+  and a notification says so (see [When a server goes away](configuration.md#when-a-server-goes-away)).
 - **Stop:** interrupts the current turn, the way Ctrl-C does in the CLI.
 - **Slash menu:** type `/` at the start of a message to list Leeway's own commands, `/undo` (take back the last
   message and the file changes after it, see [Sessions](sessions.md#undo)) and `/compact` (summarize the older part

@@ -7,6 +7,7 @@
 //! ```text
 //! mcp servers                       the servers and their instructions
 //! mcp tools [SERVER]                tool names and one-line descriptions
+//! mcp search WORDS                  the tools that fit, by meaning and words (see [`crate::search`])
 //! mcp schema SERVER TOOL            a tool's description and input schema
 //! mcp call SERVER TOOL ['JSON'|-]   call a tool and print its text result (--json: the whole result)
 //! ```
@@ -16,7 +17,7 @@
 //! message tells the model which servers are reachable this way. `"mode": "both"` keeps the direct tools as well.
 //!
 //! Endpoints (all answer JSON, or plain text with `format=text`):
-//! `GET /v1/servers`, `GET /v1/tools[?server=S]`, `GET /v1/tool?server=S&tool=T`,
+//! `GET /v1/servers`, `GET /v1/tools[?server=S]`, `GET /v1/search?q=WORDS[&limit=N]`, `GET /v1/tool?server=S&tool=T`,
 //! `POST /v1/call?server=S&tool=T` with the arguments object as the body. A call answers 200 with
 //! `{"isError": false, "text", "content", "structuredContent"}`, 422 when the tool reports an error, 400 for bad
 //! arguments, 404 for an unknown tool, 502 when the server fails and 504 when it does not answer in time.
@@ -93,6 +94,8 @@ cmd=${1:-help}; shift || true
 case $cmd in
   servers) req GET "/v1/servers?format=$fmt" ;;
   tools) if [ $# -ge 1 ]; then req GET "/v1/tools?server=$(enc "$1")&format=$fmt"; else req GET "/v1/tools?format=$fmt"; fi ;;
+  search) [ $# -ge 1 ] || { echo "usage: mcp search WORDS" >&2; exit 2; }
+    req GET "/v1/search?q=$(enc "$*")&format=$fmt" ;;
   schema) [ $# -ge 2 ] || { echo "usage: mcp schema SERVER TOOL" >&2; exit 2; }
     req GET "/v1/tool?server=$(enc "$1")&tool=$(enc "$2")&format=$fmt" ;;
   call) [ $# -ge 2 ] || { echo "usage: mcp call SERVER TOOL ['{\"arg\": ...}' | -]" >&2; exit 2; }
@@ -101,6 +104,7 @@ case $cmd in
   help|-h|--help) cat <<'EOF'
 mcp servers                        the MCP servers and their instructions
 mcp tools [SERVER]                 tool names and one-line descriptions
+mcp search WORDS                   the tools that fit WORDS, by meaning and words, with a match score
 mcp schema SERVER TOOL             a tool's description and input schema
 mcp call SERVER TOOL ['JSON' | -]  call a tool with a JSON object of arguments (- reads it from stdin);
                                    prints the text result, exit status 1 when the tool reports an error
@@ -218,7 +222,7 @@ impl Environment for CodeMode {
             "MCP code mode: call the tools of these MCP servers from bash with the `mcp` command, or over HTTP from a \
              script. When a task takes several calls, write one script that makes them and filters or joins the \
              results: only what it prints comes back to you.\n{}\n  mcp tools [SERVER]               tool names and \
-             one-line descriptions\n  mcp schema SERVER TOOL           a tool's description and input schema\n  mcp \
+             one-line descriptions\n  mcp search WORDS                 the tools that fit a task, with a match score\n  mcp schema SERVER TOOL           a tool's description and input schema\n  mcp \
              call SERVER TOOL ['JSON'|-]  call it with a JSON object of arguments (- reads stdin); prints the text \
              result, exit status 1 when the tool reports an error; --json prints the whole result\n  From a program: \
              POST $LEEWAY_MCP_URL/v1/call?server=SERVER&tool=TOOL with header \"Authorization: Bearer \
@@ -410,6 +414,26 @@ fn route(
             } else {
                 let list: Vec<Value> = mine.iter().map(|t| describe_tool(t)).collect();
                 json_reply(200, &json!(list))
+            }
+        }
+        ("GET", "/v1/search") => {
+            let Some(words) = q.get("q").map(|w| w.trim()).filter(|w| !w.is_empty()) else {
+                return fail(400, "give q, the words to search for", as_text);
+            };
+            let mut settings = crate::search::current_defaults();
+            if let Some(l) = q.get("limit").and_then(|l| l.parse::<usize>().ok()) {
+                settings.limit = l.clamp(1, 50);
+            }
+            let entries: Vec<crate::search::Entry> = sh
+                .tools
+                .iter()
+                .filter_map(|(t, _)| crate::search::Entry::of_definition(t.server(), t.definition(), "mcp"))
+                .collect();
+            let r = crate::search::search(&entries, words, &settings, &crate::search::model(&settings.model));
+            if as_text {
+                text(200, crate::search::render(&r))
+            } else {
+                json_reply(200, &serde_json::to_value(&r).unwrap_or_default())
             }
         }
         ("GET", "/v1/tool") => {

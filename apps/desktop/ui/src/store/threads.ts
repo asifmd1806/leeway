@@ -94,7 +94,7 @@ export async function stopThread(id: string) {
 }
 
 // A system notification: the desktop app's own; in a browser the page's, once allowed.
-async function notify(title: string, body: string) {
+export async function notify(title: string, body: string) {
   if (!WEB) {
     await invoke("notify", { title, body }).catch(() => {});
     return;

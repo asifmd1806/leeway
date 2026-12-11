@@ -289,8 +289,8 @@ one. The key serves every project that picks Research.
 
 The side panel button at the right of the title bar shows or hides the side panel on the right of the session. Every
 session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down
-the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file)
-and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Research's
+the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file),
+**Artifacts**, **Trace** (see [Trace](#trace)) and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Research's
 Library, Experiments and Papers. The maximise button in the panel's bar hides the chat so the panel fills the window. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
 own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when the panel opens, after each tool call
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
@@ -300,6 +300,16 @@ Dev's **Changes** view shows the uncommitted changes, all the changes against th
 with the changed files beside the diff: a click shows one file's diff, a double click every file's one after another.
 Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
 words. See [The `review` view](workbenches.md#review).
+
+## Trace
+
+The side panel's **Trace** view shows what one turn of the session did, in order: each model call (model, output
+tokens), tool call (its command or path), subagent (with its own calls under it), hook and wait for your answer, with
+its time and a bar for where it falls in the turn. Failed calls are red. The bar at the top picks the turn and shows
+its time, model calls (subagents' included), tokens and cost. Click a row for its tokens, cached tokens, cost, why the
+model stopped, retries, how much a tool wrote and where it was saved, the error, and the arguments. While a turn runs
+the view reads the trace again every few seconds. With traces off it says so and has a **Turn on** button that opens
+Settings > Session. See [Session traces](sessions.md#session-traces).
 
 ## Logs
 

@@ -982,6 +982,7 @@ impl Backend {
         }
         s.save(&home()).map_err(err)?;
         leeway_log::set_keep_days(s.logs.keep_days);
+        s.logs.apply_traces();
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
@@ -1490,6 +1491,22 @@ impl Backend {
             .map(|m| m.meter)
             .unwrap_or_default();
         Ok(SpendBook::default_book().report(&meter))
+    }
+
+    /// The open session's trace (see [`leeway_core::trace`]): its spans, oldest first, and whether traces are on.
+    pub fn session_trace(&self) -> Res<Value> {
+        if let Some(r) = self.open_host_call("session_trace", json!({})) {
+            return on_host::typed(r);
+        }
+        let id = match self.pool.open.lock().map_err(err)?.as_ref() {
+            Some(open) => open.shared.session_id.lock().map_err(err)?.clone(),
+            None => None,
+        };
+        let spans = id
+            .and_then(|id| Session::find_exact(&Session::root(), &id))
+            .map(|s| leeway_core::trace::read(&s.log_dir().join(leeway_core::trace::FILE)))
+            .unwrap_or_default();
+        Ok(json!({"on": leeway_core::trace::enabled(), "spans": spans}))
     }
 
     /// The whole text of one file in the open session's memory folder, by its path inside the folder, for the
@@ -3278,6 +3295,7 @@ impl Backend {
             "set_permission" => out(self.set_permission(&arg::<Mode>(&args)?.mode)?),
             "session_activity" => out(self.session_activity()?),
             "session_spend" => out(self.session_spend()?),
+            "session_trace" => out(self.session_trace()?),
             "memory_file" => {
                 #[derive(Deserialize)]
                 struct A {

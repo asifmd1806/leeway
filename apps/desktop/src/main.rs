@@ -291,6 +291,12 @@ fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
     backend.session_activity()
 }
 
+/// The open session's trace, for the Trace tab.
+#[tauri::command]
+fn session_trace(backend: State<'_, Backend>) -> Res<serde_json::Value> {
+    backend.session_trace()
+}
+
 /// What the open session has spent and where it stands against the spend limits, for the header.
 #[tauri::command]
 fn session_spend(backend: State<'_, Backend>) -> Res<leeway_core::spend::SpendReport> {
@@ -724,6 +730,7 @@ fn main() {
             slash_commands,
             session_activity,
             session_spend,
+            session_trace,
             memory_file,
             save_activity_file,
             open_folder,

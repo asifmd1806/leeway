@@ -149,6 +149,25 @@ The same status, summary and evaluations go to the journal as a `finish` event. 
 transcript, journal and scores on disk, runs can be compared, or fed to other tools that improve skills,
 environments or evaluators. See [Extending](extending.md#environment-and-evaluator).
 
+## Session traces
+
+With **Settings > Session > Logs and telemetry > Keep a trace of each session** on (it's off until you turn it on), each
+session keeps `log/trace.jsonl` in its folder: one line per step, in the shape OpenTelemetry's OTLP/JSON uses for a
+span, with the names OpenTelemetry gives AI work (`gen_ai.*`, semantic conventions 1.37.0), so a trace service can read
+it as it is. A session is one trace, and its id is made from the session id.
+
+- **What's in it:** the session; each run of a turn (`invoke_agent`); each model call (`chat MODEL`, with input,
+  output and cached tokens, cost, why the model stopped and a `retry` event for each retry); each tool call
+  (`execute_tool NAME`, with its arguments up to 1,000 characters, how much it wrote and where); each hook; each wait
+  for your answer to a permission question (`permission.wait`); and each compaction.
+- **Subagents** are in the same trace, under the tool call that started them; their own folders keep no trace.
+- **Errors** carry an `error.type` from a fixed list: `rate_limited`, `overloaded`, `auth`, `timeout`, `network`,
+  `context_overflow`, `bad_request`, `tool_failed`, `tool_blocked`, `declined`, `cancelled`, `internal`.
+- Saved keys and token shapes are taken out of arguments and error messages, as in [the app log](#the-app-log).
+- Traces are removed once they're older than the days Settings keeps logs for (14 unless changed); the session stays.
+- `leeway trace SESSION` prints one as a tree, `--json` the lines as kept. The side panel's
+  [Trace](desktop.md#trace) view shows a turn of the open session.
+
 ## The app log
 
 What Leeway itself runs into, outside any one session's transcript, goes to `~/.leeway/logs/leeway-YYYY-MM-DD.jsonl`,

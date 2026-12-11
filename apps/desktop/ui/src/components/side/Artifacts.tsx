@@ -196,7 +196,7 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[13px] font-medium text-text">{a.title}</span>
-          <span className="truncate text-[11.5px] text-text-3">{chat ? `${artifactLine(a)} · ${chat}` : artifactLine(a)}</span>
+          <span className="truncate text-[11.5px] text-text-3">{chat ? `${chat} · ${artifactLine(a)}` : artifactLine(a)}</span>
         </span>
         {!open && (
           <Tip label="Go to chat">

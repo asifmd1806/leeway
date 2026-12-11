@@ -249,6 +249,9 @@ export function ChangesView() {
     setGoing(true);
   };
 
+  // The commits the From and To pickers offer: the history of the branch being compared, or else of the checked-out one.
+  const histRev = refs?.branches.some((b) => b.name === s.target) ? s.target : refs?.current || "HEAD";
+  const history = s.folder && refs?.head ? { folder: s.folder, rev: histRev } : undefined;
   const pos: "left" | "right" | "top" = prefs.listPos === "auto" ? (wide ? "left" : "top") : prefs.listPos;
   const usable = s.folders.filter((f) => f.root);
   const baseName_ = refs?.default_base || "main";
@@ -403,13 +406,13 @@ export function ChangesView() {
       </div>
       {mode === "compare" && refs && (
         <div className="flex shrink-0 items-end gap-1 border-b border-border px-2 pb-2 pt-1.5">
-          <RefPicker narrow label="From" value={s.base} refs={refs} onChange={(base) => pickSide({ base })} />
+          <RefPicker narrow label="From" value={s.base} refs={refs} history={history} onChange={(base) => pickSide({ base })} />
           <Tip label="Swap">
             <Button variant="ghost" size="icon" aria-label="Swap from and to" disabled={s.target === WORKTREE} onClick={() => pickSide({ base: s.target, target: s.base })}>
               <ArrowLeftRight />
             </Button>
           </Tip>
-          <RefPicker narrow label="To" value={s.target} refs={refs} local={{ changed: refs.changed || 0 }} onChange={(target) => pickSide({ target })} />
+          <RefPicker narrow label="To" value={s.target} refs={refs} history={history} local={{ changed: refs.changed || 0 }} onChange={(target) => pickSide({ target })} />
         </div>
       )}
       {finding && (

@@ -125,7 +125,14 @@ export interface Settings {
   sandbox?: SandboxPolicy | null;
   artifacts?: ArtifactPrefs | null;
   panels?: Partial<PanelPrefs>;
+  logs?: LogPrefs;
   [k: string]: unknown;
+}
+
+// Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces.
+export interface LogPrefs {
+  keep_days: number;
+  traces: boolean;
 }
 
 // Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own.
@@ -248,6 +255,8 @@ export interface AppInfo {
   tiers?: TierInfo[];
   plugins: { name: string; description: string }[];
   keys: Record<string, string>;
+  // Where saved keys and sign-ins are kept: their key in the keychain, a passphrase or a file.
+  secrets?: SecretsStatus;
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
@@ -712,3 +721,11 @@ export type BackendEvent =
       | { kind: "turn_end"; ok: boolean; status: string; summary?: string }
       | { kind: "error"; message: string }
     ));
+
+export interface SecretsStatus {
+  mode: "keychain" | "passphrase" | "file" | "environment" | null;
+  keychain: boolean;
+  keychain_name: string;
+  plain: string[];
+  problem: string | null;
+}

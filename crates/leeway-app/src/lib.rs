@@ -37,3 +37,9 @@ pub mod workbenches;
 pub mod worker;
 
 pub use backend::{standard_registry, Backend, BaseRegistry, PluginInfo, Sink, Use};
+
+/// Tests save keys with a fixed vault key from the environment, so they never touch the system keychain.
+#[cfg(test)]
+pub(crate) fn test_vault_key() {
+    std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
+}

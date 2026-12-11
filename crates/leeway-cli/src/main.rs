@@ -5,6 +5,7 @@ mod login;
 mod models_cmd;
 mod plugin_cmd;
 mod schedule_cmd;
+mod secrets_cmd;
 mod tools_cmd;
 mod tui;
 
@@ -76,6 +77,9 @@ struct Cli {
     /// Use the line-by-line display instead of the full-screen one (also when stdin or stdout isn't a terminal).
     #[arg(long)]
     plain: bool,
+    /// Write debug lines to the app log (~/.leeway/logs) too, not only info, warnings and errors.
+    #[arg(long, global = true)]
+    debug: bool,
     #[command(subcommand)]
     command: Option<Cmd>,
 }
@@ -228,6 +232,33 @@ enum Cmd {
     },
     /// The settings a new session here would get.
     Config,
+    /// The app log: what Leeway itself ran into (servers that didn't start, failed scheduled runs, crashes), newest
+    /// last. The files are in ~/.leeway/logs.
+    Logs {
+        /// Keep printing new lines as they come.
+        #[arg(long, short = 'f')]
+        follow: bool,
+        /// The loudest level to show: error, warn, info, debug or trace.
+        #[arg(long, default_value = "info")]
+        level: String,
+        /// Only lines from this part of Leeway: mcp, scheduler, workbench, hook, ui, panic, backend…
+        #[arg(long)]
+        from: Option<String>,
+        /// Only lines about this session (its id, or the start of it).
+        #[arg(long)]
+        session: Option<String>,
+        /// How many lines to show.
+        #[arg(long, short = 'n', default_value_t = 100)]
+        lines: usize,
+        /// Print each line as the JSON it is kept as.
+        #[arg(long)]
+        json: bool,
+    },
+    /// The API keys saved in Leeway (encrypted) and where the key that encrypts them is kept.
+    Secrets {
+        #[command(subcommand)]
+        action: Option<secrets_cmd::SecretsCmd>,
+    },
     /// Sign in with a ChatGPT account (to use your plan instead of an API key). Other services say how they sign in.
     Login {
         /// chatgpt (the default), or aws, gcloud, azure, anthropic, google, copilot to see how those sign in.
@@ -398,13 +429,16 @@ fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, con
         return vec![];
     }
     let c = leeway_mcp::connect(servers, workdir);
+    // Kept in the app log; also printed on standard error (as warnings are), unless quiet.
     for f in &c.failures {
-        if !quiet {
-            eprintln!("leeway: MCP server {}: {}", f.server, f.error);
+        if quiet {
+            tracing::info!(target: "mcp", server = %f.server, "MCP server {}: {}", f.server, f.error);
+        } else {
+            tracing::warn!(target: "mcp", server = %f.server, "MCP server {}: {}", f.server, f.error);
         }
     }
     if let Err(e) = c.register(reg, &config.mcp_mode) {
-        eprintln!("leeway: {e}");
+        tracing::warn!(target: "mcp", "{e}");
     }
     leeway_mcp::search::add_search_tool(reg, Some(&c), config);
     c.clients
@@ -695,9 +729,64 @@ fn relay(extra: Vec<String>) -> anyhow::Result<i32> {
     Ok(0)
 }
 
+/// `leeway logs`: the newest lines that `q` keeps, then, with `follow`, new ones as they are written.
+fn logs(q: &leeway_log::Query, follow: bool, json: bool) -> anyhow::Result<i32> {
+    if !leeway_log::LEVELS.contains(&q.level.as_deref().unwrap_or("info")) {
+        anyhow::bail!("the level is one of {}", leeway_log::LEVELS.join(", "));
+    }
+    let show = |e: &leeway_log::Entry| {
+        if json {
+            println!("{}", serde_json::to_string(e).unwrap_or_default());
+        } else {
+            println!("{}", e.plain());
+        }
+    };
+    let entries = leeway_log::read(q);
+    if entries.is_empty() && !follow {
+        println!("Nothing in the log{}. The files are in {}.", if q.level.as_deref() == Some("info") && q.target.is_none() && q.session.is_none() { "" } else { " that fits" }, leeway_log::dir().display());
+    }
+    entries.iter().for_each(show);
+    if !follow {
+        return Ok(0);
+    }
+    // Follow today's file (and the next day's when the date changes) from its end.
+    let mut path = leeway_log::files().last().map(|f| f.1.clone());
+    let mut at = path.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()).unwrap_or(0);
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let newest = leeway_log::files().last().map(|f| f.1.clone());
+        if newest != path {
+            path = newest;
+            at = 0;
+        }
+        let Some(p) = &path else { continue };
+        let Ok(text) = std::fs::read(p) else { continue };
+        if (text.len() as u64) <= at {
+            continue;
+        }
+        let new = String::from_utf8_lossy(&text[at as usize..]).to_string();
+        let whole = new.rfind('\n').map(|i| i + 1).unwrap_or(0);
+        for e in new[..whole].lines().filter_map(leeway_log::Entry::parse).filter(|e| q.keeps(e)) {
+            show(&e);
+        }
+        at += whole as u64;
+    }
+}
+
 fn main() {
     leeway_app::secrets::askpass_if_asked();
     let cli = Cli::parse();
+    let app = match &cli.command {
+        Some(Cmd::Serve { .. }) => "serve",
+        Some(Cmd::Relay) => "relay",
+        Some(Cmd::Scheduler { .. }) => "scheduler",
+        Some(Cmd::Acp { .. }) => "acp",
+        _ => "cli",
+    };
+    // Reading the log doesn't add to it.
+    if !matches!(cli.command, Some(Cmd::Logs { .. })) {
+        leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).logs.start_log(app, true, cli.debug);
+    }
     let code = match run(cli) {
         Ok(c) => c,
         Err(e) => {
@@ -711,7 +800,33 @@ fn main() {
 fn run(cli: Cli) -> anyhow::Result<i32> {
     let cwd = std::env::current_dir()?;
     let root = Session::root();
+    // What may run a model or reach a server reads the keys saved in Leeway first (the app's own backend does this
+    // itself in serve and relay).
+    let quiet = matches!(
+        cli.command,
+        Some(
+            Cmd::Secrets { .. }
+                | Cmd::Logs { .. }
+                | Cmd::Serve { .. }
+                | Cmd::Relay
+                | Cmd::Sessions { .. }
+                | Cmd::Projects { .. }
+                | Cmd::Sections { .. }
+                | Cmd::Workbench { .. }
+                | Cmd::Plugins
+                | Cmd::Skills
+                | Cmd::Sandbox
+        )
+    );
+    if !quiet {
+        secrets_cmd::load_saved_keys();
+    }
     match &cli.command {
+        Some(Cmd::Logs { follow, level, from, session, lines, json }) => {
+            let q = leeway_log::Query { level: Some(level.clone()), target: from.clone(), session: session.clone(), limit: *lines };
+            return logs(&q, *follow, *json);
+        }
+        Some(Cmd::Secrets { action }) => return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status)),
         Some(Cmd::Sessions { all, limit }) => {
             let rows = Session::list(&root);
             let rows: Vec<_> = rows.into_iter().filter(|(_, m)| *all || m.cwd == cwd).take(*limit).collect();

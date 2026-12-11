@@ -140,8 +140,8 @@ impl Catalog {
         for name in self.active(config) {
             match self.find(&name) {
                 Some(Ok(w)) => out.push(w),
-                Some(Err(e)) => eprintln!("leeway: workbench {name}: {e:#}"),
-                None => eprintln!("leeway: workbench {name} is not installed; the session goes on without it"),
+                Some(Err(e)) => tracing::warn!(target: "workbench", workbench = %name, "workbench {name}: {e:#}"),
+                None => tracing::warn!(target: "workbench", workbench = %name, "workbench {name} is not installed; the session goes on without it"),
             }
         }
         out

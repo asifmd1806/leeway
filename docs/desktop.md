@@ -301,6 +301,14 @@ with the changed files beside the diff: a click shows one file's diff, a double 
 Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
 words. See [The `review` view](workbenches.md#review).
 
+## Logs
+
+**Settings > Session > Logs and telemetry** turns session traces on or off (off until you turn them on) and sets how
+many days of [app log](sessions.md#the-app-log) files are kept, in `~/.leeway/logs`. The log is kept at info; start
+the app with `--debug` for debug lines too.
+Since the desktop app has no terminal, what it runs into (an MCP server that didn't start, a crash, an error in the
+window itself) is kept there.
+
 ## Plugins
 
 **Settings > Plugins** holds the plugins every session gets; a project's settings hold the ones only its sessions get
@@ -656,10 +664,10 @@ Settings made in the app are kept in `~/.leeway/desktop.json`. The model setting
 `~/.leeway/config.json`, the way flags do in the CLI. A resumed session keeps the settings it was started with, and
 the model picked for it in the message box.
 
-An API key entered in the app is saved in `~/.leeway/desktop-keys.json`, readable only by your user, under the name
+An API key entered in the app is saved, encrypted, in `~/.leeway/desktop-keys.json` (see [security](security.md#where-keys-are-kept)), under the name
 of the variable it stands for (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or the one set in "Key variable"). The app
 hands keys to the providers in memory and never puts them in the environment, so commands the model runs can't
-read them. A key already set in the environment works too, and the Settings panel says where each key comes from.
+read them. A key already set in the environment works too, and the Settings panel says where each key comes from. A saved key wins over the environment's.
 
 ## How it's built
 

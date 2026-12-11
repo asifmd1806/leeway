@@ -74,13 +74,27 @@ a model that goes astray, not as a wall around hostile code: for that, use a con
 
 ## Where keys are kept
 
-The CLI reads keys only from environment variables. The desktop and web apps save keys you enter in
-`~/.leeway/desktop-keys.json`, readable only by your user; they do not use the system keychain. A ChatGPT sign-in is
-kept in `~/.leeway/auth/chatgpt.json`, also readable only by your user; `leeway logout` revokes it. MCP server
-sign-ins are kept in `~/.leeway/auth/mcp.json`, readable only by your user, and each token is sent only to the
-server it was issued for; `leeway mcp logout NAME` revokes one. `${NAME}` in an MCP server's `headers`, `env` and
-`oauth` lets those secrets stay in environment variables rather than `config.json`. The cloud providers keep
-nothing: they ask the cloud's own tools for short-lived credentials.
+API keys saved in Leeway (in the app's Settings, or with `leeway secrets set NAME`), the ChatGPT sign-in and MCP
+server sign-ins are kept encrypted (AES-256-GCM) in `~/.leeway/desktop-keys.json`, `~/.leeway/auth/chatgpt.json` and
+`~/.leeway/auth/mcp.json`, each readable only by your user. The key that encrypts them is kept in one of:
+
+- **keychain** (the default where there is one): the macOS Keychain, the Windows Credential Manager, or the Secret
+  Service keyring on Linux.
+- **passphrase**: derived with Argon2id from a passphrase typed at a terminal or set in `LEEWAY_VAULT_PASSPHRASE`.
+- **file**: `~/.leeway/vault.key`, readable only by your user; for computers with no keychain and no one to type a
+  passphrase. Anyone who can read your files can read the keys.
+
+`LEEWAY_VAULT_KEY` (64 hex digits, or base64 of 32 bytes) overrides all three, for containers and CI. `leeway secrets
+status` says which is in use, `leeway secrets use keychain|passphrase|file` moves the key (the files are encrypted
+again with a new one), and `leeway secrets reset` removes everything when the key is lost. Files saved by older
+versions in plain text are encrypted the first time Leeway starts.
+
+A key saved in Leeway wins over an environment variable of the same name; a provider or MCP server set up to read a
+variable reads the saved key first, then the environment. The app and CLI hand keys to the providers in memory and
+never put them in the environment, and the sandbox keeps commands away from these files and `vault.key`.
+`leeway logout` revokes the ChatGPT sign-in and `leeway mcp logout NAME` an MCP server's; each MCP token is sent only
+to the server it was issued for. The cloud providers keep nothing: they ask the cloud's own tools for short-lived
+credentials.
 
 ## MCP code mode
 

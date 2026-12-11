@@ -124,6 +124,8 @@ fn stand_in(pem: String, n: Vec<u8>) -> (String, Arc<Mutex<Shared>>) {
 
 #[test]
 fn sign_in_renew_use_and_sign_out() {
+    // Saved sign-ins are encrypted; a key in the environment keeps the test off the real keychain.
+    std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
     let Some((pem, n)) = key() else { return };
     if TcpListener::bind(("127.0.0.1", chatgpt::REGISTER_PORT)).is_err() {
         return; // The first sign-in needs that port; something else holds it here.

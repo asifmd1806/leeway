@@ -90,8 +90,14 @@ enum McpCmd {
         #[arg(long)]
         no_browser: bool,
     },
-    /// Forget a server's sign-in (revoking its tokens where the server allows).
+    /// Forget a server's sign-in (revoking its tokens where the server allows) and its API key.
     Logout {
+        /// The server's name in mcp_servers.
+        server: String,
+    },
+    /// Use an API key the server gave you instead of signing in: read from standard input (or typed), kept in
+    /// ~/.leeway/auth/mcp.json and sent as the Bearer token.
+    Key {
         /// The server's name in mcp_servers.
         server: String,
     },
@@ -407,7 +413,7 @@ fn add_mcp(reg: &mut Registry, servers: &Map<String, Value>, workdir: &Path, con
 /// `leeway mcp login|logout SERVER`.
 fn mcp_auth(action: &McpCmd, servers: &Map<String, Value>) -> i32 {
     let name = match action {
-        McpCmd::Login { server, .. } | McpCmd::Logout { server } => server,
+        McpCmd::Login { server, .. } | McpCmd::Logout { server } | McpCmd::Key { server } => server,
     };
     let Some(entry) = servers.get(name) else {
         let names: Vec<&str> = servers.keys().map(String::as_str).collect();
@@ -438,6 +444,31 @@ fn mcp_auth(action: &McpCmd, servers: &Map<String, Value>) -> i32 {
                 }
                 Err(e) => {
                     eprintln!("Sign-in to {name} failed: {e}");
+                    1
+                }
+            }
+        }
+        McpCmd::Key { .. } => {
+            use std::io::IsTerminal;
+            if std::io::stdin().is_terminal() {
+                eprint!("API key for {name}: ");
+            }
+            let mut key = String::new();
+            if let Err(e) = std::io::stdin().read_line(&mut key) {
+                eprintln!("could not read the key: {e}");
+                return 1;
+            }
+            if key.trim().is_empty() {
+                eprintln!("No key given.");
+                return 2;
+            }
+            match leeway_mcp::auth::set_api_key(&url, Some(&key), &path) {
+                Ok(()) => {
+                    println!("Kept the API key for {name}. New sessions send it.");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("{e}");
                     1
                 }
             }
@@ -853,8 +884,9 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                     leeway_mcp::Mode::Both => ", as tools and in code mode",
                 };
                 let url = servers.get(client.name()).and_then(|v| v.get("url")).and_then(Value::as_str);
-                let signed = match url.and_then(|u| store.get(u)) {
-                    Some(e) if e.signed_in() => ", signed in",
+                let signed = match url {
+                    Some(u) if store.key(u).is_some() => ", with an API key",
+                    Some(u) if store.signed_in(u) => ", signed in",
                     _ => "",
                 };
                 println!("{}: {} tool(s){how}{signed}", client.name(), tools.len());

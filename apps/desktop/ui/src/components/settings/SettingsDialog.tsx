@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { X } from "lucide-react";
+import { LayoutPanelLeft, X } from "lucide-react";
 import { Dialog as D } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
@@ -18,11 +18,12 @@ import { HostsPane } from "./HostsPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
-import { ALL_SECTIONS, SECTIONS, resetProviderPage, useProviderPage } from "./sections";
+import { ALL_SECTIONS, SECTIONS, paneWorkbench, refreshWorkbenchSections, resetProviderPage, useProviderPage, useWorkbenchSections, workbenchPane, type SectionInfo } from "./sections";
 import { SandboxPane } from "./SandboxPane";
 import { SessionPane } from "./SessionPane";
 import { TiersPane } from "./TiersPane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
+import { WorkbenchSettingsPane } from "./WorkbenchSettingsPane";
 
 // Closing without saving puts the saved look and transcript width back.
 function restore() {
@@ -49,6 +50,9 @@ export function SettingsDialog() {
   const wasOpen = useRef(false);
   if (open && !wasOpen.current) opens.current++;
   wasOpen.current = open;
+  useEffect(() => {
+    if (open) void refreshWorkbenchSections();
+  }, [open]);
   const close = () => {
     useApp.setState({ settings: null });
     resetProviderPage();
@@ -73,8 +77,17 @@ export function SettingsDialog() {
   );
 }
 
+// The sections down the left, with each installed workbench's own section after Workbenches.
+function useSections(): { group: string; items: SectionInfo[] }[] {
+  const benches = useWorkbenchSections((s) => s.items);
+  return SECTIONS.map((g) =>
+    g.group === "Extensions" ? { ...g, items: [...g.items, ...benches.map((b) => ({ id: workbenchPane(b.name), title: b.title, icon: LayoutPanelLeft }))] } : g,
+  );
+}
+
 function Nav({ pane }: { pane: SettingsPane }) {
   const version = useApp((s) => s.info?.version);
+  const sections = useSections();
   return (
     <nav aria-label="Settings sections" className="flex w-[232px] shrink-0 flex-col border-r border-border bg-side max-[720px]:w-[64px]">
       <div className="flex items-center gap-2.5 px-5 pb-3 pt-5 max-[720px]:justify-center max-[720px]:px-0">
@@ -82,7 +95,7 @@ function Nav({ pane }: { pane: SettingsPane }) {
         <D.Title className="m-0 text-[15px] font-semibold max-[720px]:sr-only">Settings</D.Title>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4 max-[720px]:px-2">
-        {SECTIONS.map((g) => (
+        {sections.map((g) => (
           <div key={g.group} className="flex flex-col gap-px">
             <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3 max-[720px]:sr-only">{g.group}</div>
             {g.items.map((s) => {
@@ -121,7 +134,11 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
   const [error, setError] = useState<string | null>(null);
   const saved = useRef(info.settings);
   const body = useRef<HTMLDivElement>(null);
-  const section = ALL_SECTIONS.find((s) => s.id === pane) || ALL_SECTIONS[0];
+  const bench = paneWorkbench(pane);
+  const benchTitle = useWorkbenchSections((s) => s.items.find((b) => b.name === bench)?.title);
+  const section: SectionInfo = bench
+    ? { id: pane, title: benchTitle || bench, icon: LayoutPanelLeft }
+    : ALL_SECTIONS.find((s) => s.id === pane) || ALL_SECTIONS[0];
 
   // Changes show straight away: the look on the whole window, the transcript view and width behind the dialog.
   useEffect(() => {
@@ -184,6 +201,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "plugins" && <PluginsPane />}
             {pane === "workbenches" && <WorkbenchesPane />}
             {pane === "hosts" && <HostsPane />}
+            {bench && <WorkbenchSettingsPane key={bench} name={bench} />}
           </div>
         </div>
         <footer id="settings-footer" className="flex items-center gap-2 border-t border-border px-8 py-3">

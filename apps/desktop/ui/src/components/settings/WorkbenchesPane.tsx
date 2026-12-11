@@ -7,6 +7,7 @@ import { ask, byId, showOpened, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { SHOW_KEY, useWb } from "@/store/workbench";
 import { PreviewSetting } from "./PanelSettings";
+import { refreshWorkbenchSections } from "./sections";
 
 async function loadCatalog(): Promise<Catalog> {
   try {
@@ -105,6 +106,7 @@ export function WorkbenchesPane() {
     setBusy(true);
     void fn().finally(async () => {
       setCatalog(await loadCatalog());
+      void refreshWorkbenchSections();
       setBusy(false);
     });
   };

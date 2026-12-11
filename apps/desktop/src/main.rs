@@ -408,6 +408,12 @@ async fn plugin_market(backend: State<'_, Backend>, action: String, args: Option
     backend.plugin_market(&action, args.unwrap_or(Value::Null))
 }
 
+/// An installed workbench's settings section (see `Backend::workbench_settings` for the actions).
+#[tauri::command]
+async fn workbench_settings(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.workbench_settings(&action, args.unwrap_or(Value::Null))
+}
+
 /// A project's MCP servers (see `Backend::project_mcp` for the actions).
 #[tauri::command]
 async fn project_mcp(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
@@ -713,6 +719,7 @@ fn main() {
             open_artifact,
             plugin_market,
             project_mcp,
+            workbench_settings,
             schedules,
             hosts,
             review,

@@ -227,6 +227,9 @@ pub struct McpServerInfo {
     /// Whether the server takes a sign-in (a remote server without credentials of its own).
     pub signs_in: bool,
     pub signed_in: bool,
+    /// It has an API key, given instead of a sign-in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub api_key: bool,
     /// A sign-in for this server is waiting in the browser.
     pub signing_in: bool,
     /// How an open session's connection to the server is doing (none when no open session uses it).
@@ -680,7 +683,8 @@ fn mcp_info(servers: &serde_json::Map<String, Value>, signing_in: Option<&str>) 
             McpServerInfo {
                 name: name.clone(),
                 signs_in: target.is_some(),
-                signed_in: target.as_ref().and_then(|(u, _)| store.get(u)).is_some_and(|e| e.signed_in()),
+                signed_in: target.as_ref().is_some_and(|(u, _)| store.signed_in(u)),
+                api_key: target.as_ref().is_some_and(|(u, _)| store.key(u).is_some()),
                 signing_in: signing_in == Some(name.as_str()),
                 connection: health.iter().find(|h| &h.server == name).cloned(),
             }
@@ -2576,7 +2580,68 @@ impl Backend {
     }
 
     fn mcp_login_in(&self, name: &str, project: Option<&str>) -> Res<Option<String>> {
-        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name, project)?)?;
+        self.mcp_login_entry(name, &self.mcp_entry(name, project)?)
+    }
+
+    /// The installed workbench `workbench`'s MCP server `name`: its entry, and where to sign in to it.
+    fn workbench_mcp_entry(&self, workbench: &str, name: &str) -> Res<(Value, String, leeway_mcp::auth::OAuthSettings)> {
+        let w = catalog().find(workbench).ok_or_else(|| format!("no workbench called {workbench} is installed"))?.map_err(|e| format!("{e:#}"))?;
+        let entry = w.mcp_servers().get(name).cloned().ok_or_else(|| format!("{workbench} has no MCP server {name:?}"))?;
+        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &entry)?;
+        Ok((entry, url, settings))
+    }
+
+    /// An installed workbench's own settings section: `list {workbench}` (its MCP servers, each with its address,
+    /// whether it is signed in or has an API key), `login {workbench, name}` (sign in in the browser; returns the
+    /// address to open), `logout {workbench, name}` (forget the sign-in and the key) and `key {workbench, name, key}`
+    /// (keep an API key instead of a sign-in; an empty key forgets it).
+    pub fn workbench_settings(&self, action: &str, args: Value) -> Res<Value> {
+        let s = |k: &str| -> Res<String> {
+            args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+        };
+        let wb = s("workbench")?;
+        let path = leeway_mcp::auth_path();
+        match action {
+            "list" => {}
+            "login" => {
+                let name = s("name")?;
+                let (entry, ..) = self.workbench_mcp_entry(&wb, &name)?;
+                return serde_json::to_value(self.mcp_login_entry(&name, &entry)?).map_err(err);
+            }
+            "logout" => {
+                let name = s("name")?;
+                let (_, url, settings) = self.workbench_mcp_entry(&wb, &name)?;
+                leeway_mcp::auth::logout(&url, &settings, &path)?;
+            }
+            "key" => {
+                let name = s("name")?;
+                let (_, url, _) = self.workbench_mcp_entry(&wb, &name)?;
+                let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+                leeway_mcp::auth::set_api_key(&url, Some(key).filter(|k| !k.trim().is_empty()), &path)?;
+            }
+            other => return Err(format!("unknown workbench settings action {other}")),
+        }
+        let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
+        let servers = w.mcp_servers();
+        let infos = mcp_info(&servers, self.mcp_signing_in.lock().map_err(err)?.as_deref());
+        let mcp: Vec<Value> = infos
+            .into_iter()
+            .filter_map(|i| {
+                let entry = servers.get(&i.name)?;
+                let url = entry.get("url").and_then(Value::as_str).map(str::to_string);
+                let title = entry.get("title").and_then(Value::as_str).unwrap_or(&i.name).to_string();
+                let mut row = serde_json::to_value(&i).ok()?;
+                row["url"] = json!(url);
+                row["title"] = json!(title);
+                Some(row)
+            })
+            .collect();
+        let a = w.about();
+        Ok(json!({"name": a.name, "title": a.title, "mcp": mcp}))
+    }
+
+    fn mcp_login_entry(&self, name: &str, entry: &Value) -> Res<Option<String>> {
+        let (url, settings) = leeway_mcp::auth::sign_in_target(name, entry)?;
         {
             let mut busy = self.mcp_signing_in.lock().map_err(err)?;
             if let Some(other) = busy.as_ref() {
@@ -3155,6 +3220,16 @@ impl Backend {
             }
             "uninstall_workbench" => out(self.uninstall_workbench(&arg::<Name>(&args)?.name)?),
             "session_workbenches" => out(self.session_workbench_list()?),
+            "workbench_settings" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.workbench_settings(&a.action, a.args)
+            }
             "project_mcp" => {
                 #[derive(Deserialize)]
                 struct A {

@@ -1,13 +1,13 @@
 //! Workbenches through the backend the windows share: Settings installs one that ships with Leeway, a project picks
-//! it and its new sessions get it (its tools, its instructions and its panels), a session without a project gets none,
-//! a panel runs with the session's folders, and uninstalling leaves later sessions without it.
+//! it and its new sessions get it (its tools, its instructions, its panels and its MCP servers), a session without a
+//! project gets none, a panel runs with the session's folders, a workbench's own settings sign in to its MCP server or
+//! keep an API key, a paused workbench is neither offered nor used, and uninstalling leaves later sessions without it.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
 use leeway_core::provider::Provider;
 use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -37,34 +37,29 @@ fn install_use_narrow_and_uninstall() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
     let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(work.join("paper")).unwrap();
     let work = work.canonicalize().unwrap();
+    std::fs::write(work.join("paper/main.tex"), "\\documentclass{article}\n\\title{Open models on one GPU}\n").unwrap();
     let workdir = work.display().to_string();
 
-    // A stand-in for ESMFold that answers every request with a ten-residue structure (pLDDT 0.9 as ESM Atlas gives it).
-    let fold = TcpListener::bind("127.0.0.1:0").unwrap();
-    std::env::set_var("LEEWAY_ESMFOLD_URL", format!("http://{}/fold", fold.local_addr().unwrap()));
+    // alphaXiv stands at an address nothing answers, so sessions that use Research start without it, at once.
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let alphaxiv = format!("http://{}/mcp/v1", closed.local_addr().unwrap());
+    drop(closed);
+    std::env::set_var("LEEWAY_ALPHAXIV_URL", &alphaxiv);
     std::env::set_var("NO_PROXY", "127.0.0.1,localhost");
     std::env::set_var("no_proxy", "127.0.0.1,localhost");
-    std::thread::spawn(move || {
-        let pdb: String = (1..=10)
-            .map(|i| format!("ATOM  {i:5}  CA  ALA A{i:4}    {:8.3}{:8.3}{:8.3}  1.00  0.90           C\n", i as f64 * 3.8, 0.0, 0.0))
-            .collect::<String>()
-            + "END\n";
-        for stream in fold.incoming() {
-            let mut s = stream.unwrap();
-            let mut buf = [0u8; 4096];
-            let _ = s.read(&mut buf);
-            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{pdb}", pdb.len());
-        }
-    });
 
-    // The model folds a sequence, then answers.
+    // Protein is paused: a copy installed before is left on disk and not used.
+    std::fs::create_dir_all(home.join("workbenches/protein")).unwrap();
+    std::fs::write(home.join("workbenches/protein/workbench.json"), r#"{"name":"protein","version":"0.2.0"}"#).unwrap();
+
+    // The model runs the tests, then answers.
     let model = ScriptedProvider::new(vec![
-        tool_call("c1", "protein_fold", json!({"sequence": "MKTAYIAKQR", "name": "tiny"})),
-        reply("SAFE: folds a sequence"),
-        reply("Folded; mean pLDDT 90."),
-        reply("\"Fold a peptide\""),
+        tool_call("c1", "run_tests", json!({"command": "echo '3 passed'"})),
+        reply("SAFE: runs the tests"),
+        reply("All 3 pass."),
+        reply("\"Run the tests\""),
     ]);
     let m = model.clone();
     let base = leeway_app::standard_registry(no_plugins);
@@ -82,16 +77,19 @@ fn install_use_narrow_and_uninstall() {
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
 
-    // Settings lists the two that ship, neither installed.
+    // Settings lists the two that ship, neither installed; Protein isn't offered, and its old folder is no error.
     let list = call("list_workbenches", json!({})).unwrap();
     let rows = list["workbenches"].as_array().unwrap();
     let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["dev", "protein"]);
+    assert_eq!(names, ["dev", "research"]);
     assert!(rows.iter().all(|r| r["installed"] == false && r["bundled"] == true));
-    let protein = rows.iter().find(|r| r["name"] == "protein").unwrap();
-    assert_eq!(protein["panels"].as_array().unwrap().len(), 2);
-    assert!(protein["tools"].as_array().unwrap().iter().any(|t| t == "protein_fold"));
-    assert!(protein["network"].as_array().unwrap().iter().any(|h| h.as_str().unwrap().contains("esmatlas")));
+    assert_eq!(list["errors"], json!([]));
+    let research = rows.iter().find(|r| r["name"] == "research").unwrap();
+    let panels: Vec<&str> = research["panels"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!(panels, ["library", "experiments", "papers"]);
+    assert_eq!(research["mcp_servers"], json!(["alphaxiv"]));
+    assert!(research["network"].as_array().unwrap().iter().any(|h| h == "api.alphaxiv.org"));
+    assert!(call("install_workbench", json!({"name": "protein"})).unwrap_err().contains("no workbench named"));
 
     // A session with nothing installed has no workbenches.
     let opened = call("new_session", json!({"workdir": workdir})).unwrap();
@@ -99,7 +97,7 @@ fn install_use_narrow_and_uninstall() {
     assert_eq!(call("session_workbenches", json!({})).unwrap(), json!([]));
 
     // Install both; installing again is refused unless it replaces.
-    assert_eq!(call("install_workbench", json!({"name": "protein"})).unwrap()["name"], "protein");
+    assert_eq!(call("install_workbench", json!({"name": "research"})).unwrap()["name"], "research");
     call("install_workbench", json!({"name": "dev"})).unwrap();
     assert!(call("install_workbench", json!({"name": "dev"})).unwrap_err().contains("already installed"));
     call("install_workbench", json!({"name": "dev", "replace": true})).unwrap();
@@ -110,36 +108,38 @@ fn install_use_narrow_and_uninstall() {
     // Installing writes the skills and instructions the session reads; the code is in Leeway itself.
     assert!(home.join("workbenches/dev/INSTRUCTIONS.md").is_file());
     assert!(home.join("workbenches/dev/skills/fix-failing-tests/SKILL.md").is_file());
+    assert!(home.join("workbenches/research/skills/find-papers/SKILL.md").is_file());
     assert!(home.join("workbenches/protein/workbench.json").is_file());
 
     // A session without a project gets no workbench, even with both installed.
-    assert_eq!(call("session_workbenches", json!({})).unwrap(), json!([]));
     let opened = call("new_session", json!({"workdir": workdir})).unwrap();
     assert_eq!(opened["workbenches"], json!([]));
     assert_eq!(call("session_workbenches", json!({})).unwrap(), json!([]));
     let activity = serde_json::to_string(&call("session_activity", json!({})).unwrap()).unwrap();
-    assert!(!activity.contains("protein_fold"), "{activity}");
+    assert!(!activity.contains("run_tests"), "{activity}");
 
     // A project picks one; its new sessions get it, with its tools and instructions.
     let folder = json!({"kind": "local", "path": work});
-    let p = call("create_project", json!({"name": "Lab", "workdir": folder, "workbench": "protein"})).unwrap();
-    assert_eq!(p["workbench"], "protein");
+    let p = call("create_project", json!({"name": "Lab", "workdir": folder, "workbench": "dev"})).unwrap();
+    assert_eq!(p["workbench"], "dev");
     let opened = call("new_session", json!({"workdir": "", "project": "lab"})).unwrap();
-    assert_eq!(opened["workbenches"], json!(["protein"]));
+    assert_eq!(opened["workbenches"], json!(["dev"]));
     let wbs = call("session_workbenches", json!({})).unwrap();
     assert_eq!(wbs.as_array().unwrap().len(), 1);
-    assert_eq!(wbs[0]["starters"].as_array().unwrap().len(), 3);
+    let panels = wbs[0]["panels"].as_array().unwrap();
+    assert!(panels.iter().any(|p| p["id"] == "git" && p["view"] == "review"), "{wbs}");
+    assert!(!panels.iter().any(|p| p["view"] == "files" || p["view"] == "terminal"), "{wbs}");
     let activity = serde_json::to_string(&call("session_activity", json!({})).unwrap()).unwrap();
-    assert!(activity.contains("protein_fold"), "{activity}");
+    assert!(activity.contains("run_tests"), "{activity}");
     assert!(activity.contains("workbench"), "{activity}");
-    assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).unwrap_err().contains("does not use"));
+    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "papers"})).unwrap_err().contains("does not use"));
 
     {
         // Before the first message the session has no folder yet: the panel still runs.
-        let jobs = call("workbench_panel", json!({"workbench": "protein", "panel": "jobs"})).unwrap();
-        assert_eq!(jobs["items"], json!([]), "{jobs}");
+        let tests = call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).unwrap();
+        assert_eq!(tests["items"], json!([]), "{tests}");
 
-        call("send_message", json!({"text": "fold MKTAYIAKQR"})).unwrap();
+        call("send_message", json!({"text": "run the tests"})).unwrap();
         let seen = until(&rx, "turn_end");
         assert!(seen.iter().any(|e| e["kind"] == "session"));
         // The model was told about the workbench and got the tool's answer.
@@ -147,47 +147,67 @@ fn install_use_narrow_and_uninstall() {
         assert!(first.contains("workbench_instructions"), "{first}");
         // (The request between is the Auto mode's check of the tool call.)
         let second = model.requests()[2].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
-        assert!(second.contains("tiny.pdb"), "{second}");
-        assert!(work.join("structures/tiny.pdb").is_file());
-        // The job queue shows the fold, kept in the session's folder, and the viewer has the structure.
-        let jobs = call("workbench_panel", json!({"workbench": "protein", "panel": "jobs"})).unwrap();
-        assert_eq!(jobs["items"].as_array().unwrap().len(), 1, "{jobs}");
-        assert_eq!(jobs["items"][0]["status"], "ok", "{jobs}");
-        let structures = call("workbench_panel", json!({"workbench": "protein", "panel": "structure"})).unwrap();
-        let first = &structures["structures"][0];
-        assert_eq!(first["atoms"].as_array().unwrap().len(), 10, "{structures}");
-        assert_eq!(first["confidence"], "plddt", "{structures}");
-        assert!(call("workbench_panel", json!({"workbench": "protein", "panel": "nope"})).is_err());
+        assert!(second.contains("3 passed"), "{second}");
+        // The Tests panel shows the run, kept in the session's folder.
+        let tests = call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).unwrap();
+        assert_eq!(tests["items"].as_array().unwrap().len(), 1, "{tests}");
+        assert_eq!(tests["items"][0]["status"], "ok", "{tests}");
+        assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "nope"})).is_err());
     }
 
     // A project keeps the workbench it was created with: an edit can't change it.
     let id = p["id"].as_str().unwrap();
-    let err = call("update_project", json!({"id": id, "edit": {"workbench": "dev"}})).unwrap_err();
+    let err = call("update_project", json!({"id": id, "edit": {"workbench": "research"}})).unwrap_err();
     assert!(format!("{err:?}").contains("can't be changed"), "{err:?}");
     assert!(call("update_project", json!({"id": id, "edit": {"workbench": null}})).is_err());
-    let p = call("update_project", json!({"id": id, "edit": {"name": "Lab", "workbench": "protein"}})).unwrap();
-    assert_eq!(p["workbench"], "protein");
+    let p = call("update_project", json!({"id": id, "edit": {"name": "Lab", "workbench": "dev"}})).unwrap();
+    assert_eq!(p["workbench"], "dev");
     let p = call("update_project", json!({"id": id, "edit": {"pinned": true}})).unwrap();
-    assert_eq!(p["workbench"], "protein");
-    // Another workbench: Dev has the Changes view (the app draws it) and Tests. Files and terminals are the app's own,
-    // in every session's panel, so no workbench lists them.
-    let dev = call("create_project", json!({"name": "Lab dev", "workdir": folder, "workbench": "dev"})).unwrap();
-    assert_eq!(dev["workbench"], "dev");
-    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab dev"})).unwrap()["workbenches"], json!(["dev"]));
+    assert_eq!(p["workbench"], "dev");
+
+    // Research: its panels, and alphaXiv among the project's MCP servers. Its sessions open though alphaXiv can't
+    // be reached.
+    let r = call("create_project", json!({"name": "Papers", "workdir": folder, "workbench": "research"})).unwrap();
+    assert_eq!(call("new_session", json!({"workdir": "", "project": "papers"})).unwrap()["workbenches"], json!(["research"]));
     let wbs = call("session_workbenches", json!({})).unwrap();
-    let panels = wbs[0]["panels"].as_array().unwrap();
-    assert!(panels.iter().any(|p| p["id"] == "git" && p["view"] == "review"), "{wbs}");
-    assert!(!panels.iter().any(|p| p["view"] == "files" || p["view"] == "terminal"), "{wbs}");
+    assert_eq!(wbs[0]["mcp_servers"], json!(["alphaxiv"]), "{wbs}");
+    let papers = call("workbench_panel", json!({"workbench": "research", "panel": "papers"})).unwrap();
+    assert_eq!(papers["items"][0]["title"], "Open models on one GPU", "{papers}");
+    let library = call("workbench_panel", json!({"workbench": "research", "panel": "library"})).unwrap();
+    assert_eq!(library["items"], json!([]), "{library}");
+    let mcp = call("project_mcp", json!({"action": "list", "args": {"project": r["id"]}})).unwrap();
+    let ax = mcp.as_array().unwrap().iter().find(|m| m["name"] == "alphaxiv").cloned().unwrap();
+    assert_eq!(ax["from"], "workbench:research", "{mcp}");
+
+    // Research's own settings: alphaXiv signs in, or takes an API key, once for every project.
+    let ws = |action: &str, args: Value| call("workbench_settings", json!({"action": action, "args": args}));
+    let s = ws("list", json!({"workbench": "research"})).unwrap();
+    assert_eq!(s["title"], "Research");
+    assert_eq!((s["mcp"][0]["name"].clone(), s["mcp"][0]["title"].clone()), (json!("alphaxiv"), json!("alphaXiv")));
+    assert_eq!(s["mcp"][0]["url"], alphaxiv.as_str());
+    assert_eq!((s["mcp"][0]["signs_in"].clone(), s["mcp"][0]["signed_in"].clone()), (json!(true), json!(false)));
+    let s = ws("key", json!({"workbench": "research", "name": "alphaxiv", "key": "ax-test-key"})).unwrap();
+    assert_eq!((s["mcp"][0]["signed_in"].clone(), s["mcp"][0]["api_key"].clone()), (json!(true), json!(true)), "{s}");
+    let auth = std::fs::read_to_string(home.join("auth/mcp.json")).unwrap();
+    assert!(auth.contains("ax-test-key"), "{auth}");
+    let s = ws("logout", json!({"workbench": "research", "name": "alphaxiv"})).unwrap();
+    assert_eq!(s["mcp"][0]["signed_in"], false, "{s}");
+    assert!(s["mcp"][0].get("api_key").is_none(), "{s}");
+    assert!(ws("key", json!({"workbench": "research", "name": "nope", "key": "k"})).unwrap_err().contains("no MCP server"));
+    assert!(ws("list", json!({"workbench": "protein"})).unwrap_err().contains("no workbench called protein"));
+    assert!(ws("dance", json!({"workbench": "research"})).is_err());
+
     // No workbench: the project's sessions get none.
     let bare = call("create_project", json!({"name": "Lab plain", "workdir": folder})).unwrap();
     assert!(bare.get("workbench").is_none() || bare["workbench"].is_null(), "{bare}");
     assert_eq!(call("new_session", json!({"workdir": "", "project": "lab plain"})).unwrap()["workbenches"], json!([]));
 
     // Uninstalled: new sessions go without it, and Settings offers it again.
-    call("uninstall_workbench", json!({"name": "protein"})).unwrap();
+    call("uninstall_workbench", json!({"name": "dev"})).unwrap();
+    assert!(call("uninstall_workbench", json!({"name": "dev"})).is_err());
     assert!(call("uninstall_workbench", json!({"name": "protein"})).is_err());
     assert_eq!(call("new_session", json!({"workdir": "", "project": "lab"})).unwrap()["workbenches"], json!([]));
     let list = call("list_workbenches", json!({})).unwrap();
-    let protein = list["workbenches"].as_array().unwrap().iter().find(|r| r["name"] == "protein").cloned().unwrap();
-    assert_eq!(protein["installed"], false);
+    let dev = list["workbenches"].as_array().unwrap().iter().find(|r| r["name"] == "dev").cloned().unwrap();
+    assert_eq!(dev["installed"], false);
 }

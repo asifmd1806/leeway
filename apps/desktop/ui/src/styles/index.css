@@ -36,6 +36,8 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .06);
   --backdrop: rgba(0, 0, 0, .28);
   --unseen: #16a34a; /* the one color in the theme: a chat with news (the sidebar's dot) */
+  /* A changed file's kind in the Changes view: added, changed, deleted, renamed. */
+  --change-add: #1a7f37; --change-mod: #9a6700; --change-del: #cf222e; --change-ren: #0969da;
 
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif;
   --font-chat: "Leeway Inter", var(--font-ui);
@@ -65,6 +67,7 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5);
     --backdrop: rgba(0, 0, 0, .6);
     --unseen: #22c55e;
+    --change-add: #3fb950; --change-mod: #d29922; --change-del: #f85149; --change-ren: #58a6ff;
 }
 }
 :root[data-theme="dark"] {
@@ -84,6 +87,7 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5);
   --backdrop: rgba(0, 0, 0, .6);
   --unseen: #22c55e;
+  --change-add: #3fb950; --change-mod: #d29922; --change-del: #f85149; --change-ren: #58a6ff;
 }
 
 /* Color themes (Settings > Appearance > Light theme, Dark theme). The window sets data-palette on the root from the
@@ -319,6 +323,13 @@ td.review-empty { background: var(--surface); background-image: repeating-linear
 .review-line:hover .review-gutter-btn, .review-line:focus-within .review-gutter-btn, .review-gutter-btn:focus-visible { opacity: 1; }
 .review-plus { color: var(--code-add, var(--text)); font-weight: 600; }
 .review-minus { color: var(--code-del, var(--text-3)); font-weight: 600; }
+/* Highlight changed words, and lines that hold the text searched for (Changes view). */
+.review-add .review-word, td.review-add .review-word { background: color-mix(in srgb, var(--code-add, var(--text)) 24%, transparent); border-radius: 2px; }
+.review-del .review-word, td.review-del .review-word { background: color-mix(in srgb, var(--code-del, var(--text-3)) 24%, transparent); border-radius: 2px; }
+tr[data-match] > td.review-code { box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--change-mod) 16%, transparent); }
+tr[data-match].review-match-on > td.review-code { box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--change-mod) 34%, transparent); }
+.change-add { color: var(--change-add); } .change-mod { color: var(--change-mod); } .change-del { color: var(--change-del); } .change-ren { color: var(--change-ren); }
+.change-plus { color: var(--change-add); } .change-minus { color: var(--change-del); }
 
 /* Code palettes, each for the light and the dark theme. */
 /* Monochrome takes the color theme's own greys. */

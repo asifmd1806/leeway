@@ -1,6 +1,6 @@
 // The sections of Settings, in the order the list on its left shows them, and which provider the Providers section
 // has open (so Default model can send you to a provider's page).
-import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Plug, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
+import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import type { SettingsPane } from "@/store/app";
 
@@ -32,8 +32,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
   {
     group: "Extensions",
     items: [
-      { id: "plugins", title: "Plugins", help: "Marketplaces, the plugins installed from them, and Leeway's own plugins.", icon: Puzzle },
-      { id: "mcp", title: "MCP servers", icon: Plug },
+      { id: "plugins", title: "Plugins", icon: Puzzle },
       { id: "workbenches", title: "Workbenches", help: "Tools, skills and side panels for one kind of work.", icon: LayoutPanelLeft },
     ],
   },

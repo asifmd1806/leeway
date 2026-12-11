@@ -1,24 +1,53 @@
-// Picks one side of a comparison: a branch (local or remote), any commit or tag typed in, and for the compared side
-// also the working tree or the staged changes.
+// Picks one side of a comparison: a branch (local or remote), a commit from a branch's history, any commit or tag
+// typed in, and for the compared side also the working tree or the staged changes.
 
 import { Command } from "cmdk";
 import { Check, ChevronDown, GitBranch, GitCommitHorizontal, HardDrive, Layers } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
-import { INDEX, sideLabel, WORKTREE, type Refs } from "@/store/compare";
+import { INDEX, readLog, sideLabel, WORKTREE, type Commit, type Refs } from "@/store/compare";
 
-export function RefPicker({ label, value, refs, onChange, local, narrow }: {
+const PAGE = 50;
+
+export function RefPicker({ label, value, refs, onChange, local, narrow, history }: {
   label: string;
   narrow?: boolean; // for the side panel
   value: string;
   refs: Refs | null;
   onChange: (v: string) => void;
   local?: { changed: number }; // offer the working tree and the staged changes
+  history?: { folder: string; rev: string }; // offer the commits of this branch, newest first
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [commits, setCommits] = useState<Commit[]>([]);
+  const [more, setMore] = useState(false);
+  const folder = history?.folder;
+  const rev = history?.rev;
+  // The history is read each time the list opens, a page at a time.
+  useEffect(() => {
+    if (!open || !folder || !rev) return;
+    let live = true;
+    readLog(folder, rev, 0, PAGE)
+      .then((c) => {
+        if (!live) return;
+        setCommits(c);
+        setMore(c.length === PAGE);
+      })
+      .catch(() => live && setCommits([]));
+    return () => {
+      live = false;
+    };
+  }, [open, folder, rev]);
+  const loadMore = () => {
+    if (!folder || !rev) return;
+    void readLog(folder, rev, commits.length, PAGE).then((c) => {
+      setCommits((old) => [...old, ...c]);
+      setMore(c.length === PAGE);
+    });
+  };
   const pick = (v: string) => {
     setOpen(false);
     setQuery("");
@@ -27,7 +56,8 @@ export function RefPicker({ label, value, refs, onChange, local, narrow }: {
   const branches = refs?.branches || [];
   const typed = query.trim();
   const known = branches.some((b) => b.name === typed);
-  const icon = value === WORKTREE ? <HardDrive /> : value === INDEX ? <Layers /> : <GitBranch />;
+  const isBranch = branches.some((b) => b.name === value);
+  const icon = value === WORKTREE ? <HardDrive /> : value === INDEX ? <Layers /> : isBranch ? <GitBranch /> : <GitCommitHorizontal />;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -59,11 +89,11 @@ export function RefPicker({ label, value, refs, onChange, local, narrow }: {
               autoFocus
               value={query}
               onValueChange={setQuery}
-              placeholder="Find a branch, or type a commit or tag"
+              placeholder={history ? "Find a branch or commit, or type a tag" : "Find a branch, or type a commit or tag"}
               className="h-10 border-b border-border bg-transparent px-3 text-[13px] outline-none"
             />
             <Command.List className="min-h-0 flex-1 overflow-y-auto p-1">
-              <Command.Empty className="px-3 py-4 text-center text-[12.5px] text-text-3">No branch matches.</Command.Empty>
+              <Command.Empty className="px-3 py-4 text-center text-[12.5px] text-text-3">{history ? "Nothing matches." : "No branch matches."}</Command.Empty>
               {local && (
                 <Command.Group heading="Uncommitted" className="review-group">
                   <Item value={WORKTREE} current={value} onPick={pick} icon={<HardDrive />} hint={local.changed ? `${local.changed} changed` : "clean"}>
@@ -95,6 +125,33 @@ export function RefPicker({ label, value, refs, onChange, local, narrow }: {
                   </Command.Group>
                 );
               })}
+              {history && commits.length > 0 && (
+                <Command.Group heading={`Commits on ${sideLabel(history.rev)}`} className="review-group">
+                  {commits.map((c) => (
+                    <Item
+                      key={c.commit}
+                      value={c.commit}
+                      current={value}
+                      onPick={pick}
+                      icon={<GitCommitHorizontal />}
+                      hint={ago(c.date)}
+                      sub={`${c.short} · ${c.author}`}
+                      keywords={[c.short, c.subject, c.author]}
+                    >
+                      {c.subject}
+                    </Item>
+                  ))}
+                  {more && (
+                    <Command.Item
+                      value=":more-commits"
+                      onSelect={loadMore}
+                      className="cursor-pointer rounded-sm px-2 py-1.5 text-[12.5px] text-text-3 data-[selected=true]:bg-surface-2 data-[selected=true]:text-text"
+                    >
+                      Show more commits
+                    </Command.Item>
+                  )}
+                </Command.Group>
+              )}
             </Command.List>
           </Command>
         </Popover.Content>

@@ -11,7 +11,8 @@ allow them. Whatever Leeway has no place for is listed with the plugin, so you s
 install that fails.
 
 From the command line it is `leeway plugin …` (see the [CLI reference](cli.md#commands)); in the desktop and web
-apps it is **Settings > Plugins**. The code is the `leeway-market` crate.
+apps it is **Settings > Plugins**, or a project's settings for a plugin only that project's sessions load (kept in
+`~/.leeway/projects.json` as the project's `plugins`). The code is the `leeway-market` crate.
 
 ```sh
 leeway plugin marketplace add anthropics/claude-code     # a marketplace on GitHub

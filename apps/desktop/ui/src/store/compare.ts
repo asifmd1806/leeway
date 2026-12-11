@@ -1,4 +1,4 @@
-// The review of a repository's changes (the Git view of a workbench that names it, such as Dev, and the Review changes page): pick a base
+// The review of a repository's changes (the Changes view of a workbench that names it, such as Dev, and the Review changes page): pick a base
 // and a side to compare (a branch, a commit, the working tree or the staged changes) and read the diff file by file.
 // The git work runs in the backend (leeway_core::git through the `review` command), on the computer the folder is on.
 // Only the open session's folders can be reviewed: its working folder and its project's source folders.
@@ -28,7 +28,7 @@ export const commitSides = (c: Commit) => ({ base: c.parents[0] || EMPTY, target
 // A branch's history, newest first, a page at a time.
 export const readLog = (folder: string, base: string, skip = 0, limit = 50) => call<Commit[]>("log", { folder, base, skip, limit });
 
-// Any comparison, read without changing the one on screen (the Git view's sections each read their own).
+// Any comparison, read without changing the one on screen (for a view that shows more than one).
 export const readCompare = (folder: string, base: string, target: string, mergeBase: boolean) =>
   call<Compared>("compare", { folder, base, target, merge_base: mergeBase });
 
@@ -133,9 +133,11 @@ interface Review {
   collapsed: Record<string, boolean>;
   selected: string | null; // the file last picked in the list
   ready: boolean; // folders and branches were read for the open session
+  ignoreWhitespace: boolean; // diffs leave out changes that only add or remove spaces
 }
 
 const LAYOUT_KEY = "leeway-review-layout";
+const WS_KEY = "leeway-review-ignore-whitespace";
 
 export const useReview = create<Review>(() => ({
   folders: [],
@@ -152,6 +154,7 @@ export const useReview = create<Review>(() => ({
   collapsed: {},
   selected: null,
   ready: false,
+  ignoreWhitespace: localStorage.getItem(WS_KEY) === "1",
 }));
 
 const get = useReview.getState;
@@ -231,6 +234,24 @@ export function toggleCollapsed(path: string) {
   set((s) => ({ collapsed: { ...s.collapsed, [path]: !s.collapsed[path] } }));
 }
 
+// Fold or open every file's diff at once.
+export function setAllCollapsed(paths: string[], collapsed: boolean) {
+  set({ collapsed: collapsed ? Object.fromEntries(paths.map((p) => [p, true])) : {} });
+}
+
+// Leave out changes that only touch spaces: every diff is read again.
+export function setIgnoreWhitespace(on: boolean) {
+  localStorage.setItem(WS_KEY, on ? "1" : "0");
+  set({ ignoreWhitespace: on, files: {} });
+}
+
+// Read the diff of every listed file that isn't read yet (for searching the changes), a few at a time.
+export async function loadAll(limit = 300) {
+  const files = (get().compared?.files || []).filter((f) => !f.binary).slice(0, limit);
+  const todo = files.filter((f) => !get().files[f.path]);
+  for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map((f) => loadFile(f.path)));
+}
+
 export function selectFile(path: string) {
   set((s) => ({ selected: path, collapsed: { ...s.collapsed, [path]: false } }));
 }
@@ -243,6 +264,8 @@ export async function loadFile(path: string, whole?: boolean) {
   const cur = s.files[path];
   if (cur?.loading || (cur?.diff && (whole === undefined || whole === cur.whole))) return;
   const mine = gen;
+  const ws = s.ignoreWhitespace;
+  const stale = () => mine !== gen || get().ignoreWhitespace !== ws;
   const w = whole ?? cur?.whole ?? false;
   set((st) => ({ files: { ...st.files, [path]: { ...st.files[path], loading: true, whole: w } } }));
   try {
@@ -255,11 +278,12 @@ export async function loadFile(path: string, whole?: boolean) {
       old_path: f.old_path ?? null,
       untracked: f.status === "untracked",
       context: w ? 1_000_000 : 3,
+      ignore_whitespace: s.ignoreWhitespace,
     });
-    if (mine !== gen) return;
+    if (stale()) return;
     set((st) => ({ files: { ...st.files, [path]: { diff, whole: w } } }));
   } catch (e) {
-    if (mine !== gen) return;
+    if (stale()) return;
     set((st) => ({ files: { ...st.files, [path]: { error: String(e), whole: w } } }));
   }
 }

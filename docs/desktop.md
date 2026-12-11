@@ -40,10 +40,16 @@ length, and code in its own font.
   the side panel's tabs sit over the panel on the right. See [The title bar](#the-title-bar).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a spend limit (under Session) and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
-  place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
-  out (see [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)). A server an open session
-  uses shows whether it is connected; one that went away and couldn't be reached again shows Disconnected with Retry,
-  and a notification says so (see [When a server goes away](configuration.md#when-a-server-goes-away)).
+  place of a key.
+- **Project settings:** a project's ⋯ menu > **Settings**, or MCP servers or Plugins in its Details, opens the MCP
+  servers and plugins that project's sessions get beside everyone's. **MCP servers** lists the project's own servers
+  (Add server: a name and a command or URL) and the ones it gets from `config.json`, plugins and its workbench.
+  Remote servers that take a sign-in have Sign in or Sign out (see
+  [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)). A server an open session uses
+  shows whether it is connected; one that went away and couldn't be reached again shows Disconnected with Retry, and
+  a notification says so (see [When a server goes away](configuration.md#when-a-server-goes-away)). **Plugins** is
+  the plugins view below, where Install installs a plugin for this project only. Both are kept in
+  `~/.leeway/projects.json` and reach the project's next session and any it resumes.
 - **Stop:** interrupts the current turn, the way Ctrl-C does in the CLI.
 - **Slash menu:** type `/` at the start of a message to list Leeway's own commands, `/undo` (take back the last
   message and the file changes after it, see [Sessions](sessions.md#undo)) and `/compact` (summarize the older part
@@ -286,18 +292,23 @@ own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when t
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
 that session so the workbench shows at once; sessions with messages keep what they started with.
 
-Dev's **Git** view shows the uncommitted changes, a branch's commits (pick one to see the files it changed) and two
-branches compared, and opens each changed file's diff in a tab, showing the changes or the whole file. **Review all** opens every file's diff in the main column,
-unified or side by side; **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
+Dev's **Changes** view shows the uncommitted changes, all the changes against the base branch, or two sides compared,
+with the changed files beside the diff: a click shows one file's diff, a double click every file's one after another.
+Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
+words. See [The `review` view](workbenches.md#review).
 
 ## Plugins
 
-**Settings > Plugins** adds marketplaces (GitHub `owner/repo`, a git address, a folder or a `marketplace.json`
-address), lists what each offers with **Browse**, and installs plugins made for Claude Code, Codex, OpenCode, the Agent
-Plugins format or Leeway. Each installed plugin's card shows its skills, commands, agents, tools and MCP servers, and
-what Leeway leaves out of it, with **Turn off**, **Update** and **Uninstall**. A plugin with hooks lists the commands
-they would run, and they stay off until you press **Allow hooks**. Changes apply to new sessions. See
-[Plugins from other harnesses](plugins.md).
+**Settings > Plugins** holds the plugins every session gets; a project's settings hold the ones only its sessions get
+(see [What it does](#what-it-does)). Both show one list of every plugin the added marketplaces offer, with a search
+box, All or Installed, and a marketplace filter. **Add marketplace** adds one (GitHub `owner/repo`, a git address, a
+folder or a `marketplace.json` address) and lists the added ones with Update and Remove; **Add plugin** installs from a
+folder, `owner/repo`, a git address or `npm:package`. Anthropic's official directory,
+`anthropics/claude-plugins-official`, is added the first time the list opens; remove it like any other. Plugins made
+for Claude Code, Codex, OpenCode, the Agent Plugins format or Leeway install. Clicking a plugin shows its skills,
+commands, agents, tools, MCP servers and hooks, and what Leeway leaves out, with Install, on or off, Update and
+Uninstall. A plugin with hooks lists the commands they would run, and they stay off until you press **Allow hooks**.
+Changes apply to new sessions. See [Plugins from other harnesses](plugins.md).
 
 ## The sidebar
 
@@ -417,7 +428,7 @@ they can the agent's own commands.
 
 Settings (Ctrl+, or Cmd+,) lists its sections down the left side and shows the chosen one on the right:
 General (Default model, Session (see [Session settings](#session-settings)), Appearance), Models (Providers,
-Subagent models) and Extensions (Plugins (see [Plugins](#plugins)), MCP servers with their sign-ins, Workbenches
+Subagent models) and Extensions (Plugins (see [Plugins](#plugins)), Workbenches
 (see [Workbenches](#workbenches))). On a narrow window the list shrinks to icons.
 Appearance shows its choices on the left and, on the right, a preview of a session (a message, a folded tool row,
 a reply with a heading, a list and code, a terminal and the message box) drawn in the look being picked; its own

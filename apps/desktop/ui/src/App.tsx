@@ -6,6 +6,7 @@ import { CommandPalette } from "@/components/dialogs/CommandPalette";
 import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
 import { FolderBrowser } from "@/components/dialogs/FolderBrowser";
 import { ProjectDialog } from "@/components/dialogs/ProjectDialog";
+import { ProjectSettingsDialog, useProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { ScheduleDialog } from "@/components/dialogs/ScheduleDialog";
 import { SectionDialog } from "@/components/dialogs/SectionDialog";
 import { Pages } from "@/components/pages/Pages";
@@ -87,6 +88,7 @@ export function App() {
         </div>
         <SettingsDialog />
         <ProjectDialog />
+        <ProjectSettingsDialog />
         <FolderBrowser />
         <ScheduleDialog />
         <SectionDialog />
@@ -113,7 +115,7 @@ function useShortcuts() {
         return;
       }
       if (e.target instanceof Element && e.target.closest(".xterm")) return;
-      const dialog = !!(s.settings || s.projectDialog || s.sectionDialog || s.confirm);
+      const dialog = !!(s.settings || s.projectDialog || s.sectionDialog || s.confirm || useProjectSettings.getState().id);
       const key = e.key.toLowerCase();
       if (!e.shiftKey && !e.altKey && key === "k") {
         e.preventDefault();

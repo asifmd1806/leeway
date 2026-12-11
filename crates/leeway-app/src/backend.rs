@@ -43,6 +43,9 @@ pub enum Use {
     Session,
 }
 
+/// The most of a text artifact the viewer is sent, in bytes.
+const TEXT_SHOW_MAX: u64 = 1 << 20;
+
 /// Builds a session's registry without the app's hook: core parts, the built-in providers, the enabled plugins and,
 /// for a session, the tools of its MCP servers.
 pub type BaseRegistry = Arc<dyn Fn(&Config, &Path, Use) -> anyhow::Result<Registry> + Send + Sync>;
@@ -1543,7 +1546,8 @@ impl Backend {
     }
 
     /// The side panel's Artifacts view and the project's Artifacts tab (see [`leeway_core::artifact`]):
-    /// `list {session?}` (newest first), `remove {session?, id}` and `project {project}` (every artifact of the
+    /// `list {session?}` (newest first), `text {session?, id}` (a text artifact's start, up to 1 MB, for the viewer),
+    /// `remove {session?, id}` and `project {project}` (every artifact of the
     /// project's chats and threads, newest first, each with `chat` and `gone`). Without `session`, the open session's.
     pub fn artifacts(&self, action: &str, args: Value) -> Res<Value> {
         use leeway_core::artifact;
@@ -1560,6 +1564,21 @@ impl Backend {
                 let missing: Vec<&str> = list.iter().filter(|a| !a.path(&s.dir).is_file()).map(|a| a.id.as_str()).collect();
                 let id = s.load_meta().map(|m| m.session_id).unwrap_or_default();
                 Ok(json!({"session": id, "artifacts": list, "missing": missing}))
+            }
+            "text" => {
+                let s = session.ok_or("the session has no artifacts")?;
+                let id = args.get("id").and_then(Value::as_str).ok_or("text needs an id")?;
+                let index = artifact::Index::load(&s.dir);
+                let a = index.get(id).ok_or_else(|| format!("no artifact {id}"))?;
+                if !artifact::is_text(&a.mime) {
+                    return Err(format!("{} isn't a text file", a.title));
+                }
+                let mut buf = vec![];
+                let f = std::fs::File::open(a.path(&s.dir)).map_err(|e| format!("{}: {e}", a.title))?;
+                std::io::Read::read_to_end(&mut std::io::Read::take(f, TEXT_SHOW_MAX + 1), &mut buf).map_err(err)?;
+                let cut = buf.len() as u64 > TEXT_SHOW_MAX;
+                buf.truncate(TEXT_SHOW_MAX as usize);
+                Ok(json!({"text": String::from_utf8_lossy(&buf), "cut": cut}))
             }
             "remove" => {
                 let s = session.ok_or("the session has no artifacts")?;

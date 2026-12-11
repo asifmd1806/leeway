@@ -115,7 +115,8 @@ pub struct Config {
     pub plan: bool,
     /// Give the model the artifact tools, to keep files for the person to see in the app (see [`crate::artifact`]).
     pub artifacts: bool,
-    /// Keep the images, videos, recordings and PDFs that tool calls make as artifacts, without the model saving them.
+    /// Keep as artifacts, without the model saving them, the images, videos, recordings and PDFs that tool calls make
+    /// and the documents they create (see [`crate::artifact::capture`]).
     pub artifacts_auto: bool,
     /// Copy artifact files up to this many megabytes into the session's folder; bigger ones are linked where they are.
     pub artifact_copy_max_mb: u64,

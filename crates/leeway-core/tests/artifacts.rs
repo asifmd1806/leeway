@@ -92,3 +92,26 @@ fn nothing_is_kept_when_artifacts_are_off() {
     agent.submit("go", vec![]).unwrap();
     assert!(Index::load(&session.dir).artifacts.is_empty());
 }
+
+#[test]
+fn a_document_the_agent_writes_is_kept_but_an_edit_to_one_is_not() {
+    let (_tmp, mut agent, provider, session, seen) = setup(json!({"undo_files": false}));
+    let work = agent.workdir().to_path_buf();
+    std::fs::write(work.join("README.md"), "# Project\n").unwrap();
+    provider.push(vec![
+        call("c1", "bash", bash("printf '# Findings\\n' > report.md && printf 'more\\n' >> README.md && printf 'x' > main.rs")),
+        reply("Wrote the report."),
+    ]);
+    agent.submit("Write up what you found.", vec![]).unwrap();
+    let index = Index::load(&session.dir);
+    let titles: Vec<&str> = index.artifacts.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, vec!["report.md"], "{index:?}");
+    assert_eq!(index.artifacts[0].mime, "text/markdown; charset=utf-8");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+
+    // In a later turn, editing the report it made doesn't keep it again, and a new one is kept.
+    provider.push(vec![call("c2", "bash", bash("printf 'more\\n' >> report.md && printf 'a,b\\n' > table.csv")), reply("ok")]);
+    agent.submit("Add to it and make a table.", vec![]).unwrap();
+    let titles: Vec<String> = Index::load(&session.dir).artifacts.iter().map(|a| a.title.clone()).collect();
+    assert_eq!(titles, vec!["report.md", "table.csv"]);
+}

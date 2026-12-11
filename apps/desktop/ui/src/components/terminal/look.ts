@@ -3,7 +3,7 @@
 // increased contrast, reduced motion) and changes with them as they change.
 
 import type { ITheme, ITerminalOptions } from "@xterm/xterm";
-import { currentLook } from "@/lib/appearance";
+import { currentLook, motionReduced } from "@/lib/appearance";
 import { IS_MAC, IS_WINDOWS } from "@/lib/transport";
 
 type Palette = Pick<
@@ -126,7 +126,7 @@ export function terminalLook(): ITerminalOptions & { theme: ITheme } {
     scrollbarSliderHoverBackground: alpha(muted, 0.6),
     scrollbarSliderActiveBackground: alpha(muted, 0.8),
   };
-  const reduce = look.reduce_motion || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const reduce = motionReduced(look);
   return {
     theme,
     fontFamily: TERMINAL_FONT,

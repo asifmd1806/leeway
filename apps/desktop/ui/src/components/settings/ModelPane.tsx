@@ -13,6 +13,7 @@ import type { Form } from "./form";
 import { Help, NoProviders, Setting } from "./parts";
 import { useProviderPage } from "./sections";
 import { FormSelect } from "@/components/ui/select";
+import { Reveal } from "@/components/ui/reveal";
 import { EFFORTS_LONG } from "./efforts";
 
 const KEY_WORDS: Record<string, string> = { saved: "saved in Leeway", environment: "taken from the environment", missing: "not set" };
@@ -147,8 +148,9 @@ export function ModelPane() {
           <ChevronRight className={cn("size-4 transition-transform", more && "rotate-90")} />
           Address and key variable
         </button>
-        {more && (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-4 max-sm:grid-cols-1">
+        {/* -mt-3 and pt-3: the gap above moves inside, so it closes with the fold. */}
+        <Reveal open={more} className="-mt-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-4 pt-3 max-sm:grid-cols-1">
             <Labelled label="API base URL" htmlFor="m-base">
               <input id="m-base" className="field font-code text-[12.5px] text-text" placeholder={p?.api_base || "the provider's own"} spellCheck={false} {...register("api_base")} />
             </Labelled>
@@ -159,7 +161,7 @@ export function ModelPane() {
               For a server of your own that speaks the provider's API, such as a proxy or a model on another computer. Leave both empty to use the provider's.
             </Help>
           </div>
-        )}
+        </Reveal>
       </div>
     </div>
   );

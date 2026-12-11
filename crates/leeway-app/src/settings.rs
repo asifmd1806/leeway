@@ -117,8 +117,11 @@ pub struct Appearance {
     pub code_dark: String,
     /// Space between lines of chat text: `compact`, `normal` or `relaxed`.
     pub line_spacing: String,
-    /// Turn off the window's animations.
-    pub reduce_motion: bool,
+    /// The window's animations: `system` (on, unless the computer asks for less motion), `on` (reduce motion: no
+    /// animations) or `off` (animate even when the computer asks for less motion). Settings saved when this was a
+    /// tick box read `true` as `on` and `false` as `system`.
+    #[serde(deserialize_with = "motion_choice")]
+    pub reduce_motion: String,
     /// Darker text and stronger borders.
     pub high_contrast: bool,
     /// How many lines a terminal keeps above its screen to scroll back through (100 to 100,000).
@@ -129,6 +132,21 @@ pub struct Appearance {
 }
 
 const CODE_THEMES: &[&str] = &["mono", "quiet", "vivid", "contrast"];
+
+/// Reduce motion as saved now (`system`, `on`, `off`) or as it was saved when it was a tick box (`true`, `false`).
+fn motion_choice<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Ticked(bool),
+        Named(String),
+    }
+    Ok(match Saved::deserialize(d)? {
+        Saved::Ticked(true) => "on".into(),
+        Saved::Ticked(false) => "system".into(),
+        Saved::Named(s) => s,
+    })
+}
 
 /// The character sets a terminal can use (the window lists them with their names in Settings > Appearance).
 pub const TERMINAL_CHARSETS: &[&str] = &[
@@ -160,7 +178,7 @@ impl Default for Appearance {
             code_light: "mono".into(),
             code_dark: "mono".into(),
             line_spacing: "normal".into(),
-            reduce_motion: false,
+            reduce_motion: "system".into(),
             high_contrast: false,
             terminal_scrollback: 10_000,
             terminal_charset: "utf-8".into(),
@@ -191,7 +209,7 @@ impl Appearance {
             code_light: one_of(self.code_light, CODE_THEMES),
             code_dark: one_of(self.code_dark, CODE_THEMES),
             line_spacing: one_of(self.line_spacing, &["normal", "compact", "relaxed"]),
-            reduce_motion: self.reduce_motion,
+            reduce_motion: one_of(self.reduce_motion, &["system", "on", "off"]),
             high_contrast: self.high_contrast,
             terminal_scrollback: self.terminal_scrollback.clamp(100, 100_000),
             terminal_charset: one_of(self.terminal_charset.trim().to_ascii_lowercase(), TERMINAL_CHARSETS),
@@ -434,7 +452,7 @@ mod tests {
             code_light: "rainbow".into(),
             code_dark: "vivid".into(),
             line_spacing: "huge".into(),
-            reduce_motion: true,
+            reduce_motion: "always".into(),
             high_contrast: false,
             terminal_scrollback: 7,
             terminal_charset: " Shift_JIS ".into(),
@@ -450,7 +468,14 @@ mod tests {
         assert_eq!(a.code_size, 11);
         assert_eq!((a.code_light.as_str(), a.code_dark.as_str()), ("mono", "vivid"));
         assert_eq!(a.line_spacing, "normal");
-        assert!(a.reduce_motion);
+        assert_eq!(a.reduce_motion, "system");
+        // Reduce motion was a tick box: ticked is On, unticked follows the computer.
+        let old: Appearance = serde_json::from_str(r#"{"reduce_motion":true}"#).unwrap();
+        assert_eq!(old.reduce_motion, "on");
+        let old: Appearance = serde_json::from_str(r#"{"reduce_motion":false}"#).unwrap();
+        assert_eq!(old.reduce_motion, "system");
+        let new: Appearance = serde_json::from_str(r#"{"reduce_motion":"off"}"#).unwrap();
+        assert_eq!(new.normalized().reduce_motion, "off");
         // Older desktop.json files have no appearance or session choices and get the defaults.
         let s: DesktopSettings = serde_json::from_str(r#"{"provider":"openai","appearance":{"theme":"dark"}}"#).unwrap();
         assert_eq!(s.appearance, Appearance { theme: "dark".into(), ..Appearance::default() });

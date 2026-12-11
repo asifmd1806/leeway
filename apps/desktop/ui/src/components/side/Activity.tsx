@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { ResizeHandle } from "@/components/ui/resize-handle";
+import { Reveal } from "@/components/ui/reveal";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago, baseName, parentDir, pct, tokens, when } from "@/lib/format";
@@ -147,7 +148,9 @@ function Section({ id, title, count, children }: { id: string; title: string; co
         <span className="flex-1">{title}</span>
         {count != null && <span className="font-code text-[11.5px] font-normal text-text-3">{count}</span>}
       </button>
-      {open && <div className="flex flex-col px-4 pb-3">{children}</div>}
+      <Reveal open={open}>
+        <div className="flex flex-col px-4 pb-3">{children}</div>
+      </Reveal>
     </section>
   );
 }
@@ -382,7 +385,7 @@ function PieceList({ title, items, none }: { title: string; items: Piece[]; none
         <span className="flex-1">{title}</span>
         <Num>{items.length ? `${items.length} · ${tokens(total)}` : "none"}</Num>
       </button>
-      {open && (
+      <Reveal open={open}>
         <div className="pb-2 pl-[18px] pr-0.5">
           {!items.length && <Empty>{none}</Empty>}
           {[...items]
@@ -399,7 +402,7 @@ function PieceList({ title, items, none }: { title: string; items: Piece[]; none
               </div>
             ))}
         </div>
-      )}
+      </Reveal>
     </div>
   );
 }

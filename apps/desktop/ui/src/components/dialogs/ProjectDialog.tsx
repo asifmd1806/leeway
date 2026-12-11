@@ -16,6 +16,7 @@ import type { Catalog, Project } from "@/lib/types";
 import { call, refreshProjects, showPage, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { FormSelect } from "@/components/ui/select";
+import { useKept } from "@/lib/kept";
 
 // A project: a name, the working folder its sessions start in, the source folders the agent is told about (in the
 // order given; drag to reorder) and which workbenches its new sessions get.
@@ -44,12 +45,13 @@ export function toFolder(text: string) {
 }
 
 export function ProjectDialog() {
-  const dlg = useApp((s) => s.projectDialog);
+  const live = useApp((s) => s.projectDialog);
+  const dlg = useKept(live);
   const close = () => useApp.setState({ projectDialog: null });
   const p = dlg?.project || null;
   return (
     <Dialog
-      open={!!dlg}
+      open={!!live}
       onClose={close}
       title={p ? `Edit ${p.name}` : "New project"}
       footer={

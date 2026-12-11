@@ -5,6 +5,7 @@ import { Check, ChevronRight, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
+import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { ago, plural } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
@@ -142,42 +143,41 @@ export function Thread({ p, className }: { p: Placed; className?: string }) {
           Resolved by {by} · {plural(t.comments.length, "comment", "comments")}
         </button>
       )}
-      {open && (
-        <>
-          {p.place.state === "moved" && <div className="text-[11px] text-text-3">Moved here from line {t.anchor.start}</div>}
-          {t.comments.map((c) => (
-            <CommentRow key={c.id} threadId={t.id} c={c} />
-          ))}
-          {replying ? (
-            <CommentBox
-              placeholder="Reply"
-              submitLabel="Reply"
-              onCancel={() => setReplying(false)}
-              onSubmit={async (body) => {
-                if (await replyTo(t.id, body)) setReplying(false);
-              }}
-            />
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <Button size="sm" variant="outline" onClick={() => setReplying(true)}>
-                Reply
+      {/* Under the folded line, -mt-2 and pt-2 move the gap above inside, so it closes with the fold. */}
+      <Reveal open={open} className={cn("flex flex-col gap-2", resolved && "-mt-2 pt-2")}>
+        {p.place.state === "moved" && <div className="text-[11px] text-text-3">Moved here from line {t.anchor.start}</div>}
+        {t.comments.map((c) => (
+          <CommentRow key={c.id} threadId={t.id} c={c} />
+        ))}
+        {replying ? (
+          <CommentBox
+            placeholder="Reply"
+            submitLabel="Reply"
+            onCancel={() => setReplying(false)}
+            onSubmit={async (body) => {
+              if (await replyTo(t.id, body)) setReplying(false);
+            }}
+          />
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" variant="outline" onClick={() => setReplying(true)}>
+              Reply
+            </Button>
+            {resolved ? (
+              <Button size="sm" variant="ghost" onClick={() => void resolveThread(t.id, false)}>
+                <RotateCcw />
+                Reopen
               </Button>
-              {resolved ? (
-                <Button size="sm" variant="ghost" onClick={() => void resolveThread(t.id, false)}>
-                  <RotateCcw />
-                  Reopen
-                </Button>
-              ) : (
-                <Button size="sm" variant="ghost" onClick={() => void resolveThread(t.id, true)}>
-                  <Check />
-                  Resolve
-                </Button>
-              )}
-              {hasUnsent(t) && <span className="ml-auto text-[11px] text-text-3">Not sent to the agent yet</span>}
-            </div>
-          )}
-        </>
-      )}
+            ) : (
+              <Button size="sm" variant="ghost" onClick={() => void resolveThread(t.id, true)}>
+                <Check />
+                Resolve
+              </Button>
+            )}
+            {hasUnsent(t) && <span className="ml-auto text-[11px] text-text-3">Not sent to the agent yet</span>}
+          </div>
+        )}
+      </Reveal>
     </div>
   );
 }

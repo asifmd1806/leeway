@@ -295,7 +295,7 @@ function FileRow({ m, root }: { m: Mention; root: string | null }) {
 }
 
 const Panel = ({ children }: { children: React.ReactNode }) => (
-  <div className="absolute inset-x-0 bottom-full z-30 mb-2 flex max-h-[min(340px,45vh)] flex-col rounded-[12px] border border-border-strong bg-bg p-[5px] text-[13px] shadow-pop">
+  <div className="enter absolute inset-x-0 bottom-full z-30 mb-2 flex max-h-[min(340px,45vh)] flex-col rounded-[12px] border border-border-strong bg-bg p-[5px] text-[13px] shadow-pop">
     {children}
   </div>
 );

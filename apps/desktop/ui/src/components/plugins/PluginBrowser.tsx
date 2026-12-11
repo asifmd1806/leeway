@@ -425,7 +425,7 @@ function Part({ title, items }: { title: string; items?: string[] }) {
 function Field({ value, onChange, onEnter, placeholder, label }: { value: string; onChange: (v: string) => void; onEnter: () => void; placeholder: string; label: string }) {
   return (
     <input
-      className="field min-w-0 flex-1"
+      className="field w-full min-w-0 flex-1"
       value={value}
       autoFocus
       onChange={(e) => onChange(e.target.value)}

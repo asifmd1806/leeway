@@ -469,7 +469,13 @@ Its views:
   agent** starts a message asking the agent to plan one. A table's Status column shows each run's state with its
   mark (done, running, queued, failed), in canvases too.
 - **Papers**: every LaTeX paper in the project folder (a `.tex` file with `\documentclass`, up to three folders
-  deep), newest first.
+  deep), newest first, with when its PDF was last built.
+- **The paper editor**: a `.tex` file opened from Files in a Research session (on this computer) gets **Source**,
+  **Split** and **Preview** in its header, a line on the last build ("Built 3 s ago · 1 warning") and **Build**.
+  Split shows the built PDF beside the source in the [PDF viewer](artifacts.md#pdf-viewer) (under it in a narrow
+  panel). The build's errors and warnings are listed under the source; a click goes to the line, or opens the file
+  it is in. Saving builds again while the PDF shows. Typing in `\cite{` lists the library's papers by key, title
+  and authors ("From your library"); Enter or Tab puts the key in.
 
 The library is kept in `~/.leeway/library`: `library.json` (each paper's details, its BibTeX key and the projects
 that pinned it), `pdfs/<id>.pdf` and `notes/<id>.json` (the person's notes and highlights). The agent reaches it
@@ -499,6 +505,20 @@ the canvas's ids, versions and `by`. The agent reaches them with five tools, in 
 | `experiment_set_status` | Sets its status, and a note and the runs done of how many. |
 
 A plan block isn't allowed on an experiment's page (a plan is one chat's).
+
+Papers are built with [Tectonic](https://tectonic-typesetting.github.io) 0.17.0, which isn't shipped with Leeway:
+the first build downloads it from its GitHub release, checks it against the release's SHA-256, and keeps it in
+`~/.leeway/tools/tectonic/0.17.0/`. Tectonic then downloads the TeX files a paper needs the first time it uses them,
+and keeps them in its own cache, so the first build takes a minute or two. Set `LEEWAY_TECTONIC` to use a `tectonic`
+you installed, or `LEEWAY_TECTONIC_URL` to download the release files from somewhere else. A build starts from the
+paper's root: the file itself when it has `\documentclass`, else the file a `% !TEX root = ...` line names, else a
+`.tex` file with `\documentclass` in its folder or the folders above it, `main.tex` first. The PDF is written next to
+the root. Before each build, the `.bib` file the paper names (`\bibliography{...}` or `\addbibresource{...}`) gets
+the library's BibTeX for each key the paper cites that the file doesn't have yet; what's already in the file stays as
+it is. A key in neither is a warning. Shell escape stays off. The agent builds with `paper_build`, which takes any
+`.tex` file of the paper and answers whether it built, the errors and warnings with their file and line, where the
+PDF is and, when it failed, the end of Tectonic's output. It runs Tectonic in the session's sandbox, so the
+sandbox's network setting applies to the TeX files a first build downloads.
 
 ## The security workbench
 

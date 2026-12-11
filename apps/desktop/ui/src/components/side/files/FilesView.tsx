@@ -4,6 +4,8 @@
 // panel's left edge, or press Widen, for more room.
 
 import { PdfView } from "@/components/pdf/PdfView";
+import { PaperBar, PaperBody, saveAndBuild } from "@/components/research/PaperEditor";
+import { isTex, useResearch } from "@/store/paper";
 import {
   ChevronDown,
   ChevronRight,
@@ -275,6 +277,9 @@ export function FileView({ doc }: { doc: Doc }) {
   const pdf = /\.pdf$/i.test(name) && doc.text == null;
   const parent = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : "";
   const local = root?.host === "local";
+  // A LaTeX paper in a Research session: Source, Split and Preview, and Build (on this computer's folders).
+  const research = useResearch();
+  const paper = research && local && isTex(name) && doc.text != null;
   const folder = root ? (parent ? `${root.label.replace(/[\\/]$/, "")}/${parent}` : root.label) : "";
   const status = doc.saving ? "Saving…" : dirty ? "Unsaved" : null;
   return (
@@ -296,11 +301,12 @@ export function FileView({ doc }: { doc: Doc }) {
         )}
         {doc.text != null && (
           <Tip label={`Save (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}S)`}>
-            <Button size="sm" variant={dirty ? "primary" : "outline"} disabled={!dirty || doc.saving} onClick={() => void save(doc.key)}>
+            <Button size="sm" variant={dirty ? "primary" : "outline"} disabled={!dirty || doc.saving} onClick={() => void (paper ? saveAndBuild(doc) : save(doc.key))}>
               Save
             </Button>
           </Tip>
         )}
+        {paper && <PaperBar doc={doc} />}
         {md && doc.text != null && (
           <Tip label={preview ? "Hide the preview" : "Preview"}>
             <Button
@@ -334,6 +340,8 @@ export function FileView({ doc }: { doc: Doc }) {
           <PdfView source={{ kind: "file", root: doc.root, path: doc.path }} title={name} />
         ) : doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
+        ) : paper ? (
+          <PaperBody doc={doc} />
         ) : (
           // Side by side when the panel is wide; in a narrow panel the preview goes under the editor.
           <div className="@container h-full min-h-0">

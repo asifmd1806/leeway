@@ -6,6 +6,8 @@
 //
 // Keys: Tab and Shift+Tab indent and outdent (the selected lines, when several are selected), Enter keeps the
 // line's indent, Ctrl/Cmd+/ comments lines out and in, Ctrl/Cmd+S saves, Esc leaves the editor so Tab moves on.
+// An editor given `complete` shows what it offers under the caret as the person types (a LaTeX paper's `\cite{`
+// keys): Up and Down pick, Enter or Tab puts it in, Esc closes the list.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Highlighter, languageOf, type Tok } from "@/lib/syntax";
@@ -21,6 +23,16 @@ interface Props {
   onSave?: () => void;
   readOnly?: boolean;
   label: string;
+  // What to offer at the caret: the text it replaces starts at `from`.
+  complete?: (text: string, caret: number) => Completion | null;
+  // Put the caret at the start of this line (1-based) when `n` changes.
+  jump?: { line: number; n: number };
+}
+
+export interface Completion {
+  from: number;
+  title?: string;
+  items: { value: string; label: string; detail?: string }[];
 }
 
 // How wide one character is and how tall a line, in the code font at its size.
@@ -79,13 +91,14 @@ function detectIndent(text: string, path: string): string {
   return /\.(go)$/i.test(path) || /makefile$/i.test(path) ? "\t" : /\.(rs|py|java|kt|c|h|cpp|cs|swift)$/i.test(path) ? "    " : "  ";
 }
 
-export function CodeEditor({ path, value, onChange, onSave, readOnly, label }: Props) {
+export function CodeEditor({ path, value, onChange, onSave, readOnly, label, complete, jump }: Props) {
   const { cw, lh, size } = useMetrics();
   const scroller = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
   const [caretLine, setCaretLine] = useState(0);
   const [focused, setFocused] = useState(false);
+  const [offer, setOffer] = useState<(Completion & { at: number; pick: number }) | null>(null);
 
   const lang = useMemo(() => languageOf(path), [path]);
   const hl = useMemo(() => new Highlighter(lang), [lang]);
@@ -125,6 +138,37 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label }: P
     area.current?.setSelectionRange(0, 0);
     setCaretLine(0);
   }, [path]);
+
+  // Go to a line when asked (a build's error).
+  useEffect(() => {
+    const ta = area.current;
+    if (!jump || !ta) return;
+    const ls = ta.value.split("\n");
+    const line = Math.min(Math.max(1, jump.line), ls.length) - 1;
+    const at = ls.slice(0, line).reduce((n, l) => n + l.length + 1, 0);
+    ta.focus();
+    ta.setSelectionRange(at, at);
+    requestAnimationFrame(() => {
+      follow();
+      const el = scroller.current;
+      if (el) el.scrollTop = Math.max(0, PAD + line * lh - el.clientHeight / 3);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump?.n]);
+
+  // What `complete` offers at the caret now, or nothing.
+  const offerAt = (ta: HTMLTextAreaElement) => {
+    if (!complete || readOnly || ta.selectionStart !== ta.selectionEnd) return setOffer(null);
+    const c = complete(ta.value, ta.selectionStart);
+    setOffer(c && c.items.length ? { ...c, at: ta.selectionStart, pick: 0 } : null);
+  };
+
+  const take = (value: string) => {
+    const ta = area.current;
+    if (!ta || !offer) return;
+    setOffer(null);
+    insert(value, offer.from, ta.selectionStart);
+  };
 
   // Scroll the caret into view and note its line, after a key, a click or an edit.
   const follow = useCallback(() => {
@@ -175,6 +219,24 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label }: P
       e.preventDefault();
       onSave?.();
       return;
+    }
+    if (offer && !e.nativeEvent.isComposing) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const n = offer.items.length;
+        setOffer({ ...offer, pick: (offer.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n });
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !mod && !e.shiftKey) {
+        e.preventDefault();
+        take(offer.items[offer.pick].value);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOffer(null);
+        return;
+      }
     }
     if (e.key === "Escape") {
       ta.blur();
@@ -289,19 +351,56 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label }: P
             autoCapitalize="off"
             autoComplete="off"
             autoCorrect="off"
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              onChange(e.target.value);
+              offerAt(e.target);
+            }}
             onKeyDown={onKey}
-            onSelect={() => requestAnimationFrame(follow)}
+            onSelect={(e) => {
+              requestAnimationFrame(follow);
+              if (offer && e.currentTarget.selectionStart !== offer.at) offerAt(e.currentTarget);
+            }}
             onFocus={() => {
               setFocused(true);
               requestAnimationFrame(follow);
             }}
-            onBlur={() => setFocused(false)}
+            onBlur={() => {
+              setFocused(false);
+              setOffer(null);
+            }}
             className="editor-input absolute inset-0 m-0 block resize-none overflow-hidden whitespace-pre border-0 bg-transparent outline-none"
             style={{ font: "inherit", ...font, padding: PAD, width: "100%", height: "100%" }}
           />
+          {offer && <Offer offer={offer} top={PAD + (value.slice(0, offer.from).split("\n").length) * lh + 2} left={PAD + cols(value.slice(value.lastIndexOf("\n", offer.from - 1) + 1, offer.from)) * cw} onTake={take} />}
         </div>
       </div>
+    </div>
+  );
+}
+
+// What `complete` offers, under the caret. Pressing an item puts it in (the textarea keeps the focus).
+function Offer({ offer, top, left, onTake }: { offer: Completion & { pick: number }; top: number; left: number; onTake: (v: string) => void }) {
+  return (
+    <div
+      role="listbox"
+      aria-label={offer.title || "Suggestions"}
+      className="absolute z-[3] w-[min(420px,80vw)] overflow-hidden rounded-md border border-border-strong bg-bg p-[5px] font-ui text-[12.5px] shadow-pop"
+      style={{ top, left: Math.max(0, left - 8) }}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {offer.title && <div className="px-2.5 pt-2 pb-1 text-[10.5px] font-semibold tracking-wide text-text-3 uppercase">{offer.title}</div>}
+      {offer.items.map((it, i) => (
+        <div
+          key={it.value}
+          role="option"
+          aria-selected={i === offer.pick}
+          className={`cursor-pointer rounded-sm px-2.5 py-1.5 ${i === offer.pick ? "bg-surface-2" : ""}`}
+          onClick={() => onTake(it.value)}
+        >
+          <div className="truncate font-code text-text">{it.label}</div>
+          {it.detail && <div className="truncate text-[11.5px] text-text-3">{it.detail}</div>}
+        </div>
+      ))}
     </div>
   );
 }

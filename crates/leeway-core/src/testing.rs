@@ -13,6 +13,8 @@ pub struct ScriptedProvider {
     pub sent: Arc<Mutex<Vec<Vec<Item>>>>,
     /// The system prompt of the last request.
     pub last_system: Arc<Mutex<String>>,
+    /// The config of every request, in order.
+    pub configs: Arc<Mutex<Vec<crate::Config>>>,
 }
 
 impl ScriptedProvider {
@@ -38,6 +40,7 @@ impl Provider for ScriptedProvider {
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
         self.sent.lock().expect("lock").push(req.items.to_vec());
         *self.last_system.lock().expect("lock") = req.system.to_string();
+        self.configs.lock().expect("lock").push(req.config.clone());
         self.script
             .lock()
             .expect("lock")

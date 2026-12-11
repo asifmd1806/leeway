@@ -1,6 +1,7 @@
 //! Memory: a folder of notes that lasts across sessions.
 //!
-//! The model is told where the folder is (`~/.leeway/memory` unless `memory_dir` says otherwise) and the `MEMORY.md`
+//! The model is told where the folder is (`~/.leeway/memory` unless `memory_dir` says otherwise; a project's chats use
+//! the project's own folder, `~/.leeway/projects/ID/memory`) and the `MEMORY.md`
 //! in it is read into the first message of every session, like an `AGENTS.md`. What goes in the folder, and how it is
 //! organised, is up to the model and the person; the harness only reads `MEMORY.md` and notes which files each
 //! session's tool calls created, changed or removed, so a display can show a session's memory. `"memory": false`

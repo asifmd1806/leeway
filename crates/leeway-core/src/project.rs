@@ -165,10 +165,20 @@ pub struct Project {
 }
 
 impl Project {
-    /// Hand a session of this project its MCP servers and plugins (see `Config::project_mcp_servers`).
+    /// Hand a session of this project its MCP servers, plugins and memory folder (see `Config::project_mcp_servers`).
     pub fn apply(&self, config: &mut crate::Config) {
         config.project_mcp_servers = self.mcp_servers.clone();
         config.project_plugins = self.plugins.clone();
+        if let Some(dir) = self.memory_dir() {
+            config.memory_dir = Some(dir);
+        }
+    }
+
+    /// The project's own memory folder, `~/.leeway/projects/ID/memory`: its chats read and keep notes there, apart
+    /// from other projects'. None for an id that isn't a plain name (never made by Leeway).
+    pub fn memory_dir(&self) -> Option<PathBuf> {
+        let plain = !self.id.is_empty() && self.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        plain.then(|| crate::config::home().join("projects").join(&self.id).join("memory"))
     }
 
     /// The local source folders, for a session's `source_dirs`.
@@ -864,6 +874,8 @@ mod tests {
         assert_eq!(all["gh"]["command"], "npx");
         assert!(all.contains_key("other"));
         assert_eq!(config.project_plugins, p.plugins);
+        // Its chats keep memory in the project's own folder.
+        assert_eq!(config.memory_folder(), Some(crate::config::home().join("projects").join(&p.id).join("memory")));
         // Never written into a session's own config.
         let saved = serde_json::to_value(&config).unwrap();
         assert!(saved.get("project_mcp_servers").is_none() && saved.get("project_plugins").is_none());

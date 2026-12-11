@@ -29,6 +29,7 @@ below print information, sign in, or start a server.
 | `--plugin <NAME>` | Enable a plugin, compiled in or from a plugin folder. Repeatable. `leeway plugins` lists them. |
 | `--no-project-files` | Leave out the project's `AGENTS.md`, project skills and project plugin folders. |
 | `--plain` | Use the line-by-line display instead of the full-screen one. |
+| `--debug` | Write debug lines to the [app log](sessions.md#the-app-log) too, not only info, warnings and errors. Works with any command. |
 | `-h`, `--help` | Print help. |
 | `-V`, `--version` | Print the version. |
 

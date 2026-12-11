@@ -160,8 +160,9 @@ or `session`.
 
 - Saved keys, environment variables whose names end in `_KEY`, `_TOKEN`, `_SECRET`, `_PASSWORD` or `_PASSPHRASE`,
   and common token shapes (`sk-…`, `Bearer …`, `ghp_…`) are taken out before a line is written.
-- The level is `info`; Settings > Logs & telemetry changes it, or `LEEWAY_LOG` (the same syntax as `RUST_LOG`,
-  such as `LEEWAY_LOG=debug` or `LEEWAY_LOG=info,mcp=debug`), which wins.
+- The level is `info`. Starting Leeway with `--debug` (the CLI, `leeway serve` or the desktop app) writes debug lines
+  too, and `LEEWAY_LOG` (the same syntax as `RUST_LOG`, such as `LEEWAY_LOG=debug` or `LEEWAY_LOG=info,mcp=debug`)
+  wins over both.
 - Files are kept 14 days unless Settings says otherwise, and the folder is held under 100 MB.
 - The CLI and `leeway serve` still print warnings and errors on standard error as before.
 - `leeway logs` reads it; Settings > Logs & telemetry opens the folder.

@@ -77,6 +77,9 @@ struct Cli {
     /// Use the line-by-line display instead of the full-screen one (also when stdin or stdout isn't a terminal).
     #[arg(long)]
     plain: bool,
+    /// Write debug lines to the app log (~/.leeway/logs) too, not only info, warnings and errors.
+    #[arg(long, global = true)]
+    debug: bool,
     #[command(subcommand)]
     command: Option<Cmd>,
 }
@@ -782,7 +785,7 @@ fn main() {
     };
     // Reading the log doesn't add to it.
     if !matches!(cli.command, Some(Cmd::Logs { .. })) {
-        leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).logs.start_log(app, true);
+        leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).logs.start_log(app, true, cli.debug);
     }
     let code = match run(cli) {
         Ok(c) => c,

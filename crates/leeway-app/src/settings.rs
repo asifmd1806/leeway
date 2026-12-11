@@ -66,41 +66,39 @@ pub struct DesktopSettings {
     /// Where a Markdown preview shows (Settings > Workbenches) and whether a new canvas opens the side panel
     /// (Settings > Session). Only the window reads it.
     pub panels: PanelPrefs,
-    /// The app log (Settings > Logs & telemetry): its level and how many days of files are kept. The CLI, the
-    /// scheduler and `leeway serve` read it too.
+    /// Settings > Logs & telemetry: how many days of app log files are kept, and whether sessions keep traces. The
+    /// CLI, the scheduler and `leeway serve` read it too.
     pub logs: LogPrefs,
 }
 
-/// The app log's settings (see [`leeway_log`]).
+/// Settings > Logs & telemetry (see [`leeway_log`]). The log's level isn't a setting: it is `info`, or `debug` when
+/// the program is started with `--debug` (or `LEEWAY_LOG` says otherwise).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LogPrefs {
-    /// error, warn, info, debug or trace.
-    pub level: String,
     /// Days of log files kept.
     pub keep_days: u32,
+    /// Whether sessions keep traces (what the model and tools did, step by step). Off until the person turns it on.
+    pub traces: bool,
 }
 
 impl Default for LogPrefs {
     fn default() -> LogPrefs {
-        LogPrefs { level: "info".into(), keep_days: leeway_log::KEEP_DAYS }
+        LogPrefs { keep_days: leeway_log::KEEP_DAYS, traces: false }
     }
 }
 
 impl LogPrefs {
     pub fn normalized(mut self) -> LogPrefs {
-        if !leeway_log::LEVELS.contains(&self.level.as_str()) {
-            self.level = "info".into();
-        }
         self.keep_days = self.keep_days.clamp(1, 365);
         self
     }
 
-    /// Start the app log of the program `app` with these settings.
-    pub fn start_log(&self, app: &str, stderr: bool) {
+    /// Start the app log of the program `app` with these settings, at `debug` when it was started with `--debug`.
+    pub fn start_log(&self, app: &str, stderr: bool, debug: bool) {
         leeway_log::init(leeway_log::Options {
             app: app.into(),
-            level: Some(self.level.clone()),
+            level: Some(if debug { "debug" } else { "info" }.into()),
             keep_days: Some(self.keep_days),
             stderr,
         });

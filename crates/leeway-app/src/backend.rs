@@ -981,7 +981,6 @@ impl Backend {
             }
         }
         s.save(&home()).map_err(err)?;
-        leeway_log::set_level(&s.logs.level)?;
         leeway_log::set_keep_days(s.logs.keep_days);
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
@@ -1573,6 +1572,7 @@ impl Backend {
         match level {
             "error" => tracing::error!(target: "ui", place = %place, "{message}"),
             "warn" => tracing::warn!(target: "ui", place = %place, "{message}"),
+            "debug" => tracing::debug!(target: "ui", place = %place, "{message}"),
             _ => tracing::info!(target: "ui", place = %place, "{message}"),
         }
     }

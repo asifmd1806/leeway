@@ -1,5 +1,5 @@
-// Settings > Logs & telemetry: the app log's level and how long its files are kept, and where they are.
-// Labels and controls only.
+// Settings > Logs & telemetry: whether sessions keep traces, how long app log files are kept, and where they are.
+// Labels and controls only. The log's level isn't here: it is info, or debug when Leeway is started with --debug.
 import { FolderOpen, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormSelect } from "@/components/ui/select";
@@ -8,7 +8,7 @@ import { CAN_OPEN_FOLDERS, invoke } from "@/lib/transport";
 import { useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import type { Form } from "./form";
-import { SegmentedField, Setting } from "./parts";
+import { Check, Setting } from "./parts";
 
 export function LogsPane() {
   const dir = useApp((s) => s.info?.logs_dir) ?? "";
@@ -25,18 +25,8 @@ export function LogsPane() {
   };
   return (
     <div>
-      <Setting label="Log level">
-        <SegmentedField<Form["log_level"]>
-          name="log_level"
-          label="Log level"
-          options={[
-            { value: "error", label: "Errors" },
-            { value: "warn", label: "Warnings" },
-            { value: "info", label: "Info" },
-            { value: "debug", label: "Debug" },
-            { value: "trace", label: "Trace" },
-          ]}
-        />
+      <Setting label="Traces">
+        <Check name="traces">Keep a trace of each session</Check>
       </Setting>
       <Setting label="Keep logs for" htmlFor="s-log-keep">
         <FormSelect<Form>

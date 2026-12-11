@@ -5,7 +5,8 @@
 //!   `workbench`, `hook`, `ui`, `panic`) and fields such as `server` or `session`.
 //! - Every line goes through [`redact`] before it is written: saved keys, secret-looking environment variables and
 //!   common token shapes are taken out.
-//! - The level is `info` unless `LEEWAY_LOG` (the same syntax as `RUST_LOG`) or the saved setting says otherwise.
+//! - The level is `info`, or `debug` when the program is started with `--debug`; `LEEWAY_LOG` (the same syntax as
+//!   `RUST_LOG`) wins over both.
 //! - Files older than the kept number of days (14 unless set) are removed, and the folder is held under 100 MB.
 //! - Warnings and errors are also printed on standard error as `leeway: MESSAGE`, as they were before there was a log.
 //!
@@ -24,7 +25,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{reload, Layer, Registry};
 
-/// The levels the settings offer, quietest first.
+/// The levels, quietest first.
 pub const LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
 /// How long log files are kept unless set.
 pub const KEEP_DAYS: u32 = 14;
@@ -36,7 +37,8 @@ pub const MAX_BYTES: u64 = 100 * 1024 * 1024;
 pub struct Options {
     /// Which program this is: cli, desktop, serve, relay, scheduler. Written on the first line of each start.
     pub app: String,
-    /// The saved level (error, warn, info, debug, trace); `LEEWAY_LOG` wins over it.
+    /// The level (error, warn, info, debug, trace), `info` unless the program was started with `--debug`;
+    /// `LEEWAY_LOG` wins over it.
     pub level: Option<String>,
     /// The saved number of days to keep files.
     pub keep_days: Option<u32>,
@@ -97,7 +99,7 @@ pub fn init_in(dir: PathBuf, opts: Options) {
     }
 }
 
-/// Change the level while running (from Settings). `LEEWAY_LOG`, when set, still wins.
+/// Change the level while running. `LEEWAY_LOG`, when set, still wins.
 pub fn set_level(level: &str) -> Result<(), String> {
     if !LEVELS.contains(&level) {
         return Err(format!("{level}: the log level is one of {}", LEVELS.join(", ")));

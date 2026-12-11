@@ -303,8 +303,9 @@ words. See [The `review` view](workbenches.md#review).
 
 ## Logs
 
-**Settings > Logs & telemetry** sets the [app log](sessions.md#the-app-log)'s level (Errors, Warnings, Info, Debug,
-Trace) and how many days of files are kept, and opens its folder (the web app copies the folder's path instead).
+**Settings > Logs & telemetry** turns session traces on or off (off until you turn them on), sets how many days of
+[app log](sessions.md#the-app-log) files are kept, and opens their folder (the web app copies the folder's path
+instead). The log is kept at info; start the app with `--debug` for debug lines too.
 Since the desktop app has no terminal, what it runs into (an MCP server that didn't start, a crash, an error in the
 window itself) is kept there.
 

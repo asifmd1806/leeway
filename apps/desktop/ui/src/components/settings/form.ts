@@ -69,8 +69,8 @@ export const schema = z.object({
   preview: z.enum(["side", "tab"]),
   canvas_open: z.boolean(),
   // Settings > Logs & telemetry.
-  log_level: z.enum(["error", "warn", "info", "debug", "trace"]),
   log_keep: z.enum(["3", "7", "14", "30", "90"]),
+  traces: z.boolean(),
 });
 
 export const TIERS: { id: TierName; label: string; help: string }[] = [
@@ -216,12 +216,10 @@ export function fromInfo(info: AppInfo): Form {
     art_images: s.artifacts?.images !== false,
     preview: s.panels?.preview === "tab" ? "tab" : "side",
     canvas_open: s.panels?.open_canvas !== false,
-    log_level: LOG_LEVELS.includes(s.logs?.level as Form["log_level"]) ? (s.logs!.level as Form["log_level"]) : "info",
     log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days)) ? String(s.logs?.keep_days) : "14") as Form["log_keep"],
+    traces: !!s.logs?.traces,
   };
 }
-
-const LOG_LEVELS: Form["log_level"][] = ["error", "warn", "info", "debug", "trace"];
 
 // The tiers as settings keep them; undefined leaves config.json's tiers in charge.
 export function tiersFrom(saved: Settings, f: Form): Settings["model_tiers"] {
@@ -291,7 +289,7 @@ export function toSettings(saved: Settings, f: Form): Settings {
     sandbox: sandboxFrom(f),
     artifacts: artifactsFrom(f),
     panels: panelsFrom(f),
-    logs: { level: f.log_level, keep_days: parseInt(f.log_keep, 10) || 14 },
+    logs: { keep_days: parseInt(f.log_keep, 10) || 14, traces: !!f.traces },
   };
 }
 

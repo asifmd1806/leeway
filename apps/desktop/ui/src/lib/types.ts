@@ -129,10 +129,10 @@ export interface Settings {
   [k: string]: unknown;
 }
 
-// The app log (Settings > Logs & telemetry): its level and how many days of files are kept.
+// Settings > Logs & telemetry: how many days of app log files are kept, and whether sessions keep traces.
 export interface LogPrefs {
-  level: "error" | "warn" | "info" | "debug" | "trace";
   keep_days: number;
+  traces: boolean;
 }
 
 // Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own.

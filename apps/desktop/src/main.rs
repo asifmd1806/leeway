@@ -623,8 +623,10 @@ fn review_send(backend: State<'_, Backend>, workdir: Option<String>, threads: Op
 fn main() {
     // `ssh` runs this program to ask for a host's password (see leeway_app::secrets): answer and exit.
     leeway_app::secrets::askpass_if_asked();
-    // What the app runs into (servers that didn't start, crashes) goes to ~/.leeway/logs, since there's no terminal.
-    leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).logs.start_log("desktop", false);
+    // What the app runs into (servers that didn't start, crashes) goes to ~/.leeway/logs, since there's no terminal;
+    // started with --debug, debug lines go there too.
+    let debug = std::env::args().skip(1).any(|a| a == "--debug");
+    leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).logs.start_log("desktop", false, debug);
     // An app opened from Finder or the Dock gets a bare PATH (/usr/bin:/bin:/usr/sbin:/sbin), so the agent's bash
     // would miss Homebrew, cargo and the rest. Take PATH from the person's login shell, before any thread starts.
     #[cfg(target_os = "macos")]

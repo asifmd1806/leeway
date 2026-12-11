@@ -9,8 +9,8 @@
 //! ```
 //!
 //! A file gets here three ways: the model saves it with [`SAVE`]; it is picked up after a batch of tool calls when
-//! it is a media file the batch made in the working folder or the session's `tmp/` folder ([`capture`]); or the
-//! person saves it from the app. The model finds artifacts with [`LIST`] and looks at them with [`READ`], which shows
+//! the batch made a media file, or created a new document, in the working folder or the session's `tmp/` folder
+//! ([`capture`]); or the person saves it from the app. The model finds artifacts with [`LIST`] and looks at them with [`READ`], which shows
 //! it images.
 //!
 //! An artifact's id comes from its content, so the same file saved twice is one artifact.
@@ -85,10 +85,25 @@ impl Kind {
         })
     }
 
-    /// Media made by a batch of tool calls is picked up by [`capture`]; other files only when saved.
+    /// Media a batch of tool calls made or changed is picked up by [`capture`].
     pub fn is_media(&self) -> bool {
         matches!(self, Kind::Image | Kind::Video | Kind::Audio | Kind::Pdf)
     }
+}
+
+/// Documents: picked up by [`capture`] when a batch of tool calls creates one. Editing one that was already there
+/// doesn't make it an artifact, so the project's own README or docs don't become artifacts when the agent edits them.
+pub fn is_document(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+    DOC_EXTS.contains(&ext.as_str())
+}
+
+/// Plain text and logs aren't here: commands write them as throwaway output all the time.
+const DOC_EXTS: [&str; 14] = ["md", "markdown", "csv", "tsv", "html", "htm", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub"];
+
+/// Whether an artifact's file is text the app can show as it is (Markdown is rendered).
+pub fn is_text(mime: &str) -> bool {
+    (mime.starts_with("text/") && !mime.starts_with("text/html")) || mime.starts_with("application/json")
 }
 
 /// How an artifact got here.
@@ -399,8 +414,9 @@ pub fn mime_of(ext: &str) -> &'static str {
         "pdf" => "application/pdf",
         "html" | "htm" => "text/html; charset=utf-8",
         "txt" | "log" => "text/plain; charset=utf-8",
-        "md" => "text/markdown; charset=utf-8",
+        "md" | "markdown" => "text/markdown; charset=utf-8",
         "csv" => "text/csv; charset=utf-8",
+        "tsv" => "text/tab-separated-values; charset=utf-8",
         "json" => "application/json",
         _ => "application/octet-stream",
     }
@@ -503,12 +519,9 @@ pub fn image_size(path: &Path) -> Option<(u32, u32)> {
 
 // ---- picking up what tool calls made -----------------------------------------------------------------------------
 
-/// Media files under `roots` changed at or after `since` (less two seconds, for file systems that keep times to the
-/// second), newest last. Hidden folders and build or dependency folders ([`SKIP_DIRS`]) are skipped, and the walk
-/// stops after [`SCAN_LIMIT`] entries.
-pub fn changed_media(roots: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
-    let since = since.checked_sub(Duration::from_secs(2)).unwrap_or(since);
-    let mut found: Vec<(SystemTime, PathBuf)> = vec![];
+/// Walk the files under `roots` that `keep` wants, with when each was last changed. Hidden folders and build or
+/// dependency folders ([`SKIP_DIRS`]) are skipped, and the walk stops after [`SCAN_LIMIT`] entries.
+fn walk(roots: &[PathBuf], keep: impl Fn(&Path) -> bool, mut found: impl FnMut(PathBuf, Option<SystemTime>)) {
     let mut seen = 0usize;
     let mut stack: Vec<(PathBuf, usize)> = roots.iter().filter(|r| r.is_dir()).map(|r| (r.clone(), 0)).collect();
     while let Some((d, depth)) = stack.pop() {
@@ -516,7 +529,7 @@ pub fn changed_media(roots: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
         for e in rd.flatten() {
             seen += 1;
             if seen > SCAN_LIMIT {
-                break;
+                return;
             }
             let name = e.file_name();
             let name = name.to_string_lossy();
@@ -525,26 +538,60 @@ pub fn changed_media(roots: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
                 if depth < SCAN_DEPTH && !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_ref()) {
                     stack.push((e.path(), depth + 1));
                 }
-            } else if ft.is_file() && kind_of(Path::new(name.as_ref())).is_media() {
-                if let Some(m) = e.metadata().ok().and_then(|m| m.modified().ok()).filter(|m| *m >= since) {
-                    found.push((m, e.path()));
-                }
+            } else if ft.is_file() && keep(Path::new(name.as_ref())) {
+                found(e.path(), e.metadata().ok().and_then(|m| m.modified().ok()));
             }
         }
     }
+}
+
+/// Media files under `roots` changed at or after `since` (less two seconds, for file systems that keep times to the
+/// second), newest last.
+pub fn changed_media(roots: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
+    let since = since.checked_sub(Duration::from_secs(2)).unwrap_or(since);
+    let mut found: Vec<(SystemTime, PathBuf)> = vec![];
+    walk(roots, |p| kind_of(p).is_media(), |p, m| {
+        if let Some(m) = m.filter(|m| *m >= since) {
+            found.push((m, p));
+        }
+    });
     found.sort();
     found.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Keep as artifacts the media files a batch of tool calls made in `roots` since `since`. Returns the new ones.
-pub fn capture(session_dir: &Path, roots: &[PathBuf], since: SystemTime, opts: &Add) -> Vec<Entry> {
+/// The documents ([`is_document`]) under `roots` now, so [`capture`] can tell which ones a batch created.
+pub fn documents(roots: &[PathBuf]) -> std::collections::HashSet<PathBuf> {
+    let mut out = std::collections::HashSet::new();
+    walk(roots, is_document, |p, _| {
+        out.insert(p);
+    });
+    out
+}
+
+/// Keep as artifacts what a batch of tool calls made in `roots` since `since`: media it made or changed, and
+/// documents that weren't there before it (`docs_before`, from [`documents`]). Returns the new artifacts and the
+/// documents there now, to compare the next batch with.
+pub fn capture(
+    session_dir: &Path,
+    roots: &[PathBuf],
+    since: SystemTime,
+    docs_before: &std::collections::HashSet<PathBuf>,
+    opts: &Add,
+) -> (Vec<Entry>, std::collections::HashSet<PathBuf>) {
+    let docs_now = documents(roots);
+    let mut new_docs: Vec<(SystemTime, PathBuf)> = docs_now
+        .iter()
+        .filter(|p| !docs_before.contains(*p))
+        .map(|p| (std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(since), p.clone()))
+        .collect();
+    new_docs.sort();
     let mut out = vec![];
-    for p in changed_media(roots, since).into_iter().take(50) {
+    for p in changed_media(roots, since).into_iter().chain(new_docs.into_iter().map(|(_, p)| p)).take(50) {
         if let Ok((e, true)) = add(session_dir, &p, opts) {
             out.push(e);
         }
     }
-    out
+    (out, docs_now)
 }
 
 /// The images the model asked to see with [`READ`] since the last call, removed from where they waited.
@@ -607,8 +654,9 @@ impl Tool for SaveTool {
                 "Keep a file as an artifact of this chat: the person sees it in the app (images, video and audio \
                  play there, PDFs open in a viewer) and it stays with the chat. Use it for results worth showing: a \
                  screenshot, a recording, a chart, a rendered page, a report. Images, video, audio and PDFs you make \
-                 in the working folder or in {scratch} are kept on their own after each tool call; save them here to \
-                 give them a title. Put screenshots and other throwaway media in {scratch}, so they stay out of the \
+                 or change, and new documents (Markdown, CSV, HTML, office files) you create, in the working \
+                 folder or in {scratch} are kept on their own after each tool call; save them here to give them a \
+                 title, and save any other file the person should see. Put screenshots and other throwaway media in {scratch}, so they stay out of the \
                  project. Returns the artifact's id."
             ),
             parameters: json!({
@@ -845,24 +893,32 @@ mod tests {
     }
 
     #[test]
-    fn captures_new_media_only() {
+    fn captures_new_media_and_new_documents() {
         let s = tempfile::tempdir().unwrap();
         let w = tempfile::tempdir().unwrap();
+        let roots = [w.path().to_path_buf()];
         std::fs::write(w.path().join("old.png"), png(1, 1)).unwrap();
         let old = SystemTime::now() - Duration::from_secs(60);
         let f = std::fs::File::options().write(true).open(w.path().join("old.png")).unwrap();
         f.set_modified(old).unwrap();
+        std::fs::write(w.path().join("README.md"), b"# Project").unwrap();
+        let before = documents(&roots);
         let since = SystemTime::now();
         std::fs::create_dir_all(w.path().join("node_modules/x")).unwrap();
         std::fs::write(w.path().join("node_modules/x/icon.png"), png(2, 2)).unwrap();
+        std::fs::write(w.path().join("node_modules/x/notes.md"), b"dep").unwrap();
         std::fs::create_dir_all(w.path().join("out2/deep")).unwrap();
         std::fs::write(w.path().join("out2/deep/run.webm"), b"webm").unwrap();
-        std::fs::write(w.path().join("notes.txt"), b"text").unwrap();
-        let got = capture(s.path(), &[w.path().to_path_buf()], since, &opts(How::Auto));
+        // An edit to a document that was there isn't picked up; a new one is; code never is.
+        std::fs::write(w.path().join("README.md"), b"# Project, edited").unwrap();
+        std::fs::write(w.path().join("report.md"), b"# Findings").unwrap();
+        std::fs::write(w.path().join("main.rs"), b"fn main() {}").unwrap();
+        let (got, now) = capture(s.path(), &roots, since, &before, &opts(How::Auto));
         let names: Vec<&str> = got.iter().map(|e| e.title.as_str()).collect();
-        assert_eq!(names, vec!["run.webm"]);
+        assert_eq!(names, vec!["run.webm", "report.md"]);
+        assert_eq!(got[1].mime, "text/markdown; charset=utf-8");
         // Picking up again finds nothing new.
-        assert!(capture(s.path(), &[w.path().to_path_buf()], since, &opts(How::Auto)).is_empty());
+        assert!(capture(s.path(), &roots, since, &now, &opts(How::Auto)).0.is_empty());
     }
 
     #[test]

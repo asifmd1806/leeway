@@ -7,7 +7,10 @@ and the app lists them in the side panel's **Artifacts** view and in its project
 ## How a file becomes one
 
 - **Picked up**: after each round of tool calls, image, video, audio and PDF files that the calls created or changed
-  in the working folder or the session's `tmp/` folder are kept. Leeway skips hidden folders and build or package
+  in the working folder or the session's `tmp/` folder are kept, and so are documents the calls created there:
+  Markdown, CSV and TSV, HTML, and office files (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB). A document
+  that was there before the round isn't picked up when the agent edits it, so a project's own README stays out, and
+  code, plain text and logs are only kept when the agent saves them. Leeway skips hidden folders and build or package
   folders (`node_modules`, `target`, `dist` and the like), and keeps at most 50 files at a time. The agent is told
   which files it kept, by id.
 - **Saved**: the agent keeps any file with `artifact_save`, and can give it a title. Saving a file that was picked up
@@ -55,7 +58,7 @@ artifacts list. The [web app](desktop.md#web-app) serves them under `/media/`, f
 
 Settings > Session > Artifacts, for new sessions:
 
-- **Pick up media files automatically** (`artifacts_auto`)
+- **Pick up new files automatically** (`artifacts_auto`)
 - **Show images to the agent** (`artifact_images`)
 - **Copy files into the chat up to** a size in MB (`artifact_copy_max_mb`)
 

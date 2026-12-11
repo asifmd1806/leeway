@@ -66,6 +66,16 @@ export async function refreshOthers() {
   }
 }
 
+// Whether an artifact is text the viewer shows itself (Markdown rendered, the rest as it is), like the backend's is_text.
+export function isTextArtifact(a: Artifact): boolean {
+  return (a.mime.startsWith("text/") && !a.mime.startsWith("text/html")) || a.mime.startsWith("application/json");
+}
+
+// The start of a text artifact (up to 1 MB) and whether it was cut there.
+export function artifactText(session: string, id: string): Promise<{ text: string; cut: boolean }> {
+  return invoke<{ text: string; cut: boolean }>("artifacts", { action: "text", args: { session, id } });
+}
+
 // Takes an artifact off the list and deletes Leeway's copy. The file it was made from stays where it was.
 export async function removeArtifact(id: string) {
   const session = get().session;

@@ -12,7 +12,8 @@ import { cn } from "@/lib/cn";
 import { CAN_OPEN_FOLDERS, IS_MAC, IS_WINDOWS, WEB, mediaUrl } from "@/lib/transport";
 import type { Artifact, ArtifactKind, ProjectArtifact } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
-import { artifactLine, openArtifactOutside, refreshOthers, removeArtifact, useArt } from "@/store/artifacts";
+import { artifactLine, artifactText, isTextArtifact, openArtifactOutside, refreshOthers, removeArtifact, useArt } from "@/store/artifacts";
+import { Markdown } from "@/lib/markdown";
 import { openArtifactTab } from "@/store/workbench";
 
 export function kindIcon(kind: ArtifactKind): ReactNode {
@@ -190,7 +191,8 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
   const [failed, setFailed] = useState(false);
   const [fit, setFit] = useState(true);
   const src = mediaUrl(session, a.id);
-  const outside = (a.kind === "pdf" && !PDF_INLINE) || a.kind === "file" || failed || gone;
+  const text = a.kind === "file" && isTextArtifact(a);
+  const outside = (a.kind === "pdf" && !PDF_INLINE) || (a.kind === "file" && !text) || failed || gone;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
@@ -237,6 +239,8 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
       <div className="min-h-0 flex-1 overflow-auto bg-surface">
         {outside ? (
           <Outside a={a} session={session} gone={gone} failed={failed} />
+        ) : text ? (
+          <TextBody a={a} session={session} onFail={() => setFailed(true)} />
         ) : a.kind === "image" ? (
           <div className={cn("flex min-h-full p-4", fit ? "items-center justify-center" : "items-start justify-start")}>
             <img
@@ -266,6 +270,84 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
       </div>
     </div>
   );
+}
+
+// A text artifact: Markdown rendered like a reply, other text (CSV, JSON, logs) as it is.
+function TextBody({ a, session, onFail }: { a: Artifact; session: string; onFail: () => void }) {
+  const [got, setGot] = useState<{ text: string; cut: boolean } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setGot(null);
+    artifactText(session, a.id).then((r) => live && setGot(r), () => live && onFail());
+    return () => {
+      live = false;
+    };
+  }, [session, a.id]);
+  if (!got) return <p className="m-0 px-5 py-4 text-[13px] text-text-3">Loading…</p>;
+  const md = a.mime.startsWith("text/markdown");
+  const sep = a.mime.startsWith("text/csv") ? "," : a.mime.startsWith("text/tab-separated-values") ? "\t" : null;
+  const rows = sep ? parseTable(got.text, sep) : null;
+  return (
+    <div className="min-h-full bg-bg px-5 py-4">
+      {!got.text.trim() ? (
+        <p className="m-0 text-[13px] text-text-3">This file is empty.</p>
+      ) : rows && rows.length > 0 ? (
+        <div className="md overflow-x-auto text-[13px]">
+          <table>
+            <thead>
+              <tr>{rows[0].map((c, i) => <th key={i}>{c}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.slice(1, TABLE_ROWS + 1).map((r, i) => (
+                <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+          {rows.length > TABLE_ROWS + 1 && <p className="m-0 mt-2 text-[12px] text-text-3">Showing the first {TABLE_ROWS} rows of {rows.length - 1}.</p>}
+        </div>
+      ) : md ? (
+        <div className="mx-auto max-w-[760px] font-chat text-[14px] leading-[1.6]">
+          <Markdown text={got.text} />
+        </div>
+      ) : (
+        <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">{got.text}</pre>
+      )}
+      {got.cut && <p className="m-0 mt-3 text-[12px] text-text-3">Showing the first 1 MB. Open it in its app for the rest.</p>}
+    </div>
+  );
+}
+
+const TABLE_ROWS = 1000;
+
+// CSV or TSV rows, with quoted fields ("a, b" and "" for a quote). Blank lines are skipped.
+function parseTable(text: string, sep: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell === "") quoted = true;
+    else if (ch === sep) {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell);
+      if (row.some((c) => c !== "")) rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c !== "")) rows.push(row);
+  return rows;
 }
 
 // A file the window can't show: what it is, and the computer's own app for it.

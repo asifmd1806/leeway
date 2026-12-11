@@ -3,7 +3,8 @@
 //! transcript as it was, and the files as they were.
 //!
 //! ```text
-//! .state/checkpoints/0001.json   {"text": the message, "items": transcript before it, "snapshot": commit or null}
+//! .state/checkpoints/0001.json   {"text": the message, "items": transcript before it, "snapshot": commit or null,
+//!                                "plan": the plan before it, or null}
 //! .state/snapshots.git           a private git store of the working directory (it never touches the project's own
 //!                                .git; files the project ignores are neither saved nor restored)
 //! ```
@@ -19,6 +20,9 @@ pub struct Checkpoint {
     pub items: Vec<Item>,
     pub snapshot: Option<String>,
     pub time: f64,
+    /// The session's plan before the message (see [`crate::plan`]); None: it had none.
+    #[serde(default)]
+    pub plan: Option<crate::plan::Plan>,
 }
 
 /// Saved checkpoints of one session.
@@ -177,7 +181,7 @@ mod tests {
         let c = Checkpoints::new(d.path());
         assert!(c.pop().unwrap().is_none());
         for t in ["one", "two"] {
-            c.push(&Checkpoint { text: t.into(), items: vec![Item::user_text(t)], snapshot: None, time: 0.0 }).unwrap();
+            c.push(&Checkpoint { text: t.into(), items: vec![Item::user_text(t)], snapshot: None, time: 0.0, plan: None }).unwrap();
         }
         assert_eq!(c.len(), 2);
         assert_eq!(c.pop().unwrap().unwrap().text, "two");

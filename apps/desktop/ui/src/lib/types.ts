@@ -373,6 +373,24 @@ export interface Opened {
   thread_of?: ForkParent | null; // the session that started it, for a thread
   busy?: boolean; // a turn is running: it was still at work in the background
   asking?: { tool: string; args: unknown; reason?: string | null } | null; // the tool call waiting for approval
+  plan?: Plan | null; // the steps the model keeps with update_plan, when it keeps them
+}
+
+// The plan a session keeps with its update_plan tool (leeway_core::plan).
+export type PlanStatus = "pending" | "in_progress" | "done";
+export interface PlanStep {
+  text: string;
+  status: PlanStatus;
+}
+export interface Plan {
+  steps: PlanStep[];
+  updated: number;
+}
+// How far a thread's plan is: "3 of 5", and the step it is on.
+export interface PlanProgress {
+  done: number;
+  total: number;
+  now?: string | null;
 }
 
 // A thread a session started (Backend::session_threads).
@@ -387,6 +405,7 @@ export interface ThreadInfo {
   unread: number;
   waiting?: { tool: string; what: string; reason?: string | null; since: number } | null;
   cost?: number | null;
+  plan?: PlanProgress | null;
 }
 export interface SessionThreads {
   parent?: ForkParent | null;
@@ -589,6 +608,7 @@ export type BackendEvent =
       | { kind: "approval"; tool: string; args: unknown; reason?: string | null }
       | { kind: "approval_done" }
       | { kind: "report"; reports: HistoryEntry[] }
+      | { kind: "plan"; plan: Plan | null }
       | { kind: "note"; text: string; verbose?: boolean }
       | { kind: "retry"; attempt: number; wait_s: number; reason: string }
       | { kind: "transcript_edit"; before: number; after: number }

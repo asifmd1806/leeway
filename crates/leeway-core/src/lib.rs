@@ -27,6 +27,7 @@ pub mod manifest;
 pub mod memory;
 pub mod meter;
 pub mod permission;
+pub mod plan;
 pub mod plugin;
 pub mod project;
 pub mod provider;

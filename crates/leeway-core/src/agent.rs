@@ -73,6 +73,8 @@ pub enum Event {
     Spend { report: crate::spend::SpendReport },
     /// Reports from the session's threads entered the transcript, as one message (see [`crate::thread`]).
     Report { text: String },
+    /// The session's plan changed (see [`crate::plan`]); None: it has none now.
+    Plan { plan: Option<crate::plan::Plan> },
 }
 
 type Observer = Box<dyn FnMut(&Event) + Send>;
@@ -106,6 +108,10 @@ pub struct Agent {
     /// The person agreed to run commands without the sandbox for the rest of the session, because it can't start
     /// here.
     sandbox_waived: bool,
+    /// Show the model its plan again before the next call: the transcript changed under it (compaction, an edit).
+    plan_unseen: bool,
+    /// Tool calls since the plan last changed, for the reminder to keep it current (see [`crate::plan::STALE_CALLS`]).
+    plan_idle: u32,
 }
 
 /// What [`Agent::undo`] did.
@@ -138,6 +144,7 @@ impl Agent {
         let pricing = model_details(&mut config);
         install_subagent(&mut registry, &config);
         crate::thread::install(&mut registry, &config, &meta);
+        crate::plan::install(&mut registry, &config);
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
             Ok(p) => p,
             Err(_) => {
@@ -174,6 +181,8 @@ impl Agent {
             snapshots_off: None,
             hook_stats: HookStats::default(),
             sandbox_waived: false,
+            plan_unseen: false,
+            plan_idle: 0,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -223,6 +232,7 @@ impl Agent {
         self.pricing = model_details(&mut config);
         install_subagent(&mut self.registry, &config);
         crate::thread::install(&mut self.registry, &config, &self.meta);
+        crate::plan::install(&mut self.registry, &config);
         self.config = config;
         self.provider = provider;
         Ok(())
@@ -383,6 +393,7 @@ impl Agent {
                 self.saved = raw;
                 self.edited_pending = true;
                 self.meta.transcript_edits += 1;
+                self.plan_unseen = true;
                 self.notes.push(format!("[harness] loaded your edited transcript.json ({before} -> {after} items{kept})."));
                 self.session.journal("transcript_edit", json!({"when": when, "items_before": before, "items_after": after}));
                 self.observe(Event::TranscriptEdit { when: when.into(), before, after });
@@ -477,6 +488,8 @@ impl Agent {
                 crate::thread::note_person_message(&self.session, &self.meta, text);
             }
             let reports = self.take_thread_news();
+            self.plan_unseen = false;
+            self.plan_note("");
             self.flush_notes();
             if let Some(r) = reports {
                 self.add_reports(r);
@@ -500,6 +513,8 @@ impl Agent {
         self.hook_stats = HookStats::default();
         self.load_transcript_if_edited("between turns");
         let Some(reports) = self.take_thread_news() else { return Ok(None) };
+        self.plan_unseen = false;
+        self.plan_note("");
         self.flush_notes();
         self.add_reports(reports.clone());
         self.save_transcript(true)?;
@@ -562,6 +577,35 @@ impl Agent {
         (!reports.is_empty()).then(|| reports.join("\n\n"))
     }
 
+    /// The session's plan, if it has one (see [`crate::plan`]).
+    pub fn plan(&self) -> Option<crate::plan::Plan> {
+        crate::plan::Plan::load(&self.session.dir)
+    }
+
+    /// Show the model its plan with the next call, when steps are still open; `why` goes after "N of M done".
+    fn plan_note(&mut self, why: &str) {
+        if let Some(p) = self.plan().filter(|p| p.open() > 0) {
+            self.notes.push(p.note(why));
+        }
+    }
+
+    /// Remind the model to keep its plan current when steps stayed open through many tool calls without an update.
+    fn remind_plan(&mut self) {
+        if self.plan_idle < crate::plan::STALE_CALLS {
+            return;
+        }
+        self.plan_idle = 0;
+        if let Some(p) = self.plan().filter(|p| p.open() > 0) {
+            self.notes.push(format!(
+                "[harness] your plan hasn't changed in the last {} tool calls. If steps are done or the work changed, \
+                 update it with {}; it is shown to the person.\n{}",
+                crate::plan::STALE_CALLS,
+                crate::plan::TOOL,
+                p.render()
+            ));
+        }
+    }
+
     /// Add threads' reports to the transcript as a message, and show them.
     fn add_reports(&mut self, text: String) {
         self.session.journal("thread_report", json!({"text": text}));
@@ -622,7 +666,7 @@ impl Agent {
         } else {
             None
         };
-        let cp = crate::undo::Checkpoint { text: text.to_string(), items: self.items.clone(), snapshot, time: now() };
+        let cp = crate::undo::Checkpoint { text: text.to_string(), items: self.items.clone(), snapshot, time: now(), plan: self.plan() };
         if let Err(e) = crate::undo::Checkpoints::new(&self.session.state_dir()).push(&cp) {
             self.session.journal("checkpoint_error", json!({"error": e.to_string()}));
         }
@@ -654,6 +698,12 @@ impl Agent {
         self.items = cp.items;
         self.notes.clear();
         self.edited_pending = false;
+        self.plan_unseen = false;
+        self.plan_idle = 0;
+        if let Err(e) = crate::plan::Plan::store(&self.session.dir, cp.plan.as_ref()) {
+            self.session.journal("plan_error", json!({"error": e.to_string()}));
+        }
+        self.observe(Event::Plan { plan: self.plan() });
         self.save_transcript(true)?;
         if self.items.is_empty() {
             let _ = std::fs::remove_file(self.session.last_good_path());
@@ -681,6 +731,7 @@ impl Agent {
         self.session.journal("compaction", json!({"items_before": c.before, "items_after": c.after}));
         // The summary may have lost where the threads stand: tell the model again with its next message.
         crate::thread::forget_status_note(&self.session.dir);
+        self.plan_unseen = true;
         let text = format!(
             "{COMPACTED_NOTE} into a summary ({} -> {} items).",
             c.before, c.after
@@ -831,6 +882,9 @@ impl Agent {
             }
             self.take_steering();
             self.load_transcript_if_edited("before the call");
+            if std::mem::take(&mut self.plan_unseen) {
+                self.plan_note(", shown again because the conversation before it changed");
+            }
             self.flush_notes();
             self.maybe_compact();
             self.meta.meter.turn += 1;
@@ -917,10 +971,17 @@ impl Agent {
                 }
                 let output = self.run_tool(k + 1, name, arguments);
                 self.items.push(Item::ToolResult { call_id: call_id.clone(), output });
+                if name == crate::plan::TOOL {
+                    self.plan_idle = 0;
+                    self.observe(Event::Plan { plan: self.plan() });
+                } else {
+                    self.plan_idle += 1;
+                }
                 if self.cancel.load(Ordering::SeqCst) {
                     return self.interrupted();
                 }
             }
+            self.remind_plan();
             self.load_transcript_if_edited("mid-turn");
             self.flush_notes();
             let line = self.meta.meter.status_line(self.config.context_window, self.elapsed());

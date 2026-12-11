@@ -15,6 +15,7 @@
 //! .state/waiting     there while a tool call waits for the person's yes (see [`Session::mark_waiting`])
 //! .state/threads.json   the threads the session started, for a session that starts threads (see [`crate::thread`])
 //! .state/inbox.jsonl    what its threads sent it and it hasn't read yet (see [`crate::thread`])
+//! .state/plan.json      the steps of the work, kept by the model (see [`crate::plan`])
 //! .state/transcript.last_good.json   the last transcript the API accepted
 //! ```
 
@@ -352,8 +353,8 @@ impl Session {
         Session::list(root).into_iter().find(|(_, m)| m.cwd == cwd).map(|(s, _)| s)
     }
 
-    /// A copy of this session under a new id, to branch the conversation: the settings, prompt, first message and
-    /// transcript. Logs, tool outputs, undo history and spending stay with the original: the fork's meter starts at
+    /// A copy of this session under a new id, to branch the conversation: the settings, prompt, first message,
+    /// transcript and plan. Logs, tool outputs, undo history and spending stay with the original: the fork's meter starts at
     /// zero, so its cost is only what is spent in it and adding up sessions counts nothing twice.
     pub fn fork(&self, root: &Path) -> anyhow::Result<Session> {
         let id = crate::util::new_session_id();
@@ -366,6 +367,7 @@ impl Session {
             (self.task_path(), s.task_path()),
             (self.transcript_path(), s.transcript_path()),
             (self.last_good_path(), s.last_good_path()),
+            (self.state_dir().join("plan.json"), s.state_dir().join("plan.json")),
         ] {
             if from.is_file() {
                 std::fs::copy(&from, &to)?;
@@ -401,6 +403,8 @@ impl Session {
         let s = self.fork(root)?;
         let raw = serde_json::to_vec_pretty(&json!({"items": items[..keep]}))?;
         std::fs::write(s.transcript_path(), &raw)?;
+        // The plan is the one at the end of the conversation, not at the point the fork goes back to.
+        let _ = std::fs::remove_file(s.state_dir().join("plan.json"));
         if keep > 0 {
             std::fs::write(s.last_good_path(), &raw)?;
         } else {

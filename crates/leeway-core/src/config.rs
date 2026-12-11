@@ -177,7 +177,7 @@ impl Default for Config {
             project_mcp_servers: Map::new(),
             project_plugins: Vec::new(),
             mcp_mode: "tools".into(),
-            tool_search_threshold: 0.45,
+            tool_search_threshold: 0.4,
             tool_search_model: "minishlab/potion-base-8M".into(),
             memory: true,
             memory_dir: None,

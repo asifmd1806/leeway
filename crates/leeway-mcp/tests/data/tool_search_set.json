@@ -1,0 +1,759 @@
+{
+ "_about": "Tool search tuning set: tools modelled on popular MCP servers, queries with the tool that should answer them, and queries no tool fits. Used by tests/search_tuning.rs.",
+ "tools": [
+  {
+   "server": "github",
+   "name": "create_issue",
+   "description": "Create a new issue in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "get_issue",
+   "description": "Get details of a specific issue in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "list_issues",
+   "description": "List issues in a GitHub repository with filtering options."
+  },
+  {
+   "server": "github",
+   "name": "update_issue",
+   "description": "Update an existing issue in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "add_issue_comment",
+   "description": "Add a comment to a specific issue in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "search_issues",
+   "description": "Search for issues in GitHub repositories."
+  },
+  {
+   "server": "github",
+   "name": "create_pull_request",
+   "description": "Create a new pull request in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "get_pull_request",
+   "description": "Get details of a specific pull request in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "list_pull_requests",
+   "description": "List pull requests in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "merge_pull_request",
+   "description": "Merge a pull request in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "get_pull_request_diff",
+   "description": "Get the diff of a pull request."
+  },
+  {
+   "server": "github",
+   "name": "create_pull_request_review",
+   "description": "Create a review on a pull request: approve, request changes or comment."
+  },
+  {
+   "server": "github",
+   "name": "get_file_contents",
+   "description": "Get the contents of a file or directory from a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "create_or_update_file",
+   "description": "Create or update a single file in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "push_files",
+   "description": "Push multiple files to a GitHub repository in a single commit."
+  },
+  {
+   "server": "github",
+   "name": "create_branch",
+   "description": "Create a new branch in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "list_commits",
+   "description": "Get list of commits of a branch in a GitHub repository."
+  },
+  {
+   "server": "github",
+   "name": "search_code",
+   "description": "Search for code across GitHub repositories."
+  },
+  {
+   "server": "github",
+   "name": "search_repositories",
+   "description": "Search for GitHub repositories."
+  },
+  {
+   "server": "github",
+   "name": "create_repository",
+   "description": "Create a new GitHub repository in your account."
+  },
+  {
+   "server": "github",
+   "name": "fork_repository",
+   "description": "Fork a GitHub repository to your account or specified organization."
+  },
+  {
+   "server": "github",
+   "name": "list_workflow_runs",
+   "description": "List workflow runs for a repository's GitHub Actions."
+  },
+  {
+   "server": "github",
+   "name": "get_job_logs",
+   "description": "Download logs for a GitHub Actions workflow job."
+  },
+  {
+   "server": "github",
+   "name": "rerun_failed_jobs",
+   "description": "Re-run only the failed jobs in a workflow run."
+  },
+  {
+   "server": "github",
+   "name": "list_notifications",
+   "description": "Lists all GitHub notifications for the authenticated user."
+  },
+  {
+   "server": "slack",
+   "name": "slack_list_channels",
+   "description": "List public channels in the workspace with pagination."
+  },
+  {
+   "server": "slack",
+   "name": "slack_post_message",
+   "description": "Post a new message to a Slack channel."
+  },
+  {
+   "server": "slack",
+   "name": "slack_reply_to_thread",
+   "description": "Reply to a specific message thread in Slack."
+  },
+  {
+   "server": "slack",
+   "name": "slack_add_reaction",
+   "description": "Add a reaction emoji to a message."
+  },
+  {
+   "server": "slack",
+   "name": "slack_get_channel_history",
+   "description": "Get recent messages from a channel."
+  },
+  {
+   "server": "slack",
+   "name": "slack_get_thread_replies",
+   "description": "Get all replies in a message thread."
+  },
+  {
+   "server": "slack",
+   "name": "slack_get_users",
+   "description": "Get a list of all users in the workspace with their basic profile information."
+  },
+  {
+   "server": "slack",
+   "name": "slack_get_user_profile",
+   "description": "Get detailed profile information for a specific user."
+  },
+  {
+   "server": "slack",
+   "name": "slack_search_messages",
+   "description": "Search for messages across the Slack workspace."
+  },
+  {
+   "server": "filesystem",
+   "name": "read_text_file",
+   "description": "Read the complete contents of a file from the file system as text."
+  },
+  {
+   "server": "filesystem",
+   "name": "read_multiple_files",
+   "description": "Read the contents of multiple files simultaneously."
+  },
+  {
+   "server": "filesystem",
+   "name": "write_file",
+   "description": "Create a new file or completely overwrite an existing file with new content."
+  },
+  {
+   "server": "filesystem",
+   "name": "edit_file",
+   "description": "Make line-based edits to a text file. Each edit replaces exact line sequences with new content. Returns a git-style diff."
+  },
+  {
+   "server": "filesystem",
+   "name": "create_directory",
+   "description": "Create a new directory or ensure a directory exists."
+  },
+  {
+   "server": "filesystem",
+   "name": "list_directory",
+   "description": "Get a detailed listing of all files and directories in a specified path."
+  },
+  {
+   "server": "filesystem",
+   "name": "directory_tree",
+   "description": "Get a recursive tree view of files and directories as a JSON structure."
+  },
+  {
+   "server": "filesystem",
+   "name": "move_file",
+   "description": "Move or rename files and directories."
+  },
+  {
+   "server": "filesystem",
+   "name": "search_files",
+   "description": "Recursively search for files and directories matching a pattern."
+  },
+  {
+   "server": "filesystem",
+   "name": "get_file_info",
+   "description": "Retrieve detailed metadata about a file or directory: size, creation time, modified time, permissions."
+  },
+  {
+   "server": "postgres",
+   "name": "query",
+   "description": "Run a read-only SQL query against the PostgreSQL database."
+  },
+  {
+   "server": "postgres",
+   "name": "list_tables",
+   "description": "List the tables in the database schema."
+  },
+  {
+   "server": "postgres",
+   "name": "describe_table",
+   "description": "Describe the columns and types of a table."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_navigate",
+   "description": "Navigate to a URL."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_navigate_back",
+   "description": "Go back to the previous page."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_click",
+   "description": "Perform click on a web page."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_type",
+   "description": "Type text into editable element."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_fill_form",
+   "description": "Fill multiple form fields."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_snapshot",
+   "description": "Capture accessibility snapshot of the current page, this is better than screenshot."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_take_screenshot",
+   "description": "Take a screenshot of the current page."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_press_key",
+   "description": "Press a key on the keyboard."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_select_option",
+   "description": "Select an option in a dropdown."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_wait_for",
+   "description": "Wait for text to appear or disappear or a specified time to pass."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_close",
+   "description": "Close the page."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_console_messages",
+   "description": "Returns all console messages."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_network_requests",
+   "description": "Returns all network requests since loading the page."
+  },
+  {
+   "server": "playwright",
+   "name": "browser_file_upload",
+   "description": "Upload one or multiple files."
+  },
+  {
+   "server": "fetch",
+   "name": "fetch",
+   "description": "Fetches a URL from the internet and optionally extracts its contents as markdown."
+  },
+  {
+   "server": "linear",
+   "name": "list_issues",
+   "description": "List issues in the user's Linear workspace."
+  },
+  {
+   "server": "linear",
+   "name": "get_issue",
+   "description": "Retrieve a Linear issue by its ID."
+  },
+  {
+   "server": "linear",
+   "name": "create_issue",
+   "description": "Create a new Linear issue."
+  },
+  {
+   "server": "linear",
+   "name": "update_issue",
+   "description": "Update an existing Linear issue."
+  },
+  {
+   "server": "linear",
+   "name": "create_comment",
+   "description": "Create a comment on a Linear issue."
+  },
+  {
+   "server": "linear",
+   "name": "list_projects",
+   "description": "List projects in the Linear workspace."
+  },
+  {
+   "server": "linear",
+   "name": "list_teams",
+   "description": "List teams in the Linear workspace."
+  },
+  {
+   "server": "linear",
+   "name": "list_cycles",
+   "description": "Retrieve cycles for a team."
+  },
+  {
+   "server": "notion",
+   "name": "notion_search",
+   "description": "Search Notion pages and databases by title."
+  },
+  {
+   "server": "notion",
+   "name": "notion_fetch",
+   "description": "Retrieve the content of a Notion page or database."
+  },
+  {
+   "server": "notion",
+   "name": "notion_create_pages",
+   "description": "Create one or more Notion pages."
+  },
+  {
+   "server": "notion",
+   "name": "notion_update_page",
+   "description": "Update a Notion page's properties or content."
+  },
+  {
+   "server": "notion",
+   "name": "notion_create_database",
+   "description": "Create a new Notion database."
+  },
+  {
+   "server": "sentry",
+   "name": "find_organizations",
+   "description": "Find organizations the user has access to in Sentry."
+  },
+  {
+   "server": "sentry",
+   "name": "search_issues",
+   "description": "Search for grouped errors and problems in Sentry."
+  },
+  {
+   "server": "sentry",
+   "name": "get_issue_details",
+   "description": "Get details of a specific Sentry issue, including the stack trace of the latest event."
+  },
+  {
+   "server": "sentry",
+   "name": "search_events",
+   "description": "Search Sentry events, errors and logs, and count or aggregate them."
+  },
+  {
+   "server": "sentry",
+   "name": "find_releases",
+   "description": "Find releases in Sentry."
+  },
+  {
+   "server": "git",
+   "name": "git_status",
+   "description": "Shows the working tree status."
+  },
+  {
+   "server": "git",
+   "name": "git_diff_unstaged",
+   "description": "Shows changes in the working directory that are not yet staged."
+  },
+  {
+   "server": "git",
+   "name": "git_diff_staged",
+   "description": "Shows changes that are staged for commit."
+  },
+  {
+   "server": "git",
+   "name": "git_commit",
+   "description": "Records changes to the repository."
+  },
+  {
+   "server": "git",
+   "name": "git_add",
+   "description": "Adds file contents to the staging area."
+  },
+  {
+   "server": "git",
+   "name": "git_log",
+   "description": "Shows the commit logs."
+  },
+  {
+   "server": "git",
+   "name": "git_create_branch",
+   "description": "Creates a new branch from an optional base branch."
+  },
+  {
+   "server": "git",
+   "name": "git_checkout",
+   "description": "Switches branches."
+  },
+  {
+   "server": "git",
+   "name": "git_show",
+   "description": "Shows the contents of a commit."
+  },
+  {
+   "server": "memory",
+   "name": "create_entities",
+   "description": "Create multiple new entities in the knowledge graph."
+  },
+  {
+   "server": "memory",
+   "name": "create_relations",
+   "description": "Create multiple new relations between entities in the knowledge graph."
+  },
+  {
+   "server": "memory",
+   "name": "add_observations",
+   "description": "Add new observations to existing entities in the knowledge graph."
+  },
+  {
+   "server": "memory",
+   "name": "search_nodes",
+   "description": "Search for nodes in the knowledge graph based on a query."
+  },
+  {
+   "server": "memory",
+   "name": "read_graph",
+   "description": "Read the entire knowledge graph."
+  },
+  {
+   "server": "time",
+   "name": "get_current_time",
+   "description": "Get current time in a specific timezone."
+  },
+  {
+   "server": "time",
+   "name": "convert_time",
+   "description": "Convert time between timezones."
+  },
+  {
+   "server": "gdrive",
+   "name": "search",
+   "description": "Search for files in Google Drive."
+  },
+  {
+   "server": "gdrive",
+   "name": "read_file",
+   "description": "Read the contents of a file in Google Drive."
+  },
+  {
+   "server": "gdrive",
+   "name": "gsheets_update_cell",
+   "description": "Update a cell value in a Google Spreadsheet."
+  },
+  {
+   "server": "gdrive",
+   "name": "gsheets_read",
+   "description": "Read data from a Google Spreadsheet."
+  }
+ ],
+ "queries": [
+  {
+   "query": "open a bug report on github",
+   "tool": "github__create_issue"
+  },
+  {
+   "query": "file an issue about the login crash",
+   "tool": "github__create_issue"
+  },
+  {
+   "query": "comment on a GitHub issue",
+   "tool": "github__add_issue_comment"
+  },
+  {
+   "query": "merge the PR",
+   "tool": "github__merge_pull_request"
+  },
+  {
+   "query": "see what changed in a pull request",
+   "tool": "github__get_pull_request_diff"
+  },
+  {
+   "query": "approve a pull request",
+   "tool": "github__create_pull_request_review"
+  },
+  {
+   "query": "why did the CI build fail",
+   "tool": "github__get_job_logs"
+  },
+  {
+   "query": "retry failed CI jobs",
+   "tool": "github__rerun_failed_jobs"
+  },
+  {
+   "query": "find where a function is defined across repos",
+   "tool": "github__search_code"
+  },
+  {
+   "query": "make a copy of someone's repo",
+   "tool": "github__fork_repository"
+  },
+  {
+   "query": "send a message to the team on slack",
+   "tool": "slack__slack_post_message"
+  },
+  {
+   "query": "reply in a slack thread",
+   "tool": "slack__slack_reply_to_thread"
+  },
+  {
+   "query": "react with an emoji",
+   "tool": "slack__slack_add_reaction"
+  },
+  {
+   "query": "what did people say in #general today",
+   "tool": "slack__slack_get_channel_history"
+  },
+  {
+   "query": "look up a coworker's slack profile",
+   "tool": "slack__slack_get_user_profile"
+  },
+  {
+   "query": "read a file",
+   "tool": "filesystem__read_text_file"
+  },
+  {
+   "query": "open the config file and show its contents",
+   "tool": "filesystem__read_text_file"
+  },
+  {
+   "query": "save text to a new file",
+   "tool": "filesystem__write_file"
+  },
+  {
+   "query": "replace a line in a source file",
+   "tool": "filesystem__edit_file"
+  },
+  {
+   "query": "rename a file",
+   "tool": "filesystem__move_file"
+  },
+  {
+   "query": "make a folder",
+   "tool": "filesystem__create_directory"
+  },
+  {
+   "query": "find all files named package.json",
+   "tool": "filesystem__search_files"
+  },
+  {
+   "query": "how big is this file",
+   "tool": "filesystem__get_file_info"
+  },
+  {
+   "query": "run a SQL query",
+   "tool": "postgres__query"
+  },
+  {
+   "query": "what columns does the users table have",
+   "tool": "postgres__describe_table"
+  },
+  {
+   "query": "show the tables in the database",
+   "tool": "postgres__list_tables"
+  },
+  {
+   "query": "open a website",
+   "tool": "playwright__browser_navigate"
+  },
+  {
+   "query": "click the submit button",
+   "tool": "playwright__browser_click"
+  },
+  {
+   "query": "take a screenshot of the page",
+   "tool": "playwright__browser_take_screenshot"
+  },
+  {
+   "query": "fill in the signup form",
+   "tool": "playwright__browser_fill_form"
+  },
+  {
+   "query": "pick a value from a dropdown",
+   "tool": "playwright__browser_select_option"
+  },
+  {
+   "query": "download a web page as markdown",
+   "tool": "fetch__fetch"
+  },
+  {
+   "query": "create a ticket in linear",
+   "tool": "linear__create_issue"
+  },
+  {
+   "query": "what's in the current sprint",
+   "tool": "linear__list_cycles"
+  },
+  {
+   "query": "search my notion notes",
+   "tool": "notion__notion_search"
+  },
+  {
+   "query": "write a new notion page",
+   "tool": "notion__notion_create_pages"
+  },
+  {
+   "query": "show me the stack trace of the latest error",
+   "tool": "sentry__get_issue_details"
+  },
+  {
+   "query": "how many errors happened in production yesterday",
+   "tool": "sentry__search_events"
+  },
+  {
+   "query": "commit my changes",
+   "tool": "git__git_commit"
+  },
+  {
+   "query": "what files did I change",
+   "tool": "git__git_status"
+  },
+  {
+   "query": "switch to another branch",
+   "tool": "git__git_checkout"
+  },
+  {
+   "query": "show recent commits",
+   "tool": "git__git_log"
+  },
+  {
+   "query": "remember that Sam prefers email",
+   "tool": "memory__add_observations"
+  },
+  {
+   "query": "what time is it in Tokyo",
+   "tool": "time__get_current_time"
+  },
+  {
+   "query": "convert 3pm London time to New York",
+   "tool": "time__convert_time"
+  },
+  {
+   "query": "update a cell in a spreadsheet",
+   "tool": "gdrive__gsheets_update_cell"
+  },
+  {
+   "query": "find a document in google drive",
+   "tool": "gdrive__search"
+  },
+  {
+   "query": "book a flight to Lisbon",
+   "tool": null
+  },
+  {
+   "query": "order a pizza",
+   "tool": null
+  },
+  {
+   "query": "play some music",
+   "tool": null
+  },
+  {
+   "query": "translate this paragraph to French",
+   "tool": null
+  },
+  {
+   "query": "check the weather forecast",
+   "tool": null
+  },
+  {
+   "query": "send an SMS to my mom",
+   "tool": null
+  },
+  {
+   "query": "transfer money to my savings account",
+   "tool": null
+  },
+  {
+   "query": "generate an image of a cat",
+   "tool": null
+  },
+  {
+   "query": "schedule a meeting on my calendar",
+   "tool": null
+  },
+  {
+   "query": "buy shares of Apple stock",
+   "tool": null
+  },
+  {
+   "query": "call a taxi",
+   "tool": null
+  },
+  {
+   "query": "compress a video",
+   "tool": null
+  },
+  {
+   "query": "set a timer for ten minutes",
+   "tool": null
+  },
+  {
+   "query": "summarize this youtube video",
+   "tool": null
+  },
+  {
+   "query": "check my bank balance",
+   "tool": null
+  },
+  {
+   "query": "send an email to my boss",
+   "tool": null
+  }
+ ]
+}

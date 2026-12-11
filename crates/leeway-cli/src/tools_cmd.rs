@@ -17,7 +17,7 @@ pub enum ToolsCmd {
         /// What the tool should do.
         #[arg(required = true)]
         words: Vec<String>,
-        /// The lowest match score shown, 0 to 1 (default: tool_search_threshold, 0.45).
+        /// The lowest match score shown, 0 to 1 (default: tool_search_threshold, 0.4).
         #[arg(long)]
         threshold: Option<f32>,
         /// The most tools shown.

@@ -1850,6 +1850,44 @@ impl Backend {
         }
     }
 
+    /// The Research workbench's experiments of one project (see `leeway_workbench_research::experiments`). Actions:
+    /// `list {project}` (each without its blocks), `get {project, id}` (with its blocks, media filled in), `create
+    /// {project, title, question?}`, `edit {project, id, title?, question?}`, `status {project, id, status, note?}` and
+    /// `remove {project, id}`. Changes made here are by `you`.
+    pub fn experiments(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_research::experiments as xp;
+        let home = home();
+        let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let opt = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
+        let project = s("project");
+        if project.is_empty() {
+            return Err("experiments belong to a project".into());
+        }
+        let id = s("id");
+        let brief = |x: &xp::Experiment| {
+            let mut v = serde_json::to_value(x).unwrap_or(Value::Null);
+            if let Some(o) = v.as_object_mut() {
+                o.remove("blocks");
+            }
+            v
+        };
+        match action {
+            "list" => Ok(json!({"experiments": xp::list(&home, &project).iter().map(brief).collect::<Vec<_>>()})),
+            "get" => {
+                let x = xp::get(&home, &project, &id)?;
+                Ok(xp::shown(&x, &Session::root(), &project, TEXT_SHOW_MAX))
+            }
+            "create" => Ok(brief(&xp::create(&home, &project, &s("title"), &s("question"), xp::YOU, |_| Ok(()))?)),
+            "edit" => Ok(brief(&xp::edit(&home, &project, &id, opt("title").as_deref(), opt("question").as_deref(), xp::YOU)?)),
+            "status" => Ok(brief(&xp::set_status(&home, &project, &id, &s("status"), opt("note").as_deref(), None, xp::YOU)?)),
+            "remove" => {
+                xp::remove(&home, &project, &id)?;
+                Ok(json!({"removed": id}))
+            }
+            other => Err(format!("unknown experiments action {other:?}")),
+        }
+    }
+
     pub fn files(&self, action: &str, args: Value) -> Res<Value> {
         use crate::files;
         let roots = self.file_roots()?;
@@ -3669,6 +3707,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.library(&a.action, a.args)
+            }
+            "experiments" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.experiments(&a.action, a.args)
             }
             "artifacts" => {
                 #[derive(Deserialize)]

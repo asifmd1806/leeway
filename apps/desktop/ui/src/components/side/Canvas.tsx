@@ -23,7 +23,7 @@ interface Media {
   gone: boolean;
 }
 
-interface Block {
+export interface CanvasBlock {
   id: string;
   type: string;
   v: number;
@@ -46,7 +46,7 @@ export interface CanvasPage {
   kind: string;
   template?: string;
   version: number;
-  blocks: Block[];
+  blocks: CanvasBlock[];
   created: number;
   updated: number;
   chat: string | null;
@@ -89,7 +89,7 @@ export function CanvasBody({ a, session, onFail }: { a: Artifact; session: strin
   );
 }
 
-function BlockBody({ b }: { b: Block }) {
+export function BlockBody({ b }: { b: CanvasBlock }) {
   switch (b.type) {
     case "markdown":
       return (
@@ -199,7 +199,22 @@ function PlanSteps({ steps }: { steps: PlanStep[] }) {
 
 const TABLE_ROWS = 1000;
 
+// A run's state in a table's Status column, drawn with its mark: done, running, queued, failed, skipped.
+const RUN_STATE: Record<string, State> = { done: "done", passed: "pass", pass: "pass", ok: "pass", running: "doing", doing: "doing", queued: "todo", planned: "todo", todo: "todo", waiting: "todo", failed: "fail", fail: "fail", error: "fail", skipped: "skip", skip: "skip" };
+
+function Cell({ text, status }: { text: string; status: boolean }) {
+  const state = status ? RUN_STATE[text.trim().toLowerCase()] : undefined;
+  if (!state) return <>{text}</>;
+  return (
+    <span className="inline-flex items-start gap-1.5 [&>span]:mt-[2px] [&>span>svg]:size-3.5">
+      <StateIcon state={state} />
+      {text}
+    </span>
+  );
+}
+
 function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
+  const status = columns.map((c) => /^(status|state)$/i.test(c.trim()));
   return (
     <div className="md overflow-x-auto text-[13px]">
       <table>
@@ -210,7 +225,7 @@ function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
         )}
         <tbody>
           {rows.slice(0, TABLE_ROWS).map((r, i) => (
-            <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+            <tr key={i}>{r.map((c, j) => <td key={j}><Cell text={c} status={!!status[j]} /></td>)}</tr>
           ))}
         </tbody>
       </table>
@@ -219,7 +234,7 @@ function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
   );
 }
 
-function MediaBlock({ b }: { b: Block }) {
+function MediaBlock({ b }: { b: CanvasBlock }) {
   const m = b.media;
   const [failed, setFailed] = useState(false);
   if (!m || m.gone || !b.artifact) return <Missing b={b} />;
@@ -263,7 +278,7 @@ function MediaBlock({ b }: { b: Block }) {
   );
 }
 
-function Missing({ b }: { b: Block }) {
+function Missing({ b }: { b: CanvasBlock }) {
   return (
     <div className="rounded-[6px] border border-dashed border-border px-3 py-2 text-[12.5px] text-text-3">
       {b.media?.title || b.artifact} is gone.

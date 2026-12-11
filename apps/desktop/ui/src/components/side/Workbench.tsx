@@ -41,6 +41,8 @@ import { FilesView, FileView } from "./files/FilesView";
 import { ArtifactsView, ArtifactView, kindIcon } from "./Artifacts";
 import { SchedulesView } from "./Schedules";
 import { PanelFrame } from "./SidePanel";
+import { ExperimentPage } from "@/components/research/ExperimentPage";
+import { ExperimentsView } from "@/components/research/ExperimentsView";
 import { LibraryView } from "@/components/research/LibraryView";
 import { PaperView } from "@/components/research/PaperView";
 import { Select } from "@/components/ui/select";
@@ -86,6 +88,8 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
       return <LayoutPanelLeft />;
     case "library":
       return <Library />;
+    case "experiments":
+      return <Beaker />;
   }
   const id = p?.id || "";
   if (/change|diff/.test(id)) return <GitCompareArrows />;
@@ -126,6 +130,8 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
       return { icon: <Globe />, label: t.tab ? pageName(t.tab) : "New tab", tip: t.tab?.url || "New tab" };
     case "paper":
       return { icon: <FileText />, label: t.paper.title, tip: t.paper.title };
+    case "experiment":
+      return { icon: <Beaker />, label: t.exp.title, tip: t.exp.title };
   }
 }
 
@@ -306,7 +312,7 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
   return (
     <nav aria-label="Views" className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border py-2">
       {kinds.map((k, i) => {
-        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "browser" ? k.view === "browser" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : active.kind === "paper" ? k.view === "library" : k.view === "files");
+        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "browser" ? k.view === "browser" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : active.kind === "paper" ? k.view === "library" : active.kind === "experiment" ? k.view === "experiments" : k.view === "files");
         const newBench = i > 0 && kinds[i - 1].workbench.name !== k.workbench.name;
         const label = k.view === "terminal" ? "Terminal" : k.title;
         return (
@@ -376,6 +382,8 @@ function TabBody({ tab }: { tab: Tab }) {
       return <BrowserView tab={tab.tab} />;
     case "paper":
       return <PaperView paper={tab.paper} />;
+    case "experiment":
+      return <ExperimentPage x={tab.exp} />;
     case "panel":
       return <ViewBody kind={tab.view} />;
   }
@@ -389,12 +397,12 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library") {
+  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments") {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {note}
         <div className="min-h-0 flex-1">
-          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : <ChangesView />}
+          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : kind.view === "experiments" ? <ExperimentsView /> : <ChangesView />}
         </div>
       </div>
     );

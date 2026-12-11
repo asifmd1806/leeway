@@ -20,8 +20,12 @@ panel's Artifacts view and the project's Artifacts tab, and the project's other 
 | `plan` | none: shows the chat's live [plan](plan.md) |
 | `image`, `video`, `audio`, `file` | `artifact` (an artifact id) or `path` (a file, kept as an artifact first), and optionally `caption` |
 
-Any block but `markdown` can have a short `title`. Every block gets a short id (`b1`, `b2`…) that stays, a version `v`
+A table's `Status` (or `State`) column shows each row's state with its mark when it is one of done, running, queued,
+failed or skipped. Any block but `markdown` can have a short `title`. Every block gets a short id (`b1`, `b2`…) that stays, a version `v`
 that goes up each time the block changes, and `by`, who changed it last. Checklist items get ids too (`i1`, `i2`…).
+
+The Research workbench's [experiments](workbenches.md#the-research-workbench) are pages of the same blocks, kept
+with a project rather than a chat.
 
 ## Agent tools
 

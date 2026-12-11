@@ -343,6 +343,16 @@ The person's paper library, which the app also draws itself, so a `library` pane
 
 Research's Library: see [The research workbench](#the-research-workbench).
 
+### `experiments`
+
+A project's experiments, which the app also draws itself, so an `experiments` panel has no `command`:
+
+```json
+{"id": "experiments", "title": "Experiments", "view": "experiments"}
+```
+
+Research's Experiments: see [The research workbench](#the-research-workbench).
+
 ## Reviewing changes
 
 **All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
@@ -400,7 +410,14 @@ Its views:
   The tab's ⋯ menu copies its BibTeX or `\cite{key}`, edits its details, adds or replaces its PDF and removes it.
   **+** adds a paper: an arXiv or alphaXiv link, an arXiv id or a DOI fills in the title, authors, year and journal
   (from arXiv or Crossref), and an arXiv paper's PDF is fetched; or type the details and choose a PDF.
-- **Experiments**: notes on what was run and what came of it. Empty for now.
+- **Experiments**: the project's experiments (an `experiments` view, which the app draws itself). An experiment
+  belongs to the project, not to one chat, so every chat in the project can read and change it. It is a page of
+  [canvas](canvas.md) blocks (the question and setup as facts, a table of runs, the results so far) with a status:
+  Planned, Running, Done or Failed. The view lists them, running ones first with a bar for their runs, with a chip
+  for each status to show only those. A click opens one in a tab of its own, where the status is set; the tab's ⋯
+  menu edits its title and question and removes it. **New experiment** makes an empty one, and **Plan one with the
+  agent** starts a message asking the agent to plan one. A table's Status column shows each run's state with its
+  mark (done, running, queued, failed), in canvases too.
 - **Papers**: every LaTeX paper in the project folder (a `.tex` file with `\documentclass`, up to three folders
   deep), newest first.
 
@@ -417,6 +434,21 @@ with five tools:
 | `library_cite` | BibTeX entries for papers, to put in a paper's `.bib` file. |
 
 Set `LEEWAY_ARXIV_URL` or `LEEWAY_CROSSREF_URL` to look papers up somewhere else.
+
+Experiments are kept in `~/.leeway/projects/<project>/experiments/<id>.json`: the title, question, status, a line on
+how it stands (`note`, such as why it failed), the runs done of how many, when it started and finished, the page's
+blocks, who changed it last (`by`: a chat's session id, or `you`) and the chats that changed it (`chats`). Blocks keep
+the canvas's ids, versions and `by`. The agent reaches them with five tools, in a project's chats only:
+
+| Tool | Does |
+|---|---|
+| `experiment_list` | The project's experiments, each with its status, runs, question and note. Running ones first. |
+| `experiment_create` | Makes one, with its question and blocks (as `canvas_write`); it starts planned. |
+| `experiment_read` | Its status, question, note and an outline of its page, or blocks in full. |
+| `experiment_edit` | Changes its title, question or blocks (with `canvas_edit`'s ops, or all blocks at once). |
+| `experiment_set_status` | Sets its status, and a note and the runs done of how many. |
+
+A plan block isn't allowed on an experiment's page (a plan is one chat's).
 
 ## The command line
 

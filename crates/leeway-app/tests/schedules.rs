@@ -29,7 +29,7 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     std::env::set_var("USERPROFILE", &work);
 
     // First run, Auto-approve: a command the check finds safe runs; a risky one waits for the person, who declines
-    // it; another waits and is allowed. Second run, Bypass all permissions: nothing is checked.
+    // it; another waits and is allowed. Second run, Approve all: nothing is checked.
     let model = ScriptedProvider::new(vec![
         call("c1", "bash", json!({"command": "echo checked", "description": "Say checked"})),
         reply("SAFE: prints text"),
@@ -147,10 +147,10 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     // It opens like any other session once it's done.
     b.call("resume_session", json!({"id": session})).unwrap();
 
-    // Edit to Bypass all permissions: the same risky command runs without a question.
+    // Edit to Approve all: the same risky command runs without a question.
     let edited = s("edit", json!({"key": id, "draft": {"when": {"every": "monthly", "day": 31, "times": ["07:00"]}, "permissions": {"mode": "bypass"}}})).unwrap();
     assert_eq!(edited["describe"], "monthly on the 31st (or the month's last day) at 07:00");
-    assert_eq!(edited["allows"], "Bypass all permissions");
+    assert_eq!(edited["allows"], "Approve all");
     s("run_now", json!({"key": id})).unwrap();
     let run = wait_for(&rx, "the bypass run", &|r| r["status"] != "running" && r["id"] != rid.as_str());
     assert_eq!(run["status"], "done", "{run}");

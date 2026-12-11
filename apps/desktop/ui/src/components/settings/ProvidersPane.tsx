@@ -739,6 +739,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
                   onToggle={() => setOpen(open === m.id ? null : m.id)}
                 />
               ))}
+              {!list && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">Asking {providerName(p)} for its models…</p>}
               {list && !models.length && (
                 <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">{query || view === "picked" ? "No model matches." : "No models known yet."}</p>
               )}
@@ -1025,7 +1026,7 @@ function popular(all: ModelDetail[], picked: string[]): ModelDetail[] | null {
       .sort((a, b) => (b.created || 0) - (a.created || 0));
     out.push(...mine.slice(0, 3));
   }
-  return out;
+  return out.length ? out : null;
 }
 
 // Where a model's details came from, in words.

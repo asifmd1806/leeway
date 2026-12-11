@@ -80,6 +80,14 @@ pub struct Config {
     /// MCP servers: `{"name": {"command": "...", "args": [...], "env": {...}}}` or `{"name": {"url": "..."}}`.
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub mcp_servers: Map<String, Value>,
+    /// The MCP servers of the session's project (its `mcp_servers` in projects.json), set by the app each time the
+    /// session starts or resumes, so a project's change reaches its sessions. A name here wins over `mcp_servers`.
+    /// Never saved with the session.
+    #[serde(skip)]
+    pub project_mcp_servers: Map<String, Value>,
+    /// Plugins installed for the session's project only (`name@marketplace`), set like `project_mcp_servers`.
+    #[serde(skip)]
+    pub project_plugins: Vec<String>,
     /// How MCP server tools reach the model: `tools` (each one a tool, the default), `code` (called from bash with
     /// the `mcp` command or over local HTTP, so their schemas stay out of the context), or `both`. A server's own
     /// `"mode"` overrides it.
@@ -163,6 +171,8 @@ impl Default for Config {
             undo_files: true,
             compaction: None,
             mcp_servers: Map::new(),
+            project_mcp_servers: Map::new(),
+            project_plugins: Vec::new(),
             mcp_mode: "tools".into(),
             tool_search_threshold: 0.45,
             tool_search_model: "minishlab/potion-base-8M".into(),
@@ -185,6 +195,15 @@ impl Default for Config {
 }
 
 impl Config {
+    /// The MCP servers the session uses from its settings: `mcp_servers`, with its project's servers over them.
+    pub fn session_mcp_servers(&self) -> Map<String, Value> {
+        let mut all = self.mcp_servers.clone();
+        for (k, v) in &self.project_mcp_servers {
+            all.insert(k.clone(), v.clone());
+        }
+        all
+    }
+
     /// Defaults overlaid with each JSON object in turn (later wins, key by key).
     pub fn layered(layers: &[Value]) -> anyhow::Result<Config> {
         let mut merged = serde_json::to_value(Config::default())?;

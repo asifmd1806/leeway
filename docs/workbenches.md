@@ -20,8 +20,8 @@ the title bar opens it. The session's activity is a drawer over the chat instead
 
 Leeway ships two workbenches:
 
-- **Dev**: what changed in the repository (the uncommitted changes, a branch's commits, and two branches compared)
-  and the project's test runs. Views: Git and Tests. See [The side panel](#the-side-panel) and
+- **Dev**: what changed in the repository (the uncommitted changes, all the changes against the base branch, or two
+  sides compared) and the project's test runs. Views: Changes and Tests. See [The side panel](#the-side-panel) and
   [Reviewing changes](#reviewing-changes).
 - **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
   up in UniProt and analyses structure files. Views: Structure (a 3D viewer coloured by pLDDT) and Jobs.
@@ -32,11 +32,14 @@ The panel on the right of a session shows views as tabs in its bar. Nothing is o
 in the bar, or with the strip of icons down the panel's right edge, one per view. Both list the app's two views first,
 **Files** (see [Files](#files)) and **Terminal** (see [Terminals](#terminals)), which every session has, then after
 a line the views of the session's workbench, if it has one. A chat with no project, or a session in a project that
-picks no workbench, has Files and Terminal only. A view such as Files, Git, Tests or Structure opens once; pressing
+picks no workbench, has Files and Terminal only. A view such as Files, Changes, Tests or Structure opens once; pressing
 it again shows its tab. Some views open more tabs of their own: each file opened from **Files** gets a
-tab with an editor, each file opened from **Git** gets a tab with its diff, and each terminal is a tab (**+ > New
+tab with an editor, and each terminal is a tab (**+ > New
 terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open
 views are kept for the next session.
+
+A Markdown file's preview shows beside its editor, or in a tab of its own (Settings > Workbenches > Markdown
+preview).
 
 ## The crates
 
@@ -133,7 +136,7 @@ JavaScript: they hand data to views the app already has, so a workbench can't ru
 ## Folder workbenches
 
 A [plugin folder](extending.md#plugin-folders) with a `workbench` object in its `plugin.json` is a workbench whose
-tools and panels are programs. Install it with **Settings > Workbenches > Install from a folder** or
+tools and panels are programs. Install it with
 `leeway workbench install ./folder`, and reinstall with `--replace` after changes. It can't take the name of a
 workbench that ships with Leeway.
 
@@ -180,7 +183,7 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 | `instructions` | A Markdown file, relative to the folder, added to the system prompt of sessions that use the workbench. Optional. |
 | `starters` | Starter prompts. The app no longer shows them; the field is read and kept for older workbenches. Optional. |
 | `layout` | How the side panel lays the workbench's panels out: `tabs` (the default) shows one at a time, with a tab for each in the panel's bar; `stack` shows all of them, one under another, each under its title. Optional. |
-| `panels` | Views for the side panel, in order, after the app's Files and Terminal. Optional. |
+| `panels` | Views for the side panel, in order, after the app's Files, Artifacts and Terminal. Optional. |
 
 A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `review` view, which
 the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the command again every
@@ -299,30 +302,32 @@ from anywhere in the session, opening a first one when there is none, and presse
 The app draws this view itself, so a `review` panel has no `command`:
 
 ```json
-{"id": "git", "title": "Git", "view": "review"}
+{"id": "git", "title": "Changes", "view": "review"}
 ```
 
-Dev's Git view, laid out like GitLens' sidebar: three sections, all shown at once, each of which folds (the folds are
-kept):
+Dev's Changes view. A bar under the panel's tabs holds, from the left:
 
-- **Uncommitted changes**: the last commit to the working tree (staged, unstaged and new files).
-- **Commits**: a dropdown picks a branch, local or remote (the checked-out one to start), and its commits are listed
-  newest first, with their short hash and age, fifty at a time (**Show older commits** reads more). Click a commit to
-  open it in place: its author and the files it changed, against its first parent (the first commit shows every file
-  as added).
-- **Compare branches**: **From** and **To** pick a branch (local or remote) or any revision you type, and To can also
-  be the working tree or the staged changes. It starts at the repository's main branch to the one checked out, and
-  diffs from where they split, as a pull request does. The swap button exchanges them.
+- A button that shows or hides the file list.
+- The comparison: **Uncommitted changes** (the last commit to the working tree, new files included), **All changes vs
+  main** (the repository's base branch to the working tree, from where they split, as a pull request does) or
+  **Compare…**, which adds **From** and **To** pickers: a branch (local or remote) or any revision you type, and for To
+  also the working tree or the staged changes. The swap button exchanges them.
+- **File list**: Show files; File list position (Left, Right or Automatic, which puts the list beside the diff when
+  the view is wide and above it when narrow); Go to file; Find in changes, which marks the lines that hold the text and
+  steps through them.
+- **Diff view**: Collapse all files, Expand all files, Side by side, Word wrap and Hide whitespace.
+- **More settings**: Refresh, Group files by folder and Highlight changed words (both on at first), and the
+  repository when the session has more than one.
 
-Each file is listed with its status and counts. Click a file to open its diff in a tab of its own:
-**Changes** shows the lines around the changes, with the folded stretches between them a click away, and **Whole
-file** shows the whole file with its changes marked. **All changes** there, and **Review all** in the Git view, open
-every file's diff in the main column (see below). Review comments work in both.
+Each file in the list is coloured by its kind of change (added, changed, deleted, renamed), shows the lines it adds
+and removes, and shows its full path on hover. A click shows that file's diff alone; a double click shows every
+file's diff one after another, scrolled to that file. The choices are kept. Review comments work here as on the
+review page.
 
 ## Reviewing changes
 
-**Review all** (in the Dev workbench's Git view) or **All changes** (over a file's diff) opens a page that compares
-two sides of a repository and shows the diff file by file. It compares what the Git view compares:
+**All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
+file. It compares what the Changes view compares:
 
 - **Base** and **Compare** pick a branch (local or remote), a commit or any revision you type. Compare can also be
   **Working tree** (everything not committed, new files included) or **Staged changes**. They start at the last

@@ -57,7 +57,7 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
         let mut r = Registry::core(config, cwd);
         r.install(&leeway_providers::BuiltinProviders, config)?;
         let cat = catalog();
-        let mut servers = config.mcp_servers.clone();
+        let mut servers = config.session_mcp_servers();
         for name in &config.plugins {
             if let Some(p) = cat.iter().find(|p| p.name() == name) {
                 r.install(p.as_ref(), config)?;
@@ -78,7 +78,7 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
                 servers.entry(k).or_insert(v);
             }
         }
-        for p in market_plugins() {
+        for p in market_plugins(config) {
             r.install(&p, config)?;
             for (k, v) in p.mcp_servers(cwd) {
                 servers.entry(k).or_insert(v);
@@ -608,34 +608,53 @@ fn provider_key_env(probe: &Registry, provider: &str, api_key_env: Option<&str>)
     settings::key_env_or(provider, api_key_env, own.as_deref())
 }
 
-/// The MCP servers in `mcp_servers` and in the plugin folders that `config` turns on.
+/// The MCP servers in `mcp_servers`, the project's, and in the plugin folders that `config` turns on.
 fn mcp_servers(config: &Config, cwd: &Path) -> serde_json::Map<String, Value> {
-    let mut all = config.mcp_servers.clone();
+    mcp_sources(config, cwd).into_iter().map(|(k, v, _)| (k, v)).collect()
+}
+
+/// [`mcp_servers`], each with where it comes from: `project`, `config` (config.json), `plugin:ID` or
+/// `workbench:NAME`. The first of a name wins, in that order.
+fn mcp_sources(config: &Config, cwd: &Path) -> Vec<(String, Value, String)> {
+    let mut out: Vec<(String, Value, String)> = vec![];
+    let mut add = |k: String, v: Value, from: String| {
+        if !out.iter().any(|(n, ..)| n == &k) {
+            out.push((k, v, from));
+        }
+    };
+    for (k, v) in &config.project_mcp_servers {
+        add(k.clone(), v.clone(), "project".into());
+    }
+    for (k, v) in &config.mcp_servers {
+        add(k.clone(), v.clone(), "config".into());
+    }
     for name in &config.plugins {
         if let Some(Ok(p)) = DirPlugin::find(name, cwd, config.load_project_files) {
             for (k, v) in p.mcp_servers() {
-                all.entry(k).or_insert(v);
+                add(k, v, format!("plugin:{name}"));
             }
         }
     }
     for w in session_workbenches(config) {
+        let name = w.name().to_string();
         for (k, v) in w.mcp_servers() {
-            all.entry(k).or_insert(v);
+            add(k, v, format!("workbench:{name}"));
         }
     }
-    for p in market_plugins() {
+    for p in market_plugins(config) {
         for (k, v) in p.mcp_servers(cwd) {
-            all.entry(k).or_insert(v);
+            add(k, v, format!("plugin:{}", p.id));
         }
     }
-    all
+    out
 }
 
-/// The plugins installed from marketplaces (or folders) that are on (`leeway plugin install`, Settings > Plugins).
+/// The plugins installed from marketplaces (or folders) that `config` gets: those on for every session, and its
+/// project's (`leeway plugin install`, Settings > Plugins, a project's settings).
 /// One that no longer reads is left out, with a line on stderr, so the session still opens.
-pub fn market_plugins() -> Vec<leeway_market::MarketPlugin> {
+pub fn market_plugins(config: &Config) -> Vec<leeway_market::MarketPlugin> {
     let mut out = vec![];
-    for p in leeway_market::Store::default().enabled() {
+    for p in leeway_market::Store::default().for_session(&config.project_plugins) {
         match p {
             Ok(p) => out.push(p),
             Err(e) => eprintln!("leeway: {e}; the session goes on without it"),
@@ -1317,6 +1336,7 @@ impl Backend {
         let mut config = self.new_config(&s, &dir).map_err(err)?;
         if let Some(p) = &project {
             config.source_dirs = p.source_dirs();
+            p.apply(&mut config);
         }
         catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
         let workbenches = config.workbenches.clone().unwrap_or_default();
@@ -1673,11 +1693,13 @@ impl Backend {
         Ok(w.info())
     }
 
-    /// Settings > Plugins: marketplaces and the plugins installed from them (or from a folder). `action` is one of
-    /// `list`, `add_marketplace {source}`, `remove_marketplace {name}`, `update_marketplace {name}`,
-    /// `browse {name}`, `install {spec}`, `uninstall {id}`, `update {id}`, `set_enabled {id, enabled}` and
-    /// `allow_hooks {id, allowed}`. Installing copies files only; a plugin's hooks run only after `allow_hooks`,
-    /// which the person presses in Settings. New sessions get the changes; open ones keep what they started with.
+    /// Settings > Plugins and a project's plugins: marketplaces and the plugins installed from them (or from a
+    /// folder). `action` is one of `list` (which adds the default marketplace the first time), `add_marketplace
+    /// {source}`, `remove_marketplace {name}`, `update_marketplace {name}`, `browse {name}`, `preview {name,
+    /// marketplace}`, `install {spec, project?}`, `remove_from_project {id, project}`, `uninstall {id}`, `update
+    /// {id}`, `set_enabled {id, enabled}` and `allow_hooks {id, allowed}`. With `project`, an install is for that
+    /// project only. Installing copies files only; a plugin's hooks run only after `allow_hooks`, which the person
+    /// presses in Settings. New sessions get the changes; open ones keep what they started with.
     pub fn plugin_market(&self, action: &str, args: Value) -> Res<Value> {
         let store = leeway_market::Store::default();
         let s = |k: &str| -> Res<String> {
@@ -1687,18 +1709,69 @@ impl Backend {
         let cwd = dirs_home();
         let e = |e: anyhow::Error| format!("{e:#}");
         let to = |v: Result<Value, serde_json::Error>| v.map_err(err);
+        let project = args.get("project").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
         match action {
-            "list" => to(Ok(json!({
-                "marketplaces": store.marketplaces().map_err(e)?,
-                "installed": store.installed().map_err(e)?,
-            }))),
+            "list" => {
+                let default_error = store.ensure_default(&cwd).err().map(|x| format!("{x:#}"));
+                let marketplaces = store.marketplaces().map_err(e)?;
+                // Every plugin of every marketplace, for one list to search.
+                let mut available = vec![];
+                for m in marketplaces.iter().filter(|m| m.error.is_none()) {
+                    if let Ok(rows) = store.browse(&m.name) {
+                        available.extend(rows);
+                    }
+                }
+                to(Ok(json!({
+                    "marketplaces": marketplaces,
+                    "installed": store.installed().map_err(e)?,
+                    "available": available,
+                    "default_marketplace": leeway_market::store::DEFAULT_MARKETPLACE,
+                    "default_error": default_error,
+                })))
+            }
+            "preview" => to(serde_json::to_value(store.preview(&s("name")?, &s("marketplace")?).map_err(e)?)),
             "add_marketplace" => to(serde_json::to_value(store.add_marketplace(&s("source")?, &cwd).map_err(e)?)),
             "remove_marketplace" => to(Ok(json!({"kept": store.remove_marketplace(&s("name")?).map_err(e)?}))),
             "update_marketplace" => to(serde_json::to_value(store.update_marketplace(&s("name")?).map_err(e)?)),
             "browse" => to(serde_json::to_value(store.browse(&s("name")?).map_err(e)?)),
             // Hooks are never allowed by an install from the app: the person allows them after reading them.
-            "install" => to(serde_json::to_value(store.install(&s("spec")?, &cwd, false).map_err(e)?)),
-            "uninstall" => to(Ok(json!({"removed": store.uninstall(&s("id")?).map_err(e)?}))),
+            "install" => match project {
+                Some(pid) => {
+                    // The project must be there before anything is fetched.
+                    Projects::load(&project::default_path()).map_err(err)?.find(&pid).map_err(err)?;
+                    let r = store.install_scoped(&s("spec")?, &cwd, false, true).map_err(e)?;
+                    self.with_projects(|p| p.set_plugin(&pid, &r.id, true))?;
+                    to(serde_json::to_value(r))
+                }
+                None => to(serde_json::to_value(store.install(&s("spec")?, &cwd, false).map_err(e)?)),
+            },
+            "remove_from_project" => {
+                let pid = project.ok_or("remove_from_project needs project")?;
+                let id = s("id")?;
+                let used = self.with_projects(|p| {
+                    p.set_plugin(&pid, &id, false)?;
+                    Ok(p.plugin_used(&id, None))
+                })?;
+                // A plugin installed for projects only goes once no project uses it.
+                let rec = store.installed().map_err(e)?.into_iter().find(|r| r.id == id);
+                let removed = rec.is_some_and(|r| r.project_only) && !used;
+                if removed {
+                    store.uninstall(&id).map_err(e)?;
+                }
+                to(Ok(json!({"id": id, "uninstalled": removed})))
+            }
+            "uninstall" => {
+                let id = store.uninstall(&s("id")?).map_err(e)?;
+                // Projects that listed it go on without it.
+                let _ = self.with_projects(|p| {
+                    let ids: Vec<String> = p.projects.iter().filter(|x| x.plugins.contains(&id)).map(|x| x.id.clone()).collect();
+                    for pid in ids {
+                        p.set_plugin(&pid, &id, false)?;
+                    }
+                    Ok(())
+                });
+                to(Ok(json!({"removed": id})))
+            }
             "update" => to(serde_json::to_value(store.update(&s("id")?, &cwd).map_err(e)?)),
             "set_enabled" => {
                 let on = b("enabled").ok_or("set_enabled needs enabled")?;
@@ -2412,12 +2485,78 @@ impl Backend {
         Ok(account_info(self.signing_in.load(Ordering::SeqCst)))
     }
 
-    /// The `mcp_servers` entry of `name`, for the folder of the last session.
-    fn mcp_entry(&self, name: &str) -> Res<Value> {
-        let s = DesktopSettings::load(&home());
-        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
-        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+    /// The `mcp_servers` entry of `name`, for project `project`'s sessions, or else for the folder of the last session.
+    fn mcp_entry(&self, name: &str, project: Option<&str>) -> Res<Value> {
+        let (cfg, cwd) = self.mcp_config(project)?;
         mcp_servers(&cfg, &cwd).get(name).cloned().ok_or_else(|| format!("no MCP server {name:?}"))
+    }
+
+    /// The settings a new session of `project` (or, without one, in the last session's folder) would start with.
+    fn mcp_config(&self, project: Option<&str>) -> Res<(Config, PathBuf)> {
+        let s = DesktopSettings::load(&home());
+        let p = match project.filter(|p| !p.trim().is_empty()) {
+            Some(id) => Some(Projects::load(&project::default_path()).map_err(err)?.find(id).map_err(err)?.clone()),
+            None => None,
+        };
+        let cwd = p
+            .as_ref()
+            .and_then(|p| p.workdir.local_path().map(Path::to_path_buf))
+            .or_else(|| s.last_workdir.clone())
+            .unwrap_or_else(|| PathBuf::from("."));
+        let mut cfg = self.new_config(&s, &cwd).map_err(err)?;
+        if let Some(p) = &p {
+            p.apply(&mut cfg);
+            catalog().settle(&mut cfg, p.workbench.as_deref());
+        }
+        Ok((cfg, cwd))
+    }
+
+    /// A project's MCP servers, in its settings. `action` is one of `list {project}` (its own servers and those its
+    /// sessions get elsewhere: config.json, plugins, its workbench, each with `from`), `add {project, name, entry}`,
+    /// `remove {project, name}`, `retry {project, name}`, `login {project, name}` and `logout {project, name}`.
+    pub fn project_mcp(&self, action: &str, args: Value) -> Res<Value> {
+        let s = |k: &str| -> Res<String> {
+            args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+        };
+        let pid = s("project")?;
+        match action {
+            "list" => {}
+            "add" => {
+                let entry = args.get("entry").cloned().ok_or("add needs entry")?;
+                let name = s("name")?.replace(' ', "-");
+                self.with_projects(|p| p.set_mcp_server(&pid, &name, entry).map(|_| ()))?;
+            }
+            "remove" => {
+                let name = s("name")?;
+                self.with_projects(|p| p.remove_mcp_server(&pid, &name).map(|_| ()))?;
+            }
+            "retry" => leeway_mcp::link::retry(&s("name")?)?,
+            "login" => return serde_json::to_value(self.mcp_login_in(&s("name")?, Some(&pid))?).map_err(err),
+            "logout" => {
+                let name = s("name")?;
+                let (url, settings) = leeway_mcp::auth::sign_in_target(&name, &self.mcp_entry(&name, Some(&pid))?)?;
+                leeway_mcp::auth::logout(&url, &settings, &leeway_mcp::auth_path())?;
+            }
+            other => return Err(format!("unknown MCP action {other}")),
+        }
+        let (cfg, cwd) = self.mcp_config(Some(&pid))?;
+        let sources = mcp_sources(&cfg, &cwd);
+        let map: serde_json::Map<String, Value> = sources.iter().map(|(k, v, _)| (k.clone(), v.clone())).collect();
+        let infos = mcp_info(&map, self.mcp_signing_in.lock().map_err(err)?.as_deref());
+        let rows: Vec<Value> = sources
+            .into_iter()
+            .filter_map(|(name, entry, from)| {
+                let info = infos.iter().find(|i| i.name == name)?;
+                let mut row = serde_json::to_value(info).ok()?;
+                row["from"] = json!(from);
+                row["enabled"] = json!(entry.get("enabled") != Some(&Value::Bool(false)));
+                if from == "project" {
+                    row["entry"] = entry;
+                }
+                Some(row)
+            })
+            .collect();
+        Ok(json!(rows))
     }
 
     fn mcp_status(&self) -> Res<Vec<McpServerInfo>> {
@@ -2427,7 +2566,11 @@ impl Backend {
     /// Sign in to the MCP server `name` in the browser. Returns the address to open, if the sign-in got that far; an
     /// `mcp_account` event says how it ended.
     pub fn mcp_login(&self, name: &str) -> Res<Option<String>> {
-        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name)?)?;
+        self.mcp_login_in(name, None)
+    }
+
+    fn mcp_login_in(&self, name: &str, project: Option<&str>) -> Res<Option<String>> {
+        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name, project)?)?;
         {
             let mut busy = self.mcp_signing_in.lock().map_err(err)?;
             if let Some(other) = busy.as_ref() {
@@ -2479,7 +2622,7 @@ impl Backend {
     }
 
     pub fn mcp_logout(&self, name: &str) -> Res<Vec<McpServerInfo>> {
-        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name)?)?;
+        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name, None)?)?;
         leeway_mcp::auth::logout(&url, &settings, &leeway_mcp::auth_path())?;
         self.mcp_status()
     }
@@ -3006,6 +3149,16 @@ impl Backend {
             }
             "uninstall_workbench" => out(self.uninstall_workbench(&arg::<Name>(&args)?.name)?),
             "session_workbenches" => out(self.session_workbench_list()?),
+            "project_mcp" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.project_mcp(&a.action, a.args)
+            }
             "plugin_market" => {
                 #[derive(Deserialize)]
                 struct A {

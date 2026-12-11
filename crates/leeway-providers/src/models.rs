@@ -269,13 +269,47 @@ pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -
     let base = http::base_url(config.api_base.as_ref(), default_base);
     let key = http::api_key(config.api_key_env.as_deref().unwrap_or(default_key_env));
     let extra = http::extra_headers(&config.headers);
-    let v = get(&format!("{base}/models"), &http::with_extra(bearer(key), &extra))?;
+    let headers = http::with_extra(bearer(key), &extra);
     let openai = base.contains("api.openai.com");
-    let list = parse_openai_models(&v, openai);
+    let mut list: Vec<ModelInfo> = vec![];
+    let mut url = format!("{base}/models");
+    // OpenRouter's list comes in pages (`links.next`); other APIs answer with one.
+    for _ in 0..20 {
+        let v = get(&url, &headers)?;
+        let before = list.len();
+        for m in parse_openai_models(&v, openai) {
+            if !list.iter().any(|x| x.id == m.id) {
+                list.push(m);
+            }
+        }
+        match v.pointer("/links/next").and_then(Value::as_str).and_then(|n| next_page(&base, n)) {
+            Some(n) if list.len() > before && n != url => url = n,
+            _ => break,
+        }
+    }
     if list.is_empty() {
         return Err("the API listed no chat models".into());
     }
     Ok(list)
+}
+
+/// The address of a list's next page, from `links.next`: a path on the API's own host, a query for the same list,
+/// or a whole address on that host. None for anything that points elsewhere.
+fn next_page(base: &str, next: &str) -> Option<String> {
+    let next = next.trim();
+    let origin_end = base.find("://").map(|i| i + 3).and_then(|i| base[i..].find('/').map(|j| i + j)).unwrap_or(base.len());
+    let origin = &base[..origin_end];
+    if next.is_empty() {
+        None
+    } else if let Some(q) = next.strip_prefix('?') {
+        Some(format!("{base}/models?{q}"))
+    } else if next.starts_with('/') && !next.starts_with("//") {
+        Some(format!("{origin}{next}"))
+    } else if next.starts_with(&format!("{origin}/")) {
+        Some(next.to_string())
+    } else {
+        None
+    }
 }
 
 /// Anthropic's models, every page.
@@ -348,6 +382,17 @@ mod tests {
         assert_eq!(ids, ["gpt-6-astra", "gpt-6-sol"]);
         // Another API's list isn't filtered by name.
         assert_eq!(parse_openai_models(&v, false).len(), 4);
+    }
+
+    #[test]
+    fn next_pages_stay_on_the_api_host() {
+        let base = "https://openrouter.ai/api/v1";
+        assert_eq!(next_page(base, "/api/v1/models?offset=500").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=500"));
+        assert_eq!(next_page(base, "?offset=500").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=500"));
+        assert_eq!(next_page(base, "https://openrouter.ai/api/v1/models?offset=2").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=2"));
+        assert_eq!(next_page(base, "https://example.com/models"), None);
+        assert_eq!(next_page(base, "//example.com/models"), None);
+        assert_eq!(next_page(base, ""), None);
     }
 
     #[test]

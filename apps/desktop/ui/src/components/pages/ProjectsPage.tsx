@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
 import type { Project, SessionRow } from "@/lib/types";
 import { resume, showPage, useApp } from "@/store/app";
-import { BackToChat, PageHead, PageWrap, SearchBox } from "./common";
+import { PageHead, PageWrap, SearchBox } from "./common";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 
 const CARD_HITS = 3;
@@ -39,7 +39,6 @@ export function ProjectsPage() {
   const archived = projects.filter((p) => p.archived).length;
   return (
     <PageWrap>
-      <BackToChat />
       <PageHead title="Projects" sub={<p className="m-0 text-[12.5px] text-text-3">{`${plural(projects.length, "project", "projects")}, ${archived} archived`}</p>}>
         <Button variant="primary" onClick={() => openProjectDialog(null)}>
           <Plus />

@@ -6,7 +6,7 @@
 // workbench's panel (`workbench_panel`, see the leeway-workbench crate) and the window draws it with one of the views
 // it has: `list`, `markdown` and `structure`. Four views are the app's own and run nothing in the workbench: `files`
 // (store/files.ts) browses the session's files, `artifacts` (store/artifacts.ts) lists what the agent kept, `terminal`
-// (store/terminal.ts) opens terminals, and `review` (store/compare.ts) is the Git view a workbench can name. Workbench
+// (store/terminal.ts) opens terminals, and `review` (store/compare.ts) is the Changes view a workbench can name. Workbench
 // code never runs in the window.
 
 import { create } from "zustand";
@@ -25,8 +25,9 @@ export const SHOW_KEY = "leeway-workbench-show";
 // A tab's id says what it shows:
 //   p:WORKBENCH/PANEL  one of a workbench's panels (p:WORKBENCH/* for a workbench whose layout is `stack`)
 //   f:ROOT:PATH        an open file, by its key in store/files.ts
+//   v:ROOT:PATH        an open Markdown file's preview, in a tab of its own (Settings > Workbenches > Markdown preview)
 //   t:ID               a terminal
-//   d:PATH             one file's diff in the Git view's comparison
+//   d:PATH             one file's diff in the Changes view's comparison
 //   a:ID               one of the session's artifacts, or of the project's other chats (store/artifacts.ts)
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbench (one at most)
@@ -122,6 +123,7 @@ export function viewTip(k: ViewKind, title = k.title): string {
 export type Tab =
   | { id: string; kind: "panel"; view: ViewKind }
   | { id: string; kind: "file"; doc: Doc }
+  | { id: string; kind: "preview"; doc: Doc }
   | { id: string; kind: "terminal"; term: TerminalInfo }
   | { id: string; kind: "diff"; path: string }
   | { id: string; kind: "artifact"; art: Artifact };
@@ -140,10 +142,12 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     if (seen.has(id)) return;
     const view = kinds.get(id);
     const doc = docMap.get(id);
+    const shown = id.startsWith("v:") ? docMap.get(`f:${id.slice(2)}`) : undefined;
     const term = termMap.get(id);
     const art = artMap.get(id);
     if (view) out.push({ id, kind: "panel", view });
     else if (doc) out.push({ id, kind: "file", doc });
+    else if (shown) out.push({ id, kind: "preview", doc: shown });
     else if (term) out.push({ id, kind: "terminal", term });
     else if (art) out.push({ id, kind: "artifact", art });
     else if (id.startsWith("d:") && git) out.push({ id, kind: "diff", path: id.slice(2) });
@@ -223,12 +227,17 @@ export async function openFileTab(root: number, path: string) {
   if (doc) showTab(`f:${doc.key}`);
 }
 
+// Opens an open Markdown file's preview in a tab of its own.
+export function openPreviewTab(key: string) {
+  showTab(`v:${key}`);
+}
+
 // Opens one of the session's artifacts, or one of the project's other chats', in a tab of its own.
 export function openArtifactTab(id: string) {
   showTab(`a:${id}`);
 }
 
-// Opens one file's diff, in the Git view's current comparison, in a tab of its own.
+// Opens one file's diff, in the Changes view's current comparison, in a tab of its own.
 export function openDiffTab(path: string) {
   showTab(`d:${path}`);
 }

@@ -65,6 +65,23 @@ function replyTurns(items: Item[], busy: boolean) {
   return map;
 }
 
+// A session with nothing in it yet: the message box moves up toward the middle under a short welcome (App.tsx), and
+// goes back to the foot once the first message is in.
+export function useEmptyChat(): boolean {
+  return useApp((s) => !!s.worker && !s.busy && !s.waiting && !s.items.length);
+}
+
+export function EmptyChat() {
+  const project = useApp((s) => (s.projectId ? s.projects.find((p) => p.id === s.projectId)?.name || null : null));
+  return (
+    <div className="flex flex-col items-center gap-1 px-6 pb-5 text-center">
+      <Mark big />
+      <h1 className="m-0 mt-3.5 text-[24px] font-semibold tracking-[-.02em] text-text">Welcome</h1>
+      {project && <p className="m-0 text-[13.5px] text-text-3">{project}</p>}
+    </div>
+  );
+}
+
 export function Transcript() {
   const worker = useApp((s) => s.worker);
   const items = useApp((s) => s.items);
@@ -252,7 +269,7 @@ function Report({ item }: { item: ReportItem }) {
           Open
         </Button>
       </div>
-      <div className="px-3.5 py-2.5 font-chat text-[calc(var(--size-chat)*.95)]">
+      <div className="px-3.5 py-2.5 font-chat text-chat">
         <Markdown text={item.text} />
       </div>
     </div>
@@ -326,6 +343,13 @@ const blocked = (t: ToolItem) => !!t.done && /(^|\n)\[sandbox\] blocked:/.test(t
 // A question from the sandbox rather than from Auto-approve's check.
 const sandboxAsk = (reason: string | null | undefined) => !!reason && /^(It asks to run outside the sandbox|The sandbox can't start here)/.test(reason);
 
+// What the person reads under "Run this?". Auto-approve's check marks a reason "Couldn't check: " when it couldn't judge the call.
+function askReason(reason: string): string {
+  if (sandboxAsk(reason)) return reason;
+  const couldnt = "Couldn't check: ";
+  return reason.startsWith(couldnt) ? `Auto-approve couldn’t check this: ${reason.slice(couldnt.length)}` : `Auto-approve’s check asks you: ${reason}`;
+}
+
 function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boolean } {
   if (t.waiting) return { text: "waiting for you" };
   if (t.declined && !t.done) return { text: "declined" };
@@ -383,7 +407,7 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-semibold">{sandboxAsk(tool.reason) ? "Run this without the sandbox?" : "Run this?"}</span>
             {tool.reason && (
-              <span className="text-[12px] text-text-3">{sandboxAsk(tool.reason) ? tool.reason : `Auto-approve’s check asks you: ${tool.reason}`}</span>
+              <span className="text-[12px] text-text-3">{askReason(tool.reason)}</span>
             )}
           </span>
           <Button onClick={() => void answerApproval(tool.id, false)}>Decline</Button>

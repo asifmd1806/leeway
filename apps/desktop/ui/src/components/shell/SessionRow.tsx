@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, Ellipsis, Hand, LoaderCircle, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
@@ -57,11 +57,12 @@ export const PinMark = ({ className }: { className?: string }) => (
   <Pin aria-label="Pinned" className={cn("inline size-[11px] shrink-0 align-[-1px] text-text-2", className)} />
 );
 
-// A chat's ⋯ menu, in the sidebar and on a project's page: rename, pin, archive, delete.
-export function ChatMenu({ row, className }: { row: Row; className?: string }) {
+// A chat's ⋯ menu, in the sidebar and on a project's page: rename, pin, archive, delete. Right-clicking the chat's
+// row opens it too (`open`, `onOpenChange`: see useRowMenu).
+export function ChatMenu({ row, className, open, onOpenChange }: { row: Row; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const title = row.title || row.id;
   return (
-    <Menu>
+    <Menu open={open} onOpenChange={onOpenChange}>
       <MenuTrigger asChild>
         <Button
           variant="ghost"
@@ -95,6 +96,17 @@ export function ChatMenu({ row, className }: { row: Row; className?: string }) {
       </MenuContent>
     </Menu>
   );
+}
+
+// A chat row's menu state, so a right-click on the row opens the same ⋯ menu as its button.
+export function useRowMenu() {
+  const [open, setOpen] = useState(false);
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setOpen(true);
+  };
+  return { open, onOpenChange: setOpen, onContextMenu };
 }
 
 // A name being changed in place: Enter keeps it, Escape or leaving the field drops it (leaving keeps it too).

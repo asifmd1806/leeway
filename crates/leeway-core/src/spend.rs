@@ -122,6 +122,17 @@ pub struct SpendReport {
     pub cached_tokens: u64,
     pub cache_write_tokens: u64,
     pub output_tokens: u64,
+    /// The tokens and cost by model, the one that ran the most first.
+    #[serde(default)]
+    pub models: Vec<ModelSpend>,
+}
+
+/// One model's share of a session's spending (see [`crate::meter::ModelUse`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
+pub struct ModelSpend {
+    pub model: String,
+    #[serde(flatten)]
+    pub usage: crate::meter::ModelUse,
 }
 
 impl SpendReport {
@@ -158,7 +169,16 @@ pub fn report(limits: &Limits, meter: &Meter) -> SpendReport {
         cached_tokens: meter.cached_tokens,
         cache_write_tokens: meter.cache_write_tokens,
         output_tokens: meter.output_tokens,
+        models: by_model(meter),
     }
+}
+
+/// The meter's models, the one with the most tokens first.
+fn by_model(meter: &Meter) -> Vec<ModelSpend> {
+    let mut v: Vec<ModelSpend> = meter.models.iter().map(|(m, u)| ModelSpend { model: m.clone(), usage: u.clone() }).collect();
+    let size = |u: &crate::meter::ModelUse| u.input_tokens + u.output_tokens;
+    v.sort_by(|a, b| size(&b.usage).cmp(&size(&a.usage)).then_with(|| a.model.cmp(&b.model)));
+    v
 }
 
 /// `$0.42`, or `$0.0042` below a cent so small spends don't read as nothing.

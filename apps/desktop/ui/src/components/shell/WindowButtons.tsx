@@ -1,5 +1,5 @@
 import { Copy, Minus, Square, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
 import { IS_MAC, appWindow, type AppWindow } from "@/lib/transport";
 
@@ -8,7 +8,38 @@ import { IS_MAC, appWindow, type AppWindow } from "@/lib/transport";
 export const ownWindowButtons = () => !!appWindow() && !IS_MAC;
 
 // The Mac's traffic lights sit over the top of the rail and spill past it, so the bar beside the rail leaves them room.
-export const macLights = () => !!appWindow() && IS_MAC;
+// In full screen the system hides them with the menu bar, so the room goes too.
+let fullscreen = false;
+let watching = false;
+const subscribers = new Set<() => void>();
+function watchFullscreen() {
+  const w = appWindow();
+  if (watching || !w) return;
+  watching = true;
+  const check = () =>
+    void w
+      .isFullscreen()
+      .then((f) => {
+        if (f === fullscreen) return;
+        fullscreen = f;
+        subscribers.forEach((s) => s());
+      })
+      .catch(() => {});
+  check();
+  void w.onResized(check);
+}
+export function useMacLights() {
+  const mac = !!appWindow() && IS_MAC;
+  const full = useSyncExternalStore(
+    (cb) => {
+      if (mac) watchFullscreen();
+      subscribers.add(cb);
+      return () => void subscribers.delete(cb);
+    },
+    () => fullscreen,
+  );
+  return mac && !full;
+}
 
 // The minimise, maximise (or restore) and close buttons of Windows and Linux.
 export function WindowButtons() {

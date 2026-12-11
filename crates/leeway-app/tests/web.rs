@@ -113,7 +113,7 @@ fn serve_a_session_over_http() {
     let (st, saved) = fetch(addr, "POST", "/api/save_settings", &ok, &save.to_string());
     assert_eq!(st, 200, "{saved}");
     let saved: Value = serde_json::from_str(&saved).unwrap();
-    assert_eq!(saved["settings"]["appearance"], json!({"theme": "dark", "chat_font": "inter", "chat_size": 16, "code_font": "My Mono", "code_size": 14, "code_light": "mono", "code_dark": "vivid", "line_spacing": "normal", "reduce_motion": "system", "high_contrast": false, "terminal_scrollback": 10000, "terminal_charset": "utf-8"}));
+    assert_eq!(saved["settings"]["appearance"], json!({"theme": "dark", "chat_font": "inter", "chat_size": 16, "code_font": "My Mono", "code_size": 14, "code_light": "mono", "code_dark": "vivid", "line_spacing": "normal", "reduce_motion": "system", "high_contrast": false, "terminal_scrollback": 10000, "terminal_charset": "utf-8", "light_theme": "leeway", "dark_theme": "leeway", "terminal_font": "system", "terminal_size": 13}));
     assert_eq!(saved["settings"]["session"], json!({"transcript": "verbose", "width": "wide", "suggestions": false, "titles": true, "archive_after_days": 0}));
 
     let (st, e) = fetch(addr, "POST", "/api/nope", &ok, "{}");

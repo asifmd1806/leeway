@@ -1,15 +1,12 @@
-import { Folder } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Facts } from "@/components/side/Workbench";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/misc";
-import { cn } from "@/lib/cn";
 import { invoke } from "@/lib/transport";
 import type { Catalog, CatalogRow, Opened } from "@/lib/types";
-import { ask, byId, call, showOpened, useApp } from "@/store/app";
+import { ask, byId, showOpened, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { SHOW_KEY, useWb } from "@/store/workbench";
-import { Help } from "./parts";
+import { PreviewSetting } from "./PanelSettings";
 
 async function loadCatalog(): Promise<Catalog> {
   try {
@@ -68,46 +65,32 @@ async function uninstall(r: CatalogRow) {
   }
 }
 
-function Card({ r, busy, run }: { r: CatalogRow; busy: boolean; run: (fn: () => Promise<void>) => void }) {
+function Row({ r, busy, run }: { r: CatalogRow; busy: boolean; run: (fn: () => Promise<void>) => void }) {
   const label = r.title || r.name;
+  const about = r.summary || r.description;
   return (
-    <div className={cn("flex flex-col gap-2 rounded-md border border-border bg-bg px-3.5 py-3", r.installed && "border-border-strong")}>
-      <div className="flex items-center gap-2.5">
-        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2">
-          <strong className="text-[14px]">{label}</strong>
-          {r.version && <span className="text-[12px] text-text-3">v{r.version}</span>}
-          {r.installed && <Tag>{r.update ? "Update available" : "Installed"}</Tag>}
-        </div>
-        <div className="flex gap-1.5">
-          {!r.installed && (
-            <Button variant="primary" size="sm" disabled={busy} onClick={() => run(() => install({ name: r.name }, label))}>
-              Install
-            </Button>
-          )}
-          {r.installed && r.update && r.bundled && (
-            <Button size="sm" disabled={busy} onClick={() => run(() => install({ name: r.name, replace: true }, label, true))}>
-              Update
-            </Button>
-          )}
-          {r.installed && (
-            <Button variant="danger" size="sm" disabled={busy} onClick={() => run(() => uninstall(r))}>
-              Uninstall
-            </Button>
-          )}
-        </div>
-      </div>
-      {(r.summary || r.description) && <p className="m-0 text-[13px] text-text-2">{r.summary || r.description}</p>}
-      <Facts
-        mono
-        rows={[
-          ["Tools", (r.tools || []).join(", ")],
-          ["Skills", (r.skills || []).join(", ")],
-          ["Panels", (r.panels || []).map((p) => p.title).join(", ")],
-          ["MCP servers", (r.mcp_servers || []).join(", ")],
-          ["Needs", (r.requires || []).map((q) => `${q.program}${q.found ? "" : " (not found)"}`).join(", ")],
-          ["Reaches", (r.network || []).join(", ")],
-        ]}
-      />
+    <div className="flex min-h-[44px] items-center gap-3 border-b border-border px-3.5 py-2 last:border-b-0">
+      <strong className="shrink-0 text-[13.5px]">{label}</strong>
+      {r.version && <span className="shrink-0 text-[12px] text-text-3">v{r.version}</span>}
+      <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-2" title={about}>
+        {about}
+      </span>
+      {r.installed && <Tag>{r.update ? "Update available" : "Installed"}</Tag>}
+      {!r.installed && (
+        <Button variant="primary" size="sm" disabled={busy} onClick={() => run(() => install({ name: r.name }, label))}>
+          Install
+        </Button>
+      )}
+      {r.installed && r.update && r.bundled && (
+        <Button size="sm" disabled={busy} onClick={() => run(() => install({ name: r.name, replace: true }, label, true))}>
+          Update
+        </Button>
+      )}
+      {r.installed && (
+        <Button variant="danger" size="sm" disabled={busy} onClick={() => run(() => uninstall(r))}>
+          Uninstall
+        </Button>
+      )}
     </div>
   );
 }
@@ -125,35 +108,22 @@ export function WorkbenchesPane() {
       setBusy(false);
     });
   };
-  const fromFolder = () =>
-    run(async () => {
-      const dir = await call<string | null>("pick_folder", { title: "A workbench folder (with a plugin.json)" }).catch(() => null);
-      if (dir) await install({ path: dir }, dir);
-    });
   const errors = catalog?.errors || [];
   return (
     <div className="flex flex-col gap-3">
-      <Help>
-        A workbench brings tools, skills, instructions and side panels for one kind of work. A project picks one workbench, or none, and its new sessions get it;
-        chats with no project get none. Open sessions keep what they started with. Installing and removing happen straight away.
-      </Help>
-      <div className="flex flex-col gap-2.5">
-        {!catalog ? (
-          <p className="m-0 text-[12.5px] text-text-3">Loading…</p>
-        ) : !catalog.workbenches.length ? (
-          <p className="m-0 text-[12.5px] text-text-3">No workbenches.</p>
-        ) : (
-          catalog.workbenches.map((r) => <Card key={r.name} r={r} busy={busy} run={run} />)
-        )}
-      </div>
+      {!catalog ? (
+        <p className="m-0 text-[12.5px] text-text-3">Loading…</p>
+      ) : !catalog.workbenches.length ? (
+        <p className="m-0 text-[12.5px] text-text-3">No workbenches.</p>
+      ) : (
+        <div className="flex flex-col overflow-hidden rounded-md border border-border bg-bg">
+          {catalog.workbenches.map((r) => (
+            <Row key={r.name} r={r} busy={busy} run={run} />
+          ))}
+        </div>
+      )}
       {!!errors.length && <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{errors.join("\n")}</p>}
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" disabled={busy} onClick={fromFolder}>
-          <Folder />
-          Install from a folder…
-        </Button>
-        {catalog?.dir && <span className="min-w-0 truncate text-[12.5px] text-text-3">Installed in {catalog.dir}</span>}
-      </div>
+      <PreviewSetting />
     </div>
   );
 }

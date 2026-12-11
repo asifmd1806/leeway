@@ -374,7 +374,7 @@ Appearance has:
   Terminal's SF Mono and Basic colors, Windows Terminal's Cascadia Mono and Campbell colors, or on Linux the
   desktop's monospace font and GNOME Terminal's colors) on the window's light or dark background, at the code size.
   Colors too faint on that background are darkened or lightened until they read (more so with Increase contrast),
-  and the cursor stops blinking with Reduce motion. A live preview shows the result. Two choices:
+  and the cursor stops blinking with Reduce motion. Two choices:
   - **Scrollback:** how many lines each terminal keeps to scroll back through: 1,000, 5,000, 10,000 (the default),
     50,000 or 100,000. Open terminals change straight away.
   - **Character set:** the set the terminal reads what programs print in and sends typing in: Unicode (UTF-8, the

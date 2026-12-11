@@ -1,6 +1,5 @@
 import { useFormContext } from "react-hook-form";
 import { CHARSETS, CODE_THEMES, FONTS, OTHER, SCROLLBACK_LINES, SIZES } from "@/lib/appearance";
-import { TerminalPreview } from "@/components/terminal/TerminalPreview";
 import type { Form } from "./form";
 import { Check, Help, PaneHead, SegmentedField, Setting } from "./parts";
 import { FormSelect } from "@/components/ui/select";
@@ -59,10 +58,7 @@ function TerminalSettings() {
   const presets = SCROLLBACK_LINES.includes(lines) || !lines ? SCROLLBACK_LINES : [...SCROLLBACK_LINES, lines].sort((a, b) => a - b);
   return (
     <>
-      <div className="py-3.5">
-        <TerminalPreview />
-      </div>
-      <div className="grid grid-cols-2 gap-3.5 border-b border-border pb-3.5 max-sm:grid-cols-1">
+      <div className="grid grid-cols-2 gap-3.5 border-b border-border py-3.5 max-sm:grid-cols-1">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="a-term-scrollback" className="font-semibold">
             Scrollback

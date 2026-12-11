@@ -92,9 +92,9 @@ const MAC_FONT = 'ui-monospace, "SF Mono", Menlo, Monaco, monospace';
 const WINDOWS_FONT = '"Cascadia Mono", Consolas, "Courier New", monospace';
 const LINUX_FONT = "monospace";
 
-export const SYSTEM = IS_MAC ? "mac" : IS_WINDOWS ? "windows" : "linux";
+const SYSTEM = IS_MAC ? "mac" : IS_WINDOWS ? "windows" : "linux";
 const PALETTE = { mac: MAC, windows: WINDOWS, linux: LINUX }[SYSTEM];
-export const TERMINAL_FONT = { mac: MAC_FONT, windows: WINDOWS_FONT, linux: LINUX_FONT }[SYSTEM];
+const TERMINAL_FONT = { mac: MAC_FONT, windows: WINDOWS_FONT, linux: LINUX_FONT }[SYSTEM];
 
 const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 

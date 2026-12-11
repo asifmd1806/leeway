@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Segmented } from "@/components/ui/misc";
@@ -11,6 +11,7 @@ import type { Recurrence, Schedule, SchedulePermissions } from "@/lib/types";
 import { showPage, useApp } from "@/store/app";
 import { describeWhen, nextLabel, refreshSchedules, sched, useSched } from "@/store/schedules";
 import { toast } from "@/store/toast";
+import { useKept } from "@/lib/kept";
 
 // A scheduled session, in two steps. The task: its title, what it is for, the message each run starts with, its
 // project (none runs it in the home folder), its model (none takes the one in Settings) and its permissions. Then the
@@ -87,14 +88,15 @@ const cadenceProblem = (f: Form) =>
   f.repeat === "weekly" && !f.days.length ? "Pick at least one day of the week." : f.repeat === "monthly" && !f.dates.length ? "Pick at least one date." : null;
 
 export function ScheduleDialog() {
-  const dlg = useSched((s) => s.dialog);
+  const live = useSched((s) => s.dialog);
+  const dlg = useKept(live);
   const close = () => useSched.setState({ dialog: null });
   const s = dlg?.schedule || null;
   const [step, setStep] = useState<Step>(1);
   useEffect(() => setStep(1), [dlg]);
   return (
     <Dialog
-      open={!!dlg}
+      open={!!live}
       onClose={close}
       title={s ? `Edit ${s.name}` : "New scheduled session"}
       className="w-[min(600px,calc(100vw-32px))]"
@@ -212,6 +214,14 @@ function ScheduleForm({
     setError(stop);
     if (!stop) setStep(to);
   };
+  // Once the person moves between the steps (Next, Back or the stepper), the step slides in from the side it lies on.
+  const shown = useRef(step);
+  const moved = useRef(false);
+  if (shown.current !== step) {
+    shown.current = step;
+    moved.current = true;
+  }
+  const slide = moved.current ? { className: "enter-side", style: { "--slide": step === 2 ? "16px" : "-16px" } as CSSProperties } : {};
 
   const save = async () => {
     const stop = taskProblem(f) || problem;
@@ -264,7 +274,7 @@ function ScheduleForm({
       <Stepper step={step} onPick={go} />
 
       {step === 1 ? (
-        <div className="flex min-h-[544px] flex-col gap-4">
+        <div key="task" style={slide.style} className={cn("flex min-h-[544px] flex-col gap-4", slide.className)}>
           <Field label="Title" htmlFor="sch-name">
             <input id="sch-name" className="field" maxLength={100} placeholder="Morning triage" autoComplete="off" autoFocus value={f.name} onChange={(e) => put("name", e.target.value)} />
           </Field>
@@ -304,7 +314,7 @@ function ScheduleForm({
         </div>
       ) : (
         // As tall as the task step, so the dialog keeps its size and an open list has room above the buttons.
-        <div className="flex min-h-[544px] flex-col gap-4">
+        <div key="cadence" style={slide.style} className={cn("flex min-h-[544px] flex-col gap-4", slide.className)}>
           <Field label="Repeats">
             <Segmented<Repeat>
               label="Repeats"

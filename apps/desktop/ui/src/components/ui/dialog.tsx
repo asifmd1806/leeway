@@ -25,11 +25,11 @@ export function Dialog({
   return (
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-30 bg-[var(--backdrop)] data-[state=open]:animate-[fade-in_.12s_ease-out]" />
+        <D.Overlay className="backdrop fixed inset-0 z-30 bg-[var(--backdrop)]" />
         <D.Content
           aria-describedby={describe ? undefined : undefined}
           className={cn(
-            "fixed left-1/2 top-1/2 z-30 flex max-h-[min(86vh,760px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border-strong bg-bg shadow-pop outline-none data-[state=open]:animate-[pop-in_.14s_ease-out]",
+            "fixed left-1/2 top-1/2 z-30 flex max-h-[min(86vh,760px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border-strong bg-bg shadow-pop modal outline-none",
             className,
           )}
         >

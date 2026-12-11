@@ -17,7 +17,7 @@ export function MenuContent({ children, align = "end", className }: { children: 
         sideOffset={4}
         collisionPadding={8}
         className={cn(
-          "z-40 flex min-w-[190px] max-h-[var(--radix-dropdown-menu-content-available-height)] flex-col overflow-y-auto rounded-md border border-border-strong bg-bg p-[5px] shadow-pop",
+          "float z-40 flex min-w-[190px] max-h-[var(--radix-dropdown-menu-content-available-height)] flex-col overflow-y-auto rounded-md border border-border-strong bg-bg p-[5px] shadow-pop",
           className,
         )}
       >
@@ -74,7 +74,7 @@ export function MenuSub({ label, icon, children, disabled }: { label: ReactNode;
         <DropdownMenu.SubContent
           sideOffset={6}
           collisionPadding={8}
-          className="z-40 flex min-w-[170px] max-h-[var(--radix-dropdown-menu-content-available-height)] flex-col overflow-y-auto rounded-md border border-border-strong bg-bg p-[5px] shadow-pop"
+          className="float z-40 flex min-w-[170px] max-h-[var(--radix-dropdown-menu-content-available-height)] flex-col overflow-y-auto rounded-md border border-border-strong bg-bg p-[5px] shadow-pop"
         >
           {children}
         </DropdownMenu.SubContent>

@@ -166,7 +166,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
         <header className="flex items-start gap-3 border-b border-border px-8 pb-4 pt-5">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h2 className="m-0 text-[18px] font-semibold tracking-[-.01em]">{section.title}</h2>
-            <p className="m-0 text-[12.5px] text-text-2">{section.help}</p>
+            {section.help && <p className="m-0 text-[12.5px] text-text-2">{section.help}</p>}
           </div>
           <D.Close asChild>
             <Button variant="ghost" size="icon" aria-label="Close settings" className="-mr-3 -mt-1">

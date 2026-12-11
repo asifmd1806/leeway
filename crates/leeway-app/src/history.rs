@@ -3,12 +3,12 @@
 use leeway_core::agent::COMPACTED_NOTE;
 use leeway_core::item::{Item, Part};
 use leeway_core::thread;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// One entry of the chat view. The window decides which to show from its detail level (Normal, Thinking, Verbose):
 /// `thinking` shows from Thinking on, `status` and notes marked `verbose` only in Verbose.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Entry {
     User { text: String },

@@ -98,7 +98,7 @@ impl SpendBook {
 }
 
 /// Where a session stands against the limits: what displays show and what stops a turn.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct SpendReport {
     /// The limits are on. When off, displays show nothing.
     pub enabled: bool,

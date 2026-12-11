@@ -67,7 +67,7 @@ pub trait ThreadHost: Send + Sync {
 }
 
 /// Where a thread stands, from its session's own state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
     /// Made, its first turn not started yet.
@@ -264,7 +264,7 @@ fn thread_session(parent_dir: &Path, id: &str) -> Option<(Session, Meta)> {
 }
 
 /// One thread as the parent's tools and the app show it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, serde::Deserialize)]
 pub struct Info {
     pub id: String,
     pub title: String,

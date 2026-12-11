@@ -2,6 +2,7 @@ import { Pin, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented, Tag } from "@/components/ui/misc";
+import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
 import type { Project, SessionRow } from "@/lib/types";
 import { resume, showPage, useApp } from "@/store/app";
@@ -74,9 +75,13 @@ export function ProjectsPage() {
 
 function ProjectCard({ p, hits }: { p: Project; hits: SessionRow[] | null }) {
   const open = () => showPage({ kind: "project", id: p.id });
-  const bits = [plural(p.sources.length, "source folder", "source folders"), plural(p.chats, "chat", "chats")];
-  if (p.archived_chats) bits.push(`${p.archived_chats} archived`);
-  bits.push(`active ${ago(p.last_active)}`);
+  const bits = [plural(p.sources.length, "source folder", "source folders")];
+  if (p.offline) bits.push(`${p.workdir.host} offline`);
+  else {
+    bits.push(plural(p.chats, "chat", "chats"));
+    if (p.archived_chats) bits.push(`${p.archived_chats} archived`);
+    bits.push(`active ${ago(p.last_active)}`);
+  }
   return (
     <div
       role="link"
@@ -88,7 +93,7 @@ function ProjectCard({ p, hits }: { p: Project; hits: SessionRow[] | null }) {
       className="flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-md border border-border bg-bg px-3.5 pb-3 pt-3.5 transition-colors hover:border-border-strong hover:bg-side"
     >
       <div className="flex min-w-0 items-center gap-1.5">
-        <span className="truncate text-[14.5px] font-semibold">{p.name}</span>
+        <span className={cn("truncate text-[14.5px] font-semibold", p.offline && "text-text-3")}>{p.name}</span>
         {p.pinned && <Pin aria-label="Pinned" className="size-[13px] shrink-0 text-text-3" />}
         {p.archived && <Tag>archived</Tag>}
         <span className="flex-1" />

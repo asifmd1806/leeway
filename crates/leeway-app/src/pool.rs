@@ -122,11 +122,21 @@ impl Pool {
     /// Show `new` in the window. The session open before keeps running in the background while a turn runs or a
     /// tool call waits for the person; otherwise its worker ends.
     pub fn show(&self, new: Open) {
+        self.put(Some(new));
+    }
+
+    /// Show no session of this process in the window (one on an SSH host is open instead); a running one goes on in
+    /// the background, as when another is shown.
+    pub fn hide(&self) {
+        self.put(None);
+    }
+
+    fn put(&self, new: Option<Open>) {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         let mut moved = false;
         if let Some(old) = open.take() {
             match old.session_id() {
-                Some(sid) if old.busy() && old.session_id() != new.session_id() => {
+                Some(sid) if old.busy() && new.as_ref().is_none_or(|n| old.session_id() != n.session_id()) => {
                     self.bg.lock().unwrap_or_else(|e| e.into_inner()).insert(sid, old);
                     moved = true;
                 }
@@ -136,7 +146,7 @@ impl Pool {
                 }
             }
         }
-        *open = Some(new);
+        *open = new;
         drop(open);
         if moved {
             self.changed();

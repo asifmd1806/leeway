@@ -11,6 +11,17 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Settings this process uses in place of the file, when set: Leeway's relay on another computer runs sessions with
+/// the settings of the app that connected to it, held in memory (see [`hold`]).
+static HELD: std::sync::RwLock<Option<DesktopSettings>> = std::sync::RwLock::new(None);
+
+/// Use `s` in place of the settings file, and save into memory too; `None` goes back to the file.
+pub fn hold(s: Option<DesktopSettings>) {
+    if let Ok(mut h) = HELD.write() {
+        *h = s;
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesktopSettings {
@@ -268,6 +279,9 @@ impl DesktopSettings {
     }
 
     pub fn load(home: &Path) -> DesktopSettings {
+        if let Some(s) = HELD.read().ok().and_then(|h| h.clone()) {
+            return s;
+        }
         std::fs::read_to_string(Self::path(home))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -275,6 +289,12 @@ impl DesktopSettings {
     }
 
     pub fn save(&self, home: &Path) -> anyhow::Result<()> {
+        if let Ok(mut h) = HELD.write() {
+            if h.is_some() {
+                *h = Some(self.clone());
+                return Ok(());
+            }
+        }
         std::fs::create_dir_all(home)?;
         std::fs::write(Self::path(home), serde_json::to_string_pretty(self)?)?;
         Ok(())
@@ -422,6 +442,11 @@ impl KeyStore {
 
     pub fn names(&self) -> impl Iterator<Item = &String> {
         self.keys.keys()
+    }
+
+    /// Every key, by its environment variable's name.
+    pub fn keys(&self) -> &BTreeMap<String, String> {
+        &self.keys
     }
 
     /// Hand every key to the providers, in memory.

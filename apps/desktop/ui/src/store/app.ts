@@ -452,7 +452,10 @@ export function onEvent(ev: BackendEvent) {
     return;
   }
   if (ev.kind === "schedules") return onSchedulesEvent(ev);
-  if (ev.kind === "hosts") return onHostsEvent(ev);
+  if (ev.kind === "hosts") {
+    if (onHostsEvent(ev)) void refreshProjects();
+    return;
+  }
   if (ev.kind === "threads") return threadsChanged();
   // A question came or was answered, or a turn ended, in any session this window runs: the counts change.
   if ("worker" in ev && THREAD_NEWS.has(ev.kind)) threadsChanged();

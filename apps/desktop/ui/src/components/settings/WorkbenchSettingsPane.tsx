@@ -84,7 +84,7 @@ function Server({ wb, m, busy, run }: { wb: string; m: ServerRow; busy: boolean;
       </div>
       {m.api_key_url && (
         <button type="button" className="self-end pt-2 text-[12.5px] text-text-2 underline decoration-text-3 underline-offset-[3px] hover:text-text hover:decoration-text" onClick={() => void openKeyPage(wb, m)}>
-          How to get a {m.title} API key
+          How to get an API key
         </button>
       )}
     </section>

@@ -107,6 +107,37 @@ export interface ArtifactPrefs {
   images: boolean; // artifact_read shows images to the model
 }
 
+// Settings > Browser, as config.json's `browser` keeps it (see the leeway-browser crate).
+export interface BrowserSettings {
+  sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
+  chrome: "leeway" | "installed";
+  profiles: "project" | "shared";
+}
+
+// Where Leeway's own Chrome stands: downloaded, coming, or not there.
+export type BrowserInstall =
+  | { state: "missing" }
+  | { state: "downloading"; version: string; done: number; total: number }
+  | { state: "ready"; version: string }
+  | { state: "failed"; message: string; version?: string | null }
+  | { state: "unsupported" };
+
+// A browser tab in the side panel, as the backend keeps it. `session` is its chat, or `draft:WORKER` for a new chat.
+export interface BrowserTab {
+  id: string;
+  session: string;
+  title: string;
+  url: string;
+  loading: boolean;
+  blocked: string | null;
+}
+
+export type BrowserEvent =
+  | { kind: "browser_tab"; tab: BrowserTab; opened?: boolean }
+  | { kind: "browser_closed"; tab: string; session: string }
+  | { kind: "browser_frame"; tab: string; data: string; width: number; height: number }
+  | ({ kind: "browser_install" } & BrowserInstall);
+
 export interface Settings {
   provider?: string | null;
   model?: string | null;
@@ -126,6 +157,7 @@ export interface Settings {
   artifacts?: ArtifactPrefs | null;
   panels?: Partial<PanelPrefs>;
   logs?: LogPrefs;
+  browser?: BrowserSettings | null;
   [k: string]: unknown;
 }
 
@@ -260,6 +292,7 @@ export interface AppInfo {
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
+  browser?: { install: BrowserInstall; installed_chrome: boolean };
 }
 
 export interface Folder {
@@ -689,6 +722,7 @@ export type TerminalEvent =
 
 export type BackendEvent =
   | TerminalEvent
+  | BrowserEvent
   | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
   | { kind: "mcp_account"; server: string; error?: string }
   | ({ kind: "mcp_health" } & McpHealth)

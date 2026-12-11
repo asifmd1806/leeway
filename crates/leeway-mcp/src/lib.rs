@@ -18,10 +18,13 @@
 pub mod auth;
 pub mod client;
 pub mod code;
+pub mod link;
+pub mod search;
 pub mod tool;
 
 pub use client::{Client, ServerSpec};
 pub use code::CodeMode;
+pub use link::{Health, Link, State};
 pub use tool::McpTool;
 
 /// How a server's tools reach the model.
@@ -82,7 +85,7 @@ pub struct Failure {
 #[derive(Default)]
 pub struct Connected {
     pub tools: Vec<Arc<McpTool>>,
-    pub clients: Vec<Arc<Client>>,
+    pub clients: Vec<Arc<Link>>,
     pub failures: Vec<Failure>,
 }
 
@@ -106,7 +109,7 @@ impl Connected {
             let servers = self
                 .clients
                 .iter()
-                .map(|c| code::ServerInfo { name: c.name.clone(), instructions: c.instructions().map(str::to_string) })
+                .map(|c| code::ServerInfo { name: c.name().to_string(), instructions: c.client().instructions().map(str::to_string) })
                 .collect();
             let cm =
                 CodeMode::start(code, servers).map_err(|e| anyhow::anyhow!("MCP code mode could not start: {e}"))?;
@@ -135,16 +138,16 @@ pub fn connect(servers: &serde_json::Map<String, serde_json::Value>, cwd: &Path)
         })
         .collect();
     // Start servers side by side: each may take seconds.
-    type Started = anyhow::Result<(Arc<Client>, Vec<Arc<McpTool>>)>;
+    type Started = anyhow::Result<(Arc<Link>, Vec<Arc<McpTool>>)>;
     let results: Vec<(ServerSpec, Started)> = std::thread::scope(|s| {
         let handles: Vec<_> = specs
             .into_iter()
             .map(|spec| {
                 s.spawn(move || {
                     let r = Client::start(&spec, cwd).and_then(|c| {
-                        let c = Arc::new(c);
-                        let tools = tool::tools_of(&c, &spec)?;
-                        Ok((c, tools))
+                        let link = Link::new(spec.clone(), cwd, c);
+                        let tools = tool::tools_of(&link, &spec)?;
+                        Ok((link, tools))
                     });
                     (spec, r)
                 })
@@ -158,10 +161,11 @@ pub fn connect(servers: &serde_json::Map<String, serde_json::Value>, cwd: &Path)
                 out.clients.push(c);
                 out.tools.extend(tools);
             }
-            Err(e) => out.failures.push(Failure {
-                server: spec.name.clone(),
-                error: format!("{e:#}"),
-            }),
+            Err(e) => {
+                let error = format!("{e:#}");
+                search::index::failed(&spec.name, &error);
+                out.failures.push(Failure { server: spec.name.clone(), error })
+            }
         }
     }
     out

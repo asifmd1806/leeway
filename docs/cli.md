@@ -78,6 +78,9 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway tiers [TIER [PROVIDER/MODEL] [--clear]]` | The models subagents run on for the `fast`, `standard` and `deep` tiers; set or clear one in `~/.leeway/config.json`. See [Subagents](subagents.md). |
 | `leeway mcp` | Starts each MCP server in `mcp_servers` (and in enabled plugin folders) and lists its tools, its mode and whether it is signed in, or why it failed. |
 | `leeway mcp login NAME [--no-browser]` | Signs in to the remote MCP server NAME in your browser, with the MCP authorization flow. `--no-browser` prints the address. See [Signing in to remote servers](configuration.md#signing-in-to-remote-servers). |
+| `leeway tools` | Lists every tool Leeway can reach (built in, plugins, workbenches and the tools of each MCP server), by where it comes from. |
+| `leeway tools search WORDS [--threshold N] [--limit N] [--all] [--json]` | Finds the tools that fit WORDS, by meaning and words, with a match score; prints "No tool found." and exits 1 when none scores `tool_search_threshold` or more. `--all` shows every tool's score. Names servers it couldn't reach. See [Finding a tool](configuration.md#finding-a-tool). |
+| `leeway tools model` | Downloads tool search's embedding model now. |
 | `leeway mcp logout NAME` | Signs out of the MCP server NAME: revokes its tokens where the server supports it and forgets them. |
 | `leeway config` | The settings a new session here would get, as JSON, after `config.json` and flags are applied. |
 | `leeway login [SERVICE]` | Signs in with a ChatGPT account (the default service). `--status` shows who is signed in, `--new` adds another account, `--account EMAIL` signs one back in, `--no-browser` prints the address. For `aws`, `gcloud`, `azure`, `anthropic`, `google` or `copilot` it explains how that service signs in, or why Leeway doesn't offer it. See [Providers](providers.md#signing-in-with-an-account). |

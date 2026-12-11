@@ -53,6 +53,13 @@ fn fake_stdio_server() {
         return;
     }
     eprintln!("fake server starting");
+    // LEEWAY_FAKE_MCP_ONCE names a file: the first start makes it, later starts fail while it exists.
+    if let Ok(flag) = std::env::var("LEEWAY_FAKE_MCP_ONCE") {
+        if std::path::Path::new(&flag).exists() {
+            std::process::exit(1);
+        }
+        std::fs::write(&flag, "").unwrap();
+    }
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     let mut send = |v: Value| {
@@ -70,6 +77,9 @@ fn fake_stdio_server() {
         ) else {
             continue;
         };
+        if method == "tools/call" && m["params"]["name"] == "quit" {
+            std::process::exit(0); // the server goes away mid-call
+        }
         if method == "tools/call" {
             send(json!({"jsonrpc": "2.0", "id": "p1", "method": "ping"}));
             loop {
@@ -103,6 +113,18 @@ fn stdio_servers(extra: Value) -> serde_json::Map<String, Value> {
         s[k] = v.clone();
     }
     json!({"fake": s}).as_object().unwrap().clone()
+}
+
+/// Keep the tool index these tests write out of ~/.leeway.
+fn isolate() {
+    static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let d = DIR.get_or_init(|| tempfile::tempdir().unwrap());
+    leeway_mcp::search::index::set_path(Some(d.path().join("tools.json")));
+}
+
+/// A config whose tool search uses words only (no model download in tests).
+fn words_only() -> Config {
+    Config { tool_search_model: "off".into(), ..Default::default() }
 }
 
 struct Ctx {
@@ -142,6 +164,7 @@ fn find<'a>(c: &'a leeway_mcp::Connected, name: &str) -> &'a leeway_mcp::McpTool
 
 #[test]
 fn stdio_server_tools_work() {
+    isolate();
     let cwd = std::env::temp_dir();
     let c = leeway_mcp::connect(&stdio_servers(json!({})), &cwd);
     assert!(c.failures.is_empty(), "{:?}", c.failures);
@@ -150,7 +173,7 @@ fn stdio_server_tools_work() {
         names,
         ["fake__echo", "fake__fail", "fake__image", "fake__slow"]
     );
-    assert_eq!(c.clients[0].instructions(), Some("Use echo to repeat."));
+    assert_eq!(c.clients[0].client().instructions(), Some("Use echo to repeat."));
     let echo = find(&c, "fake__echo");
     assert_eq!(echo.spec().parameters["required"], json!(["text"]));
     assert!(echo.spec().description.starts_with("Repeat the text."));
@@ -446,4 +469,126 @@ fn credentials_can_come_from_the_environment() {
     let none =
         leeway_mcp::ServerSpec::parse("w", &json!({"url": "https://x.example", "auth": "none"})).unwrap().unwrap();
     assert!(matches!(none.transport, Transport::Http { oauth: None, .. }));
+}
+
+/// Wait until `f` holds, up to 15 seconds.
+fn until(what: &str, f: impl Fn() -> bool) {
+    let t0 = Instant::now();
+    while !f() {
+        assert!(t0.elapsed() < Duration::from_secs(15), "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn lost_servers_reconnect_and_report_when_they_stay_down() {
+    use leeway_mcp::State;
+    isolate();
+    leeway_mcp::link::set_backoff_base(10);
+    let seen = Arc::new(Mutex::new(Vec::<State>::new()));
+    {
+        let seen = seen.clone();
+        leeway_mcp::link::on_health(move |h| {
+            if h.server == "flaky" {
+                seen.lock().unwrap().push(h.state.clone());
+            }
+        });
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let flag = dir.path().join("started");
+    let mut servers = stdio_servers(json!({"env": {"LEEWAY_FAKE_MCP": "1", "LEEWAY_FAKE_MCP_ONCE": flag.to_str().unwrap()}}));
+    let spec = servers.remove("fake").unwrap();
+    servers.insert("flaky".into(), spec);
+    let c = leeway_mcp::connect(&servers, &std::env::temp_dir());
+    assert!(c.failures.is_empty(), "{:?}", c.failures);
+    let link = c.clients[0].clone();
+    let ctx = Ctx::new();
+    let echo = find(&c, "flaky__echo");
+    let quit = |l: &leeway_mcp::Link| {
+        let r = l.client().request("tools/call", json!({"name": "quit", "arguments": {}}), Duration::from_secs(10), None);
+        assert!(matches!(r, Err(leeway_mcp::client::CallError::Lost(_))), "{r:?}");
+    };
+
+    // The server exits; Leeway notices, starts it again and calls work as before.
+    std::fs::remove_file(&flag).unwrap();
+    let before = link.client();
+    quit(&link);
+    until("a new connection", || !Arc::ptr_eq(&link.client(), &before) && !link.is_down());
+    assert_eq!(echo.call(&json!({"text": "back"}), &ctx.get()), Ok("echo: back".into()));
+    {
+        let s = seen.lock().unwrap();
+        let i = s.iter().position(|x| *x == State::Reconnecting).expect("reported reconnecting");
+        assert!(s[i..].contains(&State::Connected), "{s:?}");
+    }
+
+    // It exits again and won't start: after the retries it is reported disconnected, and calls say so.
+    quit(&link);
+    until("disconnected", || link.is_down());
+    assert_eq!(seen.lock().unwrap().last(), Some(&State::Disconnected));
+    let health = leeway_mcp::link::health();
+    let h = health.iter().find(|h| h.server == "flaky").unwrap();
+    assert_eq!(h.state, State::Disconnected);
+    assert!(h.error.is_some());
+    let err = echo.call(&json!({"text": "x"}), &ctx.get()).unwrap_err();
+    assert!(err.contains("disconnected"), "{err}");
+
+    // The search tool names it as unreachable.
+    let mut r = leeway_core::plugin::Registry::default();
+    c.register(&mut r, "tools").unwrap();
+    leeway_mcp::search::add_search_tool(&mut r, Some(&c), &words_only());
+    let search = r.tools().iter().find(|t| t.spec().name == "search_tools").unwrap().clone();
+    let out = search.call(&json!({"query": "repeat text"}), &ctx.get()).unwrap();
+    assert!(out.contains("flaky"), "{out}");
+    assert!(out.contains("Couldn't reach"), "{out}");
+
+    // Retry (the app's button) brings it back once it can start.
+    std::fs::remove_file(&flag).unwrap();
+    leeway_mcp::link::retry("flaky").unwrap();
+    assert!(!link.is_down());
+    assert_eq!(seen.lock().unwrap().last(), Some(&State::Connected));
+    assert_eq!(echo.call(&json!({"text": "again"}), &ctx.get()), Ok("echo: again".into()));
+}
+
+#[test]
+fn search_tools_finds_matches_scores_them_and_names_unreachable_servers() {
+    isolate();
+    let mut servers = stdio_servers(json!({"tools": ["echo", "image"]}));
+    servers.insert("broken".into(), json!({"command": "/nonexistent/leeway-test-server"}));
+    let c = leeway_mcp::connect(&servers, &std::env::temp_dir());
+    assert_eq!(c.failures.len(), 1);
+    let mut r = leeway_core::plugin::Registry::default();
+    c.register(&mut r, "tools").unwrap();
+    leeway_mcp::search::add_search_tool(&mut r, Some(&c), &words_only());
+    let search = r.tools().iter().find(|t| t.spec().name == "search_tools").unwrap().clone();
+    let ctx = Ctx::new();
+
+    let out = search.call(&json!({"query": "repeat the text"}), &ctx.get()).unwrap();
+    assert!(out.contains("\n1. fake__echo (MCP server fake), match "), "{out}");
+    assert!(!out.contains("fake__image"), "only good matches: {out}");
+    assert!(out.contains("\"text\""), "arguments schema: {out}");
+    assert!(out.contains("Couldn't reach the MCP server broken"), "{out}");
+
+    let out = search.call(&json!({"query": "book a flight to Lisbon"}), &ctx.get()).unwrap();
+    assert!(out.starts_with("No tool found."), "{out}");
+
+    // The index on disk has the tools of the server that started and the error of the one that didn't.
+    let index = leeway_mcp::search::index::load();
+    let names: Vec<&str> = index.servers["fake"].tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert_eq!(names, ["echo", "image"]);
+    assert!(index.servers["broken"].error.is_some());
+}
+
+#[test]
+fn code_mode_mcp_search() {
+    isolate();
+    leeway_mcp::search::set_defaults(leeway_mcp::search::Settings::from_config(&words_only()));
+    let c = leeway_mcp::connect(&stdio_servers(json!({"tools": ["echo", "image"]})), &std::env::temp_dir());
+    let mut r = leeway_core::plugin::Registry::default();
+    c.register(&mut r, "code").unwrap();
+    let te = r.environments()[0].tool_env();
+    let out = bash_with(te.clone(), "mcp search repeat some text").unwrap();
+    assert!(out.contains("echo"), "{out}");
+    assert!(out.contains("mcp call fake echo"), "{out}");
+    let out = bash_with(te, "mcp search book a flight; echo \"status $?\"").unwrap();
+    assert!(out.contains("No tool found."), "{out}");
 }

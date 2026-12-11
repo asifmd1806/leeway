@@ -480,6 +480,12 @@ async fn mcp_login(backend: State<'_, Backend>, server: String) -> Res<Option<St
     backend.mcp_login(&server)
 }
 
+/// Try again to reach an MCP server that an open session gave up on.
+#[tauri::command]
+async fn mcp_retry(backend: State<'_, Backend>, server: String) -> Res<Vec<McpServerInfo>> {
+    backend.mcp_retry(&server)
+}
+
 #[tauri::command]
 async fn mcp_logout(backend: State<'_, Backend>, server: String) -> Res<Vec<McpServerInfo>> {
     backend.mcp_logout(&server)
@@ -676,6 +682,7 @@ fn main() {
             chatgpt_logout,
             mcp_login,
             mcp_logout,
+            mcp_retry,
             terminal_open,
             terminal_write,
             terminal_resize,

@@ -84,6 +84,7 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
             if let Err(e) = c.register(&mut r, &config.mcp_mode) {
                 eprintln!("leeway: {e}");
             }
+            leeway_mcp::search::add_search_tool(&mut r, Some(&c), config);
             if !c.failures.is_empty() {
                 let failed: Vec<String> = c.failures.iter().map(|f| format!("{}: {}", f.server, f.error)).collect();
                 eprintln!("leeway: MCP servers that did not start: {}", failed.join("; "));
@@ -223,6 +224,8 @@ pub struct McpServerInfo {
     pub signed_in: bool,
     /// A sign-in for this server is waiting in the browser.
     pub signing_in: bool,
+    /// How an open session's connection to the server is doing (none when no open session uses it).
+    pub connection: Option<leeway_mcp::Health>,
 }
 
 #[derive(Serialize)]
@@ -640,6 +643,7 @@ pub fn session_workbenches(config: &Config) -> Vec<Installed> {
 
 fn mcp_info(servers: &serde_json::Map<String, Value>, signing_in: Option<&str>) -> Vec<McpServerInfo> {
     let store = leeway_mcp::auth::Store::load(&leeway_mcp::auth_path()).unwrap_or_default();
+    let health = leeway_mcp::link::health();
     servers
         .iter()
         .filter(|(_, v)| v.get("enabled") != Some(&Value::Bool(false)))
@@ -650,6 +654,7 @@ fn mcp_info(servers: &serde_json::Map<String, Value>, signing_in: Option<&str>) 
                 signs_in: target.is_some(),
                 signed_in: target.as_ref().and_then(|(u, _)| store.get(u)).is_some_and(|e| e.signed_in()),
                 signing_in: signing_in == Some(name.as_str()),
+                connection: health.iter().find(|h| &h.server == name).cloned(),
             }
         })
         .collect()
@@ -737,6 +742,15 @@ impl Backend {
             sink,
         };
         let _ = backend.archive_inactive(settings.session.archive_after_days);
+        // Each change of an MCP server's connection (lost, reconnecting, back, given up) reaches the window.
+        let health_sink = backend.sink.clone();
+        leeway_mcp::link::on_health(move |h| {
+            let mut v = serde_json::to_value(h).unwrap_or(Value::Null);
+            if let Some(o) = v.as_object_mut() {
+                o.insert("kind".into(), "mcp_health".into());
+            }
+            health_sink(v);
+        });
         backend
     }
 
@@ -2266,6 +2280,12 @@ impl Backend {
         }
     }
 
+    /// Try now to reach the MCP server `name` again, where an open session gave up on it.
+    pub fn mcp_retry(&self, name: &str) -> Res<Vec<McpServerInfo>> {
+        leeway_mcp::link::retry(name)?;
+        self.mcp_status()
+    }
+
     pub fn mcp_logout(&self, name: &str) -> Res<Vec<McpServerInfo>> {
         let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name)?)?;
         leeway_mcp::auth::logout(&url, &settings, &leeway_mcp::auth_path())?;
@@ -2922,6 +2942,7 @@ impl Backend {
             "chatgpt_logout" => out(self.chatgpt_logout()?),
             "mcp_login" => out(self.mcp_login(&arg::<Server>(&args)?.server)?),
             "mcp_logout" => out(self.mcp_logout(&arg::<Server>(&args)?.server)?),
+            "mcp_retry" => out(self.mcp_retry(&arg::<Server>(&args)?.server)?),
             "terminal_open" => {
                 let a: TermOpen = arg(&args)?;
                 out(self.terminal_open(a.project.as_deref(), a.cols, a.rows)?)

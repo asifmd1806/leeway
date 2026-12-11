@@ -9,6 +9,7 @@ import { invoke } from "@/lib/transport";
 import type { Artifact, ProjectArtifact } from "@/lib/types";
 import { onArtifacts, onSessionOpened, useApp } from "./app";
 import { toast } from "./toast";
+import { openArtifactTab } from "./workbench";
 
 interface Arts {
   session: string | null; // the session the list is of
@@ -66,6 +67,16 @@ export async function refreshOthers() {
   }
 }
 
+// Whether an artifact is text the viewer shows itself (Markdown rendered, the rest as it is), like the backend's is_text.
+export function isTextArtifact(a: Artifact): boolean {
+  return (a.mime.startsWith("text/") && !a.mime.startsWith("text/html")) || a.mime.startsWith("application/json");
+}
+
+// The start of a text artifact (up to 1 MB) and whether it was cut there.
+export function artifactText(session: string, id: string): Promise<{ text: string; cut: boolean }> {
+  return invoke<{ text: string; cut: boolean }>("artifacts", { action: "text", args: { session, id } });
+}
+
 // Takes an artifact off the list and deletes Leeway's copy. The file it was made from stays where it was.
 export async function removeArtifact(id: string) {
   const session = get().session;
@@ -101,6 +112,7 @@ export function startArtifacts() {
   onArtifacts((added) => {
     const session = useApp.getState().sessionId;
     if (!session) return;
+    const had = new Set(get().session === session ? get().list.map((a) => a.id) : []);
     set((s) => {
       const known = new Set(s.list.map((a) => a.id));
       const fresh = added.filter((a) => !known.has(a.id));
@@ -108,6 +120,12 @@ export function startArtifacts() {
       const list = s.list.map((a) => added.find((b) => b.id === a.id) || a);
       return { session, list: [...fresh.reverse(), ...list] };
     });
+    // A new canvas opens in the side panel (Settings > Session), unless a page is showing; edits don't open it again.
+    const app = useApp.getState();
+    const canvas = added.find((a) => a.kind === "canvas" && !had.has(a.id));
+    if (canvas && app.info?.settings?.panels?.open_canvas !== false && !app.page) {
+      openArtifactTab(canvas.id);
+    }
   });
   // The first message saves a new session: its artifacts list exists from then on.
   useApp.subscribe((s, prev) => {
@@ -131,11 +149,13 @@ export const KIND_NAME: Record<Artifact["kind"], string> = {
   pdf: "PDF",
   html: "Page",
   file: "File",
+  canvas: "Canvas",
 };
 
 const HOW: Record<Artifact["how"], string> = { auto: "picked up from a tool", saved: "saved by the agent", you: "added by you" };
 
 export function artifactLine(a: Artifact): string {
+  if (a.kind === "canvas") return a.how === "you" ? "Canvas · added by you" : "Canvas · written by the agent";
   const parts = [KIND_NAME[a.kind]];
   if (a.width && a.height) parts.push(`${a.width}×${a.height}`);
   parts.push(sizeText(a.size), HOW[a.how]);

@@ -115,6 +115,9 @@ pub struct Agent {
     plan_unseen: bool,
     /// Tool calls since the plan last changed, for the reminder to keep it current (see [`crate::plan::STALE_CALLS`]).
     plan_idle: u32,
+    /// The documents in the working folder before the coming batch of tool calls, so the ones a batch creates become
+    /// artifacts (see [`crate::artifact::capture`]). Looked at again at the start of each turn.
+    docs_before: Option<std::collections::HashSet<std::path::PathBuf>>,
 }
 
 /// What [`Agent::undo`] did.
@@ -187,6 +190,7 @@ impl Agent {
             sandbox_waived: false,
             plan_unseen: false,
             plan_idle: 0,
+            docs_before: None,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -617,23 +621,37 @@ impl Agent {
         }
     }
 
-    /// The ids of the session's artifacts now.
+    /// The session's artifacts now, each as its id and hash, so a canvas that changed counts as new.
     fn artifact_ids(&self) -> std::collections::HashSet<String> {
         if !self.config.artifacts {
             return Default::default();
         }
-        crate::artifact::Index::load(&self.session.dir).artifacts.into_iter().map(|a| a.id).collect()
+        crate::artifact::Index::load(&self.session.dir).artifacts.into_iter().map(|a| format!("{}:{}", a.id, a.hash)).collect()
     }
 
-    /// After a batch of tool calls: keep the media it made as artifacts (when that is on), tell the window about new
-    /// artifacts, and show the model the images it asked to see with `artifact_read`.
+    /// Whether a batch of tool calls could make files to pick up as artifacts: picking up is on and the batch has a
+    /// call other than the plan, artifact and canvas tools.
+    fn picks_up(&self, calls: &[(String, String, String)]) -> bool {
+        self.config.artifacts
+            && self.config.artifacts_auto
+            && calls.iter().any(|(_, n, _)| {
+                n != crate::plan::TOOL && !crate::artifact::TOOLS.contains(&n.as_str()) && !crate::canvas::TOOLS.contains(&n.as_str())
+            })
+    }
+
+    /// Where files that become artifacts on their own are looked for: the working folder and the session's `tmp/`.
+    fn artifact_roots(&self) -> Vec<std::path::PathBuf> {
+        vec![self.workdir.clone(), crate::artifact::scratch_dir(&self.session.dir)]
+    }
+
+    /// After a batch of tool calls: keep the media it made and the documents it created as artifacts (when that is
+    /// on), tell the window about new artifacts, and show the model the images it asked to see with `artifact_read`.
     fn keep_artifacts(&mut self, calls: &[(String, String, String)], since: std::time::SystemTime, before: &std::collections::HashSet<String>) {
         use crate::artifact;
         if !self.config.artifacts {
             return;
         }
-        let made_files = calls.iter().any(|(_, n, _)| n != crate::plan::TOOL && !artifact::TOOLS.contains(&n.as_str()));
-        if self.config.artifacts_auto && made_files {
+        if self.picks_up(calls) {
             let opts = artifact::Add {
                 title: None,
                 kind: None,
@@ -642,8 +660,9 @@ impl Agent {
                 turn: self.meta.meter.turn,
                 copy_max: artifact::copy_max(&self.config),
             };
-            let roots = vec![self.workdir.clone(), artifact::scratch_dir(&self.session.dir)];
-            let got = artifact::capture(&self.session.dir, &roots, since, &opts);
+            let docs_before = self.docs_before.take().unwrap_or_default();
+            let (got, docs_now) = artifact::capture(&self.session.dir, &self.artifact_roots(), since, &docs_before, &opts);
+            self.docs_before = Some(docs_now);
             if !got.is_empty() {
                 let lines: Vec<String> = got.iter().map(|e| format!("- {}", e.line())).collect();
                 self.session.journal("artifacts", json!({"auto": got.iter().map(|e| &e.id).collect::<Vec<_>>()}));
@@ -656,7 +675,7 @@ impl Agent {
             }
         }
         let added: Vec<artifact::Entry> =
-            artifact::Index::load(&self.session.dir).artifacts.into_iter().filter(|a| !before.contains(&a.id)).collect();
+            artifact::Index::load(&self.session.dir).artifacts.into_iter().filter(|a| !before.contains(&format!("{}:{}", a.id, a.hash))).collect();
         if !added.is_empty() {
             self.observe(Event::Artifacts { added });
         }
@@ -929,6 +948,7 @@ impl Agent {
     pub fn run_turn(&mut self, interactive: bool) -> anyhow::Result<(RunStatus, String)> {
         let start_turn = self.meta.meter.turn;
         let mut empty_replies = 0;
+        self.docs_before = None;
         loop {
             if let Some(max) = self.config.max_turns {
                 if self.meta.meter.turn - start_turn >= max {
@@ -1027,6 +1047,9 @@ impl Agent {
             if !reply.is_empty() {
                 self.session.journal("assistant", json!({"text": reply}));
                 self.observe(Event::Assistant { text: reply.clone() });
+            }
+            if self.docs_before.is_none() && self.picks_up(&calls) {
+                self.docs_before = Some(crate::artifact::documents(&self.artifact_roots()));
             }
             let batch_start = std::time::SystemTime::now();
             let artifacts_before = self.artifact_ids();

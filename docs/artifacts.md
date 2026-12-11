@@ -7,13 +7,17 @@ and the app lists them in the side panel's **Artifacts** view and in its project
 ## How a file becomes one
 
 - **Picked up**: after each round of tool calls, image, video, audio and PDF files that the calls created or changed
-  in the working folder or the session's `tmp/` folder are kept. Leeway skips hidden folders and build or package
+  in the working folder or the session's `tmp/` folder are kept, and so are documents the calls created there:
+  Markdown, CSV and TSV, HTML, and office files (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB). A document
+  that was there before the round isn't picked up when the agent edits it, so a project's own README stays out, and
+  code, plain text and logs are only kept when the agent saves them. Leeway skips hidden folders and build or package
   folders (`node_modules`, `target`, `dist` and the like), and keeps at most 50 files at a time. The agent is told
   which files it kept, by id.
 - **Saved**: the agent keeps any file with `artifact_save`, and can give it a title. Saving a file that was picked up
   gives it the new title.
+- **Written**: a page the agent writes with the canvas tools is a [canvas](canvas.md), an artifact of kind `canvas`.
 
-The same file kept twice is one artifact: its id comes from its contents. Files up to 100 MB are copied into the
+The same file kept twice is one artifact: its id comes from its contents (a canvas keeps its id as it changes). Files up to 100 MB are copied into the
 session, so they stay as they were; a bigger file stays where it is and the artifact points at it.
 
 ## Agent tools
@@ -55,8 +59,9 @@ artifacts list. The [web app](desktop.md#web-app) serves them under `/media/`, f
 
 Settings > Session > Artifacts, for new sessions:
 
-- **Pick up media files automatically** (`artifacts_auto`)
+- **Pick up new files automatically** (`artifacts_auto`)
 - **Show images to the agent** (`artifact_images`)
+- **Open the side panel on a new canvas** (the window's own setting)
 - **Copy files into the chat up to** a size in MB (`artifact_copy_max_mb`)
 
 Turn the tools off with `"artifacts": false` in `config.json`.
@@ -66,4 +71,5 @@ Turn the tools off with `"artifacts": false` in `config.json`.
 ```
 artifacts/index.json   the list: id, kind, title, where the file came from, size, who made it and when
 artifacts/files/       the copies, as <id>.<ext>
+artifacts/canvases/    canvases, as <id>.json
 ```

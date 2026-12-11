@@ -17,6 +17,7 @@ pub mod agent;
 pub mod agents;
 pub mod artifact;
 pub mod bash;
+pub mod canvas;
 pub mod catalog;
 pub mod compaction;
 pub mod config;

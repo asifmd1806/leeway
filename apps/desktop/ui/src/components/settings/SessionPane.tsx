@@ -147,8 +147,9 @@ function Artifacts() {
   return (
     <Setting label="Artifacts">
       <div className="flex flex-col gap-1.5">
-        <Check name="art_auto">Pick up media files automatically</Check>
+        <Check name="art_auto">Pick up new files automatically</Check>
         <Check name="art_images">Show images to the agent</Check>
+        <Check name="canvas_open">Open the side panel on a new canvas</Check>
       </div>
       <div className="mt-1.5 flex items-center gap-3">
         <label htmlFor="s-art-copy" className="text-[13px] font-medium">

@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
 import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, motionOf, OTHER, sessionOf } from "@/lib/appearance";
-import type { AppInfo, Appearance, ArtifactPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
+import type { AppInfo, Appearance, ArtifactPrefs, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -60,6 +60,9 @@ export const schema = z.object({
   art_auto: z.boolean(),
   art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
   art_images: z.boolean(),
+  // Settings > Workbenches: where a Markdown preview shows, and the panels moved to the other side.
+  preview: z.enum(["side", "tab"]),
+  panel_sides: z.record(z.string(), z.record(z.string(), z.enum(["left", "right"]))),
 });
 
 export const TIERS: { id: TierName; label: string; help: string }[] = [
@@ -197,6 +200,8 @@ export function fromInfo(info: AppInfo): Form {
     art_auto: s.artifacts?.auto !== false,
     art_copy: String(s.artifacts?.copy_max_mb ?? 100),
     art_images: s.artifacts?.images !== false,
+    preview: s.panels?.preview === "tab" ? "tab" : "side",
+    panel_sides: s.panels?.sides || {},
   };
 }
 
@@ -263,7 +268,12 @@ export function toSettings(saved: Settings, f: Form): Settings {
     model_tiers: tiersFrom(saved, f),
     sandbox: sandboxFrom(f),
     artifacts: artifactsFrom(f),
+    panels: panelsFrom(f),
   };
+}
+
+export function panelsFrom(f: Partial<Form>): PanelPrefs {
+  return { preview: f.preview === "tab" ? "tab" : "side", sides: f.panel_sides || {} };
 }
 
 export function artifactsFrom(f: Partial<Form>): ArtifactPrefs {

@@ -1,5 +1,5 @@
-import { Atom, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Atom, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { GitView } from "@/components/review/GitView";
 import { TERMINAL_KEY, TerminalsLayer } from "@/components/terminal/Terminals";
@@ -23,10 +23,11 @@ import {
   panelKey,
   pickStructure,
   refreshPanels,
+  rightKinds,
   showTab,
   usePanelTabs,
+  useSides,
   useWb,
-  viewKinds,
   viewTip,
   type Tab,
   type ViewKind,
@@ -58,7 +59,7 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
 }
 
 // A view's icon: by its kind, or for a list by what its id says it holds.
-function viewIcon(view: string, p: PanelInfo | null): ReactNode {
+export function viewIcon(view: string, p: PanelInfo | null): ReactNode {
   switch (view) {
     case "files":
       return <FolderTree />;
@@ -101,29 +102,32 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
       const name = t.path.split("/").pop() || t.path;
       return { icon: <FileDiff />, label: name, tip: `Changes to ${t.path}` };
     }
+    case "preview": {
+      const name = t.doc.path.split("/").pop() || t.doc.path;
+      return { icon: <Eye />, label: name, tip: `Preview of ${t.doc.path}` };
+    }
     case "artifact":
       return { icon: kindIcon(t.art.kind), label: t.art.title, tip: t.art.title };
   }
 }
 
-// The side panel: the views the person opened, as tabs in its bar. The + menu in the bar and the strip of icons down
-// the right edge open more: the app's Files, Artifacts and Terminal, then the views of the session's workbench, if it has one
-// (Git and Tests for Dev, the structure and the job queue for Protein). Files opened from Files, artifacts opened from
-// Artifacts, each terminal and each file diff opened from Git get tabs of their own.
+// The side panel: the views the person opened, as tabs in its bar. The + right after the tabs and the strip of icons
+// down the right edge open more: the app's Files, Artifacts and Terminal, then the session's workbench's views that
+// are on the right (Tests for Dev, the job queue for Protein; the views on the left are on the rail). Files opened from
+// Files, artifacts opened from Artifacts, each terminal and each file diff opened from Git get tabs of their own.
 export function WorkbenchPanel() {
   const session = useWb((s) => s.session);
   const { tabs, active } = usePanelTabs();
   const terms = useTerm((s) => s.list);
-  const kinds = viewKinds(session);
+  const kinds = rightKinds(session, useSides() || {});
   // A workbench's own panel reads its data again; Git and a file's diff read the repository again.
   const refreshable = active?.kind === "diff" || (active?.kind === "panel" && (active.view.view === "review" || !APP_VIEWS.includes(active.view.view)));
   return (
     <PanelFrame
       label="Side panel"
-      bar={<TabStrip tabs={tabs} active={active} />}
+      bar={<TabStrip tabs={tabs} active={active} add={<NewViewMenu kinds={kinds} />} />}
       tools={
         <>
-          {!!kinds.length && <NewViewMenu kinds={kinds} />}
           {refreshable && (
             <Tip label="Refresh">
               <Button variant="ghost" size="icon" aria-label="Refresh the view" onClick={() => void refreshPanels()}>
@@ -167,19 +171,27 @@ function FadeOnChange({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-// The open views, one tab each, in the bar. Tabs narrow to fit before the row scrolls sideways; two tabs with the
-// same name (two terminals in one folder) get a number after the second. Middle-click closes one.
-function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
+// The open views, one tab each, in the bar, and the + right after the last tab. Tabs narrow to fit before the row
+// scrolls sideways; two tabs with the same name (two terminals in one folder) get a number after the second.
+// Middle-click closes one.
+function TabStrip({ tabs, active, add }: { tabs: Tab[]; active: Tab | null; add: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
-  const bench = useWb((s) => s.session[0]);
   // Bring the tab shown into view when it changes.
   useEffect(() => {
     if (!active) return;
     row.current?.querySelector(`[data-tab="${CSS.escape(active.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active?.id]);
-  if (!tabs.length) return <span className="px-1.5 text-[12.5px] font-semibold text-text-2">{bench?.title || "Files and terminal"}</span>;
   return (
-    <div ref={row} role="tablist" aria-label="Open views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+    <div className="flex min-w-0 flex-1 items-center gap-0.5">
+      {!!tabs.length && <Tabs row={row} tabs={tabs} active={active} />}
+      <div className="shrink-0">{add}</div>
+    </div>
+  );
+}
+
+function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; tabs: Tab[]; active: Tab | null }) {
+  return (
+    <div ref={row} role="tablist" aria-label="Open views" className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
       {tabs.map((t, i) => {
         const look = tabLook(t);
         const same = tabs.slice(0, i).filter((o) => o.kind === t.kind && tabLook(o).label === look.label).length;
@@ -226,8 +238,8 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
   );
 }
 
-// The + in the bar: what can be opened, the app's views first, then the workbench's after a line. A terminal opens a
-// new one each time.
+// The + after the tabs: what can be opened, the app's views first, then the workbench's after a line. A terminal opens
+// a new one each time.
 function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
   return (
     <Menu>
@@ -238,7 +250,7 @@ function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
           </Button>
         </MenuTrigger>
       </Tip>
-      <MenuContent align="end" className="min-w-[200px]">
+      <MenuContent align="start" className="min-w-[200px]">
         {kinds.map((k, i) => (
           <div key={k.id}>
             {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && <MenuSep />}
@@ -290,7 +302,7 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
 function NoTab({ kinds }: { kinds: ViewKind[] }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-      <p className="m-0 text-[12.5px] text-text-3">Open a view with + in the bar or the icons on the right.</p>
+      <p className="m-0 text-[12.5px] text-text-3">Open a view with + or the icons on the right.</p>
       <div className="flex flex-wrap justify-center gap-1.5">
         {kinds.map((k) => (
           <Button key={k.id} size="sm" variant="outline" onClick={() => void openView(k, k.view === "terminal")}>
@@ -313,6 +325,12 @@ function TabBody({ tab }: { tab: Tab }) {
       );
     case "diff":
       return <FileDiffTab path={tab.path} />;
+    case "preview":
+      return (
+        <div className="h-full overflow-auto px-4 py-3 text-[13px]">
+          <Markdown text={tab.doc.draft} />
+        </div>
+      );
     case "terminal":
       return null; // drawn by the terminals layer, so each terminal keeps its screen
     case "artifact":
@@ -322,7 +340,7 @@ function TabBody({ tab }: { tab: Tab }) {
   }
 }
 
-function ViewBody({ kind }: { kind: ViewKind }) {
+export function ViewBody({ kind }: { kind: ViewKind }) {
   const w = kind.workbench;
   const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
   const note = !!missing.length && (

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Eye,
+  EyeOff,
   File,
   FileText,
   Folder,
@@ -14,7 +15,6 @@ import {
   Link2,
   Maximize2,
   Minimize2,
-  Pencil,
   RotateCw,
   Search,
   X,
@@ -41,7 +41,8 @@ import {
   type RootInfo,
 } from "@/store/files";
 import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
-import { openFileTab } from "@/store/workbench";
+import { openFileTab, openPreviewTab } from "@/store/workbench";
+import { useApp } from "@/store/app";
 import { CodeEditor } from "./CodeEditor";
 
 const PANEL = "Side panel"; // the panel's label, which its width is kept under
@@ -260,10 +261,12 @@ const WHY: Record<string, string> = {
   not_utf8: "This file isn't UTF-8 text, so it can't be edited here.",
 };
 
-// An open file, in its own tab: its name and folder, Save, Revert, a Markdown preview, and the editor.
+// An open file, in its own tab: its name and folder, Save, Revert, a Markdown preview, and the editor. The preview
+// shows beside the editor, or in a tab of its own (Settings > Workbenches > Markdown preview).
 export function FileView({ doc }: { doc: Doc }) {
   const roots = useFiles((s) => s.roots) || [];
-  const preview = useFiles((s) => !!s.preview[doc.key]);
+  const inTab = useApp((s) => s.info?.settings?.panels?.preview === "tab");
+  const preview = useFiles((s) => !!s.preview[doc.key]) && !inTab;
   const root = roots.find((r) => r.id === doc.root);
   const dirty = isDirty(doc);
   const name = doc.path.split("/").pop() || doc.path;
@@ -297,9 +300,15 @@ export function FileView({ doc }: { doc: Doc }) {
           </Tip>
         )}
         {md && doc.text != null && (
-          <Tip label={preview ? "Edit" : "Preview"}>
-            <Button variant="ghost" size="act" aria-label={preview ? "Edit the Markdown" : "Preview the Markdown"} onClick={() => togglePreview(doc.key)}>
-              {preview ? <Pencil /> : <Eye />}
+          <Tip label={preview ? "Hide the preview" : "Preview"}>
+            <Button
+              variant="ghost"
+              size="act"
+              aria-label={preview ? "Hide the preview" : "Preview the Markdown"}
+              aria-pressed={preview}
+              onClick={() => (inTab ? openPreviewTab(doc.key) : togglePreview(doc.key))}
+            >
+              {preview ? <EyeOff /> : <Eye />}
             </Button>
           </Tip>
         )}
@@ -321,18 +330,23 @@ export function FileView({ doc }: { doc: Doc }) {
       <div className="min-h-0 flex-1">
         {doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
-        ) : md && preview ? (
-          <div className="h-full overflow-auto px-4 py-3 text-[13px]">
-            <Markdown text={doc.draft} />
-          </div>
         ) : (
-          <CodeEditor
-            path={doc.path}
-            value={doc.draft}
-            onChange={(v) => edit(doc.key, v)}
-            onSave={() => void save(doc.key)}
-            label={`Editing ${doc.path}`}
-          />
+          <div className="flex h-full min-h-0">
+            <div className="min-w-0 flex-1">
+              <CodeEditor
+                path={doc.path}
+                value={doc.draft}
+                onChange={(v) => edit(doc.key, v)}
+                onSave={() => void save(doc.key)}
+                label={`Editing ${doc.path}`}
+              />
+            </div>
+            {md && preview && (
+              <div aria-label={`Preview of ${name}`} className="min-w-0 flex-1 overflow-auto border-l border-border px-4 py-3 text-[13px]">
+                <Markdown text={doc.draft} />
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>

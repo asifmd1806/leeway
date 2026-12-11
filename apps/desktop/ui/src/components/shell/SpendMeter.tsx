@@ -2,12 +2,12 @@ import { CircleStop, TriangleAlert } from "lucide-react";
 import { Popover } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import type { SpendReport } from "@/lib/types";
+import type { ModelSpend, SpendReport } from "@/lib/types";
 import { openSettings, useApp } from "@/store/app";
 
 // What the open session has cost, in the session's bar, while the spend limit is on (Settings › Session). With a
 // limit it reads "$0.42 / $5.00" over a thin bar; near the limit it says so, and at it it turns solid. A click opens
-// what the money went on and where the figures come from.
+// what the money went on, by model, and where the figures come from.
 export function SpendMeter() {
   const spend = useApp((s) => s.spend);
   if (!spend?.enabled) return null;
@@ -60,7 +60,7 @@ const PARTS: [string, string][] = [
 
 function Details({ spend }: { spend: SpendReport }) {
   const cap = spend.session_cap ?? null;
-  const parts = PARTS.filter(([k]) => (spend.parts[k] || 0) > 0);
+  const models = spend.models || [];
   const estimated = Math.max(0, spend.session_usd - spend.reported_usd);
   return (
     <div className="flex flex-col gap-3 text-[12.5px]">
@@ -73,19 +73,11 @@ function Details({ spend }: { spend: SpendReport }) {
         {cap ? <Bar share={spend.session_usd / cap} strong={spend.warning || spend.reached} /> : null}
         {spend.reached && <p className="m-0 text-text">The session stopped at its limit. Raise or turn off the limit to go on.</p>}
       </div>
-      {parts.length > 0 && (
-        <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
-          {parts.map(([k, name]) => (
-            <Row key={k} name={name} value={usd(spend.parts[k])} />
-          ))}
-        </dl>
+      {models.length ? (
+        models.map((m) => <ModelPart key={m.model} m={m} />)
+      ) : (
+        <ModelPart m={{ model: "", calls: 0, input_tokens: spend.input_tokens, cached_tokens: spend.cached_tokens, cache_write_tokens: spend.cache_write_tokens, output_tokens: spend.output_tokens, cost_usd: spend.session_usd, parts: spend.parts }} />
       )}
-      <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-t border-border pt-3 text-text-2">
-        <Row name="Input tokens" value={n(spend.input_tokens)} />
-        <Row name="Read from cache" value={n(spend.cached_tokens)} />
-        <Row name="Written to cache" value={n(spend.cache_write_tokens)} />
-        <Row name="Output tokens" value={n(spend.output_tokens)} />
-      </dl>
       <p className="m-0 text-[12px] leading-snug text-text-2">
         {source(spend.reported_calls, spend.reported_usd, estimated)}
         {spend.unpriced_calls > 0 &&
@@ -95,6 +87,37 @@ function Details({ spend }: { spend: SpendReport }) {
         Change limit
       </Button>
     </div>
+  );
+}
+
+// One model's share: its name and cost, what the cost went on, and its tokens. (A session saved before spending was
+// kept by model has one share with no name.)
+function ModelPart({ m }: { m: ModelSpend }) {
+  const parts = PARTS.filter(([k]) => (m.parts?.[k] || 0) > 0);
+  return (
+    <section aria-label={m.model || "All models"} className="flex flex-col gap-1.5 border-t border-border pt-3">
+      {m.model && (
+        <div className="flex items-baseline gap-3">
+          <span className="min-w-0 flex-1 truncate font-code text-[12px] font-semibold" title={m.model}>
+            {m.model}
+          </span>
+          <span className="tabular-nums">{usd(m.cost_usd)}</span>
+        </div>
+      )}
+      {parts.length > 0 && (
+        <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+          {parts.map(([k, name]) => (
+            <Row key={k} name={name} value={usd(m.parts?.[k] || 0)} />
+          ))}
+        </dl>
+      )}
+      <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-text-2">
+        <Row name="Input tokens" value={n(m.input_tokens)} />
+        <Row name="Read from cache" value={n(m.cached_tokens)} />
+        <Row name="Written to cache" value={n(m.cache_write_tokens)} />
+        <Row name="Output tokens" value={n(m.output_tokens)} />
+      </dl>
+    </section>
   );
 }
 

@@ -25,8 +25,8 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { lookOf } from "@/lib/appearance";
 import type { PanelInfo } from "@/lib/types";
-import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, useApp } from "@/store/app";
-import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
+import { cycleTheme, openSettings, railConversations, railNew, railPage, useApp } from "@/store/app";
+import { closeLeft, leftKinds, openView, useSides, useWb, viewTip, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
 import { WaitingRailButton } from "./Threads";
 import { macLights } from "./WindowButtons";
@@ -68,20 +68,21 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's views (Files, Terminal and
-// its workbench's panels); theme and
-// Settings at the foot.
+// chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's workbench
+// views that are on the left (each shows in place of the conversations; Files, Artifacts, Terminal and the views on
+// the right are in the side panel); theme and Settings at the foot.
 export function Rail() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const page = useApp((s) => s.page?.kind);
-  const right = useApp((s) => s.right);
   const worker = useApp((s) => s.worker);
   const benches = useWb((s) => s.session);
-  const { active: tab } = usePanelTabs();
+  const sides = useSides();
+  const left = useWb((s) => s.left);
   const theme = lookOf(useApp((s) => s.info?.settings?.appearance)).theme;
   const themeWord = theme === "system" ? "follow the system" : theme;
   const onChat = !page;
-  const items: ViewKind[] = worker ? viewKinds(benches) : [];
+  const items: ViewKind[] = worker ? leftKinds(benches, sides || {}) : [];
+  const leftOn = !!left && items.some((k) => k.id === left);
   return (
     <div className="flex w-[52px] shrink-0 flex-col border-r border-border bg-side">
       {/* The rail's piece of the title bar: the mark, or on a Mac the room for the traffic lights. */}
@@ -89,7 +90,16 @@ export function Rail() {
         {macLights() ? null : <Mark />}
       </div>
       <nav aria-label="Leeway" className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5">
-        <RailButton label={onChat ? `${sidebarOpen ? "Hide" : "Show"} conversations (${mod}B)` : "Conversations"} active={onChat} onClick={railConversations}>
+        <RailButton
+          label={onChat && !leftOn ? `${sidebarOpen ? "Hide" : "Show"} conversations (${mod}B)` : "Conversations"}
+          active={onChat && !(leftOn && sidebarOpen)}
+          onClick={() => {
+            if (leftOn && onChat) {
+              closeLeft();
+              if (!sidebarOpen) useApp.setState({ sidebarOpen: true });
+            } else railConversations();
+          }}
+        >
           <MessagesSquare />
         </RailButton>
         <RailButton label="New conversation" onClick={() => void railNew()}>
@@ -108,9 +118,9 @@ export function Rail() {
         {!!items.length && <div aria-hidden className="my-1.5 w-[22px] shrink-0 border-t border-border" />}
         {items.map((k) => {
           const Icon = k.panel ? panelIcon(k.panel) : LayoutPanelLeft;
-          const active = onChat && right === "workbench" && !!tab && (tab.id === k.id || (tab.kind === "terminal" && k.view === "terminal"));
+          const active = onChat && sidebarOpen && left === k.id;
           return (
-            <RailButton key={k.id} label={viewTip(k, k.view === "terminal" ? "Terminal" : k.title)} active={active} onClick={() => (active ? setRightPanel(null) : void openView(k))}>
+            <RailButton key={k.id} label={viewTip(k)} active={active} onClick={() => (active ? closeLeft() : void openView(k))}>
               <Icon />
             </RailButton>
           );

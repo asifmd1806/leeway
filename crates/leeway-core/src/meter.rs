@@ -126,6 +126,29 @@ pub mod kind {
     pub const COMPACTION: &str = "compaction";
 }
 
+/// What one model was used for in a session: its tokens, and its known cost split by what it went on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelUse {
+    pub calls: u64,
+    pub input_tokens: u64,
+    pub cached_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub output_tokens: u64,
+    pub cost_usd: f64,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub parts: std::collections::BTreeMap<String, f64>,
+}
+
+impl ModelUse {
+    fn add_tokens(&mut self, input: u64, cached: u64, write: u64, output: u64) {
+        self.input_tokens += input;
+        self.cached_tokens += cached;
+        self.cache_write_tokens += write;
+        self.output_tokens += output;
+    }
+}
+
 /// Running totals for a session.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -151,6 +174,10 @@ pub struct Meter {
     /// `cost_usd` split by what it went on (see [`kind`]).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub parts: std::collections::BTreeMap<String, f64>,
+    /// The same figures by the model that ran each call (see [`Meter::charge_on`]); subagents' and threads' models
+    /// are added when their meters are.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub models: std::collections::BTreeMap<String, ModelUse>,
     pub tool_calls: u64,
     pub elapsed_s: f64,
 }
@@ -164,6 +191,12 @@ impl Meter {
     /// Count one model call made for `what` (see [`kind`]). The cost is the one the API reported, else tokens ×
     /// `pricing`, else unknown (counted in `unpriced_calls`). Returns it, when known.
     pub fn charge(&mut self, what: &str, u: &Usage, pricing: Option<&Pricing>) -> Option<f64> {
+        self.charge_on(what, "", u, pricing)
+    }
+
+    /// [`Meter::charge`], also counted under `model` (the model that ran the call) in [`Meter::models`]. An empty
+    /// `model` is counted under no model.
+    pub fn charge_on(&mut self, what: &str, model: &str, u: &Usage, pricing: Option<&Pricing>) -> Option<f64> {
         self.input_tokens += u.input_tokens;
         self.cached_tokens += u.cached_tokens;
         self.cache_write_tokens += u.cache_write_tokens;
@@ -180,6 +213,15 @@ impl Meter {
             (None, Some(p)) => Some(cost(p, u)),
             (None, None) => None,
         };
+        if !model.is_empty() {
+            let m = self.models.entry(model.to_string()).or_default();
+            m.calls += 1;
+            m.add_tokens(u.input_tokens, u.cached_tokens, u.cache_write_tokens, u.output_tokens);
+            if let Some(c) = usd {
+                m.cost_usd += c;
+                *m.parts.entry(what.to_string()).or_default() += c;
+            }
+        }
         match usd {
             Some(c) => {
                 self.cost_usd += c;
@@ -213,6 +255,16 @@ impl Meter {
         }
         if child.cost_usd > 0.0 {
             *self.parts.entry(part.to_string()).or_default() += child.cost_usd;
+        }
+        // The child's models, with all it spent on each counted under `part`.
+        for (name, c) in &child.models {
+            let m = self.models.entry(name.clone()).or_default();
+            m.calls += c.calls;
+            m.add_tokens(c.input_tokens, c.cached_tokens, c.cache_write_tokens, c.output_tokens);
+            m.cost_usd += c.cost_usd;
+            if c.cost_usd > 0.0 {
+                *m.parts.entry(part.to_string()).or_default() += c.cost_usd;
+            }
         }
     }
 
@@ -293,6 +345,30 @@ mod tests {
         m.add_subagent(&child);
         assert!((m.cost_usd - 1.81).abs() < 1e-9);
         assert!((m.parts[kind::SUBAGENTS] - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn spending_is_kept_by_model() {
+        let p = builtin_pricing("claude-opus-5-5").unwrap();
+        let mut m = Meter { cost_known: true, ..Default::default() };
+        let u = Usage { input_tokens: 100, cached_tokens: 40, cache_write_tokens: 10, output_tokens: 7, cost_usd: Some(0.5), ..Default::default() };
+        m.charge_on(kind::TURNS, "big", &u, Some(&p));
+        m.charge_on(kind::TITLES, "big", &Usage { output_tokens: 3, cost_usd: Some(0.1), ..Default::default() }, None);
+        m.charge_on(kind::SUGGESTIONS, "fast", &Usage { input_tokens: 5, cost_usd: Some(0.2), ..Default::default() }, None);
+        let big = &m.models["big"];
+        assert_eq!((big.calls, big.input_tokens, big.cached_tokens, big.cache_write_tokens, big.output_tokens), (2, 100, 40, 10, 10));
+        assert!((big.cost_usd - 0.6).abs() < 1e-9 && (big.parts[kind::TITLES] - 0.1).abs() < 1e-9);
+        assert_eq!(m.models["fast"].input_tokens, 5);
+        // A subagent's models come in under "subagents".
+        let mut child = Meter { cost_known: true, ..Default::default() };
+        child.charge_on(kind::TURNS, "fast", &Usage { output_tokens: 2, cost_usd: Some(0.3), ..Default::default() }, None);
+        m.add_subagent(&child);
+        let fast = &m.models["fast"];
+        assert_eq!((fast.calls, fast.output_tokens), (2, 2));
+        assert!((fast.parts[kind::SUBAGENTS] - 0.3).abs() < 1e-9 && (fast.cost_usd - 0.5).abs() < 1e-9);
+        // Calls with no model are counted in the totals only.
+        m.charge(kind::TURNS, &Usage { input_tokens: 1, ..Default::default() }, None);
+        assert_eq!(m.models.len(), 2);
     }
 
     #[test]

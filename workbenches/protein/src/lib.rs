@@ -44,7 +44,7 @@ impl Workbench for Protein {
     }
 
     fn panels(&self) -> Vec<Panel> {
-        vec![Panel::new("structure", "Structure", ViewKind::Structure), Panel::new("jobs", "Jobs", ViewKind::List).poll(3.0)]
+        vec![Panel::new("structure", "Structure", ViewKind::Structure).left(), Panel::new("jobs", "Jobs", ViewKind::List).poll(3.0)]
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {

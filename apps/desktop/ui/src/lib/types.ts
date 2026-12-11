@@ -56,6 +56,18 @@ export interface SpendReport {
   cached_tokens: number;
   cache_write_tokens: number;
   output_tokens: number;
+  models?: ModelSpend[]; // the same tokens and cost by model, the one that ran most first
+}
+
+export interface ModelSpend {
+  model: string;
+  calls: number;
+  input_tokens: number;
+  cached_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  parts?: Record<string, number>;
 }
 
 // The sandbox commands run in (Settings > Sandbox), as config.json's `sandbox` keeps it.
@@ -106,7 +118,15 @@ export interface Settings {
   model_tiers?: Partial<Record<TierName, TierSetting>> | null;
   sandbox?: SandboxPolicy | null;
   artifacts?: ArtifactPrefs | null;
+  panels?: Partial<PanelPrefs>;
   [k: string]: unknown;
+}
+
+// Where views show (Settings > Workbenches): a Markdown file's preview beside its editor or in a tab of its own, and
+// the panels moved from where their workbench puts them (workbench -> panel -> side).
+export interface PanelPrefs {
+  preview: "side" | "tab";
+  sides: Record<string, Record<string, "left" | "right">>;
 }
 
 export interface ProviderInfo {
@@ -581,6 +601,7 @@ export interface PanelInfo {
   title: string;
   view: "list" | "markdown" | "structure" | string;
   poll_s?: number;
+  side?: "left" | "right"; // where its workbench puts it; Settings > Workbenches can move it
 }
 
 export interface WorkbenchInfo {
@@ -604,7 +625,7 @@ export interface CatalogRow {
   description?: string;
   tools?: string[];
   skills?: string[];
-  panels?: { title: string }[];
+  panels?: { id: string; title: string; side?: "left" | "right" }[];
   mcp_servers?: string[];
   requires?: { program: string; found: boolean }[];
   network?: string[];

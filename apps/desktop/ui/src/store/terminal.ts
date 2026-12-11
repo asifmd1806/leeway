@@ -1,5 +1,5 @@
 // Terminals: shells the backend runs in a project's folder, on this computer or, for a project kept on another
-// computer, there over SSH. The workbench panel shows each in a tab of its own (the Dev workbench opens them). They belong to the backend, so they outlive
+// computer, there over SSH. The side panel shows each in a tab of its own. They belong to the backend, so they outlive
 // the tab that shows them and a page reload (the web app): the list comes back from `terminal_list` and each view
 // fills itself from `terminal_buffer`.
 //

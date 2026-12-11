@@ -4,8 +4,7 @@ A workbench sets Leeway up for one kind of work, such as coding, protein design 
 
 - tools the model can call, and skills;
 - instructions that are added to the system prompt;
-- panels: views beside the chat that show the workbench's own data, such as test runs, a diff, a terminal or a 3D
-  structure.
+- panels: views beside the chat that show the workbench's own data, such as test runs, a diff or a 3D structure.
 
 A workbench is Rust code that implements one interface, the `Workbench` trait in the
 [`leeway-workbench`](../crates/leeway-workbench) crate. The ones that ship with Leeway are crates of their own under
@@ -13,26 +12,28 @@ A workbench is Rust code that implements one interface, the `Workbench` trait in
 is a workbench too, for people who would rather not write Rust (see [Folder workbenches](#folder-workbenches)).
 
 Nothing is on until you install it. You install and uninstall workbenches in **Settings > Workbenches**, or with
-`leeway workbench`; only installed ones show up in sessions. The workbench button in the title bar opens the
-workbench panel on the right of the session. The panel shows one of the session's workbenches at a time: its panels
-are the tabs in the panel's bar, and when the session has several workbenches a menu at the start of the bar
-switches between them. The session's activity is a drawer over the chat instead, so both can be open.
+`leeway workbench`. A project then picks one installed workbench, or none, and the project's new sessions get it
+(see [Which sessions get which workbenches](#which-sessions-get-which-workbenches)). A session has one workbench at
+most, and a chat with no project has none. The side panel on the right of every session has the app's own
+**Files** and **Terminal**, with or without a workbench; a workbench adds its views to them. The side panel button in
+the title bar opens it. The session's activity is a drawer over the chat instead, so both can be open.
 
 Leeway ships two workbenches:
 
-- **Dev**: a file browser and editor for the session's folders, what changed in the repository (the uncommitted
-  changes, a branch's commits, and two branches compared), the project's test runs, and terminals. Views: Files, Git, Tests and
-  Terminal. See [The workbench panel](#the-workbench-panel), [Reviewing changes](#reviewing-changes) and
-  [`terminal`](#terminal).
+- **Dev**: what changed in the repository (the uncommitted changes, a branch's commits, and two branches compared)
+  and the project's test runs. Views: Git and Tests. See [The side panel](#the-side-panel) and
+  [Reviewing changes](#reviewing-changes).
 - **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
   up in UniProt and analyses structure files. Views: Structure (a 3D viewer coloured by pLDDT) and Jobs.
 
-## The workbench panel
+## The side panel
 
 The panel on the right of a session shows views as tabs in its bar. Nothing is open at first: open a view with **+**
-in the bar, which lists every view the session's workbenches offer (grouped by workbench when there are several), or
-with the strip of icons down the panel's right edge, one per view. A view such as Files, Git, Tests or Structure opens
-once; pressing it again shows its tab. Some views open more tabs of their own: each file opened from **Files** gets a
+in the bar, or with the strip of icons down the panel's right edge, one per view. Both list the app's two views first,
+**Files** (see [Files](#files)) and **Terminal** (see [Terminals](#terminals)), which every session has, then after
+a line the views of the session's workbench, if it has one. A chat with no project, or a session in a project that
+picks no workbench, has Files and Terminal only. A view such as Files, Git, Tests or Structure opens once; pressing
+it again shows its tab. Some views open more tabs of their own: each file opened from **Files** gets a
 tab with an editor, each file opened from **Git** gets a tab with its diff, and each terminal is a tab (**+ > New
 terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open
 views are kept for the next session.
@@ -42,7 +43,7 @@ views are kept for the next session.
 | Crate | What is in it |
 |---|---|
 | [`leeway-workbench`](../crates/leeway-workbench) | The `Workbench` trait, the views panels fill, folder workbenches, and the catalog that installs and lists workbenches. |
-| [`leeway-workbench-shared`](../crates/leeway-workbench-shared) | Views more than one workbench uses. Today: the Files view's backend (listing, reading, saving and finding the session's files, here or over SSH). |
+| [`leeway-workbench-shared`](../crates/leeway-workbench-shared) | The Files view's backend (listing, reading, saving and finding the session's files, here or over SSH). Every session's side panel has Files. |
 | [`workbenches/dev`](../workbenches/dev) (`leeway-workbench-dev`) | The Dev workbench. |
 | [`workbenches/protein`](../workbenches/protein) (`leeway-workbench-protein`) | The Protein workbench. |
 
@@ -64,13 +65,17 @@ where they are.
 
 ## Which sessions get which workbenches
 
-- By default, every installed workbench is on in every new session.
-- A project can narrow that: the project dialog's **Workbenches** field picks some of them, or keeps "Every installed
-  workbench, including ones installed later". It is saved as `workbenches` in `projects.json`. `null` or a missing
-  key means all.
-- A new session saves its list as `workbenches` in its `config.json`. A resumed session keeps that list, even if
-  you install more workbenches later. Names that are no longer installed are skipped.
-- `"workbenches": []` in `config.json` turns them all off for new sessions that have no project.
+- A project picks one installed workbench, or none: the project dialog's **Workbench** field. It is saved as
+  `workbench` in `projects.json`; a missing key or `null` means none. A session in the project gets that workbench's
+  tools, skills, instructions, MCP servers and views, in the app, `leeway --project NAME`, and a scheduled run in the
+  project.
+- A session with no project gets no workbench: a chat started outside a project in the app, `leeway` and `leeway -p`
+  without `--project`, a connected editor's session (`leeway acp`), the web app's chats outside a project, and a
+  scheduled run without a project. It still has the app's Files and Terminal in its side panel.
+- A new session saves what it got as `workbenches` in its `config.json` (a list of one name, or empty). A resumed
+  session keeps it, even if the project picks another workbench later. A workbench that is no longer installed is
+  skipped.
+- Installing a workbench doesn't turn it on anywhere: pick it for a project.
 
 The activity drawer's tool list names the workbench each tool came from, and its instructions list shows each
 workbench's instructions file.
@@ -93,7 +98,7 @@ impl Workbench for Notes {
     }
 
     fn panels(&self) -> Vec<Panel> {
-        vec![Panel::new("files", "Files", ViewKind::Files), Panel::new("today", "Today", ViewKind::Markdown).poll(5.0)]
+        vec![Panel::new("today", "Today", ViewKind::Markdown).poll(5.0)]
     }
 
     fn tools(&self) -> Vec<std::sync::Arc<dyn leeway_core::tool::Tool>> {
@@ -119,7 +124,7 @@ impl Workbench for Notes {
 | `panels` | The tabs, in order: an id, a title, a view and an optional poll interval. |
 | `tools` | Tools the model gets, as `leeway_core::tool::Tool`. A tool gets the working folder and the session's folder; keep what it did under `leeway_workbench::state_dir(session, name)` so a panel can show it. |
 | `files` | Files written into the installed folder: `INSTRUCTIONS.md` for the system prompt and `skills/NAME/SKILL.md` for skills. Bump the version when they change. |
-| `panel` | The data for a panel, as a typed view (`List`, `Markdown`, `Structures`). Called when the panel shows, after each tool call, when a turn ends and every `poll` seconds while a turn runs. Never called for `files`, `review` and `terminal`, which the app draws itself. |
+| `panel` | The data for a panel, as a typed view (`List`, `Markdown`, `Structures`). Called when the panel shows, after each tool call, when a turn ends and every `poll` seconds while a turn runs. Never called for `review`, which the app draws itself. |
 | `register`, `mcp_servers` | For more than tools, skills and instructions: anything a `leeway_core::plugin::Plugin` can add, and MCP servers to start. |
 
 Then add it to the list in `crates/leeway-app/src/workbenches.rs` and to the workspace. Panels ship no HTML or
@@ -157,7 +162,6 @@ workbench that ships with Leeway.
     "instructions": "INSTRUCTIONS.md",
     "layout": "tabs",
     "panels": [
-      {"id": "files", "title": "Files", "view": "files"},
       {"id": "today", "title": "Today", "view": "markdown", "command": ["python3", "./tools/notes.py", "panel-today"], "poll_s": 5}
     ]
   }
@@ -168,20 +172,20 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 
 | Key | Meaning |
 |---|---|
-| `title` | Name shown in Settings and in the workbench panel's + menu. Defaults to `name`. |
+| `title` | Name shown in Settings, the project dialog and the side panel's tips. Defaults to `name`. |
 | `summary` | One or two sentences shown in Settings. Defaults to `description`. |
 | `version` | Shown in Settings. Optional. |
 | `requires` | Programs the workbench needs on `PATH`. Settings shows any that are missing. Optional. |
 | `network` | Hosts the tools reach, shown in Settings so you know what leaves your computer. Optional. |
 | `instructions` | A Markdown file, relative to the folder, added to the system prompt of sessions that use the workbench. Optional. |
 | `starters` | Starter prompts. The app no longer shows them; the field is read and kept for older workbenches. Optional. |
-| `layout` | How the workbench panel lays the panels out: `tabs` (the default) shows one at a time, with a tab for each in the panel's bar; `stack` shows all of them, one under another, each under its title. Optional. |
-| `panels` | Views for the workbench panel, in order. Optional. |
+| `layout` | How the side panel lays the workbench's panels out: `tabs` (the default) shows one at a time, with a tab for each in the panel's bar; `stack` shows all of them, one under another, each under its title. Optional. |
+| `panels` | Views for the side panel, in order, after the app's Files and Terminal. Optional. |
 
-A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `files`, `review` and
-`terminal` views, which the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the
-command again every `poll_s` seconds. Every panel on screen also refreshes when the workbench panel opens, after each
-tool call and when a turn ends.
+A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `review` view, which
+the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the command again every
+`poll_s` seconds. Every panel on screen also refreshes when the side panel opens, after each tool call and when a
+turn ends. Files and terminals aren't views a workbench names: every session's side panel has them.
 
 A folder panel's command runs in the session's working folder with:
 
@@ -261,15 +265,11 @@ B-factor column. With `"confidence": "plddt"` the trace is coloured with the Alp
 confident 70–90, low 50–70, very low < 50); otherwise it is coloured by chain. Drag turns it, the wheel zooms and a
 double-click resets it. When there are several structures, a menu picks one.
 
-### `files`
+### Files
 
-```json
-{"id": "files", "title": "Files", "view": "files"}
-```
-
-The session's folders as a tree: the file browser, so the panel has one. Each file it opens gets a tab of its own
-with an editor, and as many files as you like can be open. It takes no command: the app reads and saves the files
-itself. The folders are the session's working folder and source folders (a project's folders, when the session has
+Not a view a workbench names: every session's side panel has it, with or without a workbench. The session's folders
+as a tree, the file browser. Each file it opens gets a tab of its own with an editor, and as many files as you like
+can be open. The app reads and saves the files itself. The folders are the session's working folder and source folders (a project's folders, when the session has
 a project). Paths never leave those folders, links included.
 
 - **Tree**: folders open as you click them; **Go to file** finds files by name across the folders (it skips big
@@ -284,6 +284,15 @@ a project). Paths never leave those folders, links included.
 - **Room**: drag the panel's left edge to make it wider, or press **Widen**.
 - **Other computers**: a project folder on another computer (kind `ssh`) is read and written there, over `ssh`,
   with short POSIX `sh` commands. Projects can't hold such folders yet.
+
+### Terminals
+
+Not a view a workbench names either: every session's side panel has **Terminal**. Shells in the session's working
+folder (the project's working folder, on the other computer over SSH for a project kept there; for a chat with no
+project, the folder the chat works in), each in a tab of the panel: **+ > New terminal** opens one, and the terminal
+icon on the panel's right edge shows the last one (or opens one). Terminals belong to the backend: they keep running
+while another tab shows or the panel is closed, and come back after a reload. Ctrl+` (⌃` on a Mac) shows a terminal
+from anywhere in the session, opening a first one when there is none, and pressed on a terminal hides the panel.
 
 ### `review`
 
@@ -309,19 +318,6 @@ Each file is listed with its status and counts. Click a file to open its diff in
 **Changes** shows the lines around the changes, with the folded stretches between them a click away, and **Whole
 file** shows the whole file with its changes marked. **All changes** there, and **Review all** in the Git view, open
 every file's diff in the main column (see below). Review comments work in both.
-
-### `terminal`
-
-```json
-{"id": "terminal", "title": "Terminal", "view": "terminal"}
-```
-
-Shells in the session's working folder (on the other computer, over SSH, for a project kept there), drawn by the app,
-each in a tab of the panel: **+ > New terminal** opens one, and the terminal icon on the panel's right edge shows the
-last one (or opens one). Terminals belong to the backend: they keep running while another tab shows or the panel is
-closed, and come back after a reload. Ctrl+` (⌃` on a Mac) shows a terminal from anywhere in the session, opening a
-first one when there is none, and pressed on a terminal hides the panel. Only a workbench with a `terminal` panel,
-such as Dev, has terminals.
 
 ## Reviewing changes
 
@@ -381,7 +377,8 @@ leeway workbench install protein --replace
 leeway workbench uninstall protein
 ```
 
-The CLI's sessions get the same workbench tools, skills, instructions and MCP servers. Panels are only in the apps.
+`leeway --project NAME` sessions get the project's workbench: its tools, skills, instructions and MCP servers.
+Sessions without a project get none. Panels are only in the apps.
 
 The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-protein`.
 

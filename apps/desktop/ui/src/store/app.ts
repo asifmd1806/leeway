@@ -79,7 +79,7 @@ export type Page =
   | { kind: "review" }
   | { kind: "scheduled" }
   | { kind: "schedule"; id: string };
-// The panel on the right of a session: the workbench panel (the views of the session's workbenches). The session's
+// The panel on the right of a session: the side panel (files, terminals and the views of its workbench). The session's
 // activity (its folders, instructions, memory and context) is a drawer over the chat instead (`activityOpen`).
 export type RightPanel = "workbench";
 const RIGHT_KEY = "leeway-right-panel";

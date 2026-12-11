@@ -47,8 +47,8 @@ replace a plugin you installed). It runs only once enabled by name: `"plugins": 
 A path that starts with `./` means a file in the plugin's folder, in commands, hooks and MCP servers alike.
 
 A plugin folder with a `workbench` object in its `plugin.json` is a workbench: it is installed from Settings or
-`leeway workbench install`, is on without being named in `plugins`, and adds instructions and panels
-beside the chat. Workbenches can also be written in Rust, against the `Workbench` trait in the `leeway-workbench`
+`leeway workbench install`, needs no entry in `plugins`, and once a project picks it adds instructions and panels
+beside the chat to the project's sessions. Workbenches can also be written in Rust, against the `Workbench` trait in the `leeway-workbench`
 crate, as the ones that ship with Leeway are. See [Workbenches](workbenches.md).
 
 ## MCP servers

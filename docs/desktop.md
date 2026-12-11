@@ -25,17 +25,19 @@ length, and code in its own font.
   session there, or bookmark it. See [Reply actions](#reply-actions).
 - **Message actions:** under each of your messages, on hover: copy it, or edit it in a fork. See
   [Message actions](#message-actions).
-- **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
-  [Projects](#projects).
-- **Terminals:** shells in tabs of the workbench panel (the Dev workbench opens them), in the session's folder, on this computer or, for a
-  project kept on another computer, there over SSH. See [Terminals](#terminals).
+- **Projects:** a named place for related sessions, with one working folder, any number of source folders and one
+  workbench or none. See [Projects](#projects).
+- **Side panel:** every session's panel on the right has its files and terminals; a session in a project with a
+  workbench has that workbench's views too. See [Workbenches](#workbenches).
+- **Terminals:** shells in tabs of the side panel, in the session's folder, on this computer or, for a project kept on
+  another computer, there over SSH. See [Terminals](#terminals).
 - **Sessions:** start a new session in a folder you pick, or resume one from the list of earlier sessions (this
   folder's, or every folder's). A session can be archived, which hides it from the lists without deleting it, and
   sessions can be archived by themselves after a quiet spell. See [Session settings](#session-settings).
 - **Title bar:** the window's own bar, in place of the system's, split to match the columns under it: the open
   session's title, written by the model after the first reply, starts where the chat starts, with a ⋯ menu to rename,
   pin, archive or delete the session and to pick its transcript view, the session's bookmarks and its Activity button;
-  the workbench panel's tabs sit over the panel on the right. See [The title bar](#the-title-bar).
+  the side panel's tabs sit over the panel on the right. See [The title bar](#the-title-bar).
 - **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a spend limit (under Session) and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
@@ -91,8 +93,8 @@ the columns under it, so each piece sits over what it belongs to:
   session's menu (below) and the **bookmark** button: this session's bookmarked replies, in the order they came. Pick
   one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). When the spend limit is on,
   the bar shows what the session has cost against its limit (see [Spend limit](#spend-limit)). At its right end is the
-  session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the workbench panel isn't open, the
-  **workbench panel** button. On a page (Projects, Plugins and skills, Bookmarks, Review) this piece shows the page's
+  session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the side panel isn't open, the
+  **side panel** button. On a page (Projects, Plugins and skills, Bookmarks, Review) this piece shows the page's
   name instead;
 - over the panel on the right, when it is open, the tabs of the views open in it (see [Workbenches](#workbenches)),
   then **+**, which opens another view, the panel's own buttons and a close button. When the tabs don't fit, the
@@ -218,8 +220,8 @@ The old **Stop at cost** model setting becomes the per-session limit the first t
 
 The Activity button at the right of the session's own bar, over the chat (Ctrl+Alt+B, Cmd+Alt+B on a Mac), slides
 the activity drawer in over the right side of the chat; the button, the X in the drawer or Esc puts it away. It shows
-only this session's details. The panel on the right of the window is the workbenches' place (see
-[Workbenches](#workbenches)), so the drawer and the workbench panel can be open together. A new chat has no activity
+only this session's details. The panel on the right of the window is the side panel (see
+[Workbenches](#workbenches)), so the drawer and the side panel can be open together. A new chat has no activity
 until its first message starts the session, so until then the button is greyed out. It has five parts, each of which
 folds, in this order: what changes every turn first, the session's own facts next, and the notes it keeps for later
 sessions last.
@@ -260,7 +262,7 @@ the first message of a new session, MCP servers haven't started, so their tools 
 
 Opening a folder is the desktop app's: the web app (`leeway serve`) may be used from another computer, so there the
 buttons copy paths only. The app opens only the open session's own folders (the working, source, session and memory
-folders, those holding the instructions sent, and folders inside them). Workbench panels have the same buttons on the
+folders, those holding the instructions sent, and folders inside them). The side panel's views have the same buttons on the
 files they list.
 
 ## Workbenches
@@ -268,16 +270,18 @@ files they list.
 **Settings > Workbenches** lists the [workbenches](workbenches.md) that ship with Leeway (Dev and Protein) and any
 you have installed, with the tools, skills, panels and MCP servers each adds, the programs it needs and the hosts it
 reaches. None is installed until you install it. Install and Uninstall are on each card, and **Install from a
-folder…** installs your own. An installed workbench is on in new sessions; a project can pick which ones its sessions
-get, in its Edit dialog.
+folder…** installs your own. Installing one turns it on nowhere: a project picks one installed workbench, or none, in
+its New project or Edit dialog (**Workbench**), and the project's new sessions get it. A chat with no project gets no
+workbench, so none of a workbench's tools, skills or instructions.
 
-The workbench button at the right of the title bar shows or hides the workbench panel on the right of the session.
-The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down the panel's right
-edge, which list every view the session's workbenches offer, such as Dev's Files, Git, Tests and Terminal or
-Protein's Structure and Jobs. Each file opened from Files, each file diff opened from Git and each terminal gets a
-tab of its own (see [The workbench panel](workbenches.md#the-workbench-panel)). The button is greyed out when the session has no workbench. Panels refresh when the panel opens, after each tool call and when a turn
-ends. Installing a workbench while a new, empty session is open restarts that session so the workbench shows
-at once; sessions with messages keep the workbenches they started with.
+The side panel button at the right of the title bar shows or hides the side panel on the right of the session. Every
+session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down
+the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file)
+and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Protein's
+Structure and Jobs. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
+own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when the panel opens, after each tool call
+and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
+that session so the workbench shows at once; sessions with messages keep what they started with.
 
 Dev's **Git** view shows the uncommitted changes, a branch's commits (pick one to see the files it changed) and two
 branches compared, and opens each changed file's diff in a tab, showing the changes or the whole file. **Review all** opens every file's diff in the main column,
@@ -304,8 +308,8 @@ A thin rail of icons runs down the left edge. From the top:
 - **Plugins and skills** opens a page listing every skill new sessions get (yours, the project's, a workbench's or a
   plugin's, each with **Use** to start a message with it), the plugins installed from marketplaces and Leeway's own,
   each with a switch, and the installed workbenches.
-- **Workbench panels:** with a session open, one button for each panel of its workbenches (Changes, Tests, Files and
-  so on) opens that panel on the right; pressing it again closes it.
+- **Side panel views:** with a session open, one button for each view in its side panel (Files, Terminal, and its
+  workbench's, such as Git and Tests) opens that view on the right; pressing it again closes it.
 - **Theme** and **Settings** sit at the bottom. The command list (Ctrl+K, Cmd+K on a Mac) opens with its keys and
   also has [Bookmarks](#bookmarks).
 
@@ -341,23 +345,25 @@ too, or opens the projects page. The search box filters chats and projects by na
 
 ## Projects
 
-A project has a name, one **working folder** and any number of **source folders**:
+A project has a name, one **working folder**, any number of **source folders** and one **workbench** or none:
 
 - The working folder is where the project's sessions start: the agent's working directory, where commands run.
 - The source folders are where the project's code lives. A session in the project is told about each one in its
   first message, along with each one's `AGENTS.md`, and reads and changes them as the task needs. The working folder
   can be one of them, or a separate scratch folder.
+- The workbench, picked from the installed ones, gives the project's sessions its tools, skills, instructions and
+  side panel views (see [Workbenches](#workbenches)). With none, they get the files and terminals every session has.
 
 A project's page lists its chats, with a search box and Active, Archived and All views. Tick chats (or the box above
 the list for every chat shown) to **Archive**, **Bring back** or **Delete** them together; deleting asks first. Pointing at a chat
 shows its own **Archive** (or **Bring back**) and **Delete** buttons and the ⋯ menu the sidebar has, in place of the
 status mark the sidebar shows (spinner or green dot). Beside the list, the **Details** panel shows the working folder and the
-source folders (with copy buttons, and in the desktop app open buttons), the section and the workbenches, with Edit.
+source folders (with copy buttons, and in the desktop app open buttons), the section and the workbench, with Edit.
 The menu on a project, on its page, its card or in the sidebar, has:
 
 - **New chat:** a session in the project's working folder, told about its source folders.
-- **Edit:** change the name, the folders or the [workbenches](#workbenches). Sessions already started keep the
-  folders and workbenches they started with.
+- **Edit:** change the name, the folders or the [workbench](#workbenches). Sessions already started keep the
+  folders and workbench they started with.
 - **Pin** or **Unpin:** pinned projects come first on the projects page, and show under Pinned.
 - **Move to section:** file the project under a section, or under none.
 - **Archive all chats:** hides the project's chats from the lists. Nothing is deleted, and "Show archived" brings
@@ -378,13 +384,13 @@ files sections, and `leeway --project NAME` starts a session in one (see the [CL
 
 ## Terminals
 
-Terminals are part of the [Dev workbench](workbenches.md#terminal): each is a tab in the workbench panel, opened
+Every session has terminals, with or without a workbench (see [Terminals](workbenches.md#terminals)): each is a tab in
+the side panel, opened
 with **+ > New terminal** or the terminal icon on the panel's right edge. Ctrl+\` (⌃\` on a Mac) shows one from
-anywhere in the session, with a first shell when there is none, and pressed on a terminal hides the panel; Ctrl+K has **Show or hide the terminals** and **New terminal**. A
-session without the Dev workbench has no terminals.
+anywhere in the session, with a first shell when there is none, and pressed on a terminal hides the panel; Ctrl+K has **Show or hide the terminals** and **New terminal**.
 
 - **Where:** in the project's working folder when the session belongs to a project, else in the session's working
-  folder. For a project on another computer, the shell runs there, over `ssh` (see [Hosts](hosts.md)); its tab shows
+  folder (for a chat with no project, the folder it was started in). For a project on another computer, the shell runs there, over `ssh` (see [Hosts](hosts.md)); its tab shows
   the host.
 - **Tabs:** one tab per terminal in the panel's bar. Close a tab with its ×, or a middle click; that stops its
   shell. Up to 16 terminals can run at once.

@@ -824,6 +824,8 @@ impl Server {
         }
         let mut c = self.setup.config.clone();
         c.workdir = Some(p);
+        // A connected editor's session belongs to no project, so it gets no workbench.
+        c.workbenches = Some(vec![]);
         Ok(c)
     }
 

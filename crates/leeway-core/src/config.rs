@@ -59,8 +59,9 @@ pub struct Config {
     pub hooks: Option<Value>,
     /// Compiled-in plugins to enable, by name.
     pub plugins: Vec<String>,
-    /// Installed workbenches (`~/.leeway/workbenches/NAME`) to use, by name. Unset: every installed one; a new
-    /// session writes the list it got into its own config.json, so it keeps them when resumed.
+    /// The installed workbench (`~/.leeway/workbenches/NAME`) a session uses, as a list of at most one name. A new
+    /// session gets its project's (see the workbench crate's `Catalog::settle`) and writes it into its own
+    /// config.json, so it keeps it when resumed. Unset or empty: none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workbenches: Option<Vec<String>>,
     /// Load AGENTS.md and project skills from the working directory's repository.

@@ -6,26 +6,25 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
 import { setRightPanel, useApp } from "@/store/app";
-import { useWb } from "@/store/workbench";
 import { usePanelWidth } from "@/store/panelWidth";
 import { WorkbenchPanel } from "./Workbench";
 
-// Whether the panel on the right is showing: it is the workbench panel, so it waits for a workbench, and it doesn't
-// show over a page.
+// Whether the panel on the right is showing: it is a session's side panel, so it waits for a session (every session
+// has one, with or without a workbench), and it doesn't show over a page.
 export function usePanelShown() {
   const right = useApp((s) => s.right);
   const page = useApp((s) => !!s.page);
-  const benches = useWb((s) => s.session.length);
-  return !page && right === "workbench" && benches > 0;
+  const open = useApp((s) => !!s.worker);
+  return !page && right === "workbench" && open;
 }
 
-// The panel on the right of a session: the views of its workbenches. (The session's activity is a drawer over the
-// chat, see Activity.tsx.)
+// The panel on the right of a session: the app's Files and Terminal, and its workbench's views. (The session's
+// activity is a drawer over the chat, see Activity.tsx.)
 export function RightPanel() {
   return <WorkbenchPanel />;
 }
 
-// The workbench panel's frame. Its bar is the right-hand piece of the window's title bar, level with the bar over the
+// The side panel's frame. Its bar is the right-hand piece of the window's title bar, level with the bar over the
 // chat: `bar` (the open views' tabs), its own tools (New view, Refresh), the close button and, on Windows and Linux,
 // the window's buttons. Under it, the body, which the panel's content fills and scrolls itself. Its left edge can be
 // dragged to trade width with the chat (double-click puts it back).
@@ -48,7 +47,7 @@ export function PanelFrame({ label, bar, tools, closeLabel, children }: {
       )}
       style={width ? { width } : undefined}
     >
-      <ResizeHandle panel={label} edge="left" label="Resize the workbench panel" />
+      <ResizeHandle panel={label} edge="left" label="Resize the side panel" />
       <div data-tauri-drag-region="deep" className="flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pl-1.5 pr-1.5">
         <div className="flex min-w-0 flex-1 items-center">{bar}</div>
         {tools}

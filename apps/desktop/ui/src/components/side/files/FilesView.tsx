@@ -44,7 +44,7 @@ import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
 import { openFileTab } from "@/store/workbench";
 import { CodeEditor } from "./CodeEditor";
 
-const PANEL = "Workbench"; // the panel's label, which its width is kept under
+const PANEL = "Side panel"; // the panel's label, which its width is kept under
 
 const Note = ({ children, className }: { children: ReactNode; className?: string }) => (
   <p className={cn("m-0 px-3 py-2 text-[12.5px] text-text-3", className)}>{children}</p>

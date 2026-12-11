@@ -93,7 +93,6 @@ function Item({ value, icon, onSelect, hint, children, keywords }: { value: stri
 
 function Palette({ close }: { close: () => void }) {
   const s = useApp();
-  const hasBench = useWb((w) => w.session.length > 0);
   const terminals = useWb(hasTerminals);
   const run = (fn: () => unknown) => () => {
     close();
@@ -147,9 +146,9 @@ function Palette({ close }: { close: () => void }) {
           <Item value="Show or hide the activity panel" icon={<Activity />} onSelect={run(toggleActivity)} hint="Ctrl+Alt+B">
             Show or hide the activity panel
           </Item>
-          {s.worker && hasBench && (
-            <Item value="Show or hide the workbench panel" icon={<PanelRight />} onSelect={run(toggleWorkbench)}>
-              Show or hide the workbench panel
+          {s.worker && (
+            <Item value="Show or hide the side panel" icon={<PanelRight />} onSelect={run(toggleWorkbench)}>
+              Show or hide the side panel
             </Item>
           )}
           {s.worker && terminals && (

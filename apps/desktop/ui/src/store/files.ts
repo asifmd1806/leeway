@@ -1,4 +1,4 @@
-// The Dev workbench's Files view: the open session's folders as a tree, and the files open in its editor. Folders and
+// The Files view, in every session's side panel: the open session's folders as a tree, and the files open in its editor. Folders and
 // files are read and saved by the backend's `files` command (crates/leeway-app/src/files.rs), on whichever computer
 // the folder is on, so the window only ever names a folder (a root) and a path inside it. A file that changes on
 // disk while it is open, say because the agent edited it, is read again when it has no unsaved changes; when it has

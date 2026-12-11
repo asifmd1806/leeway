@@ -4,7 +4,7 @@ import { TermView } from "./TermView";
 
 export const TERMINAL_KEY = IS_MAC ? "⌃`" : "Ctrl+`";
 
-// The terminals in the workbench panel, each in a tab of its own (the Dev workbench's Terminal view opens them). All
+// The terminals in the side panel, each in a tab of its own (every session's Terminal view opens them). All
 // of them stay mounted while the panel shows, the ones in other tabs hidden, so each keeps its screen and scrollback;
 // terminals belong to the backend, so they keep running with no panel, and a view filled again from a terminal's
 // buffer picks up where it was.

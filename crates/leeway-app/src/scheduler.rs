@@ -548,7 +548,7 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
     if let Some(p) = &project {
         config.source_dirs = p.source_dirs();
     }
-    crate::workbenches::catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbenches.as_deref()));
+    crate::workbenches::catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
     Ok((config, dir))
 }
 

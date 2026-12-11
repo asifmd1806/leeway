@@ -1,4 +1,4 @@
-// The Dev workbench's Git view in the side panel (view "review"), laid out like GitLens' sidebar: three sections
+// The Git view in the side panel, for a workbench that names it (Dev does) (view "review"), laid out like GitLens' sidebar: three sections
 // that fold, all shown at once.
 //
 // * Uncommitted changes: the files changed since the last commit (staged, unstaged and new).

@@ -6,7 +6,7 @@ import { Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { invoke } from "@/lib/transport";
 import type { Catalog, CatalogRow, Opened } from "@/lib/types";
-import { ask, call, showOpened, useApp } from "@/store/app";
+import { ask, byId, call, showOpened, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { SHOW_KEY, useWb } from "@/store/workbench";
 import { Help } from "./parts";
@@ -19,12 +19,14 @@ async function loadCatalog(): Promise<Catalog> {
   }
 }
 
-// New sessions get it; an empty session (nothing sent yet) is started again so it shows straight away.
+// A project picks it, and the project's new sessions get it. When the open session is empty (nothing sent yet) and
+// its project picks this workbench, it is started again so the workbench shows straight away.
 async function afterInstall(info: { name: string; title: string }, update: boolean) {
-  localStorage.setItem(SHOW_KEY, info.name);
   const o = useWb.getState().opened;
   const s = useApp.getState();
-  if (o && s.worker && !s.sessionId && !s.busy) {
+  const mine = !!o?.project && byId(o.project)?.workbench === info.name;
+  if (o && mine && s.worker && !s.sessionId && !s.busy) {
+    localStorage.setItem(SHOW_KEY, info.name);
     try {
       const again = await invoke<Opened>("new_session", { workdir: o.workdir, project: o.project || null });
       showOpened(again);
@@ -34,7 +36,7 @@ async function afterInstall(info: { name: string; title: string }, update: boole
       // keep the open session
     }
   }
-  toast(`${update ? "Updated" : "Installed"} ${info.title}. New sessions show it on the right.`, 6000);
+  toast(`${update ? "Updated" : "Installed"} ${info.title}. Pick it for a project, under Edit project, and the project's new sessions get it.`, 6000);
 }
 
 async function install(args: { name?: string; path?: string; replace?: boolean }, label: string, update = false): Promise<void> {
@@ -54,7 +56,7 @@ async function uninstall(r: CatalogRow) {
   const label = r.title || r.name;
   const ok = await ask(
     `Uninstall ${label}?`,
-    `New sessions go without its tools, skills and panels. ${r.bundled ? "It ships with Leeway, so it can be installed again here." : "Its folder is deleted."}`,
+    `New sessions in projects that pick it go without its tools, skills and panels. ${r.bundled ? "It ships with Leeway, so it can be installed again here." : "Its folder is deleted."}`,
     "Uninstall",
   );
   if (!ok) return;
@@ -132,8 +134,8 @@ export function WorkbenchesPane() {
   return (
     <div className="flex flex-col gap-3">
       <Help>
-        A workbench brings tools, skills, instructions and side panels for one kind of work. New sessions use every installed workbench, unless their project picks
-        fewer; open sessions keep the ones they started with. Installing and removing happen straight away.
+        A workbench brings tools, skills, instructions and side panels for one kind of work. A project picks one workbench, or none, and its new sessions get it;
+        chats with no project get none. Open sessions keep what they started with. Installing and removing happen straight away.
       </Help>
       <div className="flex flex-col gap-2.5">
         {!catalog ? (

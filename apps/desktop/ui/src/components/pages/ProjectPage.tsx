@@ -8,7 +8,7 @@ import { CAN_OPEN_FOLDERS, invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
-import type { Project, SessionRow } from "@/lib/types";
+import type { Catalog, Project, SessionRow } from "@/lib/types";
 import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
 import { BackButton, BackToChat } from "./common";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
@@ -295,11 +295,26 @@ function Details({ p, section }: { p: Project; section?: string }) {
       <Detail label="Section">
         <span className="text-[13px]">{section || <span className="text-text-3">None</span>}</span>
       </Detail>
-      <Detail label="Workbenches">
-        <span className="text-[13px]">{Array.isArray(p.workbenches) ? p.workbenches.join(", ") || <span className="text-text-3">None</span> : "Every installed one"}</span>
+      <Detail label="Workbench">
+        <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
       </Detail>
     </aside>
   );
+}
+
+// A workbench by its title, as Settings lists it ("Dev"), or by its name while that loads or once it is uninstalled.
+function BenchTitle({ name }: { name: string }) {
+  const [title, setTitle] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    invoke<Catalog>("list_workbenches")
+      .then((c) => live && setTitle(c.workbenches.find((r) => r.name === name && r.installed)?.title || `${name} (not installed)`))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [name]);
+  return <>{title || name}</>;
 }
 
 function Detail({ label, help, children }: { label: string; help?: string; children: ReactNode }) {

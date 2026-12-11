@@ -245,7 +245,8 @@ pub struct Requirement {
     pub found: bool,
 }
 
-/// A workbench's info before it is installed: tools from [`Workbench::tools`], skills from [`Workbench::files`].
+/// A workbench's info before it is installed: tools from [`Workbench::tools`], skills from [`Workbench::files`], MCP
+/// servers from [`Workbench::mcp_servers`].
 pub fn info_of(w: &dyn Workbench) -> Info {
     let skills = w
         .files()
@@ -253,7 +254,8 @@ pub fn info_of(w: &dyn Workbench) -> Info {
         .filter_map(|(f, _)| f.strip_prefix("skills/")?.strip_suffix("/SKILL.md").map(str::to_string))
         .collect();
     let tools = w.tools().iter().map(|t| t.spec().name).collect();
-    info(w, String::new(), tools, skills, vec![], None)
+    let mcp = w.mcp_servers(Path::new("")).keys().cloned().collect();
+    info(w, String::new(), tools, skills, mcp, None)
 }
 
 fn info(w: &dyn Workbench, dir: String, tools: Vec<String>, skills: Vec<String>, mcp: Vec<String>, instructions: Option<String>) -> Info {

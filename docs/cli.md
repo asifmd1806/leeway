@@ -81,7 +81,8 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway tools` | Lists every tool Leeway can reach (built in, plugins, workbenches and the tools of each MCP server), by where it comes from. |
 | `leeway tools search WORDS [--threshold N] [--limit N] [--all] [--json]` | Finds the tools that fit WORDS, by meaning and words, with a match score; prints "No tool found." and exits 1 when none scores `tool_search_threshold` or more. `--all` shows every tool's score. Names servers it couldn't reach. See [Finding a tool](configuration.md#finding-a-tool). |
 | `leeway tools model` | Downloads tool search's embedding model now. |
-| `leeway mcp logout NAME` | Signs out of the MCP server NAME: revokes its tokens where the server supports it and forgets them. |
+| `leeway mcp logout NAME` | Signs out of the MCP server NAME: revokes its tokens where the server supports it and forgets them, and forgets its API key. |
+| `leeway mcp key NAME` | Keeps an API key for the remote MCP server NAME instead of a sign-in, read from standard input (it asks for it when run in a terminal). See [Signing in to remote servers](configuration.md#signing-in-to-remote-servers). |
 | `leeway config` | The settings a new session here would get, as JSON, after `config.json` and flags are applied. |
 | `leeway login [SERVICE]` | Signs in with a ChatGPT account (the default service). `--status` shows who is signed in, `--new` adds another account, `--account EMAIL` signs one back in, `--no-browser` prints the address. For `aws`, `gcloud`, `azure`, `anthropic`, `google` or `copilot` it explains how that service signs in, or why Leeway doesn't offer it. See [Providers](providers.md#signing-in-with-an-account). |
 | `leeway logout` | Signs out of ChatGPT: revokes the sign-in and forgets its tokens. |

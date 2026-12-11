@@ -102,12 +102,16 @@ export type Page =
 export type RightPanel = "workbench";
 const RIGHT_KEY = "leeway-right-panel";
 
+// Whether the side panel fills the window, hiding the chat (its bar's maximise button). Kept between runs.
+const MAX_KEY = "leeway-panel-maximized";
+
 function savedRight(): RightPanel | null {
   const v = localStorage.getItem(RIGHT_KEY);
   return v === "workbench" ? v : null;
 }
 
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "hosts";
+// `wb:NAME` is an installed workbench's own section (its MCP servers' sign-in or API key).
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "hosts" | `wb:${string}`;
 
 interface Confirm {
   title: string;
@@ -168,6 +172,7 @@ export interface AppState {
   // panels and dialogs
   sidebarOpen: boolean;
   right: RightPanel | null; // the panel on the right of the session
+  panelMaximized: boolean; // the side panel fills the window and the chat is hidden
   activityOpen: boolean; // the activity drawer over the chat
   activity: Activity | null;
   spend: SpendReport | null; // the open session's cost against the spend limits (shown only while they're on)
@@ -226,6 +231,7 @@ export const useApp = create<AppState>(() => ({
   bookmarksLoaded: false,
   sidebarOpen: false,
   right: savedRight(),
+  panelMaximized: localStorage.getItem(MAX_KEY) === "1",
   activityOpen: false,
   activity: null,
   spend: null,
@@ -1329,6 +1335,8 @@ export async function refreshActivity() {
 }
 
 export function setRightPanel(right: RightPanel | null, keep = true) {
+  // Closing a maximised panel brings the chat back, and the panel opens at its own width next time.
+  if (!right && get().panelMaximized) setPanelMaximized(false);
   set({ right });
   if (keep) localStorage.setItem(RIGHT_KEY, right || "closed");
 }
@@ -1342,6 +1350,11 @@ export const toggleActivity = () => {
   if (open) void refreshActivity();
 };
 export const closeActivity = () => set({ activityOpen: false });
+export function setPanelMaximized(on: boolean) {
+  set({ panelMaximized: on });
+  localStorage.setItem(MAX_KEY, on ? "1" : "0");
+}
+export const togglePanelMaximized = () => setPanelMaximized(!get().panelMaximized);
 export const toggleWorkbench = () => setRightPanel(get().right === "workbench" ? null : "workbench");
 export const toggleSidebar = () => set((s) => ({ sidebarOpen: !s.sidebarOpen }));
 

@@ -2372,7 +2372,7 @@ dependencies = [
  "leeway-sandbox",
  "leeway-workbench",
  "leeway-workbench-dev",
- "leeway-workbench-protein",
+ "leeway-workbench-research",
  "leeway-workbench-shared",
  "libc",
  "ring",
@@ -2540,6 +2540,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "leeway-workbench-research"
+version = "0.1.0"
+dependencies = [
+ "leeway-core",
+ "leeway-workbench",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -19,6 +19,7 @@ import { ActivityDrawer } from "@/components/side/Activity";
 import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
 import { TipProvider } from "@/components/ui/tip";
 import { useMotionReduced } from "@/lib/appearance";
+import { cn } from "@/lib/cn";
 import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
 import { toggleTerminalTab } from "@/store/workbench";
 
@@ -30,6 +31,8 @@ const still = { duration: 0 } as const;
 export function App() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const showRight = usePanelShown();
+  // A maximised side panel takes the chat's place (the bar over the chat goes with it).
+  const maximized = useApp((s) => s.panelMaximized) && showRight;
   const page = useApp((s) => s.page);
   const reduce = useMotionReduced();
   const empty = useEmptyChat();
@@ -48,7 +51,7 @@ export function App() {
               </motion.div>
             )}
           </AnimatePresence>
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className={cn("flex min-w-0 flex-1 flex-col", maximized && "hidden")}>
             <TitleBar />
             <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               {page ? (
@@ -76,7 +79,12 @@ export function App() {
             {showRight && (
               <motion.div
                 key="side"
-                className="shrink-0 overflow-hidden max-[900px]:fixed max-[900px]:bottom-0 max-[900px]:right-0 max-[900px]:top-0 max-[900px]:z-30"
+                className={cn(
+                  "overflow-hidden",
+                  maximized
+                    ? "min-w-0 flex-1"
+                    : "shrink-0 max-[900px]:fixed max-[900px]:bottom-0 max-[900px]:right-0 max-[900px]:top-0 max-[900px]:z-30",
+                )}
                 initial={{ width: 0 }}
                 animate={{ width: "auto" }}
                 exit={{ width: 0 }}

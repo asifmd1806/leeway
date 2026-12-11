@@ -1,10 +1,11 @@
 # Workbenches
 
-A workbench sets Leeway up for one kind of work, such as coding, protein design or security review. It brings:
+A workbench sets Leeway up for one kind of work, such as coding, research or security review. It brings:
 
 - tools the model can call, and skills;
 - instructions that are added to the system prompt;
-- panels: views beside the chat that show the workbench's own data, such as test runs, a diff or a 3D structure.
+- panels: views beside the chat that show the workbench's own data, such as test runs, a diff or a list of papers;
+- MCP servers that its projects' sessions connect to, such as Research's alphaXiv.
 
 A workbench is Rust code that implements one interface, the `Workbench` trait in the
 [`leeway-workbench`](../crates/leeway-workbench) crate. The ones that ship with Leeway are crates of their own under
@@ -23,8 +24,12 @@ Leeway ships two workbenches:
 - **Dev**: what changed in the repository (the uncommitted changes, all the changes against the base branch, or two
   sides compared) and the project's test runs. Views: Changes and Tests. See [The side panel](#the-side-panel) and
   [Reviewing changes](#reviewing-changes).
-- **Protein**: folds sequences with ESMFold, fetches structures from the RCSB PDB and AlphaFold DB, looks proteins
-  up in UniProt and analyses structure files. Views: Structure (a 3D viewer coloured by pLDDT) and Jobs.
+- **Research**: finding, reading and writing papers, with the [alphaXiv](https://www.alphaxiv.org) MCP server.
+  Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
+  [The research workbench](#the-research-workbench).
+
+The Protein workbench is paused: its crate stays in the repository, but the app doesn't offer it, and a
+`~/.leeway/workbenches/protein` folder left from before is ignored.
 
 ## The side panel
 
@@ -41,6 +46,9 @@ views are kept for the next session.
 A Markdown file's preview shows beside its editor, or in a tab of its own (Settings > Workbenches > Markdown
 preview).
 
+The maximise button in the panel's bar makes the panel fill the window and hides the chat, whatever the workbench.
+Press it again, or close the panel, to bring the chat back. The choice is kept for the next time the panel opens.
+
 ## The crates
 
 | Crate | What is in it |
@@ -48,7 +56,8 @@ preview).
 | [`leeway-workbench`](../crates/leeway-workbench) | The `Workbench` trait, the views panels fill, folder workbenches, and the catalog that installs and lists workbenches. |
 | [`leeway-workbench-shared`](../crates/leeway-workbench-shared) | The Files view's backend (listing, reading, saving and finding the session's files, here or over SSH). Every session's side panel has Files. |
 | [`workbenches/dev`](../workbenches/dev) (`leeway-workbench-dev`) | The Dev workbench. |
-| [`workbenches/protein`](../workbenches/protein) (`leeway-workbench-protein`) | The Protein workbench. |
+| [`workbenches/research`](../workbenches/research) (`leeway-workbench-research`) | The Research workbench. |
+| [`workbenches/protein`](../workbenches/protein) (`leeway-workbench-protein`) | The Protein workbench (paused: not offered by the app). |
 
 The app's list of the workbenches that ship is `crates/leeway-app/src/workbenches.rs`. The git work behind Dev's Git
 view lives in `leeway-core` (`git`) and the app's `review` command, so any workbench can show a `review` panel.
@@ -360,7 +369,27 @@ unchanged one) and that side's line number. Add-ons can hang buttons in the gutt
 a file's header, content under a file and a bar above the files off these anchors (`components/review/addons.ts` in
 the app). [Review comments](review-comments.md#hooking-a-diff-view-up) are one such add-on.
 
-## The protein workbench
+## The research workbench
+
+Its projects' sessions connect to alphaXiv's MCP server (`https://api.alphaxiv.org/mcp/v1`) for searching papers,
+reading them and keeping a library. Every alphaXiv tool is offered except publishing a paper. Enter an alphaXiv API
+key once, under **API key** in **Settings > Research**, and every project that picks Research uses it. The link under
+it opens [alphaXiv's MCP page](https://alphaxiv.org/docs/mcp), which says where keys are made (Settings > MCP/API on
+alphaXiv). The key is kept in `~/.leeway/auth/mcp.json` and sent as a Bearer token.
+
+From the command line, `leeway mcp key alphaxiv` takes a key (from standard input), and `leeway mcp login alphaxiv`
+signs in in the browser instead. Set `LEEWAY_ALPHAXIV_URL` to point the server somewhere else.
+
+Its views:
+
+- **Library**: the papers the person keeps, pinned ones first. Empty until the library lands in a later version.
+- **Experiments**: notes on what was run and what came of it. Empty for now.
+- **Papers**: every LaTeX paper in the project folder (a `.tex` file with `\documentclass`, up to three folders
+  deep), newest first.
+
+## The protein workbench (paused)
+
+The app doesn't offer it for now. What follows is how it works when it is built back in.
 
 It needs nothing but Leeway. Nothing heavy is installed: folding runs on Meta's public ESMFold
 service (ESM Atlas), which takes one sequence of up to 400 residues, needs no multiple sequence alignment and
@@ -376,16 +405,16 @@ or `.cif` file put in `structures/`.
 
 ```sh
 leeway workbench list                 # what ships with Leeway, and what is installed
-leeway workbench install protein      # one that ships with Leeway, by name
+leeway workbench install research     # one that ships with Leeway, by name
 leeway workbench install ./my-bench   # or a folder workbench
-leeway workbench install protein --replace
-leeway workbench uninstall protein
+leeway workbench install research --replace
+leeway workbench uninstall research
 ```
 
 `leeway --project NAME` sessions get the project's workbench: its tools, skills, instructions and MCP servers.
 Sessions without a project get none. Panels are only in the apps.
 
-The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-protein`.
+The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-research`.
 
 ## Not yet
 

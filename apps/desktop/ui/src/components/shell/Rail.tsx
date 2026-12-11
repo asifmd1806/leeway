@@ -1,6 +1,8 @@
 import {
   Activity as ActivityIcon,
   Atom,
+  Beaker,
+  BookOpen,
   CalendarClock,
   Contrast,
   FileText,
@@ -9,6 +11,7 @@ import {
   FolderTree,
   GitCompare,
   LayoutPanelLeft,
+  Library,
   ListChecks,
   MessagesSquare,
   Moon,
@@ -53,11 +56,14 @@ function RailButton({ label, active, onClick, children }: { label: string; activ
 // An icon for a workbench panel, by the words in its id or title; panels of unknown kinds get a plain panel icon.
 const PANEL_ICONS: [RegExp, LucideIcon][] = [
   [/change|diff|review|git/, GitCompare],
+  [/experiment/, Beaker],
   [/test/, FlaskConical],
   [/struct|protein|fold|molec/, Atom],
   [/job|task|queue/, ListChecks],
   [/file|tree|explor/, FolderTree],
   [/term|shell|console/, SquareTerminal],
+  [/librar/, Library],
+  [/paper/, BookOpen],
   [/doc|note|read/, FileText],
   [/activ|log|event/, ActivityIcon],
 ];

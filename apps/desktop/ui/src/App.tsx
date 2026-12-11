@@ -10,10 +10,10 @@ import { ScheduleDialog } from "@/components/dialogs/ScheduleDialog";
 import { Pages } from "@/components/pages/Pages";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { Rail } from "@/components/shell/Rail";
+import { Sidebar } from "@/components/shell/Sidebar";
 import { TitleBar } from "@/components/shell/TitleBar";
 import { Toast } from "@/components/shell/Toast";
 import { ActivityDrawer } from "@/components/side/Activity";
-import { LeftColumn } from "@/components/side/LeftView";
 import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
 import { TipProvider } from "@/components/ui/tip";
 import { useMotionReduced } from "@/lib/appearance";
@@ -32,7 +32,7 @@ export function App() {
   const reduce = useMotionReduced();
   useShortcuts();
   // Each column has its own piece of the window's title bar, so the bar lines up with what is under it: the rail's
-  // mark, the sidebar's "Conversations" (or the workbench view on the left), the session's title over the chat and the workbench tabs over the panel. The activity is a drawer over the chat.
+  // mark, the sidebar's "Conversations", the session's title over the chat and the workbench tabs over the panel. The activity is a drawer over the chat.
   return (
     <TipProvider>
       <MotionConfig reducedMotion={reduce ? "always" : "never"} transition={reduce ? still : slide}>
@@ -41,7 +41,7 @@ export function App() {
           <AnimatePresence initial={false}>
             {sidebarOpen && !page && (
               <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
-                <LeftColumn />
+                <Sidebar />
               </motion.div>
             )}
           </AnimatePresence>

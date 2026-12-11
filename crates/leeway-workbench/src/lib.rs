@@ -178,25 +178,12 @@ pub enum Layout {
     Stack,
 }
 
-/// Which side of the window a panel shows on. The person can move it in Settings > Workbenches.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Side {
-    /// In the left column, in place of the list of conversations, from its icon on the rail.
-    Left,
-    /// In the side panel on the right, as a tab.
-    #[default]
-    Right,
-}
-
 /// One panel of a workbench.
 #[derive(Clone, Debug, Serialize)]
 pub struct Panel {
     pub id: String,
     pub title: String,
     pub view: ViewKind,
-    /// Where it shows unless the person moves it.
-    pub side: Side,
     /// Ask for the data this often (seconds) while a turn runs; otherwise only at the moments
     /// [`Workbench::panel`] names.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -205,13 +192,7 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(id: &str, title: &str, view: ViewKind) -> Panel {
-        Panel { id: id.into(), title: title.into(), view, side: Side::Right, poll_s: None }
-    }
-
-    /// Show it on the left, in place of the list of conversations.
-    pub fn left(mut self) -> Panel {
-        self.side = Side::Left;
-        self
+        Panel { id: id.into(), title: title.into(), view, poll_s: None }
     }
 
     /// Refresh every `seconds` (1 to 3600) while a turn runs.

@@ -15,12 +15,10 @@
 //!     "network": [],
 //!     "instructions": "INSTRUCTIONS.md",
 //!     "layout": "tabs",
-//!     "panels": [{"id": "notes", "title": "Notes", "view": "markdown", "command": ["./tools/notes.sh"], "poll_s": 3, "side": "left"}]
+//!     "panels": [{"id": "notes", "title": "Notes", "view": "markdown", "command": ["./tools/notes.sh"], "poll_s": 3}]
 //!   }
 //! }
 //! ```
-//!
-//! A panel's `side` is `right` (the side panel, the default) or `left` (in place of the list of conversations).
 //!
 //! A panel's command runs in the session's working folder with `LEEWAY_SESSION` (the session's folder, when it has
 //! one), `LEEWAY_WORKDIR` and `LEEWAY_PLUGIN_DIR` set, and prints one JSON object within [`PANEL_TIMEOUT_S`].
@@ -85,11 +83,6 @@ impl FolderWorkbench {
             let mut panel = Panel::new(id, p.get("title").and_then(Value::as_str).unwrap_or(id), view);
             if let Some(s) = p.get("poll_s").and_then(Value::as_f64) {
                 panel = panel.poll(s);
-            }
-            match p.get("side").and_then(Value::as_str).unwrap_or("right") {
-                "right" => {}
-                "left" => panel = panel.left(),
-                other => anyhow::bail!("{at}: panel {id}: side {other:?} is not one of left, right"),
             }
             panels.push((panel, command));
         }
@@ -261,7 +254,7 @@ mod tests {
                     "starters": ["Hi"],
                     "panels": [
                         {"id": "a", "view": "markdown", "command": "echo '{\"markdown\": \"# hi\"}'", "poll_s": 0.1},
-                        {"id": "r", "title": "Review", "view": "review", "side": "left"}
+                        {"id": "r", "title": "Review", "view": "review"}
                     ]
                 }
             }),
@@ -282,7 +275,6 @@ mod tests {
         assert!(w.run_panel("b", tmp.path(), None).unwrap_err().contains("no panel"));
         // The review view is the app's own: it needs no command, and there is none to run.
         assert_eq!((info.panels[1].id.as_str(), info.panels[1].view), ("r", ViewKind::Review));
-        assert_eq!((info.panels[0].side, info.panels[1].side), (crate::Side::Right, crate::Side::Left));
         assert!(w.run_panel("r", tmp.path(), None).unwrap_err().contains("no command"));
     }
 
@@ -293,7 +285,6 @@ mod tests {
             (json!({"name": "x"}), "not a workbench"),
             (json!({"workbench": {"panels": [{"id": "a", "view": "html", "command": "x"}]}}), "not one of"),
             (json!({"workbench": {"panels": [{"id": "a"}]}}), "needs a \"command\""),
-            (json!({"workbench": {"panels": [{"id": "a", "command": "x", "side": "top"}]}}), "not one of left, right"),
             (json!({"workbench": {"panels": [{"id": "r", "view": "review"}, {"id": "a", "view": "list"}]}}), "panel a needs a \"command\""),
             (json!({"workbench": {"panels": [{"id": "f", "view": "files"}]}}), "not one of"),
             (json!({"workbench": {"panels": [{"id": "a", "command": "x"}, {"id": "a", "command": "y"}]}}), "used once"),

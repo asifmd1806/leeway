@@ -10,7 +10,7 @@ import { ask, byId, call, showOpened, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { SHOW_KEY, useWb } from "@/store/workbench";
 import { Help } from "./parts";
-import { PanelSides, PreviewSetting } from "./PanelSettings";
+import { PreviewSetting } from "./PanelSettings";
 
 async function loadCatalog(): Promise<Catalog> {
   try {
@@ -109,7 +109,6 @@ function Card({ r, busy, run }: { r: CatalogRow; busy: boolean; run: (fn: () => 
           ["Reaches", (r.network || []).join(", ")],
         ]}
       />
-      <PanelSides r={r} />
     </div>
   );
 }

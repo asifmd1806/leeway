@@ -38,12 +38,8 @@ tab with an editor, each file opened from **Git** gets a tab with its diff, and 
 terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open
 views are kept for the next session.
 
-A workbench puts each of its views on the right (a tab here) or on the left: Dev's **Git** and Protein's **Structure**
-are on the left, with an icon each on the rail; picking one shows it in the left column in place of the list of
-conversations, and the rail's Conversations icon brings the list back. A file opened from Git on the left still opens
-its diff in a tab here. Settings > Workbenches moves any view of an installed workbench to the other side. Files,
-Artifacts and Terminal are always on the right. A Markdown file's preview shows beside its editor, or in a tab of its
-own (Settings > Workbenches > Markdown preview).
+A Markdown file's preview shows beside its editor, or in a tab of its own (Settings > Workbenches > Markdown
+preview).
 
 ## The crates
 
@@ -128,7 +124,7 @@ impl Workbench for Notes {
 | Method | What it gives |
 |---|---|
 | `about` | Name (the folder it installs in), title, description, summary, version, programs it needs on `PATH` (`requires`), hosts its tools reach (`network`), starter prompts and `layout`. |
-| `panels` | The panels, in order: an id, a title, a view, an optional poll interval and a side (`.left()` puts one on the left; the right is the default). |
+| `panels` | The tabs, in order: an id, a title, a view and an optional poll interval. |
 | `tools` | Tools the model gets, as `leeway_core::tool::Tool`. A tool gets the working folder and the session's folder; keep what it did under `leeway_workbench::state_dir(session, name)` so a panel can show it. |
 | `files` | Files written into the installed folder: `INSTRUCTIONS.md` for the system prompt and `skills/NAME/SKILL.md` for skills. Bump the version when they change. |
 | `panel` | The data for a panel, as a typed view (`List`, `Markdown`, `Structures`). Called when the panel shows, after each tool call, when a turn ends and every `poll` seconds while a turn runs. Never called for `review`, which the app draws itself. |
@@ -187,15 +183,12 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 | `instructions` | A Markdown file, relative to the folder, added to the system prompt of sessions that use the workbench. Optional. |
 | `starters` | Starter prompts. The app no longer shows them; the field is read and kept for older workbenches. Optional. |
 | `layout` | How the side panel lays the workbench's panels out: `tabs` (the default) shows one at a time, with a tab for each in the panel's bar; `stack` shows all of them, one under another, each under its title. Optional. |
-| `panels` | Views, in order, after the app's Files, Artifacts and Terminal. Optional. |
+| `panels` | Views for the side panel, in order, after the app's Files, Artifacts and Terminal. Optional. |
 
 A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `review` view, which
-the app fills itself), an optional `poll_s`: while the agent is working, the app runs the command again every
-`poll_s` seconds, and an optional `side`: `right` (the default) opens it as a tab in the side panel, `left` gives it
-an icon on the rail and shows it in the left column in place of the list of conversations. The person can move any
-panel to the other side in Settings > Workbenches. Every panel on screen also refreshes when it opens, after each tool
-call and when a turn ends. Files, Artifacts and terminals aren't views a workbench names: every session's side panel
-has them, always on the right.
+the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the command again every
+`poll_s` seconds. Every panel on screen also refreshes when the side panel opens, after each tool call and when a
+turn ends. Files and terminals aren't views a workbench names: every session's side panel has them.
 
 A folder panel's command runs in the session's working folder with:
 

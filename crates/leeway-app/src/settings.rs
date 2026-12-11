@@ -62,34 +62,27 @@ pub struct DesktopSettings {
     /// What new sessions keep as artifacts (Settings > Session). None: config.json's own settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<ArtifactPrefs>,
-    /// Where views show (Settings > Workbenches). Only the window reads it.
+    /// Where a Markdown preview shows (Settings > Workbenches). Only the window reads it.
     pub panels: PanelPrefs,
 }
 
-/// Where the window shows views: Markdown previews, and each workbench panel's side.
+/// Where the window shows a Markdown file's preview.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PanelPrefs {
     /// A Markdown file's preview: `side` (beside the editor, in the file's tab) or `tab` (a tab of its own).
     pub preview: String,
-    /// Panels the person moved: workbench name -> panel id -> `left` or `right`. A panel not here shows where its
-    /// workbench puts it.
-    pub sides: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Default for PanelPrefs {
     fn default() -> PanelPrefs {
-        PanelPrefs { preview: "side".into(), sides: BTreeMap::new() }
+        PanelPrefs { preview: "side".into() }
     }
 }
 
 impl PanelPrefs {
     pub fn normalized(mut self) -> PanelPrefs {
         self.preview = one_of(self.preview, &["side", "tab"]);
-        for panels in self.sides.values_mut() {
-            panels.retain(|_, side| side == "left" || side == "right");
-        }
-        self.sides.retain(|_, panels| !panels.is_empty());
         self
     }
 }
@@ -624,11 +617,11 @@ mod tests {
     }
 
     #[test]
-    fn panel_places_keep_only_known_sides() {
-        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"preview": "window", "sides": {"dev": {"git": "right", "tests": "top"}, "x": {"a": "up"}}}})).unwrap();
-        let p = s.normalized().panels;
-        assert_eq!(p.preview, "side");
-        assert_eq!(serde_json::to_value(&p.sides).unwrap(), json!({"dev": {"git": "right"}}));
+    fn markdown_preview_is_side_or_tab() {
+        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"preview": "window"}})).unwrap();
+        assert_eq!(s.normalized().panels.preview, "side");
+        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"preview": "tab"}})).unwrap();
+        assert_eq!(s.normalized().panels.preview, "tab");
         assert_eq!(DesktopSettings::default().panels.preview, "side");
     }
 }

@@ -331,21 +331,24 @@ export function FileView({ doc }: { doc: Doc }) {
         {doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
         ) : (
-          <div className="flex h-full min-h-0">
-            <div className="min-w-0 flex-1">
-              <CodeEditor
-                path={doc.path}
-                value={doc.draft}
-                onChange={(v) => edit(doc.key, v)}
-                onSave={() => void save(doc.key)}
-                label={`Editing ${doc.path}`}
-              />
-            </div>
-            {md && preview && (
-              <div aria-label={`Preview of ${name}`} className="min-w-0 flex-1 overflow-auto border-l border-border px-4 py-3 text-[13px]">
-                <Markdown text={doc.draft} />
+          // Side by side when the panel is wide; in a narrow panel the preview goes under the editor.
+          <div className="@container h-full min-h-0">
+            <div className="flex h-full min-h-0 flex-col @2xl:flex-row">
+              <div className="min-h-0 min-w-0 flex-1">
+                <CodeEditor
+                  path={doc.path}
+                  value={doc.draft}
+                  onChange={(v) => edit(doc.key, v)}
+                  onSave={() => void save(doc.key)}
+                  label={`Editing ${doc.path}`}
+                />
               </div>
-            )}
+              {md && preview && (
+                <div aria-label={`Preview of ${name}`} className="min-h-0 min-w-0 flex-1 overflow-auto border-t border-border px-4 py-3 text-[13px] @2xl:border-t-0 @2xl:border-l">
+                  <Markdown text={doc.draft} />
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

@@ -1,9 +1,6 @@
 // The side panel on the right of a session shows views as tabs in its bar. The person opens a view from the + menu in
 // the bar or from the strip of icons down the panel's right edge. Every session has the app's own three, Files,
-// Artifacts and Terminal, always on the right; a session in a project with a workbench also has that workbench's views
-// (Dev: Git, Tests). Each workbench view has a side: the workbench says which (`side` on its panel) and Settings >
-// Workbenches can move it. A view on the left has an icon on the rail and shows in the left column in place of the
-// list of conversations (`left`); a view on the right opens as a tab in the side panel. A
+// Artifacts and Terminal; a session in a project with a workbench also has that workbench's views (Dev: Git, Tests). A
 // session has one workbench at most: its project picks it, and a chat with no project has none. Most views open once;
 // terminals, open files, file diffs and artifacts open as many tabs as the person wants. The backend fills a
 // workbench's panel (`workbench_panel`, see the leeway-workbench crate) and the window draws it with one of the views
@@ -14,7 +11,7 @@
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import type { Artifact, Opened, PanelInfo, PanelPrefs, TerminalInfo, WorkbenchInfo } from "@/lib/types";
+import type { Artifact, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
 import { useArt } from "./artifacts";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
@@ -37,23 +34,18 @@ interface Wb {
   opened: Opened | null; // the open session as new_session or resume_session returned it
   order: string[]; // the tabs, in the order they were opened
   active: string | null; // the tab shown
-  left: string | null; // the view on the left shown in place of the conversations (its ViewKind id), if any
   data: Record<string, unknown>; // "workbench/panel" -> the panel's last output
   errors: Record<string, string>;
   loading: Record<string, boolean>;
   picked: Record<string, string>; // "workbench/panel" -> the structure shown
 }
 
-function saved(): { order: string[]; active: string | null; left: string | null } {
+function saved(): { order: string[]; active: string | null } {
   try {
     const v = JSON.parse(localStorage.getItem(TABS_KEY) || "{}");
-    return {
-      order: Array.isArray(v.order) ? v.order.filter((x: unknown) => typeof x === "string") : [],
-      active: typeof v.active === "string" ? v.active : null,
-      left: typeof v.left === "string" ? v.left : null,
-    };
+    return { order: Array.isArray(v.order) ? v.order.filter((x: unknown) => typeof x === "string") : [], active: typeof v.active === "string" ? v.active : null };
   } catch {
-    return { order: [], active: null, left: null };
+    return { order: [], active: null };
   }
 }
 
@@ -73,8 +65,8 @@ const set = useWb.setState;
 // Panel, diff and artifact tabs are kept for the next session and a reload (an artifact tab shows only in the session
 // that has it); files and terminals come back from their stores.
 function keep() {
-  const { order, active, left } = get();
-  localStorage.setItem(TABS_KEY, JSON.stringify({ order: order.filter((t) => t.startsWith("p:") || t.startsWith("d:") || t.startsWith("a:")), active, left }));
+  const { order, active } = get();
+  localStorage.setItem(TABS_KEY, JSON.stringify({ order: order.filter((t) => t.startsWith("p:") || t.startsWith("d:") || t.startsWith("a:")), active }));
 }
 
 let gen = 0; // bumped when the session changes, so late answers are dropped
@@ -92,20 +84,6 @@ export interface ViewKind {
   panel: PanelInfo | null; // null: the whole stacked workbench
   title: string;
   view: string;
-  side: "left" | "right";
-}
-
-type Sides = PanelPrefs["sides"];
-
-// The panels the person moved in Settings > Workbenches, as saved.
-export const savedSides = (): Sides => useApp.getState().info?.settings?.panels?.sides || {};
-// The same, kept current in a component.
-export const useSides = (): Sides | undefined => useApp((s) => s.info?.settings?.panels?.sides);
-
-// Where a workbench's panel shows: where the person put it, else where its workbench does.
-export function sideOf(w: WorkbenchInfo, p: PanelInfo, sides: Sides = savedSides()): "left" | "right" {
-  const moved = sides[w.name]?.[p.id];
-  return moved === "left" || moved === "right" ? moved : p.side === "left" ? "left" : "right";
 }
 
 // The app's own views, in every session's panel: they belong to no workbench (name "" is never a workbench's).
@@ -118,26 +96,20 @@ export const APP_BENCH: WorkbenchInfo = {
     { id: "terminal", title: "Terminal", view: "terminal" },
   ],
 };
-const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view, side: "right" }));
+const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view }));
 
-// Every view a session has: the app's Files, Artifacts and Terminal, then its workbench's views, each with its side.
-export function viewKinds(session: WorkbenchInfo[], sides: Sides = savedSides()): ViewKind[] {
-  return [...appKinds, ...benchKinds(session, sides)];
+// What a session's panel offers: the app's Files, Artifacts and Terminal, then its workbench's views.
+export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
+  return [...appKinds, ...benchKinds(session)];
 }
 
-// The views the side panel on the right offers.
-export const rightKinds = (session: WorkbenchInfo[], sides?: Sides) => viewKinds(session, sides).filter((k) => k.side === "right");
-// The views on the left: icons on the rail, each shown in place of the conversations.
-export const leftKinds = (session: WorkbenchInfo[], sides?: Sides) => viewKinds(session, sides).filter((k) => k.side === "left");
-
-// A stacked workbench is one view, on the left when its first panel is.
-function benchKinds(session: WorkbenchInfo[], sides: Sides): ViewKind[] {
+function benchKinds(session: WorkbenchInfo[]): ViewKind[] {
   return session.flatMap((w): ViewKind[] =>
     w.layout === "stack"
       ? w.panels.length
-        ? [{ id: `p:${w.name}/*`, workbench: w, panel: null, title: w.title, view: "stack", side: sideOf(w, w.panels[0], sides) }]
+        ? [{ id: `p:${w.name}/*`, workbench: w, panel: null, title: w.title, view: "stack" }]
         : []
-      : w.panels.map((p) => ({ id: `p:${w.name}/${p.id}`, workbench: w, panel: p, title: p.title, view: p.view, side: sideOf(w, p, sides) })),
+      : w.panels.map((p) => ({ id: `p:${w.name}/${p.id}`, workbench: w, panel: p, title: p.title, view: p.view })),
   );
 }
 
@@ -158,14 +130,12 @@ export type Tab =
 
 // The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
 // terminal the backend still had after a reload).
-// A view that is on the left has no tab here; Git on the left still opens each file's diff here.
-export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[], sides: Sides = savedSides()): Tab[] {
-  const all = viewKinds(session, sides);
-  const kinds = new Map(all.filter((k) => k.view !== "terminal" && k.side === "right").map((k) => [k.id, k]));
+export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[]): Tab[] {
+  const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal").map((k) => [k.id, k]));
   const docMap = new Map(docs.map((d) => [`f:${d.key}`, d]));
   const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
   const artMap = new Map(arts.map((a) => [`a:${a.id}`, a]));
-  const git = all.some((k) => k.view === "review");
+  const git = [...kinds.values()].some((k) => k.view === "review");
   const out: Tab[] = [];
   const seen = new Set<string>();
   const add = (id: string) => {
@@ -199,8 +169,7 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const terms = useTerm((s) => s.list);
   const own = useArt((s) => s.list);
   const others = useArt((s) => s.others);
-  const sides = useSides();
-  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], sides || {});
+  const tabs = tabsOf(order, session, docs, terms, [...own, ...others]);
   return { tabs, active: tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
 }
 
@@ -244,45 +213,11 @@ export async function closeTab(id: string) {
   schedulePoll();
 }
 
-// Opens a view from the + menu, the icon strip or the rail. A terminal view opens a new terminal each time from the
-// menu (`fresh`); from the strip it shows the last terminal, or opens one when there is none. A view on the left shows
-// in the left column.
+// Opens a view from the + menu or the icon strip. A terminal view opens a new terminal each time from the menu
+// (`fresh`); from the strip it shows the last terminal, or opens one when there is none.
 export async function openView(kind: ViewKind, fresh = false) {
   if (kind.view === "terminal") return openTerminalTab(fresh);
-  if (kind.side === "left") return showLeft(kind.id);
   showTab(kind.id);
-}
-
-// ---- the view on the left ----------------------------------------------------------------------------------------
-
-// The view on the left that is showing, if one is: it shows beside the chat while the left column is open.
-export function leftView(): ViewKind | null {
-  const id = get().left;
-  return (id && leftKinds(get().session).find((k) => k.id === id)) || null;
-}
-
-const leftShown = () => {
-  const a = useApp.getState();
-  return !a.page && a.sidebarOpen && !!leftView();
-};
-
-// Shows a view on the left, in place of the list of conversations.
-export function showLeft(id: string) {
-  set({ left: id });
-  keep();
-  const app = useApp.getState();
-  if (app.page) showPage(null);
-  if (!app.sidebarOpen) useApp.setState({ sidebarOpen: true });
-  void refreshPanels();
-  schedulePoll();
-}
-
-// Back to the list of conversations on the left.
-export function closeLeft() {
-  if (!get().left) return;
-  set({ left: null });
-  keep();
-  schedulePoll();
 }
 
 // Opens a file in a tab of its own (the Files view is the browser; each file it opens gets a tab).
@@ -355,8 +290,8 @@ async function opened(o: Opened) {
   if (w) {
     // Just installed from Settings: show its first view.
     localStorage.removeItem(SHOW_KEY);
-    const first = viewKinds([w]).find((k) => k.workbench.name === w.name);
-    if (first) void openView(first);
+    const first = viewKinds([w]).find((k) => k.view !== "terminal");
+    if (first) showTab(first.id);
     else if (useApp.getState().right !== "workbench") setRightPanel("workbench");
   }
   // A tab of a workbench this session doesn't have stays saved for the next session that has it.
@@ -370,36 +305,27 @@ const panelShown = () => useApp.getState().right === "workbench";
 // backend has nothing to run for their panels.
 export const APP_VIEWS = ["files", "artifacts", "review", "terminal"];
 
-// The workbench panels a view draws: one, or every panel of a stacked workbench.
-const panelsOf = (k: ViewKind): { w: WorkbenchInfo; panels: PanelInfo[] } => ({ w: k.workbench, panels: k.panel ? [k.panel] : k.workbench.panels });
-
-// The workbench panels on screen: the shown tab's, when the side panel is open, and the view on the left's.
-function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] }[] {
-  const out = [];
-  const t = panelShown() ? activeTab() : null;
-  if (t?.kind === "panel") out.push(panelsOf(t.view));
-  const l = leftShown() ? leftView() : null;
-  if (l) out.push(panelsOf(l));
-  return out;
+// The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
+function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
+  const t = activeTab();
+  if (!t || t.kind !== "panel") return null;
+  const w = t.view.workbench;
+  return { w, panels: t.view.panel ? [t.view.panel] : w.panels };
 }
 
 // Runs the panels on screen again.
 export async function refreshPanels() {
-  const diff = panelShown() && activeTab()?.kind === "diff";
-  const shown = shownPanels();
-  const review = diff || shown.some((c) => c.panels.some((p) => p.view === "review"));
-  await Promise.all([
-    review ? refreshReview() : undefined,
-    ...shown.flatMap((cur) => cur.panels.map((p) => (APP_VIEWS.includes(p.view) ? undefined : runPanel(cur.w.name, p.id)))),
-  ]);
-}
-
-// Runs the view on the left again (its Refresh button).
-export async function refreshLeft() {
-  const l = leftView();
-  if (!l) return;
-  const cur = panelsOf(l);
-  await Promise.all(cur.panels.map((p) => (p.view === "review" ? refreshReview() : APP_VIEWS.includes(p.view) ? undefined : runPanel(cur.w.name, p.id))));
+  if (!panelShown()) return;
+  const t = activeTab();
+  if (t?.kind === "diff") return refreshReview();
+  const cur = shownPanels();
+  if (!cur) return;
+  await Promise.all(
+    cur.panels.map((p) => {
+      if (p.view === "review") return refreshReview();
+      return APP_VIEWS.includes(p.view) ? undefined : runPanel(cur.w.name, p.id);
+    }),
+  );
 }
 
 async function runPanel(workbench: string, panel: string) {
@@ -433,14 +359,12 @@ async function runPanel(workbench: string, panel: string) {
 function schedulePoll() {
   clearInterval(timer);
   timer = 0;
+  const cur = shownPanels();
   const app = useApp.getState();
-  const polls = shownPanels()
-    .flatMap((c) => c.panels)
-    .map((p) => p.poll_s || 0)
-    .filter((n) => n > 0);
-  if (!app.busy || !polls.length) return;
+  const polls = (cur?.panels || []).map((p) => p.poll_s || 0).filter((n) => n > 0);
+  if (!cur || !panelShown() || !app.busy || !polls.length) return;
   timer = window.setInterval(() => {
-    if (!useApp.getState().busy || !shownPanels().length) return schedulePoll();
+    if (!useApp.getState().busy || !panelShown()) return schedulePoll();
     void refreshPanels();
   }, Math.max(1, Math.min(...polls)) * 1000);
 }
@@ -451,16 +375,14 @@ export function startWorkbenches() {
   started = true;
   onSessionOpened((o) => void opened(o));
   onSessionActivity((kind) => {
-    if (!panelShown() && !leftShown()) return;
+    if (!panelShown()) return;
     if (kind === "tool_end" || kind === "idle") void refreshPanels();
     schedulePoll();
   });
-  // The side panel opening, the left column coming back or a panel moving to the other side runs the panels again.
+  // The workbench panel opening runs its panels again.
   useApp.subscribe((s, prev) => {
-    const moved = s.info?.settings?.panels?.sides !== prev.info?.settings?.panels?.sides;
-    if (s.right === prev.right && s.sidebarOpen === prev.sidebarOpen && s.page === prev.page && !moved) return;
-    if (s.right !== prev.right && s.right !== "workbench" && !moved) return schedulePoll();
-    void refreshPanels();
+    if (s.right === prev.right) return;
+    if (s.right === "workbench") void refreshPanels();
     schedulePoll();
   });
 }

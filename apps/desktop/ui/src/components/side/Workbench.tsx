@@ -23,11 +23,10 @@ import {
   panelKey,
   pickStructure,
   refreshPanels,
-  rightKinds,
   showTab,
   usePanelTabs,
-  useSides,
   useWb,
+  viewKinds,
   viewTip,
   type Tab,
   type ViewKind,
@@ -59,7 +58,7 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
 }
 
 // A view's icon: by its kind, or for a list by what its id says it holds.
-export function viewIcon(view: string, p: PanelInfo | null): ReactNode {
+function viewIcon(view: string, p: PanelInfo | null): ReactNode {
   switch (view) {
     case "files":
       return <FolderTree />;
@@ -112,14 +111,13 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
 }
 
 // The side panel: the views the person opened, as tabs in its bar. The + right after the tabs and the strip of icons
-// down the right edge open more: the app's Files, Artifacts and Terminal, then the session's workbench's views that
-// are on the right (Tests for Dev, the job queue for Protein; the views on the left are on the rail). Files opened from
-// Files, artifacts opened from Artifacts, each terminal and each file diff opened from Git get tabs of their own.
+// down the right edge open more: the app's Files, Artifacts and Terminal, then the session's workbench's views (Git and
+// Tests for Dev, the structure and the job queue for Protein). Files opened from Files, artifacts opened from Artifacts, each terminal and each file diff opened from Git get tabs of their own.
 export function WorkbenchPanel() {
   const session = useWb((s) => s.session);
   const { tabs, active } = usePanelTabs();
   const terms = useTerm((s) => s.list);
-  const kinds = rightKinds(session, useSides() || {});
+  const kinds = viewKinds(session);
   // A workbench's own panel reads its data again; Git and a file's diff read the repository again.
   const refreshable = active?.kind === "diff" || (active?.kind === "panel" && (active.view.view === "review" || !APP_VIEWS.includes(active.view.view)));
   return (
@@ -172,7 +170,7 @@ function FadeOnChange({ id, children }: { id: string; children: ReactNode }) {
 }
 
 // The open views, one tab each, in the bar, and the + right after the last tab. Tabs narrow to fit before the row
-// scrolls sideways; two tabs with the same name (two terminals in one folder) get a number after the second.
+// scrolls sideways, the ones not shown down to their icon (the shown one keeps some of its name); two tabs with the same name (two terminals in one folder) get a number after the second.
 // Middle-click closes one.
 function TabStrip({ tabs, active, add }: { tabs: Tab[]; active: Tab | null; add: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
@@ -209,8 +207,8 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
               onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
               className={cn(
-                "group/tab flex h-7 min-w-[100px] max-w-[160px] shrink cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 pr-1 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
-                on && "bg-surface-2 text-text",
+                "group/tab flex h-7 max-w-[160px] shrink cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 pr-1 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+                on ? "min-w-[100px] bg-surface-2 text-text" : "min-w-[48px]",
               )}
             >
               {look.icon}
@@ -298,20 +296,24 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
   );
 }
 
-// No tab open: the views to start with.
+// No tab open: the views to start with, one under another, as the + menu lists them.
 function NoTab({ kinds }: { kinds: ViewKind[] }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-      <p className="m-0 text-[12.5px] text-text-3">Open a view with + or the icons on the right.</p>
-      <div className="flex flex-wrap justify-center gap-1.5">
-        {kinds.map((k) => (
-          <Button key={k.id} size="sm" variant="outline" onClick={() => void openView(k, k.view === "terminal")}>
+    <nav aria-label="Open a view" className="flex flex-col gap-0.5 p-2">
+      {kinds.map((k, i) => (
+        <div key={k.id} className="contents">
+          {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && <div aria-hidden className="mx-2 my-1 border-t border-border" />}
+          <button
+            type="button"
+            onClick={() => void openView(k, k.view === "terminal")}
+            className="flex h-8 items-center gap-2.5 rounded-sm px-2.5 text-left text-[13px] text-text-2 outline-none hover:bg-surface-2 hover:text-text focus-visible:ring-2 focus-visible:ring-text [&>svg]:size-4 [&>svg]:shrink-0"
+          >
             {viewIcon(k.view, k.panel)}
-            {k.view === "terminal" ? "New terminal" : k.title}
-          </Button>
-        ))}
-      </div>
-    </div>
+            <span className="truncate">{k.view === "terminal" ? "New terminal" : k.title}</span>
+          </button>
+        </div>
+      ))}
+    </nav>
   );
 }
 
@@ -340,7 +342,7 @@ function TabBody({ tab }: { tab: Tab }) {
   }
 }
 
-export function ViewBody({ kind }: { kind: ViewKind }) {
+function ViewBody({ kind }: { kind: ViewKind }) {
   const w = kind.workbench;
   const missing = (w.requires || []).filter((r) => !r.found).map((r) => r.program);
   const note = !!missing.length && (

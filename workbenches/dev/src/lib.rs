@@ -36,7 +36,7 @@ impl Workbench for Dev {
 
     fn panels(&self) -> Vec<Panel> {
         vec![
-            Panel::new("git", "Git", ViewKind::Review).left(),
+            Panel::new("git", "Git", ViewKind::Review),
             Panel::new("tests", "Tests", ViewKind::List),
         ]
     }

@@ -3,6 +3,7 @@ import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef } from "react";
 import { macLights, ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
 import { SpendMeter } from "@/components/shell/SpendMeter";
+import { ThreadOf, ThreadsButton, WaitingPill } from "@/components/shell/Threads";
 import { usePanelShown } from "@/components/side/SidePanel";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -64,12 +65,15 @@ export function TitleBar() {
             )}
             <SessionMenu />
             <SessionBookmarks />
+            <ThreadsButton />
             <ForkedFrom />
+            <ThreadOf />
           </>
         ) : (
           <PageName />
         )}
       </div>
+      <WaitingPill />
       {session ? <SpendMeter /> : null}
       {session ? <PanelButtons /> : null}
       {ownWindowButtons() && !panel ? <WindowButtons /> : null}

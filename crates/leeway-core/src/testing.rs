@@ -20,6 +20,11 @@ impl ScriptedProvider {
         ScriptedProvider { script: Arc::new(Mutex::new(script.into())), ..Default::default() }
     }
 
+    /// Add responses after the ones left (the script is shared by clones).
+    pub fn push(&self, more: Vec<Result<Response, ProviderError>>) {
+        self.script.lock().expect("lock").extend(more);
+    }
+
     pub fn requests(&self) -> Vec<Vec<Item>> {
         self.sent.lock().expect("lock").clone()
     }

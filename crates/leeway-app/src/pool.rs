@@ -1,0 +1,272 @@
+//! The sessions that have a live worker: the one open in the window, and those that run on in the background. A
+//! session runs in the background when it is a thread another session started (see [`leeway_core::thread`]), when
+//! a thread's report wakes the session that started it, and when the person opens another session while its turn
+//! is still running. A background worker ends once its session is idle; opening such a session in the window while
+//! it still runs shows the same worker, with its approval prompt if one waits.
+
+use crate::backend::{BaseRegistry, Sink, Use};
+use crate::worker::{self, AppGate, AppHook, Cmd, RegistryFn, Shared, Start, UiEvent};
+use leeway_core::permission::Mode;
+use leeway_core::session::Session;
+use leeway_core::thread::ThreadHost;
+use leeway_core::Config;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, Weak};
+
+/// A session's live worker.
+pub(crate) struct Open {
+    pub id: u64,
+    pub tx: Sender<Cmd>,
+    pub shared: Arc<Shared>,
+    pub workdir: PathBuf,
+    /// The session's source folders, which the review panel may also read.
+    pub sources: Vec<PathBuf>,
+    pub workbenches: Vec<String>,
+    /// The session's project, by id.
+    pub project: Option<String>,
+    /// The settings the session started with, for its slash menu.
+    pub config: Box<Config>,
+}
+
+impl Open {
+    pub fn session_id(&self) -> Option<String> {
+        self.shared.session_id.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn busy(&self) -> bool {
+        self.shared.busy.load(Ordering::SeqCst)
+    }
+}
+
+pub(crate) struct Pool {
+    /// The session open in the window. Lock it before [`Pool::bg`] when both are needed.
+    pub open: Mutex<Option<Open>>,
+    /// Sessions running in the background, by session id.
+    pub bg: Mutex<HashMap<String, Open>>,
+    pub next_id: AtomicU64,
+    pub approve: Arc<AtomicU8>,
+    pub suggest: Arc<AtomicBool>,
+    pub titles: Arc<AtomicBool>,
+    pub registry: BaseRegistry,
+    pub sink: Sink,
+    me: Weak<Pool>,
+}
+
+impl Pool {
+    pub fn new(registry: BaseRegistry, sink: Sink, approve: Arc<AtomicU8>, suggest: Arc<AtomicBool>, titles: Arc<AtomicBool>) -> Arc<Pool> {
+        Arc::new_cyclic(|me| Pool {
+            open: Mutex::new(None),
+            bg: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(0),
+            approve,
+            suggest,
+            titles,
+            registry,
+            sink,
+            me: me.clone(),
+        })
+    }
+
+    /// State for a new worker, whose events reach the window tagged with its id.
+    pub fn shared(&self) -> (u64, Arc<Shared>) {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let sink = self.sink.clone();
+        let emit: worker::Emit = Arc::new(move |ev: UiEvent| {
+            let mut v = serde_json::to_value(&ev).unwrap_or(Value::Null);
+            if let Some(o) = v.as_object_mut() {
+                o.insert("worker".into(), id.into());
+            }
+            sink(v);
+        });
+        let shared = Arc::new(Shared {
+            cancel: Mutex::new(None),
+            pending: Mutex::new(None),
+            approve: self.approve.clone(),
+            mode: Mutex::new(None),
+            suggest: self.suggest.clone(),
+            titles: self.titles.clone(),
+            busy: AtomicBool::new(false),
+            activity: Mutex::new(None),
+            session_id: Mutex::new(None),
+            asking: Mutex::new(None),
+            steer: Mutex::new(None),
+            after: Mutex::new(None),
+            emit,
+        });
+        let me = self.me.clone();
+        *shared.after.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(move || {
+            if let Some(pool) = me.upgrade() {
+                pool.settle(id);
+            }
+        }));
+        (id, shared)
+    }
+
+    /// The registry a session gets: the host's, plus the app's hook, permission gate and thread host.
+    pub fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
+        let base = self.registry.clone();
+        let me = self.me.clone();
+        Arc::new(move |config: &Config, cwd: &Path| {
+            let mut r = base(config, cwd, Use::Session)?;
+            r.add_hook(Arc::new(AppHook { shared: shared.clone() }));
+            r.set_gate(Arc::new(AppGate { shared: shared.clone() }));
+            r.set_thread_host(Arc::new(Host { pool: me.clone() }));
+            Ok(r)
+        })
+    }
+
+    /// Show `new` in the window. The session open before keeps running in the background while a turn runs or a
+    /// tool call waits for the person; otherwise its worker ends.
+    pub fn show(&self, new: Open) {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut moved = false;
+        if let Some(old) = open.take() {
+            match old.session_id() {
+                Some(sid) if old.busy() && old.session_id() != new.session_id() => {
+                    self.bg.lock().unwrap_or_else(|e| e.into_inner()).insert(sid, old);
+                    moved = true;
+                }
+                _ => {
+                    old.shared.interrupt();
+                    old.shared.answer(false);
+                }
+            }
+        }
+        *open = Some(new);
+        drop(open);
+        if moved {
+            self.changed();
+        }
+    }
+
+    /// Take `session`'s background worker out of the pool, to show it in the window. Only a worker that is running
+    /// a turn is worth taking; an idle one ends.
+    pub fn take_bg(&self, session: &str) -> Option<Open> {
+        let o = self.bg.lock().unwrap_or_else(|e| e.into_inner()).remove(session)?;
+        o.busy().then_some(o)
+    }
+
+    /// The live worker of `session`, open or in the background: its command channel and state.
+    pub fn live(&self, session: &str) -> Option<(Sender<Cmd>, Arc<Shared>)> {
+        if let Some(o) = self.open.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            if o.session_id().as_deref() == Some(session) {
+                return Some((o.tx.clone(), o.shared.clone()));
+            }
+        }
+        self.bg.lock().unwrap_or_else(|e| e.into_inner()).get(session).map(|o| (o.tx.clone(), o.shared.clone()))
+    }
+
+    /// Hand `cmd` to `session`, starting a background worker for it if none is live. A message for a session whose
+    /// turn is running joins that turn. False when the session is running elsewhere (another window or the CLI).
+    pub fn deliver(&self, session: &str, cmd: Cmd) -> anyhow::Result<bool> {
+        // Held across the check and the send, so an idle background worker isn't let go in between.
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        let live = match open.as_ref().filter(|o| o.session_id().as_deref() == Some(session)) {
+            Some(o) => Some((o.tx.clone(), o.shared.clone())),
+            None => bg.get(session).map(|o| (o.tx.clone(), o.shared.clone())),
+        };
+        if let Some((tx, shared)) = live {
+            if shared.busy.swap(true, Ordering::SeqCst) {
+                // A turn is running: a message joins it; a wake isn't needed, the turn takes the inbox in.
+                if let Cmd::Send(text) = &cmd {
+                    if !shared.steer(text) {
+                        let _ = tx.send(cmd);
+                    }
+                }
+                return Ok(true);
+            }
+            if tx.send(cmd).is_err() {
+                shared.busy.store(false, Ordering::SeqCst);
+                anyhow::bail!("the session's worker has stopped");
+            }
+            return Ok(true);
+        }
+        let found = Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
+        if found.is_running() {
+            return Ok(false);
+        }
+        // A thread takes the permission mode the session that started it picked in the window.
+        let mode = found.load_meta().ok().and_then(|m| m.thread_of).and_then(|parent| {
+            let pick = |o: &Open| *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner());
+            match open.as_ref().filter(|o| o.session_id().as_deref() == Some(parent.as_str())) {
+                Some(o) => pick(o),
+                None => bg.get(&parent).and_then(pick),
+            }
+        });
+        let o = self.start(found, mode)?;
+        o.shared.busy.store(true, Ordering::SeqCst);
+        o.tx.send(cmd).map_err(|_| anyhow::anyhow!("the session's worker has stopped"))?;
+        bg.insert(session.to_string(), o);
+        drop(bg);
+        drop(open);
+        self.changed();
+        Ok(true)
+    }
+
+    /// A worker for `session`, opened from its folder.
+    fn start(&self, session: Session, mode: Option<Mode>) -> anyhow::Result<Open> {
+        let (id, shared) = self.shared();
+        *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode;
+        let make = self.registry_fn(shared.clone());
+        let agent = worker::open_agent(session, &make)?;
+        *shared.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.meta.session_id.clone());
+        let o = Open {
+            id,
+            workdir: agent.workdir().to_path_buf(),
+            sources: agent.config.source_dirs.clone(),
+            workbenches: crate::workbenches::catalog().active(&agent.config),
+            project: agent.meta.project.clone(),
+            config: Box::new(agent.config.clone()),
+            tx: worker::spawn(Start::Resume(Box::new(agent)), shared.clone(), make),
+            shared,
+        };
+        Ok(o)
+    }
+
+    /// After each command of worker `id`: a background worker whose session went idle ends, and the window hears
+    /// that sessions changed.
+    fn settle(&self, id: u64) {
+        let ended = {
+            let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+            let idle = bg.iter().find(|(_, o)| o.id == id && !o.busy()).map(|(sid, _)| sid.clone());
+            idle.and_then(|sid| bg.remove(&sid)).is_some()
+        };
+        if ended {
+            self.changed();
+        }
+    }
+
+    /// Tell the window that a background session started or ended, for its thread lists and counts. (A tool call
+    /// waiting on the person, and its answer, reach the window as `approval` and `approval_done` events of the
+    /// session's worker.)
+    pub fn changed(&self) {
+        (self.sink)(json!({"kind": "threads"}));
+    }
+}
+
+/// How the sessions of the app start threads and wake the sessions that started them (see [`ThreadHost`]).
+struct Host {
+    pool: Weak<Pool>,
+}
+
+impl ThreadHost for Host {
+    fn send(&self, thread: &str, text: &str) -> anyhow::Result<()> {
+        let pool = self.pool.upgrade().ok_or_else(|| anyhow::anyhow!("the app is closing"))?;
+        if !pool.deliver(thread, Cmd::Send(text.to_string()))? {
+            anyhow::bail!("the thread is open somewhere else (another window or the command line); message it there");
+        }
+        Ok(())
+    }
+
+    fn wake(&self, parent: &str) {
+        if let Some(pool) = self.pool.upgrade() {
+            // A parent running elsewhere takes the reports in with its next message.
+            let _ = pool.deliver(parent, Cmd::Wake);
+        }
+    }
+}

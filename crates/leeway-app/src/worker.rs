@@ -36,6 +36,9 @@ pub enum UiEvent {
     Meter { line: String },
     /// What the session has spent and where it stands against the spend limits (see [`leeway_core::spend`]).
     Spend { spend: leeway_core::spend::SpendReport },
+    /// Reports from the session's threads came in as a message (they start a turn when the session was idle): each
+    /// a [`crate::history::Entry::Report`].
+    Report { reports: Vec<crate::history::Entry> },
     /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode).
     Approval { tool: String, args: Value, reason: Option<String> },
     ApprovalDone { allowed: bool },
@@ -75,6 +78,7 @@ impl From<&Event> for UiEvent {
             }
             Event::TranscriptEdit { before, after, .. } => UiEvent::TranscriptEdit { before: *before, after: *after },
             Event::Spend { report } => UiEvent::Spend { spend: report.clone() },
+            Event::Report { text } => UiEvent::Report { reports: crate::history::reports(text) },
         }
     }
 }
@@ -101,6 +105,14 @@ pub struct Shared {
     pub activity: Mutex<Option<Value>>,
     /// The session's id, once it has one (a new session gets it with its first message).
     pub session_id: Mutex<Option<String>>,
+    /// The tool call waiting for approval, as the window's approval prompt shows it, for a window that opens the
+    /// session while it waits.
+    pub asking: Mutex<Option<Value>>,
+    /// The running agent's steering queue: a message sent while a turn runs is added before its next model call.
+    pub steer: Mutex<Option<Arc<Mutex<Vec<String>>>>>,
+    /// Called on the session's thread after each command, once the session is idle (the thread pool lets a
+    /// background session go then).
+    pub after: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     pub emit: Emit,
 }
 
@@ -121,6 +133,23 @@ impl Shared {
         if let Some(c) = self.cancel.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             c.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// Add `text` to the running turn: it reaches the model before its next call. False when no turn can take it.
+    pub fn steer(&self, text: &str) -> bool {
+        match self.steer.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(q) => {
+                q.lock().unwrap_or_else(|e| e.into_inner()).push(text.to_string());
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The session's folder, once it has one.
+    pub fn session(&self) -> Option<Session> {
+        let id = self.session_id.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+        Session::find_exact(&Session::root(), &id)
     }
 
     /// Answer the tool call waiting for approval. Returns whether one was waiting.
@@ -166,7 +195,20 @@ impl Gate for AppGate {
     fn ask(&self, tool: &str, args: &Value, reason: Option<&str>) -> Option<String> {
         let (tx, rx) = mpsc::channel();
         *self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
-        (self.shared.emit)(UiEvent::Approval { tool: tool.to_string(), args: args.clone(), reason: reason.map(str::to_string) });
+        // Said in the session's folder too, so every window can count what waits on the person.
+        let session = self.shared.session();
+        if let Some(s) = &session {
+            let what = args.get("description").or_else(|| args.get("command")).and_then(Value::as_str).unwrap_or("");
+            s.mark_waiting(&leeway_core::session::Waiting {
+                tool: tool.to_string(),
+                what: what.chars().take(160).collect(),
+                reason: reason.map(str::to_string),
+                since: leeway_core::util::now(),
+            });
+        }
+        let ev = UiEvent::Approval { tool: tool.to_string(), args: args.clone(), reason: reason.map(str::to_string) };
+        *self.shared.asking.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::to_value(&ev).ok();
+        (self.shared.emit)(ev);
         let answer = loop {
             match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(a) => break Some(a),
@@ -175,6 +217,10 @@ impl Gate for AppGate {
             }
         };
         self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+        self.shared.asking.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(s) = &session {
+            s.clear_waiting();
+        }
         (self.shared.emit)(UiEvent::ApprovalDone { allowed: answer == Some(true) });
         match answer {
             Some(true) => None,
@@ -194,6 +240,8 @@ pub enum Start {
 
 pub enum Cmd {
     Send(String),
+    /// Take in the reports the session's threads sent, in a turn of their own (nothing when none is waiting).
+    Wake,
     /// Take back the last message: the transcript, and the files the agent changed in that turn.
     Undo,
     /// Summarize the older part of the context now.
@@ -307,6 +355,7 @@ fn attach(agent: &mut Agent, shared: &Arc<Shared>) {
     agent.set_spend_book(leeway_core::spend::SpendBook::default_book());
     agent.set_observer(move |ev| emit(UiEvent::from(ev)));
     *shared.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.cancel_handle());
+    *shared.steer.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.steer_handle());
     (shared.emit)(UiEvent::Spend { spend: agent.spend_report() });
 }
 
@@ -323,6 +372,25 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
     for cmd in rx {
         let text = match cmd {
             Cmd::Send(text) => text,
+            Cmd::Wake => {
+                if let Some(a) = agent.as_mut() {
+                    shared.busy.store(true, Ordering::SeqCst);
+                    match a.wake() {
+                        Ok(Some((status, summary))) => {
+                            ended(a, &shared, status, summary);
+                            follow_up(a, &shared);
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            emit(UiEvent::Error { message: format!("{e:#}") });
+                            publish_activity(a, &shared);
+                        }
+                    }
+                }
+                idle(&agent, &shared);
+                after(&shared);
+                continue;
+            }
             Cmd::Undo => {
                 match agent.as_mut() {
                     None => emit(UiEvent::Note { text: "Nothing to undo yet.".into(), verbose: false }),
@@ -344,6 +412,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                     },
                 }
                 idle(&agent, &shared);
+                after(&shared);
                 continue;
             }
             Cmd::SetModel(switch) => {
@@ -363,6 +432,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                     (None, None) => {}
                 }
                 idle(&agent, &shared);
+                after(&shared);
                 continue;
             }
             Cmd::Compact => {
@@ -375,6 +445,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                     },
                 }
                 idle(&agent, &shared);
+                after(&shared);
                 continue;
             }
         };
@@ -403,23 +474,17 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 Err(e) => {
                     emit(UiEvent::Error { message: format!("could not start the session: {e:#}") });
                     shared.busy.store(false, Ordering::SeqCst);
+                    after(&shared);
                     continue;
                 }
             }
         }
         let a = agent.as_mut().expect("agent exists");
+        shared.busy.store(true, Ordering::SeqCst);
         match a.submit(&text, vec![]) {
             Ok((status, summary)) => {
-                let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
-                emit(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
-                shared.busy.store(false, Ordering::SeqCst);
-                publish_activity(a, &shared);
-                if status.ok() && shared.titles.load(Ordering::SeqCst) {
-                    name(a, &shared);
-                }
-                if status.ok() && shared.suggest.load(Ordering::SeqCst) {
-                    suggest(a, &shared);
-                }
+                ended(a, &shared, status, summary);
+                follow_up(a, &shared);
             }
             Err(e) => {
                 emit(UiEvent::Error { message: format!("{e:#}") });
@@ -427,6 +492,54 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
             }
         }
         shared.busy.store(false, Ordering::SeqCst);
+        after(&shared);
+    }
+}
+
+/// Tell the window a turn ended, and do what follows a turn: the title, a suggested next message.
+fn ended(a: &mut Agent, shared: &Shared, status: leeway_core::RunStatus, summary: String) {
+    let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
+    (shared.emit)(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
+    shared.busy.store(false, Ordering::SeqCst);
+    publish_activity(a, shared);
+    if status.ok() && shared.titles.load(Ordering::SeqCst) {
+        name(a, shared);
+    }
+    // A thread runs in the background: a suggested next message is for a session the person is typing in.
+    if status.ok() && shared.suggest.load(Ordering::SeqCst) && a.meta.thread_of.is_none() {
+        suggest(a, shared);
+    }
+}
+
+/// Messages added to a turn just as it ended (by the person, or by the session that started a thread) start the
+/// next turn, and reports that came in since wake the session, so nothing sent is left waiting.
+fn follow_up(a: &mut Agent, shared: &Shared) {
+    for _ in 0..20 {
+        let left: Vec<String> = a.steer_handle().lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
+        let ran = if !left.is_empty() {
+            shared.busy.store(true, Ordering::SeqCst);
+            a.submit(&left.join("\n\n"), vec![]).map(Some)
+        } else {
+            shared.busy.store(true, Ordering::SeqCst);
+            a.wake()
+        };
+        match ran {
+            Ok(Some((status, summary))) => ended(a, shared, status, summary),
+            Ok(None) => break,
+            Err(e) => {
+                (shared.emit)(UiEvent::Error { message: format!("{e:#}") });
+                publish_activity(a, shared);
+                break;
+            }
+        }
+    }
+    shared.busy.store(false, Ordering::SeqCst);
+}
+
+/// Run the callback the pool set for after each command (see [`Shared::after`]).
+fn after(shared: &Shared) {
+    if let Some(f) = shared.after.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        f();
     }
 }
 

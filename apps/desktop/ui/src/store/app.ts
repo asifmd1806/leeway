@@ -8,6 +8,7 @@ import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
+import { threadsChanged, watchWaiting } from "./threads";
 import {
   applyAppearance,
   applyWidth,
@@ -43,7 +44,8 @@ import type {
 
 export interface TextItem {
   id: number;
-  kind: "user" | "assistant" | "note" | "status" | "error";
+  // from_parent: a message from the session that started this one, when it is a thread
+  kind: "user" | "from_parent" | "assistant" | "note" | "status" | "error";
   text: string;
   level: Detail;
   streaming?: boolean;
@@ -69,7 +71,19 @@ export interface ToolItem {
   reason?: string | null;
   declined?: boolean;
 }
-export type Item = TextItem | ReasoningItem | ToolItem;
+// A thread's report, as the session that started the thread got it. `first` marks the first of the reports that came in
+// one message (they count as one message).
+export interface ReportItem {
+  id: number;
+  kind: "report";
+  level: "normal";
+  thread: string;
+  state: string;
+  title: string;
+  text: string;
+  first: boolean;
+}
+export type Item = TextItem | ReasoningItem | ToolItem | ReportItem;
 
 export type Page =
   | { kind: "all" }
@@ -107,6 +121,7 @@ export interface AppState {
   workdir: string | null;
   title: string | null;
   parent: ForkParent | null; // the session the open one was forked from
+  threadOf: ForkParent | null; // the session that started the open one, when it is a thread
   pinned: boolean;
   archived: boolean;
   renaming: boolean;
@@ -165,6 +180,7 @@ export const useApp = create<AppState>(() => ({
   workdir: null,
   title: null,
   parent: null,
+  threadOf: null,
   pinned: false,
   archived: false,
   renaming: false,
@@ -267,7 +283,7 @@ export function answerConfirm(yes: boolean) {
 
 let nextId = 1;
 
-function addItem(item: Omit<TextItem, "id"> | Omit<ReasoningItem, "id"> | Omit<ToolItem, "id">): number {
+function addItem(item: NewItem): number {
   const id = nextId++;
   set((s) => ({ items: [...s.items, { ...item, id } as Item] }));
   return id;
@@ -298,6 +314,8 @@ function renderHistory(entries: HistoryEntry[]) {
   const push = (it: NewItem) => items.push({ ...it, id: nextId++ } as Item);
   for (const e of entries) {
     if (e.kind === "user") push({ kind: "user", text: e.text || "", level: "normal" });
+    else if (e.kind === "from_parent") push({ kind: "from_parent", text: e.text || "", level: "normal" });
+    else if (e.kind === "report") push(reportItem(e, items[items.length - 1]?.kind !== "report"));
     else if (e.kind === "assistant") push({ kind: "assistant", text: e.text || "", level: "normal" });
     else if (e.kind === "thinking") push({ kind: "reasoning", text: e.text || "", level: "thinking", live: false });
     else if (e.kind === "note") push({ kind: "note", text: e.text || "", level: e.verbose ? "verbose" : "normal" });
@@ -306,6 +324,10 @@ function renderHistory(entries: HistoryEntry[]) {
       push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: true, done: true, waiting: false });
   }
   set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
+}
+
+function reportItem(e: HistoryEntry, first: boolean): NewItem {
+  return { kind: "report", level: "normal", thread: e.thread || "", state: e.state || "done", title: e.title || e.thread || "", text: e.text || "", first };
 }
 
 // ---- streaming -----------------------------------------------------------------------------------------------------
@@ -401,6 +423,9 @@ function setBusy(b: boolean) {
   for (const fn of busyListeners) fn(b ? "busy" : "idle");
 }
 
+// Events that change what threads and questions wait (the header's threads list, the waiting-on-you counts).
+const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", "idle", "session"]);
+
 // ---- events from the session thread --------------------------------------------------------------------------------
 
 export function onEvent(ev: BackendEvent) {
@@ -413,6 +438,9 @@ export function onEvent(ev: BackendEvent) {
     return;
   }
   if (ev.kind === "schedules") return onSchedulesEvent(ev);
+  if (ev.kind === "threads") return threadsChanged();
+  // A question came or was answered, or a turn ended, in any session this window runs: the counts change.
+  if ("worker" in ev && THREAD_NEWS.has(ev.kind)) threadsChanged();
   if (ev.kind === "mcp_account") {
     if (ev.error) toast(`Sign-in to ${ev.server}: ${ev.error}`, 8000);
     else toast(`Signed in to ${ev.server}. New sessions use it.`);
@@ -422,6 +450,7 @@ export function onEvent(ev: BackendEvent) {
   if (ev.worker !== get().worker) return;
   switch (ev.kind) {
     case "model_call":
+      if (!get().busy) setBusy(true);
       endStream();
       set({ waiting: ev.turn === "…" ? "Waiting for the model" : `Turn ${ev.turn}, waiting for the model` });
       break;
@@ -465,6 +494,12 @@ export function onEvent(ev: BackendEvent) {
       break;
     case "note":
       addMessage("note", ev.text, ev.verbose ? "verbose" : "normal");
+      break;
+    case "report":
+      // Threads reported back: the session takes them in a turn of its own.
+      endStream();
+      ev.reports.forEach((r, i) => addItem(reportItem(r, i === 0)));
+      setBusy(true);
       break;
     case "retry":
       if (get().waiting) set({ waiting: `Retrying in ${ev.wait_s.toFixed(0)}s` });
@@ -551,6 +586,7 @@ export function showOpened(o: Opened) {
     own: o.view || null,
     title: o.title || o.session_id || "New session",
     parent: o.forked_from || null,
+    threadOf: o.thread_of || null,
     models: o.models || [],
     perm: asPerm(o.permission),
     permOwn: false,
@@ -566,11 +602,17 @@ export function showOpened(o: Opened) {
     const where = o.project ? `in ${projectName(o.project)}'s working folder` : "in this folder";
     addMessage("note", `New session. The agent works ${where} with bash, under your user. The session is saved when you send the first message.`);
   }
-  setBusy(false);
+  setBusy(!!o.busy);
+  // A thread still at work in the background, waiting on a question: the question shows under its tool's card.
+  if (o.asking) {
+    stream.openTool = addTool(o.asking.tool, o.asking.args);
+    patchItem(stream.openTool, { waiting: true, reason: o.asking.reason || null } as Partial<ToolItem>);
+  } else if (o.busy) set({ waiting: "Working" });
   if (o.session_id) void markSeen(o.session_id).finally(refreshSessions);
   else void refreshSessions();
   void refreshActivity();
   void refreshSpend();
+  threadsChanged();
   for (const fn of openListeners) fn(o);
 }
 
@@ -612,7 +654,8 @@ export async function newSession() {
 }
 
 export async function resume(id: string) {
-  // The open session, seen from a page: go back to it. Opening it again would start it over and stop a running turn.
+  // The open session, seen from a page: go back to it. (Opening another session leaves a running turn running, in the
+  // background.)
   const s = get();
   if (id === s.sessionId && s.worker) return showPage(null);
   const o = await call<Opened>("resume_session", { id });
@@ -1269,6 +1312,7 @@ export async function start() {
   if (WEB) document.title = "Leeway (web)";
   void refreshSessions();
   watchRunning();
+  watchWaiting();
   void loadBookmarks();
   void loadTerminals();
   void refreshSchedules();

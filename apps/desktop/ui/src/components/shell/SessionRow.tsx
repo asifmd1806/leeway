@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Ellipsis, LoaderCircle, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Ellipsis, Hand, LoaderCircle, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -6,6 +6,7 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import type { SessionRow as Row } from "@/lib/types";
 import { archiveChats, archiveRow, deleteRow, pinRow, useApp, useChatStatus } from "@/store/app";
+import { useThreads } from "@/store/threads";
 
 // The hover button that archives a chat, or brings an archived one back.
 export function ArchiveRowButton({ row, className }: { row: Row; className?: string }) {
@@ -28,18 +29,26 @@ export function ArchiveRowButton({ row, className }: { row: Row; className?: str
   );
 }
 
-// A chat's status, at the right of its row: a spinner while a turn runs in it, a green dot when a turn ended since it
-// was last open, nothing when idle. The row hides it on hover, where its actions show instead (the caller's className).
+// A chat's status, at the right of its row: a hand while it or one of its threads waits on the person, a spinner while
+// a turn runs in it, a green dot when a turn ended since it was last open, nothing when idle. The row hides it on
+// hover, where its actions show instead (the caller's className).
 export function StatusMark({ row, className }: { row: Row; className?: string }) {
   const status = useChatStatus(row);
-  if (!status) return null;
+  const waiting = useThreads((s) => s.waiting.some((w) => w.session === row.id || w.thread_of?.id === row.id));
+  if (!status && !waiting) return null;
   return (
     <span
       role="img"
-      aria-label={status === "running" ? "Running" : "New since you last looked"}
+      aria-label={waiting ? "Waiting on you" : status === "running" ? "Running" : "New since you last looked"}
       className={cn("pointer-events-none flex size-[22px] items-center justify-center transition-opacity", className)}
     >
-      {status === "running" ? <LoaderCircle className="size-[13px] animate-spin text-text-3" /> : <span className="size-[7px] rounded-full bg-unseen" />}
+      {waiting ? (
+        <Hand className="size-[13px] text-text" />
+      ) : status === "running" ? (
+        <LoaderCircle className="size-[13px] animate-spin text-text-3" />
+      ) : (
+        <span className="size-[7px] rounded-full bg-unseen" />
+      )}
     </span>
   );
 }

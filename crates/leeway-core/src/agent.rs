@@ -5,7 +5,7 @@ use crate::config::Config;
 use crate::eval::{Evaluation, RunOutcome};
 use crate::hooks::{HookStats, ToolEvent, ToolOutcome, TurnEvent};
 use crate::item::{self, Item, Part};
-use crate::meter::{self, Pricing};
+use crate::meter::{self, Meter, Pricing};
 use crate::plugin::Registry;
 use crate::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink};
 use crate::session::{Meta, Session};
@@ -71,6 +71,8 @@ pub enum Event {
     /// The session spent more: where it stands against the spend limits now. Only sent by an agent with a spend
     /// book ([`Agent::set_spend_book`]).
     Spend { report: crate::spend::SpendReport },
+    /// Reports from the session's threads entered the transcript, as one message (see [`crate::thread`]).
+    Report { text: String },
 }
 
 type Observer = Box<dyn FnMut(&Event) + Send>;
@@ -135,6 +137,7 @@ impl Agent {
         let workdir = config.workdir.clone().unwrap_or_else(|| meta.cwd.clone());
         let pricing = model_details(&mut config);
         install_subagent(&mut registry, &config);
+        crate::thread::install(&mut registry, &config, &meta);
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
             Ok(p) => p,
             Err(_) => {
@@ -219,6 +222,7 @@ impl Agent {
         );
         self.pricing = model_details(&mut config);
         install_subagent(&mut self.registry, &config);
+        crate::thread::install(&mut self.registry, &config, &self.meta);
         self.config = config;
         self.provider = provider;
         Ok(())
@@ -240,10 +244,33 @@ impl Agent {
 
     /// Where the session stands against the spend limits (all off without a spend book).
     pub fn spend_report(&self) -> crate::spend::SpendReport {
+        let meter = self.family_meter();
         match &self.spend {
-            Some(book) => book.report(&self.meta.meter),
-            None => crate::spend::report(&crate::spend::Limits::default(), &self.meta.meter),
+            Some(book) => book.report(&meter),
+            None => crate::spend::report(&crate::spend::Limits::default(), &meter),
         }
+    }
+
+    /// What counts against the session's spend limit: its own meter, with its threads' spending added; for a thread,
+    /// the session that started it and all of its threads (one limit covers them all).
+    pub fn family_meter(&self) -> Meter {
+        let mut m = self.meta.meter.clone();
+        let (parent_dir, skip) = match &self.meta.thread_of {
+            Some(p) => match self.session.dir.parent() {
+                Some(root) => (root.join(p), Some(self.meta.session_id.as_str())),
+                None => return m,
+            },
+            None => (self.session.dir.clone(), None),
+        };
+        if skip.is_some() {
+            if let Ok(parent) = Session::open(&parent_dir).and_then(|s| s.load_meta()) {
+                m.add_child(crate::meter::kind::THREADS, &parent.meter);
+            }
+        }
+        for other in crate::thread::thread_meters(&parent_dir, skip) {
+            m.add_child(crate::meter::kind::THREADS, &other);
+        }
+        m
     }
 
     /// Why no more model calls may be made, if a limit is reached: the spend book's limits, or the config's
@@ -255,7 +282,7 @@ impl Agent {
             }
         }
         let max = self.config.max_cost_usd?;
-        (self.meta.meter.cost_usd >= max).then(|| format!("max_cost_usd={max} reached"))
+        (self.family_meter().cost_usd >= max).then(|| format!("max_cost_usd={max} reached"))
     }
 
     /// Count one model call on the meter, and send an [`Event::Spend`] for displays.
@@ -445,13 +472,43 @@ impl Agent {
         if self.items.is_empty() {
             self.begin(text, images)?;
         } else {
+            // A thread tells the session that started it when the person writes to it.
+            if self.meta.thread_of.is_some() && !text.starts_with(crate::thread::FROM_PARENT) {
+                crate::thread::note_person_message(&self.session, &self.meta, text);
+            }
+            let reports = self.take_thread_news();
             self.flush_notes();
+            if let Some(r) = reports {
+                self.add_reports(r);
+            }
             let mut content = vec![Part::Text { text: text.into() }];
             content.extend(images);
             self.items.push(Item::User { content });
             self.session.journal("user", json!({"text": text}));
             self.save_transcript(true)?;
         }
+        self.interactive_turn(text)
+    }
+
+    /// Run a turn for the reports the session's threads sent (see [`crate::thread`]): they become its next message.
+    /// None when no report is waiting (a turn already took them in).
+    pub fn wake(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {
+        if self.items.is_empty() || self.meta.thread_of.is_some() || !crate::thread::has_reports(&self.session.dir) {
+            return Ok(None);
+        }
+        self.cancel.store(false, Ordering::SeqCst);
+        self.hook_stats = HookStats::default();
+        self.load_transcript_if_edited("between turns");
+        let Some(reports) = self.take_thread_news() else { return Ok(None) };
+        self.flush_notes();
+        self.add_reports(reports.clone());
+        self.save_transcript(true)?;
+        let first: String = reports.lines().next().unwrap_or("").to_string();
+        self.interactive_turn(&first).map(Some)
+    }
+
+    /// Run the turn after a message (the person's, or reports) was added, and record how it ended.
+    fn interactive_turn(&mut self, text: &str) -> anyhow::Result<(RunStatus, String)> {
         self.meta.status = "running".into();
         let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(true)?;
@@ -460,9 +517,56 @@ impl Agent {
             self.meta.replied = Some(now());
         }
         self.meta.finish_summary = if status.ok() { None } else { Some(summary.clone()) };
+        // A thread's turn ends with a report to the session that started it, which wakes that session.
+        let woke = if self.meta.thread_of.is_some() {
+            let (state, reply) = match status {
+                s if s.ok() => (crate::thread::State::Done, summary.clone()),
+                RunStatus::Interrupted => (crate::thread::State::Stopped, "The person stopped this thread.".to_string()),
+                RunStatus::StoppedMaxTurns | RunStatus::StoppedMaxCost => (crate::thread::State::Stopped, summary.clone()),
+                _ => (crate::thread::State::Failed, summary.clone()),
+            };
+            crate::thread::report(&self.session, &mut self.meta, state, &reply)
+        } else {
+            None
+        };
         self.save_meta();
+        drop(_running);
+        if let (Some(parent), Some(host)) = (woke, self.registry.thread_host()) {
+            host.wake(&parent);
+        }
         self.log_hook_stats(text);
         Ok((status, summary))
+    }
+
+    /// Take in what the session's threads sent: notes about what the person wrote to them become notes, the status
+    /// note is added when their state changed, and the reports are returned as one message. A thread has none.
+    fn take_thread_news(&mut self) -> Option<String> {
+        if self.meta.thread_of.is_some() {
+            return None;
+        }
+        let dir = self.session.dir.clone();
+        let mut reports = vec![];
+        for d in crate::thread::take_inbox(&dir) {
+            if d.wakes() {
+                reports.push(crate::thread::report_text(&d));
+            } else {
+                self.notes.push(format!(
+                    "[harness] the person wrote in your thread \"{}\" ({}): {}",
+                    d.title, d.thread, d.text
+                ));
+            }
+        }
+        if let Some(n) = crate::thread::status_note(&dir) {
+            self.notes.push(n);
+        }
+        (!reports.is_empty()).then(|| reports.join("\n\n"))
+    }
+
+    /// Add threads' reports to the transcript as a message, and show them.
+    fn add_reports(&mut self, text: String) {
+        self.session.journal("thread_report", json!({"text": text}));
+        self.items.push(Item::user_text(text.clone()));
+        self.observe(Event::Report { text });
     }
 
     /// Run every registered evaluator on a finished run.
@@ -575,6 +679,8 @@ impl Agent {
         // The next context size is unknown until the next call; don't trigger again on the old number.
         self.meta.meter.last_context_tokens = 0;
         self.session.journal("compaction", json!({"items_before": c.before, "items_after": c.after}));
+        // The summary may have lost where the threads stand: tell the model again with its next message.
+        crate::thread::forget_status_note(&self.session.dir);
         let text = format!(
             "{COMPACTED_NOTE} into a summary ({} -> {} items).",
             c.before, c.after
@@ -850,6 +956,13 @@ impl Agent {
             Ok(mut q) => q.drain(..).collect(),
             Err(_) => return,
         };
+        // Reports from threads that arrived while the turn runs are taken in before the next model call too.
+        if item::open_calls(&self.items).is_empty() && self.meta.thread_of.is_none() && crate::thread::has_reports(&self.session.dir) {
+            if let Some(r) = self.take_thread_news() {
+                self.flush_notes();
+                self.add_reports(r);
+            }
+        }
         if queued.is_empty() || !item::open_calls(&self.items).is_empty() {
             if !queued.is_empty() {
                 if let Ok(mut q) = self.steer.lock() {
@@ -1164,7 +1277,7 @@ impl Agent {
         let result = {
             let budget = crate::tool::Budget {
                 book: self.spend.clone(),
-                session_spent: self.meta.meter.cost_usd,
+                session_spent: self.family_meter().cost_usd,
                 spent: Default::default(),
             };
             let spent = budget.spent.clone();
@@ -1251,7 +1364,11 @@ fn model_details(config: &mut Config) -> Option<Pricing> {
 fn install_subagent(registry: &mut Registry, config: &Config) {
     registry.remove_tool(crate::subagent::NAME);
     if config.subagents {
-        let tool = crate::subagent::SubagentTool::new(registry.clone(), config);
+        let mut base = registry.clone();
+        for name in crate::thread::TOOLS {
+            base.remove_tool(name);
+        }
+        let tool = crate::subagent::SubagentTool::new(base, config);
         registry.add_tool(Arc::new(tool));
     }
 }

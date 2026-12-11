@@ -12,6 +12,9 @@
 //! .state/meta.json   counters, status, and the directory the session belongs to
 //! .state/running     there, and held locked, while a turn runs (see [`Session::mark_running`])
 //! .state/seen        when the person last looked at the session in the app (see [`Session::mark_seen`])
+//! .state/waiting     there while a tool call waits for the person's yes (see [`Session::mark_waiting`])
+//! .state/threads.json   the threads the session started, for a session that starts threads (see [`crate::thread`])
+//! .state/inbox.jsonl    what its threads sent it and it hasn't read yet (see [`crate::thread`])
 //! .state/transcript.last_good.json   the last transcript the API accepted
 //! ```
 
@@ -56,6 +59,12 @@ pub struct Meta {
     /// [`crate::memory`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub memory: Vec<crate::memory::MemoryChange>,
+    /// For a thread: the session that started it, which its reports go to (see [`crate::thread`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_of: Option<String>,
+    /// For a thread: the start of its last reply, its latest report to the session that started it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reply: Option<String>,
 }
 
 impl Default for Meta {
@@ -77,8 +86,23 @@ impl Default for Meta {
             project: None,
             schedule: None,
             memory: Vec::new(),
+            thread_of: None,
+            last_reply: None,
         }
     }
+}
+
+/// A tool call that waits for the person's yes (see [`Session::mark_waiting`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Waiting {
+    pub tool: String,
+    /// What the call does, in a line (its description or command).
+    pub what: String,
+    /// Why the Auto mode's check stopped it; None in the Ask mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub since: f64,
 }
 
 /// Held while a turn runs (see [`Session::mark_running`]); dropping it clears the mark.
@@ -175,6 +199,31 @@ impl Session {
     }
     pub fn seen_path(&self) -> PathBuf {
         self.state_dir().join("seen")
+    }
+    pub fn waiting_path(&self) -> PathBuf {
+        self.state_dir().join("waiting")
+    }
+
+    /// A tool call of this session waits for the person's yes: say so in `.state/waiting`, so any window (and any
+    /// program) can count what waits on the person. Cleared with [`Session::clear_waiting`].
+    pub fn mark_waiting(&self, w: &Waiting) {
+        if let Ok(raw) = serde_json::to_vec(w) {
+            let _ = std::fs::write(self.waiting_path(), raw);
+        }
+    }
+
+    pub fn clear_waiting(&self) {
+        let _ = std::fs::remove_file(self.waiting_path());
+    }
+
+    /// The tool call waiting for the person, if one is. A mark left by a program that stopped doesn't count: the
+    /// session must also be running (see [`Session::is_running`]).
+    pub fn waiting(&self) -> Option<Waiting> {
+        let raw = std::fs::read(self.waiting_path()).ok()?;
+        if !self.is_running() {
+            return None;
+        }
+        serde_json::from_slice(&raw).ok()
     }
 
     /// Mark the session as running until the returned guard is dropped: `.state/running` is written and held under an
@@ -333,6 +382,9 @@ impl Session {
             meter: Meter { cost_known: true, ..Meter::default() },
             transcript_edits: 0,
             memory: Vec::new(),
+            // A fork of a thread is a session of its own: it reports to no one.
+            thread_of: None,
+            last_reply: None,
             ..old
         };
         s.save_meta(&meta)?;

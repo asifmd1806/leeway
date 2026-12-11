@@ -28,6 +28,7 @@ import type { PanelInfo } from "@/lib/types";
 import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, useApp } from "@/store/app";
 import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
+import { WaitingRailButton } from "./Threads";
 import { macLights } from "./WindowButtons";
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
@@ -67,7 +68,7 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat) and a new one, Projects, Scheduled, Plugins and skills, then the open session's views (Files, Terminal and
+// chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's views (Files, Terminal and
 // its workbench's panels); theme and
 // Settings at the foot.
 export function Rail() {
@@ -103,6 +104,7 @@ export function Rail() {
         <RailButton label="Plugins and skills" active={page === "extensions"} onClick={() => railPage("extensions")}>
           <Puzzle />
         </RailButton>
+        <WaitingRailButton />
         {!!items.length && <div aria-hidden className="my-1.5 w-[22px] shrink-0 border-t border-border" />}
         {items.map((k) => {
           const Icon = k.panel ? panelIcon(k.panel) : LayoutPanelLeft;

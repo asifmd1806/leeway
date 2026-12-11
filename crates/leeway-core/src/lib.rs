@@ -39,6 +39,7 @@ pub mod spend;
 pub mod subagent;
 pub mod suggest;
 pub mod testing;
+pub mod thread;
 pub mod title;
 pub mod tool;
 pub mod undo;

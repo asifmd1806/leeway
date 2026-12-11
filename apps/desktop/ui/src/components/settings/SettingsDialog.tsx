@@ -190,13 +190,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           {!own && (
             <>
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">
-                {error ? (
-                  <span className="text-text">{error}</span>
-                ) : dirty ? (
-                  "You have changes that aren't saved."
-                ) : (
-                  "Keys, providers, installs and sign-ins are saved as you make them."
-                )}
+                {error ? <span className="text-text">{error}</span> : dirty ? "You have changes that aren't saved." : null}
               </span>
               <Button onClick={onClose}>Cancel</Button>
               <Button variant="primary" type="submit">

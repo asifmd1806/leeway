@@ -1,9 +1,9 @@
 // A project's settings: the MCP servers its sessions connect to and the plugins its sessions load, beside the ones
 // every session gets. Changes are saved at once and reach the project's next session, and a resumed one.
 import { MoreHorizontal, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
-import { PluginBrowser } from "@/components/plugins/PluginBrowser";
+import { PluginBrowser, type BuiltIn } from "@/components/plugins/PluginBrowser";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
@@ -38,10 +38,20 @@ export function ProjectSettingsDialog() {
             { value: "plugins", label: "Plugins" },
           ]}
         />
-        {tab === "mcp" ? <McpServers projectId={id} /> : <PluginBrowser key={id} projectId={id} />}
+        {tab === "mcp" ? <McpServers projectId={id} /> : <ProjectPlugins projectId={id} />}
       </div>
     </Dialog>
   );
+}
+
+// Leeway's own plugins are on or off for every project (Settings > Plugins), so here they're shown only.
+function ProjectPlugins({ projectId }: { projectId: string }) {
+  const info = useApp((s) => s.info);
+  const builtIns = useMemo<BuiltIn[]>(() => {
+    const on = info?.settings.plugins || [];
+    return (info?.plugins || []).map((p) => ({ name: p.name, description: p.description, on: on.includes(p.name) }));
+  }, [info]);
+  return <PluginBrowser key={projectId} projectId={projectId} builtIns={builtIns} />;
 }
 
 // ---- MCP servers ----------------------------------------------------------------------------------------------------

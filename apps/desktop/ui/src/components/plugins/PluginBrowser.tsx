@@ -18,8 +18,8 @@ import { ask, refreshProjects, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { idOf, pmCall, type InstalledRow, type Listing, type MarketData, type MarketRow, type Report, type Summary } from "./market";
 
-// A plugin built into Leeway, switched on or off with the settings form.
-export type BuiltIn = { name: string; description: string; on: boolean; toggle: () => void };
+// A plugin built into Leeway, switched on or off with the settings form (no `toggle`: shown only, in a project).
+export type BuiltIn = { name: string; description: string; on: boolean; toggle?: () => void };
 
 type Item = {
   key: string;
@@ -236,7 +236,7 @@ function Action({
   install: (spec: string) => void;
   run: Run;
 }) {
-  if (it.builtIn) return <Switch on={it.builtIn.on} onChange={it.builtIn.toggle} label={`${it.name} on`} />;
+  if (it.builtIn) return <BuiltInState b={it.builtIn} />;
   const r = it.installed;
   if (projectId) {
     if (ours) return <Tag>Installed</Tag>;
@@ -306,7 +306,7 @@ function Details({
   const removeHere = () => r && projectId && void run(() => pmCall("remove_from_project", { id: r.id, project: projectId }), `Removed ${r.id} from ${project?.name || "the project"}.`);
 
   const actions: ReactNode = it.builtIn ? (
-    <Switch on={it.builtIn.on} onChange={it.builtIn.toggle} label={`${it.name} on`} />
+    <BuiltInState b={it.builtIn} />
   ) : projectId ? (
     ours ? (
       <Button disabled={busy} onClick={removeHere}>
@@ -397,6 +397,11 @@ function Details({
       </div>
     </Dialog>
   );
+}
+
+function BuiltInState({ b }: { b: BuiltIn }) {
+  if (b.toggle) return <Switch on={b.on} onChange={b.toggle} label={`${b.name} on`} />;
+  return b.on ? <Tag>All projects</Tag> : <span className="text-[12px] text-text-3">Off</span>;
 }
 
 function Part({ title, items }: { title: string; items?: string[] }) {

@@ -9,7 +9,7 @@
 //!   ([`embed`]), so "open a bug" finds `create_issue`.
 //!
 //! The match score is `0.7 × meaning + 0.3 × words`, or the words score alone while the model is off or not yet
-//! downloaded. Only tools whose score reaches the threshold (`tool_search_threshold`, 0.45 unless set) are returned;
+//! downloaded. Only tools whose score reaches the threshold (`tool_search_threshold`, 0.4 unless set) are returned;
 //! with none, the answer is "No tool found".
 //!
 //! In a session the model calls `search_tools`, which searches that session's own tools. `leeway tools search WORDS`
@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 /// The search tool's name.
 pub const NAME: &str = "search_tools";
 /// The default match threshold.
-pub const DEFAULT_THRESHOLD: f32 = 0.45;
+pub const DEFAULT_THRESHOLD: f32 = 0.4;
 /// How much of the score is meaning when the model is in use; the rest is words.
 const MEANING_WEIGHT: f32 = 0.7;
 

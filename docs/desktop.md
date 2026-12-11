@@ -276,18 +276,22 @@ files they list.
 
 ## Workbenches
 
-**Settings > Workbenches** lists the [workbenches](workbenches.md) that ship with Leeway (Dev and Protein) and any
+**Settings > Workbenches** lists the [workbenches](workbenches.md) that ship with Leeway (Dev and Research) and any
 you have installed, one line each. None is installed until you install it. Install and Uninstall are on each line;
 `leeway workbench install ./folder` installs your own. Installing one turns it on nowhere: a project picks one installed workbench, or none, in
 its New project dialog (**Workbench**), and the project's sessions get it. The pick can't be changed later: the Edit
 dialog and the project page only show it. A chat with no project gets no workbench, so none of a workbench's tools,
 skills or instructions.
 
+Each installed workbench that ships an MCP server gets its own section in Settings, under Workbenches. **Settings >
+Research** has alphaXiv's **API key** (Save, or Remove once one is kept), with a link to alphaXiv's page on getting
+one. The key serves every project that picks Research.
+
 The side panel button at the right of the title bar shows or hides the side panel on the right of the session. Every
 session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down
 the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file)
-and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Protein's
-Structure and Jobs. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
+and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Research's
+Library, Experiments and Papers. The maximise button in the panel's bar hides the chat so the panel fills the window. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
 own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when the panel opens, after each tool call
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
 that session so the workbench shows at once; sessions with messages keep what they started with.

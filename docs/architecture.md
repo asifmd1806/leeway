@@ -38,7 +38,7 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 | `leeway-host` | `crates/leeway-host` | Where things run: this computer or another one over SSH (`Host`, `Place`). Commands, file reads, writes and listings in a folder, and terminals in a PTY (feature `pty`). Used by the app's terminals; see [Hosts](hosts.md). |
 | `leeway-workbench` | `crates/leeway-workbench` | The `Workbench` trait every workbench implements, the views its panels fill (`view`), folder workbenches (`folder`) and the `Catalog` that installs, lists and loads workbenches. See [Workbenches](workbenches.md). |
 | `leeway-workbench-shared` | `crates/leeway-workbench-shared` | The backend of the Files view every session's side panel has (`files`). |
-| `leeway-workbench-dev`, `leeway-workbench-protein` | `workbenches/dev`, `workbenches/protein` | The Dev and Protein workbenches. |
+| `leeway-workbench-dev`, `leeway-workbench-research`, `leeway-workbench-protein` | `workbenches/dev`, `workbenches/research`, `workbenches/protein` | The Dev and Research workbenches, and the paused Protein one. |
 | `leeway-app` | `crates/leeway-app` | The backend behind the desktop and web windows (sessions on threads, settings, keys, sign-in) and the local web server. |
 | `leeway-cli` | `crates/leeway-cli` | The `leeway` binary: flags, the full-screen and line-by-line interactive modes, headless and JSON output, `login`, `serve`, `acp`, and the CLI's plugin `catalog()`. |
 | `leeway-plugin-example` | `plugins/leeway-plugin-example` | An example plugin that uses every extension point. |

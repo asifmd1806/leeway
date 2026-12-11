@@ -45,7 +45,7 @@ functions with their own unit tests.
 | Undo and compaction | `crates/leeway-core/src/{undo,compaction}.rs` |
 | Plugin folders | `crates/leeway-core/src/manifest.rs` |
 | Workbenches: the trait, views and installing | `crates/leeway-workbench` |
-| The Dev and Protein workbenches | `workbenches/dev`, `workbenches/protein` |
+| The Dev and Research workbenches (and the paused Protein one) | `workbenches/dev`, `workbenches/research`, `workbenches/protein` |
 | MCP client | `crates/leeway-mcp` |
 | CLI flags and output | `crates/leeway-cli/src/main.rs`, the full-screen view in `tui.rs`, ACP in `acp.rs` |
 | The desktop and web apps | `crates/leeway-app` and `apps/desktop` (see [Desktop and web apps](desktop.md#how-its-built)) |

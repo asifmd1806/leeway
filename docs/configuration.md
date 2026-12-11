@@ -155,6 +155,10 @@ A remote server either takes credentials you give it, or a sign-in:
   `leeway mcp login NAME`, or press Sign in next to it under MCP servers in a project's settings in the desktop or
   web app.
   Your browser opens on the server's own sign-in page; nothing is asked for in Leeway itself.
+- **An API key, instead of a sign-in.** For a server that also takes keys (such as alphaXiv), `leeway mcp key NAME`
+  keeps one, read from standard input, or paste it under API key in the workbench's own section of Settings. It is
+  kept, encrypted, with the sign-ins and sent as `Authorization: Bearer`; a kept key is used ahead of a sign-in, and signing in
+  again forgets it.
 
 What Leeway does for a sign-in, following the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization):
 it reads the server's protected resource metadata (from the `WWW-Authenticate` challenge, or the well-known
@@ -165,11 +169,11 @@ authorization code flow and PKCE (S256; a server that does not offer S256 is ref
 it falls back to `/authorize`, `/token` and `/register` at the server's own address. The redirect goes to
 `http://127.0.0.1:PORT/auth/callback` on this computer.
 
-Sign-ins are kept in `~/.leeway/auth/mcp.json`, readable only by you, keyed by the server's URL. Leeway sends the
+Sign-ins are kept in `~/.leeway/auth/mcp.json`, encrypted and readable only by you (see [security](security.md#where-keys-are-kept)), keyed by the server's URL. Leeway sends the
 access token only to that server, renews it with the refresh token before it runs out or when the server rejects
 it, and, if the server answers `403 insufficient_scope`, asks for the wider scope at the next sign-in.
 `leeway mcp logout NAME` (or Sign out in the app) revokes the tokens where the server supports revocation and
-forgets them.
+forgets them, along with any API key.
 
 `oauth` sets the sign-in by hand, for servers that need it; every field is optional:
 

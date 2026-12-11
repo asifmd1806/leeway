@@ -101,6 +101,9 @@ pub struct Config {
     pub subagents: bool,
     /// Give the model the `review_comments` tool in a git repository, to answer review comments on diffs.
     pub review_comments: bool,
+    /// The sandbox the model's commands run in (see [`crate::sandbox`]). The one in Leeway's own config.json is read
+    /// before every command, so it wins over a session's.
+    pub sandbox: leeway_sandbox::Policy,
     /// Everything else: settings read by plugins.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -146,6 +149,7 @@ impl Default for Config {
             model_tiers: crate::catalog::ModelTiers::default(),
             subagents: true,
             review_comments: true,
+            sandbox: leeway_sandbox::Policy::default(),
             extra: Map::new(),
         }
     }

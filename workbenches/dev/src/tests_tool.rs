@@ -6,7 +6,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -170,6 +170,10 @@ impl Tool for RunTests {
         }
     }
 
+    fn runs_commands(&self) -> bool {
+        true
+    }
+
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let given = args.get("command").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
         let Some(command) = given.map(str::to_string).or_else(|| detect(ctx.workdir)) else {
@@ -233,6 +237,7 @@ impl Tool for RunTests {
             format!("{first}\n…[{} characters cut; full output: {full}]…\n{last}", total - 9000)
         };
         let text = format!("{head}\n\n{}", body.trim_end());
+        let text = leeway_core::sandbox::with_notes(ctx, &command, text, !ok);
         if ok {
             Ok(text)
         } else {
@@ -248,14 +253,11 @@ fn run(command: &str, timeout_s: u64, ctx: &ToolContext<'_>) -> Result<(i64, Str
     }
     let file = std::fs::File::create(&ctx.output_path).map_err(|e| format!("run_tests: cannot open the output file: {e}"))?;
     let mut cmd = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(command);
-        c
+        leeway_core::sandbox::command(ctx, "cmd", ["/C", command])
     } else {
-        let mut c = Command::new("sh");
-        c.arg("-c").arg(command);
-        c
+        leeway_core::sandbox::command(ctx, "sh", ["-c", command])
     };
+    cmd.envs(leeway_core::sandbox::env_vars(ctx));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -379,6 +381,7 @@ mod tests {
                 cancel: Arc::new(AtomicBool::new(false)),
                 env: ToolEnv::default(),
                 budget: Default::default(),
+                sandbox: None,
             };
             RunTests.call(&args, &ctx)
         };

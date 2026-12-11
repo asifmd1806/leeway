@@ -30,6 +30,9 @@ pub struct ToolContext<'a> {
     /// The session's spending, for tools that call models themselves (subagents): its book and limits, and where
     /// to leave what they spent so the session counts it.
     pub budget: Budget,
+    /// The sandbox programs the tool starts run in (see [`crate::sandbox`]); None runs them as the person, with no
+    /// limits (the sandbox is off, or the person let this one call leave it).
+    pub sandbox: Option<crate::sandbox::Confine>,
 }
 
 /// What a tool that makes model calls of its own needs to stay inside the session's spend limits, and to have its
@@ -104,6 +107,12 @@ pub trait Tool: Send + Sync {
     /// Only displays read it (the activity panel counts MCP tools apart from the others).
     fn mcp_server(&self) -> Option<String> {
         None
+    }
+    /// Whether the tool starts programs the model chose (bash, plugin command tools). The agent runs those in the
+    /// sandbox and hands it to the tool as [`ToolContext::sandbox`]; the tool starts them with
+    /// [`crate::sandbox::command`].
+    fn runs_commands(&self) -> bool {
+        false
     }
 }
 

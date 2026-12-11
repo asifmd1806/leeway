@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
 import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, OTHER, sessionOf } from "@/lib/appearance";
-import type { AppInfo, Appearance, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
+import type { AppInfo, Appearance, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -45,6 +45,17 @@ export const schema = z.object({
   tier_deep_effort: z.enum(["", "low", "medium", "high"]),
   // Whether a tier was set when the dialog opened (so clearing them all is saved, not ignored).
   tiers_were_set: z.boolean(),
+  // Settings > Sandbox. The lists are one path per line.
+  sb_on: z.boolean(),
+  sb_preset: z.enum(["workspace", "read-only", "custom"]),
+  sb_write: z.string(),
+  sb_deny_write: z.string(),
+  sb_deny_read: z.string(),
+  sb_net: z.enum(["off", "all"]),
+  sb_escape: z.enum(["ask", "never"]),
+  sb_unavailable: z.enum(["ask", "refuse"]),
+  // config.json had a sandbox setting when the dialog opened (if not, and it stays off, none is written).
+  sb_was_set: z.boolean(),
 });
 
 export const TIERS: { id: TierName; label: string; help: string }[] = [
@@ -80,6 +91,54 @@ export function spendFrom(f: Partial<Form>): SpendLimits {
 }
 
 const archive = (n: number | undefined): Form["archive"] => (["7", "30", "90"].includes(String(n)) ? (String(n) as Form["archive"]) : "0");
+
+const EMPTY_FILES: SandboxFiles = { deny_read: [], write: [], deny_write: [] };
+
+// The folder lists a preset fills in, from what the backend says they are.
+export function presetFiles(info: SandboxInfo | undefined, preset: Form["sb_preset"]): SandboxFiles | null {
+  if (preset === "workspace") return info?.workspace ?? EMPTY_FILES;
+  if (preset === "read-only") return info?.read_only ?? EMPTY_FILES;
+  return null;
+}
+
+export const presetNet = (preset: Form["sb_preset"]): Form["sb_net"] | null => (preset === "workspace" ? "all" : preset === "read-only" ? "off" : null);
+
+const lines = (v: string[] | undefined) => (v || []).join("\n");
+const unlines = (v: string | undefined) =>
+  (v || "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_write" | "sb_deny_write" | "sb_deny_read" | "sb_net" | "sb_escape" | "sb_unavailable" | "sb_was_set"> {
+  const p = info.settings.sandbox;
+  const preset = p?.preset === "read-only" || p?.preset === "custom" ? p.preset : "workspace";
+  const files = presetFiles(info.sandbox, preset) ?? { ...(info.sandbox?.workspace ?? EMPTY_FILES), ...p?.filesystem };
+  return {
+    sb_on: !!p?.enabled,
+    sb_preset: preset,
+    sb_write: lines(files.write),
+    sb_deny_write: lines(files.deny_write),
+    sb_deny_read: lines(files.deny_read),
+    sb_net: presetNet(preset) ?? (p?.network?.mode === "off" ? "off" : "all"),
+    sb_escape: p?.escape === "never" ? "never" : "ask",
+    sb_unavailable: p?.if_unavailable === "refuse" ? "refuse" : "ask",
+    sb_was_set: !!info.sandbox?.set,
+  };
+}
+
+// The policy to save, or null to leave config.json without one (it was never set and is still off).
+export function sandboxFrom(f: Form): SandboxPolicy | null {
+  if (!f.sb_was_set && !f.sb_on) return null;
+  return {
+    enabled: f.sb_on,
+    preset: f.sb_preset,
+    filesystem: { write: unlines(f.sb_write), deny_write: unlines(f.sb_deny_write), deny_read: unlines(f.sb_deny_read) },
+    network: { mode: f.sb_net },
+    escape: f.sb_escape,
+    if_unavailable: f.sb_unavailable,
+  };
+}
 
 export function fromInfo(info: AppInfo): Form {
   const s = info.settings;
@@ -130,6 +189,7 @@ export function fromInfo(info: AppInfo): Form {
     tier_deep: deep,
     tier_deep_effort: deepE,
     tiers_were_set: !!(fast || standard || deep),
+    ...sandboxFields(info),
   };
 }
 
@@ -194,6 +254,7 @@ export function toSettings(saved: Settings, f: Form): Settings {
     appearance: lookFrom(f),
     session: { ...sessionOf(saved.session), ...sessionFrom(f) },
     model_tiers: tiersFrom(saved, f),
+    sandbox: sandboxFrom(f),
   };
 }
 

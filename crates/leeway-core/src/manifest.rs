@@ -41,7 +41,7 @@ use serde_json::{json, Map, Value};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -295,26 +295,20 @@ impl Tool for CommandTool {
         self.spec.clone()
     }
 
+    fn runs_commands(&self) -> bool {
+        true
+    }
+
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let name = &self.spec.name;
         let input = if args.is_object() { args.to_string() } else { "{}".to_string() };
-        let mut cmd = match &self.command {
-            Run::Direct(parts) => {
-                let mut c = Command::new(crate::util::program(&parts[0]));
-                c.args(&parts[1..]);
-                c
-            }
-            Run::Shell(s) if cfg!(windows) => {
-                let mut c = Command::new("cmd");
-                c.arg("/C").arg(s);
-                c
-            }
-            Run::Shell(s) => {
-                let mut c = Command::new("sh");
-                c.arg("-c").arg(s);
-                c
-            }
+        let (program, cmd_args): (String, Vec<String>) = match &self.command {
+            Run::Direct(parts) => (crate::util::program(&parts[0]), parts[1..].to_vec()),
+            Run::Shell(s) if cfg!(windows) => ("cmd".into(), vec!["/C".into(), s.clone()]),
+            Run::Shell(s) => ("sh".into(), vec!["-c".into(), s.clone()]),
         };
+        let mut cmd = crate::sandbox::command(ctx, &program, &cmd_args);
+        cmd.envs(crate::sandbox::env_vars(ctx));
         if let Some(parent) = ctx.output_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -375,12 +369,14 @@ impl Tool for CommandTool {
         let text = String::from_utf8_lossy(&raw);
         let shown = crate::util::truncate_middle(text.trim_end(), ctx.config.tool_output_max_chars, None);
         let rc = status.and_then(|s| s.code()).unwrap_or(-1);
+        let what = format!("{program} {}", cmd_args.join(" "));
         if killed {
-            Err(format!("{shown}\n[killed after {}s timeout]", self.timeout_s).trim_start().to_string())
+            let text = format!("{shown}\n[killed after {}s timeout]", self.timeout_s).trim_start().to_string();
+            Err(crate::sandbox::with_notes(ctx, &what, text, true))
         } else if rc != 0 {
-            Err(format!("{shown}\n[exit {rc}]").trim_start().to_string())
+            Err(crate::sandbox::with_notes(ctx, &what, format!("{shown}\n[exit {rc}]").trim_start().to_string(), true))
         } else {
-            Ok(shown)
+            Ok(crate::sandbox::with_notes(ctx, &what, shown, false))
         }
     }
 }
@@ -446,6 +442,7 @@ mod tests {
             cancel: Arc::new(AtomicBool::new(false)),
             env: Default::default(),
             budget: Default::default(),
+            sandbox: None,
         };
         let tool = |n: &str| r.tools().iter().find(|t| t.spec().name == n).unwrap().clone();
         // stdin carries the arguments
@@ -476,6 +473,7 @@ mod tests {
             cancel: cancel.clone(),
             env: Default::default(),
             budget: Default::default(),
+            sandbox: None,
         };
         let t0 = Instant::now();
         assert_eq!(tools[1].call(&json!({}), &ctx), Err("[killed after 1s timeout]".into()));

@@ -1,0 +1,13 @@
+[package]
+name = "leeway-sandbox"
+description = "Operating-system sandbox for the commands the Leeway agent harness runs: macOS Seatbelt and Linux bubblewrap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

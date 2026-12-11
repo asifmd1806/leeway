@@ -12,6 +12,7 @@ serde_json.workspace = true
 base64.workspace = true
 libc.workspace = true
 leeway-host.workspace = true
+leeway-sandbox.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -205,11 +205,18 @@ function notRunWhy(t: ToolItem): string | null {
   return out.startsWith(head) ? out.slice(head.length).split("\n")[0] : t.declined ? "you declined it" : null;
 }
 
+// The sandbox stopped part of what the call did (its output ends with "[sandbox] blocked:" notes).
+const blocked = (t: ToolItem) => !!t.done && /(^|\n)\[sandbox\] blocked:/.test(t.output || "");
+
+// A question from the sandbox rather than from Auto-approve's check.
+const sandboxAsk = (reason: string | null | undefined) => !!reason && /^(It asks to run outside the sandbox|The sandbox can't start here)/.test(reason);
+
 function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boolean } {
   if (t.waiting) return { text: "waiting for you" };
   if (t.declined && !t.done) return { text: "declined" };
   if (!t.done) return { text: "running", running: true };
   if (notRunWhy(t) !== null) return { text: "not run" };
+  if (blocked(t)) return { text: "blocked by the sandbox", fail: true };
   if (!t.ok) return { text: "failed", fail: true };
   const lines = (t.output || "").split("\n").length;
   return { text: `${lines} line${lines === 1 ? "" : "s"}` };
@@ -259,8 +266,10 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
       {tool.waiting && (
         <div className="flex items-center gap-2 border-t border-border bg-surface px-3 py-2.5">
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="font-semibold">Run this?</span>
-            {tool.reason && <span className="text-[12px] text-text-3">Auto-approve’s check asks you: {tool.reason}</span>}
+            <span className="font-semibold">{sandboxAsk(tool.reason) ? "Run this without the sandbox?" : "Run this?"}</span>
+            {tool.reason && (
+              <span className="text-[12px] text-text-3">{sandboxAsk(tool.reason) ? tool.reason : `Auto-approve’s check asks you: ${tool.reason}`}</span>
+            )}
           </span>
           <Button onClick={() => void answerApproval(tool.id, false)}>Decline</Button>
           <Button ref={allow} variant="primary" onClick={() => void answerApproval(tool.id, true)}>
@@ -299,9 +308,10 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
   const waiting = tools.some((t) => t.waiting);
   const done = tools.filter((t) => t.done);
   const failed = done.filter((t) => !t.ok && notRunWhy(t) === null).length;
+  const sandboxed = done.filter(blocked).length;
   const why = done.map(notRunWhy).find((w) => w !== null);
   const label = done.length ? summarize(done) : waiting ? "Asking to run" : "Running";
-  const state = waiting ? { text: "waiting for you" } : live ? { text: "running", running: true } : failed ? { text: `${failed} failed`, fail: true } : { text: "" };
+  const state = waiting ? { text: "waiting for you" } : live ? { text: "running", running: true } : sandboxed ? { text: `${sandboxed} blocked by the sandbox`, fail: true } : failed ? { text: `${failed} failed`, fail: true } : { text: "" };
   const shown = open || waiting;
   return (
     <div className="font-ui text-[13px] leading-[1.45]">

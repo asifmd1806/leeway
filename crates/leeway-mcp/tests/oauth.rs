@@ -231,6 +231,7 @@ fn call_echo(c: &leeway_mcp::Connected) -> Result<String, String> {
         cancel: Arc::new(AtomicBool::new(false)),
         env: Default::default(),
         budget: Default::default(),
+        sandbox: None,
     };
     c.tools[0].call(&json!({}), &ctx)
 }

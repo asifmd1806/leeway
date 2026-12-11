@@ -467,7 +467,7 @@ function Context({ a }: { a: Report }) {
         <PieceList title="MCP tools" items={c.mcp_tools} none="No MCP tools are offered as tools." />
         <PieceList title="Skills" items={c.skills} none="No skills were listed." />
         <PieceList title="System tools" items={c.system_tools} none="No tools." />
-        <PieceList title="Custom agents" items={c.custom_agents} none="Leeway has no custom agents yet." />
+        <PieceList title="Agents" items={c.custom_agents} none="No agents." />
       </div>
       <Foot>Sizes are estimates, at about four characters a token.</Foot>
     </>

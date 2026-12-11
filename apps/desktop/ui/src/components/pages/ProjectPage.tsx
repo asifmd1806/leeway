@@ -11,11 +11,13 @@ import { ago, folderLabel, plural } from "@/lib/format";
 import type { Catalog, Project, SessionRow } from "@/lib/types";
 import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
 import { BackButton, BackToChat } from "./common";
+import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
+import { ContextCard, MemoryCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 
 type Which = "active" | "archived" | "all";
-type Show = "chats" | "artifacts";
+type Show = "chats" | "artifacts" | "agents" | "skills" | "plugins" | "memory";
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
 // One project: its chats as a list (search, select, archive, delete) or the files they kept (Artifacts), and its
@@ -91,12 +93,26 @@ export function ProjectPage({ p }: { p: Project }) {
           options={[
             { value: "chats", label: "Chats" },
             { value: "artifacts", label: "Artifacts" },
+            { value: "agents", label: "Agents" },
+            { value: "skills", label: "Skills" },
+            { value: "plugins", label: "Plugins" },
+            { value: "memory", label: "Memory" },
           ]}
         />
 
         <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[900px]:grid-cols-1">
           {show === "artifacts" ? (
             <ProjectArtifacts p={p} />
+          ) : show !== "chats" && p.offline ? (
+            <p className="m-0 text-[13px] text-text-3">{`Shows when ${p.workdir.kind === "ssh" ? p.workdir.host : "its computer"} connects.`}</p>
+          ) : show === "agents" ? (
+            <ProjectAgents p={p} />
+          ) : show === "skills" ? (
+            <ProjectSkills p={p} />
+          ) : show === "plugins" ? (
+            <ProjectPlugins p={p} />
+          ) : show === "memory" ? (
+            <ProjectMemoryTab p={p} />
           ) : (
             <section aria-label="Chats" className="flex min-w-0 flex-col gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -195,7 +211,15 @@ export function ProjectPage({ p }: { p: Project }) {
             </section>
           )}
 
-          <Details p={p} section={section?.name} />
+          <div className="flex min-w-0 flex-col gap-4 max-[900px]:order-first">
+            <Details p={p} section={section?.name} />
+            {p.workdir.kind !== "ssh" && (
+              <>
+                <ContextCard p={p} />
+                <MemoryCard p={p} onAll={() => setShow("memory")} />
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -294,7 +318,7 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
 function Details({ p, section }: { p: Project; section?: string }) {
   const wd = folderLabel(p.workdir);
   return (
-    <aside aria-label="Project details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
+    <aside aria-label="Project details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5">
       <div className="flex items-center">
         <Caption>Details</Caption>
         <span className="flex-1" />

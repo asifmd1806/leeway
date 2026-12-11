@@ -195,7 +195,8 @@ pub struct ContextReport {
     pub mcp_tools: Vec<Piece>,
     pub memory_files: Vec<Piece>,
     pub skills: Vec<Piece>,
-    /// Leeway has no custom agents (named subagent roles) yet; always empty, kept so displays can show the row when it does.
+    /// The agents the `subagent` tool offers by name (see [`crate::agents`]), each with what its line in the tool's
+    /// description takes.
     pub custom_agents: Vec<Piece>,
 }
 
@@ -477,7 +478,18 @@ pub fn build(inp: Inputs<'_>) -> Activity {
             mcp_tools,
             memory_files,
             skills,
-            custom_agents: vec![],
+            custom_agents: if inp.config.subagents {
+                crate::agents::load(inp.workdir, inp.config.load_project_files)
+                    .into_iter()
+                    .map(|a| Piece {
+                        tokens: estimate_tokens(&format!("{} ({})", a.name, a.description)),
+                        name: a.name,
+                        detail: Some(a.path.display().to_string()),
+                    })
+                    .collect()
+            } else {
+                vec![]
+            },
         },
         note: None,
     }

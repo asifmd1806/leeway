@@ -147,6 +147,9 @@ pub struct Project {
     /// The section it is filed under in the sidebar, by id; None: no section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// The model its new chats start on, as `provider/model`; None: the one in the person's settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub created: f64,
     pub updated: f64,
 }
@@ -198,6 +201,9 @@ pub struct Edit {
     /// Left out: unchanged; `null`: no section; a section's id or name: that section.
     #[serde(default, deserialize_with = "present")]
     pub section: Option<Option<String>>,
+    /// Left out: unchanged; `null` or blank: the settings' model; `provider/model`: that model.
+    #[serde(default, deserialize_with = "present")]
+    pub model: Option<Option<String>>,
 }
 
 /// A field that may be `null`: given (even as `null`) is `Some`, left out is `None`.
@@ -342,6 +348,7 @@ impl Projects {
             archived: false,
             workbench,
             section,
+            model: None,
             created: t,
             updated: t,
         };
@@ -377,7 +384,21 @@ impl Projects {
             Some(_) => Some(None),
             None => None,
         };
+        let model = match edit.model {
+            Some(Some(m)) if !m.trim().is_empty() => {
+                let m = m.trim();
+                if !m.split_once('/').is_some_and(|(p, n)| !p.trim().is_empty() && !n.trim().is_empty()) {
+                    anyhow::bail!("{m:?} is not provider/model");
+                }
+                Some(Some(m.to_string()))
+            }
+            Some(_) => Some(None),
+            None => None,
+        };
         let p = &mut self.projects[i];
+        if let Some(m) = model {
+            p.model = m;
+        }
         if let Some(n) = name {
             p.name = n;
         }

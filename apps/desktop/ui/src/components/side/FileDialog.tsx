@@ -19,6 +19,11 @@ export interface OpenFile {
   facts?: string; // a short line: kind, size, what this session did to it
   text?: string | null; // the text the report carried
   memory?: string; // the file's path inside the memory folder: read it whole
+  // A file another page shows (the project page's memory and instruction files): read and saved through these
+  // instead of the open session's activity report.
+  read?: () => Promise<string>;
+  write?: (text: string) => Promise<void>;
+  editNow?: boolean; // open with the text being edited (a new file)
 }
 
 // The panel's small copy and open buttons, at the size of the dialog's other buttons.
@@ -41,15 +46,15 @@ export function FileDialog({ file: live, onClose }: { file: OpenFile | null; onC
 }
 
 function Body({ file }: { file: OpenFile }) {
-  const [text, setText] = useState<string | null>(file.memory ? null : file.text ?? null);
+  const [text, setText] = useState<string | null>(file.memory || file.read ? null : file.text ?? null);
   const [error, setError] = useState("");
   // The text being edited, or null while the preview shows.
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(file.editNow ? file.text ?? "" : null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    if (!file.memory) return;
+    if (!file.memory && !file.read) return;
     let live = true;
-    invoke<string>("memory_file", { path: file.memory })
+    (file.read ? file.read() : invoke<string>("memory_file", { path: file.memory }))
       .then((t) => live && setText(t))
       .catch((e) => {
         if (!live) return;
@@ -74,11 +79,14 @@ function Body({ file }: { file: OpenFile }) {
     if (draft == null || saving) return;
     setSaving(true);
     try {
-      await invoke("save_activity_file", file.memory ? { memory: file.memory, text: draft } : { path: file.path, text: draft });
+      if (file.write) await file.write(draft);
+      else await invoke("save_activity_file", file.memory ? { memory: file.memory, text: draft } : { path: file.path, text: draft });
       setText(draft);
       setDraft(null);
       setError("");
-      if (file.memory) {
+      if (file.write) {
+        toast("Saved.", 1800);
+      } else if (file.memory) {
         void refreshActivity();
         toast("Saved.", 1800);
       } else {

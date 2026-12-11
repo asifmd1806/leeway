@@ -408,6 +408,13 @@ async fn plugin_market(backend: State<'_, Backend>, action: String, args: Option
     backend.plugin_market(&action, args.unwrap_or(Value::Null))
 }
 
+/// A project's page beyond its chats: agents and their runs, skills, plugins, memory and context (see
+/// `Backend::project_page` for the actions).
+#[tauri::command]
+async fn project_page(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.project_page(&action, args.unwrap_or(Value::Null))
+}
+
 /// The Scheduled page: recurring sessions (see `Backend::schedules` for the actions).
 #[tauri::command]
 async fn schedules(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
@@ -694,6 +701,7 @@ fn main() {
             workbench_panel,
             files,
             artifacts,
+            project_page,
             open_artifact,
             plugin_market,
             schedules,

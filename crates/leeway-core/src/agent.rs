@@ -145,7 +145,7 @@ impl Agent {
         let meta = session.load_meta()?;
         let workdir = config.workdir.clone().unwrap_or_else(|| meta.cwd.clone());
         let pricing = model_details(&mut config);
-        install_subagent(&mut registry, &config);
+        install_subagent(&mut registry, &config, &workdir);
         crate::thread::install(&mut registry, &config, &meta);
         crate::plan::install(&mut registry, &config);
         crate::artifact::install(&mut registry, &config, &session.dir);
@@ -234,7 +234,7 @@ impl Agent {
             json!({"model": config.model, "provider": provider.name(), "reasoning_effort": config.reasoning_effort}),
         );
         self.pricing = model_details(&mut config);
-        install_subagent(&mut self.registry, &config);
+        install_subagent(&mut self.registry, &config, &self.workdir);
         crate::thread::install(&mut self.registry, &config, &self.meta);
         crate::plan::install(&mut self.registry, &config);
         crate::artifact::install(&mut self.registry, &config, &self.session.dir);
@@ -1491,14 +1491,14 @@ fn model_details(config: &mut Config) -> Option<Pricing> {
 
 /// Give the agent the `subagent` tool when `subagents` is on (built from the registry as it is, so subagents can't
 /// start their own), or take it away when it is off.
-fn install_subagent(registry: &mut Registry, config: &Config) {
+fn install_subagent(registry: &mut Registry, config: &Config, workdir: &Path) {
     registry.remove_tool(crate::subagent::NAME);
     if config.subagents {
         let mut base = registry.clone();
         for name in crate::thread::TOOLS {
             base.remove_tool(name);
         }
-        let tool = crate::subagent::SubagentTool::new(base, config);
+        let tool = crate::subagent::SubagentTool::new(base, config, workdir);
         registry.add_tool(Arc::new(tool));
     }
 }

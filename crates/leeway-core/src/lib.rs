@@ -14,6 +14,7 @@
 
 pub mod activity;
 pub mod agent;
+pub mod agents;
 pub mod artifact;
 pub mod bash;
 pub mod catalog;

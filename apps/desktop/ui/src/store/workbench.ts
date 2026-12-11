@@ -93,13 +93,16 @@ export const APP_BENCH: WorkbenchInfo = {
     { id: "files", title: "Files", view: "files" },
     { id: "artifacts", title: "Artifacts", view: "artifacts" },
     { id: "terminal", title: "Terminal", view: "terminal" },
+    { id: "schedules", title: "Scheduled tasks", view: "schedules" },
   ],
 };
 const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view }));
 
-// What a session's panel offers: the app's Files, Artifacts and Terminal, then its workbench's views.
+// What a session's panel offers: the app's Files, Artifacts and Terminal (and a project chat's scheduled tasks), then
+// its workbench's views.
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
-  return [...appKinds, ...benchKinds(session)];
+  const inProject = !!useApp.getState().projectId;
+  return [...appKinds.filter((k) => inProject || k.view !== "schedules"), ...benchKinds(session)];
 }
 
 function benchKinds(session: WorkbenchInfo[]): ViewKind[] {
@@ -294,7 +297,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["files", "artifacts", "review", "terminal"];
+export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {

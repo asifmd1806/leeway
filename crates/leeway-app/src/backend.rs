@@ -1976,8 +1976,17 @@ impl Backend {
     /// that is ready to use (its key is saved or in the environment, or the ChatGPT account is signed in). Cloud
     /// providers need their own settings, so they appear only from those lists. The session's own model comes first.
     pub fn model_choices(&self, provider: &str, model: &str, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices(Some(ModelChoice::new(provider, model)), cwd)
+    }
+
+    /// Only the models of providers the person set up, for an override such as a project's model.
+    pub fn configured_models(&self, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices(None, cwd)
+    }
+
+    fn choices(&self, own: Option<ModelChoice>, cwd: &Path) -> Vec<ModelChoice> {
         let s = DesktopSettings::load(&home());
-        let mut out = vec![ModelChoice::new(provider, model)];
+        let mut out: Vec<ModelChoice> = own.into_iter().collect();
         let Ok(cfg) = self.new_config(&s, cwd) else { return out };
         let Ok(probe) = (self.registry)(&cfg, cwd, Use::Probe) else { return out };
         let names = probe.provider_names();

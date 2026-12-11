@@ -263,7 +263,7 @@ export function ContextCard({ p }: { p: Project }) {
       </Card>
     );
   }
-  const options = [{ value: "", label: `Default (${data.settings_model})` }, ...data.models.filter((m) => m.value !== "").map((m) => ({ value: m.value, label: m.name ? `${m.name} (${m.value})` : m.value }))];
+  const options = [{ value: "", label: "Default" }, ...data.models.filter((m) => m.value !== "").map((m) => ({ value: m.value, label: m.name ? `${m.name} (${m.value})` : m.value }))];
   if (data.project_model && !options.some((o) => o.value === data.project_model)) options.push({ value: data.project_model, label: data.project_model });
   const agents = data.agents_md;
   const openAgents = () =>

@@ -191,7 +191,7 @@ impl Backend {
             "model": format!("{}/{}", cfg.provider, cfg.model),
             "project_model": p.model,
             "settings_model": format!("{}/{}", base.provider, base.model),
-            "models": self.model_choices(&base.provider, &base.model, dir),
+            "models": self.configured_models(dir),
             "activity": activity,
             "agents_md": file_facts(&agents_md),
             "claude_md": claude_md,

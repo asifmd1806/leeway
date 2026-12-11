@@ -652,10 +652,10 @@ Settings made in the app are kept in `~/.leeway/desktop.json`. The model setting
 `~/.leeway/config.json`, the way flags do in the CLI. A resumed session keeps the settings it was started with, and
 the model picked for it in the message box.
 
-An API key entered in the app is saved in `~/.leeway/desktop-keys.json`, readable only by your user, under the name
+An API key entered in the app is saved, encrypted, in `~/.leeway/desktop-keys.json` (see [security](security.md#where-keys-are-kept)), under the name
 of the variable it stands for (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or the one set in "Key variable"). The app
 hands keys to the providers in memory and never puts them in the environment, so commands the model runs can't
-read them. A key already set in the environment works too, and the Settings panel says where each key comes from.
+read them. A key already set in the environment works too, and the Settings panel says where each key comes from. A saved key wins over the environment's.
 
 ## How it's built
 

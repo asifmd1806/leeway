@@ -41,8 +41,8 @@ pub enum Transport {
     },
 }
 
-/// Replace `${NAME}` with the environment variable NAME, so secrets can stay out of config.json. `$${` is a literal
-/// `${`.
+/// Replace `${NAME}` with the key saved in Leeway under NAME, else the environment variable NAME, so secrets can stay
+/// out of config.json. `$${` is a literal `${`.
 pub fn expand_vars(s: &str) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = s;
@@ -57,10 +57,8 @@ pub fn expand_vars(s: &str) -> Result<String, String> {
         let after = &rest[i + 2..];
         let end = after.find('}').ok_or_else(|| format!("unclosed ${{ in {s:?}"))?;
         let name = &after[..end];
-        let v = std::env::var(name)
-            .ok()
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| format!("the environment variable {name} is not set"))?;
+        let v = leeway_providers::http::api_key(name)
+            .ok_or_else(|| format!("{name} is neither saved in Leeway nor set in the environment"))?;
         out.push_str(&v);
         rest = &after[end + 1..];
     }
@@ -110,8 +108,8 @@ impl ServerSpec {
             }
             let mut headers = expanded(pairs(v.get("headers"))).map_err(anyhow::Error::msg)?;
             if let Some(var) = v.get("bearer_token_env_var").and_then(Value::as_str) {
-                let token = std::env::var(var).ok().filter(|t| !t.trim().is_empty()).ok_or_else(|| {
-                    anyhow::anyhow!("the environment variable {var} (bearer_token_env_var) is not set")
+                let token = leeway_providers::http::api_key(var).ok_or_else(|| {
+                    anyhow::anyhow!("{var} (bearer_token_env_var) is neither saved in Leeway nor set in the environment")
                 })?;
                 headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
                 headers.push(("Authorization".into(), format!("Bearer {}", token.trim())));

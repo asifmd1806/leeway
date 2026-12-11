@@ -203,6 +203,8 @@ pub struct AppInfo {
     pub plugins: Vec<PluginInfo>,
     /// Status of every key the app knows about: `saved`, `environment` or `missing`.
     pub keys: BTreeMap<String, &'static str>,
+    /// Where saved keys and sign-ins are kept, and why they can't be read if they can't.
+    pub secrets: leeway_secrets::Status,
     /// The ChatGPT account, for the `chatgpt` provider.
     pub chatgpt: AccountInfo,
     /// The MCP servers a new session would use, and whether each is signed in.
@@ -584,6 +586,19 @@ pub struct Backend {
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
 /// Whether `provider` was set up in Leeway itself: its own key saved in Leeway's key store, or, for a plan, signed in.
 /// The bare Chat Completions provider shares OpenAI's key, so that key adds only OpenAI.
+/// Encrypt the credentials files an older version left in the clear. Where there's no place for the key yet (no
+/// keychain, nothing picked), they stay as they are and are still read, and Settings asks where to keep them.
+pub fn migrate_secrets() {
+    match leeway_secrets::Vault::here().migrate() {
+        Ok(moved) if !moved.is_empty() => {
+            let names: Vec<String> = moved.iter().map(|p| p.display().to_string()).collect();
+            eprintln!("leeway: encrypted the saved keys and sign-ins in {}", names.join(", "));
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("leeway: saved keys are still unencrypted: {e}"),
+    }
+}
+
 fn set_up_here(probe: &Registry, keys: &KeyStore, provider: &str, signed_in: bool) -> bool {
     if auth_of(probe, provider) == "account" {
         return signed_in;
@@ -744,6 +759,7 @@ impl Backend {
     /// A backend whose sessions use `registry`, offering `plugins` in the Settings panel. API keys saved in the app
     /// are handed to the providers now.
     pub fn new(registry: BaseRegistry, plugins: Vec<PluginInfo>, sink: Sink) -> Backend {
+        migrate_secrets();
         let keys = KeyStore::load(&home());
         keys.apply();
         let settings = DesktopSettings::load(&home()).normalized();
@@ -891,6 +907,13 @@ impl Backend {
                 all
             },
             keys: key_status,
+            secrets: {
+                let mut st = leeway_secrets::Vault::here().status();
+                if st.problem.is_none() {
+                    st.problem = keys.problem.clone();
+                }
+                st
+            },
             chatgpt: account_info(self.signing_in.load(Ordering::SeqCst)),
             mcp: mcp_info(&mcp_servers(&cfg, &cwd), self.mcp_signing_in.lock().map_err(err)?.as_deref()),
             sandbox: SandboxInfo {
@@ -903,6 +926,20 @@ impl Backend {
     }
 
     /// Save the Settings panel. `keys` maps a key's variable name to a new key; an empty value removes the saved key.
+    /// Keep the key to saved keys and sign-ins somewhere else: `keychain` or `file` (a passphrase can only be typed
+    /// in a terminal, `leeway secrets use passphrase`). Every saved key is written again with the new key.
+    pub fn use_key_store(&self, mode: &str) -> Res<AppInfo> {
+        let mode = match leeway_secrets::Mode::parse(mode) {
+            Some(m @ (leeway_secrets::Mode::Keychain | leeway_secrets::Mode::File)) => m,
+            _ => return Err(err(format!("can't keep keys in {mode:?} from the app"))),
+        };
+        leeway_secrets::Vault::here().use_mode(mode, None).map_err(err)?;
+        let keys = KeyStore::load(&home());
+        keys.apply();
+        *self.keys.lock().map_err(err)? = keys;
+        self.app_info()
+    }
+
     pub fn save_settings(&self, settings: DesktopSettings, keys: BTreeMap<String, String>) -> Res<AppInfo> {
         let mut s = settings.normalized();
         if s.last_workdir.is_none() {
@@ -3057,6 +3094,14 @@ impl Backend {
             "save_settings" => {
                 let a: Save = arg(&args)?;
                 out(self.save_settings(a.settings, a.keys)?)
+            }
+            "use_key_store" => {
+                #[derive(Deserialize)]
+                struct Use {
+                    mode: String,
+                }
+                let a: Use = arg(&args)?;
+                out(self.use_key_store(&a.mode)?)
             }
             "list_sessions" => out(self.query_sessions(arg(&args)?)),
             "new_session" => {

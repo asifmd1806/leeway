@@ -7,7 +7,8 @@
 //!   with a loopback redirect, and keeps the registration.
 //! - `leeway mcp login NAME` runs the authorization code flow with PKCE (S256) in the browser, sends the `resource`
 //!   parameter (RFC 8707) naming the MCP server, checks `state` (and `iss` when given, RFC 9207), and keeps the tokens
-//!   in `~/.leeway/auth/mcp.json`, readable by its owner only, one entry per server address.
+//!   in `~/.leeway/auth/mcp.json`, encrypted (see `leeway_secrets`) and readable by its owner only, one entry per server
+//!   address.
 //! - Each request carries `Authorization: Bearer …`; the access token is renewed with the refresh token as it runs
 //!   out, and once more when the server rejects it. `403 insufficient_scope` is remembered, so the next sign-in asks
 //!   for that scope.
@@ -15,7 +16,7 @@
 //! Servers from before this scheme (no resource metadata) are treated as their own authorization server, with
 //! `/authorize`, `/token` and `/register` as defaults, as the 2025-03-26 revision of the spec did.
 
-use leeway_providers::chatgpt::{pkce_challenge, random_token, wait_for_callback, write_private, FileLock};
+use leeway_providers::chatgpt::{pkce_challenge, random_token, wait_for_callback, FileLock};
 use leeway_providers::{http, sigv4};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -97,15 +98,15 @@ pub fn default_path() -> PathBuf {
 
 impl Store {
     pub fn load(path: &Path) -> Result<Store, String> {
-        match std::fs::read_to_string(path) {
-            Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{} is unreadable: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
-            Err(e) => Err(format!("could not read {}: {e}", path.display())),
+        match leeway_secrets::read(path)? {
+            Some(t) => serde_json::from_str(&t).map_err(|e| format!("{} is unreadable: {e}", path.display())),
+            None => Ok(Store::default()),
         }
     }
 
+    /// Write the file atomically and encrypted (see `leeway_secrets`), readable by its owner only.
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        write_private(path, &serde_json::to_string_pretty(self).map_err(|e| e.to_string())?)
+        leeway_secrets::write(path, &serde_json::to_string_pretty(self).map_err(|e| e.to_string())?)
     }
 
     pub fn get(&self, url: &str) -> Option<&Entry> {
@@ -831,6 +832,8 @@ mod tests {
 
     #[test]
     fn store_is_private() {
+        // Saved sign-ins are encrypted; a key in the environment keeps the test off the real keychain.
+        std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("auth/mcp.json");
         let mut s = Store::default();

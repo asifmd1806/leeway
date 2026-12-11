@@ -1,0 +1,22 @@
+[package]
+name = "leeway-secrets"
+description = "Where Leeway keeps API keys and sign-ins: files encrypted with a key held in the system keychain, a passphrase or a key file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+ring.workspace = true
+libc.workspace = true
+leeway-core.workspace = true
+# The system keychain: Keychain on macOS, Credential Manager on Windows, the Secret Service (GNOME Keyring, KWallet)
+# elsewhere, spoken to over D-Bus in Rust so the static Linux build needs no system library.
+keyring = "4"
+# Turns a passphrase into the key, for computers with no keychain.
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+tempfile.workspace = true

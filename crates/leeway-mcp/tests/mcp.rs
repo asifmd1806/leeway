@@ -465,7 +465,7 @@ fn credentials_can_come_from_the_environment() {
         "w",
         &json!({"url": "https://x.example", "headers": {"A": "${LEEWAY_TEST_UNSET_VAR}"}}),
     );
-    assert!(e.unwrap_err().to_string().contains("LEEWAY_TEST_UNSET_VAR is not set"));
+    assert!(e.unwrap_err().to_string().contains("LEEWAY_TEST_UNSET_VAR is neither saved"));
     let none =
         leeway_mcp::ServerSpec::parse("w", &json!({"url": "https://x.example", "auth": "none"})).unwrap().unwrap();
     assert!(matches!(none.transport, Transport::Http { oauth: None, .. }));

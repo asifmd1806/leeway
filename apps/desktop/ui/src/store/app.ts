@@ -910,6 +910,11 @@ async function saveSettingsQuietly(settings: Settings) {
   applyWidth(info.settings.session);
 }
 
+// Keep the key to saved keys and sign-ins in the keychain or in a file.
+export async function chooseKeyStore(mode: "keychain" | "file"): Promise<void> {
+  set({ info: await invoke<AppInfo>("use_key_store", { mode }) });
+}
+
 // The mode new sessions start in, from saved settings (those from before the modes: ask, or else Auto).
 export const settingsPerm = (s: { permissions?: string | null; approve_tools?: boolean }): Perm =>
   s.permissions ? asPerm(s.permissions) : s.approve_tools ? "ask" : "auto";

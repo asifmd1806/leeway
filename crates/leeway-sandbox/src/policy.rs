@@ -101,6 +101,7 @@ pub const SECRETS: &[&str] = &[
     "~/.pypirc",
     "~/.git-credentials",
     "{leeway}/desktop-keys.json",
+    "{leeway}/vault.key",
     "{leeway}/auth",
     "/var/run/docker.sock",
     "/run/docker.sock",

@@ -15,8 +15,8 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { AppInfo, ModelDetail, ModelList, OwnModel, ProviderInfo } from "@/lib/types";
-import { useApp } from "@/store/app";
+import type { AppInfo, ModelDetail, ModelList, OwnModel, ProviderInfo, SecretsStatus } from "@/lib/types";
+import { chooseKeyStore, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import type { Form } from "./form";
 import { providerName, providerStatus } from "./ModelPane";
@@ -187,6 +187,47 @@ function ProviderList({ info }: { info: AppInfo }) {
         </div>
       ) : (
         <NoProviders then="like OpenAI, Anthropic or your company's own endpoint" />
+      )}
+      {info.secrets && <SavedKeys st={info.secrets} />}
+    </div>
+  );
+}
+
+// Where saved keys and sign-ins are kept (they are encrypted; the key that opens them lives here).
+const KEY_PLACE: Record<string, string> = {
+  passphrase: "Encrypted with a passphrase",
+  file: "Key file in Leeway's folder",
+  environment: "LEEWAY_VAULT_KEY",
+};
+
+function SavedKeys({ st }: { st: SecretsStatus }) {
+  const [busy, setBusy] = useState(false);
+  const where = st.mode ? (st.mode === "keychain" ? st.keychain_name.replace(/^the s/, "S") : KEY_PLACE[st.mode] || st.mode) : null;
+  const choose = !st.mode && !st.keychain;
+  const pick = async (mode: "keychain" | "file") => {
+    setBusy(true);
+    try {
+      await chooseKeyStore(mode);
+    } catch (e) {
+      toast(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-2 flex flex-col gap-2 rounded-md border border-border px-4 py-3">
+      <div className="flex items-center gap-3">
+        <span className="flex-1 font-semibold">Saved keys</span>
+        <span className="text-text-2">{where ?? (st.keychain ? st.keychain_name.replace(/^the s/, "S") : "Not set up")}</span>
+      </div>
+      {st.problem && !choose && <span className="text-[12.5px] text-text-2">{st.problem}</span>}
+      {choose && (
+        <div className="flex items-center gap-3">
+          <span className="flex-1 text-[12.5px] text-text-2">No keychain on this computer</span>
+          <Button size="sm" disabled={busy} onClick={() => void pick("file")}>
+            Use a key file
+          </Button>
+        </div>
       )}
     </div>
   );

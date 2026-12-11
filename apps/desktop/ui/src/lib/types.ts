@@ -248,6 +248,8 @@ export interface AppInfo {
   tiers?: TierInfo[];
   plugins: { name: string; description: string }[];
   keys: Record<string, string>;
+  // Where saved keys and sign-ins are kept: their key in the keychain, a passphrase or a file.
+  secrets?: SecretsStatus;
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
@@ -712,3 +714,11 @@ export type BackendEvent =
       | { kind: "turn_end"; ok: boolean; status: string; summary?: string }
       | { kind: "error"; message: string }
     ));
+
+export interface SecretsStatus {
+  mode: "keychain" | "passphrase" | "file" | "environment" | null;
+  keychain: boolean;
+  keychain_name: string;
+  plain: string[];
+  problem: string | null;
+}

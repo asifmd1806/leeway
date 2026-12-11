@@ -34,6 +34,7 @@ fn add_test_pick_adjust_and_remove_providers() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
+    std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
     std::env::set_var("LEEWAY_MODELS_DEV_URL", "off");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.json"), r#"{"provider":"anthropic","undo_files":false}"#).unwrap();

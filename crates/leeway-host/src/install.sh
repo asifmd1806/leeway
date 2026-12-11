@@ -10,7 +10,7 @@
 #                            the leeway- lines go to standard error.
 #
 # Each version goes in its own folder, ~/.leeway/bin/VERSION/leeway, and is moved into place only when complete, so a
-# half-finished install is never used. Lines Leeway reads start with "leeway-"; errors go to standard error.
+# half-finished install is never used. run notes the version it starts in ~/.leeway/bin/current. Lines Leeway reads start with "leeway-"; errors go to standard error.
 # Exit codes: 2 bad arguments, 3 unsupported computer, 4 no curl/wget/sha256 tool, 5 download failed,
 # 6 checksum mismatch, 7 bad archive, 8 could not write the folder, 10 (check) not installed.
 set -u
@@ -43,9 +43,16 @@ say "leeway-target $target"
 
 dir="${HOME:?}/.leeway/bin/$version"
 bin="$dir/leeway"
+# Before run starts a version: note it as the one started last, in ~/.leeway/bin/current, so a relay of another
+# version knows it may remove its own folder once it has finished its work.
+started() {
+  printf '%s\n' "$version" > "$dir/../current.$$" 2>/dev/null && mv -f "$dir/../current.$$" "$dir/../current" 2>/dev/null
+  rm -f "$dir/../current.$$" 2>/dev/null
+  return 0
+}
 if [ -x "$bin" ]; then
   say "leeway-path $bin"
-  [ "$mode" = run ] && exec "$bin" "$@"
+  [ "$mode" = run ] && { started; exec "$bin" "$@"; }
   exit 0
 fi
 [ "$mode" = check ] && { say "leeway-missing"; exit 10; }
@@ -98,5 +105,6 @@ say "leeway-path $bin"
 if [ "$mode" = run ]; then
   rm -rf -- "$tmp"
   trap - EXIT HUP INT TERM
+  started
   exec "$bin" "$@"
 fi

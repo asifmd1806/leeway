@@ -61,8 +61,7 @@ export interface HostList {
   hosts: HostRow[];
   /** Hosts in ~/.ssh/config that can be added (Import from SSH config). */
   importable: ConfigHost[];
-  downloads?: string | null;
-  default_downloads: string;
+  /** The relay's version: always this app's. */
   version?: string | null;
   /** This build keeps passwords in the system keyring. */
   passwords: boolean;

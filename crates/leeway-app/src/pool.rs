@@ -143,6 +143,35 @@ impl Pool {
         }
     }
 
+    /// Every worker of this program, open or in the background.
+    fn all_shared(&self) -> Vec<Arc<Shared>> {
+        let mut all: Vec<Arc<Shared>> = Vec::new();
+        if let Some(o) = self.open.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            all.push(o.shared.clone());
+        }
+        all.extend(self.bg.lock().unwrap_or_else(|e| e.into_inner()).values().map(|o| o.shared.clone()));
+        all
+    }
+
+    /// How many sessions have a turn running in this program now.
+    pub fn turns_running(&self) -> usize {
+        self.all_shared().iter().filter(|s| s.busy.load(Ordering::SeqCst)).count()
+    }
+
+    /// Stop every turn that waits for the person's yes, answering no: for a relay whose app has gone, where nobody
+    /// can answer. Returns how many were stopped.
+    pub fn stop_waiting(&self) -> usize {
+        let mut n = 0;
+        for s in self.all_shared() {
+            if s.pending.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                s.interrupt();
+                s.answer(false);
+                n += 1;
+            }
+        }
+        n
+    }
+
     /// Take `session`'s background worker out of the pool, to show it in the window. Only a worker that is running
     /// a turn is worth taking; an idle one ends.
     pub fn take_bg(&self, session: &str) -> Option<Open> {

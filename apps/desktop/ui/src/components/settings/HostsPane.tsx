@@ -3,6 +3,7 @@
 // Install, Stop). Import from SSH config adds hosts that ~/.ssh/config names, one by one; their fields keep coming
 // from there, and editing one keeps only the changed fields in Leeway.
 // Add and Edit open a form whose buttons take the settings footer, as the providers' form does.
+// The relay always runs this app's own version, so there is nothing about it to set here.
 
 import { ArrowLeft, Check, FileInput, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -151,54 +152,6 @@ function HostCard({ h }: { h: HostRow }) {
   );
 }
 
-function Downloads() {
-  const list = useHosts((s) => s.list);
-  const [url, setUrl] = useState(list?.downloads || "");
-  useEffect(() => setUrl(list?.downloads || ""), [list?.downloads]);
-  if (!list) return null;
-  const changed = url.trim() !== (list.downloads || "");
-  const save = async () => {
-    try {
-      await hostAction("set_downloads", { url: url.trim() || null });
-      toast("Saved the download address.");
-    } catch (e) {
-      toast(String(e), 8000);
-    }
-  };
-  return (
-    <div className="flex flex-col overflow-hidden rounded-md border border-border">
-      <Row label="Download from" htmlFor="hosts-downloads">
-        <div className="flex gap-2">
-          <input
-            id="hosts-downloads"
-            className="field min-w-0 flex-1 font-code text-[12.5px] text-text [font-variant-ligatures:none]"
-            placeholder={list.default_downloads}
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (changed) void save();
-              }
-            }}
-            spellCheck={false}
-          />
-          {changed && (
-            <Button size="sm" onClick={() => void save()}>
-              Save
-            </Button>
-          )}
-        </div>
-      </Row>
-      {list.version && (
-        <Row label="Version">
-          <span className="py-[7px] font-code text-[12.5px] text-text-2">{list.version}</span>
-        </Row>
-      )}
-    </div>
-  );
-}
-
 // Import from SSH config: the hosts ~/.ssh/config names that Leeway doesn't keep yet, each with its own Add.
 function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const list = useHosts((s) => s.list);
@@ -311,8 +264,6 @@ function List() {
           ))}
         </div>
       )}
-      <PaneHead>Relay</PaneHead>
-      <Downloads />
     </div>
   );
 }

@@ -46,9 +46,9 @@ on Linux), never in a file; `ssh` gets it from the app itself, which it runs as 
 that host's own password prompt. Only the desktop app keeps passwords; `leeway serve` asks you to use a key.
 
 Every host you added, and every host a project's folder is on, is **connected when the app starts**, each on its
-own, so a slow or unreachable host never holds up another, a local project or the window. When the relay isn't on
-that computer, the computer downloads it (the same release as your app, from GitHub releases, or from the address
-under **Relay > Download from**, with `{version}` for the version). When a connection drops, Leeway tries again after
+own, so a slow or unreachable host never holds up another, a local project or the window. The relay there is always
+the same version as your app: when it isn't on that computer yet, the computer downloads that release itself. When
+a connection drops, Leeway tries again after
 a pause that grows from 2 seconds to a minute. Some failures wait for you instead: a host key to trust, a refused
 sign-in (fix the password or key, then Connect), a key that changed (sort out `known_hosts` yourself), a failed
 install (Install).
@@ -90,6 +90,14 @@ time a remote project needs it.
 
 Each version gets its own folder, so the program on the other computer always matches the Leeway that uses it, and a
 half-finished install is never used. The other computer needs `tar` and `sha256sum` or `shasum`, which most have.
+
+**Upgrades don't cut running work.** When you update the app, the new relay version is installed beside the old one
+and new sessions go to it. The old relay stops taking work but doesn't stop what it is doing: every turn it is
+running finishes, with its commands and tool calls, and only then does the old relay end and remove its folder. The
+same happens when you quit the app or the connection drops: the relay on the other computer finishes its turns
+first. While a turn finishes that way, its session shows as running, and it can be opened once it ends. A turn that
+waits for your yes on a tool call is stopped instead, since nobody is left to answer it. Terminals are different:
+they end with the connection, as any `ssh` session does.
 
 ```text
 leeway remote build-box --check        # what is it, and is this version there?
@@ -171,7 +179,14 @@ the web app (`POST /api/<command>`, events on `/api/events`).
 - `leeway relay` (`leeway_app::relay`): a backend spoken to as JSON lines on stdin and stdout. It says
   `{"hello": {"protocol", "version", "home", "os", "arch"}}` first; then `{"id", "cmd", "args"}` in (any command of
   `Backend::call`, each on its own thread, plus `ping`), `{"id", "ok"}` or `{"id", "error"}` out, and the backend's
-  events as `{"event": ...}`. It ends when its input ends.
+  events as `{"event": ...}`. When its input ends it answers what it was asked, then waits until no turn runs in
+  it (`relay::drain`; a turn waiting for approval is answered no), with SIGHUP ignored and stdio pointed at
+  `/dev/null`, and only then ends. A relay installed in `~/.leeway/bin/VERSION/` marks that folder with
+  `.relay-PID` while it runs; the install script's `run` writes the version it starts to `~/.leeway/bin/current`.
+  A relay that ends removes its folder when it isn't the current version and no other relay's mark names a live
+  process; a relay that starts removes other versions' folders that nothing uses and that haven't changed for ten
+  minutes (`relay::Installed`). `tests/relay_drain.rs` covers a turn finishing after the input ends and a waiting
+  turn being stopped.
 - `leeway_app::remote::Hosts`: a slot per host, each with its own thread: `install::check`, `install::download` when
   missing, `install::start(.., ["relay"])`, wait for the hello, then wait for the connection to end and try again
   (2 s doubling to 60 s; a run over a minute resets it). Untrusted keys, refused sign-ins, changed keys and failed
@@ -180,4 +195,6 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   `import`, `connect`, `trust`, `stop`, `set_downloads`; `list` also gives `importable`, the `~/.ssh/config` hosts
   not added yet) is the Settings pane's command. The version a host runs is
   `LEEWAY_RELAY_VERSION`, else this build's release (`LEEWAY_RELEASE`, set by the release workflow for the app too).
+  The window has nothing to set about it; `set_downloads` (another download address, kept in `hosts.json`) and
+  `LEEWAY_RELAY_VERSION` are for testing.
 

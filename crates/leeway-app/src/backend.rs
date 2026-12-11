@@ -1114,6 +1114,18 @@ impl Backend {
         Session::running(&Session::root())
     }
 
+    /// How many sessions have a turn running in this program (not other programs): a relay whose app has gone
+    /// waits for these before it ends (see [`crate::relay::drain`]).
+    pub fn turns_running_here(&self) -> usize {
+        self.pool.turns_running()
+    }
+
+    /// Stop the turns of this program that wait for the person's yes, answering no; returns how many. A relay whose
+    /// app has gone does this, since nobody can answer them.
+    pub fn stop_waiting_turns(&self) -> usize {
+        self.pool.stop_waiting()
+    }
+
     /// The person is looking at the session: a turn that ended before now is no longer news. Kept in the session's
     /// folder (`.state/seen`), so it lasts across restarts and is the same in the desktop app and `leeway serve`.
     pub fn mark_seen(&self, id: &str) -> Res<()> {

@@ -2374,6 +2374,7 @@ dependencies = [
  "leeway-workbench-dev",
  "leeway-workbench-protein",
  "leeway-workbench-shared",
+ "libc",
  "ring",
  "serde",
  "serde_json",

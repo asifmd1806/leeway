@@ -377,6 +377,8 @@ mod tests {
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
             assert_eq!(String::from_utf8_lossy(&out.stdout), format!("args: {}\n", args.join(" ")));
             assert!(String::from_utf8_lossy(&out.stderr).contains("leeway-path "));
+            // The version it started is noted as current, for relays of other versions to see.
+            assert_eq!(std::fs::read_to_string(home.path().join(".leeway/bin/current")).unwrap(), "0.9.3\n");
         }
         let c = start("box", "0.9.3", &url, &["acp"]).unwrap();
         let argv: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();

@@ -9,6 +9,7 @@ export interface AppWindow {
   toggleMaximize: () => Promise<void>;
   close: () => Promise<void>;
   isMaximized: () => Promise<boolean>;
+  isFullscreen: () => Promise<boolean>;
   onResized: (cb: () => void) => Promise<() => void>;
 }
 

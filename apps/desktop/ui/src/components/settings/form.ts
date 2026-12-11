@@ -68,7 +68,7 @@ export const schema = z.object({
   // Settings > Workbenches: where a Markdown file's preview shows.
   preview: z.enum(["side", "tab"]),
   canvas_open: z.boolean(),
-  // Settings > Logs & telemetry.
+  // Settings > Session > Logs and telemetry.
   log_keep: z.enum(["3", "7", "14", "30", "90"]),
   traces: z.boolean(),
 });

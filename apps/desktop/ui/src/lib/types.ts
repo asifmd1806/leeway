@@ -129,7 +129,7 @@ export interface Settings {
   [k: string]: unknown;
 }
 
-// Settings > Logs & telemetry: how many days of app log files are kept, and whether sessions keep traces.
+// Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces.
 export interface LogPrefs {
   keep_days: number;
   traces: boolean;
@@ -257,7 +257,6 @@ export interface AppInfo {
   keys: Record<string, string>;
   // Where saved keys and sign-ins are kept: their key in the keychain, a passphrase or a file.
   secrets?: SecretsStatus;
-  logs_dir?: string;
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;

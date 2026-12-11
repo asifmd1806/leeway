@@ -15,7 +15,6 @@ import { toast } from "@/store/toast";
 import { AppearancePane } from "./AppearancePane";
 import { fromInfo, lookFrom, schema, sessionFrom, toSettings, type Form } from "./form";
 import { HostsPane } from "./HostsPane";
-import { LogsPane } from "./LogsPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
@@ -202,7 +201,6 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "plugins" && <PluginsPane />}
             {pane === "workbenches" && <WorkbenchesPane />}
             {pane === "hosts" && <HostsPane />}
-            {pane === "logs" && <LogsPane />}
             {bench && <WorkbenchSettingsPane key={bench} name={bench} />}
           </div>
         </div>

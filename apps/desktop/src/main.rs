@@ -59,12 +59,6 @@ fn log_message(backend: State<'_, Backend>, level: String, message: String, plac
     backend.log_from_ui(&level, &message, place.as_deref());
 }
 
-/// Show the app log's folder in the file manager.
-#[tauri::command]
-fn open_logs_folder(backend: State<'_, Backend>) -> Res<()> {
-    backend.open_logs_folder()
-}
-
 // Arguments keep their snake_case names, as the web app sends them.
 
 /// Sessions, newest first: in a folder or a project, or all of them; archived ones only when asked for.
@@ -682,7 +676,6 @@ fn main() {
             save_settings,
             use_key_store,
             log_message,
-            open_logs_folder,
             list_sessions,
             session_threads,
             waiting_on_you,

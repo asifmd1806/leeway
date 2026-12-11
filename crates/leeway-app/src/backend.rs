@@ -1558,13 +1558,6 @@ impl Backend {
         crate::reveal::open(&want)
     }
 
-    /// Show the app log's folder in the file manager (desktop only, like the other folders).
-    pub fn open_logs_folder(&self) -> Res<()> {
-        let dir = leeway_log::dir();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
-        crate::reveal::open(&dir)
-    }
-
     /// Something the window ran into (a component that crashed, a command that failed), for the app log.
     pub fn log_from_ui(&self, level: &str, message: &str, place: Option<&str>) {
         let message: String = message.chars().take(4000).collect();

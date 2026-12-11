@@ -66,12 +66,12 @@ pub struct DesktopSettings {
     /// Where a Markdown preview shows (Settings > Workbenches) and whether a new canvas opens the side panel
     /// (Settings > Session). Only the window reads it.
     pub panels: PanelPrefs,
-    /// Settings > Logs & telemetry: how many days of app log files are kept, and whether sessions keep traces. The
+    /// Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces. The
     /// CLI, the scheduler and `leeway serve` read it too.
     pub logs: LogPrefs,
 }
 
-/// Settings > Logs & telemetry (see [`leeway_log`]). The log's level isn't a setting: it is `info`, or `debug` when
+/// Settings > Session > Logs and telemetry (see [`leeway_log`]). The log's level isn't a setting: it is `info`, or `debug` when
 /// the program is started with `--debug` (or `LEEWAY_LOG` says otherwise).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

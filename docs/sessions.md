@@ -165,4 +165,4 @@ or `session`.
   wins over both.
 - Files are kept 14 days unless Settings says otherwise, and the folder is held under 100 MB.
 - The CLI and `leeway serve` still print warnings and errors on standard error as before.
-- `leeway logs` reads it; Settings > Logs & telemetry opens the folder.
+- `leeway logs` reads it. Settings > Session > Logs and telemetry sets how many days are kept.

@@ -1,4 +1,4 @@
-// The review of a repository's changes (the Dev workbench's Review panel and the Review changes page): pick a base
+// The review of a repository's changes (the Git view of a workbench that names it, such as Dev, and the Review changes page): pick a base
 // and a side to compare (a branch, a commit, the working tree or the staged changes) and read the diff file by file.
 // The git work runs in the backend (leeway_core::git through the `review` command), on the computer the folder is on.
 // Only the open session's folders can be reviewed: its working folder and its project's source folders.

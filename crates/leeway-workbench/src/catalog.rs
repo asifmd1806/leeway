@@ -7,8 +7,9 @@
 //!   A folder named after a built-in workbench is always that workbench, so an older install of it moves over too.
 //! * a folder workbench is a copy of its folder, with its `plugin.json` (see [`crate::folder`]).
 //!
-//! Nothing is installed by default. A session uses every installed workbench unless its project picks fewer, and
-//! keeps that list (`workbenches` in its config.json), so a resumed session gets the same ones.
+//! Nothing is installed by default. A session uses its project's workbench (a project picks one or none); a session
+//! without a project uses none. It keeps what it got (`workbenches` in its config.json), so a resumed session gets the
+//! same one.
 
 use crate::folder::FolderWorkbench;
 use crate::{info_of, valid_name, Info, Installed, Workbench};
@@ -111,12 +112,9 @@ impl Catalog {
         self.installed().into_iter().filter_map(Result::ok).map(|w| w.name().to_string()).collect()
     }
 
-    /// The workbenches a session with `config` uses, by name: its own list, or every installed one.
+    /// The workbenches a session with `config` uses, by name: the one [`Catalog::settle`] gave it, or none.
     pub fn active(&self, config: &leeway_core::Config) -> Vec<String> {
-        match &config.workbenches {
-            Some(list) => list.clone(),
-            None => self.installed_names(),
-        }
+        config.workbenches.clone().unwrap_or_default()
     }
 
     /// The installed workbenches a session with `config` uses. One that was removed, or no longer reads, is left
@@ -133,15 +131,12 @@ impl Catalog {
         out
     }
 
-    /// Settle a new session's workbenches before it is created: the project's list when it has one, else the
-    /// config's own list or every installed workbench, keeping only installed ones. The session's config then names
-    /// them, so a resumed session gets the same set even after more are installed.
-    pub fn settle(&self, config: &mut leeway_core::Config, project: Option<&[String]>) {
-        if let Some(p) = project {
-            config.workbenches = Some(p.to_vec());
-        }
+    /// Settle a new session's workbench before it is created: `workbench` is its project's (None for a session
+    /// without a project, or a project that picks none), kept only when it is installed. The session's config then
+    /// names it, so a resumed session gets the same one even after the project picks another.
+    pub fn settle(&self, config: &mut leeway_core::Config, workbench: Option<&str>) {
         let installed = self.installed_names();
-        config.workbenches = Some(self.active(config).into_iter().filter(|n| installed.contains(n)).collect());
+        config.workbenches = Some(workbench.map(str::trim).filter(|n| installed.iter().any(|i| i == n)).map(str::to_string).into_iter().collect());
     }
 
     /// Install the built-in workbench `name`. An installed one is replaced only when `replace` is set.

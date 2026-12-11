@@ -4,7 +4,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Folder, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Controller, useFieldArray, useForm, type UseFormReturn } from "react-hook-form";
+import { useFieldArray, useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -19,14 +19,14 @@ import { FormSelect } from "@/components/ui/select";
 import { useKept } from "@/lib/kept";
 
 // A project: a name, the working folder its sessions start in, the source folders the agent is told about (in the
-// order given; drag to reorder) and which workbenches its new sessions get.
+// order given; drag to reorder) and the one workbench its new sessions get, or none. The workbench is picked when the
+// project is created and stays: editing shows it and doesn't send it.
 
 const schema = z.object({
   name: z.string().trim().min(1, "Give the project a name."),
   workdir: z.string().trim().min(1, "Choose the working folder."),
   sources: z.array(z.object({ path: z.string() })),
-  allWorkbenches: z.boolean(),
-  workbenches: z.array(z.string()),
+  workbench: z.string(),
   section: z.string(),
 });
 type Form = z.infer<typeof schema>;
@@ -77,8 +77,7 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
       name: p ? p.name : "",
       workdir: p ? folderLabel(p.workdir) : s.workdirInput.trim() || s.info?.settings?.last_workdir || "",
       sources: (p ? p.sources : []).map((f) => ({ path: folderLabel(f) })),
-      allWorkbenches: !(p && Array.isArray(p.workbenches)),
-      workbenches: p && Array.isArray(p.workbenches) ? p.workbenches : [],
+      workbench: p?.workbench || "",
       section: (p ? p.section : section) || "",
     },
   });
@@ -88,13 +87,13 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
 
   const save = handleSubmit(async (f) => {
     const sources = f.sources.map((x) => x.path.trim()).filter(Boolean).map(toFolder);
-    // null: every installed workbench; otherwise the ticked names.
-    const workbenches = f.allWorkbenches ? null : f.workbenches;
+    // null: no workbench.
+    const workbench = f.workbench || null;
     const section = f.section || null;
     try {
       const row = p
-        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: toFolder(f.workdir), sources, workbenches, section } })
-        : await invoke<Project>("create_project", { name: f.name, workdir: toFolder(f.workdir), sources, workbenches, section });
+        ? await invoke<Project>("update_project", { id: p.id, edit: { name: f.name, workdir: toFolder(f.workdir), sources, section } })
+        : await invoke<Project>("create_project", { name: f.name, workdir: toFolder(f.workdir), sources, workbench, section });
       onDone();
       toast(p ? `Saved ${row.name}.` : `Created ${row.name}.`);
       await refreshProjects();
@@ -150,7 +149,7 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
         </label>
       )}
       <Sources form={form} />
-      <Workbenches form={form} control={control} />
+      <WorkbenchChoice form={form} control={control} locked={!!p} />
       {(error || firstError) && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>}
     </form>
   );
@@ -237,62 +236,43 @@ function SourceRow({ id, many, children }: { id: string; many: boolean; children
   );
 }
 
-// "Every installed workbench" (the project keeps no list) or the ticked ones.
-function Workbenches({ form, control }: { form: UseFormReturn<Form>; control: UseFormReturn<Form>["control"] }) {
+// The one workbench the project's sessions get, or none, picked when the project is created. A project's workbench
+// brings its tools, skills, instructions and panels; with none, its sessions have the app's files and terminals only,
+// as a chat with no project does. Editing a project shows the one it has.
+function WorkbenchChoice({ form, control, locked }: { form: UseFormReturn<Form>; control: UseFormReturn<Form>["control"]; locked: boolean }) {
   const [rows, setRows] = useState<{ name: string; title: string }[] | null>(null);
-  const all = form.watch("allWorkbenches");
-  const chosen = form.watch("workbenches");
   useEffect(() => {
     invoke<Catalog>("list_workbenches")
       .then((c) => setRows(c.workbenches.filter((r) => r.installed).map((r) => ({ name: r.name, title: r.title || r.name }))))
       .catch(() => setRows([]));
   }, []);
-  // One the project names that is no longer installed stays listed and ticked, so saving keeps it.
-  const names = new Set((rows || []).map((r) => r.name));
-  const gone = (form.getValues("workbenches") || []).filter((n) => rows && !names.has(n)).map((n) => ({ name: n, title: `${n} (not installed)` }));
-  const list = [...(rows || []), ...gone];
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="font-semibold">Workbenches</span>
-      <span className="text-[12.5px] text-text-2">The tools and side panels this project's new sessions get.</span>
-      <Controller
-        control={control}
-        name="allWorkbenches"
-        render={({ field }) => (
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={field.value}
-              onChange={(e) => {
-                field.onChange(e.target.checked);
-                // Untick "every": start from all of them ticked, as the old dialog did.
-                if (!e.target.checked && !form.getValues("workbenches").length) form.setValue("workbenches", (rows || []).map((r) => r.name));
-              }}
-            />
-            Every installed workbench, including ones installed later
-          </label>
-        )}
-      />
-      <div className={cn("flex flex-col gap-1 pl-6", all && "opacity-55")}>
-        {rows === null ? (
-          <span className="text-[12.5px] text-text-2">Loading…</span>
-        ) : !rows.length ? (
-          <span className="text-[12.5px] text-text-2">None installed yet. Settings &gt; Workbenches installs them.</span>
-        ) : null}
-        {list.map((r) => (
-          <label key={r.name} className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              disabled={all}
-              checked={all || chosen.includes(r.name)}
-              onChange={(e) =>
-                form.setValue("workbenches", e.target.checked ? [...chosen, r.name] : chosen.filter((n) => n !== r.name))
-              }
-            />
-            {r.title}
-          </label>
-        ))}
+  const current = form.getValues("workbench");
+  const options = [{ value: "", label: "None" }, ...(rows || []).map((r) => ({ value: r.name, label: r.title }))];
+  if (locked) {
+    const title = !current ? "None" : rows?.find((r) => r.name === current)?.title || (rows ? `${current} (not installed)` : current);
+    return (
+      <div className="flex flex-col gap-1.5">
+        <span className="font-semibold">Workbench</span>
+        <span className="text-[13px]">{title}</span>
+        <span className="text-[12.5px] text-text-2">Picked when the project was created, and it can't be changed.</span>
       </div>
-    </div>
+    );
+  }
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="font-semibold">Workbench</span>
+      <span className="text-[12.5px] text-text-2">
+        The tools, skills and side panels this project's sessions get, for one kind of work. Every session also has its files and a terminal. You
+        can't change it later.
+      </span>
+      {rows === null ? (
+        <span className="text-[12.5px] text-text-2">Loading…</span>
+      ) : (
+        <>
+          <FormSelect<Form> name="workbench" control={control} label="Workbench" options={options} />
+          {!rows.length && <span className="text-[12.5px] text-text-2">None installed yet. Settings &gt; Workbenches installs them.</span>}
+        </>
+      )}
+    </label>
   );
 }

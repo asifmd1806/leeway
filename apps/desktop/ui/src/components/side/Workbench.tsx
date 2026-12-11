@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { GitView } from "@/components/review/GitView";
 import { TERMINAL_KEY, TerminalsLayer } from "@/components/terminal/Terminals";
-import { Menu, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
+import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
@@ -27,6 +27,7 @@ import {
   usePanelTabs,
   useWb,
   viewKinds,
+  viewTip,
   type Tab,
   type ViewKind,
 } from "@/store/workbench";
@@ -82,7 +83,7 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
 function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?: boolean } {
   switch (t.kind) {
     case "panel":
-      return { icon: viewIcon(t.view.view, t.view.panel), label: t.view.title, tip: t.view.workbench.title === t.view.title ? t.view.title : `${t.view.workbench.title}: ${t.view.title}` };
+      return { icon: viewIcon(t.view.view, t.view.panel), label: t.view.title, tip: viewTip(t.view) };
     case "file": {
       const name = t.doc.path.split("/").pop() || t.doc.path;
       return { icon: /\.(md|markdown|txt)$/i.test(name) ? <FileText /> : <File />, label: name, tip: t.doc.path, dirty: isDirty(t.doc) };
@@ -100,10 +101,10 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
   }
 }
 
-// The workbench panel: the views the person opened, as tabs in its bar. The + menu in the bar and the strip of icons
-// down the right edge open more: a workbench's views (Files, Git, Tests and terminals for Dev, the structure and the
-// job queue for Protein). Files opened from Files, each terminal and each file diff opened from Git get tabs of
-// their own.
+// The side panel: the views the person opened, as tabs in its bar. The + menu in the bar and the strip of icons down
+// the right edge open more: the app's Files and Terminal, then the views of the session's workbench, if it has one
+// (Git and Tests for Dev, the structure and the job queue for Protein). Files opened from Files, each terminal and
+// each file diff opened from Git get tabs of their own.
 export function WorkbenchPanel() {
   const session = useWb((s) => s.session);
   const { tabs, active } = usePanelTabs();
@@ -113,7 +114,7 @@ export function WorkbenchPanel() {
   const refreshable = active?.kind === "diff" || (active?.kind === "panel" && (active.view.view === "review" || !APP_VIEWS.includes(active.view.view)));
   return (
     <PanelFrame
-      label="Workbench"
+      label="Side panel"
       bar={<TabStrip tabs={tabs} active={active} />}
       tools={
         <>
@@ -127,21 +128,15 @@ export function WorkbenchPanel() {
           )}
         </>
       }
-      closeLabel="Hide the workbench panel"
+      closeLabel="Hide the side panel"
     >
-      {!session.length ? (
-        <div className="px-4 py-3">
-          <Empty>This session has no workbench. Add one in Settings, under Workbenches.</Empty>
+      <div className="flex h-full min-h-0">
+        <div className="relative min-w-0 flex-1">
+          <FadeOnChange id={active?.id || ""}>{active ? <TabBody tab={active} /> : <NoTab kinds={kinds} />}</FadeOnChange>
+          <TerminalsLayer list={terms} shown={active?.kind === "terminal" ? active.term.id : null} />
         </div>
-      ) : (
-        <div className="flex h-full min-h-0">
-          <div className="relative min-w-0 flex-1">
-            <FadeOnChange id={active?.id || ""}>{active ? <TabBody tab={active} /> : <NoTab kinds={kinds} />}</FadeOnChange>
-            <TerminalsLayer list={terms} shown={active?.kind === "terminal" ? active.term.id : null} />
-          </div>
-          <ViewStrip kinds={kinds} active={active} />
-        </div>
-      )}
+        <ViewStrip kinds={kinds} active={active} />
+      </div>
     </PanelFrame>
   );
 }
@@ -171,12 +166,13 @@ function FadeOnChange({ id, children }: { id: string; children: ReactNode }) {
 // same name (two terminals in one folder) get a number after the second. Middle-click closes one.
 function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
   const row = useRef<HTMLDivElement>(null);
+  const bench = useWb((s) => s.session[0]);
   // Bring the tab shown into view when it changes.
   useEffect(() => {
     if (!active) return;
     row.current?.querySelector(`[data-tab="${CSS.escape(active.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active?.id]);
-  if (!tabs.length) return <span className="px-1.5 text-[12.5px] font-semibold text-text-2">Workbench</span>;
+  if (!tabs.length) return <span className="px-1.5 text-[12.5px] font-semibold text-text-2">{bench?.title || "Files and terminal"}</span>;
   return (
     <div ref={row} role="tablist" aria-label="Open views" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
       {tabs.map((t, i) => {
@@ -225,9 +221,9 @@ function TabStrip({ tabs, active }: { tabs: Tab[]; active: Tab | null }) {
   );
 }
 
-// The + in the bar: what can be opened, by workbench. A terminal opens a new one each time.
+// The + in the bar: what can be opened, the app's views first, then the workbench's after a line. A terminal opens a
+// new one each time.
 function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
-  const benches = [...new Map(kinds.map((k) => [k.workbench.name, k.workbench])).values()];
   return (
     <Menu>
       <Tip label="Open a view">
@@ -238,19 +234,14 @@ function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
         </MenuTrigger>
       </Tip>
       <MenuContent align="end" className="min-w-[200px]">
-        {benches.map((w, i) => (
-          <div key={w.name}>
-            {i > 0 && <MenuSep />}
-            {benches.length > 1 && <MenuHeading>{w.title}</MenuHeading>}
-            {kinds
-              .filter((k) => k.workbench.name === w.name)
-              .map((k) => (
-                <MenuItem key={k.id} onSelect={() => void openView(k, true)}>
-                  {viewIcon(k.view, k.panel)}
-                  <span className="flex-1">{k.view === "terminal" ? "New terminal" : k.title}</span>
-                  {k.view === "terminal" && <span className="text-[11.5px] text-text-3">{TERMINAL_KEY}</span>}
-                </MenuItem>
-              ))}
+        {kinds.map((k, i) => (
+          <div key={k.id}>
+            {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && <MenuSep />}
+            <MenuItem onSelect={() => void openView(k, true)}>
+              {viewIcon(k.view, k.panel)}
+              <span className="flex-1">{k.view === "terminal" ? "New terminal" : k.title}</span>
+              {k.view === "terminal" && <span className="text-[11.5px] text-text-3">{TERMINAL_KEY}</span>}
+            </MenuItem>
           </div>
         ))}
       </MenuContent>
@@ -271,7 +262,7 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
         return (
           <div key={k.id} className="contents">
             {newBench && <div aria-hidden className="my-1 w-5 shrink-0 border-t border-border" />}
-            <Tip label={kinds.some((x) => x.workbench.name !== k.workbench.name) ? `${k.workbench.title}: ${label}` : label} side="left">
+            <Tip label={viewTip(k, label)} side="left">
               <Button
                 variant="ghost"
                 size="icon"

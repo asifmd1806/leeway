@@ -224,7 +224,7 @@ export interface Project {
   chats: number;
   archived_chats: number;
   last_active: number;
-  workbenches?: string[] | null;
+  workbench?: string | null; // the installed workbench its sessions use; none when left out
   section?: string | null;
 }
 

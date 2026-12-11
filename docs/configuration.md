@@ -74,7 +74,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `mcp_mode` | `"tools"` | How MCP tools reach the model: `tools`, `code` (the `mcp` command in bash) or `both`; see below. |
 | `memory` | `true` | Give the agent a memory folder that lasts across sessions; see below. |
 | `memory_dir` | `~/.leeway/memory` | Where the memory folder is. |
-| `workbenches` | every installed one | [Workbenches](workbenches.md) to use, by name. A new session saves its list here, so a resumed session keeps the same ones; a [project](desktop.md#projects) can narrow it. |
+| `workbenches` | none | The session's [workbench](workbenches.md), as a list of one name or none. Leeway writes it: a new session gets its [project](desktop.md#projects)'s workbench and saves it here, so a resumed session keeps it, and a session without a project gets none. A value in your own `config.json` is not used. |
 | `bedrock`, `vertex`, `azure` | none | Settings for the cloud providers; see [Providers](providers.md#cloud-providers). |
 | `providers` | none | Your own providers, and details of models (context size, price, abilities); see [Your own providers](providers.md#your-own-providers). |
 | `model_tiers` | none | The models subagents run on: `fast`, `standard` and `deep`, each `"provider/model"` or `{"model": ..., "reasoning_effort": ...}`. An unset tier uses the session's own model. See [Subagents](subagents.md). |

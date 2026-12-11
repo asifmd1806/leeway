@@ -11,6 +11,7 @@
 //!     "name": "Billing",
 //!     "workdir": {"kind": "local", "path": "/home/me/work/billing"},
 //!     "sources": [{"kind": "local", "path": "/home/me/src/billing-api"}, {"kind": "local", "path": "/home/me/src/ui"}],
+//!     "workbench": "dev",
 //!     "pinned": true,
 //!     "archived": false,
 //!     "section": "s-20261209-062000-9a8b7c",
@@ -26,6 +27,10 @@
 //!
 //! A session belongs to a project through its meta (`.state/meta.json` `project`), written when it is created; its
 //! settings carry the source folders (`source_dirs`) so the agent is told about them, also when resumed elsewhere.
+//!
+//! A project picks one installed workbench (`workbench`) or none when it is created, and keeps it: an edit can't change
+//! it. Its sessions get that workbench's tools, skills, instructions and panels; sessions without a project get no
+//! workbench.
 //!
 //! A folder is tagged with its kind, so a project can live on another computer: `{"kind": "ssh", "host":
 //! "me@build-box", "path": "/srv/billing"}`. Such a project's terminals run on that computer (see
@@ -125,9 +130,9 @@ pub struct Project {
     pub pinned: bool,
     #[serde(default)]
     pub archived: bool,
-    /// The installed workbenches its sessions use; None: every installed one.
+    /// The installed workbench its sessions use, by name; None: no workbench. A project uses one workbench at most.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workbenches: Option<Vec<String>>,
+    pub workbench: Option<String>,
     /// The section it is filed under in the sidebar, by id; None: no section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
@@ -149,9 +154,9 @@ pub struct Draft {
     pub workdir: Option<Folder>,
     #[serde(default)]
     pub sources: Vec<Folder>,
-    /// The workbenches its sessions use; None or left out: every installed one.
+    /// The workbench its sessions use; None, blank or left out: none.
     #[serde(default)]
-    pub workbenches: Option<Vec<String>>,
+    pub workbench: Option<String>,
     /// The section to file it under, by id or name; None or left out: no section.
     #[serde(default)]
     pub section: Option<String>,
@@ -173,9 +178,9 @@ pub struct Edit {
     pub sources: Option<Vec<Folder>>,
     pub pinned: Option<bool>,
     pub archived: Option<bool>,
-    /// Left out: unchanged; `null`: every installed workbench; a list: just those.
+    /// A project keeps the workbench it was created with: left out or the same is fine, anything else is an error.
     #[serde(default, deserialize_with = "present")]
-    pub workbenches: Option<Option<Vec<String>>>,
+    pub workbench: Option<Option<String>>,
     /// Left out: unchanged; `null`: no section; a section's id or name: that section.
     #[serde(default, deserialize_with = "present")]
     pub section: Option<Option<String>>,
@@ -186,17 +191,9 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Resul
     Option::<T>::deserialize(d).map(Some)
 }
 
-/// A workbench list as kept: trimmed, without blanks or repeats.
-fn checked_workbenches(list: Option<Vec<String>>) -> Option<Vec<String>> {
-    list.map(|l| {
-        let mut out: Vec<String> = vec![];
-        for n in l.into_iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
-            if !out.contains(&n) {
-                out.push(n);
-            }
-        }
-        out
-    })
+/// A workbench name as kept: trimmed; blank is none.
+fn checked_workbench(name: Option<String>) -> Option<String> {
+    name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
 }
 
 /// `~/.leeway/projects.json`.
@@ -307,7 +304,7 @@ impl Projects {
         let workdir = draft.workdir.ok_or_else(|| anyhow::anyhow!("choose the working folder"))?.checked()?;
         let sources = Self::checked_sources(&draft.sources)?;
         let t = now();
-        let workbenches = checked_workbenches(draft.workbenches);
+        let workbench = checked_workbench(draft.workbench);
         let section = match draft.section.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(s) => Some(self.find_section(s)?.id.clone()),
             None => None,
@@ -319,7 +316,7 @@ impl Projects {
             sources,
             pinned: false,
             archived: false,
-            workbenches,
+            workbench,
             section,
             created: t,
             updated: t,
@@ -336,6 +333,11 @@ impl Projects {
         };
         let workdir = edit.workdir.as_ref().map(Folder::checked).transpose()?;
         let sources = edit.sources.as_deref().map(Self::checked_sources).transpose()?;
+        if let Some(w) = edit.workbench {
+            if checked_workbench(w) != self.projects[i].workbench {
+                anyhow::bail!("A project's workbench is picked when the project is created and can't be changed.");
+            }
+        }
         let section = match &edit.section {
             Some(Some(s)) if !s.trim().is_empty() => Some(Some(self.find_section(s)?.id.clone())),
             Some(_) => Some(None),
@@ -356,9 +358,6 @@ impl Projects {
         }
         if let Some(v) = edit.archived {
             p.archived = v;
-        }
-        if let Some(w) = edit.workbenches {
-            p.workbenches = checked_workbenches(w);
         }
         if let Some(s) = section {
             p.section = s;
@@ -523,7 +522,7 @@ mod tests {
                 name: "  Billing   api ".into(),
                 workdir: Some(Folder::local(&work)),
                 sources: vec![Folder::local(&src), Folder::local(""), Folder::local(&src), Folder::local(&work)],
-                workbenches: None,
+                workbench: None,
                 section: None,
             })
             .unwrap();
@@ -566,23 +565,31 @@ mod tests {
     }
 
     #[test]
-    fn workbenches_all_some_or_unchanged() {
+    fn one_workbench_kept_from_creation() {
         let (_t, work, _src) = dirs();
         let mut ps = Projects::default();
         let draft: Draft = serde_json::from_value(serde_json::json!({
-            "name": "P", "workdir": {"kind": "local", "path": work}, "workbenches": [" dev ", "dev", "", "protein"]
+            "name": "P", "workdir": {"kind": "local", "path": work}, "workbench": " dev "
         }))
         .unwrap();
         let p = ps.create(draft).unwrap();
-        assert_eq!(p.workbenches, Some(vec!["dev".to_string(), "protein".to_string()]));
+        assert_eq!(p.workbench.as_deref(), Some("dev"));
         let edit = |v: serde_json::Value| -> Edit { serde_json::from_value(v).unwrap() };
         let p = ps.update(&p.id, edit(serde_json::json!({"pinned": true}))).unwrap();
-        assert_eq!(p.workbenches.as_deref().map(<[String]>::len), Some(2));
-        let p = ps.update(&p.id, edit(serde_json::json!({"workbenches": ["protein"]}))).unwrap();
-        assert_eq!(p.workbenches, Some(vec!["protein".to_string()]));
-        let p = ps.update(&p.id, edit(serde_json::json!({"workbenches": null}))).unwrap();
-        assert_eq!(p.workbenches, None);
-        assert!(!serde_json::to_string(&p).unwrap().contains("workbenches"));
+        assert_eq!(p.workbench.as_deref(), Some("dev"));
+        let p = ps.update(&p.id, edit(serde_json::json!({"workbench": "dev", "name": "P2"}))).unwrap();
+        assert_eq!((p.name.as_str(), p.workbench.as_deref()), ("P2", Some("dev")));
+        for change in [serde_json::json!({"workbench": "protein"}), serde_json::json!({"workbench": null}), serde_json::json!({"workbench": " ", "name": "P3"})] {
+            let err = ps.update(&p.id, edit(change)).unwrap_err().to_string();
+            assert!(err.contains("can't be changed"), "{err}");
+        }
+        assert_eq!(ps.get(&p.id).unwrap().name, "P2");
+        assert_eq!(ps.get(&p.id).unwrap().workbench.as_deref(), Some("dev"));
+        let bare = ps.create(Draft { name: "Q".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+        assert_eq!(bare.workbench, None);
+        assert!(!serde_json::to_string(&bare).unwrap().contains("workbench"));
+        assert!(ps.update(&bare.id, edit(serde_json::json!({"workbench": "dev"}))).is_err());
+        assert!(ps.update(&bare.id, edit(serde_json::json!({"workbench": null}))).is_ok());
     }
 
     #[test]

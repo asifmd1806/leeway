@@ -57,7 +57,8 @@ struct Cli {
     /// Working directory for commands (default: the current directory).
     #[arg(long, short = 'C')]
     workdir: Option<PathBuf>,
-    /// Start the session in a project (its name or id): in its working folder, told about its source folders.
+    /// Start the session in a project (its name or id): in its working folder, told about its source folders, with
+    /// the project's workbench. Without it, the session has no workbench.
     /// `leeway projects` lists them; the desktop and web apps make them.
     #[arg(long, value_name = "NAME", conflicts_with_all = ["resume", "cont", "fork", "workdir"])]
     project: Option<String>,
@@ -542,7 +543,7 @@ fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
             for e in &list.errors {
                 println!("  unreadable: {e}");
             }
-            println!("New sessions use every installed workbench; a project can choose fewer in the app.");
+            println!("A project picks one workbench (or none) when it is created in the app, and its sessions use it; sessions without a project use none.");
             Ok(0)
         }
         WorkbenchCmd::Install { what, replace } => {
@@ -556,7 +557,7 @@ fn workbench_cmd(action: &WorkbenchCmd) -> anyhow::Result<i32> {
                 }
                 catalog.install(what, *replace)?
             };
-            println!("Installed {} in {}. New sessions use it.", w.name(), w.dir.display());
+            println!("Installed {} in {}. Pick it for a new project in the app, and the project's sessions use it.", w.name(), w.dir.display());
             Ok(0)
         }
         WorkbenchCmd::Uninstall { name } => {
@@ -884,7 +885,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 let mut cfg = new_config(&cli)?;
                 cfg.workdir = Some(dir.to_path_buf());
                 cfg.source_dirs = p.source_dirs();
-                leeway_app::workbenches::catalog().settle(&mut cfg, p.workbenches.as_deref());
+                leeway_app::workbenches::catalog().settle(&mut cfg, p.workbench.as_deref());
                 let s = Session::create_with(&root, dir, &cfg, cli.task.is_none())?;
                 s.save_meta(&leeway_core::session::Meta { project: Some(p.id.clone()), ..s.load_meta()? })?;
                 (s, cfg)

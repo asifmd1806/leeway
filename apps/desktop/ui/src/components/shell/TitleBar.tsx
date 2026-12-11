@@ -10,7 +10,6 @@ import { Tip } from "@/components/ui/tip";
 import { DETAILS, sessionOf } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { ago, cap, markdownToText } from "@/lib/format";
-import { useWb } from "@/store/workbench";
 import {
   chooseSessionView,
   deleteOpenSession,
@@ -32,8 +31,8 @@ const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 // The bar over the main column, part of the window's own title bar (each column has its piece: the rail its mark, the
 // sidebar "Conversations", the right-hand panel its tabs). It is the session's own bar: the title, starting where the
 // chat starts, with its ⋯ menu (rename, pin, transcript view, archive, delete) and bookmarks, and at the right end the
-// session's views (for now just Activity, a drawer that slides over the chat). The panel on the right is for the
-// workbenches: while it isn't showing one, the button that opens it sits here too, and while it is closed, so do the
+// session's views (for now just Activity, a drawer that slides over the chat). The panel on the right is the session's
+// side panel (files, terminals and its workbench's views): while it is closed, the button that opens it sits here too, and while it is closed, so do the
 // window's minimise, maximise and close buttons on Windows and Linux (with the panel open they move to its bar). The empty parts of the
 // bar move the window and a double-click maximises it. The web app has no window, so the bar is the top of its page.
 export function TitleBar() {
@@ -160,22 +159,16 @@ const snippet = (t: string, n = 160) => {
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
 
-// The session's Activity drawer, and the workbench panel's button while that panel isn't open (its tabs take over
+// The session's Activity drawer, and the side panel's button while that panel isn't open (its tabs take over
 // then).
 function PanelButtons() {
   const right = useApp((s) => s.right);
-  const benches = useWb((s) => s.session);
   const worker = useApp((s) => s.worker);
   const panel = usePanelShown();
   const session = useApp((s) => !!s.sessionId);
   const activity = useApp((s) => s.activityOpen);
   const bench = right === "workbench";
-  const one = benches.length === 1 ? benches[0].title : null;
-  const benchLabel = !worker
-    ? "Open a session to see its workbenches"
-    : !benches.length
-      ? "This session has no workbench. Add one in Settings, under Workbenches."
-      : `${bench ? "Hide" : "Show"} the ${one ? `${one} workbench` : "workbenches"}`;
+  const benchLabel = !worker ? "Open a session to see its files and terminals" : `${bench ? "Hide" : "Show"} the side panel`;
   return (
     <div className="flex items-center gap-0.5">
       <Tip label={session ? `${activity ? "Hide" : "Show"} the activity panel (${mod}Alt+B)` : "The activity panel opens once the session starts, with its first message"}>
@@ -200,9 +193,9 @@ function PanelButtons() {
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Workbench panel"
+            aria-label="Side panel"
             aria-pressed={bench}
-            disabled={!worker || !benches.length}
+            disabled={!worker}
             onClick={toggleWorkbench}
             className={cn(bench && "bg-surface-2 text-text")}
           >

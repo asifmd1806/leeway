@@ -10,7 +10,7 @@ what the agent did, and carry on talking to it.
 |-------|--------------|
 | Title and description | How the schedule shows in the app and in `leeway schedule list`. |
 | Instructions | What the agent is asked to do on each run. Leeway adds a short line in front saying which run this is, that nobody is watching, and what its permission mode does. |
-| Project | The project the run works in (its folders, workbenches and model). Without one, it runs in your home folder. |
+| Project | The project the run works in (its folders, workbench and model). Without one, it runs in your home folder, with no workbench. |
 | Model | `provider/model`, or Default for the model in Settings. |
 | Repeat | Hourly at a minute past the hour, daily at a time, weekly on the days you pick at a time, or monthly on the dates you pick at a time (a date past the month's end runs on its last day). From the command line a schedule can also have several times a day, or run every so many minutes. |
 | Permissions | **Auto-approve** has the model check each tool call against the instructions: safe calls run, and a risky one waits. The run is marked "Needs you" until you allow or decline the call on the schedule's page, then carries on. **Bypass all permissions** runs every tool call. (A session can also ask before every call; a schedule can't, since nobody watches its run.) |

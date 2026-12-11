@@ -84,7 +84,7 @@ export function App() {
 }
 
 // The window's keys: Ctrl+K commands, Ctrl+, settings, Ctrl+O transcript view, Ctrl+B sessions, Ctrl+Alt+B the
-// activity panel (Cmd on a Mac), Ctrl+` the Dev workbench's terminals. In a terminal only Ctrl+` is the window's: the rest go to the
+// activity panel (Cmd on a Mac), Ctrl+` the session's terminals. In a terminal only Ctrl+` is the window's: the rest go to the
 // shell.
 function useShortcuts() {
   useEffect(() => {

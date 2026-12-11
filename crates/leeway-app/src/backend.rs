@@ -1199,7 +1199,7 @@ impl Backend {
         if let Some(p) = &project {
             config.source_dirs = p.source_dirs();
         }
-        catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbenches.as_deref()));
+        catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
         let workbenches = config.workbenches.clone().unwrap_or_default();
         let project = project.map(|p| p.id);
         let mut preview = self.preview_activity(&config, &dir);

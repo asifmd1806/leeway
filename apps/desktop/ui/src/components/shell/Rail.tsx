@@ -26,7 +26,7 @@ import { cn } from "@/lib/cn";
 import { lookOf } from "@/lib/appearance";
 import type { PanelInfo } from "@/lib/types";
 import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, useApp } from "@/store/app";
-import { openView, usePanelTabs, useWb, viewKinds, type ViewKind } from "@/store/workbench";
+import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
 import { macLights } from "./WindowButtons";
 
@@ -67,7 +67,8 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat) and a new one, Projects, Scheduled, Plugins and skills, then the panels of the open session's workbenches; theme and
+// chat) and a new one, Projects, Scheduled, Plugins and skills, then the open session's views (Files, Terminal and
+// its workbench's panels); theme and
 // Settings at the foot.
 export function Rail() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
@@ -107,7 +108,7 @@ export function Rail() {
           const Icon = k.panel ? panelIcon(k.panel) : LayoutPanelLeft;
           const active = onChat && right === "workbench" && !!tab && (tab.id === k.id || (tab.kind === "terminal" && k.view === "terminal"));
           return (
-            <RailButton key={k.id} label={`${k.workbench.title}: ${k.view === "terminal" ? "Terminal" : k.title}`} active={active} onClick={() => (active ? setRightPanel(null) : void openView(k))}>
+            <RailButton key={k.id} label={viewTip(k, k.view === "terminal" ? "Terminal" : k.title)} active={active} onClick={() => (active ? setRightPanel(null) : void openView(k))}>
               <Icon />
             </RailButton>
           );

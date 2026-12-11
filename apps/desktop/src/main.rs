@@ -121,10 +121,10 @@ fn create_project(
     name: String,
     workdir: Option<leeway_core::project::Folder>,
     sources: Option<Vec<leeway_core::project::Folder>>,
-    workbenches: Option<Vec<String>>,
+    workbench: Option<String>,
     section: Option<String>,
 ) -> Res<ProjectRow> {
-    backend.create_project(Draft { name, workdir, sources: sources.unwrap_or_default(), workbenches, section })
+    backend.create_project(Draft { name, workdir, sources: sources.unwrap_or_default(), workbench, section })
 }
 
 /// Rename, move, pin or archive a project; fields left out stay as they are.

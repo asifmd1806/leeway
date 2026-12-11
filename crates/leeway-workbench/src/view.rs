@@ -15,26 +15,19 @@ pub enum ViewKind {
     Markdown,
     /// Molecular structures (alpha-carbon traces) drawn in 3D: [`Structures`].
     Structure,
-    /// The session's folders as a tree with an editor. The app fills it itself.
-    Files,
     /// The app's review of a repository's changes. The app fills it itself.
     Review,
-    /// Terminals in the session's folders. The app fills it itself.
-    Terminal,
 }
 
 impl ViewKind {
-    pub const ALL: [ViewKind; 6] =
-        [ViewKind::List, ViewKind::Markdown, ViewKind::Structure, ViewKind::Files, ViewKind::Review, ViewKind::Terminal];
+    pub const ALL: [ViewKind; 4] = [ViewKind::List, ViewKind::Markdown, ViewKind::Structure, ViewKind::Review];
 
     pub fn as_str(self) -> &'static str {
         match self {
             ViewKind::List => "list",
             ViewKind::Markdown => "markdown",
             ViewKind::Structure => "structure",
-            ViewKind::Files => "files",
             ViewKind::Review => "review",
-            ViewKind::Terminal => "terminal",
         }
     }
 
@@ -42,9 +35,10 @@ impl ViewKind {
         ViewKind::ALL.into_iter().find(|v| v.as_str() == s)
     }
 
-    /// Views the app fills from its own commands, so their panels have no data to give.
+    /// Views the app fills from its own commands, so their panels have no data to give. (Files and terminals are
+    /// not views a workbench names: every session's panel has them.)
     pub fn app_drawn(self) -> bool {
-        matches!(self, ViewKind::Files | ViewKind::Review | ViewKind::Terminal)
+        matches!(self, ViewKind::Review)
     }
 }
 

@@ -1,6 +1,6 @@
-//! Workbenches through the backend the windows share: Settings installs one that ships with Leeway, a new session
-//! picks it up (its tools, its instructions and its panels), a project can choose fewer, a panel runs with the
-//! session's folders, and uninstalling leaves later sessions without it.
+//! Workbenches through the backend the windows share: Settings installs one that ships with Leeway, a project picks
+//! it and its new sessions get it (its tools, its instructions and its panels), a session without a project gets none,
+//! a panel runs with the session's folders, and uninstalling leaves later sessions without it.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
@@ -112,24 +112,29 @@ fn install_use_narrow_and_uninstall() {
     assert!(home.join("workbenches/dev/skills/fix-failing-tests/SKILL.md").is_file());
     assert!(home.join("workbenches/protein/workbench.json").is_file());
 
-    // The open session keeps what it started with; a new one gets both, with their tools and instructions.
+    // A session without a project gets no workbench, even with both installed.
     assert_eq!(call("session_workbenches", json!({})).unwrap(), json!([]));
     let opened = call("new_session", json!({"workdir": workdir})).unwrap();
-    assert_eq!(opened["workbenches"], json!(["dev", "protein"]));
+    assert_eq!(opened["workbenches"], json!([]));
+    assert_eq!(call("session_workbenches", json!({})).unwrap(), json!([]));
+    let activity = serde_json::to_string(&call("session_activity", json!({})).unwrap()).unwrap();
+    assert!(!activity.contains("protein_fold"), "{activity}");
+
+    // A project picks one; its new sessions get it, with its tools and instructions.
+    let folder = json!({"kind": "local", "path": work});
+    let p = call("create_project", json!({"name": "Lab", "workdir": folder, "workbench": "protein"})).unwrap();
+    assert_eq!(p["workbench"], "protein");
+    let opened = call("new_session", json!({"workdir": "", "project": "lab"})).unwrap();
+    assert_eq!(opened["workbenches"], json!(["protein"]));
     let wbs = call("session_workbenches", json!({})).unwrap();
-    assert_eq!(wbs.as_array().unwrap().len(), 2);
-    assert_eq!(wbs[1]["starters"].as_array().unwrap().len(), 3);
+    assert_eq!(wbs.as_array().unwrap().len(), 1);
+    assert_eq!(wbs[0]["starters"].as_array().unwrap().len(), 3);
     let activity = serde_json::to_string(&call("session_activity", json!({})).unwrap()).unwrap();
     assert!(activity.contains("protein_fold"), "{activity}");
     assert!(activity.contains("workbench"), "{activity}");
+    assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).unwrap_err().contains("does not use"));
 
     {
-        // Dev's panels include the terminal and the Git view, which the app draws itself.
-        let dev = wbs.as_array().unwrap().iter().find(|w| w["name"] == "dev").unwrap();
-        assert!(dev["panels"].as_array().unwrap().iter().any(|p| p["view"] == "terminal"), "{dev}");
-        assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "terminal"})).is_err());
-        assert!(dev["panels"].as_array().unwrap().iter().any(|p| p["id"] == "git" && p["view"] == "review"), "{dev}");
-
         // Before the first message the session has no folder yet: the panel still runs.
         let jobs = call("workbench_panel", json!({"workbench": "protein", "panel": "jobs"})).unwrap();
         assert_eq!(jobs["items"], json!([]), "{jobs}");
@@ -155,23 +160,33 @@ fn install_use_narrow_and_uninstall() {
         assert!(call("workbench_panel", json!({"workbench": "protein", "panel": "nope"})).is_err());
     }
 
-    // A project can choose fewer; a session in it gets only those.
-    let folder = json!({"kind": "local", "path": work});
-    let p = call("create_project", json!({"name": "Lab", "workdir": folder, "workbenches": ["protein"]})).unwrap();
-    assert_eq!(p["workbenches"], json!(["protein"]));
-    let opened = call("new_session", json!({"workdir": "", "project": "lab"})).unwrap();
-    assert_eq!(opened["workbenches"], json!(["protein"]));
-    assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).unwrap_err().contains("does not use"));
-    // Back to every installed one.
+    // A project keeps the workbench it was created with: an edit can't change it.
     let id = p["id"].as_str().unwrap();
-    let p = call("update_project", json!({"id": id, "edit": {"workbenches": null}})).unwrap();
-    assert!(p.get("workbenches").is_none() || p["workbenches"].is_null(), "{p}");
-    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab"})).unwrap()["workbenches"], json!(["dev", "protein"]));
+    let err = call("update_project", json!({"id": id, "edit": {"workbench": "dev"}})).unwrap_err();
+    assert!(format!("{err:?}").contains("can't be changed"), "{err:?}");
+    assert!(call("update_project", json!({"id": id, "edit": {"workbench": null}})).is_err());
+    let p = call("update_project", json!({"id": id, "edit": {"name": "Lab", "workbench": "protein"}})).unwrap();
+    assert_eq!(p["workbench"], "protein");
+    let p = call("update_project", json!({"id": id, "edit": {"pinned": true}})).unwrap();
+    assert_eq!(p["workbench"], "protein");
+    // Another workbench: Dev has the Git view (the app draws it) and Tests. Files and terminals are the app's own,
+    // in every session's panel, so no workbench lists them.
+    let dev = call("create_project", json!({"name": "Lab dev", "workdir": folder, "workbench": "dev"})).unwrap();
+    assert_eq!(dev["workbench"], "dev");
+    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab dev"})).unwrap()["workbenches"], json!(["dev"]));
+    let wbs = call("session_workbenches", json!({})).unwrap();
+    let panels = wbs[0]["panels"].as_array().unwrap();
+    assert!(panels.iter().any(|p| p["id"] == "git" && p["view"] == "review"), "{wbs}");
+    assert!(!panels.iter().any(|p| p["view"] == "files" || p["view"] == "terminal"), "{wbs}");
+    // No workbench: the project's sessions get none.
+    let bare = call("create_project", json!({"name": "Lab plain", "workdir": folder})).unwrap();
+    assert!(bare.get("workbench").is_none() || bare["workbench"].is_null(), "{bare}");
+    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab plain"})).unwrap()["workbenches"], json!([]));
 
     // Uninstalled: new sessions go without it, and Settings offers it again.
     call("uninstall_workbench", json!({"name": "protein"})).unwrap();
     assert!(call("uninstall_workbench", json!({"name": "protein"})).is_err());
-    assert_eq!(call("new_session", json!({"workdir": workdir})).unwrap()["workbenches"], json!(["dev"]));
+    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab"})).unwrap()["workbenches"], json!([]));
     let list = call("list_workbenches", json!({})).unwrap();
     let protein = list["workbenches"].as_array().unwrap().iter().find(|r| r["name"] == "protein").cloned().unwrap();
     assert_eq!(protein["installed"], false);

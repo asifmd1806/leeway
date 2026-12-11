@@ -1,11 +1,12 @@
-// Workbenches in the window: the workbench panel on the right of a session shows views as tabs in its bar. The person
-// opens a view from the + menu in the bar or from the strip of icons down the panel's right edge, which list what the
-// session's workbenches offer (Dev: Files, Git, Tests, Terminal). Most views open once; terminals, open files and
-// file diffs open as many tabs as the person wants. The backend fills a workbench's panel (`workbench_panel`, see the
-// leeway-workbench crate) and the window draws it with one of the views it has: `list`, `markdown` and `structure`.
-// Three views are the app's own and run nothing in the workbench: `files` (store/files.ts) browses the session's
-// files, `review` (store/compare.ts) is the Git view, and `terminal` (store/terminal.ts) opens terminals. Workbench
-// code never runs in the window.
+// The side panel on the right of a session shows views as tabs in its bar. The person opens a view from the + menu in
+// the bar or from the strip of icons down the panel's right edge. Every session has the app's own two, Files and
+// Terminal; a session in a project with a workbench also has that workbench's views (Dev: Git, Tests). A session has
+// one workbench at most: its project picks it, and a chat with no project has none. Most views open once; terminals,
+// open files and file diffs open as many tabs as the person wants. The backend fills a workbench's panel
+// (`workbench_panel`, see the leeway-workbench crate) and the window draws it with one of the views it has: `list`,
+// `markdown` and `structure`. Three views are the app's own and run nothing in the workbench: `files`
+// (store/files.ts) browses the session's files, `terminal` (store/terminal.ts) opens terminals, and `review`
+// (store/compare.ts) is the Git view a workbench can name. Workbench code never runs in the window.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
@@ -25,7 +26,7 @@ export const SHOW_KEY = "leeway-workbench-show";
 //   t:ID               a terminal
 //   d:PATH             one file's diff in the Git view's comparison
 interface Wb {
-  session: WorkbenchInfo[]; // the open session's workbenches
+  session: WorkbenchInfo[]; // the open session's workbench (one at most)
   opened: Opened | null; // the open session as new_session or resume_session returned it
   order: string[]; // the tabs, in the order they were opened
   active: string | null; // the tab shown
@@ -80,7 +81,23 @@ export interface ViewKind {
   view: string;
 }
 
+// The app's own views, in every session's panel: they belong to no workbench (name "" is never a workbench's).
+export const APP_BENCH: WorkbenchInfo = {
+  name: "",
+  title: "Leeway",
+  panels: [
+    { id: "files", title: "Files", view: "files" },
+    { id: "terminal", title: "Terminal", view: "terminal" },
+  ],
+};
+const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view }));
+
+// What a session's panel offers: the app's Files and Terminal, then its workbench's views.
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
+  return [...appKinds, ...benchKinds(session)];
+}
+
+function benchKinds(session: WorkbenchInfo[]): ViewKind[] {
   return session.flatMap((w): ViewKind[] =>
     w.layout === "stack"
       ? w.panels.length
@@ -88,6 +105,11 @@ export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
         : []
       : w.panels.map((p) => ({ id: `p:${w.name}/${p.id}`, workbench: w, panel: p, title: p.title, view: p.view })),
   );
+}
+
+// A view's name with its workbench's, for a tip: "Dev: Git". The app's own views (Files, Terminal) go by their name.
+export function viewTip(k: ViewKind, title = k.title): string {
+  return !k.workbench.name || k.workbench.title === title ? title : `${k.workbench.title}: ${title}`;
 }
 
 // ---- the tabs ----------------------------------------------------------------------------------------------------
@@ -120,10 +142,8 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     seen.add(id);
   };
   order.forEach(add);
-  if (session.length) {
-    docMap.forEach((_, id) => add(id));
-    if (session.some((w) => w.panels.some((p) => p.view === "terminal"))) termMap.forEach((_, id) => add(id));
-  }
+  docMap.forEach((_, id) => add(id));
+  termMap.forEach((_, id) => add(id));
   return out;
 }
 
@@ -196,18 +216,13 @@ export function openDiffTab(path: string) {
   showTab(`d:${path}`);
 }
 
-export const hasTerminals = (s: Wb) => s.session.some((x) => x.panels.some((p) => p.view === "terminal"));
+// Every open session has terminals: they are the app's own, with or without a workbench.
+export const hasTerminals = (s: Wb) => !!s.opened;
 
-// Shows a terminal: a new one with `fresh`, else the last one opened (or a new one when there is none). With no
-// workbench that has terminals it says where they are.
+// Shows a terminal: a new one with `fresh`, else the last one opened (or a new one when there is none).
 export async function openTerminalTab(fresh = false) {
   if (!hasTerminals(get())) {
-    toast(
-      get().opened
-        ? "Terminals are in the Dev workbench. Install it in Settings, under Workbenches, then start a new session."
-        : "Open a session to use its terminals.",
-      6000,
-    );
+    toast("Open a session to use its terminals.", 6000);
     return;
   }
   const list = useTerm.getState().list;
@@ -253,7 +268,7 @@ async function opened(o: Opened) {
     if (first) showTab(first.id);
     else if (useApp.getState().right !== "workbench") setRightPanel("workbench");
   }
-  // A session with no workbench shows no workbench panel; its tabs stay for the next session that has one.
+  // A tab of a workbench this session doesn't have stays saved for the next session that has it.
   void refreshPanels();
   schedulePoll();
 }

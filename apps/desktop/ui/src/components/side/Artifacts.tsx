@@ -1,17 +1,18 @@
 // The Artifacts view (view "artifacts", the app's own): the images, videos, recordings, PDFs, pages and other files
-// the agent made or kept in this chat, newest first (store/artifacts.ts). Each opens in a tab of its own, in a viewer
-// for its kind (ArtifactView below). The window plays what its engine can; when a file won't play, the viewer offers
+// the agent made or kept in this chat, newest first, then those of the project's other chats and threads
+// (store/artifacts.ts). Each opens in a tab of its own, in a viewer for its kind (ArtifactView below), which the
+// project page's Artifacts tab uses too. The window plays what its engine can; when a file won't play, the viewer offers
 // the computer's own app for it.
 
-import { AppWindow, AudioLines, File, FileText, Film, FolderOpen, ImageIcon, Maximize2, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { AppWindow, AudioLines, File, FileText, Film, FolderOpen, ImageIcon, Maximize2, MessageSquare, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { CAN_OPEN_FOLDERS, IS_MAC, IS_WINDOWS, WEB, mediaUrl } from "@/lib/transport";
-import type { Artifact, ArtifactKind } from "@/lib/types";
-import { useApp } from "@/store/app";
-import { artifactLine, openArtifactOutside, removeArtifact, useArt } from "@/store/artifacts";
+import type { Artifact, ArtifactKind, ProjectArtifact } from "@/lib/types";
+import { resume, useApp } from "@/store/app";
+import { artifactLine, openArtifactOutside, refreshOthers, removeArtifact, useArt } from "@/store/artifacts";
 import { openArtifactTab } from "@/store/workbench";
 
 export function kindIcon(kind: ArtifactKind): ReactNode {
@@ -35,7 +36,7 @@ const Note = ({ children, className }: { children: ReactNode; className?: string
   <p className={cn("m-0 px-3 py-2 text-[12.5px] text-text-3", className)}>{children}</p>
 );
 
-const KINDS: { id: ArtifactKind | ""; label: string }[] = [
+export const KINDS: { id: ArtifactKind | ""; label: string }[] = [
   { id: "", label: "All kinds" },
   { id: "image", label: "Images" },
   { id: "video", label: "Videos" },
@@ -47,15 +48,20 @@ const KINDS: { id: ArtifactKind | ""; label: string }[] = [
 
 export function ArtifactsView() {
   const list = useArt((s) => s.list);
+  const others = useArt((s) => s.others);
   const missing = useArt((s) => s.missing);
   const loaded = useArt((s) => s.loaded);
   const session = useArt((s) => s.session);
   const hasSession = useApp((s) => !!s.sessionId);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<ArtifactKind | "">("");
+  // Other chats keep making artifacts while this one is open: look again each time the view shows.
+  useEffect(() => void refreshOthers(), []);
   const q = query.trim().toLowerCase();
-  const shown = list.filter((a) => (!kind || a.kind === kind) && (!q || a.title.toLowerCase().includes(q)));
-  const kindsHere = KINDS.filter((k) => !k.id || list.some((a) => a.kind === k.id));
+  const fits = (a: Artifact) => (!kind || a.kind === kind) && (!q || a.title.toLowerCase().includes(q));
+  const shown = list.filter(fits);
+  const theirs = others.filter(fits);
+  const kindsHere = KINDS.filter((k) => !k.id || [...list, ...others].some((a) => a.kind === k.id));
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
@@ -89,22 +95,36 @@ export function ArtifactsView() {
         </select>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
-        {!hasSession ? (
+        {!hasSession && !others.length ? (
           <Note>Artifacts show here once the chat is saved.</Note>
-        ) : !loaded ? (
+        ) : hasSession && !loaded ? (
           <Note>Loading…</Note>
-        ) : !list.length ? (
+        ) : !list.length && !others.length ? (
           <Note>Images, videos, recordings and other files the agent makes in this chat show here.</Note>
-        ) : !shown.length ? (
+        ) : !shown.length && !theirs.length ? (
           <Note>No artifacts match.</Note>
         ) : (
           <>
-            <h3 className="m-0 px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">This chat</h3>
-            <ul className="m-0 list-none p-0 px-1.5">
-              {shown.map((a) => (
-                <ArtifactRow key={a.id} a={a} session={session || ""} gone={missing.includes(a.id)} />
-              ))}
-            </ul>
+            {!!shown.length && (
+              <>
+                <Group>This chat</Group>
+                <ul className="m-0 list-none p-0 px-1.5">
+                  {shown.map((a) => (
+                    <ArtifactRow key={a.id} a={a} session={session || ""} gone={missing.includes(a.id)} />
+                  ))}
+                </ul>
+              </>
+            )}
+            {!!theirs.length && (
+              <>
+                <Group>Other chats in this project</Group>
+                <ul className="m-0 list-none p-0 px-1.5">
+                  {theirs.map((a) => (
+                    <ArtifactRow key={`${a.made_by.session}:${a.id}`} a={a} session={a.made_by.session} gone={a.gone} chat={a.chat} />
+                  ))}
+                </ul>
+              </>
+            )}
           </>
         )}
       </div>
@@ -112,7 +132,11 @@ export function ArtifactsView() {
   );
 }
 
-function ArtifactRow({ a, session, gone }: { a: Artifact; session: string; gone: boolean }) {
+const Group = ({ children }: { children: ReactNode }) => (
+  <h3 className="m-0 px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{children}</h3>
+);
+
+function ArtifactRow({ a, session, gone, chat }: { a: Artifact; session: string; gone: boolean; chat?: string }) {
   return (
     <li>
       <button
@@ -123,7 +147,7 @@ function ArtifactRow({ a, session, gone }: { a: Artifact; session: string; gone:
         <Thumb a={a} session={session} gone={gone} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className={cn("truncate text-[13px] text-text", gone && "text-text-3 line-through decoration-text-3/60")}>{a.title}</span>
-          <span className="truncate text-[11.5px] text-text-3">{gone ? "The file is gone" : `${artifactLine(a)} · ${timeText(a.created)}`}</span>
+          <span className="truncate text-[11.5px] text-text-3">{gone ? "The file is gone" : `${chat || artifactLine(a)} · ${timeText(a.created)}`}</span>
         </span>
       </button>
     </li>
@@ -142,7 +166,7 @@ function Thumb({ a, session, gone }: { a: Artifact; session: string; gone: boole
   return <span className={box}>{kindIcon(a.kind)}</span>;
 }
 
-function timeText(secs: number): string {
+export function timeText(secs: number): string {
   const d = new Date(secs * 1000);
   const now = new Date();
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -154,9 +178,15 @@ function timeText(secs: number): string {
 // A PDF shows in the window on macOS and Windows; Linux's webview has no PDF viewer, so there it opens outside.
 const PDF_INLINE = WEB || IS_MAC || IS_WINDOWS;
 
-export function ArtifactView({ a }: { a: Artifact }) {
-  const session = useArt((s) => s.session) || "";
-  const gone = useArt((s) => s.missing.includes(a.id));
+// `a` is the open chat's own artifact, or another chat's (a ProjectArtifact), which can be looked at but not removed.
+export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
+  const mine = useArt((s) => s.list.some((x) => x.id === a.id));
+  const ownSession = useArt((s) => s.session);
+  const session = mine && ownSession ? ownSession : a.made_by.session;
+  const chat = "chat" in a && !mine ? a.chat : null;
+  const missing = useArt((s) => s.missing.includes(a.id));
+  const gone = mine ? missing : "gone" in a && a.gone;
+  const open = useApp((s) => s.sessionId === a.made_by.session);
   const [failed, setFailed] = useState(false);
   const [fit, setFit] = useState(true);
   const src = mediaUrl(session, a.id);
@@ -166,8 +196,15 @@ export function ArtifactView({ a }: { a: Artifact }) {
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[13px] font-medium text-text">{a.title}</span>
-          <span className="truncate text-[11.5px] text-text-3">{artifactLine(a)}</span>
+          <span className="truncate text-[11.5px] text-text-3">{chat ? `${artifactLine(a)} · ${chat}` : artifactLine(a)}</span>
         </span>
+        {!open && (
+          <Tip label="Go to chat">
+            <Button variant="ghost" size="act" aria-label="Go to the chat that made it" onClick={() => void resume(a.made_by.session).then(() => openArtifactTab(a.id))}>
+              <MessageSquare />
+            </Button>
+          </Tip>
+        )}
         {a.kind === "image" && !outside && (
           <Tip label={fit ? "Actual size" : "Fit"}>
             <Button variant="ghost" size="act" aria-label={fit ? "Show at actual size" : "Fit to the panel"} onClick={() => setFit(!fit)}>
@@ -178,26 +215,28 @@ export function ArtifactView({ a }: { a: Artifact }) {
         {CAN_OPEN_FOLDERS && (
           <>
             <Tip label="Open in default app">
-              <Button variant="ghost" size="act" aria-label="Open in default app" onClick={() => void openArtifactOutside(a.id)}>
+              <Button variant="ghost" size="act" aria-label="Open in default app" onClick={() => void openArtifactOutside(a.id, false, session)}>
                 <SquareArrowOutUpRight />
               </Button>
             </Tip>
             <Tip label="Show in folder">
-              <Button variant="ghost" size="act" aria-label="Show in folder" onClick={() => void openArtifactOutside(a.id, true)}>
+              <Button variant="ghost" size="act" aria-label="Show in folder" onClick={() => void openArtifactOutside(a.id, true, session)}>
                 <FolderOpen />
               </Button>
             </Tip>
           </>
         )}
-        <Tip label="Remove from artifacts">
-          <Button variant="ghost" size="act" aria-label="Remove from artifacts" onClick={() => void removeArtifact(a.id)}>
-            <Trash2 />
-          </Button>
-        </Tip>
+        {mine && (
+          <Tip label="Remove from artifacts">
+            <Button variant="ghost" size="act" aria-label="Remove from artifacts" onClick={() => void removeArtifact(a.id)}>
+              <Trash2 />
+            </Button>
+          </Tip>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto bg-surface">
         {outside ? (
-          <Outside a={a} gone={gone} failed={failed} />
+          <Outside a={a} session={session} gone={gone} failed={failed} />
         ) : a.kind === "image" ? (
           <div className={cn("flex min-h-full p-4", fit ? "items-center justify-center" : "items-start justify-start")}>
             <img
@@ -230,7 +269,7 @@ export function ArtifactView({ a }: { a: Artifact }) {
 }
 
 // A file the window can't show: what it is, and the computer's own app for it.
-function Outside({ a, gone, failed }: { a: Artifact; gone: boolean; failed: boolean }) {
+function Outside({ a, session, gone, failed }: { a: Artifact; session: string; gone: boolean; failed: boolean }) {
   const why = gone
     ? "The file is gone from where it was."
     : failed
@@ -248,18 +287,18 @@ function Outside({ a, gone, failed }: { a: Artifact; gone: boolean; failed: bool
       </div>
       {CAN_OPEN_FOLDERS && !gone && (
         <div className="flex gap-1.5">
-          <Button size="sm" variant="outline" onClick={() => void openArtifactOutside(a.id)}>
+          <Button size="sm" variant="outline" onClick={() => void openArtifactOutside(a.id, false, session)}>
             <SquareArrowOutUpRight />
             Open in default app
           </Button>
-          <Button size="sm" variant="outline" onClick={() => void openArtifactOutside(a.id, true)}>
+          <Button size="sm" variant="outline" onClick={() => void openArtifactOutside(a.id, true, session)}>
             <FolderOpen />
             Show in folder
           </Button>
         </div>
       )}
       {!CAN_OPEN_FOLDERS && !gone && (
-        <a href={mediaUrl(useArt.getState().session || "", a.id)} download={a.title} className="text-[12.5px] text-text underline underline-offset-2">
+        <a href={mediaUrl(session, a.id)} download={a.title} className="text-[12.5px] text-text underline underline-offset-2">
           Download
         </a>
       )}

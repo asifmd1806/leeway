@@ -1,5 +1,5 @@
 //! A session's artifacts: the images, videos, recordings, PDFs and other files its work made that are worth keeping,
-//! which the app shows in the side panel's Artifacts view and as chips in the conversation.
+//! which the app shows in the side panel's Artifacts view and the project's Artifacts tab.
 //!
 //! Artifacts live in the session's folder, so they stay with the chat that made them:
 //!
@@ -14,6 +14,10 @@
 //! it images.
 //!
 //! An artifact's id comes from its content, so the same file saved twice is one artifact.
+//!
+//! The artifacts of every session in a project are the project's ([`in_project`]): any session of the project lists
+//! and reads them with [`LIST`] and [`READ`], but only the session that made one keeps or removes it, and the sandbox
+//! lets commands read other sessions' folders without writing to them (Leeway's own folder is never writable).
 
 use crate::tool::{Tool, ToolContext, ToolSpec};
 use crate::util::now;
@@ -286,6 +290,63 @@ pub fn remove(session_dir: &Path, id: &str) -> Result<bool, String> {
         let _ = std::fs::remove_file(dir(session_dir).join(f));
     }
     Ok(true)
+}
+
+/// An artifact of one of a project's sessions, with the session it is in.
+#[derive(Clone, Debug, Serialize)]
+pub struct Found {
+    #[serde(flatten)]
+    pub entry: Entry,
+    /// The title of the chat that made it (its id while it has none).
+    pub chat: String,
+    /// The file is no longer where the list says.
+    pub gone: bool,
+    #[serde(skip)]
+    pub dir: PathBuf,
+}
+
+impl Found {
+    pub fn path(&self) -> PathBuf {
+        self.entry.path(&self.dir)
+    }
+}
+
+/// Every artifact made in the sessions of `project` under the sessions folder `root`, newest first. Threads are
+/// sessions of their parent's project, so theirs are in it too.
+pub fn in_project(root: &Path, project: &str) -> Vec<Found> {
+    let mut out: Vec<Found> = vec![];
+    for (s, m) in crate::session::Session::list(root) {
+        if m.project.as_deref() != Some(project) {
+            continue;
+        }
+        let chat = m.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| m.session_id.clone());
+        for e in Index::load(&s.dir).artifacts {
+            let gone = !e.path(&s.dir).is_file();
+            out.push(Found { entry: e, chat: chat.clone(), gone, dir: s.dir.clone() });
+        }
+    }
+    out.sort_by(|a, b| b.entry.created.partial_cmp(&a.entry.created).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+/// The project of the session in `session_dir`, if it has one.
+fn project_of(session_dir: &Path) -> Option<String> {
+    crate::session::Session { dir: session_dir.to_path_buf() }.load_meta().ok()?.project.filter(|p| !p.is_empty())
+}
+
+/// The sessions folder a session's folder is in.
+fn root_of(session_dir: &Path) -> PathBuf {
+    session_dir.parent().map(Path::to_path_buf).unwrap_or_else(crate::session::Session::root)
+}
+
+/// The artifacts of the project of the session in `session_dir` made by its other sessions.
+fn others(session_dir: &Path) -> Vec<Found> {
+    let Some(project) = project_of(session_dir) else { return vec![] };
+    let me = std::fs::canonicalize(session_dir).unwrap_or_else(|_| session_dir.to_path_buf());
+    in_project(&root_of(session_dir), &project)
+        .into_iter()
+        .filter(|f| std::fs::canonicalize(&f.dir).unwrap_or_else(|_| f.dir.clone()) != me)
+        .collect()
 }
 
 fn clean_title(t: Option<&str>) -> Option<String> {
@@ -592,12 +653,15 @@ impl Tool for ListTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: LIST.into(),
-            description: "List this chat's artifacts (files kept for the person: screenshots, recordings, reports), \
-                          newest first, with their ids. Filter by kind or by words in the title."
+            description: "List artifacts (files kept for the person: screenshots, recordings, reports), newest first, \
+                          with their ids: this chat's, or with scope \"project\" also those of the project's other \
+                          chats and threads, which you can read but not change. Filter by kind or by words in the \
+                          title."
                 .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
+                    "scope": {"type": "string", "enum": ["session", "project"], "description": "Leave out for this chat's."},
                     "kind": {"type": "string", "enum": ["image", "video", "audio", "pdf", "html", "file"]},
                     "query": {"type": "string", "description": "Words in the title or file name."}
                 }
@@ -608,20 +672,35 @@ impl Tool for ListTool {
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let kind = args.get("kind").and_then(Value::as_str).and_then(Kind::parse);
         let query = args.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        let project = args.get("scope").and_then(Value::as_str).is_some_and(|s| s.trim().eq_ignore_ascii_case("project"));
+        let fits = |a: &Entry| {
+            kind.is_none_or(|k| a.kind == k)
+                && query.split_whitespace().all(|w| a.title.to_lowercase().contains(w) || a.source.to_lowercase().contains(w))
+        };
         let index = Index::load(ctx.session_dir);
-        let rows: Vec<String> = index
-            .artifacts
-            .iter()
-            .rev()
-            .filter(|a| kind.is_none_or(|k| a.kind == k))
-            .filter(|a| query.split_whitespace().all(|w| a.title.to_lowercase().contains(w) || a.source.to_lowercase().contains(w)))
-            .take(100)
-            .map(Entry::line)
-            .collect();
-        if rows.is_empty() {
-            return Ok(if index.artifacts.is_empty() { "This chat has no artifacts yet.".into() } else { "No artifacts match.".into() });
+        let mine: Vec<String> = index.artifacts.iter().rev().filter(|a| fits(a)).take(100).map(Entry::line).collect();
+        if !project {
+            if mine.is_empty() {
+                return Ok(if index.artifacts.is_empty() { "This chat has no artifacts yet.".into() } else { "No artifacts match.".into() });
+            }
+            return Ok(mine.join("\n"));
         }
-        Ok(rows.join("\n"))
+        if project_of(ctx.session_dir).is_none() {
+            return Err(format!("{LIST}: this chat is in no project, so it has only its own artifacts"));
+        }
+        let theirs: Vec<String> =
+            others(ctx.session_dir).iter().filter(|f| fits(&f.entry)).take(100).map(|f| format!("{} (from the chat {:?})", f.entry.line(), f.chat)).collect();
+        let mut out = vec![];
+        if !mine.is_empty() {
+            out.push(format!("This chat:\n{}", mine.join("\n")));
+        }
+        if !theirs.is_empty() {
+            out.push(format!("Other chats of the project (read-only):\n{}", theirs.join("\n")));
+        }
+        if out.is_empty() {
+            return Ok("No artifacts match in this project.".into());
+        }
+        Ok(out.join("\n\n"))
     }
 }
 
@@ -632,8 +711,10 @@ impl Tool for ReadTool {
         ToolSpec {
             name: READ.into(),
             description: format!(
-                "Look at artifacts by id (see {LIST}): their details and file path; images (up to {MAX_IMAGES}) \
-                 are shown to you with your next call, and the text of HTML and other text files is returned."
+                "Look at artifacts by id (see {LIST}), this chat's or the project's other chats': their details \
+                 and file path; images (up to {MAX_IMAGES}) are shown to you with your next call, and the text of \
+                 HTML and other text files is returned. Other chats' artifacts are read-only: copy a file before \
+                 changing it."
             ),
             parameters: json!({
                 "type": "object",
@@ -655,15 +736,24 @@ impl Tool for ReadTool {
             return Err(format!("{READ}: `ids` must list at least one artifact id"));
         }
         let index = Index::load(ctx.session_dir);
+        let mut theirs: Option<Vec<Found>> = None;
         let mut out = vec![];
         let mut images = vec![];
         for id in ids.iter().take(20) {
-            let Some(a) = index.get(id) else {
-                out.push(format!("{id}: no such artifact in this chat"));
-                continue;
+            let (a, path, from) = match index.get(id) {
+                Some(a) => (a.clone(), a.path(ctx.session_dir), String::new()),
+                None => {
+                    let found = theirs.get_or_insert_with(|| others(ctx.session_dir));
+                    match found.iter().find(|f| f.entry.id == id.trim()) {
+                        Some(f) => (f.entry.clone(), f.path(), format!("\n  from the chat {:?} (read-only)", f.chat)),
+                        None => {
+                            out.push(format!("{id}: no such artifact in this chat or its project"));
+                            continue;
+                        }
+                    }
+                }
             };
-            let path = a.path(ctx.session_dir);
-            let mut text = format!("{}\n  file: {}", a.line(), path.display());
+            let mut text = format!("{}{from}\n  file: {}", a.line(), path.display());
             if !path.is_file() {
                 text.push_str("\n  the file is no longer there");
                 out.push(text);
@@ -788,6 +878,56 @@ mod tests {
         assert_eq!(image_size(&jpg), Some((100, 50)));
         assert_eq!(kind_of(Path::new("x.MOV")), Kind::Video);
         assert_eq!(kind_of(Path::new("x.pdf")), Kind::Pdf);
+    }
+
+    #[test]
+    fn a_project_shares_its_artifacts_read_only() {
+        use crate::session::Session;
+        let root = tempfile::tempdir().unwrap();
+        let w = tempfile::tempdir().unwrap();
+        let config = crate::Config::default();
+        let chat = |project: Option<&str>, title: &str| {
+            let s = Session::create(root.path(), w.path(), &config).unwrap();
+            let mut m = s.load_meta().unwrap();
+            m.project = project.map(String::from);
+            m.title = Some(title.into());
+            s.save_meta(&m).unwrap();
+            s
+        };
+        let me = chat(Some("p1"), "Mine");
+        let other = chat(Some("p1"), "Login check");
+        let elsewhere = chat(Some("p2"), "Elsewhere");
+        let img = w.path().join("after.png");
+        std::fs::write(&img, png(8, 8)).unwrap();
+        let (theirs, _) = add(&other.dir, &img, &opts(How::Auto)).unwrap();
+        let page = w.path().join("other.html");
+        std::fs::write(&page, "<p>p2</p>").unwrap();
+        add(&elsewhere.dir, &page, &opts(How::Saved)).unwrap();
+
+        let all = in_project(root.path(), "p1");
+        assert_eq!(all.iter().map(|f| (f.chat.as_str(), f.entry.title.as_str())).collect::<Vec<_>>(), vec![("Login check", "after.png")]);
+
+        let ctx = ToolContext {
+            workdir: w.path(),
+            session_dir: &me.dir,
+            output_path: me.dir.join("out.txt"),
+            config: &config,
+            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: None,
+        };
+        assert_eq!(ListTool.call(&json!({}), &ctx).unwrap(), "This chat has no artifacts yet.");
+        let listed = ListTool.call(&json!({"scope": "project"}), &ctx).unwrap();
+        assert!(listed.contains("after.png") && listed.contains("Login check") && !listed.contains("other.html"), "{listed}");
+        let read = ReadTool.call(&json!({"ids": [theirs.id]}), &ctx).unwrap();
+        assert!(read.contains("read-only") && read.contains("shown to you"), "{read}");
+        assert_eq!(take_attachments(&me.dir), vec![theirs.path(&other.dir).display().to_string()]);
+        // Nothing of another project, and a chat with no project has only its own.
+        assert!(ReadTool.call(&json!({"ids": ["nope"]}), &ctx).unwrap().contains("no such artifact"));
+        let lone = chat(None, "Lone");
+        let ctx = ToolContext { session_dir: &lone.dir, ..ctx };
+        assert!(ListTool.call(&json!({"scope": "project"}), &ctx).is_err());
     }
 
     #[test]

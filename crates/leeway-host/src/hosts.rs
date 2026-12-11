@@ -188,22 +188,24 @@ impl HostsFile {
         self.hosts.len() != before
     }
 
-    /// The rows for Settings: Leeway's hosts in their order, then the other hosts `config` names.
+    /// The rows for Settings: Leeway's hosts in their order, each with what `config` gives for the fields it leaves
+    /// empty. A host only in `config` isn't one of them until it is added (see [`HostsFile::importable`]).
     pub fn rows(&self, config: &[ConfigHost]) -> Vec<HostRow> {
-        let mut rows: Vec<HostRow> = self
-            .hosts
+        self.hosts
             .iter()
             .map(|e| {
                 let c = config.iter().find(|c| c.name.eq_ignore_ascii_case(&e.name));
                 row(Some(e), c, &e.name)
             })
-            .collect();
-        for c in config {
-            if self.get(&c.name).is_none() {
-                rows.push(row(None, Some(c), &c.name));
-            }
-        }
-        rows
+            .collect()
+    }
+
+    /// The hosts `config` names that Leeway doesn't keep yet: Settings' Import from SSH config.
+    pub fn importable<'a>(&self, config: &'a [ConfigHost]) -> Vec<&'a ConfigHost> {
+        config
+            .iter()
+            .filter(|c| self.get(&c.name).is_none())
+            .collect()
     }
 
     /// The OpenSSH config text for `-F` (see the module's comment).
@@ -278,7 +280,7 @@ fn row(e: Option<&HostEntry>, c: Option<&ConfigHost>, name: &str) -> HostRow {
     }
 }
 
-/// Every host: Leeway's and those in `~/.ssh/config`.
+/// Every host Leeway keeps, with what `~/.ssh/config` gives.
 pub fn list() -> Result<Vec<HostRow>, String> {
     let file = HostsFile::load()?;
     Ok(file.rows(&sshconfig::hosts(&sshconfig::user_config())))
@@ -568,8 +570,14 @@ mod tests {
         let rows = f.rows(&config);
         assert_eq!(
             rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
-            ["mine", "gpu", "web"]
+            ["mine", "gpu"]
         );
+        let names: Vec<&str> = f
+            .importable(&config)
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(names, ["web"]);
         assert_eq!(
             (
                 rows[1].user.as_deref(),
@@ -578,8 +586,7 @@ mod tests {
             ),
             (Some("me"), "gpu.lan", Some(2200))
         );
-        assert!(rows[1].leeway && rows[1].ssh_config && !rows[0].ssh_config && !rows[2].leeway);
-        assert_eq!(rows[2].hostname, "web");
+        assert!(rows[1].leeway && rows[1].ssh_config && !rows[0].ssh_config);
     }
 
     #[test]

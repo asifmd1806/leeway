@@ -1,5 +1,5 @@
-//! Reading the hosts an OpenSSH config file names, so Settings > SSH hosts lists the person's own hosts without
-//! retyping them. Only what Settings shows is read: each `Host` alias that names one host (no `*`, `?` or `!`), with
+//! Reading the hosts an OpenSSH config file names, so Settings > SSH hosts can add the person's own hosts without
+//! retyping them (its Import from SSH config). Only what Settings shows is read: each `Host` alias that names one host (no `*`, `?` or `!`), with
 //! the first `HostName`, `User`, `Port`, `IdentityFile` and `ProxyJump` given for it. `Include` is followed
 //! (relative paths from `~/.ssh`, `*` in the file name); `Match` blocks are skipped. `ssh` itself still reads the
 //! files whole when it connects, so anything not read here still applies.
@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 /// A host named in an ssh config file.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct ConfigHost {
     pub name: String,
     pub hostname: Option<String>,

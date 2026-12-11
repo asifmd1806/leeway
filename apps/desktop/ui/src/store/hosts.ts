@@ -1,5 +1,6 @@
 // SSH hosts in the window: Settings > SSH hosts lists them with their connection and relay. The backend
-// (Backend::hosts) keeps them in ~/.leeway/hosts.json, reads ~/.ssh/config for the rest, and connects each host on
+// (Backend::hosts) keeps them in ~/.leeway/hosts.json, fills in what ~/.ssh/config gives (and adds its hosts when
+// asked: Import from SSH config), and connects each host on
 // its own; its `hosts` event says when a host's status changed.
 
 import { create } from "zustand";
@@ -46,8 +47,20 @@ export interface HostRow {
   password_saved: boolean;
 }
 
+/** A host ~/.ssh/config names that Leeway doesn't keep yet. */
+export interface ConfigHost {
+  name: string;
+  hostname?: string | null;
+  user?: string | null;
+  port?: number | null;
+  identity_file?: string | null;
+  proxy_jump?: string | null;
+}
+
 export interface HostList {
   hosts: HostRow[];
+  /** Hosts in ~/.ssh/config that can be added (Import from SSH config). */
+  importable: ConfigHost[];
   downloads?: string | null;
   default_downloads: string;
   version?: string | null;

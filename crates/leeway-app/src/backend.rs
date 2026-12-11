@@ -3079,6 +3079,26 @@ impl Backend {
                     self.hosts.forget(&n);
                 }
             }
+            "import" => {
+                let n = name(args)?;
+                let config = leeway_host::sshconfig::hosts(&leeway_host::sshconfig::user_config());
+                let mut file = HostsFile::load()?;
+                let c = file
+                    .importable(&config)
+                    .into_iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&n))
+                    .ok_or_else(|| match file.get(&n) {
+                        Some(_) => format!("{n} is already added"),
+                        None => format!("~/.ssh/config names no host {n}"),
+                    })?
+                    .clone();
+                // Only the name: the rest keeps coming from ~/.ssh/config, as ssh reads it.
+                file.upsert(&HostEntry { name: c.name.clone(), ..Default::default() }, None)?;
+                file.save()?;
+                if self.hosts.started() {
+                    self.hosts.connect(&c.name);
+                }
+            }
             "connect" => self.hosts.connect(&name(args)?),
             "trust" => self.hosts.trust(&name(args)?),
             "stop" => self.hosts.stop(&name(args)?),
@@ -3134,6 +3154,7 @@ impl Backend {
         let version = crate::remote::relay_version();
         Ok(json!({
             "hosts": rows.into_iter().chain(extra).collect::<Vec<_>>(),
+            "importable": file.importable(&config),
             "downloads": file.downloads,
             "default_downloads": leeway_host::install::DEFAULT_DOWNLOADS,
             "version": version,

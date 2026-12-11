@@ -27,14 +27,16 @@ What works on such a project today:
 
 ### Settings > SSH hosts
 
-Settings > SSH hosts lists the computers Leeway knows: the hosts you added there, and every `Host` in your
-`~/.ssh/config` (marked as such). Each row shows the address, whether Leeway is connected, and the state of Leeway's
+Settings > SSH hosts lists the computers Leeway knows: the hosts you added there. **Import from SSH config** lists
+the hosts your `~/.ssh/config` names that aren't added yet, each with an **Add** button; an added one is marked
+`~/.ssh/config` and keeps taking its address, user, port, key and jump host from there. Each row shows the address, whether Leeway is connected, and the state of Leeway's
 **relay** there (the Leeway program that runs that computer's projects): not installed, installing, starting,
 running, stopped or failed. The button on the row does the next thing: **Trust** a host whose key `ssh` doesn't know
 yet, **Connect**, **Install** after a failed install, or **Stop**.
 
 **Add host** asks for a name, the host name or address, the user, the port, how to sign in (a key, with its
-identity file, or a password) and a jump host. Editing a `~/.ssh/config` host keeps only what you change in Leeway;
+identity file, or a password) and a jump host: another computer `ssh` connects through first, for a host that can
+only be reached from inside a network (`ProxyJump` in `~/.ssh/config`). Editing a `~/.ssh/config` host keeps only what you change in Leeway;
 the rest still comes from `~/.ssh/config`. Hosts are kept in `~/.leeway/hosts.json`; Leeway also writes
 `~/.leeway/ssh/config` from them and gives it to every `ssh` it runs, with your own `~/.ssh/config` included after
 Leeway's hosts, so a field set in Leeway wins and everything else is as `ssh` would do it without Leeway.
@@ -175,6 +177,7 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   (2 s doubling to 60 s; a run over a minute resets it). Untrusted keys, refused sign-ins, changed keys and failed
   installs wait for an action instead. `Relay::call(cmd, args, timeout)` runs a command there. Statuses go to the
   window as `{"kind": "hosts", "hosts": [HostStatus]}`; `Backend::hosts(action, args)` (`list`, `save`, `remove`,
-  `connect`, `trust`, `stop`, `set_downloads`) is the Settings pane's command. The version a host runs is
+  `import`, `connect`, `trust`, `stop`, `set_downloads`; `list` also gives `importable`, the `~/.ssh/config` hosts
+  not added yet) is the Settings pane's command. The version a host runs is
   `LEEWAY_RELAY_VERSION`, else this build's release (`LEEWAY_RELEASE`, set by the release workflow for the app too).
 

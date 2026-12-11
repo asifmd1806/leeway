@@ -154,7 +154,6 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
       <Computer form={form} locked={!!p} />
       <div className="flex flex-col gap-1.5">
         <span className="font-semibold">Working folder</span>
-        <span className="text-[12.5px] text-text-2">Where the project's sessions start: the agent's working directory.</span>
         <div className="flex gap-1.5">
           <input
             className="field flex-1"
@@ -173,7 +172,6 @@ function ProjectForm({ project: p, section, onDone }: { project: Project | null;
       {!!sections.length && (
         <label className="flex flex-col gap-1.5">
           <span className="font-semibold">Section</span>
-          <span className="text-[12.5px] text-text-2">Where the project is listed in the sidebar.</span>
           <FormSelect<Form> name="section" control={control} label="Section" options={[{ value: "", label: "No section" }, ...sections.map((x) => ({ value: x.id, label: x.name }))]} />
         </label>
       )}
@@ -223,7 +221,6 @@ function Computer({ form, locked }: { form: UseFormReturn<Form>; locked: boolean
         disabled={locked}
         options={options}
       />
-      {!locked && !rows.length && <span className="text-[12.5px] text-text-2">Settings &gt; SSH hosts adds other computers.</span>}
     </label>
   );
 }
@@ -246,7 +243,6 @@ function Sources({ form }: { form: UseFormReturn<Form> }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="font-semibold">Source folders</span>
-      <span className="text-[12.5px] text-text-2">Where the project's code lives. The agent is told about each one, and reads its AGENTS.md.</span>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={fields.map((f) => f.id)} strategy={verticalListSortingStrategy}>
           <div className="flex flex-col gap-1.5">
@@ -327,24 +323,16 @@ function WorkbenchChoice({ form, control, locked }: { form: UseFormReturn<Form>;
       <div className="flex flex-col gap-1.5">
         <span className="font-semibold">Workbench</span>
         <span className="text-[13px]">{title}</span>
-        <span className="text-[12.5px] text-text-2">Picked when the project was created, and it can't be changed.</span>
       </div>
     );
   }
   return (
     <label className="flex flex-col gap-1.5">
       <span className="font-semibold">Workbench</span>
-      <span className="text-[12.5px] text-text-2">
-        The tools, skills and side panels this project's sessions get, for one kind of work. Every session also has its files and a terminal. You
-        can't change it later.
-      </span>
       {rows === null ? (
         <span className="text-[12.5px] text-text-2">Loading…</span>
       ) : (
-        <>
-          <FormSelect<Form> name="workbench" control={control} label="Workbench" options={options} />
-          {!rows.length && <span className="text-[12.5px] text-text-2">None installed yet. Settings &gt; Workbenches installs them.</span>}
-        </>
+        <FormSelect<Form> name="workbench" control={control} label="Workbench" options={options} />
       )}
     </label>
   );

@@ -63,13 +63,13 @@ export function CommandPalette() {
   return (
     <D.Root open={open} onOpenChange={(o) => useApp.setState({ palette: o })}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-40 bg-[var(--backdrop)] data-[state=open]:animate-[fade-in_.1s_ease-out]" />
+        <D.Overlay className="backdrop fixed inset-0 z-40 bg-[var(--backdrop)]" />
         <D.Content
           aria-describedby={undefined}
-          className="fixed left-1/2 top-[14vh] z-40 w-[min(600px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-lg border border-border-strong bg-bg shadow-pop outline-none data-[state=open]:animate-[pop-in_.12s_ease-out]"
+          className="fixed left-1/2 top-[14vh] z-40 w-[min(600px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-lg border border-border-strong bg-bg shadow-pop modal outline-none"
         >
           <D.Title className="sr-only">Commands</D.Title>
-          {open && <Palette close={close} />}
+          <Palette close={close} />
         </D.Content>
       </D.Portal>
     </D.Root>

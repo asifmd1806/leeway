@@ -5,6 +5,8 @@ export type Width = "narrow" | "medium" | "wide";
 export type Theme = "system" | "light" | "dark";
 export type Leading = "compact" | "normal" | "relaxed";
 
+export type Motion = "system" | "on" | "off";
+
 export interface Appearance {
   theme: Theme;
   chat_font: string;
@@ -14,7 +16,8 @@ export interface Appearance {
   code_light: string;
   code_dark: string;
   line_spacing: Leading;
-  reduce_motion: boolean;
+  /** `system` follows the computer's reduce-motion setting; `on` always reduces motion, `off` always animates. */
+  reduce_motion: Motion;
   high_contrast: boolean;
   /** Lines a terminal keeps to scroll back through. */
   terminal_scrollback: number;

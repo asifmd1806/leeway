@@ -13,7 +13,6 @@ export function Toast() {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 4 }}
-            transition={{ duration: 0.15 }}
             className="max-w-[70vw] whitespace-pre-wrap rounded-md bg-invert px-4 py-[9px] text-[13px] text-invert-text shadow-pop"
           >
             {text}

@@ -9,6 +9,7 @@ import { Markdown } from "@/lib/markdown";
 import { invoke } from "@/lib/transport";
 import { refreshActivity } from "@/store/app";
 import { toast } from "@/store/toast";
+import { useKept } from "@/lib/kept";
 
 // A file the activity panel opens: an instruction file as it was sent, or a memory file, read in full from the
 // memory folder when it opens (the activity report only carries short files' text).
@@ -27,11 +28,12 @@ const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform |
 
 // The whole file in a dialog, as a Markdown preview (other files as plain text), with buttons to edit it, copy its
 // text and open the folder it's in. Editing swaps the preview for the file's text; saving writes the file.
-export function FileDialog({ file, onClose }: { file: OpenFile | null; onClose: () => void }) {
+export function FileDialog({ file: live, onClose }: { file: OpenFile | null; onClose: () => void }) {
+  const file = useKept(live);
   return (
-    <D.Root open={!!file} onOpenChange={(o) => !o && onClose()}>
+    <D.Root open={!!live} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-30 bg-[var(--backdrop)] data-[state=open]:animate-[fade-in_.12s_ease-out]" />
+        <D.Overlay className="backdrop fixed inset-0 z-30 bg-[var(--backdrop)]" />
         {file && <Body key={`${file.path}`} file={file} />}
       </D.Portal>
     </D.Root>
@@ -109,7 +111,7 @@ function Body({ file }: { file: OpenFile }) {
           void save();
         }
       }}
-      className="fixed left-1/2 top-1/2 z-[31] flex h-[min(86vh,820px)] w-[min(860px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border-strong bg-bg shadow-pop outline-none data-[state=open]:animate-[pop-in_.14s_ease-out]">
+      className="fixed left-1/2 top-1/2 z-[31] flex h-[min(86vh,820px)] w-[min(860px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-border-strong bg-bg shadow-pop modal outline-none">
       <div className="flex items-start gap-3 border-b border-border px-5 pb-3 pt-3.5">
         <div className="min-w-0 flex-1">
           <D.Title className="m-0 truncate text-[15px] font-semibold">{file.name}</D.Title>

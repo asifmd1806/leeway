@@ -15,6 +15,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
+import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import {
@@ -209,7 +210,7 @@ function CommitRow({ c, folder, tick, open, onToggle, isOn, onPick }: { c: Commi
           <span className="font-code">{c.short}</span> · {ago(c.date)}
         </span>
       </button>
-      {open && (
+      <Reveal open={open}>
         <div className="pb-1 pl-4">
           <p className="m-0 truncate px-3 pb-0.5 pt-0.5 text-[11.5px] text-text-3">
             By {c.author}, {ago(c.date)}
@@ -218,7 +219,7 @@ function CommitRow({ c, folder, tick, open, onToggle, isOn, onPick }: { c: Commi
           </p>
           <Files read={read} empty="This commit changed no files." on={(p) => isOn(sides, p)} onPick={(p) => onPick(sides, p)} />
         </div>
-      )}
+      </Reveal>
     </div>
   );
 }
@@ -291,7 +292,9 @@ function Section({ id, icon, title, detail, count, more, children }: { id: strin
           </span>
         )}
       </button>
-      {!folded && <div className="pb-1.5">{children}</div>}
+      <Reveal open={!folded}>
+        <div className="pb-1.5">{children}</div>
+      </Reveal>
     </section>
   );
 }

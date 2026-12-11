@@ -52,7 +52,7 @@ export function RefPicker({ label, value, refs, onChange, local, narrow }: {
           align="start"
           sideOffset={4}
           collisionPadding={8}
-          className="z-40 w-[340px] overflow-hidden rounded-md border border-border-strong bg-bg shadow-pop"
+          className="float z-40 w-[340px] overflow-hidden rounded-md border border-border-strong bg-bg shadow-pop"
         >
           <Command label={label} loop className="flex max-h-[min(60vh,420px)] flex-col">
             <Command.Input

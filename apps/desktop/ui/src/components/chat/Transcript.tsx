@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Mark } from "@/components/shell/Mark";
 import { Button } from "@/components/ui/button";
+import { Reveal } from "@/components/ui/reveal";
 import { RANK } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
@@ -58,12 +59,30 @@ export function Transcript() {
   const waiting = useApp((s) => s.waiting);
   const scrollDown = useApp((s) => s.scrollDown);
   const flash = useApp((s) => s.flash);
+  const historyEnd = useApp((s) => s.historyEnd);
   const detail = useDetail();
   const blocks = useMemo(() => layout(items, detail), [items, detail]);
   const replies = useMemo(() => replyTurns(items, busy), [items, busy]);
   const numbers = useMemo(() => messageNumbers(items), [items]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // Messages and steps that arrive while the session is open ease in; what was there already (a session's saved
+  // history, or what a change of view uncovers) doesn't. Each plays once, when it is added, so a reply streaming in
+  // doesn't move.
+  const floor = useMemo(
+    () => Math.max(historyEnd, items.length ? items[items.length - 1].id : 0),
+    // Set again when a history loads or the view changes, not as items arrive.
+    [historyEnd, detail],
+  );
+
+  // A saved session that was just opened fades in as a whole.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !historyEnd) return;
+    el.classList.remove("enter-fade");
+    void el.offsetWidth;
+    el.classList.add("enter-fade");
+  }, [historyEnd]);
 
   // Follow the end of the chat while it is in view; leave it alone when the person has scrolled up to read.
   useLayoutEffect(() => {
@@ -114,12 +133,16 @@ export function Transcript() {
     >
       {blocks.map((b) =>
         b.kind === "group" ? (
-          <StepsGroup key={`g${b.id}`} tools={b.tools} />
+          <div key={`g${b.id}`} className={cn(b.id > floor && "enter")}>
+            <StepsGroup tools={b.tools} />
+          </div>
         ) : (
-          <Message key={b.item.id} item={b.item} detail={detail} reply={replies.get(b.item.id)} number={numbers.get(b.item.id)} />
+          <div key={b.item.id} className={cn(b.item.id > floor && "enter")}>
+            <Message item={b.item} detail={detail} reply={replies.get(b.item.id)} number={numbers.get(b.item.id)} />
+          </div>
         ),
       )}
-      {waiting && <div className="wait-dots flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
+      {waiting && <div className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
     </div>
   );
 }
@@ -188,11 +211,11 @@ function Reasoning({ item }: { item: ReasoningItem }) {
         <Chevron open={open} />
         {item.live ? "Thinking…" : "Thought"}
       </button>
-      {open && (
+      <Reveal open={open}>
         <div className="ml-1.5 mt-1.5 border-l-2 border-border-strong pl-3.5 font-chat text-[calc(var(--size-chat)*.92)] italic text-text-2 [&_code]:not-italic [&_pre]:not-italic">
           <Markdown text={item.text} />
         </div>
-      )}
+      </Reveal>
     </div>
   );
 }
@@ -256,13 +279,13 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
         <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-2">{describeArgs(tool.args)}</span>
         <StateLabel s={toolState(tool)} />
       </button>
-      {open && (
+      <Reveal open={open}>
         <div className="[&>pre]:m-0 [&>pre]:max-h-[380px] [&>pre]:overflow-auto [&>pre]:whitespace-pre-wrap [&>pre]:break-words [&>pre]:border-t [&>pre]:border-border [&>pre]:bg-surface [&>pre]:px-3.5 [&>pre]:py-3 [&>pre]:text-code [&>pre]:leading-[1.6]">
           {typeof command === "string" && <pre className="font-medium text-text">$ {command}</pre>}
           {extra && <pre className="text-text-2">{extra}</pre>}
           {tool.done && <pre>{tool.output}</pre>}
         </div>
-      )}
+      </Reveal>
       {tool.waiting && (
         <div className="flex items-center gap-2 border-t border-border bg-surface px-3 py-2.5">
           <span className="flex min-w-0 flex-1 flex-col">
@@ -332,7 +355,9 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
         )}
         <StateLabel s={state} />
       </button>
-      {shown && <StepsBody tools={tools} />}
+      <Reveal open={shown}>
+        <StepsBody tools={tools} />
+      </Reveal>
     </div>
   );
 }

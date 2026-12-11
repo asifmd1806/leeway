@@ -141,9 +141,17 @@ export function AppearancePane() {
         <Check name="high_contrast">Increase contrast</Check>
         <Help>Darker text and stronger borders.</Help>
       </Setting>
-      <Setting>
-        <Check name="reduce_motion">Reduce motion</Check>
-        <Help>No animations or blinking cursors.</Help>
+      <Setting label="Reduce motion">
+        <SegmentedField
+          name="reduce_motion"
+          label="Reduce motion"
+          options={[
+            { value: "system", label: "System" },
+            { value: "on", label: "On" },
+            { value: "off", label: "Off" },
+          ]}
+        />
+        <Help>On turns off the window's animations and the terminal's blinking cursor. System does that while your computer's own reduce-motion setting is on.</Help>
       </Setting>
     </div>
   );

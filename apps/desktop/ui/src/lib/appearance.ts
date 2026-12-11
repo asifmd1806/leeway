@@ -2,7 +2,8 @@
 // CSS variables on the root. A copy is kept in localStorage so the window opens in the right look before the settings
 // arrive.
 
-import type { Appearance, Detail, SessionPrefs } from "./types";
+import { useSyncExternalStore } from "react";
+import type { Appearance, Detail, Motion, SessionPrefs } from "./types";
 
 const UI_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif';
 const UI_SERIF = 'Charter, "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif';
@@ -34,7 +35,7 @@ export const DEFAULT_LOOK: Appearance = {
   code_light: "mono",
   code_dark: "mono",
   line_spacing: "normal",
-  reduce_motion: false,
+  reduce_motion: "system",
   high_contrast: false,
   terminal_scrollback: 10000,
   terminal_charset: "utf-8",
@@ -107,9 +108,30 @@ function fontStack(kind: "chat" | "code", value: string): string {
 }
 
 const darkQuery = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+const motionQuery = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 let current: Appearance = DEFAULT_LOOK;
 
-export const lookOf = (look?: Partial<Appearance> | null): Appearance => ({ ...DEFAULT_LOOK, ...(look || {}) });
+// Reduce motion was a tick box before it had System, On and Off: ticked reads as On, unticked as System.
+export function motionOf(v: unknown): Motion {
+  if (v === true) return "on";
+  return v === "on" || v === "off" ? v : "system";
+}
+
+export const lookOf = (look?: Partial<Appearance> | null): Appearance => {
+  const a = { ...DEFAULT_LOOK, ...(look || {}) };
+  return { ...a, reduce_motion: motionOf(a.reduce_motion) };
+};
+
+// Whether the window holds its animations back: Reduce motion On, or System while the computer asks for less motion.
+export function motionReduced(look: Pick<Appearance, "reduce_motion"> = current): boolean {
+  const m = motionOf(look.reduce_motion);
+  return m === "on" || (m === "system" && !!motionQuery?.matches);
+}
+
+// The same, for components: it changes with the setting and with the computer's own choice.
+export function useMotionReduced(): boolean {
+  return useSyncExternalStore(onAppearance, () => motionReduced(current));
+}
 export const sessionOf = (p?: Partial<SessionPrefs> | null): SessionPrefs => ({ ...DEFAULT_SESSION, ...(p || {}) });
 
 export function resolvedScheme(theme: string): "light" | "dark" {
@@ -127,7 +149,7 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   root.dataset.scheme = scheme;
   root.dataset.code = scheme === "dark" ? a.code_dark : a.code_light;
   root.style.setProperty("--leading", LEADING[a.line_spacing] || LEADING.normal);
-  root.classList.toggle("reduce-motion", !!a.reduce_motion);
+  root.classList.toggle("reduce-motion", motionReduced(a));
   root.classList.toggle("high-contrast", !!a.high_contrast);
   root.style.setProperty("--font-chat", fontStack("chat", a.chat_font));
   root.style.setProperty("--font-code", fontStack("code", a.code_font));
@@ -149,6 +171,7 @@ export function onAppearance(fn: (a: Appearance) => void) {
 export const currentLook = () => current;
 
 darkQuery?.addEventListener?.("change", () => applyAppearance(current));
+motionQuery?.addEventListener?.("change", () => applyAppearance(current));
 
 // How wide the chat runs.
 export function applyWidth(prefs?: Partial<SessionPrefs> | null) {

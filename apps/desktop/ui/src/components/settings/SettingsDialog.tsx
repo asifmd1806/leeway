@@ -7,6 +7,7 @@ import { Mark } from "@/components/shell/Mark";
 import { Button } from "@/components/ui/button";
 import { applyAppearance, applyWidth } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
+import { useKept } from "@/lib/kept";
 import type { AppInfo } from "@/lib/types";
 import { saveSettings, useApp, type SettingsPane } from "@/store/app";
 import { toast } from "@/store/toast";
@@ -38,9 +39,15 @@ const go = (pane: SettingsPane) => {
 // Settings: the sections listed down the left, the chosen section's settings on the right, and Save at the foot.
 // Fields from every section are one form, saved together; installs, keys and sign-ins happen at once.
 export function SettingsDialog() {
-  const pane = useApp((s) => s.settings);
+  const live = useApp((s) => s.settings);
   const info = useApp((s) => s.info);
-  const open = !!pane && !!info;
+  const open = !!live && !!info;
+  // While the dialog fades out it keeps the section it showed. Each opening starts a fresh form.
+  const pane = useKept(live);
+  const opens = useRef(0);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current) opens.current++;
+  wasOpen.current = open;
   const close = () => {
     useApp.setState({ settings: null });
     resetProviderPage();
@@ -49,16 +56,16 @@ export function SettingsDialog() {
   return (
     <D.Root open={open} onOpenChange={(o) => !o && close()}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-30 bg-[var(--backdrop)] data-[state=open]:animate-[fade-in_.12s_ease-out]" />
+        <D.Overlay className="backdrop fixed inset-0 z-30 bg-[var(--backdrop)]" />
         <D.Content
-          className="fixed left-1/2 top-1/2 z-30 flex h-[min(760px,calc(100vh-32px))] w-[min(1040px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg border border-border-strong bg-bg shadow-pop outline-none data-[state=open]:animate-[pop-in_.14s_ease-out]"
+          className="fixed left-1/2 top-1/2 z-30 flex h-[min(760px,calc(100vh-32px))] w-[min(1040px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg border border-border-strong bg-bg shadow-pop modal outline-none"
           onEscapeKeyDown={(e) => {
             // Escape in a field leaves the field first.
             if (document.activeElement instanceof HTMLInputElement && document.activeElement.value && document.activeElement.type === "search") e.preventDefault();
           }}
         >
           <D.Description className="sr-only">Leeway's settings</D.Description>
-          {pane && info && <SettingsForm info={info} pane={pane} onClose={close} />}
+          {pane && info && <SettingsForm key={opens.current} info={info} pane={pane} onClose={close} />}
         </D.Content>
       </D.Portal>
     </D.Root>
@@ -163,7 +170,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           </D.Close>
         </header>
         <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
-          <div className="mx-auto max-w-[760px]">
+          <div key={pane} className="enter-fade mx-auto max-w-[760px]">
             {pane === "model" && <ModelPane />}
             {pane === "session" && <SessionPane />}
             {pane === "sandbox" && <SandboxPane />}

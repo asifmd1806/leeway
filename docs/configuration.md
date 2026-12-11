@@ -81,6 +81,10 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `subagents` | `true` | Give the agent the `subagent` tool, to hand self-contained jobs to a fresh session on a tier's model. |
 | `threads` | `true` | Give the agent the thread tools in the desktop and web apps, to start background sessions that report back. See [Threads](threads.md). |
 | `plan` | `true` | Give the agent the `update_plan` tool, to keep the steps of longer work where you can see them. See [Plans](plan.md). |
+| `artifacts` | `true` | Give the agent `artifact_save`, `artifact_list` and `artifact_read`. See [Artifacts](artifacts.md). |
+| `artifacts_auto` | `true` | Keep the images, videos, recordings and PDFs that tool calls make, without the agent saving them. |
+| `artifact_copy_max_mb` | `100` | Copy artifact files up to this size into the session; bigger ones stay where they are. |
+| `artifact_images` | `true` | Let `artifact_read` show images to the model. |
 | `review_comments` | `true` | In a git repository, give the agent the `review_comments` tool, to answer and resolve [review comments](review-comments.md) on diffs. |
 | `sandbox` | off | The sandbox the model's commands run in; see below. |
 

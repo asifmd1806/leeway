@@ -9,8 +9,11 @@ import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, PlainText } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
-import { answerApproval, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
+import { answerApproval, resume, useApp, useDetail, type ArtifactsItem, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
 import { useThreads } from "@/store/threads";
+import { useArt } from "@/store/artifacts";
+import { openArtifactTab } from "@/store/workbench";
+import { kindIcon } from "@/components/side/Artifacts";
 import { toast } from "@/store/toast";
 import { PlanCard, PlanMeter } from "./Plan";
 import { MessageActions, ReplyActions } from "./ReplyActions";
@@ -213,7 +216,33 @@ function Message({ item, detail, reply, number }: { item: Item; detail: Detail; 
       return <Reasoning item={item} />;
     case "tool":
       return item.name === START_THREAD ? <ThreadStarted tool={item} detail={detail} /> : <ToolCard tool={item} detail={detail} />;
+    case "artifacts":
+      return <ArtifactChips item={item} />;
   }
+}
+
+// Files kept as artifacts after a tool call: a chip each, which opens it in the side panel. One taken off the list
+// since shows no chip.
+function ArtifactChips({ item }: { item: ArtifactsItem }) {
+  const list = useArt((s) => s.list);
+  const arts = item.ids.map((id) => list.find((a) => a.id === id)).filter((a) => !!a);
+  if (!arts.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5 font-ui">
+      {arts.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          onClick={() => openArtifactTab(a.id)}
+          title={`Open ${a.title}`}
+          className="flex h-[26px] max-w-[240px] items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 text-[12px] text-text-2 hover:border-border-strong hover:text-text [&>svg]:size-3.5 [&>svg]:shrink-0"
+        >
+          {kindIcon(a.kind)}
+          <span className="truncate">{a.title}</span>
+        </button>
+      ))}
+    </div>
+  );
 }
 
 const START_THREAD = "start_thread";

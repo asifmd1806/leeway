@@ -108,6 +108,14 @@ pub struct Config {
     /// Give the model the `update_plan` tool, to keep the steps of its work where the person can see them (see
     /// [`crate::plan`]).
     pub plan: bool,
+    /// Give the model the artifact tools, to keep files for the person to see in the app (see [`crate::artifact`]).
+    pub artifacts: bool,
+    /// Keep the images, videos, recordings and PDFs that tool calls make as artifacts, without the model saving them.
+    pub artifacts_auto: bool,
+    /// Copy artifact files up to this many megabytes into the session's folder; bigger ones are linked where they are.
+    pub artifact_copy_max_mb: u64,
+    /// Let `artifact_read` show the model images.
+    pub artifact_images: bool,
     /// The sandbox the model's commands run in (see [`crate::sandbox`]). The one in Leeway's own config.json is read
     /// before every command, so it wins over a session's.
     pub sandbox: leeway_sandbox::Policy,
@@ -158,6 +166,10 @@ impl Default for Config {
             threads: true,
             review_comments: true,
             plan: true,
+            artifacts: true,
+            artifacts_auto: true,
+            artifact_copy_max_mb: 100,
+            artifact_images: true,
             sandbox: leeway_sandbox::Policy::default(),
             extra: Map::new(),
         }

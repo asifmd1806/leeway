@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
 import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, motionOf, OTHER, sessionOf } from "@/lib/appearance";
-import type { AppInfo, Appearance, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
+import type { AppInfo, Appearance, ArtifactPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -56,6 +56,10 @@ export const schema = z.object({
   sb_unavailable: z.enum(["ask", "refuse"]),
   // config.json had a sandbox setting when the dialog opened (if not, and it stays off, none is written).
   sb_was_set: z.boolean(),
+  // Settings > Session > Artifacts.
+  art_auto: z.boolean(),
+  art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
+  art_images: z.boolean(),
 });
 
 export const TIERS: { id: TierName; label: string; help: string }[] = [
@@ -190,6 +194,9 @@ export function fromInfo(info: AppInfo): Form {
     tier_deep_effort: deepE,
     tiers_were_set: !!(fast || standard || deep),
     ...sandboxFields(info),
+    art_auto: s.artifacts?.auto !== false,
+    art_copy: String(s.artifacts?.copy_max_mb ?? 100),
+    art_images: s.artifacts?.images !== false,
   };
 }
 
@@ -255,7 +262,13 @@ export function toSettings(saved: Settings, f: Form): Settings {
     session: { ...sessionOf(saved.session), ...sessionFrom(f) },
     model_tiers: tiersFrom(saved, f),
     sandbox: sandboxFrom(f),
+    artifacts: artifactsFrom(f),
   };
+}
+
+export function artifactsFrom(f: Partial<Form>): ArtifactPrefs {
+  const mb = parseInt(f.art_copy || "", 10);
+  return { auto: f.art_auto !== false, copy_max_mb: Number.isFinite(mb) && mb >= 0 ? Math.min(mb, 10000) : 100, images: f.art_images !== false };
 }
 
 // The variable a key is saved under: the one typed in, else the provider's.

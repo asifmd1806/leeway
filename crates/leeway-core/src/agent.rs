@@ -75,6 +75,9 @@ pub enum Event {
     Report { text: String },
     /// The session's plan changed (see [`crate::plan`]); None: it has none now.
     Plan { plan: Option<crate::plan::Plan> },
+    /// Files became artifacts of the session, saved by the model or picked up after its tool calls (see
+    /// [`crate::artifact`]).
+    Artifacts { added: Vec<crate::artifact::Entry> },
 }
 
 type Observer = Box<dyn FnMut(&Event) + Send>;
@@ -145,6 +148,7 @@ impl Agent {
         install_subagent(&mut registry, &config);
         crate::thread::install(&mut registry, &config, &meta);
         crate::plan::install(&mut registry, &config);
+        crate::artifact::install(&mut registry, &config, &session.dir);
         let raw_prompt = match std::fs::read_to_string(session.prompt_path()) {
             Ok(p) => p,
             Err(_) => {
@@ -233,6 +237,7 @@ impl Agent {
         install_subagent(&mut self.registry, &config);
         crate::thread::install(&mut self.registry, &config, &self.meta);
         crate::plan::install(&mut self.registry, &config);
+        crate::artifact::install(&mut self.registry, &config, &self.session.dir);
         self.config = config;
         self.provider = provider;
         Ok(())
@@ -606,6 +611,58 @@ impl Agent {
         }
     }
 
+    /// The ids of the session's artifacts now.
+    fn artifact_ids(&self) -> std::collections::HashSet<String> {
+        if !self.config.artifacts {
+            return Default::default();
+        }
+        crate::artifact::Index::load(&self.session.dir).artifacts.into_iter().map(|a| a.id).collect()
+    }
+
+    /// After a batch of tool calls: keep the media it made as artifacts (when that is on), tell the window about new
+    /// artifacts, and show the model the images it asked to see with `artifact_read`.
+    fn keep_artifacts(&mut self, calls: &[(String, String, String)], since: std::time::SystemTime, before: &std::collections::HashSet<String>) {
+        use crate::artifact;
+        if !self.config.artifacts {
+            return;
+        }
+        let made_files = calls.iter().any(|(_, n, _)| n != crate::plan::TOOL && !artifact::TOOLS.contains(&n.as_str()));
+        if self.config.artifacts_auto && made_files {
+            let opts = artifact::Add {
+                title: None,
+                kind: None,
+                how: artifact::How::Auto,
+                made_by: artifact::MadeBy { session: self.meta.session_id.clone(), thread_of: self.meta.thread_of.clone() },
+                turn: self.meta.meter.turn,
+                copy_max: artifact::copy_max(&self.config),
+            };
+            let roots = vec![self.workdir.clone(), artifact::scratch_dir(&self.session.dir)];
+            let got = artifact::capture(&self.session.dir, &roots, since, &opts);
+            if !got.is_empty() {
+                let lines: Vec<String> = got.iter().map(|e| format!("- {}", e.line())).collect();
+                self.session.journal("artifacts", json!({"auto": got.iter().map(|e| &e.id).collect::<Vec<_>>()}));
+                self.notes.push(format!(
+                    "{} the person can see (rename one with {} and a title):\n{}",
+                    artifact::KEPT_NOTE,
+                    artifact::SAVE,
+                    lines.join("\n")
+                ));
+            }
+        }
+        let added: Vec<artifact::Entry> =
+            artifact::Index::load(&self.session.dir).artifacts.into_iter().filter(|a| !before.contains(&a.id)).collect();
+        if !added.is_empty() {
+            self.observe(Event::Artifacts { added });
+        }
+        let images = artifact::take_attachments(&self.session.dir);
+        if !images.is_empty() {
+            self.flush_notes();
+            let mut content = vec![Part::Text { text: format!("{}:", artifact::IMAGES_NOTE) }];
+            content.extend(images.into_iter().map(|p| Part::Image { path: Some(p), data: None, mime: None }));
+            self.items.push(Item::User { content });
+        }
+    }
+
     /// Add threads' reports to the transcript as a message, and show them.
     fn add_reports(&mut self, text: String) {
         self.session.journal("thread_report", json!({"text": text}));
@@ -965,6 +1022,8 @@ impl Agent {
                 self.session.journal("assistant", json!({"text": reply}));
                 self.observe(Event::Assistant { text: reply.clone() });
             }
+            let batch_start = std::time::SystemTime::now();
+            let artifacts_before = self.artifact_ids();
             for (k, (call_id, name, arguments)) in calls.iter().enumerate() {
                 if self.cancel.load(Ordering::SeqCst) {
                     return self.interrupted();
@@ -980,6 +1039,9 @@ impl Agent {
                 if self.cancel.load(Ordering::SeqCst) {
                     return self.interrupted();
                 }
+            }
+            if !calls.is_empty() {
+                self.keep_artifacts(&calls, batch_start, &artifacts_before);
             }
             self.remind_plan();
             self.load_transcript_if_edited("mid-turn");

@@ -430,7 +430,7 @@ impl Session {
     /// has fewer messages than that, in which case the fork holds the whole conversation.
     pub fn fork_before(&self, root: &Path, message: usize) -> anyhow::Result<(Session, Option<String>)> {
         let items = self.items()?;
-        let at = items.iter().enumerate().filter(|(_, i)| matches!(i, crate::Item::User { .. })).nth(message);
+        let at = items.iter().enumerate().filter(|(_, i)| i.is_message()).nth(message);
         let (keep, text) = match at {
             Some((i, it)) => (i, Some(message_text(it))),
             None => (items.len(), None),

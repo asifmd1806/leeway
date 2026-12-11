@@ -1424,6 +1424,62 @@ impl Backend {
         Ok(crate::files::roots(&folders))
     }
 
+    /// The session an artifact request is about: the one it names, else the open one. None: the open session has no
+    /// id yet (nothing was sent), so it has no artifacts.
+    fn artifact_session(&self, args: &Value) -> Res<Option<Session>> {
+        let id = match args.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            Some(s) => Some(s.to_string()),
+            None => match self.pool.open.lock().map_err(err)?.as_ref() {
+                Some(open) => open.session_id(),
+                None => None,
+            },
+        };
+        match id {
+            Some(id) => Session::find_exact(&Session::root(), &id).map(Some).ok_or_else(|| format!("no session {id}")),
+            None => Ok(None),
+        }
+    }
+
+    /// The side panel's Artifacts view (see [`leeway_core::artifact`]): `list {session?}` (newest first) and
+    /// `remove {session?, id}`. Without `session`, the open session's.
+    pub fn artifacts(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_core::artifact;
+        let session = self.artifact_session(&args)?;
+        match action {
+            "list" => {
+                let Some(s) = session else { return Ok(json!({"session": null, "artifacts": []})) };
+                let mut list = artifact::Index::load(&s.dir).artifacts;
+                list.reverse();
+                let missing: Vec<&str> = list.iter().filter(|a| !a.path(&s.dir).is_file()).map(|a| a.id.as_str()).collect();
+                let id = s.load_meta().map(|m| m.session_id).unwrap_or_default();
+                Ok(json!({"session": id, "artifacts": list, "missing": missing}))
+            }
+            "remove" => {
+                let s = session.ok_or("the session has no artifacts")?;
+                let id = args.get("id").and_then(Value::as_str).ok_or("remove needs an id")?;
+                Ok(json!(artifact::remove(&s.dir, id)?))
+            }
+            other => Err(format!("unknown artifacts action {other}")),
+        }
+    }
+
+    /// Open an artifact in the computer's default app for its kind, or, with `reveal`, show it in the file manager.
+    /// Desktop only, like [`Backend::open_folder`]: only files on the session's artifact list can be opened.
+    pub fn open_artifact(&self, session: &str, id: &str, reveal: bool) -> Res<()> {
+        let s = self.artifact_session(&json!({"session": session}))?.ok_or("no session is open")?;
+        let index = leeway_core::artifact::Index::load(&s.dir);
+        let a = index.get(id).ok_or_else(|| format!("no artifact {id}"))?;
+        let path = a.path(&s.dir);
+        if !path.is_file() {
+            return Err(format!("{} is no longer there", path.display()));
+        }
+        if reveal {
+            crate::reveal::open(path.parent().unwrap_or(&s.dir))
+        } else {
+            crate::reveal::open(&path)
+        }
+    }
+
     /// The Dev workbench's Files view: `roots`, `list {root, path}`, `read {root, path}`,
     /// `save {root, path, text, crlf, version, force}` and `find {query}`. Paths are inside a root, with `/`.
     pub fn files(&self, action: &str, args: Value) -> Res<Value> {
@@ -2820,6 +2876,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.files(&a.action, a.args)
+            }
+            "artifacts" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.artifacts(&a.action, a.args)
             }
             "workbench_panel" => {
                 let a: PanelArgs = arg(&args)?;

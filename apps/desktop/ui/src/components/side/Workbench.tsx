@@ -1,4 +1,4 @@
-import { Atom, File, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
+import { Atom, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { GitView } from "@/components/review/GitView";
@@ -35,6 +35,7 @@ import { ReviewBar } from "@/components/review/ReviewBar";
 import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
 import { FilesView, FileView } from "./files/FilesView";
+import { ArtifactsView, ArtifactView, kindIcon } from "./Artifacts";
 import { PanelFrame } from "./SidePanel";
 import { Select } from "@/components/ui/select";
 
@@ -61,6 +62,8 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
   switch (view) {
     case "files":
       return <FolderTree />;
+    case "artifacts":
+      return <Images />;
     case "review":
       return <GitBranch />;
     case "terminal":
@@ -98,13 +101,15 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
       const name = t.path.split("/").pop() || t.path;
       return { icon: <FileDiff />, label: name, tip: `Changes to ${t.path}` };
     }
+    case "artifact":
+      return { icon: kindIcon(t.art.kind), label: t.art.title, tip: t.art.title };
   }
 }
 
 // The side panel: the views the person opened, as tabs in its bar. The + menu in the bar and the strip of icons down
-// the right edge open more: the app's Files and Terminal, then the views of the session's workbench, if it has one
-// (Git and Tests for Dev, the structure and the job queue for Protein). Files opened from Files, each terminal and
-// each file diff opened from Git get tabs of their own.
+// the right edge open more: the app's Files, Artifacts and Terminal, then the views of the session's workbench, if it has one
+// (Git and Tests for Dev, the structure and the job queue for Protein). Files opened from Files, artifacts opened from
+// Artifacts, each terminal and each file diff opened from Git get tabs of their own.
 export function WorkbenchPanel() {
   const session = useWb((s) => s.session);
   const { tabs, active } = usePanelTabs();
@@ -256,7 +261,7 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
   return (
     <nav aria-label="Views" className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border py-2">
       {kinds.map((k, i) => {
-        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "diff" ? k.view === "review" : k.view === "files");
+        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : k.view === "files");
         const newBench = i > 0 && kinds[i - 1].workbench.name !== k.workbench.name;
         const label = k.view === "terminal" ? "Terminal" : k.title;
         return (
@@ -310,6 +315,8 @@ function TabBody({ tab }: { tab: Tab }) {
       return <FileDiffTab path={tab.path} />;
     case "terminal":
       return null; // drawn by the terminals layer, so each terminal keeps its screen
+    case "artifact":
+      return <ArtifactView a={tab.art} />;
     case "panel":
       return <ViewBody kind={tab.view} />;
   }
@@ -323,11 +330,11 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "files" || kind.view === "review") {
+  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts") {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {note}
-        <div className="min-h-0 flex-1">{kind.view === "files" ? <FilesView /> : <GitView />}</div>
+        <div className="min-h-0 flex-1">{kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : <GitView />}</div>
       </div>
     );
   }

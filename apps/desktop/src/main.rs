@@ -344,6 +344,18 @@ async fn files(backend: State<'_, Backend>, action: String, args: Option<Value>)
     backend.files(&action, args.unwrap_or(Value::Null))
 }
 
+/// The side panel's Artifacts view: `list` and `remove` (see `Backend::artifacts`).
+#[tauri::command]
+async fn artifacts(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.artifacts(&action, args.unwrap_or(Value::Null))
+}
+
+/// Open an artifact in the default app for its kind, or show it in the file manager.
+#[tauri::command(rename_all = "snake_case")]
+fn open_artifact(backend: State<'_, Backend>, session: String, id: String, reveal: Option<bool>) -> Res<()> {
+    backend.open_artifact(&session, &id, reveal.unwrap_or(false))
+}
+
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
 /// provider can take a while).
 /// The skills a new session is told about, with where each comes from (the Plugins and skills page).
@@ -584,6 +596,21 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(backend)
+        // Artifact files for the window's images and players (see leeway_app::media): read off the main thread, a
+        // range at a time.
+        .register_asynchronous_uri_scheme_protocol("leeway-media", |_ctx, request, responder| {
+            let path = request.uri().path().to_string();
+            let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(str::to_string);
+            std::thread::spawn(move || {
+                let r = leeway_app::media::serve(&leeway_core::session::Session::root(), &path, range.as_deref());
+                let mut b = tauri::http::Response::builder().status(r.status);
+                for (k, v) in &r.headers {
+                    b = b.header(*k, v.as_str());
+                }
+                let res = b.body(r.body).unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+                responder.respond(res);
+            });
+        })
         .setup(move |app| {
             let _ = handle.set(app.handle().clone());
             Ok(())
@@ -648,6 +675,8 @@ fn main() {
             session_workbenches,
             workbench_panel,
             files,
+            artifacts,
+            open_artifact,
             plugin_market,
             schedules,
             hosts,

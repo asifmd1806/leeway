@@ -110,6 +110,7 @@ export function SessionPane() {
         </Help>
       </Setting>
       <SpendLimits />
+      <Artifacts />
       <Setting label="Archive inactive sessions" htmlFor="s-archive">
         <FormSelect<Form>
           id="s-archive"
@@ -172,6 +173,28 @@ function SpendLimits() {
           writes at their own. Calls to a model with no known price can’t be counted.
         </Help>
       )}
+    </Setting>
+  );
+}
+
+// What new sessions keep of the files the agent makes (leeway-core's artifact.rs). Labels and controls only.
+function Artifacts() {
+  const { register } = useFormContext<Form>();
+  return (
+    <Setting label="Artifacts">
+      <div className="flex flex-col gap-1.5">
+        <Check name="art_auto">Pick up media files automatically</Check>
+        <Check name="art_images">Show images to the agent</Check>
+      </div>
+      <div className="mt-1.5 flex items-center gap-3">
+        <label htmlFor="s-art-copy" className="text-[13px] font-medium">
+          Copy files into the chat up to
+        </label>
+        <div className="flex w-[140px] items-center gap-2">
+          <input id="s-art-copy" className="field min-w-0 flex-1 text-text" type="number" min="0" max="10000" step="10" inputMode="numeric" {...register("art_copy")} />
+          <span className="text-text-3">MB</span>
+        </div>
+      </div>
     </Setting>
   );
 }

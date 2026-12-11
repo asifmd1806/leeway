@@ -8,6 +8,7 @@ import { startReviewComments } from "./components/review/comments";
 import { startReviewStore } from "./store/compare";
 import { startFiles } from "./store/files";
 import { startWorkbenches } from "./store/workbench";
+import { startArtifacts } from "./store/artifacts";
 
 // The last look, so the window opens in it before the settings arrive.
 applyAppearance(storedLook());
@@ -20,6 +21,7 @@ createRoot(document.getElementById("root")!).render(
 );
 
 startWorkbenches();
+startArtifacts();
 startReviewStore();
 startReviewComments();
 startFiles();

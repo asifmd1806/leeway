@@ -23,6 +23,21 @@ pub enum Entry {
     Note { text: String, verbose: bool },
     /// The status line written after a model turn (turn, context, cost).
     Status { text: String },
+    /// Files that became artifacts here (see [`leeway_core::artifact`]), by id: the chat shows them as chips.
+    Artifacts { ids: Vec<String> },
+}
+
+/// The ids of the artifacts a note or an `artifact_save` result names (see [`leeway_core::artifact::Entry::line`]).
+pub fn artifact_ids(text: &str) -> Vec<String> {
+    let id_of = |s: &str| {
+        let id = s.split_whitespace().next().unwrap_or("");
+        (id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.to_string())
+    };
+    if let Some(rest) = text.strip_prefix(leeway_core::artifact::KEPT_NOTE) {
+        return rest.lines().filter_map(|l| l.strip_prefix("- ")).filter_map(id_of).collect();
+    }
+    // "Already an artifact" (a rename, or a file kept twice) shows no chip: one is there from when it was kept.
+    text.strip_prefix("Saved artifact ").and_then(id_of).into_iter().collect()
 }
 
 /// Notes the harness writes for the model's eyes, shown only in the Verbose view. A compaction stays visible,
@@ -81,6 +96,9 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
     let mut status = None;
     for it in items {
         match it {
+            Item::User { .. } if !it.is_message() => {
+                out.push(Entry::Note { text: it.text(), verbose: true });
+            }
             Item::User { content } => {
                 let mut text = String::new();
                 let mut images = 0;
@@ -119,6 +137,14 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
                         // The line naming the full output file is for the model; the person sees the output.
                         *o = Some(leeway_core::util::strip_output_header(output).to_string());
                     }
+                    if let Some(Entry::Tool { name, output: Some(o), .. }) = out.get(idx) {
+                        if name == leeway_core::artifact::SAVE {
+                            let ids = artifact_ids(o);
+                            if !ids.is_empty() {
+                                out.push(Entry::Artifacts { ids });
+                            }
+                        }
+                    }
                 }
             }
             Item::Note { text } => {
@@ -127,6 +153,10 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
                     out.push(Entry::Status { text: text.clone() });
                 } else {
                     out.push(Entry::Note { text: text.clone(), verbose: verbose_note(text) });
+                    let ids = artifact_ids(text);
+                    if !ids.is_empty() {
+                        out.push(Entry::Artifacts { ids });
+                    }
                 }
             }
             Item::Reasoning { data, .. } => {
@@ -148,7 +178,7 @@ pub fn fork_point(items: &[Item], turn: usize, key: &str) -> Option<usize> {
     let mut hits: Vec<(usize, usize)> = vec![]; // (item index, turn)
     for (i, it) in items.iter().enumerate() {
         match it {
-            Item::User { .. } => seen_users += 1,
+            Item::User { .. } if it.is_message() => seen_users += 1,
             Item::Assistant { text } if leeway_core::hooks::reply_key(text) == key => {
                 hits.push((i, seen_users.saturating_sub(1)));
             }
@@ -156,7 +186,7 @@ pub fn fork_point(items: &[Item], turn: usize, key: &str) -> Option<usize> {
         }
     }
     let (at, _) = hits.iter().rev().find(|(_, t)| *t == turn).or_else(|| hits.last()).copied()?;
-    Some(items[at + 1..].iter().position(|i| matches!(i, Item::User { .. })).map_or(items.len(), |p| at + 1 + p))
+    Some(items[at + 1..].iter().position(|i| i.is_message()).map_or(items.len(), |p| at + 1 + p))
 }
 
 /// Where to cut `items` to fork the conversation just before the person's message number `message` (from 0): the
@@ -169,7 +199,7 @@ pub fn message_point(items: &[Item], message: usize, text: &str) -> Option<usize
     let users: Vec<(usize, String)> = items
         .iter()
         .enumerate()
-        .filter(|(_, i)| matches!(i, Item::User { .. }))
+        .filter(|(_, i)| i.is_message())
         .map(|(i, it)| (i, shown_text(&leeway_core::session::message_text(it))))
         .collect();
     if let Some((i, _)) = users.get(message).filter(|(_, t)| *t == want) {
@@ -199,6 +229,41 @@ fn shown_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_artifacts_show_after_their_note_and_saves() {
+        use leeway_core::artifact::{IMAGES_NOTE, KEPT_NOTE, SAVE};
+        let kept = format!("{KEPT_NOTE} the person can see (rename one with artifact_save and a title):\n- 0123456789ab [image] shot.png (2 KB, 2x3)\n- not-an-id x");
+        assert_eq!(artifact_ids(&kept), vec!["0123456789ab"]);
+        assert_eq!(artifact_ids("Saved artifact abcdef012345 [video] demo (1 MB)"), vec!["abcdef012345"]);
+        assert!(artifact_ids("Already an artifact abcdef012345 [video] demo (1 MB)").is_empty());
+        assert!(artifact_ids("Saved artifact nope").is_empty());
+        let items = vec![
+            Item::user_text("Take a screenshot"),
+            Item::ToolCall { call_id: "c1".into(), name: SAVE.into(), arguments: r#"{"path":"a.png"}"#.into() },
+            Item::ToolResult { call_id: "c1".into(), output: "[full output: /s/x, 9 bytes]\nSaved artifact abcdef012345 [image] a.png (2 KB)".into() },
+            Item::note(&kept),
+            Item::user_text(format!("{IMAGES_NOTE}:")),
+            Item::Assistant { text: "Done.".into() },
+        ];
+        let (e, _) = entries(&items);
+        let kinds: Vec<&str> = e
+            .iter()
+            .map(|x| match x {
+                Entry::User { .. } => "user",
+                Entry::Tool { .. } => "tool",
+                Entry::Artifacts { .. } => "artifacts",
+                Entry::Note { verbose: true, .. } => "verbose note",
+                Entry::Note { .. } => "note",
+                Entry::Assistant { .. } => "assistant",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(kinds, ["user", "tool", "artifacts", "verbose note", "artifacts", "verbose note", "assistant"]);
+        // The images shown to the model are not a message of the person's: the reply after them ends turn 0.
+        let key = leeway_core::hooks::reply_key("Done.");
+        assert_eq!(fork_point(&items, 0, &key), Some(items.len()));
+    }
 
     #[test]
     fn transcript_becomes_chat_entries() {

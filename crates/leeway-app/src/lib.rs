@@ -19,6 +19,7 @@ pub mod backend;
 pub mod bookmarks;
 pub use leeway_workbench_shared::files;
 pub mod history;
+pub mod media;
 pub mod pool;
 pub mod relay;
 pub mod remote;

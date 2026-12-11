@@ -419,8 +419,8 @@ mod tests {
         let s = old.clone().with_spend(&book);
         assert_eq!(s.spend, Limits { enabled: true, session_usd: Some(4.0), ..Default::default() });
         // Once the book has limits, they are the ones in force.
-        book.save_limits(&Limits { enabled: false, daily_usd: Some(10.0), ..Default::default() }).unwrap();
-        assert_eq!(old.with_spend(&book).spend, Limits { daily_usd: Some(10.0), ..Default::default() });
+        book.save_limits(&Limits { enabled: false, session_usd: Some(10.0), ..Default::default() }).unwrap();
+        assert_eq!(old.with_spend(&book).spend, Limits { session_usd: Some(10.0), ..Default::default() });
     }
 
     #[test]

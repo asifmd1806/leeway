@@ -1,24 +1,19 @@
-//! Spend limits: a cap on what one session may spend and on what all sessions together may spend in a day.
+//! Spend limits: a cap on what one session may spend.
 //!
-//! A [`SpendBook`] is a folder (the app's is `~/.leeway/spend`) holding:
+//! A [`SpendBook`] is a folder (the app's is `~/.leeway/spend`) holding `limits.json`: the [`Limits`] the person set
+//! (the app writes it from Settings › Session). It is read before every check, so a change applies at once to every
+//! session, open ones and scheduled runs included.
 //!
-//! - `limits.json`: the [`Limits`] the person set (the app writes it from Settings › Session). Read before every
-//!   check, so a change applies at once to every session, open ones and scheduled runs included.
-//! - `YYYY-MM-DD.jsonl`, one per local day: a line for every model call with a known cost
-//!   (`{"t", "session", "kind", "usd", "reported"}`), from every session, subagent, suggestion and scheduled run.
-//!   The day's total is the sum of its file.
+//! A session's spend is its meter's cost, subagents, suggestions, titles and checks included. The cost of a call is
+//! the one its API reports where it reports one (OpenRouter, xAI), else its tokens × the model's prices,
+//! prompt-cache reads and writes at their own rates (see [`crate::meter`]). A call with neither is not counted, so
+//! a limit can't stop a model whose price is unknown; the report says when that happened.
 //!
-//! The cost of a call is the one its API reports where it reports one (OpenRouter, xAI), else its tokens × the
-//! model's prices, prompt-cache reads and writes at their own rates (see [`crate::meter`]). A call with neither is
-//! not counted, so a limit can't stop a model whose price is unknown; the report says when that happened.
-//!
-//! An agent gets a book with [`crate::Agent::set_spend_book`]; without one (tests, embedding) nothing is recorded
-//! and only the config's own `max_cost_usd` applies.
+//! An agent gets a book with [`crate::Agent::set_spend_book`]; without one (tests, embedding) only the config's own
+//! `max_cost_usd` applies.
 
 use crate::meter::Meter;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The share of a limit at which the report warns, in percent.
@@ -32,25 +27,21 @@ pub struct Limits {
     pub enabled: bool,
     /// Most one session may spend, in USD, subagents and suggestions included.
     pub session_usd: Option<f64>,
-    /// Most all sessions together may spend in a local calendar day, in USD.
-    pub daily_usd: Option<f64>,
     /// Warn when this share of a limit is spent.
     pub warn_percent: u8,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { enabled: false, session_usd: None, daily_usd: None, warn_percent: DEFAULT_WARN_PERCENT }
+        Limits { enabled: false, session_usd: None, warn_percent: DEFAULT_WARN_PERCENT }
     }
 }
 
 impl Limits {
-    /// Caps that aren't positive numbers are dropped, and the warning share kept between 1 and 99.
+    /// A cap that isn't a positive number is dropped, and the warning share kept between 1 and 99.
     pub fn normalized(mut self) -> Limits {
-        for v in [&mut self.session_usd, &mut self.daily_usd] {
-            if v.is_some_and(|c| !c.is_finite() || c <= 0.0) {
-                *v = None;
-            }
+        if self.session_usd.is_some_and(|c| !c.is_finite() || c <= 0.0) {
+            self.session_usd = None;
         }
         if !(1..=99).contains(&self.warn_percent) {
             self.warn_percent = DEFAULT_WARN_PERCENT;
@@ -59,7 +50,7 @@ impl Limits {
     }
 }
 
-/// Where the money goes: limits and the daily ledger in one folder. Cloning is cheap.
+/// The folder that holds the limits. Cloning is cheap.
 #[derive(Clone, Debug)]
 pub struct SpendBook {
     dir: PathBuf,
@@ -100,58 +91,10 @@ impl SpendBook {
         Ok(())
     }
 
-    fn day_path(&self, day: &str) -> PathBuf {
-        self.dir.join(format!("{day}.jsonl"))
-    }
-
-    /// Note one call's cost in today's ledger. Failures are ignored: the meter still counts it.
-    pub fn record(&self, session: &str, kind: &str, usd: f64, reported: bool) {
-        if !(usd.is_finite() && usd > 0.0) {
-            return;
-        }
-        let line = json!({"t": crate::util::now(), "session": session, "kind": kind, "usd": usd, "reported": reported});
-        let _ = std::fs::create_dir_all(&self.dir);
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.day_path(&today())) {
-            // One write per line, so lines from several processes don't interleave.
-            let _ = f.write_all(format!("{line}\n").as_bytes());
-        }
-    }
-
-    /// What all sessions spent on `day` (`YYYY-MM-DD`).
-    pub fn spent_on(&self, day: &str) -> f64 {
-        let Ok(text) = std::fs::read_to_string(self.day_path(day)) else { return 0.0 };
-        text.lines()
-            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-            .filter_map(|v| v["usd"].as_f64())
-            .filter(|u| u.is_finite() && *u > 0.0)
-            .sum()
-    }
-
-    /// What all sessions spent today (local time).
-    pub fn spent_today(&self) -> f64 {
-        self.spent_on(&today())
-    }
-
     /// The report for a session that has spent what `meter` shows (see [`report`]).
     pub fn report(&self, meter: &Meter) -> SpendReport {
-        let limits = self.limits();
-        let today = if limits.enabled && limits.daily_usd.is_some() { self.spent_today() } else { 0.0 };
-        report(&limits, meter, today)
+        report(&self.limits(), meter)
     }
-}
-
-/// Today's date in local time, `YYYY-MM-DD`.
-pub fn today() -> String {
-    let d = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::system()).date();
-    format!("{:04}-{:02}-{:02}", d.year(), d.month(), d.day())
-}
-
-/// Which limit a session has run into.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Reached {
-    Session,
-    Daily,
 }
 
 /// Where a session stands against the limits: what displays show and what stops a turn.
@@ -162,14 +105,11 @@ pub struct SpendReport {
     /// What the session has spent (known costs), subagents and suggestions included.
     pub session_usd: f64,
     pub session_cap: Option<f64>,
-    /// What all sessions spent today, when a daily limit is set.
-    pub today_usd: f64,
-    pub daily_cap: Option<f64>,
     pub warn_percent: u8,
-    /// The session is past `warn_percent` of a limit, and hasn't reached one.
+    /// The session is past `warn_percent` of its limit, and hasn't reached it.
     pub warning: bool,
-    /// The limit that is reached (the session's first, when both are).
-    pub reached: Option<Reached>,
+    /// The session has reached its limit.
+    pub reached: bool,
     /// The part of `session_usd` the providers reported themselves; the rest is tokens × prices.
     pub reported_usd: f64,
     /// Calls whose cost the provider reported.
@@ -187,43 +127,26 @@ pub struct SpendReport {
 impl SpendReport {
     /// Why the session stopped, in words for the person.
     pub fn stop_message(&self) -> Option<String> {
-        Some(match self.reached? {
-            Reached::Session => format!(
+        self.reached.then(|| {
+            format!(
                 "This session reached its spend limit of {}. Raise or turn off the limit in Settings › Session to go on.",
                 usd(self.session_cap.unwrap_or(0.0))
-            ),
-            Reached::Daily => format!(
-                "Today's spend limit of {} is reached ({} spent across all sessions). Raise or turn off the limit in \
-                 Settings › Session to go on, or wait until tomorrow.",
-                usd(self.daily_cap.unwrap_or(0.0)),
-                usd(self.today_usd)
-            ),
+            )
         })
     }
 }
 
-/// Where a session that has spent what `meter` shows stands against `limits`, with `today_usd` spent by all sessions
-/// today.
-pub fn report(limits: &Limits, meter: &Meter, today_usd: f64) -> SpendReport {
+/// Where a session that has spent what `meter` shows stands against `limits`.
+pub fn report(limits: &Limits, meter: &Meter) -> SpendReport {
     let enabled = limits.enabled;
     let session_cap = limits.session_usd.filter(|_| enabled);
-    let daily_cap = limits.daily_usd.filter(|_| enabled);
     let warn = f64::from(limits.warn_percent) / 100.0;
-    let reached = if session_cap.is_some_and(|c| meter.cost_usd >= c) {
-        Some(Reached::Session)
-    } else if daily_cap.is_some_and(|c| today_usd >= c) {
-        Some(Reached::Daily)
-    } else {
-        None
-    };
-    let warning = reached.is_none()
-        && (session_cap.is_some_and(|c| meter.cost_usd >= c * warn) || daily_cap.is_some_and(|c| today_usd >= c * warn));
+    let reached = session_cap.is_some_and(|c| meter.cost_usd >= c);
+    let warning = !reached && session_cap.is_some_and(|c| meter.cost_usd >= c * warn);
     SpendReport {
         enabled,
         session_usd: meter.cost_usd,
         session_cap,
-        today_usd,
-        daily_cap,
         warn_percent: limits.warn_percent,
         warning,
         reached,
@@ -264,35 +187,30 @@ mod tests {
 
     #[test]
     fn limits_warn_and_stop() {
-        let limits = Limits { enabled: true, session_usd: Some(5.0), daily_usd: Some(20.0), ..Default::default() };
+        let limits = Limits { enabled: true, session_usd: Some(5.0), ..Default::default() };
         let m = |c: f64| Meter { cost_usd: c, cost_known: true, ..Default::default() };
-        let r = report(&limits, &m(1.0), 2.0);
-        assert!(!r.warning && r.reached.is_none());
-        assert!(report(&limits, &m(4.0), 2.0).warning);
-        assert!(report(&limits, &m(1.0), 16.0).warning);
-        let r = report(&limits, &m(5.0), 30.0);
-        assert_eq!((r.reached, r.warning), (Some(Reached::Session), false));
+        let r = report(&limits, &m(1.0));
+        assert!(!r.warning && !r.reached);
+        assert!(report(&limits, &m(4.0)).warning);
+        let r = report(&limits, &m(5.0));
+        assert_eq!((r.reached, r.warning), (true, false));
         assert!(r.stop_message().unwrap().contains("$5.00"));
-        assert_eq!(report(&limits, &m(1.0), 20.0).reached, Some(Reached::Daily));
         // Off: nothing applies.
         let off = Limits { enabled: false, ..limits };
-        let r = report(&off, &m(50.0), 50.0);
-        assert!(!r.enabled && r.reached.is_none() && r.session_cap.is_none());
+        let r = report(&off, &m(50.0));
+        assert!(!r.enabled && !r.reached && r.session_cap.is_none() && r.stop_message().is_none());
     }
 
     #[test]
-    fn the_book_keeps_limits_and_a_daily_ledger() {
+    fn the_book_keeps_the_limits() {
         let tmp = tempfile::tempdir().unwrap();
         let book = SpendBook::new(tmp.path().join("spend"));
         assert_eq!(book.limits(), Limits::default());
-        book.save_limits(&Limits { enabled: true, session_usd: Some(-1.0), daily_usd: Some(2.0), warn_percent: 0 }).unwrap();
-        assert_eq!(book.limits(), Limits { enabled: true, session_usd: None, daily_usd: Some(2.0), warn_percent: 80 });
-        book.record("s1", "turns", 1.25, false);
-        book.record("s2", "suggestions", 0.5, true);
-        book.record("s2", "turns", 0.0, false);
-        assert!((book.spent_today() - 1.75).abs() < 1e-9);
-        assert_eq!(book.spent_on("1999-01-01"), 0.0);
-        let r = book.report(&Meter::default());
-        assert!((r.today_usd - 1.75).abs() < 1e-9 && r.warning);
+        book.save_limits(&Limits { enabled: true, session_usd: Some(-1.0), warn_percent: 0 }).unwrap();
+        assert_eq!(book.limits(), Limits { enabled: true, session_usd: None, warn_percent: 80 });
+        // A daily limit saved by an earlier version is ignored.
+        std::fs::write(book.limits_path(), r#"{"enabled": true, "session_usd": 2.0, "daily_usd": 1.0}"#).unwrap();
+        let r = book.report(&Meter { cost_usd: 1.0, ..Default::default() });
+        assert!(r.session_cap == Some(2.0) && !r.reached && !r.warning);
     }
 }

@@ -49,12 +49,12 @@ fn projects_hold_sessions() {
     assert_eq!(made["workdir"], folder(&work));
     assert_eq!(made["chats"], 0);
     assert!(call("create_project", json!({"name": "No folder"})).unwrap_err().contains("working folder"));
-    // A project on another computer is kept; its sessions can't start there yet (its terminals can).
+    // A project on another computer is kept; its sessions start there, so not while that computer isn't connected.
     let ssh = json!({"kind": "ssh", "host": "me@box", "path": "/srv"});
     let remote = call("create_project", json!({"name": "Remote", "workdir": ssh})).unwrap();
     assert_eq!(remote["workdir"], ssh);
     let refused = call("new_session", json!({"workdir": "", "project": remote["id"]})).unwrap_err();
-    assert!(refused.contains("not supported yet"), "{refused}");
+    assert!(refused.contains("isn't connected"), "{refused}");
     // Its folder can move on that computer, not to another one.
     let moved = call("update_project", json!({"id": remote["id"], "edit": {"workdir": {"kind": "ssh", "host": "box", "path": "/srv/app"}}})).unwrap();
     assert_eq!(moved["workdir"]["path"], "/srv/app");

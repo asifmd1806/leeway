@@ -102,7 +102,11 @@ pub struct Relay {
     stderr: Arc<Mutex<Vec<String>>>,
     /// What the relay said first (see [`crate::relay::hello`]).
     pub hello: Value,
+    /// Which relay this is, of all this app has started: a relay that starts again gets a new number.
+    pub serial: u64,
 }
+
+static SERIALS: AtomicU64 = AtomicU64::new(1);
 
 /// How long a relay may take to say hello: a backend starting on a slow computer.
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(60);
@@ -231,6 +235,7 @@ impl Relay {
             done: Mutex::new(done_rx),
             stderr,
             hello,
+            serial: SERIALS.fetch_add(1, Ordering::Relaxed),
         })
     }
 
@@ -514,6 +519,32 @@ impl Hosts {
             .name(format!("leeway-host-{k}"))
             .spawn(move || run(weak, s));
         slot
+    }
+
+    /// Use `cmd`, a relay started some other way, as host `target`'s connection: for tests, which have no SSH. Nothing
+    /// connects again when it ends.
+    #[doc(hidden)]
+    pub fn adopt(&self, target: &str, cmd: Command) -> Result<(), String> {
+        let slot = self.slot(target, false);
+        let weak = Arc::downgrade(&self.inner);
+        let k = key(target);
+        let on_event = move |ev: Value| {
+            if let Some(hook) = weak
+                .upgrade()
+                .and_then(|i| i.on_event.lock().ok().and_then(|h| h.clone()))
+            {
+                hook(&k, ev);
+            }
+        };
+        let relay = Relay::spawn(cmd, on_event, HELLO_TIMEOUT).map_err(|(_, e)| e)?;
+        if let Ok(mut r) = slot.relay.lock() {
+            *r = Some(Arc::new(relay));
+        }
+        update(&self.inner, &slot, |s| {
+            s.connection = Connection::Connected;
+            s.relay = RelayState::Running;
+        });
+        Ok(())
     }
 
     /// Every host's status.

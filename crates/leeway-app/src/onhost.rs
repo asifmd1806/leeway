@@ -1,0 +1,173 @@
+//! Sessions of projects that live on an SSH host. Such a session runs on the host, in Leeway's relay there (see
+//! [`crate::relay`] and [`crate::remote`]): its transcript is kept there, and its tools, commands and sandbox run
+//! there. The window talks to it through this computer's backend, which passes its commands to the relay and the
+//! relay's events back, with two things changed on the way:
+//!
+//! - **Worker ids.** Each relay numbers its workers from 1, as this backend does, so a host's worker `n` is shown to
+//!   the window as `BASE * (slot + 1) + n`, the slot being the host's place in this process's list of hosts.
+//! - **Project ids.** The host keeps its own project for the folder (made the first time a session starts there);
+//!   the window only knows this computer's, so the host's id is swapped for this one's.
+//!
+//! The host's sessions are listed only while it is connected: nothing about them is kept on this computer.
+
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// Worker ids at or past this one are a host's (see the module's comment).
+pub const BASE: u64 = 1 << 40;
+
+#[derive(Default)]
+pub struct OnHost {
+    /// The host whose session is open in the window, by key, and which relay it was opened through (a relay that
+    /// started again, with a new serial, has lost the session's worker).
+    open: Mutex<Option<(String, u64)>>,
+    /// Sessions seen on a host: session id to host key.
+    sessions: Mutex<HashMap<String, String>>,
+    /// This computer's project id to (host key, the host's project id).
+    projects: Mutex<HashMap<String, (String, String)>>,
+    /// Host keys, in the order they were first seen (their slots).
+    slots: Mutex<Vec<String>>,
+}
+
+impl OnHost {
+    fn slot(&self, key: &str) -> u64 {
+        let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        let i = slots.iter().position(|k| k == key).unwrap_or_else(|| {
+            slots.push(key.to_string());
+            slots.len() - 1
+        });
+        i as u64
+    }
+
+    /// The window's id for worker `id` on host `key`.
+    pub fn to_window(&self, key: &str, id: u64) -> u64 {
+        BASE * (self.slot(key) + 1) + id
+    }
+
+    /// The host and its own worker id, for one of the window's ids that is a host's.
+    pub fn from_window(&self, id: u64) -> Option<(String, u64)> {
+        if id < BASE {
+            return None;
+        }
+        let slot = (id / BASE - 1) as usize;
+        let key = self.slots.lock().ok()?.get(slot)?.clone();
+        Some((key, id % BASE))
+    }
+
+    pub fn set_open(&self, open: Option<(String, u64)>) {
+        *self.open.lock().unwrap_or_else(|e| e.into_inner()) = open;
+    }
+
+    pub fn open(&self) -> Option<(String, u64)> {
+        self.open.lock().ok()?.clone()
+    }
+
+    pub fn note_session(&self, id: &str, key: &str) {
+        if !id.is_empty() {
+            self.sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.to_string(), key.to_string());
+        }
+    }
+
+    /// The host a session was seen on.
+    pub fn session_host(&self, id: &str) -> Option<String> {
+        self.sessions.lock().ok()?.get(id).cloned()
+    }
+
+    pub fn note_project(&self, local: &str, key: &str, theirs: &str) {
+        self.projects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(local.to_string(), (key.to_string(), theirs.to_string()));
+    }
+
+    /// The host's id for this computer's project `local`.
+    pub fn their_project(&self, local: &str) -> Option<String> {
+        self.projects
+            .lock()
+            .ok()?
+            .get(local)
+            .map(|(_, t)| t.clone())
+    }
+
+    /// This computer's id for the host's project `theirs`.
+    pub fn our_project(&self, key: &str, theirs: &str) -> Option<String> {
+        let p = self.projects.lock().ok()?;
+        p.iter()
+            .find(|(_, (k, t))| k == key && t == theirs)
+            .map(|(l, _)| l.clone())
+    }
+
+    /// Make an answer or an event from host `key` the window's: worker ids, project ids, and the sessions it names
+    /// noted as the host's. A project the host has that this computer doesn't becomes none.
+    pub fn localize(&self, key: &str, v: &mut Value) {
+        match v {
+            Value::Array(items) => items.iter_mut().for_each(|i| self.localize(key, i)),
+            Value::Object(o) => {
+                if let Some(w) = o.get("worker").and_then(Value::as_u64) {
+                    o.insert("worker".into(), self.to_window(key, w).into());
+                }
+                if let Some(p) = o.get("project").and_then(Value::as_str).map(str::to_string) {
+                    o.insert(
+                        "project".into(),
+                        self.our_project(key, &p)
+                            .map(Value::String)
+                            .unwrap_or(Value::Null),
+                    );
+                }
+                // A session row (`id`, with `status`), an opened session (`session_id`) or a `session` event.
+                let session = if o.get("kind").and_then(Value::as_str) == Some("session")
+                    || o.contains_key("status")
+                {
+                    o.get("id")
+                } else {
+                    o.get("session_id")
+                };
+                if let Some(id) = session.and_then(Value::as_str).map(str::to_string) {
+                    self.note_session(&id, key);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn worker_ids_come_back_to_their_host() {
+        let o = OnHost::default();
+        let a = o.to_window("gpu", 3);
+        let b = o.to_window("nas", 3);
+        assert!(a >= BASE && b >= BASE && a != b);
+        assert_eq!(o.from_window(a), Some(("gpu".into(), 3)));
+        assert_eq!(o.from_window(b), Some(("nas".into(), 3)));
+        assert_eq!(o.from_window(3), None);
+        assert!(b < (1u64 << 53), "the window's numbers are doubles");
+    }
+
+    #[test]
+    fn answers_are_made_the_windows() {
+        let o = OnHost::default();
+        o.note_project("p-here", "gpu", "p-there");
+        let mut opened = json!({"worker": 2, "session_id": "s1", "project": "p-there"});
+        o.localize("gpu", &mut opened);
+        assert_eq!(opened["project"], "p-here");
+        assert_eq!(
+            o.from_window(opened["worker"].as_u64().unwrap()),
+            Some(("gpu".into(), 2))
+        );
+        assert_eq!(o.session_host("s1").as_deref(), Some("gpu"));
+        let mut rows = json!([{"id": "s2", "status": "idle", "project": "p-other"}]);
+        o.localize("gpu", &mut rows);
+        assert_eq!(rows[0]["project"], Value::Null);
+        assert_eq!(o.session_host("s2").as_deref(), Some("gpu"));
+        assert_eq!(o.their_project("p-here").as_deref(), Some("p-there"));
+    }
+}

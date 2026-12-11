@@ -237,6 +237,7 @@ export interface Project {
   chats: number;
   archived_chats: number;
   last_active: number;
+  offline?: boolean; // its folder is on an SSH host that isn't connected: no chats to list or open
   workbench?: string | null; // the installed workbench its sessions use; none when left out
   section?: string | null;
 }

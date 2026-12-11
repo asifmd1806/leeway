@@ -15,7 +15,7 @@ use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
-use leeway_core::project::{self, Draft, Edit, Project, Projects, Section};
+use leeway_core::project::{self, Draft, Edit, Folder, Project, Projects, Section};
 use leeway_core::review::{self, Anchor, Author, DiffRef, Place, Reviews, Thread};
 use leeway_core::session::Session;
 use crate::workbenches::{catalog, Info as WorkbenchInfo, Installed};
@@ -31,6 +31,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+pub(crate) mod on_host;
 
 /// What a registry is built for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,7 +230,7 @@ pub struct McpServerInfo {
     pub connection: Option<leeway_mcp::Health>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct SessionRow {
     pub id: String,
     pub title: Option<String>,
@@ -259,7 +261,7 @@ pub struct SessionRow {
 }
 
 /// The session header's threads list (see [`Backend::session_threads`]).
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct SessionThreads {
     /// The session that started this one, for a thread.
     pub parent: Option<ForkParent>,
@@ -296,6 +298,8 @@ pub struct ProjectRow {
     pub archived_chats: usize,
     /// When the project or its newest session last changed.
     pub last_active: f64,
+    /// The project's folder is on an SSH host that isn't connected: its chats can't be listed or opened now.
+    pub offline: bool,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -341,7 +345,7 @@ pub struct SessionQuery {
     pub limit: Option<usize>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Opened {
     pub worker: u64,
     pub session_id: Option<String>,
@@ -380,7 +384,7 @@ pub struct Opened {
 }
 
 /// The session a fork was made from, as its header names it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ForkParent {
     pub id: String,
     pub title: Option<String>,
@@ -397,7 +401,7 @@ impl ForkParent {
 }
 
 /// A model the message box's picker offers: `provider/model`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelChoice {
     pub value: String,
     pub provider: String,
@@ -570,6 +574,8 @@ pub struct Backend {
     scheduler: std::sync::OnceLock<Arc<Scheduler>>,
     /// SSH hosts and their relays (see [`crate::remote`]); nothing connects until [`Backend::start_hosts`].
     hosts: crate::remote::Hosts,
+    /// Sessions that run on SSH hosts (see [`crate::onhost`]).
+    on_host: Arc<crate::onhost::OnHost>,
 }
 
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
@@ -739,8 +745,19 @@ impl Backend {
             walks: Mutex::new(HashMap::new()),
             scheduler: std::sync::OnceLock::new(),
             hosts: crate::remote::Hosts::new(sink.clone()),
+            on_host: Arc::new(crate::onhost::OnHost::default()),
             sink,
         };
+        // A host's session events reach the window with the host's worker and project ids made the window's.
+        {
+            let (on_host, sink) = (backend.on_host.clone(), backend.sink.clone());
+            backend.hosts.on_event(move |key, mut ev| {
+                if ev.get("worker").is_some() || ev.get("kind").and_then(Value::as_str) == Some("threads") {
+                    on_host.localize(key, &mut ev);
+                    sink(ev);
+                }
+            });
+        }
         let _ = backend.archive_inactive(settings.session.archive_after_days);
         // Each change of an MCP server's connection (lost, reconnecting, back, given up) reaches the window.
         let health_sink = backend.sink.clone();
@@ -920,6 +937,7 @@ impl Backend {
 
     /// Sessions as `q` asks, pinned ones first, then newest first: archived ones are left out unless asked for.
     pub fn query_sessions(&self, q: SessionQuery) -> Vec<SessionRow> {
+        let on_hosts = self.host_sessions(&q);
         let want = q.workdir.filter(|w| !w.trim().is_empty()).map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p));
         let store = Projects::load(&project::default_path()).unwrap_or_default();
         let mut found: Vec<_> = Session::list(&Session::root())
@@ -931,7 +949,7 @@ impl Backend {
             .collect();
         // Pinned sessions first; each part stays newest first (the sort is stable).
         found.sort_by_key(|(_, m)| !store.is_pinned(&m.session_id));
-        found
+        let here: Vec<SessionRow> = found
             .into_iter()
             .take(q.limit.unwrap_or(200))
             .map(|(s, m)| SessionRow {
@@ -953,7 +971,15 @@ impl Backend {
                 schedule: m.schedule,
                 forked_from: m.forked_from,
             })
-            .collect()
+            .collect();
+        if on_hosts.is_empty() {
+            return here;
+        }
+        // The hosts' sessions go among this computer's: pinned first, then newest first.
+        let mut all: Vec<SessionRow> = here.into_iter().chain(on_hosts).collect();
+        all.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.updated.total_cmp(&a.updated)));
+        all.truncate(q.limit.unwrap_or(200));
+        all
     }
 
     // ---- projects ---------------------------------------------------------------------------------------------------
@@ -968,16 +994,41 @@ impl Backend {
         Ok(out)
     }
 
-    fn rows(store: &Projects, projects: Vec<Project>) -> Vec<ProjectRow> {
+    fn rows(&self, store: &Projects, projects: Vec<Project>) -> Vec<ProjectRow> {
         let sessions = Session::list(&Session::root());
+        // The sessions of projects on connected hosts are the hosts' own; asked for once, all hosts at once.
+        let on_hosts = if projects.iter().any(|p| !p.workdir.is_local()) {
+            self.host_sessions(&SessionQuery {
+                workdir: None,
+                project: None,
+                include_archived: true,
+                include_threads: false,
+                limit: Some(5000),
+            })
+        } else {
+            Vec::new()
+        };
         projects
             .into_iter()
             .map(|p| {
+                if let Some(key) = p.workdir.machine() {
+                    let offline = self.hosts.relay(&key).is_none();
+                    let mine: Vec<_> = on_hosts.iter().filter(|r| r.project.as_ref() == Some(&p.id)).collect();
+                    let archived = mine.iter().filter(|r| r.archived).count();
+                    let newest = mine.iter().map(|r| r.updated).fold(p.updated, f64::max);
+                    return ProjectRow {
+                        chats: mine.len() - archived,
+                        archived_chats: archived,
+                        last_active: newest,
+                        offline,
+                        project: p,
+                    };
+                }
                 let mine: Vec<_> =
                     sessions.iter().filter(|(_, m)| m.project.as_ref() == Some(&p.id) && m.thread_of.is_none()).collect();
                 let archived = mine.iter().filter(|(_, m)| store.is_archived(&m.session_id)).count();
                 let newest = mine.iter().map(|(_, m)| m.updated).fold(p.updated, f64::max);
-                ProjectRow { chats: mine.len() - archived, archived_chats: archived, last_active: newest, project: p }
+                ProjectRow { chats: mine.len() - archived, archived_chats: archived, last_active: newest, offline: false, project: p }
             })
             .collect()
     }
@@ -985,7 +1036,7 @@ impl Backend {
     /// Every project, archived ones included: pinned first, then the most recently active.
     pub fn list_projects(&self) -> Res<Vec<ProjectRow>> {
         let store = Projects::load(&project::default_path()).map_err(err)?;
-        let mut rows = Self::rows(&store, store.projects.clone());
+        let mut rows = self.rows(&store, store.projects.clone());
         rows.sort_by(|a, b| {
             b.project.pinned.cmp(&a.project.pinned).then(b.last_active.partial_cmp(&a.last_active).unwrap_or(std::cmp::Ordering::Equal))
         });
@@ -994,7 +1045,7 @@ impl Backend {
 
     fn row(&self, p: Project) -> Res<ProjectRow> {
         let store = Projects::load(&project::default_path()).map_err(err)?;
-        Self::rows(&store, vec![p]).pop().ok_or_else(|| "no project".to_string())
+        self.rows(&store, vec![p]).pop().ok_or_else(|| "no project".to_string())
     }
 
     /// Add a project: a name, its working folder and its source folders.
@@ -1107,6 +1158,9 @@ impl Backend {
 
     /// Archive a session, or bring it back.
     pub fn archive_session(&self, id: &str, archived: bool) -> Res<bool> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "archive_session", json!({"id": id, "archived": archived})));
+        }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
         self.with_projects(|s| Ok(s.set_archived([sid.as_str()], archived) > 0))
@@ -1116,6 +1170,9 @@ impl Backend {
     /// replaced by a generated one; an open session keeps it too, also when renamed mid-turn. Returns the title as
     /// kept (spaces tidied).
     pub fn rename_session(&self, id: &str, title: &str) -> Res<String> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "rename_session", json!({"id": id, "title": title})));
+        }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let meta = session.rename(title).map_err(err)?;
         Ok(meta.title.unwrap_or_default())
@@ -1123,6 +1180,9 @@ impl Backend {
 
     /// Pin a session to the top of the lists, or unpin it.
     pub fn pin_session(&self, id: &str, pinned: bool) -> Res<bool> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "pin_session", json!({"id": id, "pinned": pinned})));
+        }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
         self.with_projects(|s| Ok(s.set_pinned(&sid, pinned)))
@@ -1131,6 +1191,9 @@ impl Backend {
     /// Keep a transcript view (`normal`, `thinking` or `verbose`) for one session; None or `default` goes back to
     /// the default in Settings > Session.
     pub fn set_session_view(&self, id: &str, view: Option<&str>) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "set_session_view", json!({"id": id, "view": view})));
+        }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
         let view = view.filter(|v| !v.is_empty() && *v != "default");
@@ -1140,7 +1203,9 @@ impl Backend {
     /// The ids of the sessions with a turn running now, whoever runs them: the window polls this to notice runs it
     /// didn't start (and their ends) without reading every session's details.
     pub fn running_sessions(&self) -> Vec<String> {
-        Session::running(&Session::root())
+        let mut ids = Session::running(&Session::root());
+        ids.extend(self.host_running());
+        ids
     }
 
     /// How many sessions have a turn running in this program (not other programs): a relay whose app has gone
@@ -1158,6 +1223,9 @@ impl Backend {
     /// The person is looking at the session: a turn that ended before now is no longer news. Kept in the session's
     /// folder (`.state/seen`), so it lasts across restarts and is the same in the desktop app and `leeway serve`.
     pub fn mark_seen(&self, id: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "mark_seen", json!({"id": id})));
+        }
         Session::find(&Session::root(), id.trim()).map_err(err)?.mark_seen().map_err(err)
     }
 
@@ -1165,6 +1233,9 @@ impl Backend {
     /// files the agent changed in the working folder stay as they are. The open session can be deleted when no turn
     /// is running; it is closed first. The window asks before calling this.
     pub fn delete_session(&self, id: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "delete_session", json!({"id": id})));
+        }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
         if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
@@ -1206,6 +1277,7 @@ impl Backend {
         opened.permission = shared.mode().as_str().to_string();
         *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
         let tx = worker::spawn(st, shared.clone(), make);
+        self.shown_here();
         self.pool.show(Open {
             id,
             tx,
@@ -1226,15 +1298,12 @@ impl Backend {
             Some(id) => Some(Projects::load(&project::default_path()).map_err(err)?.find(id).map_err(err)?.clone()),
             None => None,
         };
+        if let Some(p) = project.as_ref().filter(|p| !p.workdir.is_local()) {
+            return self.new_session_on_host(p);
+        }
         let dir = match &project {
             Some(p) => {
-                let path = p.workdir.local_path().ok_or_else(|| {
-                    format!(
-                        "{}'s working folder is on another computer ({}); sessions over SSH are not supported yet, but its terminal runs there",
-                        p.name,
-                        p.workdir.label()
-                    )
-                })?;
+                let path = p.workdir.local_path().ok_or("the project's folder is on another computer")?;
                 check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?
             }
             None => check_dir(workdir)?,
@@ -1326,6 +1395,9 @@ impl Backend {
     /// The open session's activity report (see [`leeway_core::activity`]): its instruction files, memory, folders
     /// and context use. Updated after every turn; the window also hears each update as an `activity` event.
     pub fn session_activity(&self) -> Res<Value> {
+        if let Some(r) = self.open_host_call("session_activity", json!({})) {
+            return on_host::typed(r);
+        }
         let open = self.pool.open.lock().map_err(err)?;
         let open = open.as_ref().ok_or("no session is open")?;
         let a = open.shared.activity.lock().map_err(err)?;
@@ -1336,6 +1408,9 @@ impl Backend {
     /// [`leeway_core::spend`]), for the header after the limits change. During a turn the window hears each update as
     /// a `spend` event; this reads the meter saved with the session, so it can lag a turn's last calls.
     pub fn session_spend(&self) -> Res<leeway_core::spend::SpendReport> {
+        if let Some(r) = self.open_host_call("session_spend", json!({})) {
+            return on_host::typed(r);
+        }
         let id = match self.pool.open.lock().map_err(err)?.as_ref() {
             Some(open) => open.shared.session_id.lock().map_err(err)?.clone(),
             None => None,
@@ -1591,6 +1666,9 @@ impl Backend {
 
     /// Resume a session by id (a unique prefix is enough).
     pub fn resume_session(&self, id: &str) -> Res<Opened> {
+        if let Some(key) = self.session_on_host(id) {
+            return self.resume_on_host(&key, id.trim());
+        }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         if let Some(schedule) = session.load_meta().ok().and_then(|m| m.schedule) {
             let file = Schedules::load(&sched::default_path()).unwrap_or_default();
@@ -1605,6 +1683,7 @@ impl Backend {
         let sid = session.load_meta().map_err(err)?.session_id;
         if let Some(o) = self.pool.take_bg(&sid) {
             let opened = self.live_opened(&session, &o, &store)?;
+            self.shown_here();
             self.pool.show(o);
             return Ok(opened);
         }
@@ -1652,6 +1731,9 @@ impl Backend {
     /// The threads session `id` started, with their state and last report, and the session that started it, for
     /// a thread.
     pub fn session_threads(&self, id: &str) -> Res<SessionThreads> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "session_threads", json!({"id": id})));
+        }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let meta = session.load_meta().map_err(err)?;
         Ok(SessionThreads {
@@ -1702,6 +1784,9 @@ impl Backend {
 
     /// Stop the turn running in session `id`, open in the window or in the background. Returns whether one ran here.
     pub fn stop_session(&self, id: &str) -> Res<bool> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "stop_session", json!({"id": id})));
+        }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
         Ok(match self.pool.live(&sid) {
@@ -2046,6 +2131,9 @@ impl Backend {
     /// Every skill a new session in the last working folder is told about, with where each comes from: the
     /// person's own folder, a project's, a workbench or a plugin. For the window's Plugins and skills page.
     pub fn list_skills(&self) -> Res<Value> {
+        if let Some(r) = self.open_host_call("list_skills", json!({})) {
+            return on_host::typed(r);
+        }
         let s = DesktopSettings::load(&home());
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
@@ -2076,6 +2164,9 @@ impl Backend {
     /// Switch the open session to `value` ("provider/model"), from the next model call on. A session that has not
     /// sent its first message starts with it. The window hears a `model` event once the switch is made.
     pub fn set_model(&self, value: &str) -> Res<()> {
+        if let Some(r) = self.open_host_call("set_model", json!({"model": value})) {
+            return on_host::typed(r);
+        }
         let (provider, model) = value
             .trim()
             .split_once('/')
@@ -2109,6 +2200,9 @@ impl Backend {
     }
 
     pub fn send_message(&self, text: &str) -> Res<()> {
+        if let Some(r) = self.open_host_call("send_message", json!({"text": text})) {
+            return on_host::typed(r);
+        }
         let text = text.trim();
         if text.is_empty() {
             return Err("the message is empty".into());
@@ -2121,6 +2215,9 @@ impl Backend {
     /// on (a call already waiting still waits for an answer). New sessions follow Settings > Session > Permissions.
     /// Returns the session's mode now.
     pub fn set_permission(&self, mode: &str) -> Res<String> {
+        if let Some(r) = self.open_host_call("set_permission", json!({"mode": mode})) {
+            return on_host::typed(r);
+        }
         let m = leeway_core::permission::Mode::parse(mode)
             .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
         let open = self.pool.open.lock().map_err(err)?;
@@ -2132,6 +2229,9 @@ impl Backend {
     /// The message box's slash menu for the open session: Leeway's own commands, then its skills and plugin
     /// commands (as `/name`, which [`leeway_core::skills::slash_prompt`] turns into an ask to follow the skill).
     pub fn slash_commands(&self) -> Res<Value> {
+        if let Some(r) = self.open_host_call("slash_commands", json!({})) {
+            return on_host::typed(r);
+        }
         let (config, workdir) = {
             let open = self.pool.open.lock().map_err(err)?;
             let open = open.as_ref().ok_or("no session is open")?;
@@ -2155,16 +2255,25 @@ impl Backend {
 
     /// Take back the last message and what the agent did after it, files included.
     pub fn undo(&self) -> Res<()> {
+        if let Some(r) = self.open_host_call("undo", json!({})) {
+            return on_host::typed(r);
+        }
         self.command(Cmd::Undo)
     }
 
     /// Summarize the older part of the context now.
     pub fn compact(&self) -> Res<()> {
+        if let Some(r) = self.open_host_call("compact", json!({})) {
+            return on_host::typed(r);
+        }
         self.command(Cmd::Compact)
     }
 
     /// Stop the current turn: a running command is killed and the turn ends after the current model call.
     pub fn interrupt(&self) -> Res<()> {
+        if let Some(r) = self.open_host_call("interrupt", json!({})) {
+            return on_host::typed(r);
+        }
         if let Some(open) = self.pool.open.lock().map_err(err)?.as_ref() {
             open.shared.interrupt();
         }
@@ -2173,6 +2282,9 @@ impl Backend {
 
     /// Allow or decline the tool call waiting for approval.
     pub fn answer_approval(&self, worker: u64, allow: bool) -> Res<bool> {
+        if let Some((key, w)) = self.on_host.from_window(worker) {
+            return on_host::typed(self.host_call(&key, "answer_approval", json!({"worker": w, "allow": allow})));
+        }
         let open = self.pool.open.lock().map_err(err)?;
         match open.as_ref() {
             Some(o) if o.id == worker => Ok(o.shared.answer(allow)),
@@ -2534,6 +2646,12 @@ impl Backend {
 
     pub fn terminal_buffer(&self, id: u64) -> Res<Buffer> {
         self.terminals.buffer(id)
+    }
+
+    /// The SSH hosts' connections, for tests that start a relay without SSH ([`crate::remote::Hosts::adopt`]).
+    #[doc(hidden)]
+    pub fn remote_hosts(&self) -> &crate::remote::Hosts {
+        &self.hosts
     }
 
     /// Run a command by name, with its arguments as a JSON object: how the web app calls the backend.

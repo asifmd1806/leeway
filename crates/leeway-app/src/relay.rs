@@ -287,6 +287,7 @@ pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Ou
             .spawn(move || {
                 let answer = match cmd.as_str() {
                     "ping" => Ok(json!("pong")),
+                    "use_settings" => crate::backend::on_host::use_settings(&b, &args),
                     _ => b.call(&cmd, args),
                 };
                 match answer {

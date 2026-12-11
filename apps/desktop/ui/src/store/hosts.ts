@@ -89,13 +89,27 @@ export async function hostAction(action: string, args: Record<string, unknown> =
   return l;
 }
 
-// A `hosts` event: the statuses of every connected host.
-export function onHostsEvent(ev: { hosts: HostStatus[] }) {
+// The hosts whose relay was running at the last `hosts` event.
+let running = "";
+
+// A `hosts` event: the statuses of every connected host. True when a relay started or stopped, so the projects on
+// that host went online or offline.
+export function onHostsEvent(ev: { hosts: HostStatus[] }): boolean {
+  const now = ev.hosts
+    .filter((h) => h.relay === "running")
+    .map((h) => h.name)
+    .sort()
+    .join("\n");
+  const changed = now !== running;
+  running = now;
   const l = useHosts.getState().list;
-  if (!l) return;
+  if (!l) return changed;
   const known = new Set(l.hosts.map((h) => h.name.toLowerCase()));
   // A host connected for a project that the list doesn't have yet: read the list again.
-  if (ev.hosts.some((s) => !known.has(s.name))) return void refreshHosts();
+  if (ev.hosts.some((s) => !known.has(s.name))) {
+    void refreshHosts();
+    return changed;
+  }
   useHosts.setState({
     list: {
       ...l,
@@ -105,4 +119,5 @@ export function onHostsEvent(ev: { hosts: HostStatus[] }) {
       }),
     },
   });
+  return changed;
 }

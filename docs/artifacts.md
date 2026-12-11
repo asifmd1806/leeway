@@ -2,7 +2,7 @@
 
 An **artifact** is a file the agent made or kept in a chat that you can look at: a screenshot, an image, a screen
 recording, a sound, a PDF, a page, or any other file it saves for you. Each chat keeps its own artifacts in its folder,
-and the app lists them in the side panel's **Artifacts** view.
+and the app lists them in the side panel's **Artifacts** view and in its project's **Artifacts** tab.
 
 ## How a file becomes one
 
@@ -21,18 +21,28 @@ session, so they stay as they were; a bigger file stays where it is and the arti
 | Tool | What it does |
 |---|---|
 | `artifact_save` | Keeps a file as an artifact: `path`, and optionally `title` and `kind`. |
-| `artifact_list` | Lists the chat's artifacts, newest first: id, kind, title, size, and an image's size in pixels. |
-| `artifact_read` | Opens artifacts by id. Images are shown to the model (at most 4 at a time, png, jpeg, gif or webp); pages and text files come back as text. |
+| `artifact_list` | Lists the chat's artifacts, newest first: id, kind, title, size, and an image's size in pixels. With `scope: "project"`, also those of the project's other chats and threads, with the chat each came from. |
+| `artifact_read` | Opens artifacts by id, the chat's own or another chat's in the project. Images are shown to the model (at most 4 at a time, png, jpeg, gif or webp); pages and text files come back as text. |
 
 The tools sit beside the others; a command can write to the session's `tmp/` folder (also `$TMPDIR`) inside the
 [sandbox](sandbox.md). Subagents don't get them, and nothing they make is picked up.
+
+## Sharing in a project
+
+Every artifact made in a project's chats and threads belongs to the project. Any chat of the project can list and read
+them, but only the chat that made an artifact keeps or removes it. The [sandbox](sandbox.md) lets commands read other
+chats' artifact folders and write to none of them, since Leeway's own folder is never writable. A chat with no project
+has only its own.
 
 ## In the app
 
 - **Chat**: the chat doesn't show kept files, and the artifact tool calls show only in the Verbose view (or while
   one waits for your approval).
-- **Side panel**: the Artifacts view (in the + menu and the icons on the right) lists this chat's artifacts with a
-  search and a kind filter; each opens in a tab of its own.
+- **Side panel**: the Artifacts view (in the + menu and the icons on the right) lists this chat's artifacts, then
+  those of the project's other chats, with a search and a kind filter; each opens in a tab of its own. Another chat's
+  artifact can't be removed from here, and **Go to chat** opens the chat that made it.
+- **Project page**: **Chats / Artifacts** switches to a grid of every artifact in the project, with a search, a kind
+  filter and the chat that made each. One opens in the same viewer. Projects on an SSH host don't list theirs yet.
 - **Viewer**: images (fit or actual size), video and audio players, PDFs, pages (shown without scripts or anything
   from the network) and other files. A file the window can't play, and PDFs on Linux, open in your computer's own app
   with **Open in default app**; **Show in folder** shows the file. The window plays what its engine can: on Linux, MP4

@@ -453,6 +453,19 @@ mod tests {
     }
 
     #[test]
+    fn other_sessions_artifacts_are_read_only() {
+        let d = tempfile::tempdir().unwrap();
+        let v = vars(d.path());
+        std::fs::create_dir_all(&v.workdir).unwrap();
+        for preset in [Preset::Workspace, Preset::ReadOnly] {
+            let r = v.resolve(&Policy { enabled: true, preset, ..Default::default() });
+            let theirs = v.leeway.join("sessions/s2/artifacts/files/abc.png");
+            assert!(!r.hidden(&theirs) && !r.can_write(&theirs), "{preset:?}");
+            assert!(!r.can_write(&v.leeway.join("sessions/s1/artifacts/index.json")), "{preset:?}");
+        }
+    }
+
+    #[test]
     fn real_path_resolves_the_existing_part() {
         let d = tempfile::tempdir().unwrap();
         let real = d.path().join("real");

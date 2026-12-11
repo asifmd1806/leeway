@@ -17,6 +17,7 @@
 
 pub mod backend;
 pub mod bookmarks;
+pub mod browse;
 pub use leeway_workbench_shared::files;
 pub mod history;
 pub mod media;

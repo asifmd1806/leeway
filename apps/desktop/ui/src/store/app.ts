@@ -9,7 +9,7 @@ import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
 import { onHostsEvent } from "./hosts";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
-import { threadsChanged, watchWaiting } from "./threads";
+import { notify, threadsChanged, watchWaiting } from "./threads";
 import {
   applyAppearance,
   applyWidth,
@@ -27,6 +27,7 @@ import type {
   Bookmark,
   Detail,
   HistoryEntry,
+  McpHealth,
   ModelChoice,
   ForkParent,
   Opened,
@@ -455,6 +456,7 @@ export function onEvent(ev: BackendEvent) {
   if (ev.kind === "threads") return threadsChanged();
   // A question came or was answered, or a turn ended, in any session this window runs: the counts change.
   if ("worker" in ev && THREAD_NEWS.has(ev.kind)) threadsChanged();
+  if (ev.kind === "mcp_health") return mcpHealth(ev);
   if (ev.kind === "mcp_account") {
     if (ev.error) toast(`Sign-in to ${ev.server}: ${ev.error}`, 8000);
     else toast(`Signed in to ${ev.server}. New sessions use it.`);
@@ -882,6 +884,23 @@ export function cycleDetail() {
 }
 
 // ---- settings ------------------------------------------------------------------------------------------------------
+
+/** An MCP server's connection changed: show it in Settings > MCP servers, and tell the person when one is lost
+ * for good or comes back. */
+function mcpHealth(h: McpHealth) {
+  const info = get().info;
+  const before = info?.mcp?.find((m) => m.name === h.server)?.connection?.state;
+  if (info?.mcp) set({ info: { ...info, mcp: info.mcp.map((m) => (m.name === h.server ? { ...m, connection: h } : m)) } });
+  if (h.state === "disconnected" && before !== "disconnected") {
+    toast(`Lost the MCP server ${h.server}. Retry it in Settings > MCP servers.`, 10000);
+    void notify("MCP server disconnected", `${h.server} stopped answering and didn't come back after ${MCP_RETRIES} tries.`);
+  } else if (h.state === "connected" && before === "disconnected") {
+    toast(`Reconnected to ${h.server}.`);
+  }
+}
+
+/** How many times Leeway tries to reach a lost server before it gives up (leeway_mcp::link::RETRIES). */
+export const MCP_RETRIES = 3;
 
 export async function refreshInfo() {
   try {

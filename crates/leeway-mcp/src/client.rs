@@ -199,6 +199,8 @@ pub struct Client {
     conn: Conn,
     next_id: AtomicU64,
     closed: Arc<AtomicBool>,
+    /// Set when a stdio server says its tool list changed.
+    tools_changed: Arc<AtomicBool>,
     /// What the server said about itself in `initialize` (`serverInfo`, `instructions`...).
     pub server_info: Value,
 }
@@ -209,6 +211,9 @@ pub enum CallError {
     Timeout,
     Cancelled,
     Failed(String),
+    /// The connection is gone: the server's process ended, or its address can't be reached or forgot the session.
+    /// A [`crate::Link`] reconnects on this; nothing else does.
+    Lost(String),
 }
 
 impl std::fmt::Display for CallError {
@@ -216,7 +221,7 @@ impl std::fmt::Display for CallError {
         match self {
             CallError::Timeout => write!(f, "the server did not answer in time"),
             CallError::Cancelled => write!(f, "interrupted"),
-            CallError::Failed(s) => write!(f, "{s}"),
+            CallError::Failed(s) | CallError::Lost(s) => write!(f, "{s}"),
         }
     }
 }
@@ -254,6 +259,7 @@ fn read_stdout(
     stdin: Arc<Mutex<ChildStdin>>,
     pending: Pending,
     closed: Arc<AtomicBool>,
+    tools_changed: Arc<AtomicBool>,
 ) {
     for line in BufReader::new(stdout).lines() {
         let Ok(line) = line else { break };
@@ -281,7 +287,8 @@ fn read_stdout(
                     };
                     let _ = write_line(&stdin, &reply);
                 }
-                _ => {} // notifications (progress, logs, list changes) are not used
+                (None, Some("notifications/tools/list_changed")) => tools_changed.store(true, Ordering::SeqCst),
+                _ => {} // other notifications (progress, logs) are not used
             }
         }
     }
@@ -295,10 +302,17 @@ fn read_stdout(
 /// the session id the server gave, if any. With OAuth, the access token is sent, renewed once if the server refuses
 /// it, and a server that asks for sign-in gets a message saying how.
 fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<String>) {
+    let (a, session, _) = http_post_lost(t, msg, id);
+    (a, session)
+}
+
+/// [`http_post`], also saying whether the connection itself failed (no answer from the address, a forgotten session,
+/// a stream cut off), as opposed to the server answering with an error.
+fn http_post_lost(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<String>, bool) {
     let mut token = match &t.oauth {
         Some(o) => match o.token() {
             Ok(tok) => tok,
-            Err(e) => return (Err(e), None),
+            Err(e) => return (Err(e), None, false),
         },
         None => None,
     };
@@ -315,12 +329,13 @@ fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<St
                             renewed = true;
                             continue;
                         }
-                        Err(e) => return (Err(e), None),
+                        Err(e) => return (Err(e), None, false),
                     },
                     (Some(o), _) => {
                         return (
                             Err(format!("{} asks for sign-in: {}", o.name, crate::auth::sign_in_hint(&o.name))),
                             None,
+                            false,
                         )
                     }
                     (None, _) => {
@@ -336,6 +351,7 @@ fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<St
                                 if why.is_empty() { String::new() } else { format!(" ({why})") }
                             )),
                             None,
+                            false,
                         );
                     }
                 }
@@ -356,23 +372,26 @@ fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<St
                                 crate::auth::sign_in_hint(&o.name)
                             )),
                             None,
+                            false,
                         );
                     }
-                    return (Err(format!("HTTP 403: the credentials lack the scope {scope}")), None);
+                    return (Err(format!("HTTP 403: the credentials lack the scope {scope}")), None, false);
                 }
                 let body: String = r.into_string().unwrap_or_default().chars().take(800).collect();
-                return (Err(format!("HTTP 403: {body}")), None);
+                return (Err(format!("HTTP 403: {body}")), None, false);
             }
             Err(ureq::Error::Status(code, r)) => {
                 let body: String = r.into_string().unwrap_or_default().chars().take(800).collect();
-                return (Err(format!("HTTP {code}: {body}")), None);
+                // A 404 for a request in a session means the server forgot the session (it restarted).
+                let lost = code == 404 && t.session.is_some();
+                return (Err(format!("HTTP {code}: {body}")), None, lost);
             }
-            Err(e) => return (Err(e.to_string()), None),
+            Err(e) => return (Err(e.to_string()), None, true),
         }
     };
     let session = resp.header("mcp-session-id").map(str::to_string);
     let Some(id) = id else {
-        return (Ok(Value::Null), session);
+        return (Ok(Value::Null), session, false);
     };
     let pick = |v: &Value| -> Option<Answer> {
         let list = match v {
@@ -394,7 +413,7 @@ fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<St
             let mut buf = Vec::new();
             let n = match reader.read_until(b'\n', &mut buf) {
                 Ok(n) => n,
-                Err(e) => return (Err(e.to_string()), session),
+                Err(e) => return (Err(e.to_string()), session, true),
             };
             let ev = if n == 0 {
                 parser.flush()
@@ -405,12 +424,13 @@ fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<St
                 .and_then(|ev| serde_json::from_str::<Value>(&ev.data).ok())
                 .and_then(|v| pick(&v))
             {
-                return (r, session);
+                return (r, session, false);
             }
             if n == 0 {
                 return (
                     Err("the server closed the stream without an answer".into()),
                     session,
+                    true,
                 );
             }
         }
@@ -419,7 +439,7 @@ fn http_post(t: &HttpTarget, msg: &Value, id: Option<u64>) -> (Answer, Option<St
         Ok(v) => pick(&v).unwrap_or_else(|| Err("the answer did not match the request".into())),
         Err(e) => Err(format!("unreadable answer: {e}")),
     };
-    (r, session)
+    (r, session, false)
 }
 
 #[allow(clippy::result_large_err)] // ureq::Error as it comes, matched on by status.
@@ -446,6 +466,7 @@ impl Client {
     /// Start (or reach) the server and complete the MCP handshake.
     pub fn start(spec: &ServerSpec, cwd: &Path) -> anyhow::Result<Client> {
         let closed = Arc::new(AtomicBool::new(false));
+        let tools_changed = Arc::new(AtomicBool::new(false));
         let conn = match &spec.transport {
             Transport::Stdio {
                 command,
@@ -492,8 +513,8 @@ impl Client {
                     });
                 }
                 {
-                    let (stdin, pending, closed) = (stdin.clone(), pending.clone(), closed.clone());
-                    std::thread::spawn(move || read_stdout(stdout, stdin, pending, closed));
+                    let (stdin, pending, closed, changed) = (stdin.clone(), pending.clone(), closed.clone(), tools_changed.clone());
+                    std::thread::spawn(move || read_stdout(stdout, stdin, pending, closed, changed));
                 }
                 Conn::Stdio {
                     child: Mutex::new(child),
@@ -517,6 +538,7 @@ impl Client {
             conn,
             next_id: AtomicU64::new(1),
             closed,
+            tools_changed,
             server_info: Value::Null,
         };
         let params = json!({
@@ -556,6 +578,21 @@ impl Client {
         }
     }
 
+    /// Whether the server's process has ended (stdio). A URL server is found gone only when a request fails.
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Whether the server said its tool list changed since this was last asked.
+    pub fn take_tools_changed(&self) -> bool {
+        self.tools_changed.swap(false, Ordering::SeqCst)
+    }
+
+    /// Whether the server is reached over HTTP.
+    pub fn is_http(&self) -> bool {
+        matches!(self.conn, Conn::Http { .. })
+    }
+
     /// Instructions the server gave for using it, if any.
     pub fn instructions(&self) -> Option<&str> {
         self.server_info
@@ -588,7 +625,7 @@ impl Client {
         cancel: Option<&AtomicBool>,
     ) -> Result<Value, CallError> {
         if self.closed.load(Ordering::SeqCst) {
-            return Err(CallError::Failed(format!(
+            return Err(CallError::Lost(format!(
                 "the server has stopped{}",
                 self.stderr_tail()
             )));
@@ -601,7 +638,7 @@ impl Client {
                 pending.lock().expect("lock").insert(id, tx);
                 if let Err(e) = write_line(stdin, &msg) {
                     pending.lock().expect("lock").remove(&id);
-                    return Err(CallError::Failed(format!(
+                    return Err(CallError::Lost(format!(
                         "could not write to the server: {e}{}",
                         self.stderr_tail()
                     )));
@@ -615,15 +652,22 @@ impl Client {
                 let t = target.lock().expect("lock").clone();
                 let (stx, srx) = mpsc::channel();
                 std::thread::spawn(move || {
-                    let (r, session) = http_post(&t, &msg, Some(id));
-                    let _ = stx.send(session);
+                    let (r, session, lost) = http_post_lost(&t, &msg, Some(id));
+                    let _ = stx.send((session, lost));
                     let _ = tx.send(r);
                 });
                 let r = self.wait(&rx, id, timeout, cancel);
-                if let Ok(Some(s)) = srx.try_recv() {
-                    target.lock().expect("lock").session = Some(s);
+                let mut lost = false;
+                if let Ok((session, l)) = srx.try_recv() {
+                    lost = l;
+                    if let Some(s) = session {
+                        target.lock().expect("lock").session = Some(s);
+                    }
                 }
-                r
+                match r {
+                    Err(CallError::Failed(e)) if lost => Err(CallError::Lost(e)),
+                    r => r,
+                }
             }
         }
     }
@@ -657,7 +701,7 @@ impl Client {
                 Ok(Err(e)) => return Err(CallError::Failed(e)),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(CallError::Failed(format!(
+                    return Err(CallError::Lost(format!(
                         "the server has stopped{}",
                         self.stderr_tail()
                     )))

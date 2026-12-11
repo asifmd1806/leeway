@@ -1,6 +1,7 @@
 //! One MCP server tool, offered to the model as a Leeway tool.
 
-use crate::client::{CallError, Client, ServerSpec};
+use crate::client::{CallError, ServerSpec};
+use crate::link::Link;
 use base64::Engine;
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
@@ -34,7 +35,7 @@ pub fn tool_name(server: &str, tool: &str) -> String {
 }
 
 pub struct McpTool {
-    client: Arc<Client>,
+    link: Arc<Link>,
     /// The name the server knows the tool by.
     remote: String,
     spec: ToolSpec,
@@ -47,7 +48,7 @@ pub struct McpTool {
 
 impl McpTool {
     pub fn new(
-        client: Arc<Client>,
+        link: Arc<Link>,
         server: &str,
         def: &Value,
         timeout: Duration,
@@ -85,7 +86,7 @@ impl McpTool {
                 description,
                 parameters,
             },
-            client,
+            link,
             remote,
             timeout,
             def: def.clone(),
@@ -102,7 +103,7 @@ impl McpTool {
     pub fn call_raw(&self, args: &Value, cancel: Option<&AtomicBool>) -> Result<Value, CallError> {
         let arguments = if args.is_object() { args.clone() } else { json!({}) };
         let params = json!({"name": self.remote, "arguments": arguments});
-        self.client.request("tools/call", params, self.timeout, cancel)
+        self.link.request("tools/call", params, self.timeout, cancel)
     }
 
     pub fn timeout(&self) -> Duration {
@@ -111,7 +112,12 @@ impl McpTool {
 
     /// The server this tool comes from.
     pub fn server(&self) -> &str {
-        &self.client.name
+        self.link.name()
+    }
+
+    /// The server's connection.
+    pub fn link(&self) -> &Arc<Link> {
+        &self.link
     }
 
     /// The server's name for this tool.
@@ -242,14 +248,16 @@ impl Tool for McpTool {
 }
 
 /// The server's tools as Leeway tools, filtered by the server's `tools` setting.
-pub fn tools_of(client: &Arc<Client>, spec: &ServerSpec) -> anyhow::Result<Vec<Arc<McpTool>>> {
-    let defs = client
+pub fn tools_of(link: &Arc<Link>, spec: &ServerSpec) -> anyhow::Result<Vec<Arc<McpTool>>> {
+    let defs = link
+        .client()
         .list_tools(Duration::from_secs(spec.startup_timeout_s))
         .map_err(|e| anyhow::anyhow!("tools/list failed: {e}"))?;
     let timeout = Duration::from_secs(spec.tool_timeout_s.max(1));
     let mut out = vec![];
+    let mut kept = vec![];
     for d in &defs {
-        let Some(mut t) = McpTool::new(client.clone(), &spec.name, d, timeout) else {
+        let Some(mut t) = McpTool::new(link.clone(), &spec.name, d, timeout) else {
             continue;
         };
         t.mode = spec.mode;
@@ -258,8 +266,10 @@ pub fn tools_of(client: &Arc<Client>, spec: &ServerSpec) -> anyhow::Result<Vec<A
                 continue;
             }
         }
+        kept.push(d.clone());
         out.push(Arc::new(t));
     }
+    crate::search::index::listed(&spec.name, &kept);
     Ok(out)
 }
 

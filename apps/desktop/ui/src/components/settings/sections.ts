@@ -33,7 +33,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
     group: "Extensions",
     items: [
       { id: "plugins", title: "Plugins", help: "Marketplaces, the plugins installed from them, and Leeway's own plugins.", icon: Puzzle },
-      { id: "mcp", title: "MCP servers", help: "The MCP servers sessions connect to, and signing in to those that need it.", icon: Plug },
+      { id: "mcp", title: "MCP servers", icon: Plug },
       { id: "workbenches", title: "Workbenches", help: "Tools, skills and side panels for one kind of work.", icon: LayoutPanelLeft },
     ],
   },

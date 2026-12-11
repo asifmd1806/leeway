@@ -414,6 +414,18 @@ async fn schedules(backend: State<'_, Backend>, action: String, args: Option<Val
     backend.schedules(&action, args.unwrap_or(Value::Null))
 }
 
+/// The folders in one folder, here or on an SSH host: the folder browser a project's folders are picked with.
+#[tauri::command]
+async fn browse_folder(
+    backend: State<'_, Backend>,
+    host: Option<String>,
+    path: Option<String>,
+    hidden: Option<bool>,
+    name: Option<String>,
+) -> Res<Value> {
+    backend.browse_folder(leeway_app::backend::Browse { host, path, hidden: hidden.unwrap_or(false), name })
+}
+
 /// Settings > SSH hosts (see `Backend::hosts` for the actions).
 #[tauri::command]
 async fn hosts(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
@@ -478,6 +490,12 @@ async fn chatgpt_logout(backend: State<'_, Backend>) -> Res<AccountInfo> {
 #[tauri::command]
 async fn mcp_login(backend: State<'_, Backend>, server: String) -> Res<Option<String>> {
     backend.mcp_login(&server)
+}
+
+/// Try again to reach an MCP server that an open session gave up on.
+#[tauri::command]
+async fn mcp_retry(backend: State<'_, Backend>, server: String) -> Res<Vec<McpServerInfo>> {
+    backend.mcp_retry(&server)
 }
 
 #[tauri::command]
@@ -693,13 +711,15 @@ fn main() {
             chatgpt_logout,
             mcp_login,
             mcp_logout,
+            mcp_retry,
             terminal_open,
             terminal_write,
             terminal_resize,
             terminal_close,
             terminal_list,
             terminal_buffer,
-            pick_folder
+            pick_folder,
+            browse_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Leeway desktop app");

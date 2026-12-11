@@ -180,7 +180,7 @@ struct Live {
     /// `/compact` is running and reports its own progress.
     compacting: Arc<AtomicBool>,
     /// MCP connections stay up while the session does.
-    _mcp: Vec<Arc<leeway_mcp::Client>>,
+    _mcp: Vec<Arc<leeway_mcp::Link>>,
 }
 
 /// Asks the editor before each tool call in the "ask" mode; "always" answers are kept per tool for the session.
@@ -608,7 +608,7 @@ impl Server {
         for (k, v) in servers {
             all.insert(k, v);
         }
-        let mcp = crate::add_mcp(&mut reg, &all, &workdir, &config.mcp_mode, true);
+        let mcp = crate::add_mcp(&mut reg, &all, &workdir, &config, true);
         let catalog = self.catalog(&config, &reg, &workdir);
         let selection = Selection {
             provider: config.provider.clone(),

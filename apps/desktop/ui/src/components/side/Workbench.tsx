@@ -1,7 +1,7 @@
 import { Atom, CalendarClock, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
-import { GitView } from "@/components/review/GitView";
+import { ChangesView } from "@/components/review/ChangesView";
 import { TERMINAL_KEY, TerminalsLayer } from "@/components/terminal/Terminals";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
@@ -118,8 +118,9 @@ export function WorkbenchPanel() {
   const { tabs, active } = usePanelTabs();
   const terms = useTerm((s) => s.list);
   const kinds = viewKinds(session);
-  // A workbench's own panel reads its data again; Git and a file's diff read the repository again.
-  const refreshable = active?.kind === "diff" || (active?.kind === "panel" && (active.view.view === "review" || !APP_VIEWS.includes(active.view.view)));
+  // A workbench's own panel reads its data again; a file's diff reads the repository again. (Changes has Refresh in
+  // its own menu.)
+  const refreshable = active?.kind === "diff" || (active?.kind === "panel" && !APP_VIEWS.includes(active.view.view));
   return (
     <PanelFrame
       label="Side panel"
@@ -338,7 +339,7 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       <div className="flex h-full min-h-0 flex-col">
         {note}
         <div className="min-h-0 flex-1">
-          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : <GitView />}
+          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : <ChangesView />}
         </div>
       </div>
     );

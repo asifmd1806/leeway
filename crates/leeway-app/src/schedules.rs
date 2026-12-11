@@ -2,7 +2,7 @@
 //!
 //! A schedule has a name, a description, the instructions each run starts with, where it runs (a project, or the
 //! person's home folder), when it runs (a [`Recurrence`] in the computer's own time zone), and its [`Permissions`]:
-//! Auto-approve or Bypass all permissions (see [`leeway_core::permission`]). Each
+//! Auto-approve or Approve all (see [`leeway_core::permission`]). Each
 //! run is an ordinary session, marked with the schedule's id, so it can be opened, continued, forked or deleted like
 //! any other.
 //!
@@ -271,7 +271,7 @@ impl Recurrence {
 }
 
 /// What a scheduled run may do: `auto` (Auto-approve: the model checks each tool call, and a risky one waits for
-/// the person to allow or decline it) or `bypass` (Bypass all permissions: every tool call runs). A session can also
+/// the person to allow or decline it) or `bypass` (Approve all: every tool call runs). A session can also
 /// ask before every call, but nobody watches a scheduled run as it goes, so schedules have only these two.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -307,7 +307,7 @@ impl Permissions {
     /// In words, for lists.
     pub fn describe(&self) -> String {
         match self.mode() {
-            Mode::Bypass => "Bypass all permissions",
+            Mode::Bypass => "Approve all",
             _ => "Auto-approve",
         }
         .into()
@@ -847,7 +847,7 @@ mod tests {
     fn permission_sets() {
         let p = Permissions { mode: " Bypass ".into() }.normalized().unwrap();
         assert_eq!(p.mode, "bypass");
-        assert_eq!(p.describe(), "Bypass all permissions");
+        assert_eq!(p.describe(), "Approve all");
         assert_eq!(Permissions::default().mode(), Mode::Auto);
         assert_eq!(Permissions::default().describe(), "Auto-approve");
         assert!(Permissions { mode: "allow".into() }.normalized().is_err());

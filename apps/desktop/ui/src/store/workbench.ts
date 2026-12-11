@@ -6,7 +6,7 @@
 // workbench's panel (`workbench_panel`, see the leeway-workbench crate) and the window draws it with one of the views
 // it has: `list`, `markdown` and `structure`. Four views are the app's own and run nothing in the workbench: `files`
 // (store/files.ts) browses the session's files, `artifacts` (store/artifacts.ts) lists what the agent kept, `terminal`
-// (store/terminal.ts) opens terminals, and `review` (store/compare.ts) is the Git view a workbench can name. Workbench
+// (store/terminal.ts) opens terminals, and `review` (store/compare.ts) is the Changes view a workbench can name. Workbench
 // code never runs in the window.
 
 import { create } from "zustand";
@@ -26,7 +26,7 @@ export const SHOW_KEY = "leeway-workbench-show";
 //   p:WORKBENCH/PANEL  one of a workbench's panels (p:WORKBENCH/* for a workbench whose layout is `stack`)
 //   f:ROOT:PATH        an open file, by its key in store/files.ts
 //   t:ID               a terminal
-//   d:PATH             one file's diff in the Git view's comparison
+//   d:PATH             one file's diff in the Changes view's comparison
 //   a:ID               one of the session's artifacts, or of the project's other chats (store/artifacts.ts)
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbench (one at most)
@@ -231,7 +231,7 @@ export function openArtifactTab(id: string) {
   showTab(`a:${id}`);
 }
 
-// Opens one file's diff, in the Git view's current comparison, in a tab of its own.
+// Opens one file's diff, in the Changes view's current comparison, in a tab of its own.
 export function openDiffTab(path: string) {
   showTab(`d:${path}`);
 }

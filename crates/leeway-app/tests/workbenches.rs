@@ -169,7 +169,7 @@ fn install_use_narrow_and_uninstall() {
     assert_eq!(p["workbench"], "protein");
     let p = call("update_project", json!({"id": id, "edit": {"pinned": true}})).unwrap();
     assert_eq!(p["workbench"], "protein");
-    // Another workbench: Dev has the Git view (the app draws it) and Tests. Files and terminals are the app's own,
+    // Another workbench: Dev has the Changes view (the app draws it) and Tests. Files and terminals are the app's own,
     // in every session's panel, so no workbench lists them.
     let dev = call("create_project", json!({"name": "Lab dev", "workdir": folder, "workbench": "dev"})).unwrap();
     assert_eq!(dev["workbench"], "dev");

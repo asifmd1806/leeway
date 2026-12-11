@@ -15,8 +15,8 @@ export const PERMS: { value: Perm; label: string; title: string; help: string; s
   },
   {
     value: "bypass",
-    label: "Bypass",
-    title: "Bypass all permissions",
+    label: "Approve all",
+    title: "Approve all",
     help: "Every tool call runs without asking. Stop the agent at any time with the stop button.",
     scheduled: "Every tool call runs without asking.",
     icon: ShieldOff,

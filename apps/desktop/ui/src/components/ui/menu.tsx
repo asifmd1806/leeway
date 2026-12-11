@@ -9,11 +9,28 @@ import { cn } from "@/lib/cn";
 export const Menu = DropdownMenu.Root;
 export const MenuTrigger = DropdownMenu.Trigger;
 
-export function MenuContent({ children, align = "end", className }: { children: ReactNode; align?: "start" | "end" | "center"; className?: string }) {
+// `onCloseAutoFocus` runs as the menu closes; call preventDefault() on its event to keep the focus off the trigger,
+// for an item that moves the focus somewhere else, such as a search box.
+export function MenuContent({
+  children,
+  align = "end",
+  className,
+  onCloseAutoFocus,
+}: {
+  children: ReactNode;
+  align?: "start" | "end" | "center";
+  className?: string;
+  onCloseAutoFocus?: (e: Event) => void;
+}) {
   return (
     <DropdownMenu.Portal>
       <DropdownMenu.Content
         align={align}
+        // An item that opened a dialog keeps the focus in it, instead of the menu taking it back to its button.
+        onCloseAutoFocus={(e) => {
+          onCloseAutoFocus?.(e);
+          if (document.querySelector('[role="dialog"], [role="alertdialog"]')) e.preventDefault();
+        }}
         sideOffset={4}
         collisionPadding={8}
         className={cn(

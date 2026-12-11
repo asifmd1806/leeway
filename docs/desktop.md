@@ -62,7 +62,7 @@ length, and code in its own font.
   reads it from there. Picking a folder keeps the menu open on what's inside it. The folders are walked at most once
   every 15 seconds, skipping `.git`, `node_modules`, `target` and other build folders, so the menu stays quick in a
   big repository.
-- **Permissions:** the picker at the left of the message box sets the open session's mode. **Auto-approve** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. If the check can't judge a call (the model call fails, or its answer is empty or unclear), the call waits too, and says "Auto-approve couldn't check this" and why. **Bypass all permissions** runs every tool call without asking. **Ask every time** waits for you on every tool call. A call that
+- **Permissions:** the picker at the left of the message box sets the open session's mode. **Auto-approve** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. If the check can't judge a call (the model call fails, or its answer is empty or unclear), the call waits too, and says "Auto-approve couldn't check this" and why. **Approve all** runs every tool call without asking. **Ask every time** waits for you on every tool call. A call that
   waits shows Allow and Decline. The picker changes this session only, from its next tool call; new sessions start
   with the mode in Settings > Session. The menu's "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
@@ -194,7 +194,7 @@ Settings > Session has the choices about sessions:
   suggestion is one small extra model call on the fast subagent model (see [Subagents](subagents.md)), counted in
   the session's cost. With no fast model set, or when it can't be reached or fails, the session's own model makes
   that suggestion. The terminal's full-screen view follows the same setting.
-- **Permissions:** Auto-approve (the default), Bypass all permissions or Ask every time, as in the message box's
+- **Permissions:** Auto-approve (the default), Approve all or Ask every time, as in the message box's
   picker. Auto-approve's check is one small model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder, inside the sandbox when it's on (Settings › Sandbox; see [Security](security.md#the-sandbox)).
 - **Spend limit:** off by default. See [Spend limit](#spend-limit).
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
@@ -292,9 +292,10 @@ own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when t
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
 that session so the workbench shows at once; sessions with messages keep what they started with.
 
-Dev's **Git** view shows the uncommitted changes, a branch's commits (pick one to see the files it changed) and two
-branches compared, and opens each changed file's diff in a tab, showing the changes or the whole file. **Review all** opens every file's diff in the main column,
-unified or side by side; **Close** goes back to the chat. See [Reviewing changes](workbenches.md#reviewing-changes).
+Dev's **Changes** view shows the uncommitted changes, all the changes against the base branch, or two sides compared,
+with the changed files beside the diff: a click shows one file's diff, a double click every file's one after another.
+Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
+words. See [The `review` view](workbenches.md#review).
 
 ## Plugins
 

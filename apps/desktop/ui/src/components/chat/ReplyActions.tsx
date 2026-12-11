@@ -1,5 +1,6 @@
 import { Bookmark, BookmarkCheck, ChevronDown, Copy, FileText, Gauge, GitFork, MessagesSquare, PencilLine, Type } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { Dialog } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
@@ -60,7 +61,8 @@ export function MessageActions({ text, number }: { text: string; number: number 
   );
 }
 
-// Under the last reply of each finished turn: copy it, see the turn's hook stats, fork the session there, bookmark it.
+// Under the last reply of each finished turn: copy it, see the turn's hook stats (in a dialog), fork the session
+// there, bookmark it.
 export function ReplyActions({ text, turn, message }: { text: string; turn: number; message: string }) {
   const sessionId = useApp((s) => s.sessionId);
   const marked = !!bookmarkId(useApp((s) => s.bookmarks), sessionId, replyKey(text));
@@ -100,7 +102,7 @@ export function ReplyActions({ text, turn, message }: { text: string; turn: numb
             </MenuContent>
           </Menu>
         </span>
-        <Act label="Hook stats for this turn" on={stats} expanded={stats} onClick={() => setStats(!stats)}>
+        <Act label="Hook stats for this turn" on={stats} onClick={() => setStats(true)}>
           <Gauge />
         </Act>
         <Act label="Fork the session from here" onClick={() => void forkAt(text, turn).catch(() => {})}>
@@ -114,7 +116,9 @@ export function ReplyActions({ text, turn, message }: { text: string; turn: numb
           {marked ? <BookmarkCheck /> : <Bookmark />}
         </Act>
       </div>
-      {stats && sessionId && <HookStats sessionId={sessionId} text={text} />}
+      <Dialog open={stats && !!sessionId} onClose={() => setStats(false)} title="Hooks in this turn" className="w-[min(680px,calc(100vw-32px))]">
+        {stats && sessionId && <HookStats sessionId={sessionId} text={text} />}
+      </Dialog>
     </>
   );
 }
@@ -141,15 +145,12 @@ function HookStats({ sessionId, text }: { sessionId: string; text: string }) {
   const total = r?.rows.reduce((n, row) => n + row.total_ms, 0) || 0;
   const runs = r?.rows.reduce((n, row) => n + row.runs, 0) || 0;
   return (
-    <div className="mt-2 flex max-w-[640px] flex-col gap-2 rounded-md border border-border px-3 py-2.5 font-ui text-[12.5px]">
+    <div className="flex flex-col gap-2 font-ui text-[12.5px]">
       {!r ? (
         <p className="m-0 text-text-3">Loading hook stats…</p>
       ) : (
         <>
-          <div className="flex items-baseline gap-2">
-            <span className="font-semibold">Hooks in this turn</span>
-            {r.recorded ? <span className="text-text-3">{ago(r.recorded)}</span> : null}
-          </div>
+          {r.recorded ? <span className="text-text-3">{ago(r.recorded)}</span> : null}
           {!r.found ? (
             <p className="m-0 text-text-3">No hook stats were kept for this reply. Leeway keeps them for turns from this version on.</p>
           ) : !r.rows.length ? (

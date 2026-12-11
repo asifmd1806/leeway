@@ -18,7 +18,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
       { id: "model", title: "Default model", help: "The provider and model new sessions start with.", icon: Cpu },
       { id: "session", title: "Session", help: "How the chat shows a session, and whether tools ask before they run.", icon: MessageSquare },
       { id: "sandbox", title: "Sandbox", help: "Which files and network the model's commands can reach.", icon: Shield },
-      { id: "appearance", title: "Appearance", help: "Theme, fonts and sizes, code colours and accessibility.", icon: Palette },
+      { id: "appearance", title: "Appearance", help: "Themes, fonts, code colors, terminal and accessibility.", icon: Palette },
       { id: "hosts", title: "SSH hosts", icon: Network },
     ],
   },

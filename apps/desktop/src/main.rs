@@ -431,8 +431,8 @@ fn terminal_open(backend: State<'_, Backend>, project: Option<String>, cols: Opt
 }
 
 #[tauri::command]
-fn terminal_write(backend: State<'_, Backend>, id: u64, data: String) -> Res<()> {
-    backend.terminal_write(id, &data)
+fn terminal_write(backend: State<'_, Backend>, id: u64, data: String, charset: Option<String>) -> Res<()> {
+    backend.terminal_write(id, &data, charset.as_deref())
 }
 
 #[tauri::command]

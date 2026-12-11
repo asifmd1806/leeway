@@ -21,6 +21,7 @@ leeway-workbench-protein.workspace = true
 leeway-host = { workspace = true, features = ["pty"] }
 base64.workspace = true
 jiff.workspace = true
+encoding_rs.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

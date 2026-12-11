@@ -1,5 +1,5 @@
 import { useFormContext } from "react-hook-form";
-import { CODE_THEMES, FONTS, OTHER, SIZES } from "@/lib/appearance";
+import { CHARSETS, CODE_THEMES, FONTS, OTHER, SCROLLBACK_LINES, SIZES } from "@/lib/appearance";
 import type { Form } from "./form";
 import { Check, Help, PaneHead, SegmentedField, Setting } from "./parts";
 import { FormSelect } from "@/components/ui/select";
@@ -49,6 +49,34 @@ function CodeSample({ scheme, code }: { scheme: "light" | "dark"; code: string }
         </code>
       </pre>
     </div>
+  );
+}
+
+function TerminalSettings() {
+  const { watch } = useFormContext<Form>();
+  const lines = parseInt(watch("terminal_scrollback"), 10);
+  const presets = SCROLLBACK_LINES.includes(lines) || !lines ? SCROLLBACK_LINES : [...SCROLLBACK_LINES, lines].sort((a, b) => a - b);
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3.5 border-b border-border py-3.5 max-sm:grid-cols-1">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="a-term-scrollback" className="font-semibold">
+            Scrollback
+          </label>
+          <FormSelect<Form>
+            id="a-term-scrollback"
+            name="terminal_scrollback"
+            options={presets.map((n) => ({ value: String(n), label: `${n.toLocaleString("en-US")} lines` }))}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="a-term-charset" className="font-semibold">
+            Character set
+          </label>
+          <FormSelect<Form> id="a-term-charset" name="terminal_charset" options={CHARSETS.map((c) => ({ value: c.id, label: c.label }))} />
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -106,16 +134,17 @@ export function AppearancePane() {
           <CodeSample scheme="dark" code={dark} />
         </Setting>
       </div>
+      <PaneHead>Terminal</PaneHead>
+      <TerminalSettings />
       <PaneHead>Accessibility</PaneHead>
       <Setting>
         <Check name="high_contrast">Increase contrast</Check>
-        <Help>Darker secondary text and stronger borders, in both themes.</Help>
+        <Help>Darker text and stronger borders.</Help>
       </Setting>
       <Setting>
         <Check name="reduce_motion">Reduce motion</Check>
-        <Help>No animations: no pulsing dots, blinking cursor or sliding panels. The window also does this when the computer asks for less motion.</Help>
+        <Help>No animations or blinking cursors.</Help>
       </Setting>
-      <Help className="mt-3">Changes show straight away. Save keeps them; Cancel puts the old look back.</Help>
     </div>
   );
 }

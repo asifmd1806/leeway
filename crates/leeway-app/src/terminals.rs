@@ -13,10 +13,12 @@
 
 use crate::backend::{Res, Sink};
 use base64::Engine as _;
+use encoding_rs::{EncoderResult, Encoding, UTF_8};
 use leeway_host::pty::{self, Killer, Resizer, Shell, Size};
 use leeway_host::Place;
 use serde::Serialize;
 use serde_json::json;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,8 +26,11 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// How much of a terminal's output is kept for a window that opens it again.
-const SCROLLBACK: usize = 1 << 20;
+/// How much of a terminal's output is kept for a window that opens it again: room for the lines the person asked
+/// to keep (Settings > Appearance > Terminal), at about 160 bytes a line with its colors, between 1 and 16 MB.
+pub fn kept_bytes(lines: u32) -> usize {
+    (lines as usize).saturating_mul(160).clamp(1 << 20, 16 << 20)
+}
 
 /// How many terminals may be open at once.
 const MAX_TERMINALS: usize = 16;
@@ -63,6 +68,8 @@ pub struct Buffer {
 struct Scroll {
     bytes: VecDeque<u8>,
     end: u64,
+    /// How many bytes `bytes` holds at most.
+    keep: usize,
 }
 
 struct Term {
@@ -88,6 +95,30 @@ fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// `text` in `charset`: what is typed reaches the shell in the character set it expects. A character the set can't
+/// hold goes as `?`, as a terminal set to that character set would send it.
+pub fn encode<'a>(text: &'a str, charset: Option<&str>) -> Cow<'a, [u8]> {
+    let enc = charset.and_then(|c| Encoding::for_label(c.trim().as_bytes())).unwrap_or(UTF_8).output_encoding();
+    if enc == UTF_8 || text.is_ascii() && enc.is_ascii_compatible() {
+        return Cow::Borrowed(text.as_bytes());
+    }
+    let mut encoder = enc.new_encoder();
+    let mut out = Vec::with_capacity(text.len() + 16);
+    let mut rest = text;
+    loop {
+        let need = encoder.max_buffer_length_from_utf8_without_replacement(rest.len()).unwrap_or(rest.len() * 4 + 16);
+        out.reserve(need);
+        let (result, read) = encoder.encode_from_utf8_to_vec_without_replacement(rest, &mut out, true);
+        rest = &rest[read..];
+        match result {
+            EncoderResult::InputEmpty => break,
+            EncoderResult::OutputFull => {}
+            EncoderResult::Unmappable(_) => out.push(b'?'),
+        }
+    }
+    Cow::Owned(out)
+}
+
 impl Terminals {
     pub fn new(sink: Sink) -> Terminals {
         Terminals { next: AtomicU64::new(0), list: Mutex::new(BTreeMap::new()), sink }
@@ -97,8 +128,8 @@ impl Terminals {
         self.list.lock().map_err(err)?.get(&id).cloned().ok_or_else(|| format!("no terminal {id}"))
     }
 
-    /// Start a shell in `place`, sized `cols`×`rows`.
-    pub fn open(&self, place: &Place, title: &str, project: Option<String>, size: Size, shell: &Shell) -> Res<TerminalInfo> {
+    /// Start a shell in `place`, sized `cols`×`rows`, keeping the last `keep` bytes it prints (see [`kept_bytes`]).
+    pub fn open(&self, place: &Place, title: &str, project: Option<String>, size: Size, shell: &Shell, keep: usize) -> Res<TerminalInfo> {
         let live = self.list.lock().map_err(err)?.values().filter(|t| t.info.lock().is_ok_and(|i| i.exited.is_none())).count();
         if live >= MAX_TERMINALS {
             return Err(format!("{MAX_TERMINALS} terminals are open already; close one first"));
@@ -123,7 +154,7 @@ impl Terminals {
             writer: Mutex::new(Some(writer)),
             resizer: Mutex::new(Some(resizer)),
             killer: Mutex::new(process.killer()),
-            scroll: Mutex::new(Scroll { bytes: VecDeque::new(), end: 0 }),
+            scroll: Mutex::new(Scroll { bytes: VecDeque::new(), end: 0, keep: keep.max(1) }),
         });
         self.list.lock().map_err(err)?.insert(id, term.clone());
 
@@ -141,7 +172,7 @@ impl Terminals {
                 let end = {
                     let Ok(mut s) = t.scroll.lock() else { break };
                     s.bytes.extend(chunk);
-                    let over = s.bytes.len().saturating_sub(SCROLLBACK);
+                    let over = s.bytes.len().saturating_sub(s.keep);
                     s.bytes.drain(..over);
                     s.end += n as u64;
                     s.end
@@ -170,12 +201,14 @@ impl Terminals {
         Ok(info)
     }
 
-    /// Type into a terminal: what the person typed or pasted, as the terminal view sends it.
-    pub fn write(&self, id: u64, data: &str) -> Res<()> {
+    /// Type into a terminal: what the person typed or pasted, as the terminal view sends it, in `charset` (a WHATWG
+    /// encoding name; UTF-8 when it is None or unknown).
+    pub fn write(&self, id: u64, data: &str, charset: Option<&str>) -> Res<()> {
         let t = self.get(id)?;
+        let bytes = encode(data, charset);
         let mut w = t.writer.lock().map_err(err)?;
         let w = w.as_mut().ok_or("the terminal has ended")?;
-        w.write_all(data.as_bytes()).and_then(|_| w.flush()).map_err(err)
+        w.write_all(&bytes).and_then(|_| w.flush()).map_err(err)
     }
 
     pub fn resize(&self, id: u64, size: Size) -> Res<()> {
@@ -265,21 +298,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (sink, seen) = collect();
         let terms = Terminals::new(sink);
-        let shell = Shell { program: Some("/bin/sh".into()) };
-        let info = terms.open(&Place::local(dir.path()), "", Some("p1".into()), Size { cols: 80, rows: 24 }, &shell).unwrap();
+        let shell = Shell { program: Some("/bin/sh".into()), ..Default::default() };
+        let info = terms.open(&Place::local(dir.path()), "", Some("p1".into()), Size { cols: 80, rows: 24 }, &shell, kept_bytes(10_000)).unwrap();
         assert_eq!(info.title, dir.path().file_name().unwrap().to_string_lossy());
         assert!(!info.remote && info.host == "this computer" && info.project.as_deref() == Some("p1"));
         terms.resize(info.id, Size { cols: 120, rows: 40 }).unwrap();
-        terms.write(info.id, "echo hel''lo; stty size\n").unwrap();
+        terms.write(info.id, "echo hel''lo; stty size\n", None).unwrap();
         until(&seen, |e| output(e, info.id).contains("hello") && output(e, info.id).contains("40 120"));
         let buf = terms.buffer(info.id).unwrap();
         let bytes = base64::engine::general_purpose::STANDARD.decode(&buf.data).unwrap();
         assert_eq!(buf.end, bytes.len() as u64);
         assert!(String::from_utf8_lossy(&bytes).contains("hello"));
-        terms.write(info.id, "exit 3\n").unwrap();
+        terms.write(info.id, "exit 3\n", Some("utf-8")).unwrap();
         until(&seen, |e| e.iter().any(|v| v["kind"] == "terminal_exit" && v["code"] == 3));
         assert_eq!(terms.list().unwrap()[0].exited, Some(3));
-        assert!(terms.write(info.id, "x").is_err());
+        assert!(terms.write(info.id, "x", None).is_err());
         terms.close(info.id).unwrap();
         assert!(terms.list().unwrap().is_empty());
         assert!(terms.close(info.id).is_err());
@@ -290,11 +323,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (sink, seen) = collect();
         let terms = Terminals::new(sink);
-        let shell = Shell { program: Some("/bin/sh".into()) };
-        let info = terms.open(&Place::local(dir.path()), "x", None, Size { cols: 80, rows: 24 }, &shell).unwrap();
-        terms.write(info.id, "sleep 30\n").unwrap();
+        let shell = Shell { program: Some("/bin/sh".into()), ..Default::default() };
+        let info = terms.open(&Place::local(dir.path()), "x", None, Size { cols: 80, rows: 24 }, &shell, kept_bytes(10_000)).unwrap();
+        terms.write(info.id, "sleep 30\n", None).unwrap();
         std::thread::sleep(Duration::from_millis(200));
         terms.close(info.id).unwrap();
         until(&seen, |e| e.iter().any(|v| v["kind"] == "terminal_exit" && v["terminal"] == info.id));
+    }
+
+    #[test]
+    fn typing_is_sent_in_the_terminals_character_set() {
+        assert_eq!(&*encode("héllo", None), "héllo".as_bytes());
+        assert_eq!(&*encode("héllo", Some("bogus")), "héllo".as_bytes());
+        assert_eq!(&*encode("héllo €", Some("windows-1252")), b"h\xe9llo \x80");
+        assert_eq!(&*encode("ß→", Some("iso-8859-15")), b"\xdf?");
+        assert_eq!(&*encode("日本", Some("shift_jis")), b"\x93\xfa\x96\x7b");
+        assert_eq!(&*encode("ls -la\r", Some("koi8-r")), b"ls -la\r");
+    }
+
+    #[test]
+    fn the_kept_output_follows_the_scrollback_setting() {
+        assert_eq!(kept_bytes(100), 1 << 20);
+        assert_eq!(kept_bytes(50_000), 8_000_000);
+        assert_eq!(kept_bytes(u32::MAX), 16 << 20);
     }
 }

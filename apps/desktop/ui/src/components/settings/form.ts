@@ -33,6 +33,8 @@ export const schema = z.object({
   line_spacing: z.enum(["compact", "normal", "relaxed"]),
   high_contrast: z.boolean(),
   reduce_motion: z.boolean(),
+  terminal_scrollback: z.string(),
+  terminal_charset: z.string(),
   tier_fast: z.string(),
   tier_fast_effort: z.enum(["", "low", "medium", "high"]),
   tier_standard: z.string(),
@@ -100,6 +102,8 @@ export function fromInfo(info: AppInfo): Form {
     line_spacing: a.line_spacing as Form["line_spacing"],
     high_contrast: !!a.high_contrast,
     reduce_motion: !!a.reduce_motion,
+    terminal_scrollback: String(a.terminal_scrollback),
+    terminal_charset: a.terminal_charset,
     tier_fast: fast,
     tier_fast_effort: fastE,
     tier_standard: standard,
@@ -138,6 +142,8 @@ export function lookFrom(f: Partial<Form>): Appearance {
     line_spacing: f.line_spacing || DEFAULT_LOOK.line_spacing,
     reduce_motion: !!f.reduce_motion,
     high_contrast: !!f.high_contrast,
+    terminal_scrollback: parseInt(f.terminal_scrollback || "", 10) || DEFAULT_LOOK.terminal_scrollback,
+    terminal_charset: f.terminal_charset || DEFAULT_LOOK.terminal_charset,
   };
 }
 

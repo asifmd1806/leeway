@@ -36,7 +36,31 @@ export const DEFAULT_LOOK: Appearance = {
   line_spacing: "normal",
   reduce_motion: false,
   high_contrast: false,
+  terminal_scrollback: 10000,
+  terminal_charset: "utf-8",
 };
+
+// Settings > Appearance > Terminal: how many lines a terminal keeps to scroll back through, and the character set it
+// reads what programs print in and sends typing in (WHATWG names, which both the window and the backend understand).
+export const SCROLLBACK_LINES = [1000, 5000, 10000, 50000, 100000];
+
+export const CHARSETS = [
+  { id: "utf-8", label: "Unicode (UTF-8)" },
+  { id: "windows-1252", label: "Western (ISO-8859-1, Windows-1252)" },
+  { id: "iso-8859-15", label: "Western (ISO-8859-15)" },
+  { id: "iso-8859-2", label: "Central European (ISO-8859-2)" },
+  { id: "windows-1250", label: "Central European (Windows-1250)" },
+  { id: "iso-8859-5", label: "Cyrillic (ISO-8859-5)" },
+  { id: "windows-1251", label: "Cyrillic (Windows-1251)" },
+  { id: "koi8-r", label: "Cyrillic (KOI8-R)" },
+  { id: "iso-8859-7", label: "Greek (ISO-8859-7)" },
+  { id: "windows-1254", label: "Turkish (ISO-8859-9, Windows-1254)" },
+  { id: "shift_jis", label: "Japanese (Shift JIS)" },
+  { id: "euc-jp", label: "Japanese (EUC-JP)" },
+  { id: "euc-kr", label: "Korean (EUC-KR)" },
+  { id: "gb18030", label: "Chinese, Simplified (GB18030)" },
+  { id: "big5", label: "Chinese, Traditional (Big5)" },
+];
 
 // How code blocks are colored, chosen separately for the light and the dark theme (the palettes are in index.css).
 export const CODE_THEMES = [

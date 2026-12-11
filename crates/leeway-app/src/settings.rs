@@ -116,9 +116,33 @@ pub struct Appearance {
     pub reduce_motion: bool,
     /// Darker text and stronger borders.
     pub high_contrast: bool,
+    /// How many lines a terminal keeps above its screen to scroll back through (100 to 100,000).
+    pub terminal_scrollback: u32,
+    /// The character set a terminal reads what programs print in and sends typing in: a WHATWG encoding name from
+    /// [`TERMINAL_CHARSETS`], `utf-8` unless a program or server uses an older one.
+    pub terminal_charset: String,
 }
 
 const CODE_THEMES: &[&str] = &["mono", "quiet", "vivid", "contrast"];
+
+/// The character sets a terminal can use (the window lists them with their names in Settings > Appearance).
+pub const TERMINAL_CHARSETS: &[&str] = &[
+    "utf-8",
+    "windows-1252",
+    "iso-8859-15",
+    "iso-8859-2",
+    "windows-1250",
+    "iso-8859-5",
+    "windows-1251",
+    "koi8-r",
+    "iso-8859-7",
+    "windows-1254",
+    "shift_jis",
+    "euc-jp",
+    "euc-kr",
+    "gb18030",
+    "big5",
+];
 
 impl Default for Appearance {
     fn default() -> Appearance {
@@ -133,6 +157,8 @@ impl Default for Appearance {
             line_spacing: "normal".into(),
             reduce_motion: false,
             high_contrast: false,
+            terminal_scrollback: 10_000,
+            terminal_charset: "utf-8".into(),
         }
     }
 }
@@ -162,6 +188,8 @@ impl Appearance {
             line_spacing: one_of(self.line_spacing, &["normal", "compact", "relaxed"]),
             reduce_motion: self.reduce_motion,
             high_contrast: self.high_contrast,
+            terminal_scrollback: self.terminal_scrollback.clamp(100, 100_000),
+            terminal_charset: one_of(self.terminal_charset.trim().to_ascii_lowercase(), TERMINAL_CHARSETS),
         }
     }
 }
@@ -380,9 +408,14 @@ mod tests {
             line_spacing: "huge".into(),
             reduce_motion: true,
             high_contrast: false,
+            terminal_scrollback: 7,
+            terminal_charset: " Shift_JIS ".into(),
         }
         .normalized();
         assert_eq!(a.theme, "system");
+        assert_eq!((a.terminal_scrollback, a.terminal_charset.as_str()), (100, "shift_jis"));
+        let b = Appearance { terminal_scrollback: 5_000_000, terminal_charset: "ebcdic".into(), ..Appearance::default() }.normalized();
+        assert_eq!((b.terminal_scrollback, b.terminal_charset.as_str()), (100_000, "utf-8"));
         assert_eq!(a.chat_font, "Iosevka body x Term");
         assert_eq!(a.chat_size, 22);
         assert_eq!(a.code_font, "jetbrains-mono");

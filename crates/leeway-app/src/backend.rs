@@ -214,6 +214,8 @@ pub struct AppInfo {
     pub mcp: Vec<McpServerInfo>,
     /// Whether the sandbox can start here, and the presets' folder lists.
     pub sandbox: SandboxInfo,
+    /// Leeway's Chrome: its download (`install`: state, version, progress) and whether Chrome is installed here.
+    pub browser: Value,
 }
 
 #[derive(Serialize)]
@@ -774,6 +776,7 @@ impl Backend {
         let approve = Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8()));
         let suggest = Arc::new(AtomicBool::new(settings.session.suggestions));
         let titles = Arc::new(AtomicBool::new(settings.session.titles));
+        crate::browsers::connect(&sink);
         let backend = Backend {
             pool: Pool::new(registry.clone(), sink.clone(), approve.clone(), suggest.clone(), titles.clone()),
             approve,
@@ -826,6 +829,7 @@ impl Backend {
         let home_config = read_home_config().unwrap_or_default();
         let sandbox_set = home_config.contains_key("sandbox");
         s.sandbox = home_config.get("sandbox").map(|v| serde_json::from_value(v.clone()).unwrap_or_default());
+        s.browser = Some(crate::browsers::settings_from(&home_config));
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
@@ -930,6 +934,7 @@ impl Backend {
                 workspace: leeway_sandbox::Files::workspace(),
                 read_only: leeway_sandbox::Files::read_only(),
             },
+            browser: crate::browsers::info(),
         })
     }
 
@@ -977,6 +982,15 @@ impl Backend {
             let v = serde_json::to_value(&policy).map_err(err)?;
             if c.get("sandbox") != Some(&v) {
                 c.insert("sandbox".into(), v);
+                write_home_config(&c)?;
+            }
+        }
+        // So does the browser's, where the browser reads it before every request a page makes.
+        if let Some(b) = s.browser.take() {
+            let mut c = read_home_config()?;
+            let v = leeway_browser::sites::Settings::from_json(&b).to_json();
+            if c.get("browser") != Some(&v) {
+                c.insert("browser".into(), v);
                 write_home_config(&c)?;
             }
         }
@@ -3151,6 +3165,51 @@ impl Backend {
             allow: bool,
         }
         #[derive(Deserialize)]
+        struct BrowserSession {
+            session: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserOpen {
+            #[serde(default)]
+            session: Option<String>,
+            #[serde(default)]
+            key: Option<String>,
+            #[serde(default)]
+            project: Option<String>,
+            #[serde(default)]
+            url: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserAdopt {
+            key: String,
+            session: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserTab {
+            tab: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserGo {
+            tab: String,
+            action: String,
+            #[serde(default)]
+            url: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserShow {
+            tab: String,
+            width: u32,
+            height: u32,
+            #[serde(default)]
+            scale: Option<f64>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserInput {
+            tab: String,
+            kind: String,
+            params: Value,
+        }
+        #[derive(Deserialize)]
         struct TermOpen {
             #[serde(default)]
             project: Option<String>,
@@ -3484,6 +3543,30 @@ impl Backend {
             "terminal_close" => out(self.terminal_close(arg::<TermId>(&args)?.id)?),
             "terminal_list" => out(self.terminal_list()?),
             "terminal_buffer" => out(self.terminal_buffer(arg::<TermId>(&args)?.id)?),
+            "browser_tabs" => out(crate::browsers::tabs(&arg::<BrowserSession>(&args)?.session)),
+            "browser_open" => {
+                let a: BrowserOpen = arg(&args)?;
+                out(crate::browsers::open(a.session.as_deref(), a.key.as_deref(), a.project.as_deref(), a.url.as_deref())?)
+            }
+            "browser_close" => out(crate::browsers::close(&arg::<BrowserTab>(&args)?.tab)?),
+            "browser_go" => {
+                let a: BrowserGo = arg(&args)?;
+                out(crate::browsers::go(&a.tab, &a.action, a.url.as_deref())?)
+            }
+            "browser_show" => {
+                let a: BrowserShow = arg(&args)?;
+                out(crate::browsers::show(&a.tab, a.width, a.height, a.scale.unwrap_or(1.0))?)
+            }
+            "browser_hide" => out(crate::browsers::hide(&arg::<BrowserTab>(&args)?.tab)?),
+            "browser_input" => {
+                let a: BrowserInput = arg(&args)?;
+                out(crate::browsers::input(&a.tab, &a.kind, a.params)?)
+            }
+            "browser_adopt" => {
+                let a: BrowserAdopt = arg(&args)?;
+                out(crate::browsers::adopt(&a.key, &a.session)?)
+            }
+            "browser_download" => out(crate::browsers::download_now()),
             _ => Err(format!("unknown command {cmd:?}")),
         }
     }
@@ -3552,6 +3635,12 @@ impl ScheduleRow {
 
 impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
+    /// Download Leeway's Chrome if it isn't here yet, and keep it up to date (the app and `leeway serve` call this
+    /// once at start; see [`crate::browsers`]).
+    pub fn start_browser(&self) {
+        crate::browsers::start(&self.sink);
+    }
+
     pub fn start_scheduler(&self, kind: &str) {
         let s = self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), kind));
         s.start();

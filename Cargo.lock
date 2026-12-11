@@ -2512,6 +2512,7 @@ dependencies = [
  "encoding_rs",
  "jiff 1.1.0",
  "keyring 3.6.3",
+ "leeway-browser",
  "leeway-core",
  "leeway-host",
  "leeway-log",

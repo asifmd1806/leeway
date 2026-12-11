@@ -151,6 +151,28 @@ impl Browsers {
         tabs.iter().map(|t| t.info()).collect()
     }
 
+    /// Hand the tabs of `from` to the chat `to` (a new chat's tabs, opened before the chat had an id).
+    pub fn adopt(&self, from: &str, to: &str) {
+        let changed: Vec<String> = {
+            let mut st = self.lock();
+            let ids: Vec<String> = st.tabs.values().filter(|t| t.owner.session == from).map(|t| t.id.clone()).collect();
+            for id in &ids {
+                if let Some(t) = st.tabs.get_mut(id) {
+                    t.owner.session = to.to_string();
+                }
+            }
+            if let Some(cur) = st.current.remove(from) {
+                st.current.insert(to.to_string(), cur);
+            }
+            ids
+        };
+        for id in changed {
+            if let Some(t) = self.tab(&id) {
+                self.emit(json!({"kind": "browser_tab", "tab": t.info()}));
+            }
+        }
+    }
+
     pub fn tab(&self, id: &str) -> Option<Tab> {
         self.lock().tabs.get(id).cloned()
     }
@@ -379,6 +401,23 @@ impl Browsers {
         }
         drop(st);
         std::thread::sleep(Duration::from_millis(300));
+        self.refresh(tab);
+    }
+
+    /// Read the tab's title and address from Chrome, since its change events can come after the load ends.
+    fn refresh(&self, tab: &str) {
+        let Some(t) = self.tab(tab) else { return };
+        let Some(conn) = self.lock().chromes.get(&t.chrome).map(|c| c.conn.clone()) else { return };
+        if let Ok(info) = conn.call(None, "Target.getTargetInfo", json!({"targetId": t.target})) {
+            let info = &info["targetInfo"];
+            let (title, url) = (info["title"].as_str().unwrap_or("").to_string(), info["url"].as_str().unwrap_or("").to_string());
+            self.update(tab, |t| {
+                t.title = title;
+                if !url.is_empty() {
+                    t.url = url;
+                }
+            });
+        }
     }
 
     /// The page as the agent reads it: an outline with refs (kept on the tab for the acting tools).

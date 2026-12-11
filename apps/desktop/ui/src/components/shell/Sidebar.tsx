@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
-import { ArrowDown, ArrowUp, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, Layers, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, GitFork, Layers, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { openProjectDialog, ProjectMenu } from "@/components/pages/ProjectMenu";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,39 @@ import { ChatMenu, InlineName, StatusMark } from "./SessionRow";
 
 // How many of a project's chats show before "Show more".
 const FIRST = 5;
+
+// A list of chats with each fork right under the chat it was forked from (when that one is in the list too), one level
+// further in. A chat and its forks keep the place of the newest of them, so a new fork brings its family up.
+export function nestForks(rows: SessionRow[]): { row: SessionRow; depth: number }[] {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const kids = new Map<string, SessionRow[]>();
+  const top = (r: SessionRow) => {
+    let at = r;
+    const seen = new Set([at.id]);
+    while (at.forked_from && byId.has(at.forked_from) && !seen.has(at.forked_from)) {
+      at = byId.get(at.forked_from)!;
+      seen.add(at.id);
+    }
+    return at;
+  };
+  for (const r of rows) {
+    if (r.forked_from && byId.has(r.forked_from) && top(r).id !== r.id) {
+      const list = kids.get(r.forked_from) || [];
+      list.push(r);
+      kids.set(r.forked_from, list);
+    }
+  }
+  const out: { row: SessionRow; depth: number }[] = [];
+  const done = new Set<string>();
+  const add = (r: SessionRow, depth: number) => {
+    if (done.has(r.id)) return;
+    done.add(r.id);
+    out.push({ row: r, depth });
+    for (const k of kids.get(r.id) || []) add(k, depth + 1);
+  };
+  for (const r of rows) add(top(r), 0);
+  return out;
+}
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
 // The sidebar: pinned chats, then the person's sections with their projects, the projects in no section, the
@@ -117,8 +150,8 @@ export function Sidebar() {
           {q && !pinned.length && !live.length && !loose.length && !nothing && <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Nothing matches.</p>}
           {!!pinned.length && (
             <Group id="pinned" title="Pinned" forceOpen={!!q}>
-              {pinned.map((c) => (
-                <ChatRow key={c.id} row={c} />
+              {nestForks(pinned).map(({ row, depth }) => (
+                <ChatRow key={row.id} row={row} depth={depth} />
               ))}
             </Group>
           )}
@@ -158,9 +191,11 @@ export function Sidebar() {
           )}
           {!!loose.length && (
             <Group id="loose" title={projects.length ? "Other chats" : "Chats"} forceOpen={!!q}>
-              {loose.slice(0, q ? undefined : 30).map((c) => (
-                <ChatRow key={c.id} row={c} />
-              ))}
+              {nestForks(loose)
+                .slice(0, q ? undefined : 30)
+                .map(({ row, depth }) => (
+                  <ChatRow key={row.id} row={row} depth={depth} />
+                ))}
             </Group>
           )}
         </nav>
@@ -365,7 +400,8 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
   const onPage = useApp((s) => s.page?.kind === "project" && s.page.id === p.id);
   const [more, setMore] = useState(false);
   const { setNodeRef, listeners, isDragging } = useDraggable({ id: p.id });
-  const rows = search || more ? chats : chats.slice(0, FIRST);
+  const nested = nestForks(chats);
+  const rows = search || more ? nested : nested.slice(0, FIRST);
   return (
     <div className="flex flex-col gap-px">
       <div
@@ -411,8 +447,8 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
       </div>
       {!shut && (
         <>
-          {rows.map((c) => (
-            <ChatRow key={c.id} row={c} indent />
+          {rows.map(({ row, depth }) => (
+            <ChatRow key={row.id} row={row} indent depth={depth} />
           ))}
           {!chats.length && !search && (
             <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => void newChatIn(p.id)}>
@@ -526,14 +562,15 @@ const runLabel = (c: SessionRow, s: Schedule, tz: string) => {
 };
 
 // One chat: its name (or the label given) and its status mark; on hover the ⋯ menu takes the mark's place, to
-// rename, pin, archive or delete it.
-function ChatRow({ row, indent, label }: { row: SessionRow; indent?: boolean; label?: string }) {
+// rename, pin, archive or delete it. A fork listed under its chat (`depth` > 0) sits further in, marked with a fork.
+function ChatRow({ row, indent, label, depth = 0 }: { row: SessionRow; indent?: boolean; label?: string; depth?: number }) {
   const open = useApp((s) => s.sessionId === row.id && !s.page);
   const renaming = useApp((s) => s.editing === `chat:${row.id}`);
   const title = row.title || row.id;
+  const pad = (indent ? 46 : 10) + Math.min(depth, 3) * 14;
   if (renaming)
     return (
-      <div className={cn("flex py-0.5 pr-1", indent ? "pl-[42px]" : "pl-1.5")}>
+      <div className="flex py-0.5 pr-1" style={{ paddingLeft: pad - 4 }}>
         <InlineName value={title} label={`New name for ${title}`} onDone={(v) => void (v === null ? useApp.setState({ editing: null }) : renameRow(row, v))} />
       </div>
     );
@@ -541,7 +578,7 @@ function ChatRow({ row, indent, label }: { row: SessionRow; indent?: boolean; la
     <div
       role="button"
       tabIndex={0}
-      title={row.archived ? `${title} (archived)` : title}
+      title={`${title}${row.archived ? " (archived)" : ""}${depth ? "\nA fork of the chat above it" : ""}`}
       aria-current={open || undefined}
       onClick={() => void resume(row.id)}
       onKeyDown={(e) => {
@@ -551,12 +588,13 @@ function ChatRow({ row, indent, label }: { row: SessionRow; indent?: boolean; la
         }
       }}
       className={cn(
-        "group/c relative flex cursor-pointer items-center rounded-sm py-[5px] pr-8 text-[13px] text-text-2 hover:bg-surface-2 hover:text-text",
-        indent ? "pl-[46px]" : "pl-2.5",
+        "group/c relative flex cursor-pointer items-center gap-1.5 rounded-sm py-[5px] pr-8 text-[13px] text-text-2 hover:bg-surface-2 hover:text-text",
         open && "bg-surface-2 font-medium text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-text",
         row.archived && "text-text-3",
       )}
+      style={{ paddingLeft: pad }}
     >
+      {depth > 0 && <GitFork aria-label="Fork" className="size-[12px] shrink-0 text-text-3" />}
       <span className="min-w-0 flex-1 truncate">{label || title}</span>
       <StatusMark
         row={row}

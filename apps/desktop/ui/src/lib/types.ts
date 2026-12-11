@@ -200,6 +200,8 @@ export interface SessionRow {
   unseen?: boolean; // a turn ended since it was last opened here
   /** The schedule that started it, for a scheduled run. */
   schedule?: string | null;
+  /** The session it was forked from, for a fork: the sidebar lists it under that one. */
+  forked_from?: string | null;
 }
 
 // ---- scheduled sessions (Backend::schedules) ------------------------------------------------------------------------
@@ -306,6 +308,14 @@ export interface Opened {
   history?: HistoryEntry[];
   workbenches?: string[];
   permission?: string;
+  forked_from?: ForkParent | null;
+}
+
+// The session a fork was made from, as its header names it.
+export interface ForkParent {
+  id: string;
+  title?: string | null;
+  exists: boolean; // false once that session was deleted
 }
 
 // A row of the message box's slash menu: Leeway's own command, or a skill or plugin command.

@@ -31,8 +31,15 @@ struct Cli {
     #[arg(short = 'c', long = "continue")]
     cont: bool,
     /// Resume a session by id (a unique prefix is enough).
-    #[arg(long, value_name = "SESSION")]
+    #[arg(long, value_name = "SESSION", conflicts_with = "fork")]
     resume: Option<String>,
+    /// Go on in a copy of a session (by id or a unique prefix), to try another approach; the original stays as it is.
+    #[arg(long, value_name = "SESSION", conflicts_with = "cont")]
+    fork: Option<String>,
+    /// With --fork: keep only the session's first N messages and their replies. The interactive display puts the next
+    /// message in the box, to send it again, changed.
+    #[arg(long, value_name = "N", requires = "fork")]
+    fork_at: Option<usize>,
     #[arg(long)]
     model: Option<String>,
     /// openai-responses | openai-chat | anthropic | bedrock | vertex | azure-openai | chatgpt | one a plugin adds
@@ -52,7 +59,7 @@ struct Cli {
     workdir: Option<PathBuf>,
     /// Start the session in a project (its name or id): in its working folder, told about its source folders.
     /// `leeway projects` lists them; the desktop and web apps make them.
-    #[arg(long, value_name = "NAME", conflicts_with_all = ["resume", "cont", "workdir"])]
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["resume", "cont", "fork", "workdir"])]
     project: Option<String>,
     #[arg(long)]
     max_turns: Option<u64>,
@@ -841,18 +848,21 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     }
 
     // Open or create the session.
+    let mut draft = None;
     let existing = if let Some(id) = &cli.resume {
         Some(Session::find(&root, id)?)
+    } else if let Some(id) = &cli.fork {
+        let (fork, next) = fork(&Session::find(&root, id)?, cli.fork_at)?;
+        draft = next;
+        Some(fork)
     } else if cli.cont {
         Some(Session::latest_for(&root, &cwd).ok_or_else(|| anyhow::anyhow!("no session to continue in this directory"))?)
     } else {
         None
     };
-    let (session, config) = match existing {
+    let (mut session, mut config) = match existing {
         Some(s) => {
-            let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
-            let own = Config::read_layer(&s.config_path())?;
-            let cfg = Config::layered(&[home, own, flag_layer(&cli)])?;
+            let cfg = session_config(&s, &cli)?;
             (s, cfg)
         }
         None => match &cli.project {
@@ -881,42 +891,113 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             }
         },
     };
-    let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
-    let mut reg = registry(&config, &workdir, &cli.plugins)?;
-    let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, &config.mcp_mode, cli.json);
-    let mut agent = Agent::new(config, session, reg)?;
-    let cancel = agent.cancel_handle();
+    if cli.task.is_some() {
+        if let Some(text) = &draft {
+            eprintln!("[the fork ends before your message {:?}]", text.chars().take(80).collect::<String>());
+        }
+    }
+    // Ctrl-C stops the session that is open now (a /fork opens another).
+    let cancel: Arc<std::sync::Mutex<Arc<std::sync::atomic::AtomicBool>>> = Arc::default();
+    let on_ctrlc = cancel.clone();
     let _ = ctrlc::set_handler(move || {
-        if cancel.swap(true, Ordering::SeqCst) {
+        if on_ctrlc.lock().map(|c| c.swap(true, Ordering::SeqCst)).unwrap_or(true) {
             std::process::exit(130); // a second Ctrl-C quits
         }
         eprintln!("\n[interrupting: the current step stops; press Ctrl-C again to quit]");
     });
 
-    if let Some(task) = &cli.task {
-        let json_mode = cli.json;
-        let mut st = Shown::default();
-        agent.set_observer(move |ev| show(ev, json_mode, false, &mut st));
-        let (status, summary) = agent.run(task)?;
-        if json_mode {
-            println!("{}", json!({"event": "finish", "status": status.as_str(), "summary": summary,
-                                  "session": agent.meta.session_id}));
-        } else {
-            println!("{summary}");
-            eprintln!("[{}] session {} | {}", status.as_str(), agent.meta.session_id,
-                agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s).trim_start_matches("[harness] "));
+    loop {
+        let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
+        let mut reg = registry(&config, &workdir, &cli.plugins)?;
+        let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, &config.mcp_mode, cli.json);
+        let mut agent = Agent::new(config, session, reg)?;
+        if let Ok(mut c) = cancel.lock() {
+            *c = agent.cancel_handle();
         }
-        return Ok(if status.ok() { 0 } else { 1 });
-    }
 
-    use std::io::IsTerminal;
-    if !cli.plain && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && std::env::var_os("LEEWAY_PLAIN").is_none() {
-        return tui::run(agent);
+        if let Some(task) = &cli.task {
+            let json_mode = cli.json;
+            let mut st = Shown::default();
+            agent.set_observer(move |ev| show(ev, json_mode, false, &mut st));
+            let (status, summary) = agent.run(task)?;
+            if json_mode {
+                println!("{}", json!({"event": "finish", "status": status.as_str(), "summary": summary,
+                                      "session": agent.meta.session_id}));
+            } else {
+                println!("{summary}");
+                eprintln!("[{}] session {} | {}", status.as_str(), agent.meta.session_id,
+                    agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s).trim_start_matches("[harness] "));
+            }
+            return Ok(if status.ok() { 0 } else { 1 });
+        }
+
+        use std::io::IsTerminal;
+        let full = !cli.plain && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && std::env::var_os("LEEWAY_PLAIN").is_none();
+        let next = if full { tui::run(agent, draft.take())? } else { interactive(agent, draft.take())? };
+        match next {
+            Next::Quit(code) => return Ok(code),
+            Next::Open(s, text) => {
+                config = session_config(&s, &cli)?;
+                session = s;
+                draft = text;
+            }
+        }
     }
-    interactive(agent)
 }
 
-fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
+/// What an interactive display asks for when it stops: quit, or go on in another session (a fork), with a message to
+/// put in the box.
+pub enum Next {
+    Quit(i32),
+    Open(Session, Option<String>),
+}
+
+/// The settings of an existing session: the person's config.json, the session's own, then flags.
+fn session_config(s: &Session, cli: &Cli) -> anyhow::Result<Config> {
+    let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
+    let own = Config::read_layer(&s.config_path())?;
+    Config::layered(&[home, own, flag_layer(cli)])
+}
+
+/// A fork of `session` next to it: the whole conversation, or with `keep`, only its first `keep` messages and their
+/// replies, with the text of the message after them (to send again, changed).
+pub fn fork(session: &Session, keep: Option<usize>) -> anyhow::Result<(Session, Option<String>)> {
+    let root = session.dir.parent().map(Path::to_path_buf).unwrap_or_else(Session::root);
+    match keep {
+        Some(n) => session.fork_before(&root, n),
+        None => {
+            let n = session.items()?.len();
+            Ok((session.fork_at(&root, n)?, None))
+        }
+    }
+}
+
+/// `/fork` or `/fork N` typed in an interactive display: Some(Some(N)) / Some(None), or None for anything else.
+pub fn fork_command(text: &str) -> Option<Result<Option<usize>, String>> {
+    let rest = text.strip_prefix("/fork")?;
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = rest.trim();
+    Some(if rest.is_empty() {
+        Ok(None)
+    } else {
+        rest.parse::<usize>().map(Some).map_err(|_| format!("/fork takes a number of messages to keep, not {rest:?}"))
+    })
+}
+
+/// The line an interactive display shows when it opens a fork.
+pub fn forked_note(agent: &Agent) -> Option<String> {
+    let from = agent.meta.forked_from.as_deref()?;
+    let title = Session::find_exact(&Session::root(), from)
+        .and_then(|s| s.load_meta().ok())
+        .and_then(|m| m.title)
+        .map(|t| format!(" ({t})"))
+        .unwrap_or_default();
+    Some(format!("a fork of session {from}{title}; that session is unchanged"))
+}
+
+fn interactive(mut agent: Agent, draft: Option<String>) -> anyhow::Result<Next> {
     let mut st = Shown::default();
     agent.set_observer(move |ev| show(ev, false, true, &mut st));
     eprintln!(
@@ -927,6 +1008,12 @@ fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
         agent.meta.session_id,
         agent.workdir().display()
     );
+    if let Some(note) = forked_note(&agent) {
+        eprintln!("[{note}]");
+    }
+    if let Some(text) = draft {
+        eprintln!("[the fork ends before your message:]\n{text}");
+    }
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
     loop {
@@ -936,6 +1023,13 @@ fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
         let line = line?;
         let text = line.trim();
         if text.is_empty() {
+            continue;
+        }
+        if let Some(keep) = fork_command(text) {
+            match keep.map_err(anyhow::Error::msg).and_then(|k| fork(&agent.session, k)) {
+                Ok((f, next)) => return Ok(Next::Open(f, next)),
+                Err(e) => eprintln!("[fork failed: {e:#}]"),
+            }
             continue;
         }
         match text {
@@ -965,7 +1059,7 @@ fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
                 continue;
             }
             "/help" => {
-                eprintln!("/status   tokens, cost and time so far\n/context  where the editable transcript is\n/undo     take back your last message and the file changes after it\n/compact  replace older turns with a summary\n/exit     quit");
+                eprintln!("{}", tui::HELP.split("\nKeys:").next().unwrap_or("").replace("/clear    clear the screen (the conversation is kept)\n", ""));
                 continue;
             }
             "/status" => {
@@ -985,7 +1079,7 @@ fn interactive(mut agent: Agent) -> anyhow::Result<i32> {
             other => eprintln!("[{}] {}", other.as_str(), summary),
         }
     }
-    Ok(0)
+    Ok(Next::Quit(0))
 }
 
 /// What the plain display remembers between events: whether reply text is being streamed onto the screen.
@@ -1153,6 +1247,45 @@ mod tests {
             Some(Cmd::Sections { action: Some(SectionCmd::File { section: None, .. }) })
         ));
         assert!(matches!(Cli::parse_from(["leeway", "sections"]).command, Some(Cmd::Sections { action: None })));
+    }
+
+    #[test]
+    fn fork_flags_and_command() {
+        let cli = Cli::try_parse_from(["leeway", "--fork", "abc", "--fork-at", "2"]).unwrap();
+        assert_eq!((cli.fork.as_deref(), cli.fork_at), (Some("abc"), Some(2)));
+        assert!(Cli::try_parse_from(["leeway", "--fork-at", "2"]).is_err(), "--fork-at needs --fork");
+        assert!(Cli::try_parse_from(["leeway", "--fork", "abc", "--resume", "abc"]).is_err());
+        assert!(Cli::try_parse_from(["leeway", "--fork", "abc", "--continue"]).is_err());
+        assert_eq!(fork_command("/fork"), Some(Ok(None)));
+        assert_eq!(fork_command("/fork  3 "), Some(Ok(Some(3))));
+        assert!(matches!(fork_command("/fork two"), Some(Err(_))));
+        assert_eq!(fork_command("/forked"), None);
+        assert_eq!(fork_command("fork"), None);
+    }
+
+    #[test]
+    fn forks_go_next_to_the_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
+        let root = tmp.path().join("sessions");
+        let s = Session::create(&root, tmp.path(), &Config::default()).unwrap();
+        let items = json!({"items": [
+            {"type": "user", "content": [{"type": "text", "text": "<context>\nx\n</context>\n\nfirst"}]},
+            {"type": "assistant", "text": "One."},
+            {"type": "user", "content": [{"type": "text", "text": "second"}]},
+            {"type": "assistant", "text": "Two."}
+        ]});
+        std::fs::write(s.transcript_path(), items.to_string()).unwrap();
+        let (whole, text) = fork(&s, None).unwrap();
+        assert!(text.is_none());
+        assert_eq!(whole.dir.parent(), Some(root.as_path()));
+        assert_eq!(whole.items().unwrap().len(), 4);
+        let (one, text) = fork(&s, Some(1)).unwrap();
+        assert_eq!(text.as_deref(), Some("second"));
+        assert_eq!(one.items().unwrap().len(), 2);
+        let (none, text) = fork(&s, Some(0)).unwrap();
+        assert_eq!(text.as_deref(), Some("first"));
+        assert!(none.items().unwrap().is_empty());
     }
 
     #[test]

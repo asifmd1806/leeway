@@ -234,6 +234,8 @@ pub struct SessionRow {
     pub unseen: bool,
     /// The schedule that started it, for a scheduled run.
     pub schedule: Option<String>,
+    /// The session it was forked from, for a fork: the sidebar lists it under that one.
+    pub forked_from: Option<String>,
 }
 
 /// A project as the window lists it: the project, and how many sessions it has.
@@ -314,6 +316,25 @@ pub struct Opened {
     pub source_dirs: Vec<String>,
     /// The session's permission mode, `auto`, `bypass` or `ask` (the message box's permission picker).
     pub permission: String,
+    /// The session it was forked from, for a fork.
+    pub forked_from: Option<ForkParent>,
+}
+
+/// The session a fork was made from, as its header names it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ForkParent {
+    pub id: String,
+    pub title: Option<String>,
+    /// False once that session was deleted.
+    pub exists: bool,
+}
+
+impl ForkParent {
+    fn of(id: Option<&str>) -> Option<ForkParent> {
+        let id = id?;
+        let meta = Session::find_exact(&Session::root(), id).and_then(|s| s.load_meta().ok());
+        Some(ForkParent { id: id.to_string(), exists: meta.is_some(), title: meta.and_then(|m| m.title) })
+    }
 }
 
 /// A model the message box's picker offers: `provider/model`.
@@ -818,6 +839,7 @@ impl Backend {
                 updated: m.updated,
                 project: m.project,
                 schedule: m.schedule,
+                forked_from: m.forked_from,
             })
             .collect()
     }
@@ -1156,6 +1178,7 @@ impl Backend {
                 models: self.model_choices(&config.provider, &config.model, &dir),
                 source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
+                forked_from: None,
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
         })?;
@@ -1486,6 +1509,7 @@ impl Backend {
                 models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
                 source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
+                forked_from: ForkParent::of(agent.meta.forked_from.as_deref()),
             };
             Ok((Start::Resume(Box::new(agent)), opened))
         })
@@ -1883,6 +1907,7 @@ impl Backend {
         let mut out = vec![
             json!({"name": "undo", "description": "Take back the last message and the file changes after it", "kind": "command"}),
             json!({"name": "compact", "description": "Summarize the older part of the conversation now", "kind": "command"}),
+            json!({"name": "fork", "description": "Go on in a copy of this session; the original stays as it is", "kind": "command"}),
         ];
         let probe = (self.registry)(&config, &workdir, Use::Probe).map_err(err)?;
         for k in probe.skills(&workdir) {
@@ -2124,11 +2149,7 @@ impl Backend {
     /// Fork a session at a reply: a new session with the conversation up to and including that turn, opened in place
     /// of the current one. The original session is left as it was.
     pub fn fork_session(&self, session_id: &str, turn: usize, reply_key: &str) -> Res<Opened> {
-        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
-            if open.shared.busy.load(Ordering::SeqCst) {
-                return Err("a turn is still running; wait for it or press Stop, then fork".into());
-            }
-        }
+        self.not_busy()?;
         let root = Session::root();
         let session = Session::find(&root, session_id.trim()).map_err(err)?;
         let items = leeway_core::agent::parse_transcript(&std::fs::read(session.transcript_path()).map_err(err)?)?;
@@ -2139,6 +2160,46 @@ impl Backend {
         let fork = session.fork_at(&root, cut).map_err(err)?;
         let id = fork.load_meta().map_err(err)?.session_id;
         self.resume_session(&id)
+    }
+
+    /// Fork a session just before one of the person's messages: a new session holding the conversation as it stood
+    /// when they sent it, opened in place of the current one, for them to send the message again, changed (the window
+    /// puts it back in the message box). `message` counts their messages from 0 and `text` is the one shown, which
+    /// picks the right message when compaction has folded earlier ones away. The original session is left as it was.
+    pub fn fork_before_message(&self, session_id: &str, message: usize, text: &str) -> Res<Opened> {
+        self.not_busy()?;
+        let root = Session::root();
+        let session = Session::find(&root, session_id.trim()).map_err(err)?;
+        let items = session.items().map_err(err)?;
+        let at = crate::history::message_point(&items, message, text).ok_or(
+            "that message is no longer in the session's context (compaction folded it into a summary), so the \
+             session can't be forked there; fork from a later message",
+        )?;
+        let fork = session.fork_at(&root, at).map_err(err)?;
+        let id = fork.load_meta().map_err(err)?.session_id;
+        self.resume_session(&id)
+    }
+
+    /// Go on in a copy of a session: the whole conversation, in a new session opened in place of the current one (the
+    /// `/fork` command). The original session is left as it was.
+    pub fn fork_copy(&self, session_id: &str) -> Res<Opened> {
+        self.not_busy()?;
+        let root = Session::root();
+        let session = Session::find(&root, session_id.trim()).map_err(err)?;
+        let n = session.items().map_err(err)?.len();
+        let fork = session.fork_at(&root, n).map_err(err)?;
+        let id = fork.load_meta().map_err(err)?.session_id;
+        self.resume_session(&id)
+    }
+
+    /// A fork is refused while a turn runs in the open session: the transcript is still being written.
+    fn not_busy(&self) -> Res<()> {
+        if let Some(open) = self.open.lock().map_err(err)?.as_ref() {
+            if open.shared.busy.load(Ordering::SeqCst) {
+                return Err("a turn is still running; wait for it or press Stop, then fork".into());
+            }
+        }
+        Ok(())
     }
 
     /// Every bookmark, newest first, with its session's title and project when the session is still there.
@@ -2334,6 +2395,16 @@ impl Backend {
             #[serde(default)]
             turn: usize,
             reply_key: String,
+        }
+        #[derive(Deserialize)]
+        struct SessionRef {
+            session_id: String,
+        }
+        #[derive(Deserialize)]
+        struct MessageRef {
+            session_id: String,
+            message: usize,
+            text: String,
         }
         #[derive(Deserialize)]
         struct NewBookmark {
@@ -2547,6 +2618,11 @@ impl Backend {
             "fork_session" => {
                 let a: ReplyRef = arg(&args)?;
                 out(self.fork_session(&a.session_id, a.turn, &a.reply_key)?)
+            }
+            "fork_copy" => out(self.fork_copy(&arg::<SessionRef>(&args)?.session_id)?),
+            "fork_before_message" => {
+                let a: MessageRef = arg(&args)?;
+                out(self.fork_before_message(&a.session_id, a.message, &a.text)?)
             }
             "list_bookmarks" => out(self.list_bookmarks()?),
             "add_bookmark" => {

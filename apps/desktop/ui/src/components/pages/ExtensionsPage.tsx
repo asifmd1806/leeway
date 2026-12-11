@@ -42,7 +42,7 @@ export function ExtensionsPage() {
   const load = async () => {
     const [k, p, w] = await Promise.all([
       invoke<Skills>("list_skills").catch((e) => ({ workdir: "", skills: [], dirs: [], error: String(e) }) as Skills),
-      invoke<{ installed: Installed[] }>("plugin_market", { action: "list", args: {} }).then((d) => d.installed).catch(() => [] as Installed[]),
+      invoke<{ installed: (Installed & { project_only?: boolean })[] }>("plugin_market", { action: "list", args: {} }).then((d) => d.installed.filter((r) => !r.project_only)).catch(() => [] as Installed[]),
       invoke<Catalog>("list_workbenches").catch(() => null),
     ]);
     setSkills(k);

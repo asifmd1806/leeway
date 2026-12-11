@@ -107,7 +107,7 @@ function savedRight(): RightPanel | null {
   return v === "workbench" ? v : null;
 }
 
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "mcp" | "workbenches" | "sandbox" | "hosts";
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "hosts";
 
 interface Confirm {
   title: string;
@@ -880,14 +880,14 @@ export function cycleDetail() {
 
 // ---- settings ------------------------------------------------------------------------------------------------------
 
-/** An MCP server's connection changed: show it in Settings > MCP servers, and tell the person when one is lost
- * for good or comes back. */
+/** An MCP server's connection changed: show it in the project's settings (which reload when `info` changes), and
+ * tell the person when one is lost for good or comes back. */
 function mcpHealth(h: McpHealth) {
   const info = get().info;
   const before = info?.mcp?.find((m) => m.name === h.server)?.connection?.state;
-  if (info?.mcp) set({ info: { ...info, mcp: info.mcp.map((m) => (m.name === h.server ? { ...m, connection: h } : m)) } });
+  if (info) set({ info: { ...info, mcp: (info.mcp || []).map((m) => (m.name === h.server ? { ...m, connection: h } : m)) } });
   if (h.state === "disconnected" && before !== "disconnected") {
-    toast(`Lost the MCP server ${h.server}. Retry it in Settings > MCP servers.`, 10000);
+    toast(`Lost the MCP server ${h.server}. Retry it in the project's settings.`, 10000);
     void notify("MCP server disconnected", `${h.server} stopped answering and didn't come back after ${MCP_RETRIES} tries.`);
   } else if (h.state === "connected" && before === "disconnected") {
     toast(`Reconnected to ${h.server}.`);

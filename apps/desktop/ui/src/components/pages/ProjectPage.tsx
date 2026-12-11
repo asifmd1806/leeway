@@ -12,6 +12,7 @@ import type { Catalog, Project, SessionRow } from "@/lib/types";
 import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
 import { BackButton, BackToChat } from "./common";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
+import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 
 type Which = "active" | "archived" | "all";
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
@@ -307,6 +308,12 @@ function Details({ p, section }: { p: Project; section?: string }) {
       <Detail label="Workbench">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
       </Detail>
+      <Detail label="MCP servers">
+        <SettingsLink onClick={() => openProjectSettings(p.id, "mcp")} count={Object.keys(p.mcp_servers || {}).length} one="server" many="servers" />
+      </Detail>
+      <Detail label="Plugins">
+        <SettingsLink onClick={() => openProjectSettings(p.id, "plugins")} count={(p.plugins || []).length} one="plugin" many="plugins" />
+      </Detail>
     </aside>
   );
 }
@@ -324,6 +331,15 @@ function BenchTitle({ name }: { name: string }) {
     };
   }, [name]);
   return <>{title || name}</>;
+}
+
+// Opens the project's settings on one tab: "2 servers", or Add when it has none.
+function SettingsLink({ onClick, count, one, many }: { onClick: () => void; count: number; one: string; many: string }) {
+  return (
+    <button type="button" onClick={onClick} className="self-start text-left text-[13px] underline decoration-border-strong underline-offset-2 hover:decoration-text">
+      {count ? plural(count, one, many) : "Add"}
+    </button>
+  );
 }
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {

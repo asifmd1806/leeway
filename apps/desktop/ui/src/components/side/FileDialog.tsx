@@ -168,7 +168,7 @@ function Body({ file }: { file: OpenFile }) {
           ) : !text.trim() ? (
             <p className="m-0 text-[13px] text-text-3">This file is empty.</p>
           ) : isMarkdown(file.name) ? (
-            <div className="font-chat text-[14px] leading-[1.6]">
+            <div className="font-chat text-chat leading-[var(--leading)]">
               <Markdown text={text} />
             </div>
           ) : (

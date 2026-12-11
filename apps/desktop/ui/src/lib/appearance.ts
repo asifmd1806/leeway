@@ -22,12 +22,42 @@ export const FONTS = {
     { id: "plex-mono", label: "IBM Plex Mono", stack: `"Leeway Plex Mono", ${UI_MONO}` },
     { id: "system", label: "System monospace", stack: UI_MONO },
   ],
+  // The terminal's own two choices first; their stacks are worked out in components/terminal/look.ts.
+  terminal: [
+    { id: "system", label: "Terminal default", stack: "" },
+    { id: "code", label: "Same as code", stack: "" },
+    { id: "jetbrains-mono", label: "JetBrains Mono", stack: `"Leeway JetBrains Mono", ${UI_MONO}` },
+    { id: "plex-mono", label: "IBM Plex Mono", stack: `"Leeway Plex Mono", ${UI_MONO}` },
+  ],
 } as const;
 
-export const SIZES = { chat: [13, 14, 15, 16, 17, 18, 20, 22], code: [11, 12, 13, 14, 15, 16, 18, 20] };
+// The window's color themes, for light and for dark (palettes in index.css, data-palette="light-paper" and so on).
+export const LIGHT_THEMES = [
+  { id: "leeway", label: "Leeway Light" },
+  { id: "paper", label: "Paper" },
+  { id: "mist", label: "Mist" },
+  { id: "solarized", label: "Solarized Light" },
+];
+export const DARK_THEMES = [
+  { id: "leeway", label: "Leeway Dark" },
+  { id: "graphite", label: "Graphite" },
+  { id: "midnight", label: "Midnight" },
+  { id: "nord", label: "Nord" },
+  { id: "solarized", label: "Solarized Dark" },
+];
+
+export const paletteOf = (scheme: "light" | "dark", a: Pick<Appearance, "light_theme" | "dark_theme">) => {
+  const list = scheme === "dark" ? DARK_THEMES : LIGHT_THEMES;
+  const id = scheme === "dark" ? a.dark_theme : a.light_theme;
+  return `${scheme}-${list.some((t) => t.id === id) ? id : "leeway"}`;
+};
+
+export const SIZES = { chat: [13, 14, 15, 16, 17, 18, 20, 22], code: [11, 12, 13, 14, 15, 16, 18, 20], terminal: [10, 11, 12, 13, 14, 15, 16, 18, 20] };
 
 export const DEFAULT_LOOK: Appearance = {
   theme: "system",
+  light_theme: "leeway",
+  dark_theme: "leeway",
   chat_font: "inter",
   chat_size: 15,
   code_font: "jetbrains-mono",
@@ -39,6 +69,8 @@ export const DEFAULT_LOOK: Appearance = {
   high_contrast: false,
   terminal_scrollback: 10000,
   terminal_charset: "utf-8",
+  terminal_font: "system",
+  terminal_size: 13,
 };
 
 // Settings > Appearance > Terminal: how many lines a terminal keeps to scroll back through, and the character set it
@@ -95,11 +127,11 @@ export function cleanFontName(v: unknown): string {
     .slice(0, 64);
 }
 
-export function isKnownFont(kind: "chat" | "code", value: string) {
+export function isKnownFont(kind: "chat" | "code" | "terminal", value: string) {
   return FONTS[kind].some((f) => f.id === value);
 }
 
-function fontStack(kind: "chat" | "code", value: string): string {
+export function fontStack(kind: "chat" | "code", value: string): string {
   const known = FONTS[kind].find((f) => f.id === value);
   if (known) return known.stack;
   const name = cleanFontName(value);
@@ -147,6 +179,7 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   // The theme in use (System resolved), so the code palette for that theme applies.
   const scheme = resolvedScheme(a.theme);
   root.dataset.scheme = scheme;
+  root.dataset.palette = paletteOf(scheme, a);
   root.dataset.code = scheme === "dark" ? a.code_dark : a.code_light;
   root.style.setProperty("--leading", LEADING[a.line_spacing] || LEADING.normal);
   root.classList.toggle("reduce-motion", motionReduced(a));

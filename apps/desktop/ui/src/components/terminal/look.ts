@@ -1,9 +1,9 @@
-// How a terminal looks: like the terminal app of the computer the window runs on (its font, its sixteen colors and its
-// cursor), drawn on the window's own background and text colors, so it follows Settings > Appearance (light or dark,
+// How a terminal looks: like the terminal app of the computer the window runs on (its font unless Settings >
+// Appearance > Terminal picks another, its sixteen colors and its cursor), drawn on the window's own background and text colors, so it follows Settings > Appearance (light or dark,
 // increased contrast, reduced motion) and changes with them as they change.
 
 import type { ITheme, ITerminalOptions } from "@xterm/xterm";
-import { currentLook, motionReduced } from "@/lib/appearance";
+import { cleanFontName, currentLook, FONTS, motionReduced } from "@/lib/appearance";
 import { IS_MAC, IS_WINDOWS } from "@/lib/transport";
 
 type Palette = Pick<
@@ -95,6 +95,19 @@ const LINUX_FONT = "monospace";
 const SYSTEM = IS_MAC ? "mac" : IS_WINDOWS ? "windows" : "linux";
 const PALETTE = { mac: MAC, windows: WINDOWS, linux: LINUX }[SYSTEM];
 const TERMINAL_FONT = { mac: MAC_FONT, windows: WINDOWS_FONT, linux: LINUX_FONT }[SYSTEM];
+/** The system terminal's font by name, for Settings. */
+export const TERMINAL_FONT_NAME = { mac: "SF Mono", windows: "Cascadia Mono", linux: "monospace" }[SYSTEM];
+
+// Settings > Appearance > Terminal > Font: the system terminal's font, the code font, one of the window's monospace
+// fonts or an installed font by name.
+export function terminalFont(choice: string): string {
+  if (!choice || choice === "system") return TERMINAL_FONT;
+  if (choice === "code") return cssVar("--font-code") || TERMINAL_FONT;
+  const known = FONTS.terminal.find((f) => f.id === choice);
+  if (known?.stack) return known.stack;
+  const name = cleanFontName(choice);
+  return name ? `"${name}", ${TERMINAL_FONT}` : TERMINAL_FONT;
+}
 
 const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -129,8 +142,8 @@ export function terminalLook(): ITerminalOptions & { theme: ITheme } {
   const reduce = motionReduced(look);
   return {
     theme,
-    fontFamily: TERMINAL_FONT,
-    fontSize: parseFloat(cssVar("--size-code")) || look.code_size || 13,
+    fontFamily: terminalFont(look.terminal_font),
+    fontSize: look.terminal_size || 13,
     // The system's terminal colors, made darker or lighter where they would be hard to read on the window's
     // background (black on dark, light yellow on white), more so with Increase contrast.
     minimumContrastRatio: look.high_contrast ? 7 : 4.5,

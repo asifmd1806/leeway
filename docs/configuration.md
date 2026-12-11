@@ -80,9 +80,36 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `model_tiers` | none | The models subagents run on: `fast`, `standard` and `deep`, each `"provider/model"` or `{"model": ..., "reasoning_effort": ...}`. An unset tier uses the session's own model. See [Subagents](subagents.md). |
 | `subagents` | `true` | Give the agent the `subagent` tool, to hand self-contained jobs to a fresh session on a tier's model. |
 | `review_comments` | `true` | In a git repository, give the agent the `review_comments` tool, to answer and resolve [review comments](review-comments.md) on diffs. |
+| `sandbox` | off | The sandbox the model's commands run in; see below. |
 
 Any other key is kept and passed to plugins: a plugin reads its own settings under its name, such as `"example"`
 above.
+
+## Sandbox
+
+`sandbox` keeps the programs the model starts (bash, plugin command tools, the Dev workbench's test runner) to the
+files and network it allows; see [Security](security.md#the-sandbox) for what it covers. Settings › Sandbox in the
+apps writes it to `~/.leeway/config.json`, and that copy is read before every command, so a change reaches running
+sessions; a project's `config.json` can't loosen it.
+
+```json
+{"sandbox": {"enabled": true, "preset": "workspace"}}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | Run commands in the sandbox. |
+| `preset` | `"workspace"` | `workspace` (change the project's folders, temporary folders, package caches and memory; network on), `read-only` (change only the session's temporary folder; network off) or `custom` (the lists below as written). |
+| `filesystem.write` | the preset's | Folders commands may change. |
+| `filesystem.deny_write` | the preset's | Paths kept read-only inside those, such as `{workdir}/.git/hooks`. |
+| `filesystem.deny_read` | the preset's | Secrets hidden from commands, such as `~/.ssh`. |
+| `network.mode` | `"all"` | `all` or `off`. |
+| `escape` | `"ask"` | `ask`: the model may ask to run one command outside the sandbox, and you decide (never in Bypass, never with nobody to ask). `never`: it can't. |
+| `if_unavailable` | `"ask"` | When the sandbox can't start here: `ask` once per session in the apps (refused in Bypass, the CLI and scheduled runs), or `refuse`. |
+
+Paths may start with `~` and use `{workdir}`, `{source_dirs}`, `{session_tmp}` (the session's own temporary folder,
+given to commands as `TMPDIR`), `{memory}`, `{tmp}` and `{leeway}` (Leeway's folder); a relative path is inside the
+working folder. When paths in two lists overlap, the deeper one wins; `deny_read` wins over both.
 
 ## MCP servers
 

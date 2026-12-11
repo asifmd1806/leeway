@@ -58,6 +58,30 @@ export interface SpendReport {
   output_tokens: number;
 }
 
+// The sandbox commands run in (Settings > Sandbox), as config.json's `sandbox` keeps it.
+export interface SandboxFiles {
+  deny_read: string[];
+  write: string[];
+  deny_write: string[];
+}
+
+export interface SandboxPolicy {
+  enabled: boolean;
+  preset: "workspace" | "read-only" | "custom";
+  filesystem: SandboxFiles;
+  network: { mode: "off" | "all" };
+  escape: "ask" | "never";
+  if_unavailable: "ask" | "refuse";
+}
+
+export interface SandboxInfo {
+  status: { available: boolean; backend: string; label: string; fix?: string | null };
+  // config.json has a `sandbox` setting.
+  set: boolean;
+  workspace: SandboxFiles;
+  read_only: SandboxFiles;
+}
+
 export interface Settings {
   provider?: string | null;
   model?: string | null;
@@ -73,6 +97,7 @@ export interface Settings {
   appearance?: Partial<Appearance>;
   session?: Partial<SessionPrefs>;
   model_tiers?: Partial<Record<TierName, TierSetting>> | null;
+  sandbox?: SandboxPolicy | null;
   [k: string]: unknown;
 }
 
@@ -180,6 +205,7 @@ export interface AppInfo {
   keys: Record<string, string>;
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
+  sandbox?: SandboxInfo;
 }
 
 export interface Folder {

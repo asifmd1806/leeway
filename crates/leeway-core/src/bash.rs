@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,11 @@ const DESCRIPTION_HELP: &str = "Required: a clear, concise description of what t
     (pipes, obscure flags, etc.), add enough context to clarify what they do: find . -name '*.tmp' -delete → 'Find and \
     delete temporary files recursively'; git reset --hard origin/main → 'Discard all local changes and match remote \
     main'; curl -s url | jq '.data[]' → 'Fetch JSON from URL and extract data array elements'.";
+
+/// What the model is told about `outside_sandbox`.
+const OUTSIDE_HELP: &str = "Only when the sandbox (named in the environment) blocked something this task needs: run this \
+    one command outside it, with no limits on files or network. The person is asked first, and may say no. Leave it out \
+    otherwise.";
 
 #[derive(Default)]
 pub struct BashTool {
@@ -93,12 +98,17 @@ impl Tool for BashTool {
                 "properties": {
                     "command": {"type": "string"},
                     "timeout_s": {"type": "integer", "description": "seconds before the command is killed"},
-                    "description": {"type": "string", "description": DESCRIPTION_HELP}
+                    "description": {"type": "string", "description": DESCRIPTION_HELP},
+                    "outside_sandbox": {"type": "boolean", "description": OUTSIDE_HELP}
                 },
                 "required": ["command", "description"],
                 "additionalProperties": false
             }),
         }
+    }
+
+    fn runs_commands(&self) -> bool {
+        true
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
@@ -133,7 +143,8 @@ impl Tool for BashTool {
         let prefix = format!("$ {cmd}\n");
         out.write_all(prefix.as_bytes()).map_err(|e| format!("bash: cannot write the output file: {e}"))?;
         let base_env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
-        let mut env = crate::shellenv::filter_env(base_env, ctx.config.shell_environment_policy.as_ref());
+        let mut env = crate::shellenv::filter_env(base_env, crate::sandbox::env_policy(ctx).as_ref());
+        env.extend(crate::sandbox::env_vars(ctx));
         // Variables go in the environment; PATH entries are added inside the script, after the login shell's profile,
         // which may set PATH afresh.
         crate::tool::ToolEnv { vars: ctx.env.vars.clone(), path: vec![] }.apply(&mut env);
@@ -144,7 +155,7 @@ impl Tool for BashTool {
         env.insert("LEEWAY_SESSION".into(), ctx.session_dir.display().to_string());
         let shell = which("bash").or_else(|| which("sh")).unwrap_or_else(|| "bash".into());
         let started = now();
-        let mut command = Command::new(&shell);
+        let mut command = crate::sandbox::command(ctx, &shell, ["-lc", script.as_str()]);
         // SAFETY: setsid(2) is async-signal-safe; the child gets its own session and process group, with no
         // controlling terminal, and kill_group signals that group.
         #[cfg(unix)]
@@ -152,8 +163,6 @@ impl Tool for BashTool {
             command.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
         }
         let mut child = command
-            .arg("-lc")
-            .arg(&script)
             .current_dir(ctx.workdir)
             .env_clear()
             .envs(&env)
@@ -211,7 +220,7 @@ impl Tool for BashTool {
         let shown = truncate_middle(&text, ctx.config.tool_output_max_chars, None);
         let tail = if killed { format!("[killed after {timeout}s timeout]") } else { format!("[exit {rc}, {dur:.1}s]") };
         let body = if shown.trim().is_empty() { String::new() } else { format!("{}\n", shown.trim_end_matches('\n')) };
-        let result = body + &tail;
+        let result = crate::sandbox::with_notes(ctx, &cmd, body + &tail, killed || rc != 0);
         if killed || rc != 0 {
             Err(result)
         } else {
@@ -231,7 +240,7 @@ pub fn kill_group(pid: i32) {
 /// Windows has no process groups to signal; taskkill /T ends the shell and every process it started.
 #[cfg(windows)]
 pub fn kill_group(pid: i32) {
-    let _ = Command::new("taskkill")
+    let _ = std::process::Command::new("taskkill")
         .args(["/T", "/F", "/PID", &pid.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -260,8 +269,53 @@ mod tests {
             cancel: Arc::new(AtomicBool::new(false)),
             env: Default::default(),
             budget: Default::default(),
+            sandbox: None,
         };
         BashTool::default().call(&args, &ctx)
+    }
+
+    #[test]
+    fn sandboxed_commands_change_only_the_allowed_folders() {
+        use crate::sandbox::sb;
+        let Ok(backend) = sb::backend() else { return };
+        let cfg = Config::default();
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let session = dir.path().join("session");
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let policy = sb::Policy {
+            enabled: true,
+            preset: sb::Preset::Custom,
+            filesystem: sb::Files { write: vec!["{workdir}".into(), "{session_tmp}".into()], ..sb::Files::workspace() },
+            ..Default::default()
+        };
+        let vars = crate::sandbox::vars(&cfg, &work, &session, &Default::default());
+        let confine = crate::sandbox::Confine { resolved: vars.resolve(&policy), backend: backend.clone() };
+        let ctx = ToolContext {
+            workdir: &work,
+            session_dir: &session,
+            output_path: session.join("out.txt"),
+            config: &cfg,
+            cancel: Arc::new(AtomicBool::new(false)),
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: Some(confine),
+        };
+        let out = BashTool::default().call(&json!({"command": "echo a > here.txt && echo $TMPDIR"}), &ctx).unwrap();
+        assert!(out.contains("session/tmp"), "{out}");
+        assert!(work.join("here.txt").is_file());
+        let target = other.path().join("x.txt");
+        let cmd = format!("echo b > {}", target.display());
+        let out = BashTool::default().call(&json!({"command": cmd}), &ctx).unwrap_err();
+        assert!(!target.exists());
+        assert!(out.contains("[sandbox] blocked: write to"), "{out}");
+        assert!(out.contains("outside the folders this session can change"), "{out}");
+        // The timeout still ends everything the command started inside the sandbox.
+        let t0 = Instant::now();
+        let out = BashTool::default().call(&json!({"command": "sleep 30 & sleep 30", "timeout_s": 1}), &ctx).unwrap_err();
+        assert!(out.starts_with("[killed after 1s timeout]"), "{out}");
+        assert!(t0.elapsed() < Duration::from_secs(10));
     }
 
     #[test]
@@ -303,6 +357,7 @@ mod tests {
                 path: vec![bin.clone()],
             },
             budget: Default::default(),
+            sandbox: None,
         };
         let out = BashTool::default()
             .call(&json!({"command": "echo $LEEWAY_TEST_VAR; echo \"$PATH\" | cut -d: -f1", "description": "x"}), &ctx)
@@ -323,6 +378,7 @@ mod tests {
             cancel: Arc::new(AtomicBool::new(false)),
             env: Default::default(),
             budget: Default::default(),
+            sandbox: None,
         };
         let out = BashTool::default().call(&json!({"command": "echo hi"}), &ctx).unwrap();
         assert!(out.starts_with("hi\n[exit 0, "), "{out}");

@@ -201,6 +201,18 @@ pub struct AppInfo {
     pub chatgpt: AccountInfo,
     /// The MCP servers a new session would use, and whether each is signed in.
     pub mcp: Vec<McpServerInfo>,
+    /// Whether the sandbox can start here, and the presets' folder lists.
+    pub sandbox: SandboxInfo,
+}
+
+#[derive(Serialize)]
+pub struct SandboxInfo {
+    pub status: leeway_sandbox::Status,
+    /// config.json has a `sandbox` setting (else the window shows the policy as off and suggests turning it on).
+    pub set: bool,
+    /// The folder lists of the Workspace and Read-only presets, to start a custom policy from.
+    pub workspace: leeway_sandbox::Files,
+    pub read_only: leeway_sandbox::Files,
 }
 
 #[derive(Serialize)]
@@ -392,6 +404,18 @@ fn patch_entry(entry: &mut serde_json::Map<String, Value>, patch: &serde_json::M
             });
         }
     }
+}
+
+/// A new install (no config.json and no app settings yet) starts with the sandbox on, in the Workspace preset, where it
+/// can start. Existing installs keep running commands as before until the person turns it on in Settings > Sandbox.
+fn sandbox_for_new_installs() {
+    let h = home();
+    if h.join("config.json").exists() || DesktopSettings::path(&h).exists() || leeway_sandbox::backend().is_err() {
+        return;
+    }
+    let mut c = serde_json::Map::new();
+    c.insert("sandbox".into(), serde_json::json!({"enabled": true, "preset": "workspace"}));
+    let _ = write_home_config(&c);
 }
 
 /// `~/.leeway/config.json` as JSON, or an empty object.
@@ -646,6 +670,7 @@ impl Backend {
         let keys = KeyStore::load(&home());
         keys.apply();
         let settings = DesktopSettings::load(&home()).normalized();
+        sandbox_for_new_installs();
         let backend = Backend {
             open: Mutex::new(None),
             next_id: AtomicU64::new(0),
@@ -674,7 +699,10 @@ impl Backend {
     }
 
     pub fn app_info(&self) -> Res<AppInfo> {
-        let s = DesktopSettings::load(&home()).with_spend(&SpendBook::default_book());
+        let mut s = DesktopSettings::load(&home()).with_spend(&SpendBook::default_book());
+        let home_config = read_home_config().unwrap_or_default();
+        let sandbox_set = home_config.contains_key("sandbox");
+        s.sandbox = home_config.get("sandbox").map(|v| serde_json::from_value(v.clone()).unwrap_or_default());
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
@@ -765,6 +793,12 @@ impl Backend {
             keys: key_status,
             chatgpt: account_info(self.signing_in.load(Ordering::SeqCst)),
             mcp: mcp_info(&mcp_servers(&cfg, &cwd), self.mcp_signing_in.lock().map_err(err)?.as_deref()),
+            sandbox: SandboxInfo {
+                status: leeway_sandbox::status(),
+                set: sandbox_set,
+                workspace: leeway_sandbox::Files::workspace(),
+                read_only: leeway_sandbox::Files::read_only(),
+            },
         })
     }
 
@@ -792,6 +826,15 @@ impl Backend {
         // cost" has moved there.
         SpendBook::default_book().save_limits(&s.spend).map_err(err)?;
         s.max_cost_usd = None;
+        // The sandbox goes to config.json, where sessions, scheduled runs and the CLI read it before each command.
+        if let Some(policy) = s.sandbox.take() {
+            let mut c = read_home_config()?;
+            let v = serde_json::to_value(&policy).map_err(err)?;
+            if c.get("sandbox") != Some(&v) {
+                c.insert("sandbox".into(), v);
+                write_home_config(&c)?;
+            }
+        }
         s.save(&home()).map_err(err)?;
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);

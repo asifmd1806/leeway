@@ -602,3 +602,54 @@ fn ask_and_bypass_modes() {
     assert!(results(&p)[0].starts_with("hi\n"));
     assert!(gate.asked.lock().unwrap().is_empty());
 }
+
+fn sandboxed(mode: leeway_core::permission::Mode, script: Vec<Result<leeway_core::Response, ProviderError>>)
+    -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
+    let f = fixture();
+    let cfg = json!({"status_line": false, "sandbox": {"enabled": true, "preset": "custom", "filesystem": {"write": ["{workdir}", "{session_tmp}"]}}});
+    let cfg = Config::layered(&[cfg]).unwrap();
+    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
+    let provider = ScriptedProvider::new(script);
+    let gate = std::sync::Arc::new(TestGate { mode, asked: Default::default() });
+    let mut reg = Registry::core(&cfg, &f.work);
+    reg.set_gate(gate.clone());
+    let a = Agent::with_provider(cfg, session, reg, Box::new(provider.clone())).unwrap();
+    (f, a, provider, gate)
+}
+
+#[test]
+fn the_sandbox_keeps_writes_in_the_session_folders_and_escapes_need_the_person() {
+    use leeway_core::permission::Mode;
+    if leeway_core::sandbox::sb::backend().is_err() {
+        return;
+    }
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("x.txt");
+    let escape = json!({"command": "echo hi", "description": "test", "outside_sandbox": true});
+    let (f, mut a, p, gate) = sandboxed(Mode::Bypass, vec![
+        call("c1", "bash", bash("echo a > in.txt")),
+        call("c2", "bash", bash(&format!("echo b > {}", target.display()))),
+        call("c3", "bash", escape.clone()),
+        reply("ok"),
+    ]);
+    a.run("x").unwrap();
+    let r = results(&p);
+    assert!(r[0].starts_with("[exit 0"), "{r:?}");
+    assert!(f.work.join("in.txt").is_file());
+    assert!(r[1].contains("[sandbox] blocked: write to"), "{r:?}");
+    assert!(!target.exists());
+    // Bypass keeps the sandbox: a command can't leave it, and nobody is asked.
+    assert!(r[2].starts_with("bash: not run: commands can't leave the sandbox"), "{r:?}");
+    assert!(gate.asked.lock().unwrap().is_empty());
+    let first = &p.requests()[0];
+    let context = format!("{first:?}");
+    assert!(context.contains("sandbox: "), "the model is told about the sandbox");
+
+    // In the other modes the person decides about leaving it, without the Auto check.
+    let (_f, mut a, p, gate) = sandboxed(Mode::Auto, vec![call("c1", "bash", escape), reply("ok")]);
+    a.run("x").unwrap();
+    assert_eq!(results(&p)[0], "bash: not run: the person declined");
+    let asked = gate.asked.lock().unwrap();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].1.as_deref().unwrap().contains("outside the sandbox"), "{asked:?}");
+}

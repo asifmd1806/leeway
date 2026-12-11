@@ -31,6 +31,7 @@ pub mod plugin;
 pub mod project;
 pub mod provider;
 pub mod review;
+pub mod sandbox;
 pub mod session;
 pub mod shellenv;
 pub mod skills;

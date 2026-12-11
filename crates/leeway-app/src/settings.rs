@@ -43,6 +43,11 @@ pub struct DesktopSettings {
     /// once set here, even to nothing, it replaces them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_tiers: Option<leeway_core::catalog::ModelTiers>,
+    /// The sandbox commands run in (Settings > Sandbox). It lives in config.json's `sandbox`, where every session,
+    /// scheduled run and the CLI read it; this mirrors it for the window. None: config.json has none, and the window
+    /// left it alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<leeway_sandbox::Policy>,
 }
 
 /// Choices about sessions: how much of one the chat shows, how wide it is, whether the app suggests the next

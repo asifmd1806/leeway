@@ -148,6 +148,8 @@ enum Cmd {
         #[command(subcommand)]
         action: Option<SectionCmd>,
     },
+    /// The sandbox commands run in: whether it can start here, the policy in force, and a quick check that it holds.
+    Sandbox,
     /// The skills a session started here is told about.
     Skills,
     /// Plugins: compiled in, plugin folders, and those installed from marketplaces.
@@ -711,6 +713,10 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 }
             }
             return Ok(0);
+        }
+        Some(Cmd::Sandbox) => {
+            let cfg = new_config(&cli)?;
+            return sandbox_cmd(&cfg);
         }
         Some(Cmd::Skills) => {
             let cfg = new_config(&cli)?;
@@ -1323,4 +1329,54 @@ mod tests {
         assert!(!registry(&cfg, tmp.path(), &[]).unwrap().tools().iter().any(|t| t.spec().name == "tix_list"));
         assert_eq!(mcp_servers(&cfg, tmp.path(), &[]).len(), 1);
     }
+}
+
+/// `leeway sandbox`: what enforces the sandbox here, the policy in force, and a check that a command in it can change
+/// its working folder but not a file in the home folder.
+fn sandbox_cmd(cfg: &Config) -> anyhow::Result<i32> {
+    use leeway_core::sandbox::sb;
+    let status = sb::status();
+    let policy = leeway_core::sandbox::policy(cfg).effective();
+    if status.available {
+        println!("Sandbox: {} works here.", status.label);
+    } else {
+        println!("Sandbox: can't start here: {}", status.label);
+        if let Some(fix) = &status.fix {
+            println!("  {fix}");
+        }
+    }
+    if policy.enabled {
+        println!("Policy: on, {}. {}", policy.preset.label(), policy.summary());
+    } else {
+        println!("Policy: off (turn it on in Settings > Sandbox, or \"sandbox\": {{\"enabled\": true}} in config.json).");
+    }
+    let Ok(backend) = sb::backend() else { return Ok(1) };
+    let tmp = std::env::temp_dir().join(format!("leeway-sandbox-check-{}", std::process::id()));
+    let work = tmp.join("work");
+    std::fs::create_dir_all(&work)?;
+    let check = sb::Policy { enabled: true, ..policy.clone() }.effective();
+    let check = if check.preset == sb::Preset::ReadOnly { sb::Policy { enabled: true, ..Default::default() } } else { check };
+    let vars = leeway_core::sandbox::vars(cfg, &work, &tmp.join("session"), &Default::default());
+    let resolved = vars.resolve(&check);
+    let home = vars.home.clone();
+    let probe = home.join(format!(".leeway-sandbox-check-{}", std::process::id()));
+    let run = |script: &str| {
+        resolved
+            .command(backend, "/bin/sh", ["-c", script])
+            .current_dir(&work)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+    let inside = run("echo ok > inside.txt") && work.join("inside.txt").is_file();
+    let outside = run(&format!("echo no > '{}'", probe.display()));
+    let leaked = probe.exists();
+    let _ = std::fs::remove_file(&probe);
+    let _ = std::fs::remove_dir_all(&tmp);
+    println!("Check: {} the working folder; {} a file in the home folder.",
+        if inside { "can change" } else { "CAN'T change" },
+        if outside || leaked { "CAN change" } else { "can't change" });
+    Ok(if inside && !outside && !leaked { 0 } else { 1 })
 }

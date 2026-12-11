@@ -4,8 +4,9 @@ Leeway runs whatever commands the model decides to run. Read this before pointin
 
 ## What Leeway does not do
 
-- **No sandbox.** Commands run with your user's permissions, in the working directory, through `bash -lc`. They can
-  read and change anything your user can, and reach the network.
+- **No sandbox unless it's on.** With the [sandbox](#the-sandbox) off, commands run with your user's permissions, in
+  the working directory, through `bash -lc`. They can read and change anything your user can, and reach the network.
+  New installs of the desktop app turn it on; the CLI and older installs leave it off until you turn it on.
 - **No command filtering by default.** Nothing checks a command before it runs unless you add a hook.
 
 Run Leeway in a container or VM when the task, the repository or the files the model will read are not trusted. A
@@ -37,6 +38,39 @@ repository's `AGENTS.md`, skills and file contents all reach the model, and any 
   Plugin folders and MCP servers run programs; enable only those you trust.
 - **Review afterwards.** `log/journal.jsonl` records every model call and tool call, and `log/outputs/` keeps every
   command's full output (see [Sessions](sessions.md)).
+
+## The sandbox
+
+With the sandbox on (Settings › Sandbox, or `"sandbox"` in `config.json`: see
+[Configuration](configuration.md#sandbox)), the programs the model starts run inside one: bash commands, plugin
+command tools and the Dev workbench's test runner. On macOS it is Seatbelt (`sandbox-exec`); on Linux it is
+[bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`), which you may need to install (`apt install
+bubblewrap`, `dnf install bubblewrap`, `pacman -S bubblewrap`). Windows has none yet; run Leeway in WSL for one.
+`leeway sandbox` shows whether it can start, the policy in force and a quick check that it holds.
+
+- **Files.** Commands can read everything your user can except the hidden secrets (`~/.ssh`, cloud and registry
+  credentials, Leeway's saved keys and sign-ins), which read as empty or missing. They can change only the folders
+  the policy lists: in the Workspace preset, the working folder, the project's source folders, the session's
+  temporary folder (`$TMPDIR`), the system's temporary folder, package caches and the memory folder. Inside those,
+  git hooks and `.git/config`, `.leeway`, Leeway's own folder and your shell's startup files stay read-only.
+- **Network.** On or off. Off (the Read-only preset) cuts commands off from the internet and your local network; on
+  macOS they can still reach the session's MCP code-mode endpoint, on Linux not yet. An allowlist of sites is not
+  there yet.
+- **Environment.** In the sandbox, commands don't get variables whose names hold `KEY`, `SECRET`, `TOKEN` or
+  `PASSWORD`, unless `shell_environment_policy` says otherwise.
+- **Blocked commands.** When the sandbox stops a write or a network call, the command's output ends with
+  `[sandbox] blocked:` lines saying what was stopped, the app marks the call "blocked by the sandbox", and the
+  session's journal records a `sandbox_blocked` event.
+- **Leaving it.** The model can ask to run one command outside the sandbox (`outside_sandbox: true`). You are asked
+  every time, in any permission mode but Bypass, which never lets a command out; with nobody to ask (the CLI,
+  scheduled runs) the command is refused. Set "Leaving the sandbox" to Never to refuse every such request.
+- **When it can't start.** With the sandbox on but nothing here to enforce it, the app asks once per session whether
+  to run commands without it; Bypass, the CLI and scheduled runs refuse them. "If it can't start" set to Don't run
+  commands refuses them everywhere.
+
+What it doesn't cover: MCP servers and hooks (programs Leeway starts itself, not the model), the terminal you type
+in, and what a command can read (everything but the secrets). Treat it as a guard against mistakes and a check on
+a model that goes astray, not as a wall around hostile code: for that, use a container or a VM.
 
 ## Where keys are kept
 

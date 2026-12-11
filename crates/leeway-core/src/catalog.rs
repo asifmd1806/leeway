@@ -755,6 +755,8 @@ pub fn subagent_config(parent: &Config, choice: &TierChoice) -> Config {
     c.subagents = false;
     c.threads = false;
     c.plan = false;
+    c.artifacts = false;
+    c.artifacts_auto = false;
     c.compaction = parent.compaction.clone();
     c
 }

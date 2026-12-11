@@ -1,0 +1,59 @@
+# Artifacts
+
+An **artifact** is a file the agent made or kept in a chat that you can look at: a screenshot, an image, a screen
+recording, a sound, a PDF, a page, or any other file it saves for you. Each chat keeps its own artifacts in its folder,
+and the app lists them in the side panel's **Artifacts** view.
+
+## How a file becomes one
+
+- **Picked up**: after each round of tool calls, image, video, audio and PDF files that the calls created or changed
+  in the working folder or the session's `tmp/` folder are kept. Leeway skips hidden folders and build or package
+  folders (`node_modules`, `target`, `dist` and the like), and keeps at most 50 files at a time. The agent is told
+  which files it kept, by id.
+- **Saved**: the agent keeps any file with `artifact_save`, and can give it a title. Saving a file that was picked up
+  gives it the new title.
+
+The same file kept twice is one artifact: its id comes from its contents. Files up to 100 MB are copied into the
+session, so they stay as they were; a bigger file stays where it is and the artifact points at it.
+
+## Agent tools
+
+| Tool | What it does |
+|---|---|
+| `artifact_save` | Keeps a file as an artifact: `path`, and optionally `title` and `kind`. |
+| `artifact_list` | Lists the chat's artifacts, newest first: id, kind, title, size, and an image's size in pixels. |
+| `artifact_read` | Opens artifacts by id. Images are shown to the model (at most 4 at a time, png, jpeg, gif or webp); pages and text files come back as text. |
+
+The tools sit beside the others; a command can write to the session's `tmp/` folder (also `$TMPDIR`) inside the
+[sandbox](sandbox.md). Subagents don't get them, and nothing they make is picked up.
+
+## In the app
+
+- **Chat**: the chat doesn't show kept files, and the artifact tool calls show only in the Verbose view (or while
+  one waits for your approval).
+- **Side panel**: the Artifacts view (in the + menu and the icons on the right) lists this chat's artifacts with a
+  search and a kind filter; each opens in a tab of its own.
+- **Viewer**: images (fit or actual size), video and audio players, PDFs, pages (shown without scripts or anything
+  from the network) and other files. A file the window can't play, and PDFs on Linux, open in your computer's own app
+  with **Open in default app**; **Show in folder** shows the file. The window plays what its engine can: on Linux, MP4
+  video needs the system's video codecs.
+
+The desktop app reads the files through its own `leeway-media` address, which serves only files on a chat's
+artifacts list. The [web app](desktop.md#web-app) serves them under `/media/`, for its own tab only.
+
+## Settings
+
+Settings > Session > Artifacts, for new sessions:
+
+- **Pick up media files automatically** (`artifacts_auto`)
+- **Show images to the agent** (`artifact_images`)
+- **Copy files into the chat up to** a size in MB (`artifact_copy_max_mb`)
+
+Turn the tools off with `"artifacts": false` in `config.json`.
+
+## Files
+
+```
+artifacts/index.json   the list: id, kind, title, where the file came from, size, who made it and when
+artifacts/files/       the copies, as <id>.<ext>
+```

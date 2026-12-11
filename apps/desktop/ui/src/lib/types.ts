@@ -82,6 +82,13 @@ export interface SandboxInfo {
   read_only: SandboxFiles;
 }
 
+// Settings > Session > Artifacts: what new sessions keep of the files the agent makes.
+export interface ArtifactPrefs {
+  auto: boolean; // pick up media files a tool call made
+  copy_max_mb: number; // files up to this size are copied into the session; bigger ones stay where they are
+  images: boolean; // artifact_read shows images to the model
+}
+
 export interface Settings {
   provider?: string | null;
   model?: string | null;
@@ -98,6 +105,7 @@ export interface Settings {
   session?: Partial<SessionPrefs>;
   model_tiers?: Partial<Record<TierName, TierSetting>> | null;
   sandbox?: SandboxPolicy | null;
+  artifacts?: ArtifactPrefs | null;
   [k: string]: unknown;
 }
 
@@ -368,6 +376,26 @@ export interface HistoryEntry {
   output?: string;
 }
 
+// A file kept in a session's artifacts folder: an image, a video, a recording, a PDF, a page or any other file.
+export type ArtifactKind = "image" | "video" | "audio" | "pdf" | "html" | "file";
+
+export interface Artifact {
+  id: string;
+  kind: ArtifactKind;
+  title: string;
+  file?: string; // the copy; missing when the file was too big to copy and `source` is the file
+  source: string;
+  mime: string;
+  size: number;
+  width?: number;
+  height?: number;
+  made_by: { session: string; thread_of?: string | null };
+  turn: number;
+  how: "auto" | "saved" | "you";
+  created: number; // seconds since 1970
+  hash: string;
+}
+
 export interface Opened {
   worker: number;
   session_id?: string | null;
@@ -625,6 +653,7 @@ export type BackendEvent =
       | { kind: "approval_done" }
       | { kind: "report"; reports: HistoryEntry[] }
       | { kind: "plan"; plan: Plan | null }
+      | { kind: "artifacts"; added: Artifact[] }
       | { kind: "note"; text: string; verbose?: boolean }
       | { kind: "retry"; attempt: number; wait_s: number; reason: string }
       | { kind: "transcript_edit"; before: number; after: number }

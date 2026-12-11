@@ -31,6 +31,8 @@ log/result.md        how the last headless run ended: status, summary and evalua
 .state/threads.json  the threads the session started, and how far it has read each (see Threads)
 .state/inbox.jsonl   reports and notes from its threads that the session hasn't taken in yet
 .state/plan.json     the steps the agent keeps with update_plan (see Plans)
+.state/attach.json   images artifact_read showed the model, until the next call takes them
+artifacts/           the chat's artifacts: index.json and copies of the files (see Artifacts)
 .state/checkpoints/  one checkpoint per message you sent, for undo
 .state/snapshots.git a private git store of the working directory's files, for undo
 ```

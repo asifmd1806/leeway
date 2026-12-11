@@ -22,6 +22,7 @@ import { cap, meterText, plural, replyKey } from "../lib/format";
 import type {
   Activity,
   AppInfo,
+  Artifact,
   BackendEvent,
   Bookmark,
   Detail,
@@ -548,6 +549,10 @@ export function onEvent(ev: BackendEvent) {
     case "plan":
       set({ plan: ev.plan && ev.plan.steps.length ? ev.plan : null });
       break;
+    case "artifacts":
+      // Not shown in the chat (ASIF): the side panel's Artifacts view lists them.
+      for (const fn of artifactListeners) fn(ev.added);
+      break;
     case "model":
       showModel(ev.provider, ev.model);
       break;
@@ -628,6 +633,13 @@ export function showOpened(o: Opened) {
   void refreshSpend();
   threadsChanged();
   for (const fn of openListeners) fn(o);
+}
+
+// The artifacts store hears of files kept during a turn.
+const artifactListeners = new Set<(added: Artifact[]) => void>();
+export function onArtifacts(fn: (added: Artifact[]) => void) {
+  artifactListeners.add(fn);
+  return () => void artifactListeners.delete(fn);
 }
 
 const openListeners = new Set<(o: Opened) => void>();

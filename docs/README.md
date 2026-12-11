@@ -10,6 +10,7 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 - [Subagents and model tiers](subagents.md): handing jobs to a fresh session on a fast, standard or deep thinking model
 - [Threads](threads.md): background sessions a session hands work to, which you can open and steer, and which report back
 - [Plans](plan.md): the steps the agent keeps for longer work, shown above the chat and on thread rows
+- [Artifacts](artifacts.md): screenshots, recordings and other files the agent keeps, and the viewer for them
 - [Configuration](configuration.md): `config.json` keys, MCP servers, compaction, memory, the shell environment, hooks, skills
 - [Sessions](sessions.md): the session directory, the editable transcript, undo, the meter, results
 - [Scheduled sessions](scheduled.md): tasks that run on a schedule, with their own instructions, time zone and permission set

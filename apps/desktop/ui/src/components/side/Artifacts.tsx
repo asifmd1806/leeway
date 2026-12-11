@@ -1,0 +1,268 @@
+// The Artifacts view (view "artifacts", the app's own): the images, videos, recordings, PDFs, pages and other files
+// the agent made or kept in this chat, newest first (store/artifacts.ts). Each opens in a tab of its own, in a viewer
+// for its kind (ArtifactView below). The window plays what its engine can; when a file won't play, the viewer offers
+// the computer's own app for it.
+
+import { AppWindow, AudioLines, File, FileText, Film, FolderOpen, ImageIcon, Maximize2, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tip";
+import { cn } from "@/lib/cn";
+import { CAN_OPEN_FOLDERS, IS_MAC, IS_WINDOWS, WEB, mediaUrl } from "@/lib/transport";
+import type { Artifact, ArtifactKind } from "@/lib/types";
+import { useApp } from "@/store/app";
+import { artifactLine, openArtifactOutside, removeArtifact, useArt } from "@/store/artifacts";
+import { openArtifactTab } from "@/store/workbench";
+
+export function kindIcon(kind: ArtifactKind): ReactNode {
+  switch (kind) {
+    case "image":
+      return <ImageIcon />;
+    case "video":
+      return <Film />;
+    case "audio":
+      return <AudioLines />;
+    case "pdf":
+      return <FileText />;
+    case "html":
+      return <AppWindow />;
+    default:
+      return <File />;
+  }
+}
+
+const Note = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <p className={cn("m-0 px-3 py-2 text-[12.5px] text-text-3", className)}>{children}</p>
+);
+
+const KINDS: { id: ArtifactKind | ""; label: string }[] = [
+  { id: "", label: "All kinds" },
+  { id: "image", label: "Images" },
+  { id: "video", label: "Videos" },
+  { id: "audio", label: "Audio" },
+  { id: "pdf", label: "PDFs" },
+  { id: "html", label: "Pages" },
+  { id: "file", label: "Other files" },
+];
+
+export function ArtifactsView() {
+  const list = useArt((s) => s.list);
+  const missing = useArt((s) => s.missing);
+  const loaded = useArt((s) => s.loaded);
+  const session = useArt((s) => s.session);
+  const hasSession = useApp((s) => !!s.sessionId);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<ArtifactKind | "">("");
+  const q = query.trim().toLowerCase();
+  const shown = list.filter((a) => (!kind || a.kind === kind) && (!q || a.title.toLowerCase().includes(q)));
+  const kindsHere = KINDS.filter((k) => !k.id || list.some((a) => a.kind === k.id));
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm border border-border bg-bg px-2 py-1 focus-within:border-border-strong">
+          <Search className="size-3.5 shrink-0 text-text-3" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+            placeholder="Search artifacts"
+            aria-label="Search artifacts"
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-text-3"
+          />
+          {query && (
+            <button type="button" aria-label="Clear" className="text-text-3 hover:text-text" onClick={() => setQuery("")}>
+              <X className="size-3.5" />
+            </button>
+          )}
+        </label>
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as ArtifactKind | "")}
+          aria-label="Kind"
+          className="h-[26px] rounded-sm border border-border bg-bg px-1.5 text-[12px] text-text-2 outline-none focus:border-border-strong"
+        >
+          {kindsHere.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto py-1">
+        {!hasSession ? (
+          <Note>Artifacts show here once the chat is saved.</Note>
+        ) : !loaded ? (
+          <Note>Loading…</Note>
+        ) : !list.length ? (
+          <Note>Images, videos, recordings and other files the agent makes in this chat show here.</Note>
+        ) : !shown.length ? (
+          <Note>No artifacts match.</Note>
+        ) : (
+          <>
+            <h3 className="m-0 px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">This chat</h3>
+            <ul className="m-0 list-none p-0 px-1.5">
+              {shown.map((a) => (
+                <ArtifactRow key={a.id} a={a} session={session || ""} gone={missing.includes(a.id)} />
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ArtifactRow({ a, session, gone }: { a: Artifact; session: string; gone: boolean }) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => openArtifactTab(a.id)}
+        className="flex w-full items-center gap-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2"
+      >
+        <Thumb a={a} session={session} gone={gone} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={cn("truncate text-[13px] text-text", gone && "text-text-3 line-through decoration-text-3/60")}>{a.title}</span>
+          <span className="truncate text-[11.5px] text-text-3">{gone ? "The file is gone" : `${artifactLine(a)} · ${timeText(a.created)}`}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Thumb({ a, session, gone }: { a: Artifact; session: string; gone: boolean }) {
+  const [broken, setBroken] = useState(false);
+  const box = "grid h-[30px] w-10 shrink-0 place-items-center overflow-hidden rounded-[3px] border border-border bg-surface text-text-3 [&>svg]:size-4";
+  if (a.kind === "image" && !gone && !broken)
+    return (
+      <span className={box}>
+        <img src={mediaUrl(session, a.id)} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
+      </span>
+    );
+  return <span className={box}>{kindIcon(a.kind)}</span>;
+}
+
+function timeText(secs: number): string {
+  const d = new Date(secs * 1000);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+// ---- one artifact in a tab ----------------------------------------------------------------------------------------
+
+// A PDF shows in the window on macOS and Windows; Linux's webview has no PDF viewer, so there it opens outside.
+const PDF_INLINE = WEB || IS_MAC || IS_WINDOWS;
+
+export function ArtifactView({ a }: { a: Artifact }) {
+  const session = useArt((s) => s.session) || "";
+  const gone = useArt((s) => s.missing.includes(a.id));
+  const [failed, setFailed] = useState(false);
+  const [fit, setFit] = useState(true);
+  const src = mediaUrl(session, a.id);
+  const outside = (a.kind === "pdf" && !PDF_INLINE) || a.kind === "file" || failed || gone;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[13px] font-medium text-text">{a.title}</span>
+          <span className="truncate text-[11.5px] text-text-3">{artifactLine(a)}</span>
+        </span>
+        {a.kind === "image" && !outside && (
+          <Tip label={fit ? "Actual size" : "Fit"}>
+            <Button variant="ghost" size="act" aria-label={fit ? "Show at actual size" : "Fit to the panel"} onClick={() => setFit(!fit)}>
+              {fit ? <Maximize2 /> : <Minimize2 />}
+            </Button>
+          </Tip>
+        )}
+        {CAN_OPEN_FOLDERS && (
+          <>
+            <Tip label="Open in default app">
+              <Button variant="ghost" size="act" aria-label="Open in default app" onClick={() => void openArtifactOutside(a.id)}>
+                <SquareArrowOutUpRight />
+              </Button>
+            </Tip>
+            <Tip label="Show in folder">
+              <Button variant="ghost" size="act" aria-label="Show in folder" onClick={() => void openArtifactOutside(a.id, true)}>
+                <FolderOpen />
+              </Button>
+            </Tip>
+          </>
+        )}
+        <Tip label="Remove from artifacts">
+          <Button variant="ghost" size="act" aria-label="Remove from artifacts" onClick={() => void removeArtifact(a.id)}>
+            <Trash2 />
+          </Button>
+        </Tip>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto bg-surface">
+        {outside ? (
+          <Outside a={a} gone={gone} failed={failed} />
+        ) : a.kind === "image" ? (
+          <div className={cn("flex min-h-full p-4", fit ? "items-center justify-center" : "items-start justify-start")}>
+            <img
+              src={src}
+              alt={a.title}
+              onError={() => setFailed(true)}
+              className={cn("block rounded-[3px] border border-border bg-bg", fit && "max-h-full max-w-full object-contain")}
+            />
+          </div>
+        ) : a.kind === "video" ? (
+          <div className="flex h-full items-center justify-center p-4">
+            <video src={src} controls preload="metadata" onError={() => setFailed(true)} className="max-h-full max-w-full rounded-[3px] bg-black" />
+          </div>
+        ) : a.kind === "audio" ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
+            <span className="grid size-12 place-items-center rounded-full border border-border bg-bg text-text-3 [&>svg]:size-5">
+              <AudioLines />
+            </span>
+            <audio src={src} controls preload="metadata" onError={() => setFailed(true)} className="w-full max-w-[420px]" />
+          </div>
+        ) : a.kind === "pdf" ? (
+          <iframe src={src} title={a.title} className="block size-full border-0 bg-bg" />
+        ) : (
+          // A page the agent made: no scripts, no forms, nothing from the network (the server's policy says the same).
+          <iframe src={src} title={a.title} sandbox="" referrerPolicy="no-referrer" className="block size-full border-0 bg-white" />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// A file the window can't show: what it is, and the computer's own app for it.
+function Outside({ a, gone, failed }: { a: Artifact; gone: boolean; failed: boolean }) {
+  const why = gone
+    ? "The file is gone from where it was."
+    : failed
+      ? "This window can't play this file."
+      : a.kind === "pdf"
+        ? "PDFs open in your PDF viewer on this system."
+        : null;
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+      <span className="grid size-12 place-items-center rounded-[6px] border border-border bg-bg text-text-3 [&>svg]:size-5">{kindIcon(a.kind)}</span>
+      <div className="flex flex-col gap-0.5">
+        <span className="text-[13px] font-medium text-text [overflow-wrap:anywhere]">{a.title}</span>
+        <span className="text-[12px] text-text-3 [overflow-wrap:anywhere]">{a.source}</span>
+        {why && <span className="mt-1 text-[12px] text-text-2">{why}</span>}
+      </div>
+      {CAN_OPEN_FOLDERS && !gone && (
+        <div className="flex gap-1.5">
+          <Button size="sm" variant="outline" onClick={() => void openArtifactOutside(a.id)}>
+            <SquareArrowOutUpRight />
+            Open in default app
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void openArtifactOutside(a.id, true)}>
+            <FolderOpen />
+            Show in folder
+          </Button>
+        </div>
+      )}
+      {!CAN_OPEN_FOLDERS && !gone && (
+        <a href={mediaUrl(useArt.getState().session || "", a.id)} download={a.title} className="text-[12.5px] text-text underline underline-offset-2">
+          Download
+        </a>
+      )}
+    </div>
+  );
+}

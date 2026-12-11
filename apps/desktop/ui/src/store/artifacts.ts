@@ -1,0 +1,117 @@
+// The open session's artifacts: the images, videos, recordings, PDFs, pages and other files the agent made or kept
+// (leeway-core's artifact.rs). The backend keeps the list in the session's folder (`artifacts/index.json`); the window
+// asks for it when a session opens and adds to it as the agent keeps more during a turn. The side panel's Artifacts
+// view lists them and each opens in a tab of its own (store/workbench.ts, `a:ID`).
+
+import { create } from "zustand";
+import { invoke } from "@/lib/transport";
+import type { Artifact } from "@/lib/types";
+import { onArtifacts, onSessionOpened, useApp } from "./app";
+import { toast } from "./toast";
+
+interface Arts {
+  session: string | null; // the session the list is of
+  list: Artifact[]; // newest first
+  missing: string[]; // ids whose file is gone (a file too big to copy that was moved or deleted)
+  loaded: boolean;
+}
+
+export const useArt = create<Arts>(() => ({ session: null, list: [], missing: [], loaded: false }));
+
+const get = useArt.getState;
+const set = useArt.setState;
+
+let gen = 0;
+
+export async function refreshArtifacts() {
+  const mine = ++gen;
+  const session = useApp.getState().sessionId;
+  if (!session) {
+    set({ session: null, list: [], missing: [], loaded: true });
+    return;
+  }
+  try {
+    const r = await invoke<{ session: string | null; artifacts: Artifact[]; missing: string[] }>("artifacts", { action: "list", args: { session } });
+    if (mine !== gen) return;
+    set({ session: r.session, list: r.artifacts || [], missing: r.missing || [], loaded: true });
+  } catch {
+    if (mine === gen) set({ session, list: [], missing: [], loaded: true });
+  }
+}
+
+// Takes an artifact off the list and deletes Leeway's copy. The file it was made from stays where it was.
+export async function removeArtifact(id: string) {
+  const session = get().session;
+  if (!session) return;
+  try {
+    await invoke("artifacts", { action: "remove", args: { session, id } });
+    set((s) => ({ list: s.list.filter((a) => a.id !== id) }));
+  } catch (e) {
+    toast(String(e), 6000);
+  }
+}
+
+// Opens an artifact's file with the computer's own app for it, or shows it in its folder (`reveal`). Desktop only.
+export async function openArtifactOutside(id: string, reveal = false) {
+  const session = get().session;
+  if (!session) return;
+  try {
+    await invoke("open_artifact", { session, id, reveal });
+  } catch (e) {
+    toast(String(e), 6000);
+  }
+}
+
+export const artifactById = (id: string) => get().list.find((a) => a.id === id);
+
+let started = false;
+export function startArtifacts() {
+  if (started) return;
+  started = true;
+  onSessionOpened(() => {
+    set({ session: null, list: [], missing: [], loaded: false });
+    void refreshArtifacts();
+  });
+  onArtifacts((added) => {
+    const session = useApp.getState().sessionId;
+    if (!session) return;
+    set((s) => {
+      const known = new Set(s.list.map((a) => a.id));
+      const fresh = added.filter((a) => !known.has(a.id));
+      // A file kept again gets its new title (artifact_save renames one the agent picked up).
+      const list = s.list.map((a) => added.find((b) => b.id === a.id) || a);
+      return { session, list: [...fresh.reverse(), ...list] };
+    });
+  });
+  // The first message saves a new session: its artifacts list exists from then on.
+  useApp.subscribe((s, prev) => {
+    if (s.sessionId !== prev.sessionId && s.sessionId && s.sessionId !== get().session) void refreshArtifacts();
+  });
+}
+
+// ---- how an artifact reads ------------------------------------------------------------------------------------------
+
+export function sizeText(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1 << 20) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+  if (n < 1 << 30) return `${(n / (1 << 20)).toFixed(n < 10 * (1 << 20) ? 1 : 0)} MB`;
+  return `${(n / (1 << 30)).toFixed(1)} GB`;
+}
+
+export const KIND_NAME: Record<Artifact["kind"], string> = {
+  image: "Image",
+  video: "Video",
+  audio: "Audio",
+  pdf: "PDF",
+  html: "Page",
+  file: "File",
+};
+
+const HOW: Record<Artifact["how"], string> = { auto: "picked up from a tool", saved: "saved by the agent", you: "added by you" };
+
+export function artifactLine(a: Artifact): string {
+  const parts = [KIND_NAME[a.kind]];
+  if (a.width && a.height) parts.push(`${a.width}×${a.height}`);
+  parts.push(sizeText(a.size), HOW[a.how]);
+  return parts.join(" · ");
+}

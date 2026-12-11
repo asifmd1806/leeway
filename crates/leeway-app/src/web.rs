@@ -8,6 +8,9 @@
 //!   app shows, embedded in the binary (see build.rs).
 //! * `POST /api/<command>`: run a command (see [`Backend::call`]); the body is its arguments as JSON.
 //! * `POST /api/events`: the session's events as a stream (`text/event-stream`), one JSON object per `data:` line.
+//! * `GET /media/<session>/<artifact>`: an artifact's file, for the window's images and players (see
+//!   [`crate::media`]). An image or a player can't send the token in a header, so the page keeps it in a cookie
+//!   ([`MEDIA_COOKIE`]) that only this server's `/media/` addresses get.
 
 use crate::backend::{Backend, BaseRegistry, PluginInfo, Sink};
 use serde_json::{json, Value};
@@ -40,6 +43,14 @@ fn content_type(path: &str) -> &'static str {
         Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
+}
+
+/// The cookie that carries the token to `/media/` addresses.
+pub const MEDIA_COOKIE: &str = "leeway_media";
+
+/// The token from a `Cookie` header, when it holds [`MEDIA_COOKIE`].
+fn media_token(cookie: Option<&str>) -> Option<&str> {
+    cookie?.split(';').filter_map(|c| c.trim().split_once('=')).find(|(k, _)| *k == MEDIA_COOKIE).map(|(_, v)| v)
 }
 
 /// The largest request body accepted.
@@ -147,6 +158,13 @@ impl Server {
         }
         let path = req.path.split(['?', '#']).next().unwrap_or("");
         match (req.method.as_str(), path) {
+            ("GET", p) if p.starts_with("/media/") => {
+                if !media_token(req.header("cookie")).is_some_and(|t| same(t, &self.token)) {
+                    return respond(&mut out, 401, "text/plain", b"missing or wrong token");
+                }
+                let r = crate::media::serve(&leeway_core::session::Session::root(), &p["/media".len()..], req.header("range"));
+                send_media(&mut out, &r)
+            }
             ("GET", p) => match asset(p) {
                 Some((ctype, bytes)) => respond(&mut out, 200, ctype, bytes),
                 None => respond(&mut out, 404, "text/plain", b"not found"),
@@ -240,6 +258,28 @@ fn read_request(r: &mut impl BufRead) -> std::io::Result<Option<Request>> {
     Ok(Some(Request { method, path, headers, body }))
 }
 
+/// An artifact's file: the media server's own headers, and the page may show it in a frame (a PDF).
+fn send_media(out: &mut TcpStream, r: &crate::media::Reply) -> std::io::Result<()> {
+    let reason = match r.status {
+        200 => "OK",
+        206 => "Partial Content",
+        404 => "Not Found",
+        416 => "Range Not Satisfiable",
+        _ => "Internal Server Error",
+    };
+    let mut head = format!("HTTP/1.1 {} {reason}\r\n", r.status);
+    for (k, v) in &r.headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    if r.header("content-length").is_none() {
+        head.push_str(&format!("Content-Length: {}\r\n", r.body.len()));
+    }
+    head.push_str("Referrer-Policy: no-referrer\r\nX-Frame-Options: SAMEORIGIN\r\nConnection: close\r\n\r\n");
+    out.write_all(head.as_bytes())?;
+    out.write_all(&r.body)?;
+    out.flush()
+}
+
 fn respond(out: &mut TcpStream, status: u16, ctype: &str, body: &[u8]) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
@@ -264,6 +304,13 @@ fn respond(out: &mut TcpStream, status: u16, ctype: &str, body: &[u8]) -> std::i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_media_cookie() {
+        assert_eq!(media_token(Some("a=1; leeway_media=abc; b=2")), Some("abc"));
+        assert_eq!(media_token(Some("leeway_mediax=abc")), None);
+        assert_eq!(media_token(None), None);
+    }
 
     #[test]
     fn tokens_compare_whole() {

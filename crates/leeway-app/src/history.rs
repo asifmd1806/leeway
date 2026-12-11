@@ -81,6 +81,9 @@ pub fn entries(items: &[Item]) -> (Vec<Entry>, Option<String>) {
     let mut status = None;
     for it in items {
         match it {
+            Item::User { .. } if !it.is_message() => {
+                out.push(Entry::Note { text: it.text(), verbose: true });
+            }
             Item::User { content } => {
                 let mut text = String::new();
                 let mut images = 0;
@@ -148,7 +151,7 @@ pub fn fork_point(items: &[Item], turn: usize, key: &str) -> Option<usize> {
     let mut hits: Vec<(usize, usize)> = vec![]; // (item index, turn)
     for (i, it) in items.iter().enumerate() {
         match it {
-            Item::User { .. } => seen_users += 1,
+            Item::User { .. } if it.is_message() => seen_users += 1,
             Item::Assistant { text } if leeway_core::hooks::reply_key(text) == key => {
                 hits.push((i, seen_users.saturating_sub(1)));
             }
@@ -156,7 +159,7 @@ pub fn fork_point(items: &[Item], turn: usize, key: &str) -> Option<usize> {
         }
     }
     let (at, _) = hits.iter().rev().find(|(_, t)| *t == turn).or_else(|| hits.last()).copied()?;
-    Some(items[at + 1..].iter().position(|i| matches!(i, Item::User { .. })).map_or(items.len(), |p| at + 1 + p))
+    Some(items[at + 1..].iter().position(|i| i.is_message()).map_or(items.len(), |p| at + 1 + p))
 }
 
 /// Where to cut `items` to fork the conversation just before the person's message number `message` (from 0): the
@@ -169,7 +172,7 @@ pub fn message_point(items: &[Item], message: usize, text: &str) -> Option<usize
     let users: Vec<(usize, String)> = items
         .iter()
         .enumerate()
-        .filter(|(_, i)| matches!(i, Item::User { .. }))
+        .filter(|(_, i)| i.is_message())
         .map(|(i, it)| (i, shown_text(&leeway_core::session::message_text(it))))
         .collect();
     if let Some((i, _)) = users.get(message).filter(|(_, t)| *t == want) {
@@ -199,6 +202,23 @@ fn shown_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn images_shown_to_the_model_are_not_a_message() {
+        use leeway_core::artifact::{IMAGES_NOTE, SAVE};
+        let items = vec![
+            Item::user_text("Take a screenshot"),
+            Item::ToolCall { call_id: "c1".into(), name: SAVE.into(), arguments: r#"{"path":"a.png"}"#.into() },
+            Item::ToolResult { call_id: "c1".into(), output: "Saved artifact abcdef012345 [image] a.png (2 KB)".into() },
+            Item::user_text(format!("{IMAGES_NOTE}:")),
+            Item::Assistant { text: "Done.".into() },
+        ];
+        let (e, _) = entries(&items);
+        assert!(matches!(e[2], Entry::Note { verbose: true, .. }), "shown in Verbose only, not as the person's message");
+        // The reply after the images ends turn 0.
+        let key = leeway_core::hooks::reply_key("Done.");
+        assert_eq!(fork_point(&items, 0, &key), Some(items.len()));
+    }
 
     #[test]
     fn transcript_becomes_chat_entries() {

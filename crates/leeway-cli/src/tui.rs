@@ -258,7 +258,8 @@ impl App {
             Event::TranscriptEdit { before, after, .. } => {
                 self.push(Kind::Info, format!("the model edited its context: {before} -> {after} items"))
             }
-            Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } | Event::Report { .. } | Event::Plan { .. } => {}
+            // Kept files aren't shown in the chat.
+            Event::Artifacts { .. } | Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } | Event::Report { .. } | Event::Plan { .. } => {}
         }
     }
 

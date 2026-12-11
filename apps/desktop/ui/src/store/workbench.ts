@@ -1,16 +1,18 @@
 // The side panel on the right of a session shows views as tabs in its bar. The person opens a view from the + menu in
-// the bar or from the strip of icons down the panel's right edge. Every session has the app's own two, Files and
-// Terminal; a session in a project with a workbench also has that workbench's views (Dev: Git, Tests). A session has
-// one workbench at most: its project picks it, and a chat with no project has none. Most views open once; terminals,
-// open files and file diffs open as many tabs as the person wants. The backend fills a workbench's panel
-// (`workbench_panel`, see the leeway-workbench crate) and the window draws it with one of the views it has: `list`,
-// `markdown` and `structure`. Three views are the app's own and run nothing in the workbench: `files`
-// (store/files.ts) browses the session's files, `terminal` (store/terminal.ts) opens terminals, and `review`
-// (store/compare.ts) is the Git view a workbench can name. Workbench code never runs in the window.
+// the bar or from the strip of icons down the panel's right edge. Every session has the app's own three, Files,
+// Artifacts and Terminal; a session in a project with a workbench also has that workbench's views (Dev: Git, Tests). A
+// session has one workbench at most: its project picks it, and a chat with no project has none. Most views open once;
+// terminals, open files, file diffs and artifacts open as many tabs as the person wants. The backend fills a
+// workbench's panel (`workbench_panel`, see the leeway-workbench crate) and the window draws it with one of the views
+// it has: `list`, `markdown` and `structure`. Four views are the app's own and run nothing in the workbench: `files`
+// (store/files.ts) browses the session's files, `artifacts` (store/artifacts.ts) lists what the agent kept, `terminal`
+// (store/terminal.ts) opens terminals, and `review` (store/compare.ts) is the Git view a workbench can name. Workbench
+// code never runs in the window.
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import type { Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
+import type { Artifact, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
+import { useArt } from "./artifacts";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
 import { closeDoc, openFile, useFiles, type Doc } from "./files";
@@ -25,6 +27,7 @@ export const SHOW_KEY = "leeway-workbench-show";
 //   f:ROOT:PATH        an open file, by its key in store/files.ts
 //   t:ID               a terminal
 //   d:PATH             one file's diff in the Git view's comparison
+//   a:ID               one of the session's artifacts (store/artifacts.ts)
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbench (one at most)
   opened: Opened | null; // the open session as new_session or resume_session returned it
@@ -58,10 +61,11 @@ export const useWb = create<Wb>(() => ({
 const get = useWb.getState;
 const set = useWb.setState;
 
-// Panel and diff tabs are kept for the next session and a reload; files and terminals come back from their stores.
+// Panel, diff and artifact tabs are kept for the next session and a reload (an artifact tab shows only in the session
+// that has it); files and terminals come back from their stores.
 function keep() {
   const { order, active } = get();
-  localStorage.setItem(TABS_KEY, JSON.stringify({ order: order.filter((t) => t.startsWith("p:") || t.startsWith("d:")), active }));
+  localStorage.setItem(TABS_KEY, JSON.stringify({ order: order.filter((t) => t.startsWith("p:") || t.startsWith("d:") || t.startsWith("a:")), active }));
 }
 
 let gen = 0; // bumped when the session changes, so late answers are dropped
@@ -87,12 +91,13 @@ export const APP_BENCH: WorkbenchInfo = {
   title: "Leeway",
   panels: [
     { id: "files", title: "Files", view: "files" },
+    { id: "artifacts", title: "Artifacts", view: "artifacts" },
     { id: "terminal", title: "Terminal", view: "terminal" },
   ],
 };
 const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view }));
 
-// What a session's panel offers: the app's Files and Terminal, then its workbench's views.
+// What a session's panel offers: the app's Files, Artifacts and Terminal, then its workbench's views.
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   return [...appKinds, ...benchKinds(session)];
 }
@@ -118,14 +123,16 @@ export type Tab =
   | { id: string; kind: "panel"; view: ViewKind }
   | { id: string; kind: "file"; doc: Doc }
   | { id: string; kind: "terminal"; term: TerminalInfo }
-  | { id: string; kind: "diff"; path: string };
+  | { id: string; kind: "diff"; path: string }
+  | { id: string; kind: "artifact"; art: Artifact };
 
 // The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
 // terminal the backend still had after a reload).
-export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[]): Tab[] {
+export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[]): Tab[] {
   const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal").map((k) => [k.id, k]));
   const docMap = new Map(docs.map((d) => [`f:${d.key}`, d]));
   const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
+  const artMap = new Map(arts.map((a) => [`a:${a.id}`, a]));
   const git = [...kinds.values()].some((k) => k.view === "review");
   const out: Tab[] = [];
   const seen = new Set<string>();
@@ -134,9 +141,11 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     const view = kinds.get(id);
     const doc = docMap.get(id);
     const term = termMap.get(id);
+    const art = artMap.get(id);
     if (view) out.push({ id, kind: "panel", view });
     else if (doc) out.push({ id, kind: "file", doc });
     else if (term) out.push({ id, kind: "terminal", term });
+    else if (art) out.push({ id, kind: "artifact", art });
     else if (id.startsWith("d:") && git) out.push({ id, kind: "diff", path: id.slice(2) });
     else return;
     seen.add(id);
@@ -154,12 +163,13 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const activeId = useWb((s) => s.active);
   const docs = useFiles((s) => s.docs);
   const terms = useTerm((s) => s.list);
-  const tabs = tabsOf(order, session, docs, terms);
+  const arts = useArt((s) => s.list);
+  const tabs = tabsOf(order, session, docs, terms, arts);
   return { tabs, active: tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
 }
 
 function currentTabs() {
-  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list);
+  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, useArt.getState().list);
 }
 
 function activeTab(): Tab | null {
@@ -209,6 +219,11 @@ export async function openFileTab(root: number, path: string) {
   await openFile(root, path);
   const doc = useFiles.getState().docs.find((d) => d.root === root && d.path === path);
   if (doc) showTab(`f:${doc.key}`);
+}
+
+// Opens one of the session's artifacts in a tab of its own.
+export function openArtifactTab(id: string) {
+  showTab(`a:${id}`);
 }
 
 // Opens one file's diff, in the Git view's current comparison, in a tab of its own.
@@ -277,7 +292,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["files", "review", "terminal"];
+export const APP_VIEWS = ["files", "artifacts", "review", "terminal"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {

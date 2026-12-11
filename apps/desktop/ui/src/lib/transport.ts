@@ -131,3 +131,19 @@ export function invoke<T = unknown>(cmd: string, args?: Args): Promise<T> {
 export function listen(cb: (ev: BackendEvent) => void): Promise<void> {
   return transport.listen(cb);
 }
+
+// The address of one of a session's artifacts, for an image, a player or a frame. The desktop app serves them through
+// its own `leeway-media` scheme (Windows' webview spells it as an http host); the web app's server serves them under
+// /media/, which an image or a player can't send a header to, so the key goes in a cookie only those addresses get.
+let mediaCookie = false;
+export function mediaUrl(session: string, id: string): string {
+  const path = `${encodeURIComponent(session)}/${encodeURIComponent(id)}`;
+  if (WEB) {
+    if (!mediaCookie) {
+      document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict`;
+      mediaCookie = true;
+    }
+    return `/media/${path}`;
+  }
+  return IS_WINDOWS ? `http://leeway-media.localhost/${path}` : `leeway-media://localhost/${path}`;
+}

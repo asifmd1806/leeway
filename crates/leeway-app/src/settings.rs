@@ -59,6 +59,27 @@ pub struct DesktopSettings {
     /// left it alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<leeway_sandbox::Policy>,
+    /// What new sessions keep as artifacts (Settings > Session). None: config.json's own settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<ArtifactPrefs>,
+}
+
+/// What sessions keep as artifacts (see [`leeway_core::artifact`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArtifactPrefs {
+    /// Keep the images, videos, recordings and PDFs that tool calls make, without the model saving them.
+    pub auto: bool,
+    /// Copy files up to this many megabytes into the session's folder; bigger ones are linked where they are.
+    pub copy_max_mb: u64,
+    /// Let the model look at image artifacts.
+    pub images: bool,
+}
+
+impl Default for ArtifactPrefs {
+    fn default() -> ArtifactPrefs {
+        ArtifactPrefs { auto: true, copy_max_mb: 100, images: true }
+    }
 }
 
 /// Choices about sessions: how much of one the chat shows, how wide it is, whether the app suggests the next
@@ -293,6 +314,9 @@ impl DesktopSettings {
         self.plugins.dedup();
         self.appearance = self.appearance.normalized();
         self.session = self.session.normalized();
+        if let Some(a) = &mut self.artifacts {
+            a.copy_max_mb = a.copy_max_mb.min(10_000);
+        }
         self
     }
 
@@ -330,6 +354,11 @@ impl DesktopSettings {
         }
         if let Some(t) = &self.model_tiers {
             put("model_tiers", serde_json::to_value(t).unwrap_or_else(|_| json!({})));
+        }
+        if let Some(a) = &self.artifacts {
+            put("artifacts_auto", json!(a.auto));
+            put("artifact_copy_max_mb", json!(a.copy_max_mb.min(10_000)));
+            put("artifact_images", json!(a.images));
         }
         Value::Object(m)
     }
@@ -442,6 +471,15 @@ pub fn key_status(store: &KeyStore, env_name: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artifact_settings_reach_new_sessions() {
+        assert!(DesktopSettings::default().layer().get("artifacts_auto").is_none());
+        let s = DesktopSettings { artifacts: Some(ArtifactPrefs { auto: false, copy_max_mb: 50_000, images: false }), ..Default::default() }
+            .normalized();
+        let c = leeway_core::Config::layered(&[s.layer()]).unwrap();
+        assert_eq!((c.artifacts_auto, c.artifact_copy_max_mb, c.artifact_images), (false, 10_000, false));
+    }
 
     #[test]
     fn layer_has_only_what_is_set() {

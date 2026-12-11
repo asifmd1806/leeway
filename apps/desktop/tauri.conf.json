@@ -26,8 +26,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",
-      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost ws://localhost:5173"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: leeway-media: http://leeway-media.localhost; media-src leeway-media: http://leeway-media.localhost; frame-src leeway-media: http://leeway-media.localhost; connect-src ipc: http://ipc.localhost",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: leeway-media: http://leeway-media.localhost; media-src leeway-media: http://leeway-media.localhost; frame-src leeway-media: http://leeway-media.localhost; connect-src ipc: http://ipc.localhost ws://localhost:5173"
     }
   },
   "bundle": {

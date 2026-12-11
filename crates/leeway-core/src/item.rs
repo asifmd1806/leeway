@@ -50,6 +50,15 @@ impl Item {
         Item::Note { text: text.into() }
     }
 
+    /// A message from the person (or one the harness sends in their place, such as threads' reports), not the
+    /// images the harness adds for the model after `artifact_read` (see [`crate::artifact::IMAGES_NOTE`]).
+    pub fn is_message(&self) -> bool {
+        match self {
+            Item::User { content } => !matches!(content.first(), Some(Part::Text { text }) if text.starts_with(crate::artifact::IMAGES_NOTE)),
+            _ => false,
+        }
+    }
+
     /// Text of the item, for display and size estimates.
     pub fn text(&self) -> String {
         match self {

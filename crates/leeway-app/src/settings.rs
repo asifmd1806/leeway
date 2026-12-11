@@ -3,7 +3,8 @@
 //! * `desktop.json`: the provider, model and other choices made in the Settings panel. They sit on top of
 //!   `~/.leeway/config.json` when a new session starts, the way flags do in the CLI.
 //! * `desktop-keys.json`: API keys entered in the app, by the name of the environment variable they stand for
-//!   (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`...). Written with owner-only permissions. Keys are handed to the
+//!   (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`...). Encrypted with the key `leeway_secrets` keeps in the system
+//!   keychain (or a passphrase or key file), and owner-only. Keys are handed to the
 //!   providers in memory and never put in the environment, so bash commands the model runs cannot read them.
 
 use serde::{Deserialize, Serialize};
@@ -433,10 +434,13 @@ pub fn key_env_or(provider: &str, api_key_env: Option<&str>, own: Option<&str>) 
     }
 }
 
-/// API keys entered in the app.
+/// API keys entered in the app, kept encrypted (see `leeway_secrets`).
 #[derive(Clone, Debug, Default)]
 pub struct KeyStore {
     keys: BTreeMap<String, String>,
+    /// Why the saved keys couldn't be read. Saving is refused while this is set, so keys that are there but
+    /// unreadable (the keychain said no, the passphrase is missing) are never written over with fewer.
+    pub problem: Option<String>,
 }
 
 impl KeyStore {
@@ -445,33 +449,24 @@ impl KeyStore {
     }
 
     pub fn load(home: &Path) -> KeyStore {
-        let keys = std::fs::read_to_string(Self::path(home))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        KeyStore { keys }
+        let path = Self::path(home);
+        match leeway_secrets::Vault::at(home).read(&path) {
+            Ok(None) => KeyStore::default(),
+            Ok(Some(text)) => match serde_json::from_str(&text) {
+                Ok(keys) => KeyStore { keys, problem: None },
+                Err(e) => KeyStore { keys: BTreeMap::new(), problem: Some(format!("{} is unreadable: {e}", path.display())) },
+            },
+            Err(e) => KeyStore { keys: BTreeMap::new(), problem: Some(e) },
+        }
     }
 
+    /// Write the keys, encrypted and readable by their owner only.
     pub fn save(&self, home: &Path) -> anyhow::Result<()> {
-        std::fs::create_dir_all(home)?;
+        if let Some(p) = &self.problem {
+            anyhow::bail!("saved keys can't be read ({p}), so nothing was saved");
+        }
         let raw = serde_json::to_string_pretty(&self.keys)?;
-        let path = Self::path(home);
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        use std::io::Write;
-        let mut f = opts.open(&path)?;
-        f.write_all(raw.as_bytes())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-        }
-        Ok(())
+        leeway_secrets::Vault::at(home).write(&Self::path(home), &raw).map_err(anyhow::Error::msg)
     }
 
     /// Set (or, with an empty value, remove) the key for `env_name`.
@@ -616,12 +611,20 @@ mod tests {
 
     #[test]
     fn keys_are_private_files() {
+        crate::test_vault_key();
         let home = tempfile::tempdir().unwrap();
         let mut ks = KeyStore::default();
         ks.set("ANTHROPIC_API_KEY", " abc ");
         ks.save(home.path()).unwrap();
         let back = KeyStore::load(home.path());
         assert!(back.has("ANTHROPIC_API_KEY"));
+        // Encrypted on disk.
+        assert!(!std::fs::read_to_string(KeyStore::path(home.path())).unwrap().contains("abc"));
+        // Keys that can't be read are never written over.
+        std::fs::write(KeyStore::path(home.path()), "{\"leeway_secret\":1,\"key_id\":\"x\",\"nonce\":\"\",\"data\":\"\"}").unwrap();
+        let broken = KeyStore::load(home.path());
+        assert!(broken.problem.is_some() && !broken.has("ANTHROPIC_API_KEY"));
+        assert!(broken.save(home.path()).is_err());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

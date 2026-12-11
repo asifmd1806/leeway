@@ -13,6 +13,7 @@ ring.workspace = true
 leeway-core.workspace = true
 leeway-sandbox.workspace = true
 leeway-providers.workspace = true
+leeway-secrets.workspace = true
 leeway-mcp.workspace = true
 leeway-market.workspace = true
 leeway-workbench.workspace = true

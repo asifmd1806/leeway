@@ -8,6 +8,7 @@ members = [
     "crates/leeway-app",
     "crates/leeway-market",
     "crates/leeway-host",
+    "crates/leeway-secrets",
     "crates/leeway-sandbox",
     "crates/leeway-workbench",
     "crates/leeway-workbench-shared",
@@ -27,6 +28,7 @@ default-members = [
     "crates/leeway-app",
     "crates/leeway-market",
     "crates/leeway-host",
+    "crates/leeway-secrets",
     "crates/leeway-sandbox",
     "crates/leeway-workbench",
     "crates/leeway-workbench-shared",
@@ -64,6 +66,7 @@ leeway-mcp = { path = "crates/leeway-mcp" }
 leeway-app = { path = "crates/leeway-app" }
 leeway-market = { path = "crates/leeway-market" }
 leeway-host = { path = "crates/leeway-host", default-features = false }
+leeway-secrets = { path = "crates/leeway-secrets" }
 leeway-sandbox = { path = "crates/leeway-sandbox" }
 leeway-plugin-example = { path = "plugins/leeway-plugin-example" }
 leeway-workbench = { path = "crates/leeway-workbench" }

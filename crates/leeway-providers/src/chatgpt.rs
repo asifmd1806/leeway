@@ -1,6 +1,6 @@
 //! Sign in with ChatGPT: use a ChatGPT plan instead of an API key, through OpenAI's flow for open-source, locally
 //! run apps. `leeway login chatgpt` opens the browser, the person signs in and agrees there, and the tokens are kept
-//! in `~/.leeway/auth/chatgpt.json` (owner-only). The `chatgpt` provider then calls the public Responses API with
+//! in `~/.leeway/auth/chatgpt.json` (encrypted, owner-only). The `chatgpt` provider then calls the public Responses API with
 //! them, renewing the access token as it runs out.
 //!
 //! The flow follows OpenAI's published steps: dynamic client registration on first sign-in (the issued client id is
@@ -116,17 +116,16 @@ pub fn default_path() -> PathBuf {
 
 impl Store {
     pub fn load(path: &Path) -> Result<Store, String> {
-        match std::fs::read_to_string(path) {
-            Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{} is unreadable: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
-            Err(e) => Err(format!("could not read {}: {e}", path.display())),
+        match leeway_secrets::read(path)? {
+            Some(t) => serde_json::from_str(&t).map_err(|e| format!("{} is unreadable: {e}", path.display())),
+            None => Ok(Store::default()),
         }
     }
 
-    /// Write the file atomically, readable by its owner only.
+    /// Write the file atomically and encrypted (see `leeway_secrets`), readable by its owner only.
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        write_private(path, &text)
+        leeway_secrets::write(path, &text)
     }
 
     pub fn active(&self) -> Option<&Account> {
@@ -165,61 +164,7 @@ impl Store {
     }
 }
 
-/// Write `text` to `path` atomically, readable by its owner only (for files that hold credentials).
-pub fn write_private(path: &Path, text: &str) -> Result<(), String> {
-    let dir = path.parent().ok_or("no folder for the credentials file")?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&tmp).map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
-    f.write_all(text.as_bytes())
-        .and_then(|_| f.sync_all())
-        .map_err(|e| format!("could not write {}: {e}", tmp.display()))?;
-    drop(f);
-    std::fs::rename(&tmp, path).map_err(|e| format!("could not replace {}: {e}", path.display()))
-}
-
-/// A lock file that keeps two processes from renewing one rotating refresh token at once.
-pub struct FileLock(PathBuf);
-
-impl FileLock {
-    /// Take the lock at `path`, waiting up to 20 seconds; a lock older than a minute is treated as abandoned.
-    pub fn take(path: PathBuf) -> Result<FileLock, String> {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(_) => return Ok(FileLock(path)),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let stale = std::fs::metadata(&path)
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .and_then(|t| t.elapsed().ok())
-                        .is_some_and(|age| age > Duration::from_secs(60));
-                    if stale {
-                        let _ = std::fs::remove_file(&path);
-                    } else if Instant::now() > deadline {
-                        return Err(format!("{} is held by another Leeway process", path.display()));
-                    } else {
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                }
-                Err(e) => return Err(format!("could not lock {}: {e}", path.display())),
-            }
-        }
-    }
-}
-
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
+pub use leeway_secrets::{write_private, FileLock};
 
 // ------------------------------------------------------------------ helpers
 
@@ -791,6 +736,8 @@ mod tests {
 
     #[test]
     fn store_round_trip_is_private() {
+        // Saved sign-ins are encrypted; a key in the environment keeps the test off the real keychain.
+        std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
         let dir = std::env::temp_dir().join(format!("leeway-chatgpt-store-{}", std::process::id()));
         let path = dir.join("auth").join("chatgpt.json");
         let mut s = Store::default();

@@ -47,6 +47,12 @@ fn save_settings(backend: State<'_, Backend>, settings: DesktopSettings, keys: B
     backend.save_settings(settings, keys)
 }
 
+/// Keep the key to saved keys and sign-ins in the keychain or in a file.
+#[tauri::command]
+fn use_key_store(backend: State<'_, Backend>, mode: String) -> Res<AppInfo> {
+    backend.use_key_store(&mode)
+}
+
 // Arguments keep their snake_case names, as the web app sends them.
 
 /// Sessions, newest first: in a folder or a project, or all of them; archived ones only when asked for.
@@ -658,6 +664,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             save_settings,
+            use_key_store,
             list_sessions,
             session_threads,
             waiting_on_you,

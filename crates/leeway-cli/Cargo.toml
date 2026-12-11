@@ -23,6 +23,7 @@ leeway-plugin-example.workspace = true
 leeway-mcp.workspace = true
 leeway-market.workspace = true
 leeway-app.workspace = true
+leeway-secrets.workspace = true
 leeway-host.workspace = true
 
 [dev-dependencies]

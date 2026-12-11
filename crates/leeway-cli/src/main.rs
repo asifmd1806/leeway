@@ -5,6 +5,7 @@ mod login;
 mod models_cmd;
 mod plugin_cmd;
 mod schedule_cmd;
+mod secrets_cmd;
 mod tools_cmd;
 mod tui;
 
@@ -228,6 +229,11 @@ enum Cmd {
     },
     /// The settings a new session here would get.
     Config,
+    /// The API keys saved in Leeway (encrypted) and where the key that encrypts them is kept.
+    Secrets {
+        #[command(subcommand)]
+        action: Option<secrets_cmd::SecretsCmd>,
+    },
     /// Sign in with a ChatGPT account (to use your plan instead of an API key). Other services say how they sign in.
     Login {
         /// chatgpt (the default), or aws, gcloud, azure, anthropic, google, copilot to see how those sign in.
@@ -711,7 +717,28 @@ fn main() {
 fn run(cli: Cli) -> anyhow::Result<i32> {
     let cwd = std::env::current_dir()?;
     let root = Session::root();
+    // What may run a model or reach a server reads the keys saved in Leeway first (the app's own backend does this
+    // itself in serve and relay).
+    let quiet = matches!(
+        cli.command,
+        Some(
+            Cmd::Secrets { .. }
+                | Cmd::Serve { .. }
+                | Cmd::Relay
+                | Cmd::Sessions { .. }
+                | Cmd::Projects { .. }
+                | Cmd::Sections { .. }
+                | Cmd::Workbench { .. }
+                | Cmd::Plugins
+                | Cmd::Skills
+                | Cmd::Sandbox
+        )
+    );
+    if !quiet {
+        secrets_cmd::load_saved_keys();
+    }
     match &cli.command {
+        Some(Cmd::Secrets { action }) => return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status)),
         Some(Cmd::Sessions { all, limit }) => {
             let rows = Session::list(&root);
             let rows: Vec<_> = rows.into_iter().filter(|(_, m)| *all || m.cwd == cwd).take(*limit).collect();

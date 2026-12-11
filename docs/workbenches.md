@@ -375,7 +375,7 @@ Its projects' sessions connect to alphaXiv's MCP server (`https://api.alphaxiv.o
 reading them and keeping a library. Every alphaXiv tool is offered except publishing a paper. Enter an alphaXiv API
 key once, under **API key** in **Settings > Research**, and every project that picks Research uses it. The link under
 it opens [alphaXiv's MCP page](https://alphaxiv.org/docs/mcp), which says where keys are made (Settings > MCP/API on
-alphaXiv). The key is kept in `~/.leeway/auth/mcp.json` and sent as a Bearer token.
+alphaXiv). The key is kept, encrypted, in `~/.leeway/auth/mcp.json` and sent as a Bearer token.
 
 From the command line, `leeway mcp key alphaxiv` takes a key (from standard input), and `leeway mcp login alphaxiv`
 signs in in the browser instead. Set `LEEWAY_ALPHAXIV_URL` to point the server somewhere else.

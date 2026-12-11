@@ -34,6 +34,7 @@ fn install_use_narrow_and_uninstall() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
+    std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
     let work = tmp.path().join("work");
@@ -189,8 +190,11 @@ fn install_use_narrow_and_uninstall() {
     assert_eq!((s["mcp"][0]["signs_in"].clone(), s["mcp"][0]["signed_in"].clone()), (json!(true), json!(false)));
     let s = ws("key", json!({"workbench": "research", "name": "alphaxiv", "key": "ax-test-key"})).unwrap();
     assert_eq!((s["mcp"][0]["signed_in"].clone(), s["mcp"][0]["api_key"].clone()), (json!(true), json!(true)), "{s}");
+    // The key is kept encrypted, like every saved key and sign-in.
     let auth = std::fs::read_to_string(home.join("auth/mcp.json")).unwrap();
-    assert!(auth.contains("ax-test-key"), "{auth}");
+    assert!(!auth.contains("ax-test-key") && auth.contains("leeway_secret"), "{auth}");
+    let opened = leeway_secrets::Vault::at(&home).read(&home.join("auth/mcp.json")).unwrap().unwrap();
+    assert!(opened.contains("ax-test-key"), "{opened}");
     let s = ws("logout", json!({"workbench": "research", "name": "alphaxiv"})).unwrap();
     assert_eq!(s["mcp"][0]["signed_in"], false, "{s}");
     assert!(s["mcp"][0].get("api_key").is_none(), "{s}");

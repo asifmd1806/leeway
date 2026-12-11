@@ -238,6 +238,8 @@ fn call_echo(c: &leeway_mcp::Connected) -> Result<String, String> {
 
 #[test]
 fn sign_in_use_renew_and_sign_out() {
+    // Saved sign-ins are encrypted; a key in the environment keeps the test off the real keychain.
+    std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("mcp.json");
     leeway_mcp::set_auth_path(Some(path.clone()));

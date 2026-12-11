@@ -259,6 +259,12 @@ fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
     backend.session_activity()
 }
 
+/// What the open session has spent and where it stands against the spend limits, for the header.
+#[tauri::command]
+fn session_spend(backend: State<'_, Backend>) -> Res<leeway_core::spend::SpendReport> {
+    backend.session_spend()
+}
+
 /// The whole text of a file in the open session's memory folder, by its path inside the folder.
 #[tauri::command(rename_all = "snake_case")]
 fn memory_file(backend: State<'_, Backend>, path: String) -> Res<String> {
@@ -571,6 +577,7 @@ fn main() {
             set_permission,
             slash_commands,
             session_activity,
+            session_spend,
             memory_file,
             save_activity_file,
             open_folder,

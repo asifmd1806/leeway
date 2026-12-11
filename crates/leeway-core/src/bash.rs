@@ -259,6 +259,7 @@ mod tests {
             config: cfg,
             cancel: Arc::new(AtomicBool::new(false)),
             env: Default::default(),
+            budget: Default::default(),
         };
         BashTool::default().call(&args, &ctx)
     }
@@ -301,6 +302,7 @@ mod tests {
                 vars: vec![("LEEWAY_TEST_VAR".into(), "here".into())],
                 path: vec![bin.clone()],
             },
+            budget: Default::default(),
         };
         let out = BashTool::default()
             .call(&json!({"command": "echo $LEEWAY_TEST_VAR; echo \"$PATH\" | cut -d: -f1", "description": "x"}), &ctx)
@@ -320,6 +322,7 @@ mod tests {
             config: &cfg,
             cancel: Arc::new(AtomicBool::new(false)),
             env: Default::default(),
+            budget: Default::default(),
         };
         let out = BashTool::default().call(&json!({"command": "echo hi"}), &ctx).unwrap();
         assert!(out.starts_with("hi\n[exit 0, "), "{out}");

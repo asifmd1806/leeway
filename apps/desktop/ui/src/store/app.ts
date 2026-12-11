@@ -32,6 +32,7 @@ import type {
   SessionPrefs,
   SessionRow,
   Settings,
+  SpendReport,
   Theme,
 } from "../lib/types";
 
@@ -146,6 +147,7 @@ export interface AppState {
   right: RightPanel | null; // the panel on the right of the session
   activityOpen: boolean; // the activity drawer over the chat
   activity: Activity | null;
+  spend: SpendReport | null; // the open session's cost against the spend limits (shown only while they're on)
   settings: SettingsPane | null;
   projectDialog: { project: Project | null; section?: string | null } | null;
   palette: boolean;
@@ -198,6 +200,7 @@ export const useApp = create<AppState>(() => ({
   right: savedRight(),
   activityOpen: false,
   activity: null,
+  spend: null,
   settings: null,
   projectDialog: null,
   palette: false,
@@ -468,6 +471,9 @@ export function onEvent(ev: BackendEvent) {
     case "meter":
       addMessage("status", meterText(ev.line), "verbose");
       break;
+    case "spend":
+      set({ spend: ev.spend });
+      break;
     case "session": {
       set({ sessionId: ev.id, title: ev.title || ev.id });
       // A view picked before the first message is kept now that the session exists.
@@ -503,7 +509,8 @@ export function onEvent(ev: BackendEvent) {
       endStream();
       setBusy(false);
       if (!ev.ok) {
-        const what = ev.status === "interrupted" ? "Stopped." : `${ev.status}: ${ev.summary}`;
+        // A spend limit's summary already says which limit and what to do.
+        const what = ev.status === "interrupted" ? "Stopped." : ev.status === "stopped_max_cost" && ev.summary ? ev.summary : `${ev.status}: ${ev.summary}`;
         addMessage(ev.status === "interrupted" ? "note" : "error", what);
       }
       void seenIfViewing().finally(refreshSessions);
@@ -544,6 +551,7 @@ export function showOpened(o: Opened) {
     items: [],
     waiting: null,
     activity: null,
+    spend: null,
     focusInput: s.focusInput + 1,
   }));
   showModel(o.provider, o.model);
@@ -556,6 +564,7 @@ export function showOpened(o: Opened) {
   if (o.session_id) void markSeen(o.session_id).finally(refreshSessions);
   else void refreshSessions();
   void refreshActivity();
+  void refreshSpend();
   for (const fn of openListeners) fn(o);
 }
 
@@ -821,6 +830,17 @@ export async function saveSettings(settings: Settings, keys: Record<string, stri
   applyWidth(info.settings.session);
   if (!info.settings.session?.suggestions) set({ suggestion: null });
   void refreshSessions(); // archiving may have taken some off the list
+  void refreshSpend(); // the header follows new spend limits at once
+}
+
+// The open session's cost against the spend limits in force now (after the limits change, or when it opens).
+export async function refreshSpend() {
+  if (!get().worker) return;
+  try {
+    set({ spend: await invoke<SpendReport>("session_spend") });
+  } catch {
+    /* no session open */
+  }
 }
 
 // The rail button: System, Light, Dark in turn, saved straight away.
@@ -1060,7 +1080,7 @@ export async function pinRow(r: SessionRow) {
 // The open session was deleted: nothing is open any more (the page in the main column stays).
 function closeDeleted() {
   resetStream();
-  set({ sessionId: null, worker: 0, items: [], title: null, projectId: null, busy: false, waiting: null, activity: null });
+  set({ sessionId: null, worker: 0, items: [], title: null, projectId: null, busy: false, waiting: null, activity: null, spend: null });
 }
 
 export async function deleteRow(r: SessionRow) {

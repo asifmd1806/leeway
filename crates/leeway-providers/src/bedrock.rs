@@ -212,7 +212,7 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let u = &v["usage"];
     let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
     let (fresh, read, write) = (n("inputTokens"), n("cacheReadInputTokens"), n("cacheWriteInputTokens"));
-    let usage = Usage { input_tokens: fresh + read + write, cached_tokens: read, cache_write_tokens: write, output_tokens: n("outputTokens") };
+    let usage = Usage { input_tokens: fresh + read + write, cached_tokens: read, cache_write_tokens: write, output_tokens: n("outputTokens"), cost_usd: None };
     let incomplete = (v["stopReason"] == "max_tokens").then(|| "the output token limit was reached".to_string());
     Ok(Response { items, usage, incomplete })
 }

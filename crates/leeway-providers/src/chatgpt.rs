@@ -728,7 +728,11 @@ impl Provider for ChatGpt {
                 Err(ProviderError::Http { status: 401, body: b, .. }) if attempt == 0 && !b.contains("subscription_sharing") => {
                     token = access_token(&self.ep, &self.path, true)?;
                 }
-                r => return r.map_err(plan_error),
+                // Calls on a ChatGPT plan are covered by the plan, so they cost nothing per call.
+                r => return r.map(|mut resp| {
+                    resp.usage.cost_usd = Some(0.0);
+                    resp
+                }).map_err(plan_error),
             }
         }
         unreachable!("the loop returns on its second pass")

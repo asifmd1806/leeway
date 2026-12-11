@@ -127,8 +127,9 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let usage = Usage {
         input_tokens: n(&u["input_tokens"]),
         cached_tokens: n(&u["input_tokens_details"]["cached_tokens"]),
-        cache_write_tokens: 0,
+        cache_write_tokens: n(&u["input_tokens_details"]["cache_write_tokens"]),
         output_tokens: n(&u["output_tokens"]),
+        cost_usd: crate::chat::reported_cost(&u),
     };
     let incomplete = (v.get("status").and_then(Value::as_str) == Some("incomplete"))
         .then(|| v.get("incomplete_details").map(|d| d.to_string()).unwrap_or_else(|| "incomplete".into()));
@@ -258,7 +259,7 @@ mod tests {
         .unwrap();
         assert_eq!(resp.items.len(), 3);
         assert!(matches!(&resp.items[0], Item::Reasoning { data, .. } if data.get("id").is_none()));
-        assert_eq!(resp.usage, Usage { input_tokens: 100, cached_tokens: 40, cache_write_tokens: 0, output_tokens: 7 });
+        assert_eq!(resp.usage, Usage { input_tokens: 100, cached_tokens: 40, cache_write_tokens: 0, output_tokens: 7, cost_usd: None });
         // reasoning from this provider goes back as it came
         assert_eq!(to_input(&resp.items[..1])[0]["encrypted_content"], "xyz");
     }

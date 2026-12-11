@@ -258,7 +258,7 @@ impl App {
             Event::TranscriptEdit { before, after, .. } => {
                 self.push(Kind::Info, format!("the model edited its context: {before} -> {after} items"))
             }
-            Event::Note { .. } | Event::ModelCall { .. } => {}
+            Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } => {}
         }
     }
 

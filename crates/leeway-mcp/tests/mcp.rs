@@ -127,6 +127,7 @@ impl Ctx {
             config: &self.config,
             cancel: self.cancel.clone(),
             env: Default::default(),
+            budget: Default::default(),
         }
     }
 }

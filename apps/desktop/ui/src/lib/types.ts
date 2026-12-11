@@ -30,6 +30,34 @@ export interface SessionPrefs {
   archive_after_days: number;
 }
 
+// Spend limits (Settings › Session): what counts is the backend's spend book, which every session reads.
+export interface SpendLimits {
+  enabled: boolean;
+  session_usd?: number | null;
+  daily_usd?: number | null;
+  warn_percent: number;
+}
+
+// Where the open session stands: what it has spent and against which limits.
+export interface SpendReport {
+  enabled: boolean;
+  session_usd: number;
+  session_cap?: number | null;
+  today_usd: number;
+  daily_cap?: number | null;
+  warn_percent: number;
+  warning: boolean;
+  reached?: "session" | "daily" | null;
+  reported_usd: number;
+  reported_calls: number;
+  unpriced_calls: number;
+  parts: Record<string, number>;
+  input_tokens: number;
+  cached_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+}
+
 export interface Settings {
   provider?: string | null;
   model?: string | null;
@@ -37,6 +65,7 @@ export interface Settings {
   api_key_env?: string | null;
   reasoning_effort?: string | null;
   max_cost_usd?: number | null;
+  spend?: SpendLimits;
   plugins?: string[];
   approve_tools?: boolean;
   permissions?: string | null;
@@ -486,6 +515,7 @@ export type BackendEvent =
       | { kind: "retry"; attempt: number; wait_s: number; reason: string }
       | { kind: "transcript_edit"; before: number; after: number }
       | { kind: "meter"; line: string }
+      | { kind: "spend"; spend: SpendReport }
       | { kind: "session"; id: string; title?: string }
       | { kind: "title"; id: string; title: string }
       | { kind: "history"; entries: HistoryEntry[] }

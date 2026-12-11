@@ -445,6 +445,7 @@ mod tests {
             config: &config,
             cancel: Arc::new(AtomicBool::new(false)),
             env: Default::default(),
+            budget: Default::default(),
         };
         let tool = |n: &str| r.tools().iter().find(|t| t.spec().name == n).unwrap().clone();
         // stdin carries the arguments
@@ -474,6 +475,7 @@ mod tests {
             config: &config,
             cancel: cancel.clone(),
             env: Default::default(),
+            budget: Default::default(),
         };
         let t0 = Instant::now();
         assert_eq!(tools[1].call(&json!({}), &ctx), Err("[killed after 1s timeout]".into()));

@@ -385,7 +385,10 @@ impl Scheduler {
                 title_by: TitleSource::Person,
                 ..session.load_meta()?
             })?;
-            Agent::new(config, session, registry)
+            let mut agent = Agent::new(config, session, registry)?;
+            // Scheduled runs keep to the spend limits too, and their spending counts toward the day's.
+            agent.set_spend_book(leeway_core::spend::SpendBook::default_book());
+            Ok(agent)
         })();
         match started {
             Ok(agent) => Ok((agent, prompt_for(s, &c.trigger, c.due), gate)),

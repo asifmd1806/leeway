@@ -34,6 +34,7 @@ pub mod review;
 pub mod session;
 pub mod shellenv;
 pub mod skills;
+pub mod spend;
 pub mod subagent;
 pub mod suggest;
 pub mod testing;
@@ -47,7 +48,7 @@ pub use config::Config;
 pub use item::{Item, Part};
 pub use plugin::{Plugin, Registry};
 pub use provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
-pub use tool::{Tool, ToolContext, ToolSpec};
+pub use tool::{Budget, Tool, ToolContext, ToolSpec};
 
 /// The default system prompt. `{transcript_path}` and `{image_part}` are filled in when a session starts
 /// (`{tool_names}` too, for prompts that use it).

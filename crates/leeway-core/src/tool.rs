@@ -27,6 +27,21 @@ pub struct ToolContext<'a> {
     /// Variables and PATH entries that programs a tool starts should get (from the registry's environments, such
     /// as MCP code mode's `mcp` command). Tools that run programs apply it with [`ToolEnv::apply`].
     pub env: ToolEnv,
+    /// The session's spending, for tools that call models themselves (subagents): its book and limits, and where
+    /// to leave what they spent so the session counts it.
+    pub budget: Budget,
+}
+
+/// What a tool that makes model calls of its own needs to stay inside the session's spend limits, and to have its
+/// spending counted as the session's.
+#[derive(Clone, Debug, Default)]
+pub struct Budget {
+    /// The person's spend book (limits and daily ledger), when the agent has one.
+    pub book: Option<crate::spend::SpendBook>,
+    /// What the session had spent when the tool started, in USD.
+    pub session_spent: f64,
+    /// Meters of the agents a tool ran; the session adds them to its own after the tool returns.
+    pub spent: Arc<std::sync::Mutex<Vec<crate::meter::Meter>>>,
 }
 
 /// Extra environment for programs that tools start.

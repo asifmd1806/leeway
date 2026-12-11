@@ -378,6 +378,7 @@ mod tests {
                 config: &config,
                 cancel: Arc::new(AtomicBool::new(false)),
                 env: ToolEnv::default(),
+                budget: Default::default(),
             };
             RunTests.call(&args, &ctx)
         };

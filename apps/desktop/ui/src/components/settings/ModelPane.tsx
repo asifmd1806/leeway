@@ -140,13 +140,6 @@ export function ModelPane() {
           <FormSelect<Form> id="m-effort" name="reasoning_effort" className="max-w-[280px]" options={EFFORTS_LONG} />
           <Help>For models that reason before they answer. Higher costs more and takes longer.</Help>
         </Setting>
-        <Setting label="Stop at cost" htmlFor="m-cost">
-          <div className="flex max-w-[280px] items-center gap-2">
-            <span className="text-text-3">$</span>
-            <input id="m-cost" className="field flex-1 text-text" type="number" min="0" step="0.5" placeholder="No limit" {...register("max_cost")} />
-          </div>
-          <Help>A session stops before it spends more than this, in US dollars, where the model's prices are known.</Help>
-        </Setting>
       </div>
 
       <div className="flex flex-col gap-3">

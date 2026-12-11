@@ -34,6 +34,8 @@ pub enum UiEvent {
     Retry { reason: String, wait_s: f64, attempt: u32 },
     TranscriptEdit { before: usize, after: usize },
     Meter { line: String },
+    /// What the session has spent and where it stands against the spend limits (see [`leeway_core::spend`]).
+    Spend { spend: leeway_core::spend::SpendReport },
     /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode).
     Approval { tool: String, args: Value, reason: Option<String> },
     ApprovalDone { allowed: bool },
@@ -72,6 +74,7 @@ impl From<&Event> for UiEvent {
                 UiEvent::Retry { reason: reason.clone(), wait_s: *wait_s, attempt: *attempt }
             }
             Event::TranscriptEdit { before, after, .. } => UiEvent::TranscriptEdit { before: *before, after: *after },
+            Event::Spend { report } => UiEvent::Spend { spend: report.clone() },
         }
     }
 }
@@ -301,8 +304,10 @@ pub fn add_session_info(
 
 fn attach(agent: &mut Agent, shared: &Arc<Shared>) {
     let emit = shared.emit.clone();
+    agent.set_spend_book(leeway_core::spend::SpendBook::default_book());
     agent.set_observer(move |ev| emit(UiEvent::from(ev)));
     *shared.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.cancel_handle());
+    (shared.emit)(UiEvent::Spend { spend: agent.spend_report() });
 }
 
 fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: RegistryFn) {
@@ -447,6 +452,7 @@ fn suggest(a: &mut Agent, shared: &Shared) {
 fn idle(agent: &Option<Agent>, shared: &Shared) {
     if let Some(a) = agent {
         publish_activity(a, shared);
+        (shared.emit)(UiEvent::Spend { spend: a.spend_report() });
     }
     let meter = agent
         .as_ref()

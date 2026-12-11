@@ -885,6 +885,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     let mut reg = registry(&config, &workdir, &cli.plugins)?;
     let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, &config.mcp_mode, cli.json);
     let mut agent = Agent::new(config, session, reg)?;
+    // The spend limits set in the app (Settings › Session) apply here too.
+    agent.set_spend_book(leeway_core::spend::SpendBook::default_book());
     let cancel = agent.cancel_handle();
     let _ = ctrlc::set_handler(move || {
         if cancel.swap(true, Ordering::SeqCst) {
@@ -1006,6 +1008,7 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             Event::Note { text } => json!({"event": "note", "text": text}),
             Event::Retry { reason, wait_s, attempt } => json!({"event": "retry", "reason": reason, "wait_s": wait_s, "attempt": attempt}),
             Event::TranscriptEdit { when, before, after } => json!({"event": "transcript_edit", "when": when, "before": before, "after": after}),
+            Event::Spend { report } => json!({"event": "spend", "report": report}),
         };
         println!("{v}");
         return;
@@ -1084,7 +1087,7 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
         }
         Event::Delta { .. } => {}
         Event::TranscriptEdit { before, after, .. } => eprintln!("[the model edited its context: {before} -> {after} items]"),
-        Event::Note { .. } | Event::ModelCall { .. } => {}
+        Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } => {}
     }
 }
 

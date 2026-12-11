@@ -107,36 +107,117 @@ pub fn cost(p: &Pricing, u: &Usage) -> f64 {
         + u.output_tokens as f64 * output
 }
 
+/// What a session's money went on (the keys of [`Meter::parts`]).
+pub mod kind {
+    /// The model's own turns: the replies and tool calls of the conversation.
+    pub const TURNS: &str = "turns";
+    /// Subagents the session started, with all their calls.
+    pub const SUBAGENTS: &str = "subagents";
+    /// Prompt suggestions (the next message guessed after each turn).
+    pub const SUGGESTIONS: &str = "suggestions";
+    /// Naming the session.
+    pub const TITLES: &str = "titles";
+    /// The Auto-approve mode's check of each tool call.
+    pub const CHECKS: &str = "checks";
+    /// Compaction summaries.
+    pub const COMPACTION: &str = "compaction";
+}
+
 /// Running totals for a session.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Meter {
     pub turn: u64,
     pub input_tokens: u64,
+    /// Input tokens read from the provider's prompt cache (billed at the cached rate).
     pub cached_tokens: u64,
+    /// Input tokens written to the prompt cache (billed at the cache-write rate where the provider charges one).
+    pub cache_write_tokens: u64,
     pub output_tokens: u64,
     pub last_context_tokens: u64,
+    /// Everything spent that is known: the provider's own figure where it reports one, else tokens × prices.
     pub cost_usd: f64,
+    /// Every call's cost is known (none ran on a model without a price that reported no cost).
     pub cost_known: bool,
+    /// The part of `cost_usd` the providers reported themselves; the rest was worked out from prices.
+    pub reported_usd: f64,
+    /// Calls whose cost the provider reported (a ChatGPT plan's report $0).
+    pub reported_calls: u64,
+    /// Calls whose cost is unknown: no reported cost and no price for the model. They are not in `cost_usd`.
+    pub unpriced_calls: u64,
+    /// `cost_usd` split by what it went on (see [`kind`]).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub parts: std::collections::BTreeMap<String, f64>,
     pub tool_calls: u64,
     pub elapsed_s: f64,
 }
 
 impl Meter {
-    pub fn account(&mut self, u: &Usage, pricing: Option<&Pricing>) {
+    /// Count one model call of the conversation. Returns its cost, when known.
+    pub fn account(&mut self, u: &Usage, pricing: Option<&Pricing>) -> Option<f64> {
+        self.charge(kind::TURNS, u, pricing)
+    }
+
+    /// Count one model call made for `what` (see [`kind`]). The cost is the one the API reported, else tokens ×
+    /// `pricing`, else unknown (counted in `unpriced_calls`). Returns it, when known.
+    pub fn charge(&mut self, what: &str, u: &Usage, pricing: Option<&Pricing>) -> Option<f64> {
         self.input_tokens += u.input_tokens;
         self.cached_tokens += u.cached_tokens;
+        self.cache_write_tokens += u.cache_write_tokens;
         self.output_tokens += u.output_tokens;
-        self.last_context_tokens = u.input_tokens + u.output_tokens;
-        match pricing {
-            Some(p) => self.cost_usd += cost(p, u),
-            None => self.cost_known = false,
+        if what == kind::TURNS || what == kind::COMPACTION {
+            self.last_context_tokens = u.input_tokens + u.output_tokens;
+        }
+        let usd = match (u.cost_usd.filter(|c| c.is_finite() && *c >= 0.0), pricing) {
+            (Some(c), _) => {
+                self.reported_usd += c;
+                self.reported_calls += 1;
+                Some(c)
+            }
+            (None, Some(p)) => Some(cost(p, u)),
+            (None, None) => None,
+        };
+        match usd {
+            Some(c) => {
+                self.cost_usd += c;
+                *self.parts.entry(what.to_string()).or_default() += c;
+            }
+            None => {
+                self.cost_known = false;
+                self.unpriced_calls += 1;
+            }
+        }
+        usd
+    }
+
+    /// Add what a subagent spent (its whole meter) to this session's, under [`kind::SUBAGENTS`].
+    pub fn add_subagent(&mut self, child: &Meter) {
+        self.input_tokens += child.input_tokens;
+        self.cached_tokens += child.cached_tokens;
+        self.cache_write_tokens += child.cache_write_tokens;
+        self.output_tokens += child.output_tokens;
+        self.cost_usd += child.cost_usd;
+        self.reported_usd += child.reported_usd;
+        self.reported_calls += child.reported_calls;
+        self.unpriced_calls += child.unpriced_calls;
+        if !child.cost_known {
+            self.cost_known = false;
+        }
+        if child.cost_usd > 0.0 {
+            *self.parts.entry(kind::SUBAGENTS.to_string()).or_default() += child.cost_usd;
         }
     }
 
     /// The line appended to the transcript after every turn.
     pub fn status_line(&self, context_window: Option<u64>, elapsed_s: f64) -> String {
-        let cost = if self.cost_known { format!(" | ${:.2}", self.cost_usd) } else { String::new() };
+        let cost = if self.cost_known {
+            format!(" | ${:.2}", self.cost_usd)
+        } else if self.cost_usd > 0.0 {
+            // Some calls had no known price: what is known, as a floor.
+            format!(" | ${:.2}+", self.cost_usd)
+        } else {
+            String::new()
+        };
         let window = context_window.map(|w| format!(" / {}", group(w))).unwrap_or_default();
         format!(
             "[harness] turn {} | context {}{} tokens | total in {} (cached {}) out {}{} | {:.1} min elapsed",
@@ -175,12 +256,35 @@ mod tests {
         assert_eq!(base_model("openrouter/anthropic/claude-opus-5-5"), "claude-opus-5-5");
         assert_eq!(base_model("gw-gpt-6-astra"), "gpt-6-astra");
         let p = builtin_pricing("claude-opus-5-5").unwrap();
-        let u = Usage { input_tokens: 1_000_000, cached_tokens: 0, cache_write_tokens: 0, output_tokens: 1_000_000 };
+        let u = Usage { input_tokens: 1_000_000, output_tokens: 1_000_000, ..Default::default() };
         assert!((cost(&p, &u) - 24.0).abs() < 1e-9);
         let long = builtin_pricing("gpt-6-astra").unwrap();
-        let u = Usage { input_tokens: 300_000, cached_tokens: 0, cache_write_tokens: 0, output_tokens: 0 };
+        let u = Usage { input_tokens: 300_000, ..Default::default() };
         assert!((cost(&long, &u) - 6.0).abs() < 1e-9);
         assert!(builtin_pricing("my-local-model").is_none());
+    }
+
+    #[test]
+    fn reported_cost_wins_and_caching_is_priced() {
+        let p = builtin_pricing("claude-opus-5-5").unwrap();
+        let mut m = Meter { cost_known: true, ..Default::default() };
+        // 1M input of which 800k read from the cache and 100k written to it: 100k fresh × $4 + 800k × $0.20 +
+        // 100k × $5 = $0.40 + $0.16 + $0.50.
+        let u = Usage { input_tokens: 1_000_000, cached_tokens: 800_000, cache_write_tokens: 100_000, ..Default::default() };
+        assert!((m.account(&u, Some(&p)).unwrap() - 1.06).abs() < 1e-9);
+        // The API's own figure is used over the price.
+        let u = Usage { input_tokens: 1_000_000, cost_usd: Some(0.25), ..Default::default() };
+        assert_eq!(m.charge(kind::SUGGESTIONS, &u, Some(&p)), Some(0.25));
+        // No figure and no price: unknown, and not added.
+        assert_eq!(m.charge(kind::TITLES, &Usage::default(), None), None);
+        assert!((m.cost_usd - 1.31).abs() < 1e-9);
+        assert!((m.reported_usd - 0.25).abs() < 1e-9);
+        assert_eq!((m.cost_known, m.unpriced_calls, m.cache_write_tokens), (false, 1, 100_000));
+        assert!((m.parts[kind::TURNS] - 1.06).abs() < 1e-9);
+        let child = Meter { cost_usd: 0.5, cost_known: true, input_tokens: 10, ..Default::default() };
+        m.add_subagent(&child);
+        assert!((m.cost_usd - 1.81).abs() < 1e-9);
+        assert!((m.parts[kind::SUBAGENTS] - 0.5).abs() < 1e-9);
     }
 
     #[test]

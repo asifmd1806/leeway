@@ -56,5 +56,5 @@ pub fn call(call_id: &str, name: &str, args: serde_json::Value) -> Result<Respon
 }
 
 fn usage() -> Usage {
-    Usage { input_tokens: 1000, cached_tokens: 0, cache_write_tokens: 0, output_tokens: 100 }
+    Usage { input_tokens: 1000, cached_tokens: 0, cache_write_tokens: 0, output_tokens: 100, cost_usd: None }
 }

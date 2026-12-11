@@ -2,6 +2,7 @@ import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkI
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef } from "react";
 import { macLights, ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
+import { SpendMeter } from "@/components/shell/SpendMeter";
 import { usePanelShown } from "@/components/side/SidePanel";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -67,6 +68,7 @@ export function TitleBar() {
           <PageName />
         )}
       </div>
+      {session ? <SpendMeter /> : null}
       {session ? <PanelButtons /> : null}
       {ownWindowButtons() && !panel ? <WindowButtons /> : null}
     </header>

@@ -84,6 +84,32 @@ fn cost_is_counted_for_known_models() {
 }
 
 #[test]
+fn spend_limits_stop_the_session_and_fill_the_day_ledger() {
+    use leeway_core::spend::{Limits, Reached, SpendBook};
+    let f = fixture();
+    let book = SpendBook::new(f.root.join("spend"));
+    // Each call costs $0.006 on this model: the session limit is reached after the second.
+    book.save_limits(&Limits { enabled: true, session_usd: Some(0.01), ..Default::default() }).unwrap();
+    let (mut a, p, _s) = agent(
+        &f,
+        json!({"model": "claude-opus-5-5"}),
+        vec![call("c1", "bash", bash("true")), call("c2", "bash", bash("true")), reply("never")],
+    );
+    a.set_spend_book(book.clone());
+    let (status, why) = a.run("go").unwrap();
+    assert_eq!(status, RunStatus::StoppedMaxCost);
+    assert!(why.contains("spend limit of $0.01"), "{why}");
+    assert_eq!(p.requests().len(), 2);
+    assert_eq!(a.spend_report().reached, Some(Reached::Session));
+    assert!((book.spent_today() - 0.012).abs() < 1e-9);
+    // No suggestion or title is asked for once a limit is reached.
+    assert_eq!(a.suggest_next().unwrap(), None);
+    // Turned off, nothing stops it.
+    book.save_limits(&Limits { enabled: false, session_usd: Some(0.01), ..Default::default() }).unwrap();
+    assert!(a.spend_stop().is_none());
+}
+
+#[test]
 fn model_edits_its_transcript_mid_turn() {
     let f = fixture();
     // The model's command rewrites transcript.json to just the first message plus a summary note.

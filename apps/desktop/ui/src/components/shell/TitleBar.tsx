@@ -1,4 +1,4 @@
-import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Ellipsis, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Ellipsis, GitFork, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef } from "react";
 import { macLights, ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
@@ -14,9 +14,11 @@ import { useWb } from "@/store/workbench";
 import {
   chooseSessionView,
   deleteOpenSession,
+  forkCopy,
   loadBookmarks,
   openBookmark,
   rename,
+  resume,
   toggleActivity,
   toggleArchive,
   togglePin,
@@ -63,6 +65,7 @@ export function TitleBar() {
             )}
             <SessionMenu />
             <SessionBookmarks />
+            <ForkedFrom />
           </>
         ) : (
           <PageName />
@@ -84,6 +87,33 @@ function PageName() {
     return ({ all: "Projects", bookmarks: "Bookmarks", extensions: "Plugins and skills", review: "Review" } as Record<string, string>)[p.kind] || "";
   });
   return <span className="truncate text-[13px] font-semibold text-text-2">{name}</span>;
+}
+
+// For a fork, the session it came from: a quiet link back to it (that session is unchanged by the fork).
+function ForkedFrom() {
+  const parent = useApp((s) => s.parent);
+  if (!parent) return null;
+  const name = parent.title || parent.id;
+  if (!parent.exists)
+    return (
+      <span className="ml-1 flex min-w-0 shrink items-center gap-1 text-[12px] text-text-3">
+        <GitFork className="size-[13px] shrink-0" />
+        <span className="truncate">Forked from a deleted chat</span>
+      </span>
+    );
+  return (
+    <Tip label={`Open the chat this one was forked from: ${name}`}>
+      <button
+        type="button"
+        onClick={() => void resume(parent.id).catch(() => {})}
+        className="ml-1 flex min-w-0 max-w-[260px] shrink items-center gap-1 rounded-sm px-1.5 py-[3px] text-[12px] text-text-3 hover:bg-surface-2 hover:text-text"
+      >
+        <GitFork className="size-[13px] shrink-0" />
+        <span className="shrink-0">Forked from</span>
+        <span className="truncate font-medium text-text-2">{name}</span>
+      </button>
+    </Tip>
+  );
 }
 
 // This session's bookmarked replies: pick one to bring it into view.
@@ -216,6 +246,7 @@ function TitleEdit({ initial }: { initial: string }) {
 
 function SessionMenu() {
   const saved = useApp((s) => !!s.sessionId);
+  const busy = useApp((s) => s.busy);
   const pinned = useApp((s) => s.pinned);
   const archived = useApp((s) => s.archived);
   const def = sessionOf(useApp((s) => s.info?.settings?.session)).transcript;
@@ -237,6 +268,10 @@ function SessionMenu() {
         <MenuItem disabled={!saved} onSelect={() => void togglePin()}>
           {pinned ? <PinOff /> : <Pin />}
           {pinned ? "Unpin" : "Pin"}
+        </MenuItem>
+        <MenuItem disabled={!saved || busy} onSelect={() => void forkCopy().catch(() => {})}>
+          <GitFork />
+          Fork into a new session
         </MenuItem>
         <MenuSep />
         <MenuHeading>Transcript view</MenuHeading>

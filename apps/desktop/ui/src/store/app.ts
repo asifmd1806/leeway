@@ -25,6 +25,7 @@ import type {
   Detail,
   HistoryEntry,
   ModelChoice,
+  ForkParent,
   Opened,
   Deleted,
   Project,
@@ -105,6 +106,7 @@ export interface AppState {
   projectId: string | null;
   workdir: string | null;
   title: string | null;
+  parent: ForkParent | null; // the session the open one was forked from
   pinned: boolean;
   archived: boolean;
   renaming: boolean;
@@ -161,6 +163,7 @@ export const useApp = create<AppState>(() => ({
   projectId: null,
   workdir: null,
   title: null,
+  parent: null,
   pinned: false,
   archived: false,
   renaming: false,
@@ -545,6 +548,7 @@ export function showOpened(o: Opened) {
     renaming: false,
     own: o.view || null,
     title: o.title || o.session_id || "New session",
+    parent: o.forked_from || null,
     models: o.models || [],
     perm: asPerm(o.permission),
     permOwn: false,
@@ -643,6 +647,7 @@ export async function send() {
   if (!text || s.busy || !s.worker) return;
   set({ draft: "", suggestion: null });
   if (text === "/undo" || text === "/compact") return runCommand(text.slice(1) as "undo" | "compact");
+  if (text === "/fork") return void forkCopy().catch(() => set({ draft: text }));
   addMessage("user", text);
   set((st) => ({ scrollDown: st.scrollDown + 1 }));
   setBusy(true);
@@ -1182,6 +1187,29 @@ export async function forkAt(text: string, turn: number) {
   set({ workdirInput: o.workdir });
   showOpened(o);
   toast("Forked into a new session that ends at that reply. The original is unchanged.", 5000);
+}
+
+// Fork just before one of the person's messages (`message` counts them from 0) and put it back in the box, to send it
+// again, changed. The original session is left as it was.
+export async function forkBefore(text: string, message: number) {
+  const s = get();
+  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then fork.");
+  const o = await call<Opened>("fork_before_message", { session_id: s.sessionId, message, text });
+  set({ workdirInput: o.workdir });
+  showOpened(o);
+  set((st) => ({ draft: text, suggestion: null, focusInput: st.focusInput + 1 }));
+  toast("Forked into a new session that ends before your message. Change it and send it; the original is unchanged.", 5000);
+}
+
+// The /fork command: go on in a copy of the whole conversation.
+export async function forkCopy() {
+  const s = get();
+  if (!s.sessionId) return toast("Send a message first: there is nothing to fork yet.");
+  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then fork.");
+  const o = await call<Opened>("fork_copy", { session_id: s.sessionId });
+  set({ workdirInput: o.workdir });
+  showOpened(o);
+  toast("You are in a copy of the session now. The original is unchanged.", 5000);
 }
 
 // Open the bookmark's session and bring its reply into view (the transcript finds it and flashes it).

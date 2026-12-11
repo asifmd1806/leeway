@@ -429,7 +429,7 @@ fn suggestions_on() -> bool {
     leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).normalized().session.suggestions
 }
 
-const HELP: &str = "/status   tokens, cost and time so far\n/context  where the editable transcript is\n/undo     take back your last message and the file changes after it\n/compact  replace older turns with a summary\n/clear    clear the screen (the conversation is kept)\n/exit     quit\nKeys: Enter sends, Ctrl-J new line, Tab uses a suggestion, Esc interrupts, PageUp/PageDown scroll, Up recalls, Ctrl-D quits.";
+pub const HELP: &str = "/status   tokens, cost and time so far\n/context  where the editable transcript is\n/undo     take back your last message and the file changes after it\n/compact  replace older turns with a summary\n/fork     go on in a copy of this session; the original stays as it is\n/fork N   the same, keeping only your first N messages and their replies\n/clear    clear the screen (the conversation is kept)\n/exit     quit\nKeys: Enter sends, Ctrl-J new line, Tab uses a suggestion, Esc interrupts, PageUp/PageDown scroll, Up recalls, Ctrl-D quits.";
 
 /// Run the agent's jobs on this thread until the screen goes away.
 fn worker(mut agent: Agent, jobs: Receiver<Job>, out: Sender<Msg>) {
@@ -487,12 +487,15 @@ fn restore() {
     let _ = execute!(std::io::stdout(), event::DisableBracketedPaste, terminal::LeaveAlternateScreen);
 }
 
-/// Run the full-screen interface until the person quits.
-pub fn run(agent: Agent) -> anyhow::Result<i32> {
+/// Run the full-screen interface until the person quits, or forks the session (the caller then opens the fork).
+/// `draft` starts in the message box.
+pub fn run(agent: Agent, draft: Option<String>) -> anyhow::Result<crate::Next> {
     let title = format!("{} on {}", agent.config.model, agent.config.provider);
     let status = agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s);
     let session = agent.meta.session_id.clone();
     let transcript = agent.session.transcript_path();
+    let this = agent.session.clone();
+    let forked = crate::forked_note(&agent);
     let workdir = agent.workdir().display().to_string();
     let cancel: Arc<AtomicBool> = agent.cancel_handle();
     let mut app = App::new(title, status);
@@ -509,6 +512,14 @@ pub fn run(agent: Agent) -> anyhow::Result<i32> {
         }
     }
     app.push(Kind::Info, format!("leeway {} | session {session} | {workdir}\n/help for commands", leeway_core::VERSION));
+    if let Some(note) = forked {
+        app.push(Kind::Info, note);
+    }
+    if let Some(text) = draft {
+        app.push(Kind::Info, "The fork ends before this message; it is in the box to change and send.");
+        app.cursor = text.chars().count();
+        app.input = text;
+    }
 
     let (job_tx, job_rx) = mpsc::channel::<Job>();
     let (msg_tx, msg_rx) = mpsc::channel::<Msg>();
@@ -523,7 +534,7 @@ pub fn run(agent: Agent) -> anyhow::Result<i32> {
     execute!(std::io::stdout(), terminal::EnterAlternateScreen, event::EnableBracketedPaste)?;
     let mut term = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
 
-    let result = (|| -> anyhow::Result<()> {
+    let result = (|| -> anyhow::Result<crate::Next> {
         loop {
             while let Ok(m) = msg_rx.try_recv() {
                 app.on_msg(m);
@@ -534,13 +545,19 @@ pub fn run(agent: Agent) -> anyhow::Result<i32> {
             }
             match event::read()? {
                 TermEvent::Key(k) => match app.on_key(k) {
-                    Action::Quit => return Ok(()),
+                    Action::Quit => return Ok(crate::Next::Quit(0)),
                     Action::Interrupt => {
                         cancel.store(true, Ordering::SeqCst);
                         app.push(Kind::Info, "interrupting: the current step stops");
                     }
+                    Action::Run(text) if crate::fork_command(&text).is_some() => {
+                        match crate::fork_command(&text).unwrap_or(Ok(None)).map_err(anyhow::Error::msg).and_then(|k| crate::fork(&this, k)) {
+                            Ok((f, next)) => return Ok(crate::Next::Open(f, next)),
+                            Err(e) => app.push(Kind::Failed, format!("fork failed: {e:#}")),
+                        }
+                    }
                     Action::Run(text) => match text.as_str() {
-                        "/exit" | "/quit" => return Ok(()),
+                        "/exit" | "/quit" => return Ok(crate::Next::Quit(0)),
                         "/help" => app.push(Kind::Info, HELP),
                         "/status" => app.push(Kind::Info, app.status.trim_start_matches("[harness] ").to_string()),
                         "/context" => app.push(Kind::Info, transcript.display().to_string()),
@@ -573,7 +590,7 @@ pub fn run(agent: Agent) -> anyhow::Result<i32> {
     cancel.store(true, Ordering::SeqCst);
     drop(job_tx);
     let _ = worker_thread.join();
-    result.map(|_| 0)
+    result
 }
 
 #[cfg(test)]

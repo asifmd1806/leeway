@@ -15,6 +15,8 @@ below print information, sign in, or start a server.
 | `--json` | With `-p`: print every event as one JSON object per line on stdout. |
 | `-c`, `--continue` | Continue the most recent session started in this directory. |
 | `--resume <SESSION>` | Resume a session by id. A unique prefix of the id is enough. |
+| `--fork <SESSION>` | Go on in a copy of a session (by id or a unique prefix), to try another approach; the original stays as it is. Can't be used with `--continue` or `--resume`. See [Sessions](sessions.md#forking). |
+| `--fork-at <N>` | With `--fork`: keep only the session's first N messages and their replies. Interactively, message N+1 goes in the message box, to change and send again. |
 | `--model <MODEL>` | Model name sent to the API. |
 | `--provider <PROVIDER>` | `openai-responses`, `openai-chat`, `anthropic`, `chatgpt`, `bedrock`, `vertex`, `azure-openai`, or one a plugin adds. Without `--model`, the provider's default model is used. See [Providers](providers.md). |
 | `--api-base <API_BASE>` | API base URL, for example `https://openrouter.ai/api/v1` with `--provider openai-chat`. |
@@ -104,6 +106,8 @@ way, the full output of every command is kept in the session's `log/outputs/`.
 | `/context` | The path of the session's editable `transcript.json`. |
 | `/undo` | Take back your last message and everything after it, and restore the files the agent changed since (see [Sessions](sessions.md#undo)). Repeat to go further back. |
 | `/compact` | Replace the older part of the conversation with a summary now (see [Configuration](configuration.md#compaction)). |
+| `/fork` | Go on in a copy of this session; the original stays as it is (see [Sessions](sessions.md#forking)). |
+| `/fork N` | The same, keeping only your first N messages and their replies; your next message goes in the box. |
 | `/clear` | Full-screen view only: clear the screen. The conversation is kept. |
 | `/help` | The list of commands. |
 | `/exit`, `/quit`, Ctrl-D | Quit. |

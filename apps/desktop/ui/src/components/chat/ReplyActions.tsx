@@ -1,11 +1,11 @@
-import { Bookmark, BookmarkCheck, ChevronDown, Copy, FileText, Gauge, GitFork, MessagesSquare, Type } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronDown, Copy, FileText, Gauge, GitFork, MessagesSquare, PencilLine, Type } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago, copyText, markdownToText, ms, plural, replyKey } from "@/lib/format";
 import type { HookStats as Stats } from "@/lib/types";
-import { bookmarkId, call, forkAt, toggleBookmark, useApp } from "@/store/app";
+import { bookmarkId, call, forkAt, forkBefore, toggleBookmark, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 
 const btn = "inline-flex items-center justify-center rounded-sm p-[5px] text-text-3 hover:bg-surface-2 hover:text-text [&_svg]:size-4";
@@ -35,6 +35,28 @@ function Act({ label, onClick, on, pressed, expanded, children, className }: {
         {children}
       </button>
     </Tip>
+  );
+}
+
+// Under each of the person's messages, shown on hover: copy it, or fork the session just before it to send it again,
+// changed (the original session keeps the message and everything after it). Hidden while a turn runs.
+export function MessageActions({ text, number }: { text: string; number: number }) {
+  const busy = useApp((s) => s.busy);
+  const saved = useApp((s) => !!s.sessionId);
+  if (busy || !saved) return null;
+  return (
+    <div
+      role="toolbar"
+      aria-label="Message actions"
+      className="-mr-[5px] mt-1 flex items-center gap-0.5 font-ui text-text-3 opacity-0 transition-opacity focus-within:opacity-100 group-hover/m:opacity-100"
+    >
+      <Act label="Copy the message" onClick={() => void copyText(text).then(() => toast("Copied the message.", 2000))}>
+        <Copy />
+      </Act>
+      <Act label="Edit in a fork: a new session that ends before this message" onClick={() => void forkBefore(text, number).catch(() => {})}>
+        <PencilLine />
+      </Act>
+    </div>
   );
 }
 

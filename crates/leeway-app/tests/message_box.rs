@@ -70,7 +70,7 @@ fn slash_menu_files_and_permission_mode() {
     // The slash menu: Leeway's own commands, then the skills.
     let slash = call("slash_commands", json!({})).unwrap();
     let names: Vec<&str> = slash.as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
-    assert_eq!(names[..2], ["undo", "compact"]);
+    assert_eq!(names[..3], ["undo", "compact", "fork"]);
     let greet = slash.as_array().unwrap().iter().find(|c| c["name"] == "greet").expect("the skill is offered");
     assert_eq!((greet["description"].as_str(), greet["kind"].as_str()), (Some("Say hello nicely"), Some("yours")));
 

@@ -96,13 +96,26 @@ puts it first (the ids are kept in `~/.leeway/projects.json`); the directory is 
 it. A rename sets `title` in `.state/meta.json` with `"title_by": "person"`, and a running session keeps it. The apps
 can also delete a session, which removes its directory. See [The title bar](desktop.md#the-title-bar).
 
-## Forking at a reply
+## Forking
 
-The desktop and web apps can fork a session at any reply still in its context (see
-[Reply actions](desktop.md#reply-actions)). The fork is a new session directory with the same prompt and settings, a
-transcript cut just after that reply's turn, and a copy of its hook stats; its title ends in "(fork)" and its
-journal records where it came from. The original session is not touched. A session that has been compacted can be
-forked only at replies after the summary.
+A fork is a new session that starts from a copy of another one's conversation, to try a different approach without
+losing the first. The fork is a new session directory with the same prompt and settings, the kept part of the
+transcript, and a copy of its hook stats; its title ends in "(fork)", `forked_from` in its `.state/meta.json` names
+the original, and its journal records where it came from. The original session is not touched. The fork's spending
+starts at zero: what was spent before the fork stays with the original, so adding sessions up counts nothing twice.
+
+There are three ways to cut the conversation:
+
+- **At a reply:** the fork keeps everything up to and including that reply's turn (the apps'
+  [Reply actions](desktop.md#reply-actions)).
+- **Before one of your messages:** the fork keeps everything before that message, and the message itself goes back in
+  the message box, to change and send again (the apps' [message actions](desktop.md#message-actions), or
+  `leeway --fork <id> --fork-at <N>` in the [CLI](cli.md#options)). Forking before your first message gives an empty
+  session with the first message in the box.
+- **The whole conversation:** `/fork` in the apps or the CLI, or **Fork into a new session** in the apps' session menu.
+
+A session that has been compacted can be forked only after the summary. The apps list a fork under the session it
+came from, and its title bar links back there (see [The sidebar](desktop.md#the-sidebar)).
 
 Hook stats are written to `log/hooks.jsonl` after every turn, by the CLI, the apps and the editor server alike: a
 line holds the time, the key of the turn's last reply (an FNV-1a hash of its text), the start of your message, and

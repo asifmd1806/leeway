@@ -1,5 +1,5 @@
 //! The actions on a reply, through the backend the windows share: the hook stats of its turn, forking the session at
-//! it, and bookmarks.
+//! it (or before one of the person's messages), and bookmarks.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::hooks::reply_key;
@@ -37,7 +37,7 @@ fn replies_have_stats_forks_and_bookmarks() {
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
 
-    let model = ScriptedProvider::new(vec![reply("First."), reply("Second."), reply("Third, in the fork.")]);
+    let model = ScriptedProvider::new(vec![reply("First."), reply("Second."), reply("Third, in the fork."), reply("Two, again.")]);
     let m = model.clone();
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
@@ -108,6 +108,32 @@ fn replies_have_stats_forks_and_bookmarks() {
     let back = call("resume_session", json!({"id": sid})).unwrap();
     let said: Vec<&str> = back["history"].as_array().unwrap().iter().filter_map(|e| e["text"].as_str()).collect();
     assert!(said.contains(&"Second.") && !said.contains(&"three"), "{said:?}");
+    // The sidebar knows the fork's parent, and the fork's header names it.
+    let rows = call("list_sessions", json!({})).unwrap();
+    let row = rows.as_array().unwrap().iter().find(|r| r["id"] == fork_id.as_str()).unwrap().clone();
+    assert_eq!(row["forked_from"], sid.as_str());
+    let reopened = call("resume_session", json!({"id": fork_id})).unwrap();
+    assert_eq!(reopened["forked_from"]["id"], sid.as_str());
+    assert_eq!(reopened["forked_from"]["exists"], true);
+    assert!(back["forked_from"].is_null());
+
+    // Fork before the second message: the fork holds the first turn and ends before "two", for "two" to be sent again,
+    // changed. The model then sees "one", "First." and the new message.
+    let opened = call("fork_before_message", json!({"session_id": sid, "message": 1, "text": "two"})).unwrap();
+    let said: Vec<&str> = opened["history"].as_array().unwrap().iter().filter_map(|e| e["text"].as_str()).collect();
+    assert!(said.starts_with(&["one", "First."]) && !said.contains(&"two") && !said.contains(&"Second."), "{said:?}");
+    let mut eid = opened["session_id"].as_str().map(str::to_string);
+    call("send_message", json!({"text": "two, changed"})).unwrap();
+    wait_turn(&rx, &mut eid);
+    let last = model.requests().last().unwrap().iter().map(|m| m.text()).collect::<Vec<_>>().join("\n");
+    assert!(last.contains("First.") && last.contains("two, changed") && !last.contains("Second."), "{last}");
+    // /fork: a copy of the whole conversation, titled as a fork, with the original's id as its parent.
+    let copy = call("fork_copy", json!({"session_id": sid})).unwrap();
+    let said: Vec<&str> = copy["history"].as_array().unwrap().iter().filter_map(|e| e["text"].as_str()).collect();
+    assert!(said.contains(&"two") && said.contains(&"Second."), "{said:?}");
+    assert_eq!(copy["forked_from"]["id"], sid.as_str());
+    // A message that isn't in the session can't be forked before, once compaction could have moved it.
+    assert!(call("fork_before_message", json!({"session_id": sid, "message": 7, "text": "never sent"})).is_err());
 
     // A bookmark whose session is gone still lists, marked as missing.
     std::fs::remove_dir_all(leeway_core::session::Session::find_exact(&leeway_core::session::Session::root(), &sid).unwrap().dir.clone()).ok();

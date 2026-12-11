@@ -23,6 +23,8 @@ length, and code in its own font.
   [Picking the model](#picking-the-model).
 - **Reply actions:** under the last reply of each finished turn: copy it, see the turn's hook stats, fork the
   session there, or bookmark it. See [Reply actions](#reply-actions).
+- **Message actions:** under each of your messages, on hover: copy it, or edit it in a fork. See
+  [Message actions](#message-actions).
 - **Projects:** a named place for related sessions, with one working folder and any number of source folders. See
   [Projects](#projects).
 - **Terminals:** shells in tabs of the workbench panel (the Dev workbench opens them), in the session's folder, on this computer or, for a
@@ -113,6 +115,8 @@ The ⋯ button beside the title opens the session's menu:
   by the model's, also when you rename a session while a turn is running.
 - **Pin** or **Unpin:** pinned sessions are listed under Pinned at the top of the sidebar, and the title bar shows the
   pin too.
+- **Fork into a new session:** a copy of the whole conversation to try something else in; the original stays as it
+  is. See [Sessions](sessions.md#forking).
 - **Transcript view:** Normal, Thinking or Verbose for this session; the default from Settings is marked. See
   [Transcript view](#transcript-view).
 - **Archive** or **Bring back:** hides the session from the lists without deleting it; it stays open.
@@ -152,6 +156,18 @@ session and scrolls to the reply; **Copy** copies it; the bin takes the bookmark
 the reply, so it stays readable after the session is archived or deleted (Open is then greyed out).
 
 Bookmarks are kept in `~/.leeway/bookmarks.json`, so the desktop and web apps share them.
+
+## Message actions
+
+Hover one of your messages for two buttons under it (hidden while a turn runs):
+
+- **Copy** copies the message.
+- **Edit in a fork** starts a new session holding the conversation up to just before that message, opens it, and puts
+  the message in the message box, so you can change it and send it again. The original session is unchanged, and the
+  new one is titled "<title> (fork)". A message that compaction has folded into a summary can't be forked before.
+
+To fork the whole conversation instead, pick **Fork into a new session** in the session menu (the ⋯ beside the
+title) or the command palette, or send `/fork`. See [Sessions](sessions.md#forking).
 
 ## Session settings
 
@@ -317,6 +333,11 @@ news; a reply, a stop on a limit or an error is. Opening the chat (or having it 
 seen, and that is kept in the session's folder, so it lasts across restarts and is the same in the desktop app and the
 web app. Clicking the chat that is open, from a page, goes back to it without starting it over, so a running turn
 keeps going.
+
+A fork is listed under the session it came from, slightly indented and marked with a fork icon; the group sits where
+its most recently used session would be. A fork whose original is gone, or isn't in the same list, shows on its own.
+The title bar of a fork says **Forked from** and the original's title; click it to open the original. If the
+original was deleted, it says so.
 
 The + at the top makes a new chat in a folder, a new project or a new section; the ⋯ beside it shows archived chats
 too, or opens the projects page. The search box filters chats and projects by name as you type.

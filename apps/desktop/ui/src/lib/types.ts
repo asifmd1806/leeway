@@ -364,10 +364,8 @@ export interface ModelChoice {
 }
 
 export interface HistoryEntry {
-  kind: "user" | "from_parent" | "report" | "assistant" | "thinking" | "note" | "status" | "tool" | "artifacts";
+  kind: "user" | "from_parent" | "report" | "assistant" | "thinking" | "note" | "status" | "tool";
   text?: string;
-  // Artifacts kept at this point: their ids in the session's artifacts list.
-  ids?: string[];
   // A thread's report: the thread's id, state and title.
   thread?: string;
   state?: string;

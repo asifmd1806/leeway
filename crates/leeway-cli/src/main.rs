@@ -1220,12 +1220,7 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
         }
         Event::Delta { .. } => {}
         Event::TranscriptEdit { before, after, .. } => eprintln!("[the model edited its context: {before} -> {after} items]"),
-        Event::Artifacts { added } => {
-            for a in added {
-                eprintln!("[artifact {}: {}]", a.kind.as_str(), a.title);
-            }
-        }
-        Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } | Event::Report { .. } | Event::Plan { .. } => {}
+        Event::Artifacts { .. } | Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } | Event::Report { .. } | Event::Plan { .. } => {}
     }
 }
 

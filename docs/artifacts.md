@@ -29,7 +29,8 @@ The tools sit beside the others; a command can write to the session's `tmp/` fol
 
 ## In the app
 
-- **Chat**: after the tool calls that kept files, a row of chips, one per artifact. Click one to open it.
+- **Chat**: the chat doesn't show kept files, and the artifact tool calls show only in the Verbose view (or while
+  one waits for your approval).
 - **Side panel**: the Artifacts view (in the + menu and the icons on the right) lists this chat's artifacts with a
   search and a kind filter; each opens in a tab of its own.
 - **Viewer**: images (fit or actual size), video and audio players, PDFs, pages (shown without scripts or anything

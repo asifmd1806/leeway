@@ -87,14 +87,7 @@ export interface ReportItem {
   text: string;
   first: boolean;
 }
-// Files kept as artifacts at this point in the chat, by their ids in the session's artifacts list (store/artifacts.ts).
-export interface ArtifactsItem {
-  id: number;
-  kind: "artifacts";
-  level: "normal";
-  ids: string[];
-}
-export type Item = TextItem | ReasoningItem | ToolItem | ReportItem | ArtifactsItem;
+export type Item = TextItem | ReasoningItem | ToolItem | ReportItem;
 
 export type Page =
   | { kind: "all" }
@@ -333,7 +326,6 @@ function renderHistory(entries: HistoryEntry[]) {
     else if (e.kind === "thinking") push({ kind: "reasoning", text: e.text || "", level: "thinking", live: false });
     else if (e.kind === "note") push({ kind: "note", text: e.text || "", level: e.verbose ? "verbose" : "normal" });
     else if (e.kind === "status") push({ kind: "status", text: meterText(e.text || ""), level: "verbose" });
-    else if (e.kind === "artifacts" && e.ids?.length) push({ kind: "artifacts", level: "normal", ids: e.ids });
     else if (e.kind === "tool")
       push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: true, done: true, waiting: false });
   }
@@ -558,7 +550,7 @@ export function onEvent(ev: BackendEvent) {
       set({ plan: ev.plan && ev.plan.steps.length ? ev.plan : null });
       break;
     case "artifacts":
-      if (ev.added.length) addItem({ kind: "artifacts", level: "normal", ids: ev.added.map((a) => a.id) });
+      // Not shown in the chat (ASIF): the side panel's Artifacts view lists them.
       for (const fn of artifactListeners) fn(ev.added);
       break;
     case "model":

@@ -53,8 +53,10 @@ function describe(s: HostStatus): { text: string; ok: boolean; working: boolean 
   }
 }
 
-function address(h: { user?: string | null; hostname?: string | null; port?: number | null; name: string }) {
-  return `${h.user ? `${h.user}@` : ""}${h.hostname || h.name}${h.port && h.port !== 22 ? `:${h.port}` : ""}`;
+// user@host:port, and the jump host it is reached through, if any.
+function address(h: { user?: string | null; hostname?: string | null; port?: number | null; name: string; proxy_jump?: string | null }) {
+  const at = `${h.user ? `${h.user}@` : ""}${h.hostname || h.name}${h.port && h.port !== 22 ? `:${h.port}` : ""}`;
+  return h.proxy_jump ? `${at} via ${h.proxy_jump}` : at;
 }
 
 async function act(action: string, name: string) {

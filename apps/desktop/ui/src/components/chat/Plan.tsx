@@ -77,7 +77,7 @@ export function PlanCard({ goal, scrolled }: { goal: string | null; scrolled: bo
         <Reveal open={!folded}>
           <div className="flex flex-col gap-3 pb-3">
             {goal && (
-              <div className="rounded-md border border-dashed border-border-strong bg-surface px-3.5 py-2.5 font-chat text-[calc(var(--size-chat)*.95)]">
+              <div className="rounded-md border border-dashed border-border-strong bg-surface px-3.5 py-2.5 font-chat text-chat">
                 <div className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", !wholeBrief && "line-clamp-3")}>
                   <PlainText text={goal.trim()} />
                 </div>

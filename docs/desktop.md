@@ -67,8 +67,9 @@ length, and code in its own font.
   with the mode in Settings > Session. The menu's "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
   takes it.
-- **Appearance:** theme, fonts and sizes for chat text and code, code colors for the light and dark themes, line
-  spacing, and accessibility choices. See [Appearance](#appearance).
+- **Appearance:** light, dark or synced with the computer, a color theme for each, fonts and sizes for chat text,
+  code and the terminal, code colors, line spacing and accessibility, with a live preview. See
+  [Appearance](#appearance).
 - **Commands (Ctrl+K, Cmd+K on a Mac):** type to find any action (new session, undo, compact, stop, transcript
   view, theme, a Settings section, the panels), a recent session, a project, a new chat in a project, or a bookmark.
 
@@ -203,7 +204,7 @@ Settings > Session has the choices about sessions:
 
 ### Spend limit
 
-Tick **Limit what each session spends** in Settings > Session to set:
+Tick **Show each session's cost and stop it at a limit** in Settings > Session to set:
 
 - **Per session:** stop a session when what it has cost reaches this many US dollars. Leave it empty to only see the
   cost.
@@ -276,9 +277,8 @@ files they list.
 ## Workbenches
 
 **Settings > Workbenches** lists the [workbenches](workbenches.md) that ship with Leeway (Dev and Protein) and any
-you have installed, with the tools, skills, panels and MCP servers each adds, the programs it needs and the hosts it
-reaches. None is installed until you install it. Install and Uninstall are on each card, and **Install from a
-folder…** installs your own. Installing one turns it on nowhere: a project picks one installed workbench, or none, in
+you have installed, one line each. None is installed until you install it. Install and Uninstall are on each line;
+`leeway workbench install ./folder` installs your own. Installing one turns it on nowhere: a project picks one installed workbench, or none, in
 its New project dialog (**Workbench**), and the project's sessions get it. The pick can't be changed later: the Edit
 dialog and the project page only show it. A chat with no project gets no workbench, so none of a workbench's tools,
 skills or instructions.
@@ -429,22 +429,27 @@ Settings (Ctrl+, or Cmd+,) lists its sections down the left side and shows the c
 General (Default model, Session (see [Session settings](#session-settings)), Appearance), Models (Providers,
 Subagent models) and Extensions (Plugins (see [Plugins](#plugins)), Workbenches
 (see [Workbenches](#workbenches))). On a narrow window the list shrinks to icons.
-Appearance has:
+Appearance shows its choices on the left and, on the right, a preview of a session (a message, a folded tool row,
+a reply with a heading, a list and code, a terminal and the message box) drawn in the look being picked; its own
+Light and Dark switch shows the other mode without changing the window. It has:
 
-- **Theme:** System (follows the computer's light or dark mode), Light or Dark. The button near the bottom of the
-  rail steps through the three.
+- **Theme:** Mode is Light, Dark or Sync with OS (follows the computer's light or dark mode); the button near the
+  bottom of the rail steps through the three. **Light theme** (Leeway Light, Paper, Mist, Solarized Light) and
+  **Dark theme** (Leeway Dark, Graphite, Midnight, Nord, Solarized Dark) pick the colors for each mode.
 - **Text:** the chat font and size, for messages and the box you type in: Inter (the default), IBM Plex Sans,
   Source Serif, the system's sans-serif or serif, or any font installed on the computer, by name, at 13 to 22 px
   (15 by default). Line spacing: Compact, Normal or Relaxed.
 - **Code:** the code font and size, for code blocks, commands and tool output: JetBrains Mono (the default), IBM
   Plex Mono, the system's monospace, or any installed font, by name, at 11 to 20 px (13 by default). Code colors are
-  chosen separately for the light and the dark theme, each with a sample: Monochrome (shades of grey, the default),
-  Quiet color, Vivid, or High contrast.
-- **Terminal:** terminals take the font, sixteen colors and cursor of the computer's own terminal app (macOS
-  Terminal's SF Mono and Basic colors, Windows Terminal's Cascadia Mono and Campbell colors, or on Linux the
-  desktop's monospace font and GNOME Terminal's colors) on the window's light or dark background, at the code size.
+  chosen separately for light and dark: Monochrome (the theme's own greys, the default), Quiet color, Vivid, or High
+  contrast.
+- **Terminal:** terminals take the sixteen colors and cursor of the computer's own terminal app (macOS Terminal's
+  Basic colors, Windows Terminal's Campbell colors, or on Linux GNOME Terminal's colors) on the theme's background.
   Colors too faint on that background are darkened or lightened until they read (more so with Increase contrast),
-  and the cursor stops blinking with Reduce motion. Two choices:
+  and the cursor stops blinking with Reduce motion. The choices:
+  - **Terminal font:** Terminal default (the system terminal's own font: SF Mono on a Mac, Cascadia Mono on Windows,
+    the desktop's monospace on Linux), Same as code, JetBrains Mono, IBM Plex Mono or any installed font, with a size
+    from 10 to 20 px (13 by default).
   - **Scrollback:** how many lines each terminal keeps to scroll back through: 1,000, 5,000, 10,000 (the default),
     50,000 or 100,000. Open terminals change straight away.
   - **Character set:** the set the terminal reads what programs print in and sends typing in: Unicode (UTF-8, the
@@ -461,7 +466,7 @@ Appearance has:
   slide, folds slide open and shut, pages, settings sections and workbench tabs fade in, and new messages and steps
   ease into the chat once, as they arrive (a streaming reply doesn't move).
 
-Changes show as you make them, with previews in the panel. Save keeps them; Cancel puts the old look back. The
+Changes show as you make them, in the window and the preview. Save keeps them; Cancel puts the old look back. The
 choices are kept in `desktop.json` with the other settings, so the desktop app and `leeway serve` look the same. The
 bundled fonts ship inside both binaries (about 400 KB, Latin characters), so they look the same on every system and
 need no network; text in other scripts falls back to the system's fonts.

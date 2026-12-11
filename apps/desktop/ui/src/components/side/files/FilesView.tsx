@@ -322,7 +322,7 @@ export function FileView({ doc }: { doc: Doc }) {
         {doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
         ) : md && preview ? (
-          <div className="h-full overflow-auto px-4 py-3 text-[13px]">
+          <div className="h-full overflow-auto px-4 py-3 font-chat text-chat leading-[var(--leading)]">
             <Markdown text={doc.draft} />
           </div>
         ) : (

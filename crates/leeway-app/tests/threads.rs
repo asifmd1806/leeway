@@ -1,0 +1,169 @@
+//! Threads in the app: a session starts one, it runs in the background, waits on the person for a tool call, shows in
+//! the waiting list and its session's thread list, can be opened while it runs, and its report wakes the session
+//! that started it, which runs in the background too once the person opened the thread instead.
+
+use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
+use leeway_core::plugin::Registry;
+use leeway_core::provider::{Provider, ProviderError, Request, Response};
+use leeway_core::session::Session;
+use leeway_core::testing::{call, reply, ScriptedProvider};
+use serde_json::{json, Value};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Sends a thread's calls to one script and the other sessions' to another, as the two run at once.
+#[derive(Clone)]
+struct Router {
+    parent: ScriptedProvider,
+    thread: ScriptedProvider,
+}
+
+impl Provider for Router {
+    fn name(&self) -> &str {
+        "scripted"
+    }
+    fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
+        if req.system.contains("You are a thread") {
+            self.thread.complete(req)
+        } else {
+            self.parent.complete(req)
+        }
+    }
+}
+
+/// Events until `done` says stop, or a timeout.
+fn until(rx: &mpsc::Receiver<Value>, what: &str, mut done: impl FnMut(&Value) -> bool) -> Value {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        let ev = rx.recv_timeout(left).unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+        if std::env::var("SHOW").is_ok() {
+            eprintln!("{ev}");
+        }
+        if done(&ev) {
+            return ev;
+        }
+    }
+}
+
+fn eventually(what: &str, mut ok: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(30);
+    while !ok() {
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::env::set_var("LEEWAY_HOME", &home);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+
+    let parent = ScriptedProvider::new(vec![
+        call("p1", "start_thread", json!({"title": "Count the files", "task": "Count the files in the folder."})),
+        reply("I started a thread to count the files."),
+        reply("The thread counted the files."),
+    ]);
+    let thread = ScriptedProvider::new(vec![call("t1", "bash", json!({"command": "echo 3"})), reply("There are 3 files.")]);
+    let router = Router { parent: parent.clone(), thread: thread.clone() };
+    let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
+        let mut r = Registry::core(config, cwd);
+        let m = router.clone();
+        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        Ok(r)
+    });
+    let (tx, rx) = mpsc::channel::<Value>();
+    let tx = Mutex::new(tx);
+    let sink: Sink = Arc::new(move |v| {
+        let _ = tx.lock().unwrap().send(v);
+    });
+    let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let call = |cmd: &str, args: Value| b.call(cmd, args);
+
+    call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
+    let opened = call("new_session", json!({"workdir": work})).unwrap();
+    let parent_worker = opened["worker"].as_u64().unwrap();
+    // Every tool call asks first; the thread takes the session's pick.
+    call("set_permission", json!({"mode": "ask"})).unwrap();
+    call("send_message", json!({"text": "How many files are there?"})).unwrap();
+
+    // The parent asks to start the thread, and the person allows it.
+    let mut pid = None;
+    let ev = until(&rx, "the parent's approval", |e| {
+        if e["kind"] == "session" {
+            pid = e["id"].as_str().map(str::to_string);
+        }
+        e["kind"] == "approval" && e["worker"] == parent_worker
+    });
+    assert_eq!(ev["tool"], "start_thread");
+    assert!(call("answer_approval", json!({"worker": parent_worker, "allow": true})).unwrap().as_bool().unwrap());
+    let pid = pid.expect("the parent's id");
+    // Its turn ends; the thread asks to run its command: it waits on the person, in the background.
+    let (mut ended, mut asked) = (false, None);
+    until(&rx, "the parent's first turn and the thread's approval", |e| {
+        ended |= e["kind"] == "turn_end" && e["worker"] == parent_worker;
+        if e["kind"] == "approval" && e["worker"] != parent_worker {
+            asked = Some(e.clone());
+        }
+        ended && asked.is_some()
+    });
+    let ev = asked.unwrap();
+    assert_eq!(ev["tool"], "bash");
+    let thread_worker = ev["worker"].as_u64().unwrap();
+
+    let waiting = call("waiting_on_you", json!({})).unwrap();
+    let waiting = waiting.as_array().unwrap();
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0]["tool"], "bash");
+    assert_eq!(waiting[0]["what"], "echo 3");
+    assert_eq!(waiting[0]["title"], "Count the files");
+    assert_eq!(waiting[0]["thread_of"]["id"], pid.as_str());
+    let tid = waiting[0]["session"].as_str().unwrap().to_string();
+
+    let listed = call("session_threads", json!({"id": pid})).unwrap();
+    let threads = listed["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 1);
+    assert_eq!(threads[0]["id"], tid.as_str());
+    assert_eq!(threads[0]["state"], "waiting");
+    assert!(listed["parent"].is_null());
+    assert_eq!(call("session_threads", json!({"id": tid})).unwrap()["parent"]["id"], pid.as_str());
+
+    // The sidebar lists the session, not its thread, and says something under it waits.
+    let rows = call("list_sessions", json!({})).unwrap();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["id"], pid.as_str());
+    assert_eq!(rows[0]["threads"], 1);
+    assert_eq!(rows[0]["waiting"], true);
+    assert_eq!(call("list_sessions", json!({"include_threads": true})).unwrap().as_array().unwrap().len(), 2);
+
+    // Opening the thread shows the running worker, with its question.
+    let shown = call("resume_session", json!({"id": tid})).unwrap();
+    assert_eq!(shown["worker"], thread_worker);
+    assert_eq!(shown["busy"], true);
+    assert_eq!(shown["asking"]["tool"], "bash");
+    assert_eq!(shown["thread_of"]["id"], pid.as_str());
+    assert_eq!(shown["permission"], "ask");
+    assert!(call("answer_approval", json!({"worker": thread_worker, "allow": true})).unwrap().as_bool().unwrap());
+    until(&rx, "the thread's turn", |e| e["kind"] == "turn_end" && e["worker"] == thread_worker);
+
+    // Its report wakes the parent, which runs in the background and takes the report in.
+    eventually("the parent's reply to the report", || parent.requests().len() == 3);
+    let seen = parent.requests()[2].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
+    assert!(seen.contains("There are 3 files."), "{seen}");
+    let ps = Session::find_exact(&Session::root(), &pid).unwrap();
+    eventually("the parent to go idle", || !ps.is_running() && ps.load_meta().unwrap().status == "idle");
+    eventually("nothing to wait on", || call("waiting_on_you", json!({})).unwrap().as_array().unwrap().is_empty());
+    let listed = call("session_threads", json!({"id": pid})).unwrap();
+    assert_eq!(listed["threads"][0]["state"], "done");
+    assert_eq!(listed["threads"][0]["last"], "There are 3 files.");
+
+    // Stopping a session with no turn running does nothing.
+    assert_eq!(call("stop_session", json!({"id": pid})).unwrap(), false);
+}

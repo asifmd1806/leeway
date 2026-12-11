@@ -113,6 +113,9 @@ pub mod kind {
     pub const TURNS: &str = "turns";
     /// Subagents the session started, with all their calls.
     pub const SUBAGENTS: &str = "subagents";
+    /// Threads the session started (or, for a thread, the session that started it and its other threads): their
+    /// spending counts against the same limit.
+    pub const THREADS: &str = "threads";
     /// Prompt suggestions (the next message guessed after each turn).
     pub const SUGGESTIONS: &str = "suggestions";
     /// Naming the session.
@@ -192,6 +195,11 @@ impl Meter {
 
     /// Add what a subagent spent (its whole meter) to this session's, under [`kind::SUBAGENTS`].
     pub fn add_subagent(&mut self, child: &Meter) {
+        self.add_child(kind::SUBAGENTS, child);
+    }
+
+    /// Add what another session spent (its whole meter) to this one's, under `part`.
+    pub fn add_child(&mut self, part: &str, child: &Meter) {
         self.input_tokens += child.input_tokens;
         self.cached_tokens += child.cached_tokens;
         self.cache_write_tokens += child.cache_write_tokens;
@@ -204,7 +212,7 @@ impl Meter {
             self.cost_known = false;
         }
         if child.cost_usd > 0.0 {
-            *self.parts.entry(kind::SUBAGENTS.to_string()).or_default() += child.cost_usd;
+            *self.parts.entry(part.to_string()).or_default() += child.cost_usd;
         }
     }
 

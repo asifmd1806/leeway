@@ -1110,6 +1110,7 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             Event::Retry { reason, wait_s, attempt } => json!({"event": "retry", "reason": reason, "wait_s": wait_s, "attempt": attempt}),
             Event::TranscriptEdit { when, before, after } => json!({"event": "transcript_edit", "when": when, "before": before, "after": after}),
             Event::Spend { report } => json!({"event": "spend", "report": report}),
+            Event::Report { text } => json!({"event": "report", "text": text}),
         };
         println!("{v}");
         return;
@@ -1188,7 +1189,7 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
         }
         Event::Delta { .. } => {}
         Event::TranscriptEdit { before, after, .. } => eprintln!("[the model edited its context: {before} -> {after} items]"),
-        Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } => {}
+        Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } | Event::Report { .. } => {}
     }
 }
 

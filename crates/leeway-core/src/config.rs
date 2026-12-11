@@ -100,6 +100,9 @@ pub struct Config {
     pub model_tiers: crate::catalog::ModelTiers,
     /// Give the model the `subagent` tool, which hands a task to a fresh session on a tier's model.
     pub subagents: bool,
+    /// Give the model the thread tools, which hand work to background sessions that report back (see
+    /// [`crate::thread`]). Only where the program running the session hosts threads (the app).
+    pub threads: bool,
     /// Give the model the `review_comments` tool in a git repository, to answer review comments on diffs.
     pub review_comments: bool,
     /// The sandbox the model's commands run in (see [`crate::sandbox`]). The one in Leeway's own config.json is read
@@ -149,6 +152,7 @@ impl Default for Config {
             providers: Map::new(),
             model_tiers: crate::catalog::ModelTiers::default(),
             subagents: true,
+            threads: true,
             review_comments: true,
             sandbox: leeway_sandbox::Policy::default(),
             extra: Map::new(),

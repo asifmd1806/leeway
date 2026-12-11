@@ -1,0 +1,79 @@
+# Threads
+
+A session can hand a piece of work to a **thread**: a session of its own that works in the background while you go on
+talking to the session that started it (its parent). Each time a thread's turn ends, its last reply goes back to the
+parent as a report, and the parent takes it in with a turn of its own. You can open a thread, write to it, approve its
+tool calls and stop it, like any session.
+
+Threads run in the desktop and web apps. The command line and terminal app don't run them, so their sessions don't get
+the thread tools.
+
+## Threads and subagents
+
+Both are sessions that get a job written out and work with the same tools in the same folder. They differ in who waits:
+
+| | Subagent | Thread |
+|-|----------|--------|
+| Runs | inside the parent's turn; the parent waits for it | in the background; the parent goes on |
+| You see it | no | yes: open it, write to it, stop it |
+| Comes back with | its final reply, as the tool's result | a report each time its turn ends, which wakes the parent |
+| Good for | a quick job whose answer is all the parent needs | work you may want to follow, steer or come back to |
+
+The agent picks one or the other; see [Subagents](subagents.md) for model tiers, which threads use too.
+
+## What the parent gets
+
+Four tools:
+
+- `start_thread`: a title, the task written out (the thread sees none of the conversation) and, if it likes, a tier.
+- `message_thread`: more work, an answer to a thread's question, or a change of plan. A thread that is working takes
+  the message in before its next step; one that finished starts a new turn with it.
+- `list_threads`: each thread's state, unread messages and the start of its last report.
+- `read_thread`: the messages since the parent last read the thread (its replies, and what you and the parent wrote
+  to it), or all of them. Reading moves the parent's mark, so the next read starts where this one ended.
+
+A parent turn starts with one line per thread when anything changed since it last looked, so the parent knows where
+its threads stand without keeping every report. When you write in a thread, the parent hears about it on its next
+turn, without being woken.
+
+Threads don't get these tools, so only the session you talk to starts threads.
+
+## States
+
+| State | Means |
+|-------|-------|
+| starting | made, its first turn not started yet |
+| working | a turn is running |
+| waiting on you | a tool call waits for your approval |
+| done | its last turn ended with a reply |
+| stopped | you stopped it, or a limit did |
+| failed | its last turn ended with an error |
+
+Threads are saved like any session and come back after a restart. A thread that was working when the app closed shows
+as stopped; message it to go on.
+
+## Approvals
+
+A thread's tool calls follow the permission mode the parent picked in the message box, or Settings when it picked
+none. A call that needs you waits in the thread, and the apps count everything that waits on you, in every session,
+thread and scheduled run.
+
+## Your word wins
+
+A thread tells its parent's messages from yours. When they differ, it does what you said and says so in its next
+report.
+
+## Cost
+
+What threads spend counts towards the parent's [spend limit](desktop.md#spend-limit) and `max_cost_usd`: one limit covers the parent
+and all its threads.
+
+## Folders
+
+Threads work in the parent's folder. The parent is told not to give two threads the same files. (A worktree per thread
+may come later.)
+
+## Opening another session
+
+Opening another session no longer stops the one you leave: a turn that is running goes on in the background, and its
+session shows its live state when you open it again.

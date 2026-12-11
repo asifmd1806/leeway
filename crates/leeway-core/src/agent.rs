@@ -68,6 +68,9 @@ pub enum Event {
     Note { text: String },
     Retry { reason: String, wait_s: f64, attempt: u32 },
     TranscriptEdit { when: String, before: usize, after: usize },
+    /// The session spent more: where it stands against the spend limits now. Only sent by an agent with a spend
+    /// book ([`Agent::set_spend_book`]).
+    Spend { report: crate::spend::SpendReport },
 }
 
 type Observer = Box<dyn FnMut(&Event) + Send>;
@@ -89,6 +92,8 @@ pub struct Agent {
     steer: Arc<Mutex<Vec<String>>>,
     observer: Option<Observer>,
     pricing: Option<Pricing>,
+    /// Where spending is recorded and limits are read (see [`crate::spend`]); None: no limits but `max_cost_usd`.
+    spend: Option<crate::spend::SpendBook>,
     workdir: PathBuf,
     elapsed_base: f64,
     started: f64,
@@ -156,15 +161,13 @@ impl Agent {
             steer: Arc::new(Mutex::new(Vec::new())),
             observer: None,
             pricing,
+            spend: None,
             workdir,
             elapsed_base,
             started: now(),
             snapshots_off: None,
             hook_stats: HookStats::default(),
         };
-        if agent.meta.meter.cost_known && agent.pricing.is_none() {
-            agent.meta.meter.cost_known = agent.meta.meter.turn > 0 && agent.meta.meter.cost_usd > 0.0;
-        }
         agent.load_transcript()?;
         if !agent.items.is_empty() {
             let added = item::pair_calls(&mut agent.items, NO_RESULT);
@@ -211,9 +214,6 @@ impl Agent {
             json!({"model": config.model, "provider": provider.name(), "reasoning_effort": config.reasoning_effort}),
         );
         self.pricing = model_details(&mut config);
-        if self.pricing.is_none() {
-            self.meta.meter.cost_known = false;
-        }
         install_subagent(&mut self.registry, &config);
         self.config = config;
         self.provider = provider;
@@ -223,6 +223,51 @@ impl Agent {
     /// Stop this agent with `cancel` (a subagent shares the flag of the session that started it).
     pub fn share_cancel(&mut self, cancel: Arc<AtomicBool>) {
         self.cancel = cancel;
+    }
+
+    /// Record spending in `book` and keep to the limits it holds (see [`crate::spend`]).
+    pub fn set_spend_book(&mut self, book: crate::spend::SpendBook) {
+        self.spend = Some(book);
+    }
+
+    pub fn spend_book(&self) -> Option<&crate::spend::SpendBook> {
+        self.spend.as_ref()
+    }
+
+    /// Where the session stands against the spend limits (all off without a spend book).
+    pub fn spend_report(&self) -> crate::spend::SpendReport {
+        match &self.spend {
+            Some(book) => book.report(&self.meta.meter),
+            None => crate::spend::report(&crate::spend::Limits::default(), &self.meta.meter, 0.0),
+        }
+    }
+
+    /// Why no more model calls may be made, if a limit is reached: the spend book's limits, or the config's
+    /// `max_cost_usd`.
+    pub fn spend_stop(&self) -> Option<String> {
+        if self.spend.is_some() {
+            if let Some(m) = self.spend_report().stop_message() {
+                return Some(m);
+            }
+        }
+        let max = self.config.max_cost_usd?;
+        (self.meta.meter.cost_usd >= max).then(|| format!("max_cost_usd={max} reached"))
+    }
+
+    /// Count one model call: the meter, the day's ledger, and a [`Event::Spend`] for displays.
+    fn charge(&mut self, what: &str, usage: &crate::provider::Usage, pricing: Option<&Pricing>) {
+        let usd = self.meta.meter.charge(what, usage, pricing);
+        if let (Some(book), Some(usd)) = (&self.spend, usd) {
+            book.record(&self.meta.session_id, what, usd, usage.cost_usd.is_some());
+        }
+        self.publish_spend();
+    }
+
+    fn publish_spend(&mut self) {
+        if self.spend.is_some() && self.observer.is_some() {
+            let report = self.spend_report();
+            self.observe(Event::Spend { report });
+        }
     }
 
     pub fn workdir(&self) -> &Path {
@@ -521,7 +566,8 @@ impl Agent {
         let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
             .map_err(|e| anyhow::anyhow!("compaction failed: {e}"))?;
         let Some(c) = done else { return Ok(None) };
-        self.meta.meter.account(&c.usage, self.pricing.as_ref());
+        let pricing = self.pricing.clone();
+        self.charge(crate::meter::kind::COMPACTION, &c.usage, pricing.as_ref());
         self.items = c.items;
         self.edited_pending = false;
         self.save_transcript(true)?;
@@ -540,6 +586,9 @@ impl Agent {
     /// Guess the person's next message (see [`crate::suggest`]). The call's cost is counted in the meter; nothing is
     /// added to the transcript.
     pub fn suggest_next(&mut self) -> anyhow::Result<Option<String>> {
+        if self.spend_stop().is_some() {
+            return Ok(None);
+        }
         // The fast tier's model first (see [`crate::suggest::choose`]); the session's own if there is none, or it
         // can't be reached or fails, since a suggestion is worth one more try but not an error.
         if let Some(choice) = crate::suggest::choose(&self.config, &self.registry.provider_names()) {
@@ -547,7 +596,7 @@ impl Agent {
             let pricing = model_details(&mut cfg);
             if let Ok(provider) = self.registry.provider(&cfg) {
                 if let Ok((text, usage)) = crate::suggest::suggest(provider.as_ref(), &cfg, &self.items, &self.meta.session_id) {
-                    self.meta.meter.account(&usage, pricing.as_ref());
+                    self.charge(crate::meter::kind::SUGGESTIONS, &usage, pricing.as_ref());
                     self.save_meta();
                     return Ok(text);
                 }
@@ -556,7 +605,8 @@ impl Agent {
         let (text, usage) =
             crate::suggest::suggest(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
                 .map_err(|e| anyhow::anyhow!("prompt suggestion failed: {e}"))?;
-        self.meta.meter.account(&usage, self.pricing.as_ref());
+        let pricing = self.pricing.clone();
+        self.charge(crate::meter::kind::SUGGESTIONS, &usage, pricing.as_ref());
         self.save_meta();
         Ok(text)
     }
@@ -581,13 +631,14 @@ impl Agent {
     /// A title the person gave is never replaced.
     pub fn name_session(&mut self) -> anyhow::Result<Option<String>> {
         self.adopt_renamed_title();
-        if !self.meta.title_by.is_task() || self.items.is_empty() {
+        if !self.meta.title_by.is_task() || self.items.is_empty() || self.spend_stop().is_some() {
             return Ok(None);
         }
         let (title, usage) =
             crate::title::generate(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
                 .map_err(|e| anyhow::anyhow!("naming the session failed: {e}"))?;
-        self.meta.meter.account(&usage, self.pricing.as_ref());
+        let pricing = self.pricing.clone();
+        self.charge(crate::meter::kind::TITLES, &usage, pricing.as_ref());
         self.adopt_renamed_title();
         if self.meta.title_by.is_task() {
             self.meta.title_by = crate::title::TitleSource::Model;
@@ -663,10 +714,10 @@ impl Agent {
                     return Ok((RunStatus::StoppedMaxTurns, format!("max_turns={max} reached")));
                 }
             }
-            if let Some(max) = self.config.max_cost_usd {
-                if self.meta.meter.cost_usd >= max {
-                    return Ok((RunStatus::StoppedMaxCost, format!("max_cost_usd={max} reached")));
-                }
+            if let Some(why) = self.spend_stop() {
+                self.session.journal("spend_limit", json!({"reason": why, "spent_usd": self.meta.meter.cost_usd}));
+                self.save_meta();
+                return Ok((RunStatus::StoppedMaxCost, why));
             }
             if self.cancel.load(Ordering::SeqCst) {
                 return self.interrupted();
@@ -709,7 +760,8 @@ impl Agent {
                 },
             };
             self.edited_pending = false; // the API accepted what was sent
-            self.meta.meter.account(&resp.usage, self.pricing.as_ref());
+            let pricing = self.pricing.clone();
+            self.charge(crate::meter::kind::TURNS, &resp.usage, pricing.as_ref());
             let reply: String = resp
                 .items
                 .iter()
@@ -969,7 +1021,8 @@ impl Agent {
                 );
                 let verdict = match judged {
                     Ok((v, usage)) => {
-                        self.meta.meter.account(&usage, self.pricing.as_ref());
+                        let pricing = self.pricing.clone();
+                        self.charge(crate::meter::kind::CHECKS, &usage, pricing.as_ref());
                         v
                     }
                     Err(e) => crate::permission::Verdict { safe: false, reason: format!("the check failed ({e})") },
@@ -1029,6 +1082,12 @@ impl Agent {
             for e in self.registry.environments() {
                 env.extend(e.tool_env());
             }
+            let budget = crate::tool::Budget {
+                book: self.spend.clone(),
+                session_spent: self.meta.meter.cost_usd,
+                spent: Default::default(),
+            };
+            let spent = budget.spent.clone();
             let ctx = ToolContext {
                 workdir: &self.workdir,
                 session_dir: &self.session.dir,
@@ -1036,9 +1095,20 @@ impl Agent {
                 config: &self.config,
                 cancel: self.cancel.clone(),
                 env,
+                budget,
             };
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.call(&args, &ctx)))
-                .unwrap_or_else(|_| Err(format!("{name}: the tool call failed (the tool panicked)")))
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.call(&args, &ctx)))
+                .unwrap_or_else(|_| Err(format!("{name}: the tool call failed (the tool panicked)")));
+            // What the tool's own agents spent (a subagent) is this session's spending too. Their calls are already
+            // in the day's ledger.
+            let children = std::mem::take(&mut *spent.lock().unwrap_or_else(|e| e.into_inner()));
+            if !children.is_empty() {
+                for m in &children {
+                    self.meta.meter.add_subagent(m);
+                }
+                self.publish_spend();
+            }
+            r
         };
         let dur = now() - t0;
         if let (Some(dir), Some(before)) = (&memory, &memory_before) {

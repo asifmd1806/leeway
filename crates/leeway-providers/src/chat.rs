@@ -131,15 +131,41 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     }
     let u = &v["usage"];
     let n = |x: &Value| x.as_u64().unwrap_or(0);
+    let details = &u["prompt_tokens_details"];
+    // Cached input: `prompt_tokens_details.cached_tokens` (OpenAI and most others), DeepSeek's
+    // `prompt_cache_hit_tokens`, or a top-level `cached_tokens` (Moonshot).
+    let cached = details["cached_tokens"]
+        .as_u64()
+        .or_else(|| u["prompt_cache_hit_tokens"].as_u64())
+        .or_else(|| u["cached_tokens"].as_u64())
+        .unwrap_or(0);
     let usage = Usage {
         input_tokens: n(&u["prompt_tokens"]),
-        cached_tokens: n(&u["prompt_tokens_details"]["cached_tokens"]),
-        cache_write_tokens: 0,
+        cached_tokens: cached,
+        // Written to the cache on this call (OpenRouter, for models priced that way).
+        cache_write_tokens: n(&details["cache_write_tokens"]),
         output_tokens: n(&u["completion_tokens"]),
+        cost_usd: reported_cost(u),
     };
     let incomplete = (choice.get("finish_reason").and_then(Value::as_str) == Some("length"))
         .then(|| "the output token limit was reached".to_string());
     Ok(Response { items, usage, incomplete })
+}
+
+/// What a call cost in USD, when the API says so in its `usage`: OpenRouter's `cost` (plus, on your own key,
+/// `cost_details.upstream_inference_cost`, which the provider charged you directly) or xAI's `cost_in_usd_ticks`
+/// (1e-10 USD each). Most APIs send token counts only, and then this is None.
+pub fn reported_cost(u: &Value) -> Option<f64> {
+    if let Some(ticks) = u.get("cost_in_usd_ticks").and_then(Value::as_f64) {
+        return Some(ticks / 1e10);
+    }
+    let cost = u.get("cost").and_then(Value::as_f64)?;
+    let upstream = if u.get("is_byok").and_then(Value::as_bool) == Some(true) {
+        u["cost_details"]["upstream_inference_cost"].as_f64().unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    (cost.is_finite() && cost >= 0.0).then_some(cost + upstream)
 }
 
 /// Gathers streamed Chat Completions chunks into the shape of a whole response.
@@ -277,6 +303,29 @@ impl Provider for Chat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_cost_the_api_reports() {
+        let r = |usage: Value| {
+            parse_response(&json!({"choices": [{"message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}], "usage": usage}))
+                .unwrap()
+                .usage
+        };
+        // OpenRouter: cost, cache reads and writes.
+        let u = r(json!({"prompt_tokens": 1000, "completion_tokens": 10, "cost": 0.0123,
+            "prompt_tokens_details": {"cached_tokens": 800, "cache_write_tokens": 150}}));
+        assert_eq!((u.cached_tokens, u.cache_write_tokens, u.cost_usd), (800, 150, Some(0.0123)));
+        // OpenRouter on your own key: the provider's charge is added to OpenRouter's fee.
+        let u = r(json!({"prompt_tokens": 10, "completion_tokens": 1, "cost": 0.001, "is_byok": true,
+            "cost_details": {"upstream_inference_cost": 0.02}}));
+        assert!((u.cost_usd.unwrap() - 0.021).abs() < 1e-12);
+        // xAI: ticks of 1e-10 USD.
+        let u = r(json!({"prompt_tokens": 10, "completion_tokens": 1, "cost_in_usd_ticks": 158_000_000u64}));
+        assert!((u.cost_usd.unwrap() - 0.0158).abs() < 1e-12);
+        // DeepSeek's cache hits; no cost reported.
+        let u = r(json!({"prompt_tokens": 100, "completion_tokens": 1, "prompt_cache_hit_tokens": 64}));
+        assert_eq!((u.cached_tokens, u.cost_usd), (64, None));
+    }
 
     #[test]
     fn groups_calls_and_parses() {

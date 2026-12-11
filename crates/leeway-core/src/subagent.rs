@@ -67,6 +67,17 @@ impl Tool for SubagentTool {
         let choice = catalog::resolve_tier(ctx.config, tier, &self.registry.provider_names());
         let mut config = catalog::subagent_config(ctx.config, &choice);
         config.workdir = Some(ctx.workdir.to_path_buf());
+        // What the session may still spend is the subagent's limit: its spending counts as the session's.
+        let limits = ctx.budget.book.as_ref().map(|b| b.limits()).unwrap_or_default();
+        let session_cap = limits.session_usd.filter(|_| limits.enabled);
+        let left = [ctx.config.max_cost_usd, session_cap]
+            .into_iter()
+            .flatten()
+            .map(|cap| (cap - ctx.budget.session_spent).max(0.0))
+            .reduce(f64::min);
+        if let Some(left) = left {
+            config.max_cost_usd = Some(left);
+        }
         let label = format!("{}/{}", choice.provider, choice.model);
         let provider = self.registry.provider(&config).map_err(|e| format!("subagent: {label}: {e:#}"))?;
         let session = Session::create(&ctx.session_dir.join("subagents"), ctx.workdir, &config)
@@ -75,6 +86,9 @@ impl Tool for SubagentTool {
         let mut agent = Agent::with_provider(config, session, self.registry.clone(), provider)
             .map_err(|e| format!("subagent: {e:#}"))?;
         agent.share_cancel(ctx.cancel.clone());
+        if let Some(book) = &ctx.budget.book {
+            agent.set_spend_book(book.clone());
+        }
 
         // The subagent's steps go to the tool's output file, so the person can follow what it did.
         let log = std::fs::File::create(&ctx.output_path).ok().map(|f| Arc::new(Mutex::new(f)));
@@ -100,7 +114,10 @@ impl Tool for SubagentTool {
             });
         }
 
-        let (status, summary) = agent.run(task).map_err(|e| format!("subagent on {label} stopped: {e:#}"))?;
+        let ran = agent.run(task);
+        // Counted as the session's whether or not the run finished.
+        ctx.budget.spent.lock().unwrap_or_else(|e| e.into_inner()).push(agent.meta.meter.clone());
+        let (status, summary) = ran.map_err(|e| format!("subagent on {label} stopped: {e:#}"))?;
         let m = &agent.meta.meter;
         let cost = match (m.cost_known, m.cost_usd) {
             (false, _) => String::new(),

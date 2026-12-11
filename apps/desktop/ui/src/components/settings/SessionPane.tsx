@@ -1,3 +1,4 @@
+import { useFormContext } from "react-hook-form";
 import { PERMS } from "@/lib/permissions";
 import type { Form } from "./form";
 import { Check, Choices, Help, SegmentedField, Setting } from "./parts";
@@ -108,6 +109,7 @@ export function SessionPane() {
           start with this, and open sessions follow it too unless you picked their own mode in the message box.
         </Help>
       </Setting>
+      <SpendLimits />
       <Setting label="Archive inactive sessions" htmlFor="s-archive">
         <FormSelect<Form>
           id="s-archive"
@@ -128,3 +130,61 @@ export function SessionPane() {
   );
 }
 
+
+// Spend limits: off, nothing shows; on, the session's bar shows its cost, warns near a limit and the session stops at
+// one. The amounts are optional: on with none set only shows the cost.
+function SpendLimits() {
+  const { register, watch } = useFormContext<Form>();
+  const on = watch("spend_on");
+  return (
+    <Setting label="Spend limits">
+      <Check name="spend_on">Limit what sessions spend</Check>
+      <Help>
+        While this is on, each session’s bar shows what it has cost, and a session stops before its next model call once a limit is reached. Leave an amount empty
+        for no limit of that kind.
+      </Help>
+      {on && (
+        <div className="mt-1.5 grid max-w-[560px] grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5">
+          <label htmlFor="s-spend-session" className="text-[13px] font-medium">
+            Per session
+          </label>
+          <Dollars id="s-spend-session" placeholder="No limit" {...register("spend_session")} />
+          <label htmlFor="s-spend-daily" className="text-[13px] font-medium">
+            Per day, all sessions
+          </label>
+          <Dollars id="s-spend-daily" placeholder="No limit" {...register("spend_daily")} />
+          <label htmlFor="s-spend-warn" className="text-[13px] font-medium">
+            Warn me at
+          </label>
+          <FormSelect<Form>
+            id="s-spend-warn"
+            name="spend_warn"
+            className="w-[200px]"
+            options={[
+              { value: "50", label: "50% of a limit" },
+              { value: "75", label: "75% of a limit" },
+              { value: "80", label: "80% of a limit" },
+              { value: "90", label: "90% of a limit" },
+            ]}
+          />
+        </div>
+      )}
+      {on && (
+        <Help className="mt-1">
+          A session’s cost counts its subagents, prompt suggestions, titles and Auto-approve checks. The day’s limit counts every session and scheduled run, and
+          starts again at midnight. Where the provider reports what a call cost (OpenRouter, xAI), that is used; otherwise the tokens are priced at the model’s
+          rates, with prompt-cache reads and writes at their own. Calls to a model with no known price can’t be counted.
+        </Help>
+      )}
+    </Setting>
+  );
+}
+
+function Dollars(props: React.ComponentProps<"input">) {
+  return (
+    <div className="flex w-[200px] items-center gap-2">
+      <span className="text-text-3">$</span>
+      <input className="field min-w-0 flex-1 text-text" type="number" min="0" step="0.5" inputMode="decimal" {...props} />
+    </div>
+  );
+}

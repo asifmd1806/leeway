@@ -22,6 +22,9 @@ pub struct Usage {
     pub cached_tokens: u64,
     pub cache_write_tokens: u64,
     pub output_tokens: u64,
+    /// What the call cost in USD, when the API says so itself (OpenRouter, xAI; 0 on a ChatGPT plan). None: only
+    /// tokens came back, and the cost is worked out from the model's prices.
+    pub cost_usd: Option<f64>,
 }
 
 /// What the model returned: new transcript items (text, tool calls, reasoning), usage, and whether the reply was cut

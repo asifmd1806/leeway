@@ -599,7 +599,12 @@ impl Server {
         };
         let mut agent = match &self.setup.provider {
             Some(make) => Agent::with_provider(config, session, reg, make())?,
-            None => Agent::new(config, session, reg)?,
+            None => {
+                let mut a = Agent::new(config, session, reg)?;
+                // The spend limits set in the app apply to editor sessions too.
+                a.set_spend_book(leeway_core::spend::SpendBook::default_book());
+                a
+            }
         };
         let before = saved_dirs(&agent.session);
         if before != dirs {

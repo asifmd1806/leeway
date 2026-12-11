@@ -36,7 +36,7 @@ length, and code in its own font.
   session's title, written by the model after the first reply, starts where the chat starts, with a ⋯ menu to rename,
   pin, archive or delete the session and to pick its transcript view, the session's bookmarks and its Activity button;
   the workbench panel's tabs sit over the panel on the right. See [The title bar](#the-title-bar).
-- **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, a cost limit and the
+- **Settings:** provider, model, API key, API base URL, key variable, reasoning effort, spend limits (under Session) and the
   plugins (compiled in and plugin folders). With the `chatgpt` provider, Settings has "Sign in with ChatGPT" in
   place of a key. Remote MCP servers that take a sign-in are listed under MCP servers, each with Sign in or Sign
   out (see [Signing in to remote servers](configuration.md#signing-in-to-remote-servers)).
@@ -89,7 +89,8 @@ the columns under it, so each piece sits over what it belongs to:
 - over the sidebar, when it is open, **Conversations** with its **+** and ⋯ buttons;
 - over the chat, the session's own bar: its **title**, starting where the chat starts, then the **⋯** button with the
   session's menu (below) and the **bookmark** button: this session's bookmarked replies, in the order they came. Pick
-  one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). At its right end is the
+  one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). When spend limits are on,
+  the bar shows what the session has cost against its limit (see [Spend limits](#spend-limits)). At its right end is the
   session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the workbench panel isn't open, the
   **workbench panel** button. On a page (Projects, Plugins and skills, Bookmarks, Review) this piece shows the page's
   name instead;
@@ -184,10 +185,37 @@ Settings > Session has the choices about sessions:
   that suggestion. The terminal's full-screen view follows the same setting.
 - **Permissions:** Auto-approve (the default), Bypass all permissions or Ask every time, as in the message box's
   picker. Auto-approve's check is one small model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder; there is no sandbox.
+- **Spend limits:** off by default. See [Spend limits](#spend-limits).
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
   are kept: tick Show archived chats in the sidebar's ⋯ menu, or pick Archived on a project's page, to see them and
   bring one back.
+
+### Spend limits
+
+Tick **Limit what sessions spend** in Settings > Session to set:
+
+- **Per session:** stop a session when what it has cost reaches this many US dollars.
+- **Per day, all sessions:** stop every session, and scheduled runs, once the day's total reaches this. The day
+  starts at midnight in your time zone.
+- **Warn me at:** 50, 75, 80 (the default) or 90% of a limit.
+
+Either limit can be left empty. While limits are on, the session's bar shows its cost against the per-session limit,
+with a thin bar under it. Near a limit it says **Near limit**; at a limit it turns solid and says **Limit reached**,
+and the turn stops with a message saying which limit it was. Click it to see what the cost is made of (model turns,
+subagents, prompt suggestions, the session title, Auto-approve checks, compaction), today's total against the daily
+limit, the tokens read from and written to the prompt cache, and whether the cost came from the provider or from
+prices. **Change limits** opens these settings. When limits are off, nothing is shown.
+
+The limits are kept in `~/.leeway/spend/limits.json` and are read before every model call, so a change applies to
+open sessions and scheduled runs straight away. Every priced call, from any session, also adds a line to that day's
+file in `~/.leeway/spend/` (`YYYY-MM-DD.jsonl`), which is where the daily total comes from. Raising or turning off a
+limit lets a stopped session go on with your next message.
+
+The check runs before each call, so the call that crosses a limit still finishes. A subagent's cost is added to its
+session when the subagent finishes, and the subagent itself stops at what is left of the session's limit. A model
+with no known price, whose provider doesn't report cost either, can't be counted (see [Providers](providers.md#cost)).
+The old **Stop at cost** model setting becomes the per-session limit the first time the app opens.
 
 ## Activity
 

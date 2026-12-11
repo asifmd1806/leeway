@@ -19,7 +19,12 @@ pub struct DesktopSettings {
     pub api_base: Option<String>,
     pub api_key_env: Option<String>,
     pub reasoning_effort: Option<String>,
+    /// The old "Stop at cost" (USD per session). Now [`DesktopSettings::spend`]'s session limit, which it moves to
+    /// once (see [`DesktopSettings::with_spend`]); no longer put in new sessions' config.
     pub max_cost_usd: Option<f64>,
+    /// Spend limits (Settings › Session). What counts is the spend book's `limits.json`, which every session and
+    /// scheduled run reads (see [`leeway_core::spend`]); this mirrors it for the window.
+    pub spend: leeway_core::spend::Limits,
     /// Compiled-in plugins to enable for new sessions, on top of `plugins` in config.json.
     pub plugins: Vec<String>,
     /// Before settings had a permission mode: ask in the window before each tool call. Read only when
@@ -239,11 +244,23 @@ impl DesktopSettings {
         if self.max_cost_usd.is_some_and(|c| c.is_nan() || c <= 0.0) {
             self.max_cost_usd = None;
         }
+        self.spend = self.spend.normalized();
         self.plugins.retain(|p| !p.trim().is_empty());
         self.plugins.sort();
         self.plugins.dedup();
         self.appearance = self.appearance.normalized();
         self.session = self.session.normalized();
+        self
+    }
+
+    /// These settings with the spend limits in force: the book's, or, before the book has any, the old
+    /// "Stop at cost" as a session limit.
+    pub fn with_spend(mut self, book: &leeway_core::spend::SpendBook) -> DesktopSettings {
+        if book.limits_path().exists() {
+            self.spend = book.limits();
+        } else if let Some(c) = self.max_cost_usd.filter(|c| c.is_finite() && *c > 0.0) {
+            self.spend = leeway_core::spend::Limits { enabled: true, session_usd: Some(c), ..Default::default() };
+        }
         self
     }
 
@@ -267,9 +284,6 @@ impl DesktopSettings {
         }
         if let Some(v) = &self.reasoning_effort {
             put("reasoning_effort", json!(v));
-        }
-        if let Some(v) = self.max_cost_usd {
-            put("max_cost_usd", json!(v));
         }
         if let Some(t) = &self.model_tiers {
             put("model_tiers", serde_json::to_value(t).unwrap_or_else(|_| json!({})));
@@ -393,6 +407,20 @@ mod tests {
         .normalized();
         assert_eq!(s.layer(), json!({"provider": "anthropic"}));
         assert_eq!(s.plugins, vec!["example"]);
+    }
+
+    #[test]
+    fn stop_at_cost_becomes_a_session_limit() {
+        use leeway_core::spend::{Limits, SpendBook};
+        let tmp = tempfile::tempdir().unwrap();
+        let book = SpendBook::new(tmp.path());
+        let old = DesktopSettings { max_cost_usd: Some(4.0), ..Default::default() };
+        assert_eq!(old.layer(), json!({}));
+        let s = old.clone().with_spend(&book);
+        assert_eq!(s.spend, Limits { enabled: true, session_usd: Some(4.0), ..Default::default() });
+        // Once the book has limits, they are the ones in force.
+        book.save_limits(&Limits { enabled: false, daily_usd: Some(10.0), ..Default::default() }).unwrap();
+        assert_eq!(old.with_spend(&book).spend, Limits { daily_usd: Some(10.0), ..Default::default() });
     }
 
     #[test]

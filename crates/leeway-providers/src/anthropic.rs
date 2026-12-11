@@ -157,6 +157,7 @@ pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
         cached_tokens: read,
         cache_write_tokens: write,
         output_tokens: n(&u["output_tokens"]),
+        cost_usd: None,
     };
     let incomplete = (v.get("stop_reason").and_then(Value::as_str) == Some("max_tokens"))
         .then(|| "the output token limit was reached".to_string());
@@ -337,7 +338,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(r.items.len(), 3);
-        assert_eq!(r.usage, Usage { input_tokens: 95, cached_tokens: 80, cache_write_tokens: 5, output_tokens: 3 });
+        assert_eq!(r.usage, Usage { input_tokens: 95, cached_tokens: 80, cache_write_tokens: 5, output_tokens: 3, cost_usd: None });
         assert!(matches!(&r.items[2], Item::ToolCall { arguments, .. } if arguments.contains("pwd")));
     }
 }

@@ -281,4 +281,12 @@ token, for whatever model the session uses):
 {"pricing_per_token": {"input": 1e-6, "cached_input": 1e-7, "cache_write": 1.25e-6, "output": 8e-6}}
 ```
 
-Without a known price, the meter shows tokens but no cost, and `max_cost_usd` can't stop the run.
+Cached input and cache writes are charged at their own rates, so prompt caching shows in the cost.
+
+Some APIs say what a call cost, and then that figure is used instead of the price: OpenRouter (`usage.cost`, plus the
+upstream cost when you use your own key there) and xAI (`usage.cost_in_usd_ticks`). Calls on a ChatGPT sign-in are
+counted as $0, since your plan covers them. Every other provider reports tokens only, and the cost is worked out
+from the price.
+
+Without a known price or a reported cost, the meter shows tokens but no cost, and `max_cost_usd` and
+[spend limits](desktop.md#spend-limits) can't stop the run.

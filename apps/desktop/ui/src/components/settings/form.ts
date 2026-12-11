@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
 import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, OTHER, sessionOf } from "@/lib/appearance";
-import type { AppInfo, Appearance, SessionPrefs, Settings, TierName, TierSetting } from "@/lib/types";
+import type { AppInfo, Appearance, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -12,7 +12,10 @@ export const schema = z.object({
   api_base: z.string(),
   api_key_env: z.string(),
   reasoning_effort: z.enum(["", "low", "medium", "high"]),
-  max_cost: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) >= 0), "Stop at cost must be a number of dollars."),
+  spend_on: z.boolean(),
+  spend_session: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
+  spend_daily: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
+  spend_warn: z.enum(["50", "75", "80", "90"]),
   key: z.string(),
   plugins: z.array(z.string()),
   transcript: z.enum(["normal", "thinking", "verbose"]),
@@ -62,6 +65,22 @@ function tierParts(t: TierSetting | undefined): [string, Effort] {
 
 export type Form = z.infer<typeof schema>;
 
+const warnOf = (n: number | undefined): Form["spend_warn"] => (["50", "75", "90"].includes(String(n)) ? (String(n) as Form["spend_warn"]) : "80");
+
+const amount = (v: string | undefined) => {
+  const n = parseFloat(v || "");
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+export function spendFrom(f: Partial<Form>): SpendLimits {
+  return {
+    enabled: !!f.spend_on,
+    session_usd: amount(f.spend_session),
+    daily_usd: amount(f.spend_daily),
+    warn_percent: parseInt(f.spend_warn || "80", 10) || 80,
+  };
+}
+
 const archive = (n: number | undefined): Form["archive"] => (["7", "30", "90"].includes(String(n)) ? (String(n) as Form["archive"]) : "0");
 
 export function fromInfo(info: AppInfo): Form {
@@ -81,7 +100,10 @@ export function fromInfo(info: AppInfo): Form {
     api_base: s.api_base || "",
     api_key_env: s.api_key_env || "",
     reasoning_effort: (["low", "medium", "high"].includes(s.reasoning_effort || "") ? s.reasoning_effort : "") as Form["reasoning_effort"],
-    max_cost: s.max_cost_usd != null ? String(s.max_cost_usd) : "",
+    spend_on: !!s.spend?.enabled,
+    spend_session: s.spend?.session_usd != null ? String(s.spend.session_usd) : "",
+    spend_daily: s.spend?.daily_usd != null ? String(s.spend.daily_usd) : "",
+    spend_warn: warnOf(s.spend?.warn_percent),
     key: "",
     plugins: s.plugins || [],
     transcript: p.transcript,
@@ -159,7 +181,6 @@ export function sessionFrom(f: Partial<Form>): SessionPrefs {
 }
 
 export function toSettings(saved: Settings, f: Form): Settings {
-  const cost = parseFloat(f.max_cost);
   return {
     ...saved,
     provider: f.provider || null,
@@ -167,7 +188,9 @@ export function toSettings(saved: Settings, f: Form): Settings {
     api_base: f.api_base.trim() || null,
     api_key_env: f.api_key_env.trim() || null,
     reasoning_effort: f.reasoning_effort || null,
-    max_cost_usd: Number.isFinite(cost) && cost > 0 ? cost : null,
+    // The old "Stop at cost" lives on as the session limit.
+    max_cost_usd: null,
+    spend: spendFrom(f),
     plugins: f.plugins,
     approve_tools: f.perm === "ask",
     permissions: f.perm,

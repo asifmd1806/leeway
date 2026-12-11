@@ -2,6 +2,7 @@
 //! the local HTTP server). One session is open at a time; it runs on its own thread (see [`crate::worker`]) and its
 //! events go to the window through the `sink` the host gives.
 
+use leeway_core::spend::SpendBook;
 use crate::bookmarks::{self, Bookmark, Bookmarks};
 use crate::history::Entry;
 use crate::scheduler::Scheduler;
@@ -673,7 +674,7 @@ impl Backend {
     }
 
     pub fn app_info(&self) -> Res<AppInfo> {
-        let s = DesktopSettings::load(&home());
+        let s = DesktopSettings::load(&home()).with_spend(&SpendBook::default_book());
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
@@ -787,6 +788,10 @@ impl Backend {
                 return Err(format!("{name:?} is not an environment variable name"));
             }
         }
+        // The limits go to the spend book, where every session and scheduled run reads them; the old "Stop at
+        // cost" has moved there.
+        SpendBook::default_book().save_limits(&s.spend).map_err(err)?;
+        s.max_cost_usd = None;
         s.save(&home()).map_err(err)?;
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
@@ -1231,6 +1236,22 @@ impl Backend {
         let open = open.as_ref().ok_or("no session is open")?;
         let a = open.shared.activity.lock().map_err(err)?;
         Ok(a.clone().unwrap_or(Value::Null))
+    }
+
+    /// What the open session has spent and where it stands against the spend limits in force now (see
+    /// [`leeway_core::spend`]), for the header after the limits change. During a turn the window hears each update as
+    /// a `spend` event; this reads the meter saved with the session, so it can lag a turn's last calls.
+    pub fn session_spend(&self) -> Res<leeway_core::spend::SpendReport> {
+        let id = match self.open.lock().map_err(err)?.as_ref() {
+            Some(open) => open.shared.session_id.lock().map_err(err)?.clone(),
+            None => None,
+        };
+        let meter = id
+            .and_then(|id| Session::find_exact(&Session::root(), &id))
+            .and_then(|s| s.load_meta().ok())
+            .map(|m| m.meter)
+            .unwrap_or_default();
+        Ok(SpendBook::default_book().report(&meter))
     }
 
     /// The whole text of one file in the open session's memory folder, by its path inside the folder, for the
@@ -2535,6 +2556,7 @@ impl Backend {
             "slash_commands" => self.slash_commands(),
             "set_permission" => out(self.set_permission(&arg::<Mode>(&args)?.mode)?),
             "session_activity" => out(self.session_activity()?),
+            "session_spend" => out(self.session_spend()?),
             "memory_file" => {
                 #[derive(Deserialize)]
                 struct A {

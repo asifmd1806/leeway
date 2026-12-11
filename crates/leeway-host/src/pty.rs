@@ -137,8 +137,12 @@ pub fn command(place: &Place, shell: &Shell) -> CommandBuilder {
             cmd
         }
         Host::Ssh { target } => {
+            let o = ssh::options(target, true);
             let mut cmd = CommandBuilder::new("ssh");
-            cmd.args(ssh::args(true));
+            cmd.args(&o.args);
+            for (k, v) in &o.env {
+                cmd.env(k, v);
+            }
             cmd.arg(target);
             cmd.arg(ssh::remote_terminal(&place.path));
             cmd.cwd(crate::home_dir());

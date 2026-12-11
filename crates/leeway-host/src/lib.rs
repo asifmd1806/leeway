@@ -28,8 +28,10 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+pub mod hosts;
 pub mod install;
 pub mod ssh;
+pub mod sshconfig;
 
 #[cfg(feature = "pty")]
 pub mod pty;
@@ -206,8 +208,8 @@ impl Place {
                 c
             }
             Host::Ssh { target } => {
-                let mut c = Command::new("ssh");
-                c.args(ssh::args(false)).arg(target).arg(ssh::remote_exec(&self.path, argv));
+                let mut c = ssh::command(target, false);
+                c.arg(target).arg(ssh::remote_exec(&self.path, argv));
                 c
             }
         };

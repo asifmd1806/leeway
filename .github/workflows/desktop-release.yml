@@ -87,7 +87,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
-            libayatana-appindicator3-dev librsvg2-dev
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
       # The window's front end (React, built with Vite) is compiled into the app and into `leeway serve`, so it is built
       # before any Rust: npm ci installs the exact versions in package-lock.json.
       - uses: actions/setup-node@v4
@@ -138,6 +138,8 @@ jobs:
     timeout-minutes: 90
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      # The app installs this same release on SSH hosts (Settings > SSH hosts).
+      LEEWAY_RELEASE: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
 
@@ -146,7 +148,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
-            libayatana-appindicator3-dev librsvg2-dev
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
 
       # The window's front end (React, built with Vite) is compiled into the app and into `leeway serve`, so it is built
       # before any Rust: npm ci installs the exact versions in package-lock.json.

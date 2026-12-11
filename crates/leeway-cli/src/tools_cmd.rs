@@ -66,7 +66,7 @@ fn all_servers(config: &Config, cwd: &Path, plugin_servers: Map<String, Value>) 
             all.entry(k).or_insert(v);
         }
     }
-    for p in leeway_app::backend::market_plugins() {
+    for p in leeway_app::backend::market_plugins(config) {
         for (k, v) in p.mcp_servers(cwd) {
             all.entry(k).or_insert(v);
         }

@@ -198,7 +198,7 @@ impl Plugin for McpPlugin {
             .workdir
             .clone()
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-        let c = connect(&config.mcp_servers, &cwd);
+        let c = connect(&config.session_mcp_servers(), &cwd);
         c.register(r, &config.mcp_mode)?;
         if let Ok(mut f) = self.failures.lock() {
             f.extend(c.failures);

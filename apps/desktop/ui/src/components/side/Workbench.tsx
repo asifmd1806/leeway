@@ -522,7 +522,7 @@ function MarkdownView({ data }: { data: unknown }) {
   const text = typeof d === "string" ? d : d.markdown;
   if (!text) return <Empty>{String((typeof d === "object" && d.empty) || "Nothing to show yet.")}</Empty>;
   return (
-    <div className="text-[13px]">
+    <div className="font-chat text-chat leading-[var(--leading)]">
       <Markdown text={String(text)} />
     </div>
   );

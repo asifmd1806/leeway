@@ -90,6 +90,73 @@
   --change-add: #3fb950; --change-mod: #d29922; --change-del: #f85149; --change-ren: #58a6ff;
 }
 
+/* Color themes (Settings > Appearance > Light theme, Dark theme). The window sets data-palette on the root from the
+   theme in use; Settings' preview sets its own, so it can show either while the window stays as it is. The blocks
+   above are the Leeway themes again, for the moment before the settings arrive. */
+:root[data-palette="light-leeway"], [data-palette="light-leeway"] {
+  color-scheme: light;
+  --bg: #ffffff; --side: #f7f7f7; --surface: #f3f3f3; --surface-2: #e9e9e9;
+  --border: #e5e5e5; --border-strong: #cccccc; --text: #111111; --text-2: #444444; --text-3: #6b6b6b;
+  --invert: #111111; --invert-text: #ffffff; --select: #d9d9d9; --unseen: #16a34a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .06); --backdrop: rgba(0, 0, 0, .28);
+}
+:root[data-palette="light-paper"], [data-palette="light-paper"] {
+  color-scheme: light;
+  --bg: #fbf9f4; --side: #f4f1e9; --surface: #efebe1; --surface-2: #e5dfd2;
+  --border: #e3ddd0; --border-strong: #c9c1b0; --text: #211d17; --text-2: #4b453a; --text-3: #756e60;
+  --invert: #211d17; --invert-text: #fbf9f4; --select: #e0d9c8; --unseen: #3f8a3a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .06); --backdrop: rgba(0, 0, 0, .28);
+}
+:root[data-palette="light-mist"], [data-palette="light-mist"] {
+  color-scheme: light;
+  --bg: #fafbfd; --side: #f2f5f9; --surface: #edf1f6; --surface-2: #e2e8f0;
+  --border: #dfe5ee; --border-strong: #c3cdd9; --text: #0f172a; --text-2: #334155; --text-3: #5f6b7d;
+  --invert: #0f172a; --invert-text: #fafbfd; --select: #d3ddea; --unseen: #16a34a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .06); --backdrop: rgba(0, 0, 0, .28);
+}
+:root[data-palette="light-solarized"], [data-palette="light-solarized"] {
+  color-scheme: light;
+  --bg: #fdf6e3; --side: #f6efdb; --surface: #eee8d5; --surface-2: #e5dec7;
+  --border: #e4ddc6; --border-strong: #c8bfa4; --text: #073642; --text-2: #4e646b; --text-3: #6f8186;
+  --invert: #073642; --invert-text: #fdf6e3; --select: #e1d9c0; --unseen: #859900;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .06); --backdrop: rgba(0, 0, 0, .28);
+}
+:root[data-palette="dark-leeway"], [data-palette="dark-leeway"] {
+  color-scheme: dark;
+  --bg: #0e0e0e; --side: #131313; --surface: #1a1a1a; --surface-2: #242424;
+  --border: #262626; --border-strong: #3a3a3a; --text: #ececec; --text-2: #bdbdbd; --text-3: #8a8a8a;
+  --invert: #ececec; --invert-text: #0e0e0e; --select: #3d3d3d; --unseen: #22c55e;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5); --backdrop: rgba(0, 0, 0, .6);
+}
+:root[data-palette="dark-graphite"], [data-palette="dark-graphite"] {
+  color-scheme: dark;
+  --bg: #1e1f22; --side: #232427; --surface: #2a2b2f; --surface-2: #33353a;
+  --border: #323438; --border-strong: #474a50; --text: #e8e8ea; --text-2: #babcc1; --text-3: #8d9097;
+  --invert: #e8e8ea; --invert-text: #1e1f22; --select: #474a51; --unseen: #3fb950;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5); --backdrop: rgba(0, 0, 0, .6);
+}
+:root[data-palette="dark-midnight"], [data-palette="dark-midnight"] {
+  color-scheme: dark;
+  --bg: #0b1020; --side: #0f1528; --surface: #151c33; --surface-2: #1d2640;
+  --border: #1f2842; --border-strong: #33405f; --text: #e6eaf5; --text-2: #b4bdd4; --text-3: #8390ad;
+  --invert: #e6eaf5; --invert-text: #0b1020; --select: #2c3859; --unseen: #34d399;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5); --backdrop: rgba(0, 0, 0, .6);
+}
+:root[data-palette="dark-nord"], [data-palette="dark-nord"] {
+  color-scheme: dark;
+  --bg: #2e3440; --side: #2b303b; --surface: #3b4252; --surface-2: #434c5e;
+  --border: #3b4252; --border-strong: #4c566a; --text: #eceff4; --text-2: #d8dee9; --text-3: #a3abba;
+  --invert: #eceff4; --invert-text: #2e3440; --select: #4c566a; --unseen: #a3be8c;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5); --backdrop: rgba(0, 0, 0, .6);
+}
+:root[data-palette="dark-solarized"], [data-palette="dark-solarized"] {
+  color-scheme: dark;
+  --bg: #002b36; --side: #00252f; --surface: #073642; --surface-2: #0d414e;
+  --border: #0b3d49; --border-strong: #285661; --text: #eee8d5; --text-2: #b3bbb5; --text-3: #8a9a9b;
+  --invert: #eee8d5; --invert-text: #002b36; --select: #1b4d58; --unseen: #859900;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px rgba(0, 0, 0, .5); --backdrop: rgba(0, 0, 0, .6);
+}
+
 /* The tokens as Tailwind colors (bg-surface, text-text-3, border-border-strong …), radii and shadow. */
 @theme inline {
   --color-bg: var(--bg);
@@ -169,12 +236,16 @@
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 .9em; }
-.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 650; line-height: 1.3; letter-spacing: -.01em; margin: 1.5em 0 .5em; }
-.md h1 { font-size: 1.45em; }
-.md h2 { font-size: 1.25em; }
-.md h3 { font-size: 1.1em; }
-.md h4, .md h5, .md h6 { font-size: 1em; }
-.md h5, .md h6 { color: var(--text-2); }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 650; line-height: 1.3; letter-spacing: -.01em; margin: 1.4em 0 .5em; }
+.md h1, .md h2 { margin-top: 1.2em; }
+/* One type scale wherever Markdown shows (replies, reports, plans, file and panel previews), in steps of the chat
+   text size: h1 1.5, h2 1.3, h3 1.15, h4 1, h5 and h6 .875 in a softer color. */
+.md h1 { font-size: 1.5em; }
+.md h2 { font-size: 1.3em; }
+.md h3 { font-size: 1.15em; }
+.md h4 { font-size: 1em; }
+.md h5, .md h6 { font-size: .875em; color: var(--text-2); }
+.md h6 { text-transform: uppercase; letter-spacing: .04em; }
 .md strong { font-weight: 650; }
 .md em { font-style: italic; }
 .md ul, .md ol { margin: 0 0 .9em; padding-left: 1.5em; }
@@ -192,14 +263,14 @@
 .md a.link { color: var(--text); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; cursor: pointer; }
 .md a.link:hover { text-decoration-color: var(--text); }
 .md :not(pre) > code, .inline-code {
-  font-size: .87em;
+  font-size: .875em;
   background: var(--surface-2);
   border-radius: 4px;
   padding: .12em .38em;
   overflow-wrap: anywhere;
 }
 .md .table-wrap { overflow-x: auto; margin: 0 0 1em; border: 1px solid var(--border); border-radius: 6px; }
-.md table { border-collapse: collapse; width: 100%; font-size: .93em; line-height: 1.5; }
+.md table { border-collapse: collapse; width: 100%; font-size: .9375em; line-height: 1.5; }
 .md th, .md td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 .md th { font-weight: 600; background: var(--surface); }
 .md tr:last-child td { border-bottom: 0; }
@@ -261,33 +332,29 @@ tr[data-match].review-match-on > td.review-code { box-shadow: inset 0 0 0 9999px
 .change-plus { color: var(--change-add); } .change-minus { color: var(--change-del); }
 
 /* Code palettes, each for the light and the dark theme. */
-[data-code="mono"][data-scheme="light"] {
-  --code-bg: #f3f3f3; --code-fg: #111111; --code-border: #e5e5e5;
-  --code-k: #111111; --code-c: #6b6b6b; --code-s: #444444; --code-n: #444444;
-  --code-add: #111111; --code-add-bg: #e3e3e3; --code-del: #6b6b6b; --code-del-bg: transparent;
-}
-[data-code="mono"][data-scheme="dark"] {
-  --code-bg: #1a1a1a; --code-fg: #ececec; --code-border: #262626;
-  --code-k: #ffffff; --code-c: #8a8a8a; --code-s: #bdbdbd; --code-n: #bdbdbd;
-  --code-add: #ffffff; --code-add-bg: #2c2c2c; --code-del: #8a8a8a; --code-del-bg: transparent;
+/* Monochrome takes the color theme's own greys. */
+[data-code="mono"][data-scheme="light"], [data-code="mono"][data-scheme="dark"] {
+  --code-bg: var(--surface); --code-fg: var(--text); --code-border: var(--border);
+  --code-k: var(--text); --code-c: var(--text-3); --code-s: var(--text-2); --code-n: var(--text-2);
+  --code-add: var(--text); --code-add-bg: var(--surface-2); --code-del: var(--text-3); --code-del-bg: transparent;
 }
 [data-code="quiet"][data-scheme="light"] {
-  --code-bg: #f6f6f4; --code-fg: #1f1f1f; --code-border: #e4e4e0;
+  --code-bg: var(--surface); --code-fg: #1f1f1f; --code-border: var(--border);
   --code-k: #35588a; --code-c: #888884; --code-s: #4c7548; --code-n: #95652a;
   --code-add: #2f5d2b; --code-add-bg: #e5f0e2; --code-del: #9a4242; --code-del-bg: #f6e6e4;
 }
 [data-code="quiet"][data-scheme="dark"] {
-  --code-bg: #191a1b; --code-fg: #dadada; --code-border: #2a2b2d;
+  --code-bg: var(--surface); --code-fg: #dadada; --code-border: var(--border);
   --code-k: #93b4dc; --code-c: #7d7d7d; --code-s: #a6c39d; --code-n: #d6b27f;
   --code-add: #b5d4ad; --code-add-bg: #1f2d21; --code-del: #dc9a9a; --code-del-bg: #301f1f;
 }
 [data-code="vivid"][data-scheme="light"] {
-  --code-bg: #fafafa; --code-fg: #1a1a1a; --code-border: #e3e3e3;
+  --code-bg: var(--surface); --code-fg: #1a1a1a; --code-border: var(--border);
   --code-k: #8a2be2; --code-c: #6e7781; --code-s: #0a7d3c; --code-n: #c25400;
   --code-add: #116329; --code-add-bg: #dafbe1; --code-del: #b3261e; --code-del-bg: #ffebe9;
 }
 [data-code="vivid"][data-scheme="dark"] {
-  --code-bg: #15171b; --code-fg: #e6e6e6; --code-border: #2b2e34;
+  --code-bg: var(--surface); --code-fg: #e6e6e6; --code-border: var(--border);
   --code-k: #d2a8ff; --code-c: #8b949e; --code-s: #7ee787; --code-n: #ffa657;
   --code-add: #aff5b4; --code-add-bg: #12361f; --code-del: #ffb3ad; --code-del-bg: #4a1715;
 }
@@ -398,11 +465,13 @@ tr[data-match].review-match-on > td.review-code { box-shadow: inset 0 0 0 9999px
    src/lib/appearance.ts, so Off can keep the animations even when the computer asks for less. */
 :root.reduce-motion * { animation: none !important; transition: none !important; }
 :root.resizing, :root.resizing * { cursor: col-resize !important; user-select: none !important; }
-:root.high-contrast[data-scheme="light"] {
-  --text-2: #1e1e1e; --text-3: #383838; --border: #8f8f8f; --border-strong: #3d3d3d; --surface: #ededed;
+:root.high-contrast[data-scheme="light"], :root.high-contrast [data-palette][data-scheme="light"] {
+  --text-2: color-mix(in srgb, var(--text) 88%, var(--bg)); --text-3: color-mix(in srgb, var(--text) 76%, var(--bg));
+  --border: color-mix(in srgb, var(--text) 45%, var(--bg)); --border-strong: color-mix(in srgb, var(--text) 78%, var(--bg));
 }
-:root.high-contrast[data-scheme="dark"] {
-  --text-2: #e6e6e6; --text-3: #c8c8c8; --border: #6a6a6a; --border-strong: #b0b0b0; --surface: #202020;
+:root.high-contrast[data-scheme="dark"], :root.high-contrast [data-palette][data-scheme="dark"] {
+  --text-2: color-mix(in srgb, var(--text) 92%, var(--bg)); --text-3: color-mix(in srgb, var(--text) 80%, var(--bg));
+  --border: color-mix(in srgb, var(--text) 40%, var(--bg)); --border-strong: color-mix(in srgb, var(--text) 70%, var(--bg));
 }
 
 /* cmdk: the palette's list scrolls, its groups have quiet headings. */

@@ -133,7 +133,7 @@ JavaScript: they hand data to views the app already has, so a workbench can't ru
 ## Folder workbenches
 
 A [plugin folder](extending.md#plugin-folders) with a `workbench` object in its `plugin.json` is a workbench whose
-tools and panels are programs. Install it with **Settings > Workbenches > Install from a folder** or
+tools and panels are programs. Install it with
 `leeway workbench install ./folder`, and reinstall with `--replace` after changes. It can't take the name of a
 workbench that ships with Leeway.
 

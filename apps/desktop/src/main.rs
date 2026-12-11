@@ -408,6 +408,12 @@ async fn plugin_market(backend: State<'_, Backend>, action: String, args: Option
     backend.plugin_market(&action, args.unwrap_or(Value::Null))
 }
 
+/// A project's MCP servers (see `Backend::project_mcp` for the actions).
+#[tauri::command]
+async fn project_mcp(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.project_mcp(&action, args.unwrap_or(Value::Null))
+}
+
 /// The Scheduled page: recurring sessions (see `Backend::schedules` for the actions).
 #[tauri::command]
 async fn schedules(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
@@ -696,6 +702,7 @@ fn main() {
             artifacts,
             open_artifact,
             plugin_market,
+            project_mcp,
             schedules,
             hosts,
             review,

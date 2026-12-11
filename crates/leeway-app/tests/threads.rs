@@ -38,9 +38,6 @@ fn until(rx: &mpsc::Receiver<Value>, what: &str, mut done: impl FnMut(&Value) ->
     loop {
         let left = end.saturating_duration_since(Instant::now());
         let ev = rx.recv_timeout(left).unwrap_or_else(|_| panic!("timed out waiting for {what}"));
-        if std::env::var("SHOW").is_ok() {
-            eprintln!("{ev}");
-        }
         if done(&ev) {
             return ev;
         }
@@ -150,6 +147,7 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     assert_eq!(shown["asking"]["tool"], "bash");
     assert_eq!(shown["thread_of"]["id"], pid.as_str());
     assert_eq!(shown["permission"], "ask");
+    assert_eq!(shown["history"][0], json!({"kind": "from_parent", "text": "Count the files in the folder."}));
     assert!(call("answer_approval", json!({"worker": thread_worker, "allow": true})).unwrap().as_bool().unwrap());
     until(&rx, "the thread's turn", |e| e["kind"] == "turn_end" && e["worker"] == thread_worker);
 
@@ -163,6 +161,11 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     let listed = call("session_threads", json!({"id": pid})).unwrap();
     assert_eq!(listed["threads"][0]["state"], "done");
     assert_eq!(listed["threads"][0]["last"], "There are 3 files.");
+
+    // The parent's chat shows the report as a report.
+    let back = call("resume_session", json!({"id": pid})).unwrap();
+    let report = back["history"].as_array().unwrap().iter().find(|e| e["kind"] == "report").cloned().expect("a report entry");
+    assert_eq!(report, json!({"kind": "report", "thread": tid, "state": "done", "title": "Count the files", "text": "There are 3 files."}));
 
     // Stopping a session with no turn running does nothing.
     assert_eq!(call("stop_session", json!({"id": pid})).unwrap(), false);

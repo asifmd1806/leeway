@@ -58,6 +58,19 @@ A thread's tool calls follow the permission mode the parent picked in the messag
 none. A call that needs you waits in the thread, and the apps count everything that waits on you, in every session,
 thread and scheduled run.
 
+## In the app
+
+- **Threads button** (session header): how many threads the session started, with each one's state, last report and
+  time. Pick one to open it; the square stops its turn.
+- **Thread of** (a thread's header): back to the session that started it.
+- **Waiting on you**: a count in the header while something waits, and a hand on the left rail, always there. Both
+  list every waiting tool call; pick one to open where it is answered. A chat's row in the sidebar shows a hand while it
+  or one of its threads waits.
+- **Notifications**: a system notification for each new call that waits on you, unless it is the chat you have open.
+  The web app asks the browser's permission first.
+- **In the chat**: the parent shows a row for each thread it started and a card for each report; a thread shows its
+  parent's messages apart from yours.
+
 ## Your word wins
 
 A thread tells its parent's messages from yours. When they differ, it does what you said and says so in its next

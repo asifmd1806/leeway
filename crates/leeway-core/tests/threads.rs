@@ -64,7 +64,7 @@ fn a_thread_runs_apart_and_its_report_wakes_the_parent() {
     let sent = host.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
     let (tid, task) = sent[0].clone();
-    assert_eq!(task, "Make the login form keep the email.");
+    assert_eq!(task, format!("{}\nMake the login form keep the email.", thread::FROM_PARENT));
     assert!(tool_output(&parent_model.requests()[1], 0).contains(&format!("Started thread {tid}")));
 
     // The thread is a session of its own, linked to the parent, without the thread tools.

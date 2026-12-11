@@ -36,9 +36,9 @@ pub enum UiEvent {
     Meter { line: String },
     /// What the session has spent and where it stands against the spend limits (see [`leeway_core::spend`]).
     Spend { spend: leeway_core::spend::SpendReport },
-    /// Reports from the session's threads came in as a message (they start a turn when the session was idle). The
-    /// text is the transcript's: one `[thread report]` block per report (see [`leeway_core::thread`]).
-    Report { text: String },
+    /// Reports from the session's threads came in as a message (they start a turn when the session was idle): each
+    /// a [`crate::history::Entry::Report`].
+    Report { reports: Vec<crate::history::Entry> },
     /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode).
     Approval { tool: String, args: Value, reason: Option<String> },
     ApprovalDone { allowed: bool },
@@ -78,7 +78,7 @@ impl From<&Event> for UiEvent {
             }
             Event::TranscriptEdit { before, after, .. } => UiEvent::TranscriptEdit { before: *before, after: *after },
             Event::Spend { report } => UiEvent::Spend { spend: report.clone() },
-            Event::Report { text } => UiEvent::Report { text: text.clone() },
+            Event::Report { text } => UiEvent::Report { reports: crate::history::reports(text) },
         }
     }
 }

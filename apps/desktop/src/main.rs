@@ -500,6 +500,13 @@ fn terminal_buffer(backend: State<'_, Backend>, id: u64) -> Res<Buffer> {
     backend.terminal_buffer(id)
 }
 
+/// Show a system notification (a tool call waiting on the person).
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) -> Res<()> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn pick_folder(app: AppHandle, start: Option<String>, title: Option<String>) -> Res<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
@@ -566,6 +573,7 @@ fn main() {
     backend.start_scheduler("app");
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(backend)
         .setup(move |app| {
             let _ = handle.set(app.handle().clone());
@@ -578,6 +586,7 @@ fn main() {
             session_threads,
             waiting_on_you,
             stop_session,
+            notify,
             new_session,
             archive_session,
             rename_session,

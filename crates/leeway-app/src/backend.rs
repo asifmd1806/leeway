@@ -274,6 +274,8 @@ pub struct WaitingItem {
     pub thread_of: Option<ForkParent>,
     /// The schedule, by name, for a scheduled run.
     pub schedule: Option<String>,
+    /// The schedule's id, for a scheduled run.
+    pub schedule_id: Option<String>,
     pub tool: String,
     /// The call in a few words: its description or command.
     pub what: String,
@@ -1621,6 +1623,7 @@ impl Backend {
                 title: m.title,
                 thread_of: ForkParent::of(m.thread_of.as_deref()),
                 schedule: None,
+                schedule_id: None,
                 tool: w.tool,
                 what: w.what,
                 reason: w.reason,
@@ -1637,6 +1640,7 @@ impl Backend {
                     title,
                     thread_of: None,
                     schedule: Some(sch.name.clone()),
+                    schedule_id: Some(sch.id.clone()),
                     tool: w.tool.clone(),
                     what: w.what.clone(),
                     reason: w.reason.clone(),

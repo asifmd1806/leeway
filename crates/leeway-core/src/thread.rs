@@ -327,7 +327,8 @@ pub fn messages(s: &Session, after: f64) -> Vec<Message> {
         let (from, text) = match kind {
             "start" if first => {
                 first = false;
-                ("parent", std::fs::read_to_string(s.task_path()).unwrap_or_default())
+                let task = std::fs::read_to_string(s.task_path()).unwrap_or_default();
+                ("parent", task.strip_prefix(FROM_PARENT).unwrap_or(&task).trim().to_string())
             }
             "user" | "steer" => {
                 let text = v["text"].as_str().unwrap_or("").to_string();
@@ -558,7 +559,7 @@ impl Tool for StartTool {
             t => Some(Tier::parse(t).ok_or_else(|| format!("{START}: unknown tier {t:?}; use fast, standard or deep"))?),
         };
         let id = create(ctx, &self.0.registry, arg(args, "title"), tier).map_err(|e| format!("{START}: {e}"))?;
-        self.0.host.send(&id, task).map_err(|e| format!("{START}: the thread {id} was made but couldn't start: {e:#}"))?;
+        self.0.host.send(&id, &format!("{FROM_PARENT}\n{task}")).map_err(|e| format!("{START}: the thread {id} was made but couldn't start: {e:#}"))?;
         Ok(format!(
             "Started thread {id}. It works in the background and its report arrives as a message when its turn ends; \
              carry on meanwhile."

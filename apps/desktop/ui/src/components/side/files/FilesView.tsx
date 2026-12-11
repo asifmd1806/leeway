@@ -3,6 +3,7 @@
 // of its own in the panel's bar (FileView below), and as many files as the person wants can be open. Drag the
 // panel's left edge, or press Widen, for more room.
 
+import { PdfView } from "@/components/pdf/PdfView";
 import {
   ChevronDown,
   ChevronRight,
@@ -271,6 +272,7 @@ export function FileView({ doc }: { doc: Doc }) {
   const dirty = isDirty(doc);
   const name = doc.path.split("/").pop() || doc.path;
   const md = /\.(md|markdown|mdx)$/i.test(name);
+  const pdf = /\.pdf$/i.test(name) && doc.text == null;
   const parent = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : "";
   const local = root?.host === "local";
   const folder = root ? (parent ? `${root.label.replace(/[\\/]$/, "")}/${parent}` : root.label) : "";
@@ -328,7 +330,9 @@ export function FileView({ doc }: { doc: Doc }) {
       )}
       {doc.error && !doc.saving && <Note className="border-b border-border">{doc.error}</Note>}
       <div className="min-h-0 flex-1">
-        {doc.text == null ? (
+        {pdf ? (
+          <PdfView source={{ kind: "file", root: doc.root, path: doc.path }} title={name} />
+        ) : doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
         ) : (
           // Side by side when the panel is wide; in a narrow panel the preview goes under the editor.

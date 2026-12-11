@@ -1,0 +1,551 @@
+// The PDF viewer: every PDF the app shows (an artifact, a file in the session's folders, later a paper in the
+// Library and a paper's built preview) opens here, drawn by PDF.js, so it looks the same on every system, Linux
+// included. Pages draw as they scroll into view. Text can be selected, copied, quoted into the chat or searched.
+import { ChevronDown, ChevronUp, Copy, MessageSquareQuote, Minus, PanelLeft, Plus, Search, X } from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tip";
+import { cn } from "@/lib/cn";
+import { copyText } from "@/lib/format";
+import { openPdf, pdfjs, sourceKey, type PdfSource, type PDFDocumentProxy } from "@/lib/pdf";
+import { fillInput, useApp } from "@/store/app";
+import { toast } from "@/store/toast";
+
+// The page's size at scale 1, in CSS pixels.
+interface Size {
+  w: number;
+  h: number;
+}
+
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const GAP = 12; // between pages
+const PAD = 16; // around them
+
+// The PDF's pages' text, for search, read once per document.
+type Texts = (string | null)[];
+
+// `onFail`, when given, takes over when the PDF can't be opened (the artifact viewer then offers the computer's own app).
+export function PdfView({ source, title, onFail }: { source: PdfSource; title: string; onFail?: () => void }) {
+  const key = sourceKey(source);
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+  const [sizes, setSizes] = useState<Size[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<number | "fit">("fit");
+  const [width, setWidth] = useState(0);
+  const [page, setPage] = useState(1);
+  const [thumbs, setThumbs] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<number[]>([]); // the pages with a match, a page once per match
+  const [hit, setHit] = useState(0);
+  const texts = useRef<Texts>([]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const findBox = useRef<HTMLInputElement>(null);
+
+  // Open the document, and every page's size, so the whole scroll is laid out before any page is drawn.
+  useEffect(() => {
+    let live = true;
+    let opened: PDFDocumentProxy | null = null;
+    setDoc(null);
+    setSizes(null);
+    setError(null);
+    setPage(1);
+    openPdf(source)
+      .then(async (d) => {
+        opened = d;
+        if (!live) return void d.loadingTask.destroy();
+        const out: Size[] = [];
+        for (let i = 1; i <= d.numPages; i++) {
+          const p = await d.getPage(i);
+          const v = p.getViewport({ scale: 1 });
+          out.push({ w: v.width, h: v.height });
+          if (!live) return;
+        }
+        texts.current = new Array(d.numPages).fill(null);
+        setDoc(d);
+        setSizes(out);
+      })
+      .catch((e) => {
+        if (!live) return;
+        if (onFail) onFail();
+        else setError(String(e?.message || e));
+      });
+    return () => {
+      live = false;
+      void opened?.loadingTask.destroy();
+    };
+  }, [key]);
+
+  // Fit width follows the panel's width.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, [doc]);
+
+  const widest = useMemo(() => Math.max(1, ...(sizes || []).map((s) => s.w)), [sizes]);
+  const scale = zoom === "fit" ? Math.max(0.2, Math.min(4, (width - PAD * 2) / widest)) : zoom;
+
+  // The page whose top is nearest above the middle of the view is the current one.
+  const onScroll = useCallback(() => {
+    const el = scroller.current;
+    if (!el || !sizes) return;
+    const mid = el.scrollTop + el.clientHeight / 3;
+    let y = PAD;
+    for (let i = 0; i < sizes.length; i++) {
+      const h = sizes[i].h * scale;
+      if (mid < y + h + GAP) return setPage(i + 1);
+      y += h + GAP;
+    }
+    setPage(sizes.length);
+  }, [sizes, scale]);
+
+  const goTo = useCallback(
+    (n: number) => {
+      const el = scroller.current;
+      if (!el || !sizes) return;
+      const p = Math.max(1, Math.min(sizes.length, n));
+      let y = PAD;
+      for (let i = 0; i < p - 1; i++) y += sizes[i].h * scale + GAP;
+      el.scrollTo({ top: y - PAD / 2 });
+      setPage(p);
+    },
+    [sizes, scale],
+  );
+
+  // Keep the same page in view when the zoom changes.
+  const keep = useRef(page);
+  keep.current = page;
+  useEffect(() => {
+    goTo(keep.current);
+  }, [scale]);
+
+  const step = (dir: 1 | -1) => {
+    const now = zoom === "fit" ? scale : zoom;
+    const next = dir > 0 ? ZOOMS.find((z) => z > now + 0.01) : [...ZOOMS].reverse().find((z) => z < now - 0.01);
+    if (next) setZoom(next);
+  };
+
+  // Search: each page's text is read once, then every match counts.
+  useEffect(() => {
+    const q = query.trim().toLowerCase();
+    if (!doc || !q) {
+      setHits([]);
+      setHit(0);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(async () => {
+      const found: number[] = [];
+      for (let i = 0; i < doc.numPages; i++) {
+        let text = texts.current[i];
+        if (text == null) {
+          const c = await (await doc.getPage(i + 1)).getTextContent();
+          text = c.items.map((it) => ("str" in it ? it.str + (it.hasEOL ? "\n" : "") : "")).join("");
+          texts.current[i] = text;
+        }
+        if (!live) return;
+        const low = text.toLowerCase();
+        for (let at = low.indexOf(q); at >= 0; at = low.indexOf(q, at + q.length)) found.push(i + 1);
+      }
+      if (!live) return;
+      setHits(found);
+      setHit(0);
+      if (found.length) goTo(found[0]);
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query, doc]);
+
+  const moveHit = (dir: 1 | -1) => {
+    if (!hits.length) return;
+    const n = (hit + dir + hits.length) % hits.length;
+    setHit(n);
+    goTo(hits[n]);
+  };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      setFinding(true);
+      requestAnimationFrame(() => findBox.current?.select());
+    } else if (mod && (e.key === "=" || e.key === "+")) {
+      e.preventDefault();
+      step(1);
+    } else if (mod && e.key === "-") {
+      e.preventDefault();
+      step(-1);
+    } else if (mod && e.key === "0") {
+      e.preventDefault();
+      setZoom("fit");
+    }
+  };
+
+  const total = sizes?.length || 0;
+  return (
+    <div className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
+      <div className="flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1 text-[12.5px]">
+        <Tip label={thumbs ? "Hide pages" : "Show pages"}>
+          <Button variant="ghost" size="icon" aria-label={thumbs ? "Hide pages" : "Show pages"} aria-pressed={thumbs} disabled={!doc} onClick={() => setThumbs(!thumbs)}>
+            <PanelLeft />
+          </Button>
+        </Tip>
+        <PageBox page={page} total={total} onGo={goTo} />
+        <span className="flex-1" />
+        <Tip label="Zoom out">
+          <Button variant="ghost" size="icon" aria-label="Zoom out" disabled={!doc} onClick={() => step(-1)}>
+            <Minus />
+          </Button>
+        </Tip>
+        <select
+          aria-label="Zoom"
+          className="field h-7 w-[92px] py-0 text-[12.5px] text-text"
+          value={zoom === "fit" ? "fit" : String(zoom)}
+          disabled={!doc}
+          onChange={(e) => setZoom(e.target.value === "fit" ? "fit" : Number(e.target.value))}
+        >
+          <option value="fit">Fit width</option>
+          {ZOOMS.map((z) => (
+            <option key={z} value={String(z)}>
+              {Math.round(z * 100)}%
+            </option>
+          ))}
+          {zoom !== "fit" && !ZOOMS.includes(zoom) && <option value={String(zoom)}>{Math.round(zoom * 100)}%</option>}
+        </select>
+        <Tip label="Zoom in">
+          <Button variant="ghost" size="icon" aria-label="Zoom in" disabled={!doc} onClick={() => step(1)}>
+            <Plus />
+          </Button>
+        </Tip>
+        <Tip label="Find in the PDF">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Find in the PDF"
+            aria-pressed={finding}
+            disabled={!doc}
+            onClick={() => {
+              setFinding(!finding);
+              if (!finding) requestAnimationFrame(() => findBox.current?.focus());
+              else setQuery("");
+            }}
+          >
+            <Search />
+          </Button>
+        </Tip>
+      </div>
+      {finding && (
+        <div className="flex items-center gap-1 border-b border-border px-2 py-1 text-[12.5px]">
+          <input
+            ref={findBox}
+            type="search"
+            aria-label="Find in the PDF"
+            className="field min-w-0 flex-1 py-[4px] text-[12.5px] text-text"
+            value={query}
+            spellCheck={false}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                moveHit(e.shiftKey ? -1 : 1);
+              } else if (e.key === "Escape") {
+                e.stopPropagation();
+                setQuery("");
+                setFinding(false);
+              }
+            }}
+          />
+          <span className="w-[70px] shrink-0 text-center text-text-3" aria-live="polite">
+            {query.trim() ? (hits.length ? `${hit + 1} of ${hits.length}` : "No matches") : ""}
+          </span>
+          <Button variant="ghost" size="icon" aria-label="Previous match" disabled={!hits.length} onClick={() => moveHit(-1)}>
+            <ChevronUp />
+          </Button>
+          <Button variant="ghost" size="icon" aria-label="Next match" disabled={!hits.length} onClick={() => moveHit(1)}>
+            <ChevronDown />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close find"
+            onClick={() => {
+              setQuery("");
+              setFinding(false);
+            }}
+          >
+            <X />
+          </Button>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        {thumbs && doc && sizes && <Thumbs doc={doc} sizes={sizes} page={page} onGo={goTo} />}
+        <div ref={scroller} tabIndex={-1} onScroll={onScroll} className="relative min-w-0 flex-1 overflow-auto bg-surface outline-none" data-pdf-scroller="">
+          {error ? (
+            <p className="m-0 px-5 py-4 text-[13px] text-text-2">This PDF couldn't be opened: {error}</p>
+          ) : !doc || !sizes ? (
+            <p className="m-0 px-5 py-4 text-[13px] text-text-3">Loading…</p>
+          ) : (
+            <div className="flex flex-col items-center" style={{ padding: PAD, gap: GAP, minWidth: widest * scale + PAD * 2 }}>
+              {sizes.map((s, i) => (
+                <Page key={i} doc={doc} n={i + 1} size={s} scale={scale} root={scroller} query={query.trim()} />
+              ))}
+            </div>
+          )}
+          {doc && <Selection scroller={scroller} title={title} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PageBox({ page, total, onGo }: { page: number; total: number; onGo: (n: number) => void }) {
+  const [text, setText] = useState(String(page));
+  useEffect(() => setText(String(page)), [page]);
+  return (
+    <span className="flex items-center gap-1.5 text-text-2">
+      <input
+        aria-label="Page"
+        inputMode="numeric"
+        className="field h-7 w-[46px] px-1.5 py-0 text-center text-[12.5px] text-text"
+        value={text}
+        disabled={!total}
+        onChange={(e) => setText(e.target.value.replace(/\D/g, ""))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onGo(Number(text) || 1);
+        }}
+        onBlur={() => setText(String(page))}
+      />
+      <span>/ {total || "–"}</span>
+    </span>
+  );
+}
+
+// One page: a box of the page's size at once, drawn (canvas, then selectable text over it) once it comes near the
+// view, and again when the zoom changes.
+const Page = memo(function Page({
+  doc,
+  n,
+  size,
+  scale,
+  root,
+  query,
+}: {
+  doc: PDFDocumentProxy;
+  n: number;
+  size: Size;
+  scale: number;
+  root: RefObject<HTMLDivElement | null>;
+  query: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const textBox = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const [drawn, setDrawn] = useState(0); // bumps each time the text layer is laid out
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (typeof IntersectionObserver !== "function") return setNear(true);
+    const io = new IntersectionObserver((es) => setNear(es.some((e) => e.isIntersecting)), { root: root.current, rootMargin: "800px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root]);
+
+  useEffect(() => {
+    if (!near) return;
+    let live = true;
+    let task: { cancel: () => void; promise: Promise<void> } | null = null;
+    let layer: { cancel: () => void } | null = null;
+    void (async () => {
+      const m = await pdfjs();
+      const p = await doc.getPage(n);
+      if (!live || !canvas.current || !textBox.current) return;
+      const v = p.getViewport({ scale });
+      const ratio = window.devicePixelRatio || 1;
+      const c = canvas.current;
+      c.width = Math.floor(v.width * ratio);
+      c.height = Math.floor(v.height * ratio);
+      c.style.width = `${Math.floor(v.width)}px`;
+      c.style.height = `${Math.floor(v.height)}px`;
+      task = p.render({ canvas: c, viewport: v, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined });
+      try {
+        await task.promise;
+      } catch {
+        return; // cancelled by a newer zoom
+      }
+      if (!live) return;
+      const t = textBox.current;
+      t.replaceChildren();
+      t.style.setProperty("--total-scale-factor", String(scale));
+      const tl = new m.TextLayer({ textContentSource: p.streamTextContent(), container: t, viewport: v });
+      layer = tl;
+      await tl.render().catch(() => undefined);
+      if (live) setDrawn((d) => d + 1);
+    })();
+    return () => {
+      live = false;
+      task?.cancel();
+      layer?.cancel();
+    };
+  }, [near, scale, doc, n]);
+
+  // Mark the text pieces that hold the search words.
+  useEffect(() => {
+    const t = textBox.current;
+    if (!t) return;
+    const q = query.toLowerCase();
+    for (const s of t.querySelectorAll<HTMLElement>("span")) s.classList.toggle("pdf-hit", !!q && (s.textContent || "").toLowerCase().includes(q));
+  }, [query, drawn]);
+
+  return (
+    <div
+      ref={box}
+      data-page={n}
+      className="relative shrink-0 bg-white shadow-[0_0_0_1px_var(--border),0_1px_3px_var(--backdrop)]"
+      style={{ width: Math.floor(size.w * scale), height: Math.floor(size.h * scale) }}
+    >
+      <canvas ref={canvas} className="absolute left-0 top-0" aria-label={`Page ${n}`} />
+      <div ref={textBox} className="textLayer" />
+    </div>
+  );
+});
+
+// The pages down the left, small, to jump between.
+function Thumbs({ doc, sizes, page, onGo }: { doc: PDFDocumentProxy; sizes: Size[]; page: number; onGo: (n: number) => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>(`[data-thumb="${page}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [page]);
+  return (
+    <nav ref={list} aria-label="Pages" className="flex w-[124px] shrink-0 flex-col items-center gap-3 overflow-y-auto border-r border-border bg-side px-3 py-3">
+      {sizes.map((s, i) => (
+        <button
+          key={i}
+          type="button"
+          data-thumb={i + 1}
+          aria-current={page === i + 1 ? "page" : undefined}
+          aria-label={`Page ${i + 1}`}
+          onClick={() => onGo(i + 1)}
+          className="flex flex-col items-center gap-1 text-[11px] text-text-3"
+        >
+          <Thumb doc={doc} n={i + 1} size={s} on={page === i + 1} root={list} />
+          <span className={cn(page === i + 1 && "font-semibold text-text")}>{i + 1}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function Thumb({ doc, n, size, on, root }: { doc: PDFDocumentProxy; n: number; size: Size; on: boolean; root: RefObject<HTMLDivElement | null> }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [near, setNear] = useState(false);
+  const scale = 96 / size.w;
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    if (typeof IntersectionObserver !== "function") return setNear(true);
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { root: root.current, rootMargin: "400px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root]);
+  useEffect(() => {
+    if (!near) return;
+    let live = true;
+    let task: { cancel: () => void } | null = null;
+    void doc.getPage(n).then((p) => {
+      if (!live || !canvas.current) return;
+      const v = p.getViewport({ scale });
+      const ratio = window.devicePixelRatio || 1;
+      canvas.current.width = Math.floor(v.width * ratio);
+      canvas.current.height = Math.floor(v.height * ratio);
+      const t = p.render({ canvas: canvas.current, viewport: v, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined });
+      task = t;
+      t.promise.catch(() => undefined);
+    });
+    return () => {
+      live = false;
+      task?.cancel();
+    };
+  }, [near, doc, n, scale]);
+  return (
+    <canvas
+      ref={canvas}
+      className={cn("block bg-white shadow-[0_0_0_1px_var(--border)]", on && "shadow-[0_0_0_2px_var(--text)]")}
+      style={{ width: 96, height: Math.round(size.h * scale) }}
+    />
+  );
+}
+
+// Text selected on a page: a small bar over it to quote it into the chat or copy it.
+function Selection({ scroller, title }: { scroller: RefObject<HTMLDivElement | null>; title: string }) {
+  const [sel, setSel] = useState<{ text: string; page: number; x: number; y: number } | null>(null);
+  const chat = useApp((s) => !!s.worker);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const read = () => {
+      const s = window.getSelection();
+      const text = s?.toString().replace(/\s+/g, " ").trim() || "";
+      if (!s || !text || s.rangeCount === 0) return setSel(null);
+      const range = s.getRangeAt(0);
+      const start = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest<HTMLElement>("[data-page]");
+      if (!start || !el.contains(start)) return setSel(null);
+      const r = range.getBoundingClientRect();
+      const o = el.getBoundingClientRect();
+      setSel({ text, page: Number(start.dataset.page), x: r.left - o.left + el.scrollLeft + r.width / 2, y: r.top - o.top + el.scrollTop });
+    };
+    const up = () => setTimeout(read, 0);
+    el.addEventListener("mouseup", up);
+    el.addEventListener("keyup", up);
+    const clear = () => {
+      if (!window.getSelection()?.toString()) setSel(null);
+    };
+    document.addEventListener("selectionchange", clear);
+    return () => {
+      el.removeEventListener("mouseup", up);
+      el.removeEventListener("keyup", up);
+      document.removeEventListener("selectionchange", clear);
+    };
+  }, [scroller]);
+  if (!sel) return null;
+  const quote = () => {
+    const lines = sel.text.split("\n").map((l) => `> ${l}`).join("\n");
+    fillInput(`${lines}\n\n(${title}, page ${sel.page})\n\n`);
+    window.getSelection()?.removeAllRanges();
+    setSel(null);
+  };
+  return (
+    <div
+      role="toolbar"
+      aria-label="Selected text"
+      className="absolute z-10 flex -translate-x-1/2 -translate-y-[calc(100%+6px)] items-center gap-0.5 rounded-md border border-border-strong bg-bg p-0.5 shadow-pop"
+      style={{ left: sel.x, top: sel.y }}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {chat && (
+        <Button variant="ghost" size="sm" onClick={quote}>
+          <MessageSquareQuote />
+          Ask in chat
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          void copyText(sel.text).then(() => toast("Copied."));
+          setSel(null);
+        }}
+      >
+        <Copy />
+        Copy
+      </Button>
+    </div>
+  );
+}

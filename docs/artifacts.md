@@ -47,10 +47,22 @@ has only its own.
   artifact can't be removed from here, and **Go to chat** opens the chat that made it.
 - **Project page**: **Chats / Artifacts** switches to a grid of every artifact in the project, with a search, a kind
   filter and the chat that made each. One opens in the same viewer. Projects on an SSH host don't list theirs yet.
-- **Viewer**: images (fit or actual size), video and audio players, PDFs, pages (shown without scripts or anything
-  from the network) and other files. A file the window can't play, and PDFs on Linux, open in your computer's own app
-  with **Open in default app**; **Show in folder** shows the file. The window plays what its engine can: on Linux, MP4
+- **Viewer**: images (fit or actual size), video and audio players, PDFs (below), pages (shown without scripts or
+  anything from the network) and other files. A file the window can't play opens in your computer's own app with
+  **Open in default app**; **Show in folder** shows the file. The window plays what its engine can: on Linux, MP4
   video needs the system's video codecs.
+
+### PDF viewer
+
+Every PDF the window shows, an artifact or a file opened from Files, opens in Leeway's own viewer (PDF.js), so it
+looks the same on macOS, Windows and Linux.
+
+- Pages draw as you scroll to them. **Show pages** lists them small down the side; the page box jumps to a page.
+- Zoom with **-** and **+**, the zoom list (Fit width or a percentage) or Ctrl/Cmd and `+`, `-` and `0`.
+- **Find** (or Ctrl/Cmd+F) searches the text, with the count of matches and Enter or the arrows to step through them.
+- Select text to **Copy** it, or **Ask in chat**, which puts it in the message box as a quote with the PDF's name and
+  page.
+- PDFs over 64 MB don't open here; **Open in default app** still does.
 
 The desktop app reads the files through its own `leeway-media` address, which serves only files on a chat's
 artifacts list. The [web app](desktop.md#web-app) serves them under `/media/`, for its own tab only.

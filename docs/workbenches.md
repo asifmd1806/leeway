@@ -289,8 +289,9 @@ a project). Paths never leave those folders, links included.
   call, so the agent's edits show.
 - **Editor**: a tab in the panel per open file, line numbers and syntax highlighting in the code palette from Settings >
   Appearance > Code. Tab and Shift+Tab indent, Enter keeps the indent, Ctrl/Cmd+/ comments lines, Ctrl/Cmd+S saves
-  and Esc leaves the editor. Markdown files can be previewed. Files over 4 MB, binary files and files that aren't
-  UTF-8 don't open. `\r\n` line endings are kept.
+  and Esc leaves the editor. Markdown files can be previewed. PDFs (up to 64 MB) open in the
+  [PDF viewer](artifacts.md#pdf-viewer). Other files over 4 MB, binary files and files that aren't UTF-8 don't open.
+  `\r\n` line endings are kept.
 - **Saving** writes the file in place. If the file changed on disk since it was opened (say the agent edited it),
   the editor asks before it replaces that version. With unsaved changes, a change on disk is shown, not loaded.
 - **Room**: drag the panel's left edge to make it wider, or press **Widen**.

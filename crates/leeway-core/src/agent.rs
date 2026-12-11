@@ -621,20 +621,22 @@ impl Agent {
         }
     }
 
-    /// The ids of the session's artifacts now.
+    /// The session's artifacts now, each as its id and hash, so a canvas that changed counts as new.
     fn artifact_ids(&self) -> std::collections::HashSet<String> {
         if !self.config.artifacts {
             return Default::default();
         }
-        crate::artifact::Index::load(&self.session.dir).artifacts.into_iter().map(|a| a.id).collect()
+        crate::artifact::Index::load(&self.session.dir).artifacts.into_iter().map(|a| format!("{}:{}", a.id, a.hash)).collect()
     }
 
     /// Whether a batch of tool calls could make files to pick up as artifacts: picking up is on and the batch has a
-    /// call other than the plan and artifact tools.
+    /// call other than the plan, artifact and canvas tools.
     fn picks_up(&self, calls: &[(String, String, String)]) -> bool {
         self.config.artifacts
             && self.config.artifacts_auto
-            && calls.iter().any(|(_, n, _)| n != crate::plan::TOOL && !crate::artifact::TOOLS.contains(&n.as_str()))
+            && calls.iter().any(|(_, n, _)| {
+                n != crate::plan::TOOL && !crate::artifact::TOOLS.contains(&n.as_str()) && !crate::canvas::TOOLS.contains(&n.as_str())
+            })
     }
 
     /// Where files that become artifacts on their own are looked for: the working folder and the session's `tmp/`.
@@ -673,7 +675,7 @@ impl Agent {
             }
         }
         let added: Vec<artifact::Entry> =
-            artifact::Index::load(&self.session.dir).artifacts.into_iter().filter(|a| !before.contains(&a.id)).collect();
+            artifact::Index::load(&self.session.dir).artifacts.into_iter().filter(|a| !before.contains(&format!("{}:{}", a.id, a.hash))).collect();
         if !added.is_empty() {
             self.observe(Event::Artifacts { added });
         }

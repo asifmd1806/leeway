@@ -62,21 +62,24 @@ pub struct DesktopSettings {
     /// What new sessions keep as artifacts (Settings > Session). None: config.json's own settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<ArtifactPrefs>,
-    /// Where a Markdown preview shows (Settings > Workbenches). Only the window reads it.
+    /// Where a Markdown preview shows (Settings > Workbenches) and whether a new canvas opens the side panel
+    /// (Settings > Session). Only the window reads it.
     pub panels: PanelPrefs,
 }
 
-/// Where the window shows a Markdown file's preview.
+/// Where the window shows a Markdown file's preview, and whether it opens the side panel on a new canvas.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PanelPrefs {
     /// A Markdown file's preview: `side` (beside the editor, in the file's tab) or `tab` (a tab of its own).
     pub preview: String,
+    /// Open the side panel on a canvas the agent writes (see [`leeway_core::canvas`]).
+    pub open_canvas: bool,
 }
 
 impl Default for PanelPrefs {
     fn default() -> PanelPrefs {
-        PanelPrefs { preview: "side".into() }
+        PanelPrefs { preview: "side".into(), open_canvas: true }
     }
 }
 
@@ -650,5 +653,8 @@ mod tests {
         let s: DesktopSettings = serde_json::from_value(json!({"panels": {"preview": "tab"}})).unwrap();
         assert_eq!(s.normalized().panels.preview, "tab");
         assert_eq!(DesktopSettings::default().panels.preview, "side");
+        assert!(DesktopSettings::default().panels.open_canvas);
+        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"open_canvas": false}})).unwrap();
+        assert!(!s.normalized().panels.open_canvas);
     }
 }

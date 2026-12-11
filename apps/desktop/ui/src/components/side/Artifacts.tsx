@@ -4,7 +4,7 @@
 // project page's Artifacts tab uses too. The window plays what its engine can; when a file won't play, the viewer offers
 // the computer's own app for it.
 
-import { AppWindow, AudioLines, File, FileText, Film, FolderOpen, ImageIcon, Maximize2, MessageSquare, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
+import { AppWindow, AudioLines, File, FileText, Film, FolderOpen, ImageIcon, LayoutTemplate, Maximize2, MessageSquare, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
@@ -15,6 +15,7 @@ import { resume, useApp } from "@/store/app";
 import { artifactLine, artifactText, isTextArtifact, openArtifactOutside, refreshOthers, removeArtifact, useArt } from "@/store/artifacts";
 import { Markdown } from "@/lib/markdown";
 import { openArtifactTab } from "@/store/workbench";
+import { CanvasBody } from "./Canvas";
 
 export function kindIcon(kind: ArtifactKind): ReactNode {
   switch (kind) {
@@ -28,6 +29,8 @@ export function kindIcon(kind: ArtifactKind): ReactNode {
       return <FileText />;
     case "html":
       return <AppWindow />;
+    case "canvas":
+      return <LayoutTemplate />;
     default:
       return <File />;
   }
@@ -39,6 +42,7 @@ const Note = ({ children, className }: { children: ReactNode; className?: string
 
 export const KINDS: { id: ArtifactKind | ""; label: string }[] = [
   { id: "", label: "All kinds" },
+  { id: "canvas", label: "Canvases" },
   { id: "image", label: "Images" },
   { id: "video", label: "Videos" },
   { id: "audio", label: "Audio" },
@@ -192,6 +196,7 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
   const [fit, setFit] = useState(true);
   const src = mediaUrl(session, a.id);
   const text = a.kind === "file" && isTextArtifact(a);
+  const canvas = a.kind === "canvas";
   const outside = (a.kind === "pdf" && !PDF_INLINE) || (a.kind === "file" && !text) || failed || gone;
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -214,7 +219,7 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
             </Button>
           </Tip>
         )}
-        {CAN_OPEN_FOLDERS && (
+        {CAN_OPEN_FOLDERS && !canvas && (
           <>
             <Tip label="Open in default app">
               <Button variant="ghost" size="act" aria-label="Open in default app" onClick={() => void openArtifactOutside(a.id, false, session)}>
@@ -239,6 +244,8 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
       <div className="min-h-0 flex-1 overflow-auto bg-surface">
         {outside ? (
           <Outside a={a} session={session} gone={gone} failed={failed} />
+        ) : canvas ? (
+          <CanvasBody a={a} session={session} onFail={() => setFailed(true)} />
         ) : text ? (
           <TextBody a={a} session={session} onFail={() => setFailed(true)} />
         ) : a.kind === "image" ? (
@@ -320,7 +327,7 @@ function TextBody({ a, session, onFail }: { a: Artifact; session: string; onFail
 const TABLE_ROWS = 1000;
 
 // CSV or TSV rows, with quoted fields ("a, b" and "" for a quote). Blank lines are skipped.
-function parseTable(text: string, sep: string): string[][] {
+export function parseTable(text: string, sep: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -367,7 +374,7 @@ function Outside({ a, session, gone, failed }: { a: Artifact; session: string; g
         <span className="text-[12px] text-text-3 [overflow-wrap:anywhere]">{a.source}</span>
         {why && <span className="mt-1 text-[12px] text-text-2">{why}</span>}
       </div>
-      {CAN_OPEN_FOLDERS && !gone && (
+      {CAN_OPEN_FOLDERS && !gone && a.kind !== "canvas" && (
         <div className="flex gap-1.5">
           <Button size="sm" variant="outline" onClick={() => void openArtifactOutside(a.id, false, session)}>
             <SquareArrowOutUpRight />
@@ -379,7 +386,7 @@ function Outside({ a, session, gone, failed }: { a: Artifact; session: string; g
           </Button>
         </div>
       )}
-      {!CAN_OPEN_FOLDERS && !gone && (
+      {!CAN_OPEN_FOLDERS && !gone && a.kind !== "canvas" && (
         <a href={mediaUrl(session, a.id)} download={a.title} className="text-[12.5px] text-text underline underline-offset-2">
           Download
         </a>

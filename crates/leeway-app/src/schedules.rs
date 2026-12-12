@@ -731,11 +731,8 @@ fn apply(s: &mut Schedule, d: Draft) -> anyhow::Result<()> {
             s.project = None;
         } else {
             let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
-            let found = store.find(p)?;
-            if found.workdir.local_path().is_none() {
-                anyhow::bail!("{}'s working folder is on another computer; scheduled sessions run on this one", found.name);
-            }
-            s.project = Some(found.id.clone());
+            // A project on an SSH host is fine: its runs happen there (see `crate::host_runs`).
+            s.project = Some(store.find(p)?.id.clone());
         }
     }
     if let Some(m) = d.model {

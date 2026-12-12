@@ -57,16 +57,9 @@ impl Backend {
         self.on_host.session_host(id.trim())
     }
 
-    /// What a host's relay is handed: this computer's settings, model keys, `config.json` and spend limits, which it
-    /// uses in memory for the sessions it runs (nothing is written there). Paths that only mean something here are
-    /// left out.
+    /// What a host's relay is handed (see [`settings_for_host`]), with the keys this app holds.
     fn settings_for_host(&self) -> Res<Value> {
-        let settings = DesktopSettings::load(&home());
-        let mut config = read_home_config()?;
-        config.remove("memory_dir");
-        let keys = self.keys.lock().map_err(err)?.keys().clone();
-        let limits = SpendBook::default_book().limits();
-        Ok(json!({"settings": settings, "config": config, "keys": keys, "limits": limits}))
+        settings_for_host(self.keys.lock().map_err(err)?.keys())
     }
 
     /// Hand the host's relay this computer's settings (see [`Self::settings_for_host`]).
@@ -269,7 +262,7 @@ impl Backend {
 /// The host's own project for this computer's project `p`, made there the first time: same name, working folder
 /// and workbench, and the source folders on that host. Its MCP servers and plugins are kept in step by
 /// [`sync_projects`].
-fn their_project(
+pub(crate) fn their_project(
     on_host: &crate::onhost::OnHost,
     key: &str,
     relay: &Relay,
@@ -313,9 +306,20 @@ fn their_project(
     Ok(id)
 }
 
+/// What a host's relay is handed: this computer's settings, model keys (`keys`), `config.json` and spend limits,
+/// which it uses in memory for the sessions it runs (nothing is written there). Paths that only mean something here
+/// are left out.
+pub(crate) fn settings_for_host(keys: &BTreeMap<String, String>) -> Res<Value> {
+    let settings = DesktopSettings::load(&home());
+    let mut config = read_home_config()?;
+    config.remove("memory_dir");
+    let limits = SpendBook::default_book().limits();
+    Ok(json!({"settings": settings, "config": config, "keys": keys, "limits": limits}))
+}
+
 /// This computer's marketplaces that a host can fetch too (on GitHub, another git address or the web), by name, as
 /// `add_marketplace` takes them.
-fn reachable_markets() -> BTreeMap<String, String> {
+pub(crate) fn reachable_markets() -> BTreeMap<String, String> {
     leeway_market::Store::default()
         .marketplaces()
         .unwrap_or_default()

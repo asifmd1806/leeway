@@ -3716,8 +3716,28 @@ impl Backend {
     }
 
     pub fn start_scheduler(&self, kind: &str) {
-        let s = self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), kind));
-        s.start();
+        self.scheduler_as(kind).start();
+    }
+
+    /// This program's scheduler, made as `kind` the first time; it reaches SSH hosts through the app's connections.
+    fn scheduler_as(&self, kind: &str) -> Arc<Scheduler> {
+        self.scheduler
+            .get_or_init(|| {
+                let s = Scheduler::new(self.registry.clone(), self.sink.clone(), kind);
+                s.reach_hosts(crate::host_runs::HostRuns::new(self.hosts.clone(), self.on_host.clone()));
+                s
+            })
+            .clone()
+    }
+
+    /// The registry sessions are made with.
+    pub(crate) fn base_registry(&self) -> BaseRegistry {
+        self.registry.clone()
+    }
+
+    /// Where events for the window go.
+    pub(crate) fn event_sink(&self) -> Sink {
+        self.sink.clone()
     }
 
     /// The hosts that are always connected: every host in Settings > SSH hosts, and every host a project's folder
@@ -3924,7 +3944,7 @@ impl Backend {
     }
 
     fn scheduler(&self) -> Arc<Scheduler> {
-        self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), "app")).clone()
+        self.scheduler_as("app")
     }
 
     /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,

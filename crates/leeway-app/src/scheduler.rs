@@ -12,16 +12,20 @@
 //! keeping Leeway open or installing the scheduler. A run up to [`schedules::GRACE_S`] late is on time. When a run
 //! is due while the previous one is still going, it is skipped.
 //!
+//! A run of a project on an SSH host happens on that host, through its relay (see [`crate::host_runs`]): the
+//! schedule and its runs stay here, the session there.
+//!
 //! A run follows its schedule's permission mode through a [`RunGate`]. In Auto-approve, a tool call the model's
 //! check finds risky waits, recorded on the run in `schedules.json`, until the person allows or declines it in the
 //! app (any window, whichever program runs it); then the run carries on.
 
 use crate::backend::{session_config, BaseRegistry, Sink, Use};
+use crate::host_runs::{HostRun, HostRuns};
 use crate::schedules::{self, local_label, Run, Runner, Schedule, Schedules, Waiting};
 use crate::settings::{DesktopSettings, KeyStore};
 use leeway_core::item::Item;
 use leeway_core::permission::{Gate, Mode};
-use leeway_core::project::{self, Projects};
+use leeway_core::project::{self, Project, Projects};
 use leeway_core::session::{Meta, Session};
 use leeway_core::title::TitleSource;
 use leeway_core::util::now;
@@ -49,6 +53,8 @@ pub struct Scheduler {
     looping: AtomicBool,
     /// When `run_and_wait` last said this program is alive.
     last_beat: Mutex<f64>,
+    /// How runs of projects on SSH hosts reach them: the app's connections, or this program's own.
+    host_runs: std::sync::OnceLock<Arc<HostRuns>>,
 }
 
 /// A run claimed in the file, to start.
@@ -67,6 +73,11 @@ impl Scheduler {
         Self::at(registry, sink, kind, schedules::default_path())
     }
 
+    /// A scheduler keeping its schedules in `path`.
+    pub(crate) fn at_path(registry: BaseRegistry, sink: Sink, kind: &str, path: PathBuf) -> Arc<Scheduler> {
+        Self::at(registry, sink, kind, path)
+    }
+
     fn at(registry: BaseRegistry, sink: Sink, kind: &str, path: PathBuf) -> Arc<Scheduler> {
         let pid = std::process::id();
         let started = now();
@@ -78,7 +89,17 @@ impl Scheduler {
             running: Mutex::new(HashMap::new()),
             looping: AtomicBool::new(false),
             last_beat: Mutex::new(0.0),
+            host_runs: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Reach SSH hosts through `runs` (the app's connections). Without this, a run on a host makes its own.
+    pub fn reach_hosts(&self, runs: Arc<HostRuns>) {
+        let _ = self.host_runs.set(runs);
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
     }
 
     /// Start the loop on its own thread (once).
@@ -245,6 +266,45 @@ impl Scheduler {
         Ok(id)
     }
 
+    /// Run `s`, a schedule another computer keeps, now as its run `run` (due at `due`, started by `trigger`), on its
+    /// own thread: how a relay runs what the app that connected to it asked for (see [`crate::host_runs`]). The
+    /// schedule is kept in this scheduler's file only to hold its runs, paused, so nothing here starts it again.
+    pub(crate) fn run_given(self: &Arc<Self>, s: Schedule, run: &str, due: f64, trigger: &str) -> anyhow::Result<()> {
+        let claim = Schedules::update(&self.path, |all| {
+            all.beat(&self.runner);
+            let at = now();
+            let fresh = Schedule { paused: true, next_run: None, runs: vec![], ..s };
+            let i = match all.schedules.iter().position(|x| x.id == fresh.id) {
+                Some(i) => {
+                    let runs = std::mem::take(&mut all.schedules[i].runs);
+                    all.schedules[i] = Schedule { runs, ..fresh };
+                    i
+                }
+                None => {
+                    all.schedules.push(fresh);
+                    all.schedules.len() - 1
+                }
+            };
+            let entry = &mut all.schedules[i];
+            if entry.runs.iter().any(|r| r.id == run) {
+                anyhow::bail!("that run has started already");
+            }
+            entry.push_run(Run {
+                id: run.into(),
+                due,
+                started: at,
+                status: "running".into(),
+                trigger: trigger.into(),
+                count: 1,
+                runner: Some(self.runner.id.clone()),
+                ..Run::default()
+            });
+            Ok(Claim { schedule: entry.clone(), run: run.into(), due, trigger: trigger.into() })
+        })?;
+        self.spawn(claim);
+        Ok(())
+    }
+
     /// Run `schedule` now on this thread and wait for it (`leeway schedule run`). Returns the run as it ended.
     pub fn run_and_wait(self: &Arc<Self>, schedule: &str) -> anyhow::Result<(Schedule, Run)> {
         let claim = self.claim_now(schedule)?;
@@ -302,6 +362,9 @@ impl Scheduler {
     /// Run a claimed run to its end and record how it ended.
     fn execute(&self, c: Claim) {
         let sched = c.schedule.id.clone();
+        if let Some(p) = project_on_host(&c.schedule) {
+            return self.execute_on_host(c, &p);
+        }
         let (mut agent, prompt, gate) = match self.prepare(&c) {
             Ok(a) => a,
             Err(e) => {
@@ -339,6 +402,25 @@ impl Scheduler {
             Err(e) => ("failed", Some(format!("{e:#}"))),
         };
         self.finish(&sched, &c.run, status, summary, cost);
+    }
+
+    /// Run a claimed run of project `p`, which is on an SSH host, there (see [`crate::host_runs`]).
+    fn execute_on_host(&self, c: Claim, p: &Project) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancels().insert(c.run.clone(), cancel.clone());
+        let runs = self.host_runs.get_or_init(HostRuns::own).clone();
+        let end = runs.run(HostRun {
+            path: &self.path,
+            schedule: &c.schedule,
+            run: &c.run,
+            due: c.due,
+            trigger: &c.trigger,
+            project: p,
+            cancel: &cancel,
+            sink: &self.sink,
+        });
+        self.cancels().remove(&c.run);
+        self.finish(&c.schedule.id, &c.run, &end.status, end.summary, end.cost);
     }
 
     fn finish(&self, schedule: &str, run: &str, status: &str, summary: Option<String>, cost: Option<f64>) {
@@ -516,6 +598,13 @@ pub fn stop(path: &std::path::Path, schedule: &str, run: &str) -> anyhow::Result
         }
         Ok(())
     })
+}
+
+/// The project of `s`, when its working folder is on an SSH host.
+fn project_on_host(s: &Schedule) -> Option<Project> {
+    let id = s.project.as_deref()?;
+    let p = Projects::load(&project::default_path()).ok()?.find(id).ok()?.clone();
+    p.workdir.machine().is_some().then_some(p)
 }
 
 /// The settings and folder a run of `s` starts with: the settings new sessions get (config.json, then the app's

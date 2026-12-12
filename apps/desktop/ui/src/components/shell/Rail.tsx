@@ -58,7 +58,7 @@ const PANEL_ICONS: [RegExp, LucideIcon][] = [
   [/change|diff|review|git/, GitCompare],
   [/experiment/, Beaker],
   [/test/, FlaskConical],
-  [/struct|protein|fold|molec/, Atom],
+  [/struct|fold|molec/, Atom],
   [/job|task|queue/, ListChecks],
   [/file|tree|explor/, FolderTree],
   [/term|shell|console/, SquareTerminal],

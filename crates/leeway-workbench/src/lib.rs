@@ -1,8 +1,8 @@
-//! Workbenches: everything Leeway needs for one kind of work (coding, protein design, security, ...): tools, skills,
+//! Workbenches: everything Leeway needs for one kind of work (coding, research, security, ...): tools, skills,
 //! instructions for the model, and panels beside the chat that show the workbench's own data.
 //!
 //! A workbench is a type that implements [`Workbench`]. The ones that ship with Leeway are crates of their own
-//! (`workbenches/dev`, `workbenches/protein`) that the app lists in its catalog; a folder with a `plugin.json` that
+//! (`workbenches/dev`, `workbenches/research`) that the app lists in its catalog; a folder with a `plugin.json` that
 //! has a `workbench` object is one too, through [`folder::FolderWorkbench`].
 //!
 //! ```ignore

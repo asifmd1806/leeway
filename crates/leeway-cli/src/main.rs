@@ -114,7 +114,7 @@ enum WorkbenchCmd {
     List,
     /// Install one that ships with Leeway (by name) or a folder (by path).
     Install {
-        /// A name, like dev or protein, or a folder with a plugin.json that has a "workbench" section.
+        /// A name, like dev or research, or a folder with a plugin.json that has a "workbench" section.
         what: String,
         /// Install over an installed copy (to update it).
         #[arg(long)]
@@ -171,7 +171,7 @@ enum Cmd {
         #[command(subcommand)]
         action: Option<plugin_cmd::PluginCmd>,
     },
-    /// Workbenches: tools, skills, instructions and side panels for one kind of work (dev, protein).
+    /// Workbenches: tools, skills, instructions and side panels for one kind of work (dev, research).
     Workbench {
         #[command(subcommand)]
         action: Option<WorkbenchCmd>,

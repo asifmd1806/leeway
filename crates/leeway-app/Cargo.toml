@@ -39,3 +39,4 @@ keyring = ["dep:keyring"]
 
 [dev-dependencies]
 tempfile.workspace = true
+flate2.workspace = true

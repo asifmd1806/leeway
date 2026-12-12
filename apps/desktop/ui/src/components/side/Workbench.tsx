@@ -1,4 +1,4 @@
-import { Atom, Beaker, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
+import { Atom, Beaker, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -45,6 +45,7 @@ import { ExperimentPage } from "@/components/research/ExperimentPage";
 import { ExperimentsView } from "@/components/research/ExperimentsView";
 import { AssessmentsView } from "@/components/security/AssessmentsView";
 import { ReportsView } from "@/components/security/ReportsView";
+import { VulnsView } from "@/components/security/VulnsView";
 import { EngagementView } from "@/components/security/EngagementView";
 import { LibraryView } from "@/components/research/LibraryView";
 import { PaperView } from "@/components/research/PaperView";
@@ -99,6 +100,8 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
       return <ClipboardCheck />;
     case "reports":
       return <FileText />;
+    case "vulns":
+      return <ShieldAlert />;
   }
   const id = p?.id || "";
   if (/change|diff/.test(id)) return <GitCompareArrows />;
@@ -408,12 +411,12 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments" || kind.view === "reports") {
+  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments" || kind.view === "reports" || kind.view === "vulns") {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {note}
         <div className="min-h-0 flex-1">
-          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : kind.view === "experiments" ? <ExperimentsView /> : kind.view === "engagement" ? <EngagementView /> : kind.view === "assessments" ? <AssessmentsView /> : kind.view === "reports" ? <ReportsView /> : <ChangesView />}
+          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : kind.view === "experiments" ? <ExperimentsView /> : kind.view === "engagement" ? <EngagementView /> : kind.view === "assessments" ? <AssessmentsView /> : kind.view === "reports" ? <ReportsView /> : kind.view === "vulns" ? <VulnsView /> : <ChangesView />}
         </div>
       </div>
     );

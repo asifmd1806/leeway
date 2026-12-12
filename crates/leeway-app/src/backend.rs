@@ -1888,12 +1888,77 @@ impl Backend {
         }
     }
 
+    /// The Security workbench's vulnerability database, shared by every security project (see
+    /// `leeway_workbench_security::vulndb`). Actions: `vulns_status` (when each source was read, whether an update is
+    /// running, the products with the most entries; it starts the daily update when the copy is a day old),
+    /// `vulns_search {query, version, severity, known_exploited, exploit, limit}`, `vuln_get {id}`, `vuln_write
+    /// {change, add}` (the person's entry or change) and `vulns_update` (reads the public feeds in the background).
+    pub fn vulns(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_security::vulndb as vdb;
+        let home = home();
+        let shown = |v: &vdb::Vuln| {
+            let mut j = serde_json::to_value(v).unwrap_or(Value::Null);
+            j["nvd"] = v.nvd_url().into();
+            j["headline"] = v.headline().into();
+            j["fixed"] = json!(v.fixed());
+            if let Some(list) = j.get_mut("exploits").and_then(Value::as_array_mut) {
+                for (e, x) in list.iter_mut().zip(&v.exploits) {
+                    e["url"] = x.url().into();
+                    e["label"] = x.label().into();
+                }
+            }
+            if let Some(list) = j.get_mut("affected").and_then(Value::as_array_mut) {
+                for (a, x) in list.iter_mut().zip(&v.affected) {
+                    a["versions"] = x.versions().into();
+                    a["name"] = x.name().into();
+                    a["fixed_in"] = x.fixed_in().into();
+                }
+            }
+            j
+        };
+        match action {
+            "vulns_status" => {
+                if vdb::due(&home) {
+                    vdb::start(home.clone());
+                }
+                let mut st = vdb::status(&home);
+                st.running = st.running || vdb::updating();
+                let products: Vec<Value> = vdb::products(&home, 12).into_iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
+                Ok(json!({"status": st, "products": products, "empty": vdb::is_empty(&home)}))
+            }
+            "vulns_search" => {
+                let q: vdb::Query = serde_json::from_value(args).map_err(|e| format!("not a search: {e}"))?;
+                let f = vdb::search(&home, &q);
+                Ok(json!({"entries": f.entries.iter().map(shown).collect::<Vec<_>>(), "total": f.total, "products": f.products}))
+            }
+            "vuln_get" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                Ok(shown(&vdb::get(&home, id)?))
+            }
+            "vuln_write" => {
+                let c: vdb::Change = serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not an entry: {e}"))?;
+                let add = args.get("add").and_then(Value::as_bool).unwrap_or(false);
+                Ok(shown(&vdb::write(&home, c, vdb::YOU, add)?))
+            }
+            "vulns_update" => {
+                vdb::start(home.clone());
+                let mut st = vdb::status(&home);
+                st.running = true;
+                Ok(json!({"status": st}))
+            }
+            other => Err(format!("unknown security action {other:?}")),
+        }
+    }
+
     /// The Security workbench's engagement of one project (see `leeway_workbench_security::engagement`). Actions:
     /// `get {project}` (the engagement, empty when it hasn't been filled in, and the kinds of target) and `save
     /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read).
     pub fn security(&self, action: &str, args: Value) -> Res<Value> {
         use leeway_workbench_security::engagement as eng;
         let home = home();
+        if action.starts_with("vuln") {
+            return self.vulns(action, args);
+        }
         let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
         if project.is_empty() {
             return Err("an engagement belongs to a project".into());

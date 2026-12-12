@@ -1905,6 +1905,26 @@ impl Backend {
                 let version = args.get("version").and_then(Value::as_u64);
                 Ok(json!({"engagement": eng::save(&home, &project, e, version)?}))
             }
+            // The project's assessments and findings (files in its folder), with the engagement's targets for the
+            // coverage grid.
+            "assessments" => {
+                use leeway_workbench_security::assessments as asm;
+                let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+                let Some(dir) = p.workdir.local_path() else {
+                    return Err("assessments of a project on another computer can't be shown here yet".into());
+                };
+                let targets = eng::load(&home, &project)?.targets;
+                // With each file's text, so the panel can show it as it was written.
+                let with_text = |v: Result<Value, serde_json::Error>, text: String| {
+                    v.map(|mut v| {
+                        v["text"] = text.into();
+                        v
+                    })
+                };
+                let assessments = asm::assessments(dir).into_iter().map(|a| with_text(serde_json::to_value(&a), a.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
+                let findings = asm::findings(dir).into_iter().map(|f| with_text(serde_json::to_value(&f), f.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
+                Ok(json!({"assessments": assessments, "findings": findings, "targets": targets}))
+            }
             other => Err(format!("unknown security action {other:?}")),
         }
     }

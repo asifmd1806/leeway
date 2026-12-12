@@ -1,5 +1,7 @@
-//! The tools the agent gets in a security project. They read the engagement; none of them changes it.
+//! The tools the agent gets in a security project. They read the engagement (none of them changes it) and keep the
+//! project's assessments and findings ([`crate::assessments`]).
 
+use crate::assessments::{self as asm, AssessmentInput, FindingInput};
 use crate::engagement::{self, Engagement};
 use crate::scope::{Scope, Verdict};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
@@ -8,7 +10,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub fn all() -> Vec<Arc<dyn Tool>> {
-    vec![Arc::new(EngagementGet), Arc::new(TargetList), Arc::new(ScopeCheck), Arc::new(ScopeChangeDraft)]
+    vec![
+        Arc::new(EngagementGet),
+        Arc::new(TargetList),
+        Arc::new(ScopeCheck),
+        Arc::new(ScopeChangeDraft),
+        Arc::new(AssessmentList),
+        Arc::new(AssessmentGet),
+        Arc::new(AssessmentWrite),
+        Arc::new(FindingList),
+        Arc::new(FindingWrite { add: true }),
+        Arc::new(FindingWrite { add: false }),
+    ]
 }
 
 /// The session's project, or why a chat without one has no engagement.
@@ -182,6 +195,256 @@ impl Tool for ScopeChangeDraft {
     }
 }
 
+/// Who made a change: the chat's session id.
+fn by(ctx: &ToolContext<'_>) -> String {
+    ctx.session_dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "agent".into())
+}
+
+/// A target an assessment or finding is about must be one of the engagement's in-scope targets.
+fn in_scope(name: &str, e: &Engagement, target: &str) -> Result<(), String> {
+    let s = Scope::new(e);
+    let verdicts = s.check(target);
+    if verdicts.is_empty() {
+        return Err(format!("{name}: {target:?} isn't a target"));
+    }
+    for (n, v) in verdicts {
+        match v {
+            Verdict::In(_) => {}
+            Verdict::Out(t) => return Err(format!("{name}: {n} is out of scope for this engagement (it falls under {t})")),
+            _ => return Err(format!("{name}: {n} isn't one of this engagement's in-scope targets")),
+        }
+    }
+    Ok(())
+}
+
+fn opt(args: &Value, k: &str) -> Option<String> {
+    args.get(k).and_then(Value::as_str).map(str::to_string)
+}
+
+fn has(hay: &str, q: &str) -> bool {
+    hay.to_lowercase().contains(&q.to_lowercase())
+}
+
+pub struct AssessmentList;
+
+impl Tool for AssessmentList {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "assessment_list".into(),
+            description: "List this project's assessments (files in assessments/): id · target · what was assessed · status · \
+                          file · its findings. Filter by target, status or words in what was assessed."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "description": "Only assessments of targets containing this."},
+                    "status": {"type": "string", "description": "Only this status, such as planned, in progress or done."},
+                    "query": {"type": "string", "description": "Only assessments whose area, target or fields contain this."}
+                }
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let all = asm::assessments(ctx.workdir);
+        let fs = asm::findings(ctx.workdir);
+        let (t, st, q) = (opt(args, "target").unwrap_or_default(), opt(args, "status").unwrap_or_default(), opt(args, "query").unwrap_or_default());
+        let shown: Vec<String> = all
+            .iter()
+            .filter(|a| t.is_empty() || has(&a.target, &t))
+            .filter(|a| st.is_empty() || a.status.eq_ignore_ascii_case(st.trim()))
+            .filter(|a| q.is_empty() || has(&a.assessed, &q) || has(&a.target, &q) || a.fields.values().any(|v| has(v, &q)))
+            .map(|a| asm::assessment_line(a, &fs))
+            .collect();
+        Ok(if all.is_empty() {
+            "No assessments yet. assessment_write makes one.".into()
+        } else if shown.is_empty() {
+            format!("None of the {} assessments match.", all.len())
+        } else {
+            shown.join("\n")
+        })
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct AssessmentGet;
+
+impl Tool for AssessmentGet {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "assessment_get".into(),
+            description: "Read one assessment in full (its fields and text) with the findings found or confirmed in it.".into(),
+            parameters: json!({"type": "object", "properties": {"id": {"type": "string", "description": "Such as A-04."}}, "required": ["id"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let id = opt(args, "id").unwrap_or_default();
+        let a = asm::find_assessment(ctx.workdir, &id).map_err(|e| format!("assessment_get: {e}"))?;
+        let fs = asm::findings(ctx.workdir);
+        let mut out = vec![
+            format!("{} ({})", a.id, a.file),
+            format!("Target: {}", a.target),
+            format!("Assessed: {}", a.assessed),
+            format!("Status: {}", a.status),
+        ];
+        out.extend(a.fields.iter().map(|(k, v)| format!("{k}: {v}")));
+        let mine: Vec<String> = fs.iter().filter(|f| f.assessments().iter().any(|x| x.eq_ignore_ascii_case(&a.id))).map(asm::finding_line).collect();
+        out.push(String::new());
+        out.push(if a.text.trim().is_empty() { "(no text yet)".into() } else { a.text.trim().to_string() });
+        out.push(String::new());
+        out.push(if mine.is_empty() { "Findings: none".into() } else { format!("Findings:\n{}", mine.join("\n")) });
+        Ok(out.join("\n"))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct AssessmentWrite;
+
+impl Tool for AssessmentWrite {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "assessment_write".into(),
+            description: "Make an assessment (leave out id) or change one, as a Markdown file in assessments/. The target must be \
+                          one of the engagement's in-scope targets. The text is free: write it in whatever shape fits, \
+                          covering what the assessment skill lists. Changing one keeps what you leave out."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The assessment to change, such as A-04. Leave out to make one."},
+                    "target": {"type": "string", "description": "The in-scope target, as the engagement lists it."},
+                    "assessed": {"type": "string", "description": "What was assessed, in a few words, such as Access control or Secrets in code."},
+                    "status": {"type": "string", "description": "Such as planned, in progress or done. A new one starts in progress."},
+                    "text": {"type": "string", "description": "The whole text (Markdown), replacing what was there."}
+                }
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let e = engagement_of("assessment_write", ctx)?;
+        let input = AssessmentInput { id: opt(args, "id"), target: opt(args, "target"), assessed: opt(args, "assessed"), status: opt(args, "status"), text: opt(args, "text") };
+        if let Some(t) = &input.target {
+            in_scope("assessment_write", &e, t)?;
+        }
+        let a = asm::write_assessment(ctx.workdir, input.clone(), &by(ctx)).map_err(|e| format!("assessment_write: {e}"))?;
+        Ok(format!("{} {} in {}: {} · {} · {}", a.id, if input.id.is_some() { "changed" } else { "made" }, a.file, a.target, a.assessed, a.status))
+    }
+}
+
+pub struct FindingList;
+
+impl Tool for FindingList {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "finding_list".into(),
+            description: "List this project's findings, worst first: id · severity · verified · target · title (the assessments \
+                          it was found and confirmed in). Filter by severity, target or verified."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "severity": {"type": "string", "enum": asm::SEVERITIES},
+                    "target": {"type": "string"},
+                    "verified": {"type": "string", "enum": asm::VERIFIED}
+                }
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let all = asm::findings(ctx.workdir);
+        let (sev, t, v) = (opt(args, "severity").unwrap_or_default(), opt(args, "target").unwrap_or_default(), opt(args, "verified").unwrap_or_default());
+        let shown: Vec<String> = all
+            .iter()
+            .filter(|f| sev.is_empty() || f.severity.eq_ignore_ascii_case(&sev))
+            .filter(|f| t.is_empty() || has(&f.target, &t))
+            .filter(|f| v.is_empty() || f.verified.eq_ignore_ascii_case(&v))
+            .map(asm::finding_line)
+            .collect();
+        Ok(if all.is_empty() {
+            "No findings yet. finding_add adds one.".into()
+        } else if shown.is_empty() {
+            format!("None of the {} findings match.", all.len())
+        } else {
+            shown.join("\n")
+        })
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+/// `finding_add` (add: true) and `finding_update`.
+pub struct FindingWrite {
+    pub add: bool,
+}
+
+impl Tool for FindingWrite {
+    fn spec(&self) -> ToolSpec {
+        let mut props = json!({
+            "title": {"type": "string", "description": "The finding in a line."},
+            "severity": {"type": "string", "enum": asm::SEVERITIES},
+            "target": {"type": "string", "description": "The affected in-scope target, as the engagement lists it."},
+            "verified": {"type": "string", "enum": asm::VERIFIED, "description": "Whether it was confirmed. If not, the text says why."},
+            "found_in": {"type": "string", "description": "The assessment it was found in, such as A-09."},
+            "confirmed_in": {"type": "string", "description": "The assessment it was confirmed in, if another one, such as A-04."},
+            "cvss": {"type": "string", "description": "A CVSS score or vector, if there is one."},
+            "cve": {"type": "string", "description": "A CVE id, if there is one."},
+            "evidence": {"type": "array", "items": {"type": "string"}, "description": "Paths to evidence files in the project, such as assessments/evidence/x.png."},
+            "text": {"type": "string", "description": "The whole text (Markdown), replacing what was there: what the assessment skill lists for a finding."}
+        });
+        let (name, description, required) = if self.add {
+            (
+                "finding_add",
+                "Add a finding, as a Markdown file in assessments/findings/. It needs a title, severity, the affected in-scope \
+                 target, whether it was verified and the assessment it was found in; the text says how it was found and how it \
+                 was confirmed, or why it couldn't be.",
+                json!(["title", "severity", "target", "verified", "found_in", "text"]),
+            )
+        } else {
+            props["id"] = json!({"type": "string", "description": "The finding to change, such as F-004."});
+            ("finding_update", "Change a finding: any of its fields or its text. What you leave out stays as it is.", json!(["id"]))
+        };
+        ToolSpec { name: name.into(), description: description.into(), parameters: json!({"type": "object", "properties": props, "required": required}) }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let name = if self.add { "finding_add" } else { "finding_update" };
+        let e = engagement_of(name, ctx)?;
+        let evidence = args.get("evidence").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
+        let input = FindingInput {
+            id: if self.add { None } else { opt(args, "id") },
+            title: opt(args, "title"),
+            severity: opt(args, "severity"),
+            target: opt(args, "target"),
+            verified: opt(args, "verified"),
+            found_in: opt(args, "found_in"),
+            confirmed_in: opt(args, "confirmed_in"),
+            cvss: opt(args, "cvss"),
+            cve: opt(args, "cve"),
+            evidence,
+            text: opt(args, "text"),
+        };
+        if !self.add && input.id.as_deref().map(str::trim).unwrap_or("").is_empty() {
+            return Err("finding_update: name the finding's id".into());
+        }
+        if let Some(t) = &input.target {
+            in_scope(name, &e, t)?;
+        }
+        let f = asm::write_finding(ctx.workdir, input, &by(ctx)).map_err(|e| format!("{name}: {e}"))?;
+        Ok(format!("{} {} in {}: {}", f.id, if self.add { "added" } else { "changed" }, f.file, asm::finding_line(&f)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,9 +456,11 @@ mod tests {
         let mut names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 4);
+        assert_eq!(names.len(), 10);
         assert!(specs.iter().all(|s| s.parameters["type"] == "object"));
-        assert!(all().iter().all(|t| t.reads_only(&json!({}))));
+        // Only the assessment and finding writers change anything, and none of them the engagement.
+        let writes: Vec<String> = all().iter().filter(|t| !t.reads_only(&json!({}))).map(|t| t.spec().name).collect();
+        assert_eq!(writes, ["assessment_write", "finding_add", "finding_update"]);
     }
 
     #[test]
@@ -213,5 +478,23 @@ mod tests {
         assert!(lines[1].contains("OUT OF SCOPE"));
         assert!(lines[2].contains("not an in-scope target"));
         assert!(lines[3].contains("not one of the client's targets"));
+    }
+
+    #[test]
+    fn assessments_and_findings_stay_on_in_scope_targets() {
+        let e = Engagement {
+            targets: vec![
+                Target { value: "app.northwind.example".into(), kind: "web".into(), in_scope: true, notes: String::new() },
+                Target { value: "northwind/billing".into(), kind: "repository".into(), in_scope: true, notes: String::new() },
+                Target { value: "payments.northwind.example".into(), kind: "web".into(), in_scope: false, notes: String::new() },
+            ],
+            ..Default::default()
+        };
+        assert!(in_scope("x", &e, "app.northwind.example").is_ok());
+        assert!(in_scope("x", &e, "https://app.northwind.example/login").is_ok());
+        assert!(in_scope("x", &e, "northwind/billing").is_ok());
+        assert!(in_scope("x", &e, "payments.northwind.example").unwrap_err().contains("out of scope"));
+        assert!(in_scope("x", &e, "www.northwind.example").unwrap_err().contains("isn't one of"));
+        assert!(in_scope("x", &e, "someone/else").is_err());
     }
 }

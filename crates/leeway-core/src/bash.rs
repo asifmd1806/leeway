@@ -291,7 +291,7 @@ mod tests {
             ..Default::default()
         };
         let vars = crate::sandbox::vars(&cfg, &work, &session, &Default::default());
-        let confine = crate::sandbox::Confine { resolved: vars.resolve(&policy), backend: backend.clone() };
+        let confine = crate::sandbox::Confine::start(vars.resolve(&policy), backend.clone()).unwrap();
         let ctx = ToolContext {
             workdir: &work,
             session_dir: &session,

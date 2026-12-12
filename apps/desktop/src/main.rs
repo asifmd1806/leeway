@@ -567,6 +567,53 @@ fn terminal_buffer(backend: State<'_, Backend>, id: u64) -> Res<Buffer> {
     backend.terminal_buffer(id)
 }
 
+/// A chat's browser tabs (see `leeway_app::browsers`). The live page arrives as `browser_frame` events while a tab
+/// is shown, and changes to a tab as `browser_tab` and `browser_closed`.
+#[tauri::command]
+fn browser_tabs(session: String) -> Vec<Value> {
+    leeway_app::browsers::tabs(&session)
+}
+
+#[tauri::command]
+async fn browser_open(session: Option<String>, key: Option<String>, project: Option<String>, url: Option<String>) -> Res<Value> {
+    leeway_app::browsers::open(session.as_deref(), key.as_deref(), project.as_deref(), url.as_deref())
+}
+
+#[tauri::command]
+fn browser_adopt(key: String, session: String) -> Res<()> {
+    leeway_app::browsers::adopt(&key, &session)
+}
+
+#[tauri::command]
+async fn browser_close(tab: String) -> Res<()> {
+    leeway_app::browsers::close(&tab)
+}
+
+#[tauri::command]
+async fn browser_go(tab: String, action: String, url: Option<String>) -> Res<()> {
+    leeway_app::browsers::go(&tab, &action, url.as_deref())
+}
+
+#[tauri::command]
+async fn browser_show(tab: String, width: u32, height: u32, scale: Option<f64>) -> Res<()> {
+    leeway_app::browsers::show(&tab, width, height, scale.unwrap_or(1.0))
+}
+
+#[tauri::command]
+async fn browser_hide(tab: String) -> Res<()> {
+    leeway_app::browsers::hide(&tab)
+}
+
+#[tauri::command]
+fn browser_input(tab: String, kind: String, params: Value) -> Res<()> {
+    leeway_app::browsers::input(&tab, &kind, params)
+}
+
+#[tauri::command]
+fn browser_download() -> Value {
+    leeway_app::browsers::download_now()
+}
+
 /// Show a system notification (a tool call waiting on the person).
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Res<()> {
@@ -622,6 +669,8 @@ fn review_send(backend: State<'_, Backend>, workdir: Option<String>, threads: Op
 }
 
 fn main() {
+    // Inside a sandboxed command's own network, this program carries its connections to the proxy (see leeway-sandbox).
+    leeway_core::sandbox::sb::net::relay_if_asked();
     // `ssh` runs this program to ask for a host's password (see leeway_app::secrets): answer and exit.
     leeway_app::secrets::askpass_if_asked();
     // What the app runs into (servers that didn't start, crashes) goes to ~/.leeway/logs, since there's no terminal;
@@ -645,6 +694,8 @@ fn main() {
     // Scheduled sessions run while the app is open (and, with `leeway scheduler install`, while it is closed).
     backend.start_scheduler("app");
     backend.start_hosts();
+    // Leeway's own Chrome downloads after install and stays up to date (see leeway_browser::install).
+    backend.start_browser();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -768,11 +819,26 @@ fn main() {
             terminal_close,
             terminal_list,
             terminal_buffer,
+            browser_tabs,
+            browser_open,
+            browser_adopt,
+            browser_close,
+            browser_go,
+            browser_show,
+            browser_hide,
+            browser_input,
+            browser_download,
             pick_folder,
             browse_folder
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the Leeway desktop app");
+        .build(tauri::generate_context!())
+        .expect("error while running the Leeway desktop app")
+        .run(|_app, event| {
+            // The browser's Chromes close with the app.
+            if let tauri::RunEvent::Exit = event {
+                leeway_app::browsers::shutdown();
+            }
+        });
 }
 
 #[cfg(test)]

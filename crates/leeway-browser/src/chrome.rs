@@ -1,0 +1,160 @@
+//! Starting one Chrome for one profile, connected over CDP.
+
+use crate::cdp::{Conn, Event};
+use anyhow::{anyhow, Context, Result};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// The width and height a page gets until the side panel says how big it is.
+pub const DEFAULT_SIZE: (u32, u32) = (1280, 800);
+
+/// The command line Chrome gets: headless, its own profile folder, nothing that syncs, signs in to Google or saves
+/// passwords, and CDP over the pipe (or a port on loopback where there's no pipe).
+pub fn args(profile: &Path, pipe: bool) -> Vec<String> {
+    let mut a = vec![
+        format!("--user-data-dir={}", profile.display()),
+        "--headless=new".into(),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--disable-sync".into(),
+        "--disable-background-networking".into(),
+        "--disable-component-update".into(),
+        "--disable-default-apps".into(),
+        "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication".into(),
+        "--password-store=basic".into(),
+        "--use-mock-keychain".into(),
+        "--mute-audio".into(),
+        format!("--window-size={},{}", DEFAULT_SIZE.0, DEFAULT_SIZE.1),
+    ];
+    a.push(if pipe { "--remote-debugging-pipe".into() } else { "--remote-debugging-port=0".into() });
+    if cfg!(target_os = "linux") {
+        a.push("--disable-dev-shm-usage".into());
+        // Chrome's own sandbox refuses to start as root (containers); the site list still applies.
+        #[cfg(unix)]
+        if unsafe { libc::geteuid() } == 0 {
+            a.push("--no-sandbox".into());
+        }
+    }
+    a.push("about:blank".into());
+    a
+}
+
+/// Turn off the password manager and form autofill in the profile before Chrome starts, so nothing the agent types
+/// is kept by Chrome.
+pub fn prepare_profile(profile: &Path) -> Result<()> {
+    let dir = profile.join("Default");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("Preferences");
+    let mut prefs: Value = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| json!({}));
+    if !prefs.is_object() {
+        prefs = json!({});
+    }
+    prefs["credentials_enable_service"] = json!(false);
+    prefs["credentials_enable_autosignin"] = json!(false);
+    for (k, v) in [("profile", json!({"password_manager_enabled": false})), ("autofill", json!({"profile_enabled": false, "credit_card_enabled": false}))] {
+        if !prefs[k].is_object() {
+            prefs[k] = json!({});
+        }
+        for (kk, vv) in v.as_object().into_iter().flatten() {
+            prefs[k][kk] = vv.clone();
+        }
+    }
+    std::fs::write(&path, prefs.to_string())?;
+    Ok(())
+}
+
+pub struct Launched {
+    pub child: Child,
+    pub conn: Conn,
+}
+
+/// Start Chrome at `exe` on `profile` and connect to it.
+pub fn launch(exe: &Path, profile: &Path, on_event: Box<dyn Fn(Event) + Send>, on_close: Box<dyn FnOnce() + Send>) -> Result<Launched> {
+    std::fs::create_dir_all(profile)?;
+    prepare_profile(profile)?;
+    let mut cmd = Command::new(exe);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        cmd.args(args(profile, true));
+        let (child, writer, reader) = crate::pipe::spawn(&mut cmd).with_context(|| format!("starting Chrome ({})", exe.display()))?;
+        let conn = Conn::start(Box::new(crate::pipe::PipeSender::new(writer)), Box::new(crate::pipe::PipeReceiver::new(reader)), on_event, on_close);
+        Ok(Launched { child, conn })
+    }
+    #[cfg(not(unix))]
+    {
+        cmd.args(args(profile, false));
+        let port_file = profile.join("DevToolsActivePort");
+        let _ = std::fs::remove_file(&port_file);
+        let mut child = cmd.spawn().with_context(|| format!("starting Chrome ({})", exe.display()))?;
+        let (port, path) = wait_for_port(&port_file, &mut child)?;
+        let (tx, rx) = crate::ws::connect("127.0.0.1", port, &path)?;
+        let conn = Conn::start(Box::new(tx), Box::new(rx), on_event, on_close);
+        Ok(Launched { child, conn })
+    }
+}
+
+/// Wait for Chrome to write the port it listens on (its first line) and the browser's address (its second).
+#[allow(dead_code)]
+pub fn wait_for_port(file: &Path, child: &mut Child) -> Result<(u16, String)> {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(30) {
+        if let Ok(t) = std::fs::read_to_string(file) {
+            let mut lines = t.lines();
+            if let (Some(p), Some(path)) = (lines.next(), lines.next()) {
+                if let Ok(port) = p.trim().parse() {
+                    return Ok((port, path.trim().to_string()));
+                }
+            }
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(anyhow!("Chrome stopped as it started ({status}); is this profile open in another Leeway?"));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err(anyhow!("Chrome didn't start within 30 s"))
+}
+
+/// The folder a profile key keeps its sign-ins and cookies in.
+pub fn profile_dir(key: &str) -> PathBuf {
+    let safe: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    leeway_core::config::home().join("browsers").join("profiles").join(safe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_line_keeps_chrome_to_itself() {
+        let a = args(Path::new("/p"), true);
+        assert!(a.contains(&"--user-data-dir=/p".to_string()));
+        assert!(a.contains(&"--remote-debugging-pipe".to_string()));
+        assert!(!a.iter().any(|x| x.starts_with("--remote-debugging-port")));
+        assert!(a.contains(&"--headless=new".to_string()));
+        assert!(a.contains(&"--disable-sync".to_string()));
+        assert!(a.contains(&"--password-store=basic".to_string()));
+        assert!(args(Path::new("/p"), false).contains(&"--remote-debugging-port=0".to_string()));
+    }
+
+    #[test]
+    fn the_profile_keeps_no_passwords_and_keeps_other_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("Default")).unwrap();
+        std::fs::write(dir.path().join("Default/Preferences"), r#"{"profile":{"name":"x","password_manager_enabled":true},"homepage":"h"}"#).unwrap();
+        prepare_profile(dir.path()).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("Default/Preferences")).unwrap()).unwrap();
+        assert_eq!(v["profile"]["password_manager_enabled"], false);
+        assert_eq!(v["profile"]["name"], "x");
+        assert_eq!(v["homepage"], "h");
+        assert_eq!(v["credentials_enable_service"], false);
+        assert_eq!(v["autofill"]["profile_enabled"], false);
+    }
+
+    #[test]
+    fn profile_folders_have_safe_names() {
+        assert!(profile_dir("proj/../x").ends_with("proj____x"));
+    }
+}

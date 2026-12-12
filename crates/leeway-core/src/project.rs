@@ -165,10 +165,12 @@ pub struct Project {
 }
 
 impl Project {
-    /// Hand a session of this project its MCP servers, plugins and memory folder (see `Config::project_mcp_servers`).
+    /// Hand a session of this project its id, MCP servers, plugins and memory folder (see
+    /// `Config::project_mcp_servers`).
     pub fn apply(&self, config: &mut crate::Config) {
         config.project_mcp_servers = self.mcp_servers.clone();
         config.project_plugins = self.plugins.clone();
+        config.project = Some(self.id.clone());
         if let Some(dir) = self.memory_dir() {
             config.memory_dir = Some(dir);
         }

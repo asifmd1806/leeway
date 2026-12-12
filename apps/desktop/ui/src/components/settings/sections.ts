@@ -1,6 +1,6 @@
 // The sections of Settings, in the order the list on its left shows them, and which provider the Providers section
 // has open (so Default model can send you to a provider's page).
-import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
+import { Cpu, Globe, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { Catalog } from "@/lib/types";
@@ -20,6 +20,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
       { id: "model", title: "Default model", help: "The provider and model new sessions start with.", icon: Cpu },
       { id: "session", title: "Session", help: "How the chat shows a session, and whether tools ask before they run.", icon: MessageSquare },
       { id: "sandbox", title: "Sandbox", help: "Which files and network the model's commands can reach.", icon: Shield },
+      { id: "browser", title: "Browser", icon: Globe },
       { id: "appearance", title: "Appearance", help: "Themes, fonts, code colors, terminal and accessibility.", icon: Palette },
       { id: "hosts", title: "SSH hosts", icon: Network },
     ],

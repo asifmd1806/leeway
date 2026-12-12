@@ -88,6 +88,10 @@ pub struct Config {
     /// Plugins installed for the session's project only (`name@marketplace`), set like `project_mcp_servers`.
     #[serde(skip)]
     pub project_plugins: Vec<String>,
+    /// The id of the session's project, set like `project_mcp_servers` (None for a chat outside any project). Never
+    /// saved with the session.
+    #[serde(skip)]
+    pub project: Option<String>,
     /// How MCP server tools reach the model: `tools` (each one a tool, the default), `code` (called from bash with
     /// the `mcp` command or over local HTTP, so their schemas stay out of the context), or `both`. A server's own
     /// `"mode"` overrides it.
@@ -176,6 +180,7 @@ impl Default for Config {
             mcp_servers: Map::new(),
             project_mcp_servers: Map::new(),
             project_plugins: Vec::new(),
+            project: None,
             mcp_mode: "tools".into(),
             tool_search_threshold: 0.4,
             tool_search_model: "minishlab/potion-base-8M".into(),

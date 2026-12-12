@@ -1354,7 +1354,7 @@ impl Agent {
             Ok(backend) => {
                 let vars = crate::sandbox::vars(&self.config, &self.workdir, &self.session.dir, env);
                 let resolved = vars.resolve(&policy);
-                Ok((Some(crate::sandbox::Confine { resolved, backend: backend.clone() }), false))
+                Ok((Some(crate::sandbox::Confine::start(resolved, backend.clone())?), false))
             }
             Err(problem) => {
                 let gate = gate.filter(|_| can_ask && policy.if_unavailable == sb::Unavailable::Ask);

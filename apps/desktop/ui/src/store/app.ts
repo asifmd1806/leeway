@@ -7,6 +7,7 @@ import { asPerm, type Perm } from "@/lib/permissions";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
+import { browserAdopt, browserChat, onBrowserEvent, setBrowserInstall } from "./browser";
 import { onHostsEvent } from "./hosts";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import { notify, threadsChanged, watchWaiting } from "./threads";
@@ -111,7 +112,7 @@ function savedRight(): RightPanel | null {
 }
 
 // `wb:NAME` is an installed workbench's own section (its MCP servers' sign-in or API key).
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "hosts" | `wb:${string}`;
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "browser" | "hosts" | `wb:${string}`;
 
 interface Confirm {
   title: string;
@@ -444,6 +445,7 @@ const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", 
 
 export function onEvent(ev: BackendEvent) {
   if (ev.kind === "terminal_output" || ev.kind === "terminal_exit") return onTerminalEvent(ev);
+  if (ev.kind === "browser_tab" || ev.kind === "browser_closed" || ev.kind === "browser_frame" || ev.kind === "browser_install") return onBrowserEvent(ev);
   if (ev.kind === "account") {
     const info = get().info;
     if (info) set({ info: { ...info, chatgpt: ev.account } });
@@ -535,6 +537,7 @@ export function onEvent(ev: BackendEvent) {
       break;
     case "session": {
       set({ sessionId: ev.id, title: ev.title || ev.id });
+      void browserAdopt(get().worker, ev.id);
       // A view picked before the first message is kept now that the session exists.
       const own = get().own;
       if (own) invoke("set_session_view", { id: ev.id, view: own }).catch(() => {});
@@ -636,6 +639,7 @@ export function showOpened(o: Opened) {
   void refreshActivity();
   void refreshSpend();
   threadsChanged();
+  void browserChat(o.session_id || null, o.worker, o.project || null);
   for (const fn of openListeners) fn(o);
 }
 
@@ -1370,6 +1374,11 @@ export async function start() {
   await listen(onEvent);
   const info = await call<AppInfo>("get_app_info");
   set({ info, workdirInput: info.settings.last_workdir || "" });
+  // Where Leeway's Chrome stands comes with the app's info, and as events after that.
+  setBrowserInstall(info.browser);
+  useApp.subscribe((st, prev) => {
+    if (st.info !== prev.info) setBrowserInstall(st.info?.browser);
+  });
   applyAppearance(info.settings.appearance);
   applyWidth(info.settings.session);
   if (WEB) document.title = "Leeway (web)";

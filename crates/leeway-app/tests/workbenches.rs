@@ -129,6 +129,7 @@ fn install_use_narrow_and_uninstall() {
     assert_eq!(wbs.as_array().unwrap().len(), 1);
     let panels = wbs[0]["panels"].as_array().unwrap();
     assert!(panels.iter().any(|p| p["id"] == "git" && p["view"] == "review"), "{wbs}");
+    assert_eq!(panels.len(), 1, "{wbs}");
     assert!(!panels.iter().any(|p| p["view"] == "files" || p["view"] == "terminal"), "{wbs}");
     let activity = serde_json::to_string(&call("session_activity", json!({})).unwrap()).unwrap();
     assert!(activity.contains("run_tests"), "{activity}");
@@ -136,10 +137,6 @@ fn install_use_narrow_and_uninstall() {
     assert!(call("workbench_panel", json!({"workbench": "research", "panel": "papers"})).unwrap_err().contains("does not use"));
 
     {
-        // Before the first message the session has no folder yet: the panel still runs.
-        let tests = call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).unwrap();
-        assert_eq!(tests["items"], json!([]), "{tests}");
-
         call("send_message", json!({"text": "run the tests"})).unwrap();
         let seen = until(&rx, "turn_end");
         assert!(seen.iter().any(|e| e["kind"] == "session"));
@@ -149,10 +146,8 @@ fn install_use_narrow_and_uninstall() {
         // (The request between is the Auto mode's check of the tool call.)
         let second = model.requests()[2].iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
         assert!(second.contains("3 passed"), "{second}");
-        // The Tests panel shows the run, kept in the session's folder.
-        let tests = call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).unwrap();
-        assert_eq!(tests["items"].as_array().unwrap().len(), 1, "{tests}");
-        assert_eq!(tests["items"][0]["status"], "ok", "{tests}");
+        // Dev has no Tests panel: the run's result went to the model only.
+        assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "tests"})).is_err());
         assert!(call("workbench_panel", json!({"workbench": "dev", "panel": "nope"})).is_err());
     }
 

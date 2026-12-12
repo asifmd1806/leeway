@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) mod on_host;
+mod project_page;
 
 /// What a registry is built for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,6 +215,8 @@ pub struct AppInfo {
     pub mcp: Vec<McpServerInfo>,
     /// Whether the sandbox can start here, and the presets' folder lists.
     pub sandbox: SandboxInfo,
+    /// Leeway's Chrome: its download (`install`: state, version, progress) and whether Chrome is installed here.
+    pub browser: Value,
 }
 
 #[derive(Serialize)]
@@ -224,6 +227,8 @@ pub struct SandboxInfo {
     /// The folder lists of the Workspace and Read-only presets, to start a custom policy from.
     pub workspace: leeway_sandbox::Files,
     pub read_only: leeway_sandbox::Files,
+    /// The sites an allowlist starts with.
+    pub sites: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -774,6 +779,7 @@ impl Backend {
         let approve = Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8()));
         let suggest = Arc::new(AtomicBool::new(settings.session.suggestions));
         let titles = Arc::new(AtomicBool::new(settings.session.titles));
+        crate::browsers::connect(&sink);
         let backend = Backend {
             pool: Pool::new(registry.clone(), sink.clone(), approve.clone(), suggest.clone(), titles.clone()),
             approve,
@@ -826,6 +832,7 @@ impl Backend {
         let home_config = read_home_config().unwrap_or_default();
         let sandbox_set = home_config.contains_key("sandbox");
         s.sandbox = home_config.get("sandbox").map(|v| serde_json::from_value(v.clone()).unwrap_or_default());
+        s.browser = Some(crate::browsers::settings_from(&home_config));
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
@@ -929,7 +936,9 @@ impl Backend {
                 set: sandbox_set,
                 workspace: leeway_sandbox::Files::workspace(),
                 read_only: leeway_sandbox::Files::read_only(),
+                sites: leeway_sandbox::DEFAULT_SITES.iter().map(|s| s.to_string()).collect(),
             },
+            browser: crate::browsers::info(),
         })
     }
 
@@ -977,6 +986,15 @@ impl Backend {
             let v = serde_json::to_value(&policy).map_err(err)?;
             if c.get("sandbox") != Some(&v) {
                 c.insert("sandbox".into(), v);
+                write_home_config(&c)?;
+            }
+        }
+        // So does the browser's, where the browser reads it before every request a page makes.
+        if let Some(b) = s.browser.take() {
+            let mut c = read_home_config()?;
+            let v = leeway_browser::sites::Settings::from_json(&b).to_json();
+            if c.get("browser") != Some(&v) {
+                c.insert("browser".into(), v);
                 write_home_config(&c)?;
             }
         }
@@ -1386,6 +1404,9 @@ impl Backend {
             p.apply(&mut config);
         }
         catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
+        if let Some(m) = project.as_ref().and_then(|p| p.model.as_deref()) {
+            self.use_project_model(&mut config, &dir, m);
+        }
         let workbenches = config.workbenches.clone().unwrap_or_default();
         let project = project.map(|p| p.id);
         let mut preview = self.preview_activity(&config, &dir);
@@ -2056,8 +2077,17 @@ impl Backend {
     /// that is ready to use (its key is saved or in the environment, or the ChatGPT account is signed in). Cloud
     /// providers need their own settings, so they appear only from those lists. The session's own model comes first.
     pub fn model_choices(&self, provider: &str, model: &str, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices(Some(ModelChoice::new(provider, model)), cwd)
+    }
+
+    /// Only the models of providers the person set up, for an override such as a project's model.
+    pub fn configured_models(&self, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices(None, cwd)
+    }
+
+    fn choices(&self, own: Option<ModelChoice>, cwd: &Path) -> Vec<ModelChoice> {
         let s = DesktopSettings::load(&home());
-        let mut out = vec![ModelChoice::new(provider, model)];
+        let mut out: Vec<ModelChoice> = own.into_iter().collect();
         let Ok(cfg) = self.new_config(&s, cwd) else { return out };
         let Ok(probe) = (self.registry)(&cfg, cwd, Use::Probe) else { return out };
         let names = probe.provider_names();
@@ -2377,6 +2407,23 @@ impl Backend {
             .map(|d| d.display().to_string())
             .collect();
         Ok(json!({ "workdir": cwd.display().to_string(), "skills": skills, "dirs": dirs }))
+    }
+
+    /// Start a project's new chat on the project's own model (`provider/model`). A provider that is no longer set up
+    /// is skipped, so the chat starts on the settings' model instead.
+    fn use_project_model(&self, config: &mut Config, dir: &Path, value: &str) {
+        let Some((provider, model)) = value.split_once('/').map(|(p, m)| (p.trim(), m.trim())) else { return };
+        let Ok(probe) = (self.registry)(config, dir, Use::Probe) else { return };
+        if !probe.provider_names().iter().any(|n| n == provider) || model.is_empty() {
+            return;
+        }
+        if config.provider != provider {
+            // The address and key variable in the settings belong to the settings' provider.
+            config.api_base = None;
+            config.api_key_env = None;
+        }
+        config.provider = provider.to_string();
+        config.model = model.to_string();
     }
 
     /// Switch the open session to `value` ("provider/model"), from the next model call on. A session that has not
@@ -3152,6 +3199,51 @@ impl Backend {
             allow: bool,
         }
         #[derive(Deserialize)]
+        struct BrowserSession {
+            session: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserOpen {
+            #[serde(default)]
+            session: Option<String>,
+            #[serde(default)]
+            key: Option<String>,
+            #[serde(default)]
+            project: Option<String>,
+            #[serde(default)]
+            url: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserAdopt {
+            key: String,
+            session: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserTab {
+            tab: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserGo {
+            tab: String,
+            action: String,
+            #[serde(default)]
+            url: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserShow {
+            tab: String,
+            width: u32,
+            height: u32,
+            #[serde(default)]
+            scale: Option<f64>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserInput {
+            tab: String,
+            kind: String,
+            params: Value,
+        }
+        #[derive(Deserialize)]
         struct TermOpen {
             #[serde(default)]
             project: Option<String>,
@@ -3385,6 +3477,16 @@ impl Backend {
                 let a: A = arg(&args)?;
                 self.artifacts(&a.action, a.args)
             }
+            "project_page" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.project_page(&a.action, a.args)
+            }
             "workbench_panel" => {
                 let a: PanelArgs = arg(&args)?;
                 out(self.workbench_panel(&a.workbench, &a.panel)?)
@@ -3485,6 +3587,30 @@ impl Backend {
             "terminal_close" => out(self.terminal_close(arg::<TermId>(&args)?.id)?),
             "terminal_list" => out(self.terminal_list()?),
             "terminal_buffer" => out(self.terminal_buffer(arg::<TermId>(&args)?.id)?),
+            "browser_tabs" => out(crate::browsers::tabs(&arg::<BrowserSession>(&args)?.session)),
+            "browser_open" => {
+                let a: BrowserOpen = arg(&args)?;
+                out(crate::browsers::open(a.session.as_deref(), a.key.as_deref(), a.project.as_deref(), a.url.as_deref())?)
+            }
+            "browser_close" => out(crate::browsers::close(&arg::<BrowserTab>(&args)?.tab)?),
+            "browser_go" => {
+                let a: BrowserGo = arg(&args)?;
+                out(crate::browsers::go(&a.tab, &a.action, a.url.as_deref())?)
+            }
+            "browser_show" => {
+                let a: BrowserShow = arg(&args)?;
+                out(crate::browsers::show(&a.tab, a.width, a.height, a.scale.unwrap_or(1.0))?)
+            }
+            "browser_hide" => out(crate::browsers::hide(&arg::<BrowserTab>(&args)?.tab)?),
+            "browser_input" => {
+                let a: BrowserInput = arg(&args)?;
+                out(crate::browsers::input(&a.tab, &a.kind, a.params)?)
+            }
+            "browser_adopt" => {
+                let a: BrowserAdopt = arg(&args)?;
+                out(crate::browsers::adopt(&a.key, &a.session)?)
+            }
+            "browser_download" => out(crate::browsers::download_now()),
             _ => Err(format!("unknown command {cmd:?}")),
         }
     }
@@ -3553,6 +3679,12 @@ impl ScheduleRow {
 
 impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
+    /// Download Leeway's Chrome if it isn't here yet, and keep it up to date (the app and `leeway serve` call this
+    /// once at start; see [`crate::browsers`]).
+    pub fn start_browser(&self) {
+        crate::browsers::start(&self.sink);
+    }
+
     pub fn start_scheduler(&self, kind: &str) {
         let s = self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), kind));
         s.start();

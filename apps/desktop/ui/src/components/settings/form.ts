@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
 import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, motionOf, OTHER, sessionOf } from "@/lib/appearance";
-import type { AppInfo, Appearance, ArtifactPrefs, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
+import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -56,11 +56,20 @@ export const schema = z.object({
   sb_write: z.string(),
   sb_deny_write: z.string(),
   sb_deny_read: z.string(),
-  sb_net: z.enum(["off", "all"]),
+  sb_net: z.enum(["off", "allowlist", "all"]),
+  // The allowed sites, one per line.
+  sb_sites: z.string(),
   sb_escape: z.enum(["ask", "never"]),
   sb_unavailable: z.enum(["ask", "refuse"]),
   // config.json had a sandbox setting when the dialog opened (if not, and it stays off, none is written).
   sb_was_set: z.boolean(),
+  // Settings > Browser.
+  br_mode: z.enum(["allow_all", "block_all"]),
+  br_blocked: z.array(z.string()),
+  br_allowed: z.array(z.string()),
+  br_local: z.boolean(),
+  br_profiles: z.enum(["project", "shared"]),
+  br_chrome: z.enum(["leeway", "installed"]),
   // Settings > Session > Artifacts.
   art_auto: z.boolean(),
   art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
@@ -125,7 +134,7 @@ const unlines = (v: string | undefined) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_write" | "sb_deny_write" | "sb_deny_read" | "sb_net" | "sb_escape" | "sb_unavailable" | "sb_was_set"> {
+function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_write" | "sb_deny_write" | "sb_deny_read" | "sb_net" | "sb_sites" | "sb_escape" | "sb_unavailable" | "sb_was_set"> {
   const p = info.settings.sandbox;
   const preset = p?.preset === "read-only" || p?.preset === "custom" ? p.preset : "workspace";
   const files = presetFiles(info.sandbox, preset) ?? { ...(info.sandbox?.workspace ?? EMPTY_FILES), ...p?.filesystem };
@@ -135,7 +144,8 @@ function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_wr
     sb_write: lines(files.write),
     sb_deny_write: lines(files.deny_write),
     sb_deny_read: lines(files.deny_read),
-    sb_net: presetNet(preset) ?? (p?.network?.mode === "off" ? "off" : "all"),
+    sb_net: presetNet(preset) ?? (p?.network?.mode === "off" || p?.network?.mode === "allowlist" ? p.network.mode : "all"),
+    sb_sites: lines(p?.network?.allow ?? info.sandbox?.sites),
     sb_escape: p?.escape === "never" ? "never" : "ask",
     sb_unavailable: p?.if_unavailable === "refuse" ? "refuse" : "ask",
     sb_was_set: !!info.sandbox?.set,
@@ -149,7 +159,7 @@ export function sandboxFrom(f: Form): SandboxPolicy | null {
     enabled: f.sb_on,
     preset: f.sb_preset,
     filesystem: { write: unlines(f.sb_write), deny_write: unlines(f.sb_deny_write), deny_read: unlines(f.sb_deny_read) },
-    network: { mode: f.sb_net },
+    network: { mode: f.sb_net, allow: unlines(f.sb_sites) },
     escape: f.sb_escape,
     if_unavailable: f.sb_unavailable,
   };
@@ -211,6 +221,7 @@ export function fromInfo(info: AppInfo): Form {
     tier_deep_effort: deepE,
     tiers_were_set: !!(fast || standard || deep),
     ...sandboxFields(info),
+    ...browserFields(info),
     art_auto: s.artifacts?.auto !== false,
     art_copy: String(s.artifacts?.copy_max_mb ?? 100),
     art_images: s.artifacts?.images !== false,
@@ -287,9 +298,30 @@ export function toSettings(saved: Settings, f: Form): Settings {
     session: { ...sessionOf(saved.session), ...sessionFrom(f) },
     model_tiers: tiersFrom(saved, f),
     sandbox: sandboxFrom(f),
+    browser: browserFrom(f),
     artifacts: artifactsFrom(f),
     panels: panelsFrom(f),
     logs: { keep_days: parseInt(f.log_keep, 10) || 14, traces: !!f.traces },
+  };
+}
+
+function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_chrome"> {
+  const b = info.settings.browser;
+  return {
+    br_mode: b?.sites?.mode === "block_all" ? "block_all" : "allow_all",
+    br_blocked: b?.sites?.blocked || [],
+    br_allowed: b?.sites?.allowed || [],
+    br_local: !!b?.sites?.local_network,
+    br_profiles: b?.profiles === "shared" ? "shared" : "project",
+    br_chrome: b?.chrome === "installed" ? "installed" : "leeway",
+  };
+}
+
+export function browserFrom(f: Form): BrowserSettings {
+  return {
+    sites: { mode: f.br_mode, blocked: f.br_blocked, allowed: f.br_allowed, local_network: f.br_local },
+    chrome: f.br_chrome,
+    profiles: f.br_profiles,
   };
 }
 

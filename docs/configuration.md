@@ -75,7 +75,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `tool_search_threshold` | `0.4` | The lowest match score (0 to 1) a tool needs to be returned by tool search; see [Finding a tool](#finding-a-tool). |
 | `tool_search_model` | `"minishlab/potion-base-8M"` | The embedding model tool search matches meaning with: a Hugging Face model name, a folder, or `"off"` for words only. |
 | `memory` | `true` | Give the agent a memory folder that lasts across sessions; see below. |
-| `memory_dir` | `~/.leeway/memory` | Where the memory folder is. |
+| `memory_dir` | `~/.leeway/memory` | Where the memory folder is, for chats outside a project. |
 | `workbenches` | none | The session's [workbench](workbenches.md), as a list of one name or none. Leeway writes it: a new session gets its [project](desktop.md#projects)'s workbench and saves it here, so a resumed session keeps it, and a session without a project gets none. A value in your own `config.json` is not used. |
 | `bedrock`, `vertex`, `azure` | none | Settings for the cloud providers; see [Providers](providers.md#cloud-providers). |
 | `providers` | none | Your own providers, and details of models (context size, price, abilities); see [Your own providers](providers.md#your-own-providers). |
@@ -99,7 +99,7 @@ above.
 `sandbox` keeps the programs the model starts (bash, plugin command tools, the Dev workbench's test runner) to the
 files and network it allows; see [Security](security.md#the-sandbox) for what it covers. Settings › Sandbox in the
 apps writes it to `~/.leeway/config.json`, and that copy is read before every command, so a change reaches running
-sessions; a project's `config.json` can't loosen it. The pane shows the file lists and network only when Custom is picked.
+sessions; a project's `config.json` can't loosen it. The pane shows the file lists and network only when Custom is picked, and the sites only for Allowed sites.
 
 ```json
 {"sandbox": {"enabled": true, "preset": "workspace"}}
@@ -112,7 +112,8 @@ sessions; a project's `config.json` can't loosen it. The pane shows the file lis
 | `filesystem.write` | the preset's | Folders commands may change. |
 | `filesystem.deny_write` | the preset's | Paths kept read-only inside those, such as `{workdir}/.git/hooks`. |
 | `filesystem.deny_read` | the preset's | Secrets hidden from commands, such as `~/.ssh`. |
-| `network.mode` | `"all"` | `all` or `off`. |
+| `network.mode` | `"all"` | `all`, `off`, or `allowlist` (only the sites in `network.allow`, over HTTP and HTTPS through Leeway's proxy). |
+| `network.allow` | GitHub and the npm, PyPI, crates.io and Go registries | With `allowlist`: one host per entry; `*.example.com` is any host under it. |
 | `escape` | `"ask"` | `ask`: the model may ask to run one command outside the sandbox, and you decide (never in Approve all, never with nobody to ask). `never`: it can't. |
 | `if_unavailable` | `"ask"` | When the sandbox can't start here: `ask` once per session in the apps (refused in Approve all, the CLI and scheduled runs), or `refuse`. |
 
@@ -306,7 +307,9 @@ A plugin can add hooks in Rust too; see [Extending](extending.md#hook).
 
 ## Memory
 
-The agent has a folder for notes that should outlast a session: `~/.leeway/memory`, or `memory_dir`. The first message
+The agent has a folder for notes that should outlast a session. Each project has its own,
+`~/.leeway/projects/ID/memory`, so a project's chats only see its notes; chats outside a project use
+`~/.leeway/memory`, or `memory_dir`. The first message
 of each session names the folder and includes its `MEMORY.md` (up to 20,000 characters), so the model can keep an
 index there that points to other files. The folder is created by the agent when it first writes to it; Leeway doesn't
 make it.

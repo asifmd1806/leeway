@@ -780,6 +780,8 @@ fn logs(q: &leeway_log::Query, follow: bool, json: bool) -> anyhow::Result<i32> 
 }
 
 fn main() {
+    // Inside a sandboxed command's own network, this program carries its connections to the proxy (see leeway-sandbox).
+    leeway_core::sandbox::sb::net::relay_if_asked();
     leeway_app::secrets::askpass_if_asked();
     let cli = Cli::parse();
     let app = match &cli.command {

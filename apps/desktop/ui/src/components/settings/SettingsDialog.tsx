@@ -20,6 +20,7 @@ import { PluginsPane } from "./PluginsPane";
 import { ProvidersPane } from "./ProvidersPane";
 import { ALL_SECTIONS, SECTIONS, paneWorkbench, refreshWorkbenchSections, resetProviderPage, useProviderPage, useWorkbenchSections, workbenchPane, type SectionInfo } from "./sections";
 import { SandboxPane } from "./SandboxPane";
+import { BrowserPane } from "./BrowserPane";
 import { SessionPane } from "./SessionPane";
 import { TiersPane } from "./TiersPane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
@@ -195,6 +196,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "model" && <ModelPane />}
             {pane === "session" && <SessionPane />}
             {pane === "sandbox" && <SandboxPane />}
+            {pane === "browser" && <BrowserPane />}
             {pane === "appearance" && <AppearancePane />}
             {pane === "providers" && <ProvidersPane />}
             {pane === "tiers" && <TiersPane />}

@@ -60,6 +60,10 @@ pub struct DesktopSettings {
     /// left it alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<leeway_sandbox::Policy>,
+    /// Settings > Browser: the site list, which Chrome, and the profiles. It lives in config.json's `browser`, where
+    /// the browser reads it; this mirrors it for the window. None: the window left it alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<serde_json::Value>,
     /// What new sessions keep as artifacts (Settings > Session). None: config.json's own settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<ArtifactPrefs>,

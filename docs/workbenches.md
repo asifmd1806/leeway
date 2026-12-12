@@ -28,8 +28,8 @@ Leeway ships two workbenches:
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
   [The research workbench](#the-research-workbench).
 
-The Protein workbench is paused: its crate stays in the repository, but the app doesn't offer it, and a
-`~/.leeway/workbenches/protein` folder left from before is ignored.
+The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
+on disk, and projects that used it open without a workbench (files, previews and the terminal).
 
 ## The side panel
 
@@ -57,7 +57,6 @@ Press it again, or close the panel, to bring the chat back. The choice is kept f
 | [`leeway-workbench-shared`](../crates/leeway-workbench-shared) | The Files view's backend (listing, reading, saving and finding the session's files, here or over SSH). Every session's side panel has Files. |
 | [`workbenches/dev`](../workbenches/dev) (`leeway-workbench-dev`) | The Dev workbench. |
 | [`workbenches/research`](../workbenches/research) (`leeway-workbench-research`) | The Research workbench. |
-| [`workbenches/protein`](../workbenches/protein) (`leeway-workbench-protein`) | The Protein workbench (paused: not offered by the app). |
 
 The app's list of the workbenches that ship is `crates/leeway-app/src/workbenches.rs`. The git work behind Dev's Git
 view lives in `leeway-core` (`git`) and the app's `review` command, so any workbench can show a `review` panel.
@@ -387,20 +386,6 @@ Its views:
 - **Experiments**: notes on what was run and what came of it. Empty for now.
 - **Papers**: every LaTeX paper in the project folder (a `.tex` file with `\documentclass`, up to three folders
   deep), newest first.
-
-## The protein workbench (paused)
-
-The app doesn't offer it for now. What follows is how it works when it is built back in.
-
-It needs nothing but Leeway. Nothing heavy is installed: folding runs on Meta's public ESMFold
-service (ESM Atlas), which takes one sequence of up to 400 residues, needs no multiple sequence alignment and
-usually answers within a minute. Structures come from the RCSB PDB and AlphaFold DB, and protein entries from
-UniProt. Each tool's result says which service it used.
-
-Set `LEEWAY_ESMFOLD_URL`, `LEEWAY_RCSB_URL`, `LEEWAY_AFDB_URL` or `LEEWAY_UNIPROT_URL` to point a tool at another
-server, such as your own ESMFold. For longer sequences, complexes or design work (ColabFold, Boltz, ProteinMPNN,
-RFdiffusion), install those tools yourself and add them as tools or MCP servers; the Structure panel shows any `.pdb`
-or `.cif` file put in `structures/`.
 
 ## The command line
 

@@ -737,7 +737,7 @@ mod tests {
         assert_eq!(p.workbench.as_deref(), Some("dev"));
         let p = ps.update(&p.id, edit(serde_json::json!({"workbench": "dev", "name": "P2"}))).unwrap();
         assert_eq!((p.name.as_str(), p.workbench.as_deref()), ("P2", Some("dev")));
-        for change in [serde_json::json!({"workbench": "protein"}), serde_json::json!({"workbench": null}), serde_json::json!({"workbench": " ", "name": "P3"})] {
+        for change in [serde_json::json!({"workbench": "research"}), serde_json::json!({"workbench": null}), serde_json::json!({"workbench": " ", "name": "P3"})] {
             let err = ps.update(&p.id, edit(change)).unwrap_err().to_string();
             assert!(err.contains("can't be changed"), "{err}");
         }

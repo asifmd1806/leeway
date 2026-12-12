@@ -2739,19 +2739,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "leeway-workbench-protein"
-version = "0.1.0"
-dependencies = [
- "leeway-core",
- "leeway-providers",
- "leeway-workbench",
- "serde",
- "serde_json",
- "tempfile",
- "ureq",
-]
-
-[[package]]
 name = "leeway-workbench-research"
 version = "0.1.0"
 dependencies = [

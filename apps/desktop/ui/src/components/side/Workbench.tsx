@@ -125,7 +125,7 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
 
 // The side panel: the views the person opened, as tabs in its bar. The + right after the tabs and the strip of icons
 // down the right edge open more: the app's Files, Artifacts and Terminal, then the session's workbench's views (Git and
-// Tests for Dev, the structure and the job queue for Protein). Files opened from Files, artifacts opened from Artifacts, each terminal and each file diff opened from Git get tabs of their own.
+// Tests for Dev, the Library and Experiments for Research). Files opened from Files, artifacts opened from Artifacts, each terminal and each file diff opened from Git get tabs of their own.
 export function WorkbenchPanel() {
   const session = useWb((s) => s.session);
   const { tabs, active } = usePanelTabs();

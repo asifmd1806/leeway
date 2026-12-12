@@ -1,7 +1,7 @@
 //! Workbenches through the backend the windows share: Settings installs one that ships with Leeway, a project picks
 //! it and its new sessions get it (its tools, its instructions, its panels and its MCP servers), a session without a
 //! project gets none, a panel runs with the session's folders, a workbench's own settings sign in to its MCP server or
-//! keep an API key, a paused workbench is neither offered nor used, and uninstalling leaves later sessions without it.
+//! keep an API key, a removed workbench is neither offered nor used, and uninstalling leaves later sessions without it.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
@@ -51,7 +51,7 @@ fn install_use_narrow_and_uninstall() {
     std::env::set_var("NO_PROXY", "127.0.0.1,localhost");
     std::env::set_var("no_proxy", "127.0.0.1,localhost");
 
-    // Protein is paused: a copy installed before is left on disk and not used.
+    // Protein was removed: a copy installed before is left on disk and not used.
     std::fs::create_dir_all(home.join("workbenches/protein")).unwrap();
     std::fs::write(home.join("workbenches/protein/workbench.json"), r#"{"name":"protein","version":"0.2.0"}"#).unwrap();
 
@@ -206,6 +206,10 @@ fn install_use_narrow_and_uninstall() {
     let bare = call("create_project", json!({"name": "Lab plain", "workdir": folder})).unwrap();
     assert!(bare.get("workbench").is_none() || bare["workbench"].is_null(), "{bare}");
     assert_eq!(call("new_session", json!({"workdir": "", "project": "lab plain"})).unwrap()["workbenches"], json!([]));
+
+    // A project made with Protein before it was removed opens without a workbench, though its old folder is still there.
+    call("create_project", json!({"name": "Lab protein", "workdir": folder, "workbench": "protein"})).unwrap();
+    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab protein"})).unwrap()["workbenches"], json!([]));
 
     // Uninstalled: new sessions go without it, and Settings offers it again.
     call("uninstall_workbench", json!({"name": "dev"})).unwrap();

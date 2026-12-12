@@ -46,8 +46,11 @@ What works on such a project today:
   its chats: they show again once the host connects. A chat that was open when the connection dropped asks to be
   opened again (its turn goes on there).
 - Not yet: the file tree, the editor, the review of changes and the files panel of a chat on another computer, and
-  forking or bookmarking such a chat. A ChatGPT sign-in isn't handed to the host yet either, and scheduled chats
-  don't run on a host.
+  forking or bookmarking such a chat. A ChatGPT sign-in isn't handed to the host yet either.
+- A **schedule** can use a project on a host. This computer keeps the schedule and starts each run at its time, and
+  the run itself happens on the host, so both have to be on: when the host isn't connected at the run's time, the
+  run is marked missed, and when this computer is off, nothing runs. A run that waits for your yes waits on this
+  computer's schedule page, and Stop reaches the host. Nothing about the schedule is left on the host.
 
 ### Settings > SSH hosts
 
@@ -242,6 +245,18 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   most), `running_sessions` the hosts' running ones, and `list_projects` gives each row `offline` (its host isn't
   connected) with its chats counted on the host. `Hosts::adopt` takes a relay started without SSH for tests:
   `tests/remote_sessions.rs` runs the test program itself as the host.
+- Scheduled runs on a host (`leeway_app::host_runs`): the schedule stays in this computer's `schedules.json`, and
+  this computer's scheduler claims the run as usual. For a project whose working folder is on a host,
+  `Scheduler::execute` hands the run to `HostRuns::run` instead: it takes that host's relay (the app's and `leeway
+  serve`'s connections; `leeway scheduler run` and the CLI make their own, waiting up to a minute while one
+  connects), hands it `use_settings` and `sync_projects` as for a session, and calls `scheduled_start {schedule,
+  run, due, trigger}` with the host's project id. The relay keeps a scheduler of its own that never starts runs by
+  itself, at `~/.leeway/relay-runs.json` there (`Scheduler::run_given`: the schedule paused, the run under the id it
+  was given), runs it, and answers `scheduled_status {run}` (status, session, summary, cost, waiting),
+  `scheduled_answer {run, allow}` and `scheduled_stop {run}`. This computer polls the status, copies the session and
+  any waiting call into its own run, and passes on its answer and Stop. No host connected at the run's time makes a
+  scheduled run missed and a run-now failed; a connection lost partway fails the run. `tests/remote_sessions.rs`
+  runs a schedule on the test host and then with the host gone.
 - `browse_folder {host, path, hidden, name}` (`leeway_app::browse`): one folder's subfolders (`path`, `parent`,
   `home`, `dirs`, `truncated`); an empty path is the home folder, `~/` is expanded, and `name` makes that folder first.
   With `host` it runs on that host's relay (`Relay::call`), so the listing is that computer's; a host that isn't

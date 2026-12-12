@@ -745,6 +745,12 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
     Ok(cfg)
 }
 
+/// Bytes as base64, for the window (a PDF for its viewer).
+fn b64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
 /// Open `url` in the person's browser. Returns whether a browser was started.
 pub fn open_url(url: &str) -> bool {
     let tried = if cfg!(target_os = "macos") {
@@ -1654,6 +1660,7 @@ impl Backend {
 
     /// The side panel's Artifacts view and the project's Artifacts tab (see [`leeway_core::artifact`]):
     /// `list {session?}` (newest first), `text {session?, id}` (a text artifact's start, up to 1 MB, for the viewer),
+    /// `pdf {session?, id}` (a PDF's bytes as base64, for the PDF viewer, up to 64 MB),
     /// `canvas {session?, id}` (a canvas page with its media, tables and plan filled in, see
     /// [`leeway_core::canvas::shown`]), `remove {session?, id}` and `project {project}` (every artifact of the
     /// project's chats and threads, newest first, each with `chat` and `gone`). Without `session`, the open session's.
@@ -1688,6 +1695,23 @@ impl Backend {
                 buf.truncate(TEXT_SHOW_MAX as usize);
                 Ok(json!({"text": String::from_utf8_lossy(&buf), "cut": cut}))
             }
+            "pdf" => {
+                let s = session.ok_or("the session has no artifacts")?;
+                let id = args.get("id").and_then(Value::as_str).ok_or("pdf needs an id")?;
+                let index = artifact::Index::load(&s.dir);
+                let a = index.get(id).ok_or_else(|| format!("no artifact {id}"))?;
+                let mut buf = vec![];
+                let f = std::fs::File::open(a.path(&s.dir)).map_err(|e| format!("{}: {e}", a.title))?;
+                let limit = crate::files::PDF_LIMIT as u64;
+                std::io::Read::read_to_end(&mut std::io::Read::take(f, limit + 1), &mut buf).map_err(err)?;
+                if buf.len() as u64 > limit {
+                    return Err(format!("{} is over {} MB, too big to show here", a.title, limit >> 20));
+                }
+                if !crate::files::looks_like_pdf(&buf) {
+                    return Err(format!("{} isn't a PDF", a.title));
+                }
+                Ok(json!({"data": b64(&buf)}))
+            }
             "canvas" => {
                 let s = session.ok_or("the session has no artifacts")?;
                 let id = args.get("id").and_then(Value::as_str).ok_or("canvas needs an id")?;
@@ -1719,7 +1743,8 @@ impl Backend {
         }
     }
 
-    /// The Dev workbench's Files view: `roots`, `list {root, path}`, `read {root, path}`,
+    /// The Dev workbench's Files view: `roots`, `list {root, path}`, `read {root, path}`, `pdf {root, path}` (a PDF's
+    /// bytes as base64, for the PDF viewer),
     /// `save {root, path, text, crlf, version, force}` and `find {query}`. Paths are inside a root, with `/`.
     pub fn files(&self, action: &str, args: Value) -> Res<Value> {
         use crate::files;
@@ -1732,6 +1757,7 @@ impl Backend {
             "roots" => to(serde_json::to_value(roots.iter().map(|r| &r.info).collect::<Vec<_>>())),
             "list" => to(serde_json::to_value(files::list(&roots, root, &s("path"))?)),
             "read" => to(serde_json::to_value(files::read(&roots, root, &s("path"))?)),
+            "pdf" => Ok(json!({"data": b64(&files::pdf(&roots, root, &s("path"))?)})),
             "save" => {
                 let text = args.get("text").and_then(Value::as_str).ok_or("save needs text")?;
                 to(serde_json::to_value(files::save(&roots, root, &s("path"), text, b("crlf"), &s("version"), b("force"))?))
@@ -3768,8 +3794,28 @@ impl Backend {
     }
 
     pub fn start_scheduler(&self, kind: &str) {
-        let s = self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), kind));
-        s.start();
+        self.scheduler_as(kind).start();
+    }
+
+    /// This program's scheduler, made as `kind` the first time; it reaches SSH hosts through the app's connections.
+    fn scheduler_as(&self, kind: &str) -> Arc<Scheduler> {
+        self.scheduler
+            .get_or_init(|| {
+                let s = Scheduler::new(self.registry.clone(), self.sink.clone(), kind);
+                s.reach_hosts(crate::host_runs::HostRuns::new(self.hosts.clone(), self.on_host.clone()));
+                s
+            })
+            .clone()
+    }
+
+    /// The registry sessions are made with.
+    pub(crate) fn base_registry(&self) -> BaseRegistry {
+        self.registry.clone()
+    }
+
+    /// Where events for the window go.
+    pub(crate) fn event_sink(&self) -> Sink {
+        self.sink.clone()
     }
 
     /// The hosts that are always connected: every host in Settings > SSH hosts, and every host a project's folder
@@ -3976,7 +4022,7 @@ impl Backend {
     }
 
     fn scheduler(&self) -> Arc<Scheduler> {
-        self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), "app")).clone()
+        self.scheduler_as("app")
     }
 
     /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,

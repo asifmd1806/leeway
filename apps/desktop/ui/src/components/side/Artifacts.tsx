@@ -9,12 +9,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { CAN_OPEN_FOLDERS, IS_MAC, IS_WINDOWS, WEB, mediaUrl } from "@/lib/transport";
+import { CAN_OPEN_FOLDERS, mediaUrl } from "@/lib/transport";
 import type { Artifact, ArtifactKind, ProjectArtifact } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
 import { artifactLine, artifactText, isTextArtifact, openArtifactOutside, refreshOthers, removeArtifact, useArt } from "@/store/artifacts";
 import { Markdown } from "@/lib/markdown";
 import { openArtifactTab } from "@/store/workbench";
+import { PdfView } from "@/components/pdf/PdfView";
 import { CanvasBody } from "./Canvas";
 
 export function kindIcon(kind: ArtifactKind): ReactNode {
@@ -180,9 +181,6 @@ export function timeText(secs: number): string {
 
 // ---- one artifact in a tab ----------------------------------------------------------------------------------------
 
-// A PDF shows in the window on macOS and Windows; Linux's webview has no PDF viewer, so there it opens outside.
-const PDF_INLINE = WEB || IS_MAC || IS_WINDOWS;
-
 // `a` is the open chat's own artifact, or another chat's (a ProjectArtifact), which can be looked at but not removed.
 export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
   const mine = useArt((s) => s.list.some((x) => x.id === a.id));
@@ -197,7 +195,7 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
   const src = mediaUrl(session, a.id);
   const text = a.kind === "file" && isTextArtifact(a);
   const canvas = a.kind === "canvas";
-  const outside = (a.kind === "pdf" && !PDF_INLINE) || (a.kind === "file" && !text) || failed || gone;
+  const outside = (a.kind === "file" && !text) || failed || gone;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
@@ -241,7 +239,7 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
           </Tip>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto bg-surface">
+      <div className={cn("min-h-0 flex-1 bg-surface", a.kind === "pdf" && !outside ? "overflow-hidden" : "overflow-auto")}>
         {outside ? (
           <Outside a={a} session={session} gone={gone} failed={failed} />
         ) : canvas ? (
@@ -269,7 +267,7 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
             <audio src={src} controls preload="metadata" onError={() => setFailed(true)} className="w-full max-w-[420px]" />
           </div>
         ) : a.kind === "pdf" ? (
-          <iframe src={src} title={a.title} className="block size-full border-0 bg-bg" />
+          <PdfView source={{ kind: "artifact", session, id: a.id }} title={a.title} onFail={() => setFailed(true)} />
         ) : (
           // A page the agent made: no scripts, no forms, nothing from the network (the server's policy says the same).
           <iframe src={src} title={a.title} sandbox="" referrerPolicy="no-referrer" className="block size-full border-0 bg-white" />
@@ -362,10 +360,10 @@ function Outside({ a, session, gone, failed }: { a: Artifact; session: string; g
   const why = gone
     ? "The file is gone from where it was."
     : failed
-      ? "This window can't play this file."
-      : a.kind === "pdf"
-        ? "PDFs open in your PDF viewer on this system."
-        : null;
+      ? a.kind === "pdf"
+        ? "This PDF couldn't be opened here."
+        : "This window can't play this file."
+      : null;
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
       <span className="grid size-12 place-items-center rounded-[6px] border border-border bg-bg text-text-3 [&>svg]:size-5">{kindIcon(a.kind)}</span>

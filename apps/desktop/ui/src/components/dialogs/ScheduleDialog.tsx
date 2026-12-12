@@ -180,7 +180,7 @@ function ScheduleForm({
   setStep: (s: Step) => void;
   onDone: () => void;
 }) {
-  const projects = useApp((st) => st.projects).filter((p) => !p.archived && p.workdir.kind === "local");
+  const projects = useApp((st) => st.projects).filter((p) => !p.archived);
   const models = useApp((st) => st.models);
   const info = useApp((st) => st.info);
   const tz = useSched((st) => st.timezone) || undefined;
@@ -296,7 +296,7 @@ function ScheduleForm({
                 id="sch-project"
                 value={f.project}
                 onChange={(v) => put("project", v)}
-                options={[{ value: "", label: "No project", hint: "Runs in your home folder" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+                options={[{ value: "", label: "No project", hint: "Runs in your home folder" }, ...projects.map((p) => ({ value: p.id, label: p.name, hint: p.workdir.kind === "ssh" ? `Runs on ${p.workdir.host}` : undefined }))]}
               />
             </Field>
             <Field label="Model" htmlFor="sch-model">

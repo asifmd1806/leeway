@@ -1,4 +1,4 @@
-//! Leeway's own Chrome: Chrome for Testing, Stable channel, downloaded after Leeway is installed rather than shipped
+//! The browser's Chrome: Chrome for Testing, Stable channel, downloaded after Leeway is installed rather than shipped
 //! inside it, and kept up to date in the background.
 //!
 //! - It lives in `~/.leeway/browsers/chrome/<version>/`, with `state.json` naming the current and previous version.
@@ -8,10 +8,9 @@
 //!   storage sends with it before it is unpacked.
 //! - On Linux Leeway starts the new Chrome once to check it runs, and names the missing library (and its package)
 //!   when it doesn't. On macOS it clears the download quarantine flag.
-//! - Leeway looks for a newer version once a day, and at once when the person presses Download now.
-//! - Installed Chrome stays usable: the person can pick it in Settings, and Leeway falls back to it while its own
-//!   isn't there yet. `LEEWAY_CHROME` names a Chrome to use instead of both (for tests and screenshots), and
-//!   `LEEWAY_BROWSER_NO_DOWNLOAD=1` stops the background download.
+//! - Leeway looks for a newer version once a day, and at once when the person presses Download.
+//! - It's the only Chrome the browser runs: there is no choice in Settings. `LEEWAY_CHROME` names a Chrome to use
+//!   instead (for tests and screenshots), and `LEEWAY_BROWSER_NO_DOWNLOAD=1` stops the background download.
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
@@ -30,7 +29,7 @@ pub enum Status {
     Missing,
     Downloading { version: String, done: u64, total: u64 },
     Ready { version: String },
-    /// The last attempt failed; Leeway tries again at the next check or on Download now.
+    /// The last attempt failed; Leeway tries again at the next check or on Download.
     Failed { message: String, version: Option<String> },
     /// Chrome for Testing has no build for this computer.
     Unsupported,
@@ -131,7 +130,7 @@ fn initial_status() -> Status {
     }
 }
 
-/// Where Leeway's Chrome download stands now.
+/// Where the Chrome download stands now.
 pub fn status() -> Status {
     shared().status.lock().map(|s| s.clone()).unwrap_or(Status::Missing)
 }
@@ -175,7 +174,7 @@ pub fn start(on_change: crate::Sink) {
                 set_status(Status::Failed { message: short(&e), version: read_state(&root()).current });
             }
         }
-        // Sleep until the next daily check, an hour after a failure, or until Download now.
+        // Sleep until the next daily check, an hour after a failure, or until Download is pressed.
         let wait = if matches!(status(), Status::Failed { .. }) { 3600 } else { DAY.saturating_sub(now().saturating_sub(read_state(&root()).checked)).max(60) };
         let sh = shared();
         let Ok(woken) = sh.wake.lock() else { return };
@@ -191,13 +190,13 @@ pub fn start(on_change: crate::Sink) {
     });
 }
 
-/// Download now: check for a newer Chrome (and fetch it, or finish a stopped download) without waiting for the
+/// Download: check for a newer Chrome (and fetch it, or finish a stopped download) without waiting for the
 /// daily check. Starts the background thread if nothing has yet.
 pub fn download_now() {
     let sh = shared();
     let started = sh.started.lock().map(|s| *s).unwrap_or(false);
     if !started {
-        // Download now is the person's word, so it runs even where the background download was turned off.
+        // Download is the person's word, so it runs even where the background download was turned off.
         let _ = std::thread::Builder::new().name("leeway-chrome-download".into()).spawn(|| {
             if let Err(e) = update(true) {
                 set_status(Status::Failed { message: short(&e), version: read_state(&root()).current });
@@ -469,66 +468,26 @@ fn prune(root: &Path, st: &State) {
     }
 }
 
-/// Chrome or Chromium installed on this computer the usual way.
-pub fn installed_chrome() -> Option<PathBuf> {
-    let fixed: &[&str] = if cfg!(target_os = "macos") {
-        &["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"]
-    } else if cfg!(windows) {
-        &[]
-    } else {
-        &["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"]
-    };
-    if let Some(p) = fixed.iter().map(PathBuf::from).find(|p| p.exists()) {
-        return Some(p);
-    }
-    if cfg!(windows) {
-        for var in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
-            if let Some(base) = std::env::var_os(var) {
-                let p = PathBuf::from(base).join("Google/Chrome/Application/chrome.exe");
-                if p.exists() {
-                    return Some(p);
-                }
-            }
-        }
-        return None;
-    }
-    if cfg!(target_os = "macos") {
-        return None;
-    }
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        for name in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"] {
-            let p = dir.join(name);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
-}
-
-/// Leeway's own Chrome program, when it's downloaded.
+/// The downloaded Chrome program, when it's there.
 pub fn leeway_chrome() -> Option<PathBuf> {
     let platform = platform()?;
     let st = read_state(&root());
     [st.current, st.previous].into_iter().flatten().map(|v| exe_in(&root().join(v), platform)).find(|p| p.exists())
 }
 
-/// The Chrome to start: `LEEWAY_CHROME`, else the one Settings picks, falling back to the other while that one
-/// isn't there.
-pub fn chrome_to_use(installed_first: bool) -> std::result::Result<PathBuf, String> {
+/// The Chrome to start: `LEEWAY_CHROME`, else the downloaded one.
+pub fn chrome_to_use() -> std::result::Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("LEEWAY_CHROME").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    let (first, second) = if installed_first { (installed_chrome(), leeway_chrome()) } else { (leeway_chrome(), installed_chrome()) };
-    if let Some(p) = first.or(second) {
+    if let Some(p) = leeway_chrome() {
         return Ok(p);
     }
     Err(match status() {
-        Status::Downloading { .. } => "Leeway's Chrome is still downloading; try again in a minute.".into(),
-        Status::Failed { message, .. } => format!("Leeway's Chrome isn't ready: {message}"),
-        Status::Unsupported => "There's no Chrome for this computer, and no Chrome is installed.".into(),
-        _ => "Leeway's Chrome isn't downloaded yet. The person can start it with Download now in Settings > Browser.".into(),
+        Status::Downloading { .. } => "Chrome is still downloading; try again in a minute.".into(),
+        Status::Failed { message, .. } => format!("Chrome isn't ready: {message}"),
+        Status::Unsupported => "There's no Chrome for this computer.".into(),
+        _ => "Chrome isn't downloaded yet. The person can start it with Download in Settings > Browser.".into(),
     })
 }
 

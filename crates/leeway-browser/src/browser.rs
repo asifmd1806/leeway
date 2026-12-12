@@ -253,8 +253,7 @@ impl Browsers {
     }
 
     fn launch(&'static self, key: &str) -> Result<Arc<Chrome>> {
-        let settings = sites::current();
-        let exe = crate::install::chrome_to_use(settings.chrome == sites::ChromeChoice::Installed).map_err(|e| anyhow!(e))?;
+        let exe = crate::install::chrome_to_use().map_err(|e| anyhow!(e))?;
         let profile = crate::chrome::profile_dir(key);
         let k1 = key.to_string();
         let k2 = key.to_string();

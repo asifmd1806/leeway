@@ -16,7 +16,7 @@ pub fn connect(sink: &Sink) {
     global().set_sink(std::sync::Arc::new(move |v| s(v)));
 }
 
-/// Start downloading Leeway's Chrome if it isn't here yet, and look for a newer one once a day (the app and
+/// Start downloading Chrome if it isn't here yet, and look for a newer one once a day (the app and
 /// `leeway serve` call this once at start).
 pub fn start(sink: &Sink) {
     let s = sink.clone();
@@ -117,17 +117,16 @@ pub fn describe(session: &str, tool: &str, args: &Value) -> (Option<String>, Opt
     leeway_browser::tools::describe(session, tool, args)
 }
 
-/// Where Leeway's Chrome stands, for Settings > Browser.
+/// Where the browser's Chrome stands, for Settings > Browser.
 pub fn info() -> Value {
     json!({
         "install": install::status().to_json(),
-        "installed_chrome": install::installed_chrome().is_some(),
-        // LEEWAY_CHROME names the Chrome to run, whatever the settings say.
+        // LEEWAY_CHROME names the Chrome to run instead of the downloaded one.
         "override": std::env::var_os("LEEWAY_CHROME").is_some_and(|p| !p.is_empty()),
     })
 }
 
-/// Download now: look for the newest Chrome at once (and fetch it).
+/// Download: look for the newest Chrome at once (and fetch it).
 pub fn download_now() -> Value {
     install::download_now();
     std::thread::sleep(Duration::from_millis(50));

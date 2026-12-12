@@ -141,12 +141,25 @@ function EngagementPage({ e, onEdit }: { e: Engagement; onEdit: () => void }) {
   );
 }
 
+// A host name, URL, range or repository that may wrap only after its dots, slashes and colons, not mid-word.
+function breakable(v: string): ReactNode[] {
+  // Not a lookbehind split: older Safari (the oldest webview the app supports) can't parse one.
+  const out: ReactNode[] = [];
+  v.split(/([./:])/).forEach((part, i) => {
+    out.push(part);
+    if (i % 2) out.push(<wbr key={i} />);
+  });
+  return out;
+}
+
 function TargetRow({ t }: { t: Target }) {
   const sub = [KIND_LABEL[t.kind] || t.kind, t.notes].filter(Boolean).join(" · ");
   return (
     <div role="row" className={cn("flex items-start gap-2.5 border-b border-border px-3 py-2 last:border-b-0", !t.in_scope && "bg-surface")}>
       <span role="cell" className="min-w-0 flex-1">
-        <span className={cn("block font-code text-[12.5px] [overflow-wrap:anywhere]", !t.in_scope && "text-text-3")}>{t.value}</span>
+        <span className={cn("block font-code text-[12.5px] [overflow-wrap:break-word]", !t.in_scope && "text-text-3")} title={t.value}>
+          {breakable(t.value)}
+        </span>
         <span className="block text-[11.5px] text-text-3 [overflow-wrap:anywhere]">{sub}</span>
       </span>
       <span role="cell" className="shrink-0 pt-px">

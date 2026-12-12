@@ -1000,6 +1000,7 @@ impl Backend {
         }
         s.save(&home()).map_err(err)?;
         leeway_log::set_keep_days(s.logs.keep_days);
+        s.logs.apply_traces();
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);

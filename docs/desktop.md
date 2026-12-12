@@ -303,7 +303,7 @@ words. See [The `review` view](workbenches.md#review).
 
 ## Logs
 
-**Settings > Session > Logs and telemetry** turns session traces on or off (off until you turn them on) and sets how
+**Settings > Session > Logs and telemetry** turns [session traces](sessions.md#session-traces) on or off (off until you turn them on) and sets how
 many days of [app log](sessions.md#the-app-log) files are kept, in `~/.leeway/logs`. The log is kept at info; start
 the app with `--debug` for debug lines too.
 Since the desktop app has no terminal, what it runs into (an MCP server that didn't start, a crash, an error in the

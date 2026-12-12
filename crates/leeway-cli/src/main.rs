@@ -7,6 +7,7 @@ mod plugin_cmd;
 mod schedule_cmd;
 mod secrets_cmd;
 mod tools_cmd;
+mod trace_cmd;
 mod tui;
 
 use clap::{Parser, Subcommand};
@@ -253,6 +254,11 @@ enum Cmd {
         /// Print each line as the JSON it is kept as.
         #[arg(long)]
         json: bool,
+    },
+    /// Session traces, kept while Settings > Session > Logs and telemetry has them on: send one to a trace service.
+    Trace {
+        #[command(subcommand)]
+        action: trace_cmd::TraceCmd,
     },
     /// The API keys saved in Leeway (encrypted) and where the key that encrypts them is kept.
     Secrets {
@@ -809,6 +815,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(
             Cmd::Secrets { .. }
                 | Cmd::Logs { .. }
+                | Cmd::Trace { .. }
                 | Cmd::Serve { .. }
                 | Cmd::Relay
                 | Cmd::Sessions { .. }
@@ -828,6 +835,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let q = leeway_log::Query { level: Some(level.clone()), target: from.clone(), session: session.clone(), limit: *lines };
             return logs(&q, *follow, *json);
         }
+        Some(Cmd::Trace { action }) => return trace_cmd::run(action),
         Some(Cmd::Secrets { action }) => return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status)),
         Some(Cmd::Sessions { all, limit }) => {
             let rows = Session::list(&root);

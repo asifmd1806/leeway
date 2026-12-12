@@ -294,7 +294,7 @@ pub(crate) fn their_project(
                     _ => None,
                 })
                 .collect();
-            let draft = json!({"name": p.name, "workdir": {"kind": "local", "path": path}, "sources": sources, "workbench": p.workbench});
+            let draft = json!({"name": p.name, "description": p.description, "workdir": {"kind": "local", "path": path}, "sources": sources, "workbench": p.workbench});
             let made = relay.call("create_project", draft, WAIT)?;
             made["id"]
                 .as_str()

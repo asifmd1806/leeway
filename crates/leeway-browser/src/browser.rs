@@ -19,9 +19,13 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 mod act;
+mod files;
 mod logs;
+mod profiles;
 
 pub use act::{Busy, Emulation, Rect};
+pub use files::{chat_downloads as files_folder, Download, MAX_DOWNLOAD};
+pub use profiles::{data_size, profile_key};
 
 /// A Chrome with no tabs closes after this long.
 pub const IDLE_CLOSE: Duration = Duration::from_secs(10 * 60);
@@ -63,6 +67,10 @@ pub struct Tab {
     pub mark: Option<(Rect, String)>,
     /// The size the agent asked the page to have (a phone, a tablet), instead of the panel's.
     pub emulate: Option<Emulation>,
+    /// Its Chrome shows in a window of its own (Open in a window), not only in the panel.
+    pub window: bool,
+    /// A file picker the page opened: Leeway catches it, and the agent (`browser_upload`) or the person fills it.
+    chooser: Option<files::Chooser>,
     /// The panel's size for the tab, while it is shown: width, height, pixel scale.
     panel: Option<(u32, u32, f64)>,
     visible: bool,
@@ -77,6 +85,31 @@ pub struct Dialog {
 }
 
 impl Tab {
+    fn new(id: String, chrome: &str, target: String, cdp: String, owner: Owner) -> Tab {
+        Tab {
+            id,
+            chrome: chrome.to_string(),
+            target,
+            cdp,
+            owner,
+            title: String::new(),
+            url: "about:blank".into(),
+            loading: false,
+            blocked: None,
+            dialog: None,
+            pending: None,
+            refs: vec![],
+            busy: None,
+            person: false,
+            mark: None,
+            emulate: None,
+            window: false,
+            chooser: None,
+            panel: None,
+            visible: false,
+        }
+    }
+
     pub fn info(&self) -> Value {
         json!({
             "id": self.id,
@@ -89,11 +122,16 @@ impl Tab {
             "person": self.person,
             "mark": self.mark.as_ref().map(|(r, name)| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h, "label": name})),
             "dialog": self.pending.as_ref().map(|d| json!({"kind": d.kind, "message": d.message, "default": d.default})),
+            "window": self.window,
+            // A picker the person opened in the panel; one the agent opened is the agent's to fill.
+            "chooser": self.chooser.as_ref().filter(|_| self.busy.is_none()).map(|c| json!({"multiple": c.multiple})),
         })
     }
 }
 
 struct Chrome {
+    /// Which start of this profile's Chrome it is, so a late "closed" from one that was restarted is ignored.
+    gen: u64,
     conn: Conn,
     child: Mutex<Child>,
     /// The pages Chrome opened by itself at start, closed once Leeway's first tab is open.
@@ -117,6 +155,14 @@ struct State {
     logs: HashMap<String, logs::Logs>,
     /// Counts each tab's spells of agent work, so a finished one clears `busy` only if no other started.
     busy_gen: HashMap<String, u64>,
+    /// Profiles whose Chrome shows in a window (Open in a window).
+    windowed: HashSet<String>,
+    /// Profiles whose Chrome is being restarted: their tabs stay and move to the new one.
+    restarting: HashSet<String>,
+    /// Counts the Chromes started.
+    gens: u64,
+    /// Files the pages downloaded, newest last.
+    downloads: Vec<Download>,
 }
 
 pub struct Browsers {
@@ -134,14 +180,6 @@ pub fn global() -> &'static Browsers {
             global().close_idle();
         });
         Browsers { state: Mutex::new(State::default()), changed: Condvar::new(), sink: Mutex::new(None) }
-    })
-}
-
-fn profile_key(project: Option<&str>) -> Result<String> {
-    let project = project.ok_or_else(|| anyhow!("The browser works in project chats; this chat has no project."))?;
-    Ok(match sites::current().profiles {
-        sites::Profiles::Shared => "_shared".into(),
-        sites::Profiles::Project => format!("p-{project}"),
     })
 }
 
@@ -242,7 +280,7 @@ impl Browsers {
                 let _ = self.changed.wait_timeout(st, Duration::from_millis(200));
             }
         }
-        let started = self.launch(key);
+        let started = self.launch(key, false);
         let mut st = self.lock();
         st.launching.remove(key);
         if let Ok(c) = &started {
@@ -252,16 +290,25 @@ impl Browsers {
         started
     }
 
-    fn launch(&'static self, key: &str) -> Result<Arc<Chrome>> {
+    fn launch(&'static self, key: &str, window: bool) -> Result<Arc<Chrome>> {
         let exe = crate::install::chrome_to_use().map_err(|e| anyhow!(e))?;
         let profile = crate::chrome::profile_dir(key);
+        let gen = {
+            let mut st = self.lock();
+            st.gens += 1;
+            st.gens
+        };
         let k1 = key.to_string();
         let k2 = key.to_string();
-        let launched = crate::chrome::launch(&exe, &profile, Box::new(move |ev| self.on_event(&k1, ev)), Box::new(move || self.on_close(&k2)))?;
+        let launched = crate::chrome::launch(&exe, &profile, window, Box::new(move |ev| self.on_event(&k1, ev)), Box::new(move || self.on_close(&k2, gen)))?;
         let conn = launched.conn;
+        let downloads = crate::chrome::downloads_dir(key);
         let ready = (|| -> Result<Vec<String>> {
             conn.call(None, "Browser.getVersion", json!({})).map_err(|e| anyhow!("Chrome didn't answer: {e}"))?;
-            let _ = conn.call(None, "Browser.setDownloadBehavior", json!({"behavior": "deny"}));
+            // Downloads land in a folder of the profile's own, then move to the chat's folder (see `files`).
+            std::fs::create_dir_all(&downloads)?;
+            conn.call(None, "Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": downloads.display().to_string(), "eventsEnabled": true}))
+                .map_err(|e| anyhow!("Chrome didn't take the downloads folder: {e}"))?;
             let targets = conn.call(None, "Target.getTargets", json!({})).map_err(|e| anyhow!(e))?;
             let initial = targets["targetInfos"].as_array().into_iter().flatten().filter(|t| t["type"] == "page").filter_map(|t| t["targetId"].as_str().map(str::to_string)).collect();
             conn.call(None, "Target.setDiscoverTargets", json!({"discover": true})).map_err(|e| anyhow!(e))?;
@@ -270,7 +317,7 @@ impl Browsers {
         })();
         let mut child = launched.child;
         match ready {
-            Ok(initial) => Ok(Arc::new(Chrome { conn, child: Mutex::new(child), initial: Mutex::new(initial), idle_since: Mutex::new(Some(Instant::now())) })),
+            Ok(initial) => Ok(Arc::new(Chrome { gen, conn, child: Mutex::new(child), initial: Mutex::new(initial), idle_since: Mutex::new(Some(Instant::now())) })),
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -286,41 +333,11 @@ impl Browsers {
         }
         let key = profile_key(owner.project.as_deref())?;
         let chrome = self.chrome(&key)?;
-        let created = chrome.conn.call(None, "Target.createTarget", json!({"url": "about:blank"})).map_err(|e| anyhow!(e))?;
-        let target = created["targetId"].as_str().ok_or_else(|| anyhow!("Chrome didn't open a tab"))?.to_string();
-        // Chrome attaches the new page on its own; wait for that.
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let (target, cdp) = self.new_target(&chrome)?;
         let mut st = self.lock();
-        let cdp = loop {
-            if let Some((_, cdp)) = st.pending.remove(&target) {
-                break cdp;
-            }
-            if Instant::now() > deadline {
-                bail!("Chrome opened a tab but didn't hand it over");
-            }
-            st = self.changed.wait_timeout(st, Duration::from_millis(100)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
-        };
         st.next += 1;
-        let tab = Tab {
-            id: format!("t{}", st.next),
-            chrome: key,
-            target,
-            cdp,
-            owner: owner.clone(),
-            title: String::new(),
-            url: "about:blank".into(),
-            loading: false,
-            blocked: None,
-            dialog: None,
-            pending: None,
-            refs: vec![],
-            busy: None,
-            person: false,
-            mark: None,
-            emulate: None,
-            panel: None,
-            visible: false,
-        };
+        let mut tab = Tab::new(format!("t{}", st.next), &key, target, cdp, owner.clone());
+        tab.window = st.windowed.contains(&key);
         st.tabs.insert(tab.id.clone(), tab.clone());
         st.current.insert(owner.session.clone(), tab.id.clone());
         drop(st);
@@ -336,6 +353,24 @@ impl Browsers {
             self.go(&tab.id, u)?;
         }
         Ok(self.tab(&tab.id).unwrap_or(tab))
+    }
+
+    /// Open a blank page in `chrome` and wait for Chrome to attach it: its target and CDP session.
+    fn new_target(&self, chrome: &Chrome) -> Result<(String, String)> {
+        let created = chrome.conn.call(None, "Target.createTarget", json!({"url": "about:blank"})).map_err(|e| anyhow!(e))?;
+        let target = created["targetId"].as_str().ok_or_else(|| anyhow!("Chrome didn't open a tab"))?.to_string();
+        // Chrome attaches the new page on its own; wait for that.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut st = self.lock();
+        loop {
+            if let Some((_, cdp)) = st.pending.remove(&target) {
+                return Ok((target, cdp));
+            }
+            if Instant::now() > deadline {
+                bail!("Chrome opened a tab but didn't hand it over");
+            }
+            st = self.changed.wait_timeout(st, Duration::from_millis(100)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+        }
     }
 
     pub fn close(&self, tab: &str) -> Result<()> {
@@ -402,6 +437,10 @@ impl Browsers {
         let r = conn.call(Some(&cdp), "Page.navigate", json!({"url": url})).map_err(|e| anyhow!(e))?;
         if let Some(err) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
             self.update(tab, |t| t.loading = false);
+            // An address that downloads a file "aborts" the page: the download is what came of it.
+            if err.contains("ERR_ABORTED") && self.downloading(tab) {
+                return Ok(());
+            }
             if err.contains("BLOCKED_BY_CLIENT") {
                 let site = self.tab(tab).and_then(|t| t.blocked).unwrap_or_else(|| url.clone());
                 bail!(blocked_message(&site));
@@ -560,10 +599,15 @@ impl Browsers {
             Some(e) => (e.width, e.height, json!({"width": e.width, "height": e.height, "deviceScaleFactor": e.scale, "mobile": e.mobile, "screenWidth": e.width, "screenHeight": e.height})),
             None => (pw, ph, json!({"width": pw, "height": ph, "deviceScaleFactor": scale, "mobile": false})),
         };
-        conn.call(Some(&cdp), "Emulation.setDeviceMetricsOverride", metrics).map_err(|e| anyhow!(e))?;
+        // In a window the page keeps the window's size; the panel shows it scaled.
+        if self.tab(tab).is_some_and(|t| t.window && t.emulate.is_none()) {
+            let _ = conn.call(Some(&cdp), "Emulation.clearDeviceMetricsOverride", json!({}));
+        } else {
+            conn.call(Some(&cdp), "Emulation.setDeviceMetricsOverride", metrics).map_err(|e| anyhow!(e))?;
+            // The panel scrolls with the wheel; Chrome's classic scrollbars would only take room from the page.
+            let _ = conn.call(Some(&cdp), "Emulation.setScrollbarsHidden", json!({"hidden": true}));
+        }
         let _ = conn.call(Some(&cdp), "Emulation.setFocusEmulationEnabled", json!({"enabled": true}));
-        // The panel scrolls with the wheel; Chrome's classic scrollbars would only take room from the page.
-        let _ = conn.call(Some(&cdp), "Emulation.setScrollbarsHidden", json!({"hidden": true}));
         let was_visible = self.tab(tab).is_some_and(|t| t.visible);
         if was_visible {
             let _ = conn.call(Some(&cdp), "Page.stopScreencast", json!({}));
@@ -642,9 +686,16 @@ impl Browsers {
             }
             "Target.targetDestroyed" | "Target.targetCrashed" => {
                 if let Some(id) = p["targetId"].as_str().and_then(|t| self.tab_of_target(t)) {
-                    self.forget(&id);
+                    self.on_target_gone(chrome, &id);
                 }
             }
+            "Page.fileChooserOpened" => {
+                if let Some(id) = ev.session.as_deref().and_then(|c| self.tab_of_cdp(c)) {
+                    self.on_chooser(&id, p);
+                }
+            }
+            "Browser.downloadWillBegin" => self.on_download_begin(chrome, p),
+            "Browser.downloadProgress" => self.on_download_progress(chrome, p),
             "Target.targetInfoChanged" => {
                 let info = &p["targetInfo"];
                 if let Some(id) = info["targetId"].as_str().and_then(|t| self.tab_of_target(t)) {
@@ -729,6 +780,10 @@ impl Browsers {
                 // Every request this page makes passes the site list, then frames and workers inside it attach too.
                 let _ = conn.call(s, "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}));
                 let _ = conn.call(s, "Page.enable", json!({}));
+                // A file picker the page opens comes to Leeway instead of a dialog nobody sees (see `files`).
+                if kind == "page" {
+                    let _ = conn.call(s, "Page.setInterceptFileChooserDialog", json!({"enabled": true}));
+                }
                 // For the console and network tools.
                 let _ = conn.call(s, "Runtime.enable", json!({}));
                 let _ = conn.call(s, "Log.enable", json!({}));
@@ -753,26 +808,11 @@ impl Browsers {
         match opener {
             Some(op) if st.tabs.values().filter(|t| t.owner.session == op.owner.session).count() < MAX_TABS => {
                 st.next += 1;
-                let tab = Tab {
-                    id: format!("t{}", st.next),
-                    chrome: chrome.to_string(),
-                    target,
-                    cdp,
-                    owner: op.owner.clone(),
-                    title: info["title"].as_str().unwrap_or("").into(),
-                    url: info["url"].as_str().unwrap_or("").into(),
-                    loading: true,
-                    blocked: None,
-                    dialog: None,
-                    pending: None,
-                    refs: vec![],
-                    busy: None,
-                    person: false,
-                    mark: None,
-                    emulate: None,
-                    panel: None,
-                    visible: false,
-                };
+                let mut tab = Tab::new(format!("t{}", st.next), chrome, target, cdp, op.owner.clone());
+                tab.title = info["title"].as_str().unwrap_or("").into();
+                tab.url = info["url"].as_str().unwrap_or("").into();
+                tab.loading = true;
+                tab.window = op.window;
                 st.tabs.insert(tab.id.clone(), tab.clone());
                 drop(st);
                 self.emit(json!({"kind": "browser_tab", "tab": tab.info(), "opened": true}));
@@ -822,10 +862,27 @@ impl Browsers {
         }
     }
 
-    fn on_close(&'static self, chrome: &str) {
+    fn on_close(&'static self, chrome: &str, gen: u64) {
         let gone: Vec<String> = {
             let mut st = self.lock();
+            // A Chrome that was restarted: the new one has the tabs now.
+            if st.chromes.get(chrome).is_some_and(|c| c.gen != gen) {
+                return;
+            }
             st.chromes.remove(chrome);
+            if st.restarting.contains(chrome) {
+                self.changed.notify_all();
+                return;
+            }
+            // The person closed the window: the tabs go back to the panel.
+            if st.windowed.remove(chrome) {
+                drop(st);
+                let key = chrome.to_string();
+                let _ = std::thread::Builder::new().name("leeway-browser-back".into()).spawn(move || {
+                    let _ = global().restart(&key, false);
+                });
+                return;
+            }
             st.pending.retain(|_, (c, _)| c != chrome);
             st.tabs.values().filter(|t| t.chrome == chrome).map(|t| t.id.clone()).collect()
         };
@@ -859,13 +916,6 @@ impl Browsers {
         }
     }
 
-    /// Close the Chrome a profile key runs, if it does (before its data is cleared).
-    pub fn close_profile(&self, key: &str) {
-        let c = self.lock().chromes.remove(key);
-        if let Some(c) = c {
-            stop(&c);
-        }
-    }
 }
 
 fn stop(c: &Chrome) {

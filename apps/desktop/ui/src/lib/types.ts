@@ -140,6 +140,19 @@ export interface BrowserTab {
   person?: boolean; // the person took control: the agent waits until they hand it back
   dialog?: BrowserDialog | null; // a confirm or prompt the page waits on
   mark?: { x: number; y: number; w: number; h: number; label: string } | null; // the element the agent acts on
+  window?: boolean; // its Chrome shows in a window of its own too
+  chooser?: { multiple: boolean } | null; // a file picker the page opened for the person
+}
+
+// A file a page downloaded; it lands in the chat's own folder.
+export interface BrowserDownload {
+  tab: string;
+  session: string;
+  name: string;
+  state: string; // downloading, done, canceled, too_big, or "failed: why"
+  received: number;
+  total: number;
+  path: string | null;
 }
 
 export interface BrowserDialog {
@@ -161,6 +174,7 @@ export type BrowserEvent =
   | { kind: "browser_tab"; tab: BrowserTab; opened?: boolean }
   | { kind: "browser_closed"; tab: string; session: string }
   | { kind: "browser_frame"; tab: string; data: string; width: number; height: number }
+  | { kind: "browser_download"; download: BrowserDownload }
   | ({ kind: "browser_install" } & BrowserInstall);
 
 export interface Settings {

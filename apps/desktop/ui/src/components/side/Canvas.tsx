@@ -213,10 +213,9 @@ function Cell({ text, status }: { text: string; status: boolean }) {
   );
 }
 
-// The table fits its panel: short columns (numbers, rates, run states) get a width from their longest value (not their
-// header), columns
-// of text share what is left, and every cell stays on one line with an ellipsis and the whole value on hover. Only
-// when even that can't fit does the table scroll, with a scrollbar showing.
+// The table fits its panel: short columns (numbers, rates, run states) get a width from their longest value, not their
+// header, and columns of text share what is left. Every cell stays on one line with an ellipsis and the whole value on
+// hover. Only when even that can't fit does the table scroll, with a scrollbar showing.
 function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
   const shown = rows.slice(0, TABLE_ROWS);
   const count = columns.length || Math.max(0, ...shown.map((r) => r.length));

@@ -74,7 +74,7 @@ const SEV_LABEL = ["Info", "Low", "Medium", "High", "Critical"];
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 // Four bars, as many filled as the severity is bad; critical in red.
-function Severity({ s, label = true }: { s: string; label?: boolean }) {
+export function Severity({ s, label = true }: { s: string; label?: boolean }) {
   const n = rank(s);
   const crit = n === 4;
   return (

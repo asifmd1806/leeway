@@ -4,6 +4,7 @@
 // save made here.
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
+import type { CanvasBlock } from "@/components/side/Canvas";
 import { useApp } from "@/store/app";
 
 export type TargetKind = "web" | "api" | "host" | "network" | "repository" | "other";
@@ -151,3 +152,70 @@ export const rank = (s: string) => SEVERITY.indexOf(s.trim().toLowerCase());
 
 // An assessment's findings: those found or confirmed in it, worst first.
 export const findingsOf = (w: Work, id: string) => w.findings.filter((f) => f.found_in === id || f.confirmed_in === id);
+
+// ---- reports ---------------------------------------------------------------------------------------------------------
+// The project's reports (files in reports/, docs/workbenches.md#the-security-workbench): pages of canvas blocks, some
+// of them live parts drawn from the engagement and the assessment files. `stale` names the live blocks that no longer
+// show what the files say; Update writes them again and leaves the hand-written blocks alone.
+
+export interface LivePart {
+  part: "counts" | "findings" | "finding" | "assessments" | "engagement";
+  target?: string;
+  finding?: string;
+}
+
+export interface ReportBrief {
+  id: string;
+  title: string;
+  file: string;
+  version: number;
+  live: Record<string, LivePart>;
+  stale: string[];
+  created: number;
+  updated: number;
+  by: string;
+  chats: string[];
+}
+
+export interface Report extends ReportBrief {
+  blocks: CanvasBlock[];
+}
+
+interface Rep {
+  list: ReportBrief[] | null;
+  pages: Record<string, Report>;
+  project: string;
+  error: string | null;
+}
+
+export const useRep = create<Rep>(() => ({ list: null, pages: {}, project: "", error: null }));
+
+let rgen = 0;
+export async function loadReports() {
+  const pr = project();
+  const mine = ++rgen;
+  if (!pr) return useRep.setState({ list: null, pages: {}, project: "", error: null });
+  if (useRep.getState().project !== pr) useRep.setState({ list: null, pages: {}, project: pr, error: null });
+  try {
+    const r = await sec<{ reports: ReportBrief[] }>("reports");
+    if (mine === rgen) useRep.setState({ list: r.reports, project: pr, error: null });
+  } catch (e) {
+    if (mine === rgen) useRep.setState({ error: String(e) });
+  }
+}
+
+const keep = (pr: string, r: Report) => {
+  if (useRep.getState().project !== pr) return;
+  useRep.setState((s) => ({ pages: { ...s.pages, [r.id]: r }, list: s.list?.map((b) => (b.id === r.id ? { ...b, ...r } : b)) || s.list }));
+};
+
+export async function loadReport(id: string) {
+  const pr = project();
+  keep(pr, await sec<Report>("report", { id }));
+}
+
+// The person's Update: the report's live parts written again from the files as they are now.
+export async function updateReport(id: string) {
+  const pr = project();
+  keep(pr, await sec<Report>("report_update", { id }));
+}

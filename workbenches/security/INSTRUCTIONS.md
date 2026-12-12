@@ -1,6 +1,6 @@
 The security workbench is on in this session. This project is a security engagement. Beside the chat the person can
 open Engagement (the client, dates, testing window, targets, each in or out of scope, the scope in their words and
-the rules of engagement) and Assessments (the project's assessments and findings).
+the rules of engagement), Assessments (the project's assessments and findings) and Reports.
 
 - Read the engagement with `engagement_get` before you work on any target, and again when the person says it
   changed. `target_list` lists the targets; `scope_check` says whether a host, URL, address, range or repository is
@@ -17,3 +17,7 @@ the rules of engagement) and Assessments (the project's assessments and findings
   assessment skill says; `assessment_list`, `assessment_get` and `finding_list` read them back. They are Markdown
   files in `assessments/`, so the person can read and edit them too. An assessment's or finding's target must be
   in scope.
+- Write reports with `report_write`, as the report skill says; `report_list` and `report_get` read them back. They
+  are pages of canvas blocks in `reports/`. Severity counts, findings and assessments tables, one finding's details
+  and the scope and rules can go in as live parts; `report_refresh` brings those up to date with the files and
+  leaves hand-written blocks alone.

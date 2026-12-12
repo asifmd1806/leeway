@@ -481,7 +481,7 @@ impl Browsers {
         match (size, panel) {
             (_, Some((w, h, scale))) => self.show(tab, w, h, scale)?,
             (Some(e), None) => {
-                conn.call(Some(&cdp), "Emulation.setDeviceMetricsOverride", json!({"width": e.width, "height": e.height, "deviceScaleFactor": e.scale, "mobile": e.mobile})).map_err(err)?;
+                conn.call(Some(&cdp), "Emulation.setDeviceMetricsOverride", json!({"width": e.width, "height": e.height, "deviceScaleFactor": e.scale, "mobile": e.mobile, "screenWidth": e.width, "screenHeight": e.height})).map_err(err)?;
             }
             (None, None) => {
                 let _ = conn.call(Some(&cdp), "Emulation.clearDeviceMetricsOverride", json!({}));

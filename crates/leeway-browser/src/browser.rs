@@ -558,7 +558,7 @@ impl Browsers {
         self.update(tab, |t| t.panel = Some((pw, ph, scale)));
         // A tab the agent made a phone or a tablet keeps that size; the panel shows it scaled down.
         let (w, h, metrics) = match self.tab(tab).and_then(|t| t.emulate) {
-            Some(e) => (e.width, e.height, json!({"width": e.width, "height": e.height, "deviceScaleFactor": e.scale, "mobile": e.mobile})),
+            Some(e) => (e.width, e.height, json!({"width": e.width, "height": e.height, "deviceScaleFactor": e.scale, "mobile": e.mobile, "screenWidth": e.width, "screenHeight": e.height})),
             None => (pw, ph, json!({"width": pw, "height": ph, "deviceScaleFactor": scale, "mobile": false})),
         };
         conn.call(Some(&cdp), "Emulation.setDeviceMetricsOverride", metrics).map_err(|e| anyhow!(e))?;

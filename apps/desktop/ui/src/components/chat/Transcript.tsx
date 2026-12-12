@@ -12,6 +12,7 @@ import type { Detail } from "@/lib/types";
 import { answerApproval, editInFork, editInPlace, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
 import { useThreads } from "@/store/threads";
 import { toast } from "@/store/toast";
+import { useFollow } from "./follow";
 import { PlanCard, PlanMeter } from "./Plan";
 import { MessageActions, ReplyActions } from "./ReplyActions";
 
@@ -99,7 +100,11 @@ export function Transcript() {
   const replies = useMemo(() => replyTurns(items, busy), [items, busy]);
   const numbers = useMemo(() => messageNumbers(items), [items]);
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  // Once the chat is scrolled away from its start, the card above shrinks to a line (and opens again near the top).
+  const follow = useFollow(scroller, (el) => {
+    if (el.scrollTop > 48) setScrolled(true);
+    else if (el.scrollTop < 8) setScrolled(false);
+  });
   // Messages and steps that arrive while the session is open ease in; what was there already (a session's saved
   // history, or what a change of view uncovers) doesn't. Each plays once, when it is added, so a reply streaming in
   // doesn't move.
@@ -118,16 +123,7 @@ export function Transcript() {
     el.classList.add("enter-fade");
   }, [historyEnd]);
 
-  // Follow the end of the chat while it is in view; leave it alone when the person has scrolled up to read.
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  });
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    stick.current = true;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [scrollDown, detail]);
+  useLayoutEffect(() => follow.jump(), [scrollDown, detail]);
 
   // A bookmark opened: bring its reply into view and flash it.
   useEffect(() => {
@@ -138,7 +134,7 @@ export function Transcript() {
       toast("That reply is no longer in the session: it was undone, or compaction folded it into a summary.", 6000);
       return;
     }
-    stick.current = false;
+    follow.stop();
     node.scrollIntoView({ block: "center" });
     node.classList.remove("flash");
     void node.offsetWidth;
@@ -161,13 +157,7 @@ export function Transcript() {
       <div
         ref={scroller}
         aria-live="polite"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          // Once the chat is scrolled away from its start, the card above shrinks to a line (and opens again near the top).
-          if (!scrolled && el.scrollTop > 48) setScrolled(true);
-          else if (scrolled && el.scrollTop < 8) setScrolled(false);
-        }}
+        {...follow.props}
         className="flex flex-1 flex-col gap-[18px] overflow-y-auto px-6 pb-3 pt-7 font-chat text-chat leading-[var(--leading)] [&>*]:w-full [&>*]:max-w-[calc(var(--measure)*var(--size-chat))] [&>*]:self-center"
       >
         {blocks.map((b) =>

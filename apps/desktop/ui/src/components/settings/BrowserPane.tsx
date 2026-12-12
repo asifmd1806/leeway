@@ -1,12 +1,16 @@
 // Settings > Browser: which sites the browser may open, whether the agent may run scripts, whether each project keeps
-// its own sign-ins, and the Chrome download (Leeway always downloads its Chrome and keeps it up to date).
+// its own sign-ins (with one profile for everything, its size and Clear browser data are here, since no project page
+// clears it), and the Chrome download (Leeway always downloads its Chrome and keeps it up to date).
 
 import { Download, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { downloadChrome, useBrowser } from "@/store/browser";
+import { bytes } from "@/lib/format";
+import { ask } from "@/store/app";
+import { browserData, clearBrowserData, downloadChrome, useBrowser, type BrowserData } from "@/store/browser";
+import { toast } from "@/store/toast";
 import type { Form } from "./form";
 import { SegmentedField, Setting } from "./parts";
 
@@ -51,19 +55,52 @@ export function BrowserPane() {
         />
       </Setting>
       <Setting label="Profiles">
-        <SegmentedField
-          name="br_profiles"
-          label="Profiles"
-          options={[
-            { value: "project", label: "One per project" },
-            { value: "shared", label: "One for everything" },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedField
+            name="br_profiles"
+            label="Profiles"
+            options={[
+              { value: "project", label: "One per project" },
+              { value: "shared", label: "One for everything" },
+            ]}
+          />
+          <span className="flex-1" />
+          {watch("br_profiles") === "shared" && <SharedData />}
+        </div>
       </Setting>
       <Setting label="Chrome">
         <ChromeStatus />
       </Setting>
     </div>
+  );
+}
+
+// The shared profile's size and its Clear, once one profile for everything is saved.
+function SharedData() {
+  const [data, setData] = useState<BrowserData | null>(null);
+  useEffect(() => {
+    let live = true;
+    browserData()
+      .then((d) => live && setData(d))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!data?.shared) return null;
+  const clear = async () => {
+    if (!(await ask("Clear browser data?", "Closes every browser tab and signs out of every site.", "Clear"))) return;
+    clearBrowserData()
+      .then(setData)
+      .catch((e) => toast(String(e), 6000));
+  };
+  return (
+    <span className="flex items-center gap-3">
+      <span className="text-[12.5px] text-text-3">{bytes(data.bytes)}</span>
+      <Button size="sm" onClick={() => void clear()}>
+        Clear browser data
+      </Button>
+    </span>
   );
 }
 

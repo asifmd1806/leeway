@@ -7,7 +7,7 @@
 // (JPEG pictures); the view that shows it registers a sink for them.
 
 import { create } from "zustand";
-import { invoke } from "../lib/transport";
+import { invoke, WEB } from "../lib/transport";
 import type { BrowserEvent, BrowserInstall, BrowserTab } from "../lib/types";
 import { toast } from "./toast";
 
@@ -58,9 +58,19 @@ export function onBrowserEvent(ev: BrowserEvent) {
         if (s.list.some((t) => t.id === ev.tab.id)) set({ list: s.list.filter((t) => t.id !== ev.tab.id) });
         break;
       }
-      const has = s.list.some((t) => t.id === ev.tab.id);
-      set({ list: has ? s.list.map((t) => (t.id === ev.tab.id ? ev.tab : t)) : [...s.list, ev.tab] });
-      if (!has && ev.opened) opened?.(ev.tab.id, false);
+      const before = s.list.find((t) => t.id === ev.tab.id);
+      set({ list: before ? s.list.map((t) => (t.id === ev.tab.id ? ev.tab : t)) : [...s.list, ev.tab] });
+      if (!before && ev.opened) opened?.(ev.tab.id, false);
+      // The person pressed something in the page that asks for files: pick them on this computer.
+      if (ev.tab.chooser && !before?.chooser) chooseFiles(ev.tab.id, ev.tab.chooser.multiple);
+      break;
+    }
+    case "browser_download": {
+      const d = ev.download;
+      if (d.session !== get().owner) break;
+      if (d.state === "done") toast(`Downloaded ${d.name}`);
+      else if (d.state === "too_big") toast(`${d.name} is over 200 MB, so it wasn't downloaded`, 6000);
+      else if (d.state.startsWith("failed")) toast(`Couldn't download ${d.name}`, 6000);
       break;
     }
     case "browser_closed":
@@ -188,6 +198,32 @@ export function browserInput(tab: string, kind: "mouse" | "key" | "text", params
 /** Take control of a tab the agent works in (`take`), or hand it back. */
 export function browserControl(tab: string, take: boolean) {
   invoke("browser_control", { tab, take }).catch((e) => toast(String(e), 6000));
+}
+
+/** Show the tab's Chrome in a window of its own, or only in the panel again. */
+export function browserWindow(tab: string, open: boolean) {
+  invoke("browser_window", { tab, open }).catch((e) => toast(String(e), 8000));
+}
+
+function chooseFiles(tab: string, multiple: boolean) {
+  invoke("browser_choose_files", { tab, multiple }).catch((e) => toast(WEB ? "Choosing files for a page works in the desktop app" : String(e), 6000));
+}
+
+// ---- browser data --------------------------------------------------------------------------------------------------
+
+export interface BrowserData {
+  shared: boolean; // one profile for everything
+  bytes: number;
+}
+
+/** A project's browser data (or the shared profile's, with one for everything). */
+export function browserData(project?: string): Promise<BrowserData> {
+  return invoke<BrowserData>("browser_data", { project });
+}
+
+/** Clear it: closes its tabs and signs it out of every site. */
+export function clearBrowserData(project?: string): Promise<BrowserData> {
+  return invoke<BrowserData>("browser_clear", { project });
 }
 
 /** Answer the confirm or prompt a page waits on. */

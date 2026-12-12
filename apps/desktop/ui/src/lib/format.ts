@@ -2,6 +2,14 @@
 
 import type { Folder } from "./types";
 
+/** A size on disk as a person reads it: "48 MB". */
+export function bytes(n: number): string {
+  if (n < 1024) return `${n} bytes`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${Math.round(n / (1024 * 1024))} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
 export function ago(ts: number): string {
   const s = Date.now() / 1000 - ts;
   if (s < 60) return "just now";

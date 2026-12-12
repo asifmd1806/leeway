@@ -7,9 +7,10 @@ import { Tip } from "@/components/ui/tip";
 import { CAN_OPEN_FOLDERS, invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/cn";
-import { ago, folderLabel, plural } from "@/lib/format";
+import { ago, bytes, folderLabel, plural } from "@/lib/format";
 import type { Catalog, Project, SessionRow } from "@/lib/types";
-import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
+import { archiveChats, ask, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
+import { browserData, clearBrowserData, type BrowserData } from "@/store/browser";
 import { BackButton } from "./common";
 import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
@@ -346,7 +347,44 @@ function Details({ p }: { p: Project }) {
       <Detail label="Workbench">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
       </Detail>
+      {p.workdir.kind !== "ssh" && <BrowserDataRow project={p.id} />}
     </aside>
+  );
+}
+
+// The project's browser profile: its sign-ins, cookies and cache. Clear signs it out of every site. With one profile
+// for everything it reads Shared, and Settings > Browser clears it.
+function BrowserDataRow({ project }: { project: string }) {
+  const [data, setData] = useState<BrowserData | null>(null);
+  useEffect(() => {
+    let live = true;
+    browserData(project)
+      .then((d) => live && setData(d))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [project]);
+  if (!data) return null;
+  const clear = async () => {
+    if (!(await ask("Clear this project's browser data?", "Closes its browser tabs and signs it out of every site.", "Clear"))) return;
+    clearBrowserData(project)
+      .then(setData)
+      .catch((e) => toast(String(e), 6000));
+  };
+  return (
+    <Detail label="Browser data">
+      {data.shared ? (
+        <span className="text-[13px] text-text-3">Shared</span>
+      ) : (
+        <div className="flex items-center gap-2">
+          <span className="flex-1 text-[13px] text-text-3">{bytes(data.bytes)}</span>
+          <Button size="sm" onClick={() => void clear()} disabled={!data.bytes}>
+            Clear
+          </Button>
+        </div>
+      )}
+    </Detail>
   );
 }
 

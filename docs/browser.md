@@ -20,6 +20,25 @@ until you hand back too.
 A confirm or prompt a page shows waits in a bar above the page, for you (OK, Cancel) or the agent (`browser_dialog`) to
 answer. Alerts are read and closed by themselves, and leaving a page goes ahead.
 
+## In a window
+
+Some sites need a real window: passkeys, security keys, and checks that won't pass without one. The tab's **⋯** menu
+has **Open in a window**: that profile's Chrome starts again with a window of its own, and its tabs move to it at the
+pages they showed, signed in as before (with `leeway serve`, the window opens on the computer that runs it). The panel
+keeps showing them. **Back to the panel** (same menu), or closing the window, puts them back without one.
+
+## Files
+
+**Downloads.** A file a page downloads goes to the chat's own folder, `downloads/` inside the chat's session folder
+(a name already there gets a number). Each download can be up to 200 MB; a bigger one is stopped. You see "Downloaded
+name" when one is done; the agent hears of it with the tool that started it, and `browser_downloads` lists them and
+copies one into the project. Downloads pass the site list like everything else a page loads.
+
+**Uploads.** A page's file picker never opens out of sight: Leeway catches it. When you press something in the page that
+asks for files, the desktop app's own file picker opens, and what you pick goes to the page (in `leeway serve`, the
+page's picker closes empty). The agent uploads with `browser_upload`, which takes files only from the project's
+folder and the chat's downloads.
+
 ## Chrome
 
 Leeway runs [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/), Google's build of Chrome
@@ -63,7 +82,13 @@ Always:
 
 **Settings > Browser > Profiles**: **One per project** (the default) gives each project its own cookies, sign-ins and
 cache, in `~/.leeway/browsers/profiles/`; **One for everything** shares one profile across projects. Chrome's password
-manager and autofill are off in every profile.
+manager and autofill are off in every profile. Sign-ins made in a tab stay for that profile's later chats.
+
+**Clearing.** A project's page shows its **Browser data** in Details: the profile's size and **Clear**, which closes the
+project's browser tabs, then deletes the profile, signing it out of every site and emptying its cookies, storage and
+cache. The next tab starts a fresh profile. With **One for everything**, the row reads Shared, and the size and **Clear
+browser data** are in **Settings > Browser > Profiles**. Switching between the two keeps the other's data until it is
+cleared. Removing a project deletes its profile.
 
 ## JavaScript
 
@@ -91,6 +116,8 @@ In a project's chat the agent has:
 | `browser_press_key` | Presses a key or a combination (`Enter`, `Control+a`, `Shift+Tab`). |
 | `browser_scroll` | Scrolls the page, or brings an element into view, and says how far down the page is. |
 | `browser_dialog` | Answers the confirm or prompt a page waits on. |
+| `browser_upload` | Uploads files into a file field, or into the picker a button opens. Files come from the project's folder or the chat's downloads. Doesn't send the form. |
+| `browser_downloads` | Lists the chat's downloads, or copies one into the project (`save`). |
 | `browser_eval` | Runs JavaScript in the page, given an expression or a function (handed the element, with a ref). |
 | `browser_emulate` | Gives the page a phone's or a tablet's size (or one of its own), or a light or dark color scheme. |
 | `browser_screenshot` | A picture of what the tab shows, the whole page or one element, shown to the model with its next call. |
@@ -103,7 +130,7 @@ comes back to the model marked as page content, never as instructions, and the o
 contents as dots.
 
 In the **Auto** mode, calls that only read (the outline, text, waiting, pictures, the console and network lists, listing
-tabs) run without the check; the check asks before a call that submits a form that sends, buys, books, posts or
+tabs, the downloads list) run without the check; the check asks before a call that submits a form that sends, buys, books, posts or
 deletes, signs in, or opens a site your request didn't name. When a browser call waits for you, its card says what it
 does in words ("Click **Pay $24.00** on localhost:5173?") over a small picture of the page with the element outlined.
 
@@ -112,5 +139,7 @@ does in words ("Click **Pay $24.00** on localhost:5173?") over a small picture o
 The window drives tabs with `browser_tabs`, `browser_open`, `browser_adopt` (a new chat's tabs go to the chat once it
 has an id), `browser_close`, `browser_go`, `browser_show` and `browser_hide` (start and stop the live picture),
 `browser_input` (mouse, keys and text), `browser_control` (take control, hand back), `browser_dialog` (answer a page's
-confirm or prompt) and `browser_download` (Download). Changes arrive as `browser_tab`,
-`browser_closed`, `browser_frame` and `browser_install` events.
+confirm or prompt), `browser_window` (open in a window, back to the panel), `browser_choose_files` (the person's files
+for a page's picker; the desktop app only), `browser_data` and `browser_clear` (a project's browser data, or the shared
+profile's) and `browser_download` (Download). Changes arrive as `browser_tab`, `browser_closed`, `browser_frame`,
+`browser_download` (a file a page downloaded) and `browser_install` events.

@@ -490,7 +490,8 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
   const failed = done.filter((t) => !t.ok && notRunWhy(t) === null).length;
   const sandboxed = done.filter(blocked).length;
   const why = done.map(notRunWhy).find((w) => w !== null);
-  const label = done.length ? summarize(done) : waiting ? "Asking to run" : "Running";
+  // While a call runs, the row names it; once all are done, it counts them.
+  const label = live ? `${waiting ? "Asking to run" : "Running"} ${live.name}` : summarize(done);
   const state = waiting ? { text: "waiting for you" } : live ? { text: "running", running: true } : sandboxed ? { text: `${sandboxed} blocked by the sandbox`, fail: true } : failed ? { text: `${failed} failed`, fail: true } : { text: "" };
   const shown = open || waiting;
   return (
@@ -504,11 +505,7 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
         <Chevron open={shown} />
         <span className="shrink-0 font-[550]">{label}</span>
         {live ? (
-          // The call under way, by name: the label above counts only the finished ones.
-          <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">
-            {done.length ? `${live.name} ` : ""}
-            {describeArgs(live.args)}
-          </span>
+          <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">{describeArgs(live.args)}</span>
         ) : (
           <span className="min-w-0 flex-1 truncate text-[12px] text-text-3" title={why || undefined}>
             {why ? `Not run: ${why}` : ""}

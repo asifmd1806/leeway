@@ -475,6 +475,11 @@ impl Browsers {
         if let Some(site) = &t.blocked {
             return Ok(blocked_message(site));
         }
+        // Chrome reads nothing from a page while it shows a confirm or prompt: say so, keeping the last refs.
+        if let Some(d) = &t.pending {
+            let body = format!("(the page is waiting on a {}: \"{}\"; answer it with browser_dialog before anything else)\n", d.kind, d.message);
+            return Ok(snapshot::wrap(&t.url, &t.title, &body));
+        }
         let (conn, cdp) = self.conn_of(tab)?;
         let tree = conn.call(Some(&cdp), "Accessibility.getFullAXTree", json!({})).map_err(|e| anyhow!(e))?;
         let nodes = tree["nodes"].as_array().cloned().unwrap_or_default();
@@ -496,6 +501,9 @@ impl Browsers {
 
     /// Run a script in the page and return its value.
     pub fn eval(&self, tab: &str, expression: &str) -> Result<Value> {
+        if let Some(d) = self.tab(tab).and_then(|t| t.pending) {
+            bail!("The page is waiting on a {}: \"{}\". Answer it with browser_dialog first.", d.kind, d.message);
+        }
         let (conn, cdp) = self.conn_of(tab)?;
         let r = conn.call(Some(&cdp), "Runtime.evaluate", json!({"expression": expression, "returnByValue": true, "awaitPromise": true, "timeout": 10_000})).map_err(|e| anyhow!(e))?;
         if let Some(ex) = r.get("exceptionDetails") {

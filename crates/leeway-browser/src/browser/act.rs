@@ -522,7 +522,16 @@ impl Browsers {
     /// A small picture of what the tab shows, with the box of `r` on it, for the card that asks the person.
     /// `{data (JPEG, base64), width, height (the page's, in CSS pixels), box: {x, y, w, h} | null}`.
     pub fn preview(&self, tab: &str, r: Option<&str>) -> Option<Value> {
-        // Outlined on the live page too, while the person decides.
+        // Outlined on the live page too, while the person decides. The last action's strip and outline go now (and
+        // its guard, when it lets go, leaves this outline alone).
+        {
+            let mut st = self.lock();
+            *st.busy_gen.entry(tab.to_string()).or_insert(0) += 1;
+        }
+        self.update(tab, |t| {
+            t.busy = None;
+            t.mark = None;
+        });
         let rect = r.and_then(|r| self.find(tab, r, true).ok()).map(|(_, rc)| rc);
         let (conn, cdp) = self.conn_of(tab).ok()?;
         let v = self.viewport(&conn, &cdp).ok()?;

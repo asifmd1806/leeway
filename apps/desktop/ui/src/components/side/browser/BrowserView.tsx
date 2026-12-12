@@ -6,14 +6,15 @@
 // (or a press in the page) hands the tab to the person, and the agent waits until they hand it back. A confirm or a
 // prompt the page shows waits in a bar of its own.
 
-import { ArrowLeft, ArrowRight, Ban, Download, Globe, Loader2, MousePointer2, RotateCw } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowRight, Ban, Download, Globe, Loader2, Ellipsis, MousePointer2, PanelRight, RotateCw, Settings } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import type { BrowserTab } from "@/lib/types";
 import { openSettings } from "@/store/app";
-import { answerDialog, attachFrames, browserControl, browserGo, browserInput, downloadChrome, hideBrowser, showBrowser, useBrowser, type Frame } from "@/store/browser";
+import { answerDialog, attachFrames, browserControl, browserGo, browserInput, browserWindow, downloadChrome, hideBrowser, showBrowser, useBrowser, type Frame } from "@/store/browser";
 
 /** A tab's name in the bar: the page's title, or its site. */
 export function pageName(t: BrowserTab): string {
@@ -99,7 +100,35 @@ function AddressBar({ tab }: { tab: BrowserTab | null }) {
           className="min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-3"
         />
       </form>
+      <TabMenu tab={tab} />
     </div>
+  );
+}
+
+// The tab's menu: its Chrome in a window of its own (for what the panel can't do, like passkeys), and the settings.
+function TabMenu({ tab }: { tab: BrowserTab | null }) {
+  return (
+    <Menu>
+      <Tip label="More">
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label="More" disabled={!tab}>
+            <Ellipsis />
+          </Button>
+        </MenuTrigger>
+      </Tip>
+      <MenuContent align="end">
+        {tab && (
+          <MenuItem onSelect={() => browserWindow(tab.id, !tab.window)}>
+            {tab.window ? <PanelRight /> : <AppWindow />}
+            {tab.window ? "Back to the panel" : "Open in a window"}
+          </MenuItem>
+        )}
+        <MenuItem onSelect={() => void openSettings("browser")}>
+          <Settings />
+          Browser settings
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }
 

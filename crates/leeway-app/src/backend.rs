@@ -1156,7 +1156,9 @@ impl Backend {
 
     /// Take a project off the list. Its sessions stay, without a project.
     pub fn remove_project(&self, id: &str) -> Res<()> {
-        self.with_projects(|s| s.remove(id).map(|_| ()))
+        self.with_projects(|s| s.remove(id).map(|_| ()))?;
+        crate::browsers::forget_project(id);
+        Ok(())
     }
 
     /// Archive every session in a project. Returns how many were archived.
@@ -3255,6 +3257,16 @@ impl Backend {
             text: Option<String>,
         }
         #[derive(Deserialize)]
+        struct BrowserWindow {
+            tab: String,
+            open: bool,
+        }
+        #[derive(Deserialize)]
+        struct BrowserProject {
+            #[serde(default)]
+            project: Option<String>,
+        }
+        #[derive(Deserialize)]
         struct BrowserInput {
             tab: String,
             kind: String,
@@ -3669,6 +3681,17 @@ impl Backend {
             "browser_dialog" => {
                 let a: BrowserDialog = arg(&args)?;
                 out(crate::browsers::dialog(&a.tab, a.accept, a.text.as_deref())?)
+            }
+            "browser_window" => {
+                let a: BrowserWindow = arg(&args)?;
+                out(crate::browsers::window(&a.tab, a.open)?)
+            }
+            "browser_data" => out(crate::browsers::data(arg::<BrowserProject>(&args)?.project.as_deref())?),
+            "browser_clear" => out(crate::browsers::clear(arg::<BrowserProject>(&args)?.project.as_deref())?),
+            // `leeway serve` can't open a file picker on the person's computer: the page's picker closes empty.
+            "browser_choose_files" => {
+                crate::browsers::choose_files(&arg::<BrowserTab>(&args)?.tab, None)?;
+                Err("Choosing files for a page works in the desktop app.".into())
             }
             _ => Err(format!("unknown command {cmd:?}")),
         }

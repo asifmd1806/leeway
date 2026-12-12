@@ -631,6 +631,34 @@ async fn browser_dialog(tab: String, accept: bool, text: Option<String>) -> Res<
     leeway_app::browsers::dialog(&tab, accept, text.as_deref())
 }
 
+#[tauri::command]
+async fn browser_window(tab: String, open: bool) -> Res<()> {
+    leeway_app::browsers::window(&tab, open)
+}
+
+#[tauri::command]
+async fn browser_data(project: Option<String>) -> Res<Value> {
+    leeway_app::browsers::data(project.as_deref())
+}
+
+#[tauri::command]
+async fn browser_clear(project: Option<String>) -> Res<Value> {
+    leeway_app::browsers::clear(project.as_deref())
+}
+
+/// The page in a tab opened a file picker: the person picks files on this computer, and they go to the page.
+#[tauri::command]
+async fn browser_choose_files(app: AppHandle, tab: String, multiple: bool) -> Res<()> {
+    use tauri_plugin_dialog::DialogExt;
+    let d = app.dialog().file();
+    let picked: Option<Vec<String>> = if multiple {
+        d.blocking_pick_files().map(|f| f.into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect())
+    } else {
+        d.blocking_pick_file().and_then(|p| p.into_path().ok()).map(|p| vec![p.display().to_string()])
+    };
+    leeway_app::browsers::choose_files(&tab, picked)
+}
+
 /// Show a system notification (a tool call waiting on the person).
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Res<()> {
@@ -846,6 +874,10 @@ fn main() {
             browser_input,
             browser_download,
             browser_control,
+            browser_window,
+            browser_data,
+            browser_clear,
+            browser_choose_files,
             browser_dialog,
             pick_folder,
             browse_folder

@@ -10,7 +10,8 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Send the browser's events (`browser_tab`, `browser_closed`, `browser_frame`, `browser_install`) to the window.
+/// Send the browser's events (`browser_tab`, `browser_closed`, `browser_frame`, `browser_download`,
+/// `browser_install`) to the window.
 pub fn connect(sink: &Sink) {
     let s = sink.clone();
     global().set_sink(std::sync::Arc::new(move |v| s(v)));
@@ -115,6 +116,52 @@ pub fn describe(session: &str, tool: &str, args: &Value) -> (Option<String>, Opt
         return (None, None);
     }
     leeway_browser::tools::describe(session, tool, args)
+}
+
+/// Show the tab's Chrome in a window of its own (`open`), or back in the panel only.
+pub fn window(tab: &str, open: bool) -> Res<()> {
+    global().set_window(tab, open).map_err(err)
+}
+
+/// The person's pick for the file picker a page opened in the panel; None closes it with no files.
+pub fn choose_files(tab: &str, files: Option<Vec<String>>) -> Res<()> {
+    let files: Option<Vec<std::path::PathBuf>> = files.map(|f| f.into_iter().map(std::path::PathBuf::from).collect());
+    global().choose_files(tab, files.as_deref()).map_err(err)
+}
+
+/// The profile a project's browser data is in, and whether it's the one shared by every project.
+fn data_key(project: Option<&str>) -> Res<(String, bool)> {
+    let shared = sites::current().profiles == sites::Profiles::Shared;
+    if shared {
+        return Ok(("_shared".into(), true));
+    }
+    let p = project.map(str::trim).filter(|p| !p.is_empty()).ok_or_else(|| "no project".to_string())?;
+    Ok((leeway_browser::browser::profile_key(Some(p)).map_err(err)?, false))
+}
+
+/// A project's browser data (or, with one profile for everything, the shared one's): its size and whether it's
+/// shared.
+pub fn data(project: Option<&str>) -> Res<Value> {
+    let (key, shared) = data_key(project)?;
+    Ok(json!({"shared": shared, "bytes": leeway_browser::browser::data_size(&key)}))
+}
+
+/// Clear a project's browser data (or the shared profile's): close its tabs and sign it out of every site.
+pub fn clear(project: Option<&str>) -> Res<Value> {
+    let (key, _) = data_key(project)?;
+    global().clear_data(&key).map_err(err)?;
+    data(project)
+}
+
+/// A project was taken off the list: its own browser profile goes too.
+pub fn forget_project(id: &str) {
+    if id.trim().is_empty() {
+        return;
+    }
+    let key = format!("p-{}", id.trim());
+    let _ = std::thread::Builder::new().name("leeway-browser-forget".into()).spawn(move || {
+        let _ = global().clear_data(&key);
+    });
 }
 
 /// Where the browser's Chrome stands, for Settings > Browser.

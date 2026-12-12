@@ -28,6 +28,8 @@ pub fn tools() -> Vec<Arc<dyn Tool>> {
         Arc::new(Act("browser_press_key")),
         Arc::new(Act("browser_scroll")),
         Arc::new(Act("browser_dialog")),
+        Arc::new(Upload),
+        Arc::new(Downloads),
         Arc::new(Script),
         Arc::new(Emulate),
         Arc::new(Screenshot),
@@ -55,6 +57,8 @@ pub const NAMES: &[&str] = &[
     "browser_press_key",
     "browser_scroll",
     "browser_dialog",
+    "browser_upload",
+    "browser_downloads",
     "browser_eval",
     "browser_emulate",
     "browser_screenshot",
@@ -98,7 +102,13 @@ fn after_load(tab: &str, ctx: &ToolContext<'_>) -> Result<String, String> {
     b.wait_loaded(tab, LOAD_WAIT, &ctx.cancel);
     let t = b.tab(tab).ok_or("The tab closed.")?;
     let head = if t.loading { format!("Tab {}: {} is still loading; this is what it shows so far.\n", t.id, t.url) } else { format!("Tab {}: {}\n", t.id, t.url) };
-    Ok(format!("{head}{}", b.snapshot(tab).map_err(|e| e.to_string())?))
+    Ok(format!("{head}{}{}", downloaded(tab, ctx), b.snapshot(tab).map_err(|e| e.to_string())?))
+}
+
+/// Lines on files the tab just downloaded (waiting a while for ones still coming in), or nothing.
+fn downloaded(tab: &str, ctx: &ToolContext<'_>) -> String {
+    let new = global().new_downloads(tab, Duration::from_secs(30), &ctx.cancel);
+    new.iter().map(|d| format!("Downloaded: {}. Copy it into the project with browser_downloads.\n", d.line())).collect()
 }
 
 /// After acting in a page: wait for a page it opened, or a moment for the page to answer, then read it.
@@ -108,8 +118,9 @@ fn after_act(tab: &str, ctx: &ToolContext<'_>, done: &str) -> Result<String, Str
     if b.tab(tab).is_some_and(|t| t.loading) {
         b.wait_loaded(tab, LOAD_WAIT, &ctx.cancel);
     }
+    let files = downloaded(tab, ctx);
     let t = b.tab(tab).ok_or("The tab closed.")?;
-    Ok(format!("{done}\nTab {}: {}\n{}", t.id, t.url, b.snapshot(tab).map_err(|e| e.to_string())?))
+    Ok(format!("{done}\n{files}Tab {}: {}\n{}", t.id, t.url, b.snapshot(tab).map_err(|e| e.to_string())?))
 }
 
 /// The tab to act in, once the person has handed it back and no dialog is in the way, with the panel saying
@@ -580,6 +591,119 @@ impl Tool for Act {
     }
 }
 
+// ---- files in and out --------------------------------------------------------------------------------------------
+
+/// The files to upload: in the project's folders or this chat's downloads, and only those.
+fn upload_files(args: &Value, owner: &Owner, ctx: &ToolContext<'_>) -> Result<Vec<std::path::PathBuf>, String> {
+    let names: Vec<&str> = args.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::trim).filter(|f| !f.is_empty()).collect();
+    if names.is_empty() {
+        return Err("browser_upload needs files".into());
+    }
+    let downloads = crate::browser::files_folder(&owner.session);
+    let roots: Vec<std::path::PathBuf> = owner.folders.iter().chain(std::iter::once(&downloads)).filter_map(|d| d.canonicalize().ok()).collect();
+    names
+        .iter()
+        .map(|f| {
+            let p = std::path::Path::new(f);
+            let p = if p.is_absolute() { p.to_path_buf() } else { ctx.workdir.join(p) };
+            let c = p.canonicalize().map_err(|_| format!("There's no file {f}."))?;
+            if !c.is_file() {
+                return Err(format!("{f} isn't a file."));
+            }
+            if !roots.iter().any(|r| c.starts_with(r)) {
+                return Err(format!("{f} is outside the project's folder and this chat's downloads; browser_upload only takes files from those."));
+            }
+            Ok(c)
+        })
+        .collect()
+}
+
+struct Upload;
+
+impl Tool for Upload {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "browser_upload".into(),
+            description: "Upload files into a page in a browser tab: give the ref of the file field, or of the button \
+                          that opens the page's file picker (leave ref out when the page already opened one). Files \
+                          come from the project's folder (paths relative to it) or this chat's downloads. Doesn't \
+                          send the form. Then read the page."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "files": {"type": "array", "items": {"type": "string"}, "description": "The files to upload."},
+                "ref": ref_param("the file field or the button that opens the picker"),
+                "tab": tab_param()
+            }, "required": ["files"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let owner = owner(ctx)?;
+        let files = upload_files(args, &owner, ctx)?;
+        let (tab, _busy) = act_on(args, ctx, "browser_upload", false)?;
+        let r = args.get("ref").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let b = global();
+        let done = b.upload(&tab, r, &files, &ctx.cancel).map_err(|e| e.to_string());
+        if b.tab(&tab).is_some_and(|t| t.person) {
+            let what = done.clone().unwrap_or_else(|e| format!("Stopped: {e}"));
+            b.wait_control(&tab, &ctx.cancel).map_err(|e| e.to_string())?;
+            let note = format!("{what}\nThe person took control of the tab while you worked, and has handed it back. They may have changed the page, so check it before going on.");
+            return after_act(&tab, ctx, &note);
+        }
+        after_act(&tab, ctx, &done?)
+    }
+}
+
+struct Downloads;
+
+impl Tool for Downloads {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "browser_downloads".into(),
+            description: "The files pages downloaded in this chat (they're kept in the chat's own folder, up to 200 MB \
+                          each), or copy one into the project with action save."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["list", "save"], "description": "list (if left out) or save."},
+                "name": {"type": "string", "description": "For save: the download's name, as the list gives it."},
+                "to": {"type": "string", "description": "For save: where in the project, relative to its folder (the download's name at the top if left out)."}
+            }}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let owner = owner(ctx)?;
+        let all = global().downloads(&owner.session);
+        if args.get("action").and_then(Value::as_str) != Some("save") {
+            if all.is_empty() {
+                return Ok("No downloads in this chat yet.".into());
+            }
+            return Ok(all.iter().map(|d| format!("- {}", d.line())).collect::<Vec<_>>().join("\n"));
+        }
+        let name = str_arg(args, "name")?;
+        let d = all.iter().rev().find(|d| d.state == "done" && (d.name == name || d.path.as_ref().is_some_and(|p| p.file_name().is_some_and(|n| n == name))));
+        let from = d.and_then(|d| d.path.clone()).filter(|p| p.is_file()).ok_or_else(|| format!("No finished download named {name}; browser_downloads lists them."))?;
+        let to = args.get("to").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(name);
+        let rel = std::path::Path::new(to);
+        if rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+            return Err("to is a path inside the project's folder, like docs/report.pdf.".into());
+        }
+        let dest = ctx.workdir.join(rel);
+        if dest.exists() {
+            return Err(format!("{to} already exists in the project; pick another name."));
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(&from, &dest).map_err(|e| format!("Couldn't copy it: {e}"))?;
+        Ok(format!("Copied {} to {to} in the project.", from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+    }
+
+    fn reads_only(&self, args: &Value) -> bool {
+        args.get("action").and_then(Value::as_str) != Some("save")
+    }
+}
+
 // ---- scripts, sizes, pictures, logs -------------------------------------------------------------------------------
 
 struct Script;
@@ -903,6 +1027,17 @@ pub fn describe_text(session: &str, tool: &str, args: &Value) -> Option<String> 
             let kind = t.as_ref().and_then(|t| t.pending.as_ref()).map(|d| d.kind.clone()).unwrap_or_else(|| "dialog".into());
             format!("Answer the page's {kind} with **{}**{on}", if args.get("accept").and_then(Value::as_bool).unwrap_or(false) { "OK" } else { "Cancel" })
         }
+        "browser_upload" => {
+            let files: Vec<String> = args.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(|f| {
+                quoted(std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().into_owned()).as_deref().unwrap_or(f), 40)
+            }).collect();
+            let into = if s("ref").is_empty() { String::new() } else { format!(" into {}", name("ref")) };
+            format!("Upload **{}**{into}{on}", files.join(", "))
+        }
+        "browser_downloads" => match s("action") {
+            "save" => format!("Copy the download **{}** into the project{}", quoted(s("name"), 60), if s("to").is_empty() { String::new() } else { format!(" as {}", quoted(s("to"), 80)) }),
+            _ => "Look at this chat's downloads".into(),
+        },
         "browser_eval" => format!("Run JavaScript in the page{on}"),
         "browser_emulate" => match s("device") {
             "phone" => format!("Show the page{on} at a phone's size"),
@@ -1006,6 +1141,9 @@ mod tests {
         assert!(!by_name("browser_click").reads_only(&json!({"ref": "e1"})));
         assert!(!by_name("browser_navigate").reads_only(&json!({"url": "example.com"})));
         assert!(!by_name("browser_console").reads_only(&json!({"clear": true})));
+        assert!(by_name("browser_downloads").reads_only(&json!({})));
+        assert!(!by_name("browser_downloads").reads_only(&json!({"action": "save", "name": "a.pdf"})));
+        assert!(!by_name("browser_upload").reads_only(&json!({"files": ["a.pdf"]})));
     }
 
     #[test]
@@ -1024,6 +1162,8 @@ mod tests {
         assert_eq!(describe_text("nobody", "browser_navigate", &json!({"url": "example.com"})).unwrap(), "Open **example.com**");
         assert_eq!(describe_text("nobody", "browser_press_key", &json!({"key": "Enter"})).unwrap(), "Press **Enter**");
         assert_eq!(describe_text("nobody", "bash", &json!({})), None);
+        assert_eq!(describe_text("nobody", "browser_upload", &json!({"files": ["docs/cv.pdf"]})).unwrap(), "Upload **cv.pdf**");
+        assert_eq!(describe_text("nobody", "browser_downloads", &json!({"action": "save", "name": "a.pdf", "to": "docs/a.pdf"})).unwrap(), "Copy the download **a.pdf** into the project as docs/a.pdf");
     }
 
     #[test]

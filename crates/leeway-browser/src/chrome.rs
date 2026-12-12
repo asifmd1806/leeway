@@ -10,12 +10,16 @@ use std::time::{Duration, Instant};
 /// The width and height a page gets until the side panel says how big it is.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 800);
 
-/// The command line Chrome gets: headless, its own profile folder, nothing that syncs, signs in to Google or saves
-/// passwords, and CDP over the pipe (or a port on loopback where there's no pipe).
-pub fn args(profile: &Path, pipe: bool) -> Vec<String> {
-    let mut a = vec![
-        format!("--user-data-dir={}", profile.display()),
-        "--headless=new".into(),
+/// The command line Chrome gets: headless (or in a window, for Open in a window), its own profile folder, nothing
+/// that syncs, signs in to Google or saves passwords, and CDP over the pipe (or a port on loopback where there's no
+/// pipe).
+pub fn args(profile: &Path, pipe: bool, window: bool) -> Vec<String> {
+    let mut a = vec![format!("--user-data-dir={}", profile.display())];
+    if !window {
+        a.push("--headless=new".into());
+        a.push("--mute-audio".into());
+    }
+    a.extend([
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
         "--disable-sync".into(),
@@ -25,9 +29,8 @@ pub fn args(profile: &Path, pipe: bool) -> Vec<String> {
         "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication".into(),
         "--password-store=basic".into(),
         "--use-mock-keychain".into(),
-        "--mute-audio".into(),
         format!("--window-size={},{}", DEFAULT_SIZE.0, DEFAULT_SIZE.1),
-    ];
+    ]);
     a.push(if pipe { "--remote-debugging-pipe".into() } else { "--remote-debugging-port=0".into() });
     if cfg!(target_os = "linux") {
         a.push("--disable-dev-shm-usage".into());
@@ -70,22 +73,22 @@ pub struct Launched {
     pub conn: Conn,
 }
 
-/// Start Chrome at `exe` on `profile` and connect to it.
-pub fn launch(exe: &Path, profile: &Path, on_event: Box<dyn Fn(Event) + Send>, on_close: Box<dyn FnOnce() + Send>) -> Result<Launched> {
+/// Start Chrome at `exe` on `profile` (in a window if `window`) and connect to it.
+pub fn launch(exe: &Path, profile: &Path, window: bool, on_event: Box<dyn Fn(Event) + Send>, on_close: Box<dyn FnOnce() + Send>) -> Result<Launched> {
     std::fs::create_dir_all(profile)?;
     prepare_profile(profile)?;
     let mut cmd = Command::new(exe);
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(unix)]
     {
-        cmd.args(args(profile, true));
+        cmd.args(args(profile, true, window));
         let (child, writer, reader) = crate::pipe::spawn(&mut cmd).with_context(|| format!("starting Chrome ({})", exe.display()))?;
         let conn = Conn::start(Box::new(crate::pipe::PipeSender::new(writer)), Box::new(crate::pipe::PipeReceiver::new(reader)), on_event, on_close);
         Ok(Launched { child, conn })
     }
     #[cfg(not(unix))]
     {
-        cmd.args(args(profile, false));
+        cmd.args(args(profile, false, window));
         let port_file = profile.join("DevToolsActivePort");
         let _ = std::fs::remove_file(&port_file);
         let mut child = cmd.spawn().with_context(|| format!("starting Chrome ({})", exe.display()))?;
@@ -117,10 +120,18 @@ pub fn wait_for_port(file: &Path, child: &mut Child) -> Result<(u16, String)> {
     Err(anyhow!("Chrome didn't start within 30 s"))
 }
 
+/// Where Chrome writes a profile's downloads while they come in, before they move to the chat's folder.
+pub fn downloads_dir(key: &str) -> PathBuf {
+    leeway_core::config::home().join("browsers").join("downloads").join(safe_name(key))
+}
+
+fn safe_name(key: &str) -> String {
+    key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
+}
+
 /// The folder a profile key keeps its sign-ins and cookies in.
 pub fn profile_dir(key: &str) -> PathBuf {
-    let safe: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    leeway_core::config::home().join("browsers").join("profiles").join(safe)
+    leeway_core::config::home().join("browsers").join("profiles").join(safe_name(key))
 }
 
 #[cfg(test)]
@@ -129,14 +140,23 @@ mod tests {
 
     #[test]
     fn the_command_line_keeps_chrome_to_itself() {
-        let a = args(Path::new("/p"), true);
+        let a = args(Path::new("/p"), true, false);
         assert!(a.contains(&"--user-data-dir=/p".to_string()));
         assert!(a.contains(&"--remote-debugging-pipe".to_string()));
         assert!(!a.iter().any(|x| x.starts_with("--remote-debugging-port")));
         assert!(a.contains(&"--headless=new".to_string()));
         assert!(a.contains(&"--disable-sync".to_string()));
         assert!(a.contains(&"--password-store=basic".to_string()));
-        assert!(args(Path::new("/p"), false).contains(&"--remote-debugging-port=0".to_string()));
+        assert!(args(Path::new("/p"), false, false).contains(&"--remote-debugging-port=0".to_string()));
+    }
+
+    #[test]
+    fn a_window_is_chrome_without_headless() {
+        let a = args(Path::new("/p"), true, true);
+        assert!(!a.iter().any(|x| x.starts_with("--headless")));
+        assert!(a.contains(&"--user-data-dir=/p".to_string()));
+        assert!(a.contains(&"--disable-sync".to_string()));
+        assert_eq!(a.last().map(String::as_str), Some("about:blank"));
     }
 
     #[test]

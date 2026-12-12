@@ -290,7 +290,7 @@ one. The key serves every project that picks Research.
 The side panel button at the right of the title bar shows or hides the side panel on the right of the session. Every
 session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down
 the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file)
-and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Research's
+and **Terminal**, then after a line the views of the session's workbench, such as Dev's Changes or Research's
 Library, Experiments and Papers. The maximise button in the panel's bar hides the chat so the panel fills the window. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
 own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when the panel opens, after each tool call
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
@@ -334,8 +334,9 @@ A thin rail of icons runs down the left edge. From the top:
 - **Plugins and skills** opens a page listing every skill new sessions get (yours, the project's, a workbench's or a
   plugin's, each with **Use** to start a message with it), the plugins installed from marketplaces and Leeway's own,
   each with a switch, and the installed workbenches.
-- **Side panel views:** with a session open, one button for each view in its side panel (Files, Terminal, and its
-  workbench's, such as Git and Tests) opens that view on the right; pressing it again closes it.
+- **Side panel views:** with a session open, one button for each view of its workbench (such as Research's Library)
+  opens that view on the right; pressing it again closes it. Dev's Changes, and the app's Files and Terminal, are
+  only in the side panel.
 - **Theme** and **Settings** sit at the bottom. The command list (Ctrl+K, Cmd+K on a Mac) opens with its keys and
   also has [Bookmarks](#bookmarks).
 

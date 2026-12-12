@@ -43,8 +43,18 @@ pub enum UiEvent {
     Plan { plan: Option<leeway_core::plan::Plan> },
     /// Files became the session's artifacts (see [`leeway_core::artifact`]).
     Artifacts { added: Vec<leeway_core::artifact::Entry> },
-    /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode).
-    Approval { tool: String, args: Value, reason: Option<String> },
+    /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode). For a browser
+    /// call, `summary` says what it does in words (names in **bold**) and `picture` shows the page with the element
+    /// it acts on (see `leeway_browser::browser::Browsers::preview`).
+    Approval {
+        tool: String,
+        args: Value,
+        reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<Value>,
+    },
     ApprovalDone { allowed: bool },
     Session { id: String, title: Option<String>, dir: String },
     /// The model the session uses now, after a switch from the message box.
@@ -212,7 +222,9 @@ impl Gate for AppGate {
                 since: leeway_core::util::now(),
             });
         }
-        let ev = UiEvent::Approval { tool: tool.to_string(), args: args.clone(), reason: reason.map(str::to_string) };
+        let sid = session.as_ref().and_then(|s| s.dir.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let (summary, picture) = crate::browsers::describe(&sid, tool, args);
+        let ev = UiEvent::Approval { tool: tool.to_string(), args: args.clone(), reason: reason.map(str::to_string), summary, picture };
         *self.shared.asking.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::to_value(&ev).ok();
         (self.shared.emit)(ev);
         let answer = loop {

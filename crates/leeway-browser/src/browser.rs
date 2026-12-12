@@ -18,6 +18,11 @@ use std::process::Child;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+mod act;
+mod logs;
+
+pub use act::{Busy, Emulation, Rect};
+
 /// A Chrome with no tabs closes after this long.
 pub const IDLE_CLOSE: Duration = Duration::from_secs(10 * 60);
 /// How long the tools wait for a page to load before reading it anyway.
@@ -45,15 +50,46 @@ pub struct Tab {
     pub loading: bool,
     /// The site the list blocked, while the tab shows the blocked page.
     pub blocked: Option<String>,
-    /// The last message a page showed in a dialog (Leeway answers dialogs itself for now).
+    /// The last message a page showed in a dialog Leeway answered itself (alerts, leaving the page).
     pub dialog: Option<String>,
+    /// A confirm or prompt the page is waiting on, for the agent (`browser_dialog`) or the person to answer.
+    pub pending: Option<Dialog>,
     pub refs: Vec<Ref>,
+    /// What the agent is doing in the tab, while it works in it.
+    pub busy: Option<String>,
+    /// The person took control of the tab: the agent's actions wait until they hand it back.
+    pub person: bool,
+    /// The element the agent acts on now, outlined in the panel: where it is and its name.
+    pub mark: Option<(Rect, String)>,
+    /// The size the agent asked the page to have (a phone, a tablet), instead of the panel's.
+    pub emulate: Option<Emulation>,
+    /// The panel's size for the tab, while it is shown: width, height, pixel scale.
+    panel: Option<(u32, u32, f64)>,
     visible: bool,
+}
+
+/// A confirm or prompt a page shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dialog {
+    pub kind: String,
+    pub message: String,
+    pub default: String,
 }
 
 impl Tab {
     pub fn info(&self) -> Value {
-        json!({"id": self.id, "session": self.owner.session, "title": self.title, "url": self.url, "loading": self.loading, "blocked": self.blocked})
+        json!({
+            "id": self.id,
+            "session": self.owner.session,
+            "title": self.title,
+            "url": self.url,
+            "loading": self.loading,
+            "blocked": self.blocked,
+            "busy": self.busy,
+            "person": self.person,
+            "mark": self.mark.as_ref().map(|(r, name)| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h, "label": name})),
+            "dialog": self.pending.as_ref().map(|d| json!({"kind": d.kind, "message": d.message, "default": d.default})),
+        })
     }
 }
 
@@ -77,6 +113,10 @@ struct State {
     current: HashMap<String, String>,
     launching: HashSet<String>,
     next: u64,
+    /// Each tab's console messages and requests (see `logs`).
+    logs: HashMap<String, logs::Logs>,
+    /// Counts each tab's spells of agent work, so a finished one clears `busy` only if no other started.
+    busy_gen: HashMap<String, u64>,
 }
 
 pub struct Browsers {
@@ -273,7 +313,13 @@ impl Browsers {
             loading: false,
             blocked: None,
             dialog: None,
+            pending: None,
             refs: vec![],
+            busy: None,
+            person: false,
+            mark: None,
+            emulate: None,
+            panel: None,
             visible: false,
         };
         st.tabs.insert(tab.id.clone(), tab.clone());
@@ -312,6 +358,8 @@ impl Browsers {
             let t = st.tabs.remove(tab);
             if let Some(t) = &t {
                 st.inner.retain(|_, v| v != tab);
+                st.logs.remove(tab);
+                st.busy_gen.remove(tab);
                 if st.current.get(&t.owner.session).is_some_and(|c| c == tab) {
                     st.current.remove(&t.owner.session);
                 }
@@ -350,6 +398,7 @@ impl Browsers {
             t.loading = true;
             t.blocked = None;
             t.dialog = None;
+            t.pending = None;
         });
         let r = conn.call(Some(&cdp), "Page.navigate", json!({"url": url})).map_err(|e| anyhow!(e))?;
         if let Some(err) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
@@ -439,6 +488,9 @@ impl Browsers {
         if let Some(d) = &t.dialog {
             body.push_str(&format!("(the page showed a dialog: {d})\n"));
         }
+        if let Some(d) = &t.pending {
+            body.push_str(&format!("(the page is waiting on a {}: \"{}\"; answer it with browser_dialog)\n", d.kind, d.message));
+        }
         Ok(snapshot::wrap(&t.url, &t.title, &body))
     }
 
@@ -493,9 +545,15 @@ impl Browsers {
     /// Show a tab in the side panel at `width` × `height` CSS pixels: the page takes that size and its frames start.
     pub fn show(&self, tab: &str, width: u32, height: u32, scale: f64) -> Result<()> {
         let (conn, cdp) = self.conn_of(tab)?;
-        let (w, h) = (width.clamp(200, 4000), height.clamp(150, 4000));
+        let (pw, ph) = (width.clamp(200, 4000), height.clamp(150, 4000));
         let scale = if scale.is_finite() { scale.clamp(1.0, 2.0) } else { 1.0 };
-        conn.call(Some(&cdp), "Emulation.setDeviceMetricsOverride", json!({"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false})).map_err(|e| anyhow!(e))?;
+        self.update(tab, |t| t.panel = Some((pw, ph, scale)));
+        // A tab the agent made a phone or a tablet keeps that size; the panel shows it scaled down.
+        let (w, h, metrics) = match self.tab(tab).and_then(|t| t.emulate) {
+            Some(e) => (e.width, e.height, json!({"width": e.width, "height": e.height, "deviceScaleFactor": e.scale, "mobile": e.mobile})),
+            None => (pw, ph, json!({"width": pw, "height": ph, "deviceScaleFactor": scale, "mobile": false})),
+        };
+        conn.call(Some(&cdp), "Emulation.setDeviceMetricsOverride", metrics).map_err(|e| anyhow!(e))?;
         let _ = conn.call(Some(&cdp), "Emulation.setFocusEmulationEnabled", json!({"enabled": true}));
         // The panel scrolls with the wheel; Chrome's classic scrollbars would only take room from the page.
         let _ = conn.call(Some(&cdp), "Emulation.setScrollbarsHidden", json!({"hidden": true}));
@@ -515,7 +573,10 @@ impl Browsers {
 
     pub fn hide(&self, tab: &str) -> Result<()> {
         let (conn, cdp) = self.conn_of(tab)?;
-        self.update(tab, |t| t.visible = false);
+        self.update(tab, |t| {
+            t.visible = false;
+            t.panel = None;
+        });
         conn.post(Some(&cdp), "Page.stopScreencast", json!({}));
         Ok(())
     }
@@ -529,6 +590,12 @@ impl Browsers {
             other => bail!("unknown input {other}"),
         };
         let (conn, cdp) = self.conn_of(tab)?;
+        // A press or a key while the agent works in the tab takes control of it: the agent waits until they hand
+        // it back.
+        let takes = kind != "mouse" || params["type"] == "mousePressed";
+        if takes && self.tab(tab).is_some_and(|t| t.busy.is_some() && !t.person) {
+            self.update(tab, |t| t.person = true);
+        }
         conn.post(Some(&cdp), method, params);
         Ok(())
     }
@@ -612,17 +679,30 @@ impl Browsers {
                 let Some(cdp) = ev.session.clone() else { return };
                 let kind = p["type"].as_str().unwrap_or("alert").to_string();
                 let message: String = p["message"].as_str().unwrap_or("").chars().take(300).collect();
-                // Until the agent and the person can answer dialogs themselves: alerts are read, confirms and prompts
-                // are cancelled, and leaving a page goes ahead.
-                let accept = kind == "alert" || kind == "beforeunload";
-                if let Some(conn) = self.lock().chromes.get(chrome).map(|c| c.conn.clone()) {
-                    conn.post(Some(&cdp), "Page.handleJavaScriptDialog", json!({"accept": accept}));
-                }
-                if let Some(id) = self.tab_of_cdp(&cdp) {
+                let Some(id) = self.tab_of_cdp(&cdp) else { return };
+                // Alerts are read and leaving a page goes ahead; a confirm or a prompt waits for the agent or the
+                // person to answer it.
+                if kind == "alert" || kind == "beforeunload" {
+                    if let Some(conn) = self.lock().chromes.get(chrome).map(|c| c.conn.clone()) {
+                        conn.post(Some(&cdp), "Page.handleJavaScriptDialog", json!({"accept": true}));
+                    }
                     self.update(&id, |t| t.dialog = Some(format!("{kind}: {message}")));
+                } else {
+                    let default = p["defaultPrompt"].as_str().unwrap_or("").to_string();
+                    self.update(&id, |t| t.pending = Some(Dialog { kind, message, default }));
+                }
+            }
+            "Page.javascriptDialogClosed" => {
+                if let Some(id) = ev.session.as_deref().and_then(|c| self.tab_of_cdp(c)) {
+                    self.update(&id, |t| t.pending = None);
                 }
             }
             "Fetch.requestPaused" => self.on_request(chrome, ev.session, p.clone()),
+            m if m.starts_with("Runtime.") || m.starts_with("Log.") || m.starts_with("Network.") => {
+                if let Some(cdp) = ev.session.as_deref() {
+                    self.on_log(cdp, m, p);
+                }
+            }
             _ => {}
         }
     }
@@ -642,6 +722,10 @@ impl Browsers {
                 // Every request this page makes passes the site list, then frames and workers inside it attach too.
                 let _ = conn.call(s, "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}));
                 let _ = conn.call(s, "Page.enable", json!({}));
+                // For the console and network tools.
+                let _ = conn.call(s, "Runtime.enable", json!({}));
+                let _ = conn.call(s, "Log.enable", json!({}));
+                let _ = conn.call(s, "Network.enable", json!({}));
                 let _ = conn.call(s, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}));
             }
             "worker" | "shared_worker" | "service_worker" => {
@@ -673,7 +757,13 @@ impl Browsers {
                     loading: true,
                     blocked: None,
                     dialog: None,
+                    pending: None,
                     refs: vec![],
+                    busy: None,
+                    person: false,
+                    mark: None,
+                    emulate: None,
+                    panel: None,
                     visible: false,
                 };
                 st.tabs.insert(tab.id.clone(), tab.clone());

@@ -3207,6 +3207,18 @@ impl Backend {
             scale: Option<f64>,
         }
         #[derive(Deserialize)]
+        struct BrowserControl {
+            tab: String,
+            take: bool,
+        }
+        #[derive(Deserialize)]
+        struct BrowserDialog {
+            tab: String,
+            accept: bool,
+            #[serde(default)]
+            text: Option<String>,
+        }
+        #[derive(Deserialize)]
         struct BrowserInput {
             tab: String,
             kind: String,
@@ -3570,6 +3582,14 @@ impl Backend {
                 out(crate::browsers::adopt(&a.key, &a.session)?)
             }
             "browser_download" => out(crate::browsers::download_now()),
+            "browser_control" => {
+                let a: BrowserControl = arg(&args)?;
+                out(crate::browsers::control(&a.tab, a.take)?)
+            }
+            "browser_dialog" => {
+                let a: BrowserDialog = arg(&args)?;
+                out(crate::browsers::dialog(&a.tab, a.accept, a.text.as_deref())?)
+            }
             _ => Err(format!("unknown command {cmd:?}")),
         }
     }

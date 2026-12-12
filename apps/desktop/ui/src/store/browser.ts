@@ -183,3 +183,15 @@ let chain: Promise<unknown> = Promise.resolve();
 export function browserInput(tab: string, kind: "mouse" | "key" | "text", params: Record<string, unknown>) {
   chain = chain.then(() => invoke("browser_input", { tab, kind, params })).catch(() => {});
 }
+
+// ---- who has the tab, and the page's questions -------------------------------------------------------------------
+
+/** Take control of a tab the agent works in (`take`), or hand it back. */
+export function browserControl(tab: string, take: boolean) {
+  invoke("browser_control", { tab, take }).catch((e) => toast(String(e), 6000));
+}
+
+/** Answer the confirm or prompt a page waits on. */
+export function answerDialog(tab: string, accept: boolean, text?: string) {
+  invoke("browser_dialog", { tab, accept, text }).catch((e) => toast(String(e), 6000));
+}

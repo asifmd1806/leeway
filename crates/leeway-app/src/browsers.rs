@@ -98,6 +98,25 @@ pub fn input(tab: &str, kind: &str, params: Value) -> Res<()> {
     global().input(tab, kind, params).map_err(err)
 }
 
+/// The person takes control of a tab the agent works in (`take`), or hands it back.
+pub fn control(tab: &str, take: bool) -> Res<()> {
+    global().set_control(tab, take).map_err(err)
+}
+
+/// The person answers the confirm or prompt a page waits on: OK (with `text` for a prompt) or Cancel.
+pub fn dialog(tab: &str, accept: bool, text: Option<&str>) -> Res<()> {
+    global().answer_dialog(tab, accept, text).map(|_| ()).map_err(err)
+}
+
+/// A browser call in words, and a small picture of the page with the element it acts on, for the card that asks
+/// the person about it. Both None for other tools.
+pub fn describe(session: &str, tool: &str, args: &Value) -> (Option<String>, Option<Value>) {
+    if !tool.starts_with("browser_") {
+        return (None, None);
+    }
+    leeway_browser::tools::describe(session, tool, args)
+}
+
 /// Where Leeway's Chrome stands, for Settings > Browser.
 pub fn info() -> Value {
     json!({

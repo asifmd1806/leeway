@@ -51,11 +51,13 @@ pub struct Settings {
     pub local_network: bool,
     pub chrome: ChromeChoice,
     pub profiles: Profiles,
+    /// Whether the agent may run its own JavaScript in pages (`browser_eval`).
+    pub javascript: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mode: Mode::AllowAll, blocked: vec![], allowed: vec![], local_network: false, chrome: ChromeChoice::Leeway, profiles: Profiles::Project }
+        Settings { mode: Mode::AllowAll, blocked: vec![], allowed: vec![], local_network: false, chrome: ChromeChoice::Leeway, profiles: Profiles::Project, javascript: true }
     }
 }
 
@@ -75,6 +77,7 @@ impl Settings {
             local_network: sites["local_network"].as_bool().unwrap_or(d.local_network),
             chrome: if v["chrome"] == "installed" { ChromeChoice::Installed } else { ChromeChoice::Leeway },
             profiles: if v["profiles"] == "shared" { Profiles::Shared } else { Profiles::Project },
+            javascript: v["javascript"].as_bool().unwrap_or(d.javascript),
         }
     }
 
@@ -88,6 +91,7 @@ impl Settings {
             },
             "chrome": if self.chrome == ChromeChoice::Installed { "installed" } else { "leeway" },
             "profiles": if self.profiles == Profiles::Shared { "shared" } else { "project" },
+            "javascript": self.javascript,
         })
     }
 }
@@ -352,7 +356,7 @@ mod tests {
 
     #[test]
     fn settings_round_trip_and_default() {
-        let s = Settings { mode: Mode::BlockAll, blocked: vec!["a.com".into()], allowed: vec!["b.com".into()], local_network: true, chrome: ChromeChoice::Installed, profiles: Profiles::Shared };
+        let s = Settings { mode: Mode::BlockAll, blocked: vec!["a.com".into()], allowed: vec!["b.com".into()], local_network: true, chrome: ChromeChoice::Installed, profiles: Profiles::Shared, javascript: false };
         assert_eq!(Settings::from_json(&s.to_json()), s);
         assert_eq!(Settings::from_json(&Value::Null), Settings::default());
     }

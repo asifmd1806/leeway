@@ -607,6 +607,16 @@ fn browser_download() -> Value {
     leeway_app::browsers::download_now()
 }
 
+#[tauri::command]
+fn browser_control(tab: String, take: bool) -> Res<()> {
+    leeway_app::browsers::control(&tab, take)
+}
+
+#[tauri::command]
+async fn browser_dialog(tab: String, accept: bool, text: Option<String>) -> Res<()> {
+    leeway_app::browsers::dialog(&tab, accept, text.as_deref())
+}
+
 /// Show a system notification (a tool call waiting on the person).
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Res<()> {
@@ -820,6 +830,8 @@ fn main() {
             browser_hide,
             browser_input,
             browser_download,
+            browser_control,
+            browser_dialog,
             pick_folder,
             browse_folder
         ])

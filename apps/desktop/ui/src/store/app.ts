@@ -23,6 +23,7 @@ import { cap, meterText, plural, replyKey } from "../lib/format";
 import type {
   Activity,
   AppInfo,
+  ApprovalPicture,
   Artifact,
   BackendEvent,
   Bookmark,
@@ -74,6 +75,9 @@ export interface ToolItem {
   waiting: boolean;
   // Why the Auto mode's check asks about this call (none when the session asks about every call).
   reason?: string | null;
+  // A browser call in words (names in **bold**), and the page it acts on, for the question.
+  summary?: string | null;
+  picture?: ApprovalPicture | null;
   declined?: boolean;
 }
 // A thread's report, as the session that started the thread got it. `first` marks the first of the reports that came in
@@ -507,7 +511,7 @@ export function onEvent(ev: BackendEvent) {
       set({ waiting: null });
       // The tool's card is already up (the loop announces a call before hooks see it): the question goes under it.
       if (!stream.openTool) stream.openTool = addTool(ev.tool, ev.args);
-      patchItem(stream.openTool, { waiting: true, reason: ev.reason || null } as Partial<ToolItem>);
+      patchItem(stream.openTool, { waiting: true, reason: ev.reason || null, summary: ev.summary || null, picture: ev.picture || null } as Partial<ToolItem>);
       break;
     }
     case "approval_done":
@@ -632,7 +636,7 @@ export function showOpened(o: Opened) {
   // A thread still at work in the background, waiting on a question: the question shows under its tool's card.
   if (o.asking) {
     stream.openTool = addTool(o.asking.tool, o.asking.args);
-    patchItem(stream.openTool, { waiting: true, reason: o.asking.reason || null } as Partial<ToolItem>);
+    patchItem(stream.openTool, { waiting: true, reason: o.asking.reason || null, summary: o.asking.summary || null, picture: o.asking.picture || null } as Partial<ToolItem>);
   } else if (o.busy) set({ waiting: "Working" });
   if (o.session_id) void markSeen(o.session_id).finally(refreshSessions);
   else void refreshSessions();

@@ -1,15 +1,19 @@
 // A browser tab in the side panel (store/browser.ts): the address bar with back, forward and reload, and the page live
 // under it. The page is Chrome's picture of it, streamed while the tab is shown; the person's pointer, wheel and keys go
 // to the page as Chrome input. A tab that waits for Leeway's Chrome shows the download; a blocked site says so.
+//
+// While the agent works in the tab, a strip says what it's doing and outlines the element it acts on; Take control
+// (or a press in the page) hands the tab to the person, and the agent waits until they hand it back. A confirm or a
+// prompt the page shows waits in a bar of its own.
 
-import { ArrowLeft, ArrowRight, Ban, Download, Globe, Loader2, RotateCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Ban, Download, Globe, Loader2, MousePointer2, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import type { BrowserTab } from "@/lib/types";
 import { openSettings } from "@/store/app";
-import { attachFrames, browserGo, browserInput, downloadChrome, hideBrowser, showBrowser, useBrowser, type Frame } from "@/store/browser";
+import { answerDialog, attachFrames, browserControl, browserGo, browserInput, downloadChrome, hideBrowser, showBrowser, useBrowser, type Frame } from "@/store/browser";
 
 /** A tab's name in the bar: the page's title, or its site. */
 export function pageName(t: BrowserTab): string {
@@ -33,6 +37,8 @@ export function BrowserView({ tab }: { tab: BrowserTab | null }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <AddressBar tab={tab} />
+      {tab && !tab.blocked && (tab.person || tab.busy) && <ControlStrip tab={tab} />}
+      {tab?.dialog && <DialogBar tab={tab} />}
       <div className="relative min-h-0 flex-1 bg-bg">{!tab ? <Waiting /> : tab.blocked ? <Blocked site={tab.blocked} /> : <Page tab={tab} />}</div>
     </div>
   );
@@ -97,6 +103,57 @@ function AddressBar({ tab }: { tab: BrowserTab | null }) {
   );
 }
 
+// ---- who has the tab, the page's questions ----------------------------------------------------------------------
+
+function ControlStrip({ tab }: { tab: BrowserTab }) {
+  const mine = !!tab.person;
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-surface pl-3 pr-2 text-[12.5px]">
+      <span className={cn("size-1.5 shrink-0 rounded-full", mine ? "border border-text-2" : "bg-text")} />
+      <span className="min-w-0 flex-1 truncate text-text-2">
+        <span className="font-medium text-text">{mine ? "You have control" : "Leeway is using this tab"}</span>
+        {mine ? " · Leeway waits until you hand back" : tab.busy ? ` · ${tab.busy}` : ""}
+      </span>
+      {mine ? (
+        <Button size="sm" variant="primary" onClick={() => browserControl(tab.id, false)}>
+          Hand back
+        </Button>
+      ) : (
+        <Button size="sm" onClick={() => browserControl(tab.id, true)}>
+          <MousePointer2 />
+          Take control
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function DialogBar({ tab }: { tab: BrowserTab }) {
+  const d = tab.dialog!;
+  const [text, setText] = useState(d.default);
+  useEffect(() => setText(d.default), [d.default, d.message]);
+  return (
+    <form
+      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2 text-[12.5px]"
+      onSubmit={(e) => {
+        e.preventDefault();
+        answerDialog(tab.id, true, d.kind === "prompt" ? text : undefined);
+      }}
+    >
+      <span className="min-w-0 flex-1 break-words text-text">{d.message || (d.kind === "prompt" ? "The page asks for an answer" : "The page asks to confirm")}</span>
+      {d.kind === "prompt" && (
+        <input aria-label="Answer" value={text} onChange={(e) => setText(e.target.value)} className="h-7 w-40 rounded-sm bg-surface-2 px-2 text-text outline-none" />
+      )}
+      <Button size="sm" type="button" onClick={() => answerDialog(tab.id, false)}>
+        Cancel
+      </Button>
+      <Button size="sm" variant="primary" type="submit">
+        OK
+      </Button>
+    </form>
+  );
+}
+
 // ---- the page ------------------------------------------------------------------------------------------------------
 
 // Chrome's modifier bits: Alt 1, Ctrl 2, Meta 4, Shift 8.
@@ -146,13 +203,19 @@ function Page({ tab }: { tab: BrowserTab }) {
     };
   }, [id]);
 
-  // Where the pointer is on the page, in the page's own pixels.
-  const at = (e: { clientX: number; clientY: number }) => {
+  // How the page's pixels sit in the view: the picture keeps its shape, at the top left (a phone-sized page is smaller
+  // than the view).
+  const fit = () => {
     const r = img.current?.getBoundingClientRect() || box.current!.getBoundingClientRect();
     const f = frame.current;
-    const sx = f && r.width ? f.width / r.width : 1;
-    const sy = f && r.height ? f.height / r.height : 1;
-    return { x: Math.round((e.clientX - r.left) * sx), y: Math.round((e.clientY - r.top) * sy) };
+    const s = f && f.width && f.height ? Math.min(r.width / f.width, r.height / f.height) : 1;
+    return { r, s: s || 1 };
+  };
+
+  // Where the pointer is on the page, in the page's own pixels.
+  const at = (e: { clientX: number; clientY: number }) => {
+    const { r, s } = fit();
+    return { x: Math.round((e.clientX - r.left) / s), y: Math.round((e.clientY - r.top) / s) };
   };
 
   const mouse = (type: string, e: MouseEvent, extra: Record<string, unknown> = {}) =>
@@ -202,11 +265,26 @@ function Page({ tab }: { tab: BrowserTab }) {
       }}
     >
       <img ref={img} alt="" draggable={false} className={cn("pointer-events-none block h-full w-full select-none object-contain object-left-top", !drawn && "invisible")} />
+      {tab.mark && drawn && frame.current && <Mark tab={tab} scale={fit().s} />}
     </div>
   );
 }
 
 // ---- waiting for Chrome, a blocked site -----------------------------------------------------------------------------
+
+// The element the agent acts on, outlined over the page with its name.
+function Mark({ tab, scale }: { tab: BrowserTab; scale: number }) {
+  const m = tab.mark!;
+  const pad = 3;
+  return (
+    <div
+      className="pointer-events-none absolute rounded-[5px] border-2 border-[#2f6feb]"
+      style={{ left: m.x * scale - pad, top: m.y * scale - pad, width: m.w * scale + pad * 2, height: m.h * scale + pad * 2 }}
+    >
+      <span className="absolute -top-[18px] left-[-2px] max-w-[240px] truncate rounded-t-[4px] bg-[#2f6feb] px-1.5 text-[11px] leading-[18px] text-white">{m.label}</span>
+    </div>
+  );
+}
 
 function Centered({ children }: { children: ReactNode }) {
   return <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">{children}</div>;

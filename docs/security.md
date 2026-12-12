@@ -53,9 +53,14 @@ bubblewrap`, `dnf install bubblewrap`, `pacman -S bubblewrap`). Windows has none
   the policy lists: in the Workspace preset, the working folder, the project's source folders, the session's
   temporary folder (`$TMPDIR`), the system's temporary folder, package caches and the memory folder. Inside those,
   git hooks and `.git/config`, `.leeway`, Leeway's own folder and your shell's startup files stay read-only.
-- **Network.** On or off. Off (the Read-only preset) cuts commands off from the internet and your local network; on
-  macOS they can still reach the session's MCP code-mode endpoint, on Linux not yet. An allowlist of sites is not
-  there yet.
+- **Network.** Off, Allowed sites, or On. Off (the Read-only preset) cuts commands off from the internet and your
+  local network; they can still reach the session's MCP code-mode endpoint. Allowed sites lets commands reach only
+  the sites you list, over HTTP and HTTPS: each command gets a small proxy on this computer (through `HTTPS_PROXY`
+  and friends) that refuses every other host, and the operating system keeps the command from reaching anything but
+  that proxy, so ssh and programs that ignore the proxy variables reach nothing. `github.com` allows that host;
+  `*.github.com` allows any host under it. A site that points to this computer or your local network is refused
+  unless the list names it exactly. On Linux, Leeway's own program runs first inside the command's network
+  namespace to carry its connections out to the proxy.
 - **Environment.** In the sandbox, commands don't get variables whose names hold `KEY`, `SECRET`, `TOKEN` or
   `PASSWORD`, unless `shell_environment_policy` says otherwise.
 - **Blocked commands.** When the sandbox stops a write or a network call, the command's output ends with

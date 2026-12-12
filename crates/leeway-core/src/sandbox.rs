@@ -11,20 +11,42 @@ use serde_json::{json, Value};
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 
 pub use leeway_sandbox as sb;
 
-/// One command's sandbox: the session's resolved policy and what enforces it here.
-#[derive(Clone, Debug)]
+/// One command's sandbox: the session's resolved policy, what enforces it here, and what runs beside the command
+/// for its network (the proxy when only some sites are allowed), which stops when the last copy is dropped.
+#[derive(Clone)]
 pub struct Confine {
     pub resolved: sb::Resolved,
     pub backend: sb::Backend,
+    pub net: Option<Arc<sb::net::Net>>,
+}
+
+impl std::fmt::Debug for Confine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Confine").field("resolved", &self.resolved).field("backend", &self.backend).finish_non_exhaustive()
+    }
 }
 
 impl Confine {
+    /// The sandbox for one command, with its network started (see [`sb::Resolved::start_net`]).
+    pub fn start(mut resolved: sb::Resolved, backend: sb::Backend) -> Result<Confine, String> {
+        let net = resolved
+            .start_net(&backend)
+            .map_err(|e| format!("the sandbox's network for the allowed sites can't start here: {e}"))?;
+        Ok(Confine { resolved, backend, net: net.map(Arc::new) })
+    }
+
+    /// The hosts the command's proxy refused so far.
+    pub fn refused(&self) -> Vec<(String, sb::net::Refused)> {
+        self.net.as_ref().and_then(|n| n.proxy.as_ref()).map(|p| p.refused()).unwrap_or_default()
+    }
+
     /// The `[sandbox]` lines to add after a command's output (see [`sb::report`]).
     pub fn notes(&self, command: &str, output: &str, failed: bool, cwd: &Path) -> Vec<String> {
-        sb::report::notes(&self.resolved, command, output, failed, cwd)
+        sb::report::notes(&self.resolved, command, output, failed, cwd, &self.refused())
     }
 }
 
@@ -89,10 +111,15 @@ pub fn env_policy(ctx: &ToolContext<'_>) -> Option<Value> {
     }
 }
 
-/// The variables a sandboxed command needs: its own temporary folder.
+/// The variables a sandboxed command needs: its own temporary folder, and the proxy when only some sites are
+/// allowed.
 pub fn env_vars(ctx: &ToolContext<'_>) -> Vec<(String, String)> {
     match &ctx.sandbox {
-        Some(c) => vec![("TMPDIR".into(), c.resolved.session_tmp.display().to_string())],
+        Some(c) => {
+            let mut v = vec![("TMPDIR".into(), c.resolved.session_tmp.display().to_string())];
+            v.extend(c.resolved.net_env());
+            v
+        }
         None => vec![],
     }
 }

@@ -9,6 +9,7 @@
 pub mod assessments;
 pub mod engagement;
 pub mod guard;
+pub mod reports;
 pub mod scope;
 pub mod tools;
 
@@ -27,18 +28,18 @@ pub struct Security;
 impl Workbench for Security {
     fn about(&self) -> About {
         About::new(NAME, "Security")
-            .description("Keep a security engagement's targets, scope, rules of engagement and assessments")
+            .description("Keep a security engagement's targets, scope, rules of engagement, assessments and reports")
             .summary(
-                "Keep a security engagement's targets, scope and rules of engagement beside the chat, and its assessments \
-                 and findings as files in the project. Leeway stops any call that would reach a target outside the scope, \
-                 in every approval mode.",
+                "Keep a security engagement's targets, scope and rules of engagement beside the chat, its assessments \
+                 and findings as files in the project, and reports that pull them in. Leeway stops any call that would \
+                 reach a target outside the scope, in every approval mode.",
             )
             .version("0.1.0")
             .starters(&["Read the engagement and plan the first day's work within scope", "Which in-scope targets haven't been assessed yet?", "Is this in scope? "])
     }
 
     fn panels(&self) -> Vec<Panel> {
-        vec![Panel::new("engagement", "Engagement", ViewKind::Engagement), Panel::new("assessments", "Assessments", ViewKind::Assessments)]
+        vec![Panel::new("engagement", "Engagement", ViewKind::Engagement), Panel::new("assessments", "Assessments", ViewKind::Assessments), Panel::new("reports", "Reports", ViewKind::Reports)]
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {
@@ -50,6 +51,7 @@ impl Workbench for Security {
             ("INSTRUCTIONS.md", include_str!("../INSTRUCTIONS.md")),
             ("skills/engagement/SKILL.md", include_str!("../skills/engagement/SKILL.md")),
             ("skills/assessment/SKILL.md", include_str!("../skills/assessment/SKILL.md")),
+            ("skills/report/SKILL.md", include_str!("../skills/report/SKILL.md")),
         ]
     }
 
@@ -71,10 +73,11 @@ mod tests {
     fn offers_the_engagement_panel_tools_and_files() {
         let s = Security;
         assert_eq!(s.about().name, NAME);
-        assert_eq!(s.panels().len(), 2);
+        assert_eq!(s.panels().len(), 3);
         assert!(s.panels().iter().all(|p| p.view.app_drawn()));
-        assert_eq!(s.tools().len(), 10);
+        assert_eq!(s.tools().len(), 14);
         assert!(s.files().iter().any(|(p, _)| *p == "skills/engagement/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/assessment/SKILL.md"));
+        assert!(s.files().iter().any(|(p, _)| *p == "skills/report/SKILL.md"));
     }
 }

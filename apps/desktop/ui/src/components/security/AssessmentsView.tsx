@@ -74,7 +74,7 @@ const SEV_LABEL = ["Info", "Low", "Medium", "High", "Critical"];
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 // Four bars, as many filled as the severity is bad; critical in red.
-function Severity({ s, label = true }: { s: string; label?: boolean }) {
+export function Severity({ s, label = true }: { s: string; label?: boolean }) {
   const n = rank(s);
   const crit = n === 4;
   return (
@@ -90,7 +90,7 @@ function Severity({ s, label = true }: { s: string; label?: boolean }) {
 }
 
 // Done fills the dot, in progress half fills it, anything else (planned) is a dashed ring.
-function Dot({ status }: { status: string }) {
+export function Dot({ status }: { status: string }) {
   const s = status.toLowerCase();
   return (
     <span
@@ -110,7 +110,7 @@ const Status = ({ status }: { status: string }) => (
   </span>
 );
 
-function Verified({ v }: { v: string }) {
+export function Verified({ v }: { v: string }) {
   const sure = v.toLowerCase() === "confirmed";
   return (
     <span

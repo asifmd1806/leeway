@@ -1925,6 +1925,44 @@ impl Backend {
                 let findings = asm::findings(dir).into_iter().map(|f| with_text(serde_json::to_value(&f), f.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
                 Ok(json!({"assessments": assessments, "findings": findings, "targets": targets}))
             }
+            // The project's reports (`reports`: each without its blocks, with how many live parts are out of date),
+            // one report as the app shows it (`report {id}`: its blocks, media filled in, and `stale`, the live
+            // blocks out of date), and the person's Update of a report's live parts (`report_update {id}`).
+            "reports" | "report" | "report_update" => {
+                use leeway_workbench_security::reports as rp;
+                let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+                let Some(dir) = p.workdir.local_path() else {
+                    return Err("reports of a project on another computer can't be shown here yet".into());
+                };
+                let e = eng::load(&home, &project).ok().filter(|e| !e.is_empty());
+                let src = rp::Sources::read(dir, e);
+                let shown = |r: &rp::Report, blocks: bool| {
+                    let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
+                    v["file"] = r.file().into();
+                    v["stale"] = json!(rp::stale(r, &src));
+                    if let Some(o) = v.as_object_mut() {
+                        if !blocks {
+                            o.remove("blocks");
+                        } else if let Some(b) = o.get_mut("blocks").and_then(Value::as_array_mut) {
+                            let all = leeway_core::artifact::in_project(&Session::root(), &project);
+                            let mut lookup = |aid: &str| all.iter().find(|f| f.entry.id == aid).map(|f| (f.entry.clone(), f.path()));
+                            leeway_core::canvas::fill_media(b, &mut lookup, TEXT_SHOW_MAX);
+                        }
+                    }
+                    v
+                };
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                match action {
+                    "reports" => Ok(json!({"reports": rp::list(dir).iter().map(|r| shown(r, false)).collect::<Vec<_>>()})),
+                    "report" => Ok(shown(&rp::get(dir, id)?, true)),
+                    _ => {
+                        let (r, changed) = rp::refresh(dir, id, &src, rp::YOU)?;
+                        let mut v = shown(&r, true);
+                        v["changed"] = json!(changed);
+                        Ok(v)
+                    }
+                }
+            }
             other => Err(format!("unknown security action {other:?}")),
         }
     }

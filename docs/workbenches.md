@@ -28,7 +28,7 @@ Leeway ships three workbenches:
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
   [The research workbench](#the-research-workbench).
 - **Security**: authorised security testing of web apps, APIs, networks and code. Views: Engagement (the targets,
-  scope and rules of engagement) and Assessments (what was assessed on each target, and the findings). Leeway stops any tool call that names a target outside the scope. See
+  scope and rules of engagement), Assessments (what was assessed on each target, and the findings) and Reports. Leeway stops any tool call that names a target outside the scope. See
   [The security workbench](#the-security-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
@@ -378,6 +378,17 @@ itself, so an `assessments` panel has no `command`:
 
 Security's Assessments: see [The security workbench](#the-security-workbench).
 
+### `reports`
+
+A project's reports (the files in `reports/` in the project folder), which the app also draws itself, so a `reports`
+panel has no `command`:
+
+```json
+{"id": "reports", "title": "Reports", "view": "reports"}
+```
+
+Security's Reports: see [The security workbench](#the-security-workbench).
+
 ## Reviewing changes
 
 **All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
@@ -495,6 +506,10 @@ Its views:
   assessments it was found and confirmed in; a finding or **Open** opens its file. Coverage is a grid of what was
   assessed (rows, taken from the files) on which target (columns, the engagement's, out of scope ones shaded), so
   gaps stand out; a cell opens its row in the table.
+- **Reports**: the project's reports (a `reports` view, which the app draws itself): a flat list beside the open
+  report, or in a narrow panel the list until one is picked. **New report** puts a request in the message box for
+  the agent to write. A report shows its blocks as a page; the bar above it says how many live parts are out of date,
+  and **Update** writes them again from the files.
 
 The engagement is kept in `~/.leeway/projects/<project>/security/engagement.json`, outside the project folder, with a
 version that goes up on each save; a save made from an older version is refused. The agent reaches it with four
@@ -537,6 +552,37 @@ was confirmed or why it wasn't), not how to write it.
 
 The three that write are approved like any other file change, by the chat's permission mode. An assessment's or
 finding's target must be in scope; one that isn't is refused.
+
+**Reports** are pages of canvas blocks (the same blocks as a chat's canvas) kept as `reports/<name>.canvas` in the
+project folder. There are no report kinds and no template: one report can cover the whole engagement, another one
+team's findings, another an interim update. The workbench's `report` skill says what a report needs to include (the
+scope and rules, what was done, each finding's severity, impact and fix, how it was found and confirmed or why it
+wasn't, the evidence and assessments behind it, and a plain summary), not how to lay it out.
+
+A block can be a **live part**, given as `{"type": "live", "part": ...}`, which the workbench turns into an ordinary
+block drawn from the engagement and the assessment files:
+
+| Part | Shows |
+|---|---|
+| `counts` | Findings by severity, and how many are confirmed (a facts block; the app draws it as cards). |
+| `findings` | A table of findings: id, title, severity, target, verified, the assessments behind it. |
+| `assessments` | A table of assessments: id, target, what was assessed, status, findings. |
+| `finding` | One finding (`finding`: its id) in full: severity, target, verified, CVSS and CVE, the assessments it was found and confirmed in, its text and evidence. |
+| `engagement` | The engagement's name, client, dates, type, testing window, targets in and out of scope, and rules. |
+
+`counts`, `findings` and `assessments` take a `target` to show only that target's. The file notes which blocks are
+live; a live block someone changes by hand stops being live. When the files change, the live parts that no longer
+match are out of date until they are refreshed (by `report_refresh` or the panel's **Update**), which leaves every
+other block as it is, so two reports that pull in the same finding both show a fix to it.
+
+| Tool | Does |
+|---|---|
+| `report_list` | The reports: id, title, blocks and live parts, version, file. |
+| `report_get` | One report as an outline (each live part with what it shows and whether it is out of date), or blocks in full. |
+| `report_write` | Makes a report, or changes one: its title, all its blocks, or some with canvas edit ops. |
+| `report_refresh` | Brings a report's live parts up to date with the files. |
+
+The two that write are approved like any other file change.
 
 **The scope check.** Before a shell command, a browser tool, an MCP tool or a web fetch runs, Leeway reads the host
 names, URLs, IPv4 addresses and ranges in its arguments and checks them against the engagement. The call is stopped,

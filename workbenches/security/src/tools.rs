@@ -1,8 +1,9 @@
 //! The tools the agent gets in a security project. They read the engagement (none of them changes it) and keep the
-//! project's assessments and findings ([`crate::assessments`]).
+//! project's assessments and findings ([`crate::assessments`]) and its reports ([`crate::reports`]).
 
 use crate::assessments::{self as asm, AssessmentInput, FindingInput};
 use crate::engagement::{self, Engagement};
+use crate::reports::{self, Change, Sources};
 use crate::scope::{Scope, Verdict};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
@@ -21,6 +22,10 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(FindingList),
         Arc::new(FindingWrite { add: true }),
         Arc::new(FindingWrite { add: false }),
+        Arc::new(ReportList),
+        Arc::new(ReportGet),
+        Arc::new(ReportWrite),
+        Arc::new(ReportRefresh),
     ]
 }
 
@@ -445,6 +450,179 @@ impl Tool for FindingWrite {
     }
 }
 
+/// What a report's live parts are drawn from: the engagement (when the chat has a project) and the assessment files.
+fn sources(ctx: &ToolContext<'_>) -> Sources {
+    let e = project_of(ctx.session_dir).ok().and_then(|p| engagement::load(&leeway_core::config::home(), &p).ok()).filter(|e| !e.is_empty());
+    Sources::read(ctx.workdir, e)
+}
+
+const LIVE_HELP: &str = "A block can be a live part, {\"type\": \"live\", \"part\": ...}, which shows what the files say and \
+                         is brought up to date by report_refresh and the panel's Update: `counts` (findings by severity), \
+                         `findings` (a table), `assessments` (a table), each optionally for one `target`; `finding` (one \
+                         finding in full, by its id in `finding`); `engagement` (the scope and rules). Give a `title` to \
+                         name a counts, table or engagement part. Write everything else as ordinary canvas blocks.";
+
+pub struct ReportList;
+
+impl Tool for ReportList {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "report_list".into(),
+            description: "List this project's reports (files in reports/): id · title · blocks and live parts · version · file. \
+                          The most recently changed first."
+                .into(),
+            parameters: json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    fn call(&self, _args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let all = reports::list(ctx.workdir);
+        Ok(if all.is_empty() { "No reports yet. report_write makes one.".into() } else { all.iter().map(reports::line).collect::<Vec<_>>().join("\n") })
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct ReportGet;
+
+impl Tool for ReportGet {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "report_get".into(),
+            description: "Read one report: an outline with a line per block (its id and version, and for a live part what it \
+                          shows and whether it is out of date); with `ids`, those blocks in full; with `full`, every block."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "report": {"type": "string", "description": "The report's id, from report_list."},
+                    "ids": {"type": "array", "items": {"type": "string"}},
+                    "full": {"type": "boolean"}
+                },
+                "required": ["report"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let r = reports::get(ctx.workdir, &opt(args, "report").unwrap_or_default()).map_err(|e| format!("report_get: {e}"))?;
+        let mut out = vec![format!("Report {} {:?} (version {}, {})", r.id, r.title, r.version, r.file())];
+        let ids: Vec<String> = match args.get("ids") {
+            Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
+            Some(Value::String(s)) => vec![s.clone()],
+            _ => vec![],
+        };
+        let block = |b: &Value| {
+            let mut s = serde_json::to_string(b).unwrap_or_default();
+            if let Some(l) = b.get("id").and_then(Value::as_str).and_then(|i| r.live.get(i)) {
+                s.push_str(&format!(" [live: {}]", l.describe()));
+            }
+            s
+        };
+        if args.get("full").and_then(Value::as_bool).unwrap_or(false) {
+            out.extend(r.blocks.iter().map(block));
+        } else if !ids.is_empty() {
+            for i in &ids {
+                match r.blocks.iter().find(|b| b.get("id").and_then(Value::as_str) == Some(i.trim())) {
+                    Some(b) => out.push(block(b)),
+                    None => out.push(format!("{i}: no such block")),
+                }
+            }
+        } else if r.blocks.is_empty() {
+            out.push("(no blocks yet)".into());
+        } else {
+            out.extend(reports::outline(&r, &sources(ctx), ctx.session_dir));
+        }
+        Ok(out.join("\n"))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct ReportWrite;
+
+impl Tool for ReportWrite {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "report_write".into(),
+            description: format!(
+                "Make a report (give `title` and `blocks`) or change one (give `report` and `title`, `blocks` to write all its \
+                 blocks over, or `ops` to edit some, as canvas_edit: insert, update, replace_text, move, delete, check; give \
+                 `v` to make sure a block hasn't changed since you read it). Blocks are canvas blocks. {LIVE_HELP} What a \
+                 report covers and how it is laid out is up to the person; the report skill says what it needs to include."
+            ),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "report": {"type": "string", "description": "The report to change. Leave out to make one."},
+                    "title": {"type": "string"},
+                    "blocks": {"type": "array", "items": {"type": "object"}},
+                    "ops": {"type": "array", "items": {"type": "object", "description": "A canvas_edit op."}}
+                }
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let name = "report_write";
+        let blocks = args.get("blocks").and_then(Value::as_array);
+        let ops = args.get("ops").and_then(Value::as_array).filter(|o| !o.is_empty());
+        let change = match (blocks, ops) {
+            (Some(_), Some(_)) => return Err(format!("{name}: give `blocks` or `ops`, not both")),
+            (Some(b), None) => Change::Blocks(b),
+            (None, Some(o)) => Change::Ops(o),
+            (None, None) => Change::None,
+        };
+        let id = opt(args, "report");
+        let title = opt(args, "title");
+        if id.as_deref().is_some_and(|i| !i.trim().is_empty()) && title.is_none() && matches!(change, Change::None) {
+            return Err(format!("{name}: give `title`, `blocks` or `ops`"));
+        }
+        let (r, done, made) = reports::write(ctx.workdir, id.as_deref(), title.as_deref(), change, &sources(ctx), ctx, &by(ctx)).map_err(|e| format!("{name}: {e}"))?;
+        let ids: Vec<&str> = r.blocks.iter().filter_map(|b| b.get("id").and_then(Value::as_str)).collect();
+        Ok(if made {
+            format!(
+                "Made report {} {:?} in {}; the person sees it in the Reports panel. Blocks: {} ({} live).",
+                r.id,
+                r.title,
+                r.file(),
+                if ids.is_empty() { "none".to_string() } else { ids.join(", ") },
+                r.live.len()
+            )
+        } else {
+            format!("Report {} is now version {}: {}.", r.id, r.version, if done.is_empty() { "nothing changed".to_string() } else { done.join("; ") })
+        })
+    }
+}
+
+pub struct ReportRefresh;
+
+impl Tool for ReportRefresh {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "report_refresh".into(),
+            description: "Bring a report's live parts up to date with the engagement and the assessment files (as the panel's \
+                          Update does). Hand-written blocks are left as they are."
+                .into(),
+            parameters: json!({"type": "object", "properties": {"report": {"type": "string"}}, "required": ["report"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let (r, changed) = reports::refresh(ctx.workdir, &opt(args, "report").unwrap_or_default(), &sources(ctx), &by(ctx)).map_err(|e| format!("report_refresh: {e}"))?;
+        Ok(if changed.is_empty() {
+            format!("Report {}'s {} live part{} already show the files as they are.", r.id, r.live.len(), if r.live.len() == 1 { "" } else { "s" })
+        } else {
+            format!("Report {} is now version {}: updated {}.", r.id, r.version, changed.join(", "))
+        })
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,11 +634,11 @@ mod tests {
         let mut names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 10);
+        assert_eq!(names.len(), 14);
         assert!(specs.iter().all(|s| s.parameters["type"] == "object"));
-        // Only the assessment and finding writers change anything, and none of them the engagement.
+        // Only the assessment, finding and report writers change anything, and none of them the engagement.
         let writes: Vec<String> = all().iter().filter(|t| !t.reads_only(&json!({}))).map(|t| t.spec().name).collect();
-        assert_eq!(writes, ["assessment_write", "finding_add", "finding_update"]);
+        assert_eq!(writes, ["assessment_write", "finding_add", "finding_update", "report_write", "report_refresh"]);
     }
 
     #[test]

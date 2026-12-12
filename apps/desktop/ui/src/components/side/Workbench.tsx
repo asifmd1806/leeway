@@ -44,6 +44,7 @@ import { PanelFrame } from "./SidePanel";
 import { ExperimentPage } from "@/components/research/ExperimentPage";
 import { ExperimentsView } from "@/components/research/ExperimentsView";
 import { AssessmentsView } from "@/components/security/AssessmentsView";
+import { ReportsView } from "@/components/security/ReportsView";
 import { EngagementView } from "@/components/security/EngagementView";
 import { LibraryView } from "@/components/research/LibraryView";
 import { PaperView } from "@/components/research/PaperView";
@@ -96,6 +97,8 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
       return <Crosshair />;
     case "assessments":
       return <ClipboardCheck />;
+    case "reports":
+      return <FileText />;
   }
   const id = p?.id || "";
   if (/change|diff/.test(id)) return <GitCompareArrows />;
@@ -405,12 +408,12 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments") {
+  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments" || kind.view === "reports") {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {note}
         <div className="min-h-0 flex-1">
-          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : kind.view === "experiments" ? <ExperimentsView /> : kind.view === "engagement" ? <EngagementView /> : kind.view === "assessments" ? <AssessmentsView /> : <ChangesView />}
+          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : kind.view === "experiments" ? <ExperimentsView /> : kind.view === "engagement" ? <EngagementView /> : kind.view === "assessments" ? <AssessmentsView /> : kind.view === "reports" ? <ReportsView /> : <ChangesView />}
         </div>
       </div>
     );

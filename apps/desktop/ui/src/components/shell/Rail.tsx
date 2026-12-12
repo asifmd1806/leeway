@@ -66,6 +66,7 @@ const PANEL_ICONS: [RegExp, LucideIcon][] = [
   [/term|shell|console/, SquareTerminal],
   [/librar/, Library],
   [/paper/, BookOpen],
+  [/report/, FileText],
   [/doc|note|read/, FileText],
   [/activ|log|event/, ActivityIcon],
   [/engagement|scope/, Crosshair],

@@ -98,13 +98,29 @@ impl LogPrefs {
         self
     }
 
-    /// Start the app log of the program `app` with these settings, at `debug` when it was started with `--debug`.
+    /// Start the app log of the program `app` with these settings, at `debug` when it was started with `--debug`,
+    /// and turn session traces on or off.
     pub fn start_log(&self, app: &str, stderr: bool, debug: bool) {
         leeway_log::init(leeway_log::Options {
             app: app.into(),
             level: Some(if debug { "debug" } else { "info" }.into()),
             keep_days: Some(self.keep_days),
             stderr,
+        });
+        leeway_core::trace::set_redactor(leeway_log::redact::text);
+        self.apply_traces();
+    }
+
+    /// Turn session traces on or off for this process, and remove trace files older than the days kept (in the
+    /// background). Traces are kept as long as the app log.
+    pub fn apply_traces(&self) {
+        leeway_core::trace::set_enabled(self.traces);
+        let keep = self.keep_days;
+        std::thread::spawn(move || {
+            let n = leeway_core::trace::prune(&leeway_core::session::Session::root(), keep);
+            if n > 0 {
+                tracing::info!(target: "trace", removed = n, "removed {n} trace file(s) older than {keep} days");
+            }
         });
     }
 }

@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) mod on_host;
+mod project_page;
 
 /// What a registry is built for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -999,6 +1000,7 @@ impl Backend {
         }
         s.save(&home()).map_err(err)?;
         leeway_log::set_keep_days(s.logs.keep_days);
+        s.logs.apply_traces();
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
@@ -1402,6 +1404,9 @@ impl Backend {
             p.apply(&mut config);
         }
         catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
+        if let Some(m) = project.as_ref().and_then(|p| p.model.as_deref()) {
+            self.use_project_model(&mut config, &dir, m);
+        }
         let workbenches = config.workbenches.clone().unwrap_or_default();
         let project = project.map(|p| p.id);
         let mut preview = self.preview_activity(&config, &dir);
@@ -2072,8 +2077,17 @@ impl Backend {
     /// that is ready to use (its key is saved or in the environment, or the ChatGPT account is signed in). Cloud
     /// providers need their own settings, so they appear only from those lists. The session's own model comes first.
     pub fn model_choices(&self, provider: &str, model: &str, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices(Some(ModelChoice::new(provider, model)), cwd)
+    }
+
+    /// Only the models of providers the person set up, for an override such as a project's model.
+    pub fn configured_models(&self, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices(None, cwd)
+    }
+
+    fn choices(&self, own: Option<ModelChoice>, cwd: &Path) -> Vec<ModelChoice> {
         let s = DesktopSettings::load(&home());
-        let mut out = vec![ModelChoice::new(provider, model)];
+        let mut out: Vec<ModelChoice> = own.into_iter().collect();
         let Ok(cfg) = self.new_config(&s, cwd) else { return out };
         let Ok(probe) = (self.registry)(&cfg, cwd, Use::Probe) else { return out };
         let names = probe.provider_names();
@@ -2393,6 +2407,23 @@ impl Backend {
             .map(|d| d.display().to_string())
             .collect();
         Ok(json!({ "workdir": cwd.display().to_string(), "skills": skills, "dirs": dirs }))
+    }
+
+    /// Start a project's new chat on the project's own model (`provider/model`). A provider that is no longer set up
+    /// is skipped, so the chat starts on the settings' model instead.
+    fn use_project_model(&self, config: &mut Config, dir: &Path, value: &str) {
+        let Some((provider, model)) = value.split_once('/').map(|(p, m)| (p.trim(), m.trim())) else { return };
+        let Ok(probe) = (self.registry)(config, dir, Use::Probe) else { return };
+        if !probe.provider_names().iter().any(|n| n == provider) || model.is_empty() {
+            return;
+        }
+        if config.provider != provider {
+            // The address and key variable in the settings belong to the settings' provider.
+            config.api_base = None;
+            config.api_key_env = None;
+        }
+        config.provider = provider.to_string();
+        config.model = model.to_string();
     }
 
     /// Switch the open session to `value` ("provider/model"), from the next model call on. A session that has not
@@ -3457,6 +3488,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.artifacts(&a.action, a.args)
+            }
+            "project_page" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.project_page(&a.action, a.args)
             }
             "workbench_panel" => {
                 let a: PanelArgs = arg(&args)?;

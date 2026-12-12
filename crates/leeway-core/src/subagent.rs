@@ -7,12 +7,14 @@
 //! `subagents/` folder, so it can be read or resumed like any other.
 
 use crate::agent::Agent;
+use crate::agents::AgentDef;
 use crate::catalog::{self, Tier};
 use crate::plugin::Registry;
 use crate::session::Session;
 use crate::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
 use std::io::Write;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 pub const NAME: &str = "subagent";
@@ -22,17 +24,45 @@ pub struct SubagentTool {
     registry: Registry,
     /// The tiers and their models, as the description tells the model.
     tiers: String,
+    /// The agents a task can be handed to by name (see [`crate::agents`]).
+    agents: Vec<AgentDef>,
 }
 
 impl SubagentTool {
-    pub fn new(registry: Registry, config: &crate::Config) -> SubagentTool {
+    pub fn new(registry: Registry, config: &crate::Config, workdir: &Path) -> SubagentTool {
         let tiers = catalog::tiers_summary(config, &registry.provider_names());
-        SubagentTool { registry, tiers }
+        let agents = crate::agents::load(workdir, config.load_project_files);
+        SubagentTool { registry, tiers, agents }
     }
 }
 
 impl Tool for SubagentTool {
     fn spec(&self) -> ToolSpec {
+        let mut parameters = json!({
+            "type": "object",
+            "properties": {
+                "task": {"type": "string", "description": "The whole task, written for someone who hasn't seen this conversation."},
+                "tier": {"type": "string", "enum": ["fast", "standard", "deep"], "description": "Which model runs it."}
+            },
+            "required": ["task", "tier"]
+        });
+        let mut agents = String::new();
+        if !self.agents.is_empty() {
+            let names: Vec<&str> = self.agents.iter().map(|a| a.name.as_str()).collect();
+            parameters["properties"]["agent"] = json!({
+                "type": "string",
+                "enum": names,
+                "description": "Run the task as one of these agents: it works by that agent's instructions."
+            });
+            agents = format!(
+                " Agents you can hand a task to with `agent` (pick one when the task fits it): {}.",
+                self.agents
+                    .iter()
+                    .map(|a| if a.description.is_empty() { a.name.clone() } else { format!("{} ({})", a.name, a.description) })
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            );
+        }
         ToolSpec {
             name: NAME.into(),
             description: format!(
@@ -42,17 +72,10 @@ impl Tool for SubagentTool {
                  for small, quick jobs a cheap model does well (finding files, summarising, simple edits), \
                  `standard` for everyday work, `deep` for hard problems that need careful reasoning (design, tricky \
                  bugs, reviews). Subagents run one at a time and can't start subagents themselves. Current tiers: \
-                 {}.",
+                 {}.{agents}",
                 self.tiers
             ),
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "task": {"type": "string", "description": "The whole task, written for someone who hasn't seen this conversation."},
-                    "tier": {"type": "string", "enum": ["fast", "standard", "deep"], "description": "Which model runs it."}
-                },
-                "required": ["task", "tier"]
-            }),
+            parameters,
         }
     }
 
@@ -61,7 +84,19 @@ impl Tool for SubagentTool {
         if task.is_empty() {
             return Err("subagent: `task` is empty; nothing was run".into());
         }
-        let tier_text = args.get("tier").and_then(Value::as_str).unwrap_or("standard");
+        let named = args.get("agent").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty());
+        let def = match named {
+            Some(name) => Some(self.agents.iter().find(|a| a.name == name).ok_or_else(|| {
+                let names: Vec<&str> = self.agents.iter().map(|a| a.name.as_str()).collect();
+                format!("subagent: no agent {name:?}; the agents are: {}", if names.is_empty() { "none".into() } else { names.join(", ") })
+            })?),
+            None => None,
+        };
+        // The agent's own tier wins: it was picked for the role.
+        let tier_text = def
+            .and_then(|d| d.tier.as_deref())
+            .or_else(|| args.get("tier").and_then(Value::as_str))
+            .unwrap_or("standard");
         let tier = Tier::parse(tier_text)
             .ok_or_else(|| format!("subagent: unknown tier {tier_text:?}; use fast, standard or deep"))?;
         let choice = catalog::resolve_tier(ctx.config, tier, &self.registry.provider_names());
@@ -82,6 +117,14 @@ impl Tool for SubagentTool {
         let provider = self.registry.provider(&config).map_err(|e| format!("subagent: {label}: {e:#}"))?;
         let session = Session::create(&ctx.session_dir.join("subagents"), ctx.workdir, &config)
             .map_err(|e| format!("subagent: could not make its session: {e:#}"))?;
+        if let Some(d) = def {
+            let prompt = std::fs::read_to_string(session.prompt_path()).unwrap_or_else(|_| crate::DEFAULT_PROMPT.to_string());
+            std::fs::write(session.prompt_path(), format!("{prompt}{}", crate::agents::prompt_addition(d)))
+                .map_err(|e| format!("subagent: could not write its prompt: {e}"))?;
+            let mut meta = session.load_meta().map_err(|e| format!("subagent: {e:#}"))?;
+            meta.agent = Some(d.name.clone());
+            session.save_meta(&meta).map_err(|e| format!("subagent: {e:#}"))?;
+        }
         let dir = session.dir.clone();
         let mut agent = Agent::with_provider(config, session, self.registry.clone(), provider)
             .map_err(|e| format!("subagent: {e:#}"))?;
@@ -94,7 +137,8 @@ impl Tool for SubagentTool {
         let log = std::fs::File::create(&ctx.output_path).ok().map(|f| Arc::new(Mutex::new(f)));
         if let Some(log) = &log {
             if let Ok(mut f) = log.lock() {
-                let _ = writeln!(f, "subagent ({} tier) on {label}\nsession: {}\n\n# task\n{task}\n", tier.as_str(), dir.display());
+                let who = def.map(|d| format!(" as {}", d.name)).unwrap_or_default();
+                let _ = writeln!(f, "subagent{who} ({} tier) on {label}\nsession: {}\n\n# task\n{task}\n", tier.as_str(), dir.display());
             }
             let log = log.clone();
             agent.set_observer(move |ev| {
@@ -125,8 +169,9 @@ impl Tool for SubagentTool {
             (true, c) => format!(", ${c:.2}"),
         };
         let stand_in = if choice.assigned { "" } else { " (no model is set for this tier, so it used this session's)" };
+        let who = def.map(|d| format!(" {}", d.name)).unwrap_or_default();
         let head = format!(
-            "[subagent, {} tier, on {label}{stand_in}: {}, {} model call(s), {} tokens in, {} out{cost}; session {}]",
+            "[subagent{who}, {} tier, on {label}{stand_in}: {}, {} model call(s), {} tokens in, {} out{cost}; session {}]",
             tier.as_str(),
             status.as_str(),
             m.turn,

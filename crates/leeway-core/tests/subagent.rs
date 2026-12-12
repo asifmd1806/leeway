@@ -82,3 +82,37 @@ fn subagents_can_be_turned_off() {
     let agent = Agent::with_provider(cfg, session, reg, Box::new(ScriptedProvider::new(vec![]))).unwrap();
     assert!(agent.tool_specs().iter().all(|t| t.name != "subagent"));
 }
+
+#[test]
+fn a_task_handed_to_a_named_agent_runs_by_its_instructions_and_is_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
+    let work = tmp.path().join("work");
+    let agents = leeway_core::agents::project_dir(&work);
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(agents.join("reviewer.md"), leeway_core::agents::render("reviewer", "Reviews diffs", Some("fast"), "Look for bugs only.")).unwrap();
+    let cfg = Config::layered(&[json!({"provider": "main", "model": "big", "model_tiers": {"fast": "main/small"}})]).unwrap();
+
+    let child = ScriptedProvider::new(vec![reply("No bugs.")]);
+    let mut reg = Registry::core(&cfg, &work);
+    let c = child.clone();
+    reg.add_provider("main", Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }));
+    let parent = ScriptedProvider::new(vec![
+        call("c1", "subagent", json!({"task": "Review the change.", "tier": "deep", "agent": "reviewer"})),
+        reply("Done."),
+    ]);
+    let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
+    let mut agent = Agent::with_provider(cfg, session.clone(), reg, Box::new(parent.clone())).unwrap();
+    let spec = agent.tool_specs().into_iter().find(|t| t.name == "subagent").unwrap();
+    assert!(spec.description.contains("reviewer (Reviews diffs)"), "{}", spec.description);
+    assert_eq!(spec.parameters["properties"]["agent"]["enum"], json!(["reviewer"]));
+
+    agent.run("Check my change.").unwrap();
+    let dirs: Vec<_> = std::fs::read_dir(session.dir.join("subagents")).unwrap().flatten().collect();
+    let child_session = Session::open(&dirs[0].path()).unwrap();
+    assert_eq!(child_session.load_meta().unwrap().agent.as_deref(), Some("reviewer"));
+    assert!(std::fs::read_to_string(child_session.prompt_path()).unwrap().ends_with("# Your role: reviewer\n\nLook for bugs only.\n"));
+    // The agent's own tier wins over the one asked for.
+    let cfg: Config = serde_json::from_str(&std::fs::read_to_string(child_session.config_path()).unwrap()).unwrap();
+    assert_eq!(cfg.model, "small");
+}

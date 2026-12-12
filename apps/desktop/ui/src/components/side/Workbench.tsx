@@ -1,4 +1,4 @@
-import { Atom, Beaker, BookOpen, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
+import { Atom, Beaker, CalendarClock, BookOpen, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -38,6 +38,7 @@ import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
 import { FilesView, FileView } from "./files/FilesView";
 import { ArtifactsView, ArtifactView, kindIcon } from "./Artifacts";
+import { SchedulesView } from "./Schedules";
 import { PanelFrame } from "./SidePanel";
 import { Select } from "@/components/ui/select";
 
@@ -66,6 +67,8 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
       return <FolderTree />;
     case "artifacts":
       return <Images />;
+    case "schedules":
+      return <CalendarClock />;
     case "review":
       return <GitBranch />;
     case "terminal":
@@ -363,11 +366,13 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts") {
+  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules") {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {note}
-        <div className="min-h-0 flex-1">{kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : <ChangesView />}</div>
+        <div className="min-h-0 flex-1">
+          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : <ChangesView />}
+        </div>
       </div>
     );
   }

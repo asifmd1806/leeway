@@ -118,6 +118,8 @@ pub struct Agent {
     /// The documents in the working folder before the coming batch of tool calls, so the ones a batch creates become
     /// artifacts (see [`crate::artifact::capture`]). Looked at again at the start of each turn.
     docs_before: Option<std::collections::HashSet<std::path::PathBuf>>,
+    /// The session's trace (see [`crate::trace`]): written only while traces are on.
+    trace: crate::trace::Tracer,
 }
 
 /// What [`Agent::undo`] did.
@@ -148,7 +150,7 @@ impl Agent {
         let meta = session.load_meta()?;
         let workdir = config.workdir.clone().unwrap_or_else(|| meta.cwd.clone());
         let pricing = model_details(&mut config);
-        install_subagent(&mut registry, &config);
+        install_subagent(&mut registry, &config, &workdir);
         crate::thread::install(&mut registry, &config, &meta);
         crate::plan::install(&mut registry, &config);
         crate::artifact::install(&mut registry, &config, &session.dir);
@@ -165,6 +167,11 @@ impl Agent {
             .replace("{image_part}", crate::IMAGE_PART)
             .replace("{tool_names}", &tool_names.join(", "));
         let elapsed_base = meta.meter.elapsed_s;
+        let mut trace = crate::trace::Tracer::for_session(&session.log_dir(), &meta.session_id, meta.created);
+        // A subagent's steps go into the trace of the session whose tool call started it.
+        if let Some(link) = crate::trace::current() {
+            trace.join(link);
+        }
         let mut agent = Agent {
             config,
             session,
@@ -191,6 +198,7 @@ impl Agent {
             plan_unseen: false,
             plan_idle: 0,
             docs_before: None,
+            trace,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -238,7 +246,7 @@ impl Agent {
             json!({"model": config.model, "provider": provider.name(), "reasoning_effort": config.reasoning_effort}),
         );
         self.pricing = model_details(&mut config);
-        install_subagent(&mut self.registry, &config);
+        install_subagent(&mut self.registry, &config, &self.workdir);
         crate::thread::install(&mut self.registry, &config, &self.meta);
         crate::plan::install(&mut self.registry, &config);
         crate::artifact::install(&mut self.registry, &config, &self.session.dir);
@@ -443,7 +451,7 @@ impl Agent {
             let t0 = Instant::now();
             h.on_session_start(&sid, &self.workdir);
             if h.handles("on_session_start") {
-                    self.hook_stats.record(&name, "on_session_start", t0.elapsed(), false);
+                    self.hook_done(&name, "on_session_start", t0.elapsed(), false);
                 }
         }
         std::fs::write(self.session.task_path(), task)?;
@@ -731,6 +739,18 @@ impl Agent {
         }
     }
 
+    /// Count a hook's run, and put it in the trace.
+    fn hook_done(&mut self, hook: &str, event: &str, took: Duration, blocked: bool) {
+        self.hook_stats.record(hook, event, took, blocked);
+        let end = now();
+        self.trace.done(
+            &format!("hook {event}:{hook}"),
+            end - took.as_secs_f64(),
+            end,
+            json!({"leeway.hook": hook, "leeway.hook.event": event, "leeway.hook.blocked": blocked}),
+        );
+    }
+
     // ---- undo and compaction --------------------------------------------------------------------------------------
 
     /// Save the transcript (and, when on, the working directory) before the person's message `text`.
@@ -806,8 +826,16 @@ impl Agent {
     pub fn compact(&mut self) -> anyhow::Result<Option<(usize, usize)>> {
         self.load_transcript_if_edited("before compaction");
         let _running = self.session.mark_running();
-        let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id)
-            .map_err(|e| anyhow::anyhow!("compaction failed: {e}"))?;
+        let t0 = now();
+        let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id);
+        let attrs = match &done {
+            Ok(Some(c)) => json!({"leeway.items_before": c.before, "leeway.items_after": c.after,
+                                  "gen_ai.usage.input_tokens": c.usage.input_tokens, "gen_ai.usage.output_tokens": c.usage.output_tokens}),
+            Ok(None) => json!({"leeway.compacted": false}),
+            Err(e) => json!({"leeway.error": crate::trace::redact(&e.to_string().chars().take(500).collect::<String>())}),
+        };
+        self.trace.done("compaction", t0, now(), attrs);
+        let done = done.map_err(|e| anyhow::anyhow!("compaction failed: {e}"))?;
         let Some(c) = done else { return Ok(None) };
         let pricing = self.pricing.clone();
         self.charge(crate::meter::kind::COMPACTION, &c.usage, pricing.as_ref());
@@ -952,6 +980,56 @@ impl Agent {
 
     /// Call the model and run its tools until the turn ends.
     pub fn run_turn(&mut self, interactive: bool) -> anyhow::Result<(RunStatus, String)> {
+        let depth = self.trace.depth();
+        let who = if self.trace.joined() { "subagent" } else { "leeway" };
+        self.trace.open(format!("invoke_agent {who}"), crate::trace::INTERNAL);
+        self.trace.set("gen_ai.operation.name", "invoke_agent");
+        self.trace.set("gen_ai.agent.name", who);
+        self.trace.set("gen_ai.conversation.id", self.meta.session_id.clone());
+        self.trace.set("gen_ai.provider.name", self.provider.name().to_string());
+        self.trace.set("gen_ai.request.model", self.config.model.clone());
+        self.trace.set("leeway.first_call", self.meta.meter.turn + 1);
+        let before = (self.meta.meter.input_tokens, self.meta.meter.output_tokens, self.meta.meter.cost_usd);
+        let result = self.run_turn_steps(interactive);
+        let m = &self.meta.meter;
+        let (calls, input, output, cost) = (m.turn, m.input_tokens - before.0.min(m.input_tokens), m.output_tokens - before.1.min(m.output_tokens), m.cost_usd - before.2);
+        self.trace.close_to(depth + 1);
+        self.trace.set("leeway.last_call", calls);
+        self.trace.set("gen_ai.usage.input_tokens", input);
+        self.trace.set("gen_ai.usage.output_tokens", output);
+        if cost > 0.0 {
+            self.trace.set("leeway.cost_usd", cost);
+        }
+        match &result {
+            Ok((status, summary)) => {
+                self.trace.set("leeway.status", status.as_str());
+                match status {
+                    RunStatus::Interrupted => self.trace.fail("cancelled", "the person stopped the turn"),
+                    s if !s.ok() => self.trace.fail(error_type(*s), summary),
+                    _ => {}
+                }
+            }
+            Err(e) => self.trace.fail("internal", &e.to_string()),
+        }
+        self.trace.close_to(depth);
+        let m = &self.meta.meter;
+        let totals = json!({
+            "gen_ai.conversation.id": self.meta.session_id,
+            "gen_ai.provider.name": self.provider.name(),
+            "gen_ai.request.model": self.config.model,
+            "gen_ai.usage.input_tokens": m.input_tokens,
+            "gen_ai.usage.output_tokens": m.output_tokens,
+            "leeway.cached_tokens": m.cached_tokens,
+            "leeway.cost_usd": m.cost_usd,
+            "leeway.model_calls": m.turn,
+            "leeway.tool_calls": m.tool_calls,
+            "leeway.title": self.meta.title.clone().unwrap_or_default(),
+        });
+        self.trace.session_done(totals);
+        result
+    }
+
+    fn run_turn_steps(&mut self, interactive: bool) -> anyhow::Result<(RunStatus, String)> {
         let start_turn = self.meta.meter.turn;
         let mut empty_replies = 0;
         self.docs_before = None;
@@ -1099,7 +1177,7 @@ impl Agent {
                     tool_calls: calls.len(),
                 });
                 if h.handles("post_turn") {
-                    self.hook_stats.record(&name, "post_turn", t0.elapsed(), false);
+                    self.hook_done(&name, "post_turn", t0.elapsed(), false);
                 }
             }
             // A reply cut off by the output limit is not the model's decision to stop: it gets another call.
@@ -1185,6 +1263,50 @@ impl Agent {
 
     /// One call with retries for rate limits, server errors and lost connections.
     fn call_model(&mut self) -> Result<Response, ProviderError> {
+        self.trace.open(format!("chat {}", self.config.model), crate::trace::CLIENT);
+        self.trace.set("gen_ai.operation.name", "chat");
+        self.trace.set("gen_ai.provider.name", self.provider.name().to_string());
+        self.trace.set("gen_ai.request.model", self.config.model.clone());
+        self.trace.set("leeway.turn", self.meta.meter.turn);
+        let r = self.call_model_tries();
+        match &r {
+            Ok(resp) => {
+                let u = &resp.usage;
+                self.trace.set("gen_ai.usage.input_tokens", u.input_tokens);
+                self.trace.set("gen_ai.usage.output_tokens", u.output_tokens);
+                self.trace.set("leeway.cached_tokens", u.cached_tokens);
+                let cost = u.cost_usd.or_else(|| self.pricing.as_ref().map(|p| meter::cost(p, u)));
+                if let Some(c) = cost {
+                    self.trace.set("leeway.cost_usd", c);
+                }
+                let calls = resp.items.iter().filter(|i| matches!(i, Item::ToolCall { .. })).count();
+                let reason = match &resp.incomplete {
+                    Some(_) => "length",
+                    None if calls > 0 => "tool_calls",
+                    None => "stop",
+                };
+                self.trace.set("gen_ai.response.finish_reasons", json!([reason]));
+                self.trace.set("leeway.tool_calls", calls);
+                let chars: usize = resp
+                    .items
+                    .iter()
+                    .map(|i| match i {
+                        Item::Assistant { text } => text.chars().count(),
+                        _ => 0,
+                    })
+                    .sum();
+                self.trace.set("leeway.reply_chars", chars);
+            }
+            Err(e) => {
+                let kind = provider_error_type(e);
+                self.trace.fail(kind, &e.to_string());
+            }
+        }
+        self.trace.close();
+        r
+    }
+
+    fn call_model_tries(&mut self) -> Result<Response, ProviderError> {
         let tools = self.tool_specs();
         let limit = self.config.request_max_retries;
         let mut attempt = 0u32;
@@ -1233,6 +1355,10 @@ impl Agent {
                     attempt += 1;
                     let reason = e.to_string().chars().take(300).collect::<String>();
                     self.session.journal("retry", json!({"reason": reason, "wait_s": wait, "attempt": attempt}));
+                    self.trace.event(
+                        "retry",
+                        json!({"error.type": provider_error_type(&e), "leeway.wait_s": wait, "leeway.attempt": attempt}),
+                    );
                     self.observe(Event::Retry { reason, wait_s: wait, attempt });
                     let until = now() + wait;
                     while now() < until && !self.cancel.load(Ordering::SeqCst) {
@@ -1281,7 +1407,12 @@ impl Agent {
         let gate = self.registry.gate()?;
         match gate.mode() {
             Mode::Bypass => None,
-            Mode::Ask => gate.ask(name, args, None),
+            Mode::Ask => {
+                let t0 = now();
+                let answer = gate.ask(name, args, None);
+                self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
+                answer
+            }
             Mode::Auto if reads_only => None,
             Mode::Auto => {
                 let judged = crate::permission::judge(
@@ -1312,7 +1443,10 @@ impl Agent {
                 if verdict.safe {
                     None
                 } else {
-                    gate.ask(name, args, Some(&verdict.reason))
+                    let t0 = now();
+                    let answer = gate.ask(name, args, Some(&verdict.reason));
+                    self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
+                    answer
                 }
             }
         }
@@ -1385,31 +1519,55 @@ impl Agent {
     }
 
     fn run_tool(&mut self, k: usize, name: &str, arguments: &str) -> String {
+        let depth = self.trace.depth();
+        self.trace.open(format!("execute_tool {name}"), crate::trace::INTERNAL);
+        self.trace.set("gen_ai.operation.name", "execute_tool");
+        self.trace.set("gen_ai.tool.name", name);
+        self.trace.set("leeway.turn", self.meta.meter.turn);
+        let args: String = crate::trace::redact(arguments).chars().take(crate::trace::ARGS_MAX).collect();
+        self.trace.set("gen_ai.tool.call.arguments", args);
+        let out = self.run_tool_steps(k, name, arguments);
+        self.trace.close_to(depth + 1);
+        self.trace.set("leeway.output_chars", out.chars().count());
+        self.trace.close_to(depth);
+        out
+    }
+
+    fn run_tool_steps(&mut self, k: usize, name: &str, arguments: &str) -> String {
         self.meta.meter.tool_calls += 1;
         let args: Value = match serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments }) {
             Ok(v) => v,
-            Err(e) => return format!("{name}: arguments are not valid JSON ({e})"),
+            Err(e) => {
+                self.trace.fail("bad_request", "arguments are not valid JSON");
+                return format!("{name}: arguments are not valid JSON ({e})");
+            }
         };
-        self.session.journal("tool_call", json!({"tool": name, "args": args}));
+        // The journal keeps what the model asked for, with secrets taken out.
+        let logged: Value = serde_json::from_str(&crate::trace::redact(&args.to_string())).unwrap_or_else(|_| args.clone());
+        self.session.journal("tool_call", json!({"tool": name, "args": logged}));
         let Some(tool) = self.registry.tools().iter().find(|t| t.spec().name == name).cloned() else {
+            self.trace.fail("bad_request", "unknown tool");
             return format!("unknown tool {name}");
         };
         if let Some(problem) = invalid_arguments(&tool.spec(), &args) {
+            self.trace.fail("bad_request", &problem);
             return problem;
         }
         let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
         self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
         let sid = self.meta.session_id.clone();
         let hooks = self.registry.named_hooks();
-        let ev = ToolEvent { session: &sid, cwd: &self.workdir, tool: name, args: &args };
+        let wd = self.workdir.clone();
+        let ev = ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args };
         for (hook, h) in &hooks {
             let t0 = Instant::now();
             let blocked = h.pre_tool(&ev);
             if h.handles("pre_tool") || blocked.is_some() {
-                self.hook_stats.record(hook, "pre_tool", t0.elapsed(), blocked.is_some());
+                self.hook_done(hook, "pre_tool", t0.elapsed(), blocked.is_some());
             }
             if let Some(reason) = blocked {
                 let out = format!("{name}: blocked by hook: {reason}");
+                self.trace.fail("tool_blocked", &reason);
                 self.session.journal("tool_blocked", json!({"tool": name, "reason": reason}));
                 self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
                 return out;
@@ -1424,6 +1582,7 @@ impl Agent {
                 Ok(c) => c,
                 Err(reason) => {
                     let out = format!("{name}: not run: {reason}");
+                    self.trace.fail("declined", &reason);
                     self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));
                     self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
                     return out;
@@ -1434,6 +1593,7 @@ impl Agent {
         };
         if let Some(reason) = if asked { None } else { self.permission(name, &args, tool.reads_only(&args)) } {
             let out = format!("{name}: not run: {reason}");
+            self.trace.fail("declined", &reason);
             self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));
             self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
             return out;
@@ -1458,8 +1618,11 @@ impl Agent {
                 budget,
                 sandbox,
             };
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.call(&args, &ctx)))
-                .unwrap_or_else(|_| Err(format!("{name}: the tool call failed (the tool panicked)")));
+            // A subagent the tool starts writes its steps under this call.
+            let r = self.trace.with_current(|| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.call(&args, &ctx)))
+                    .unwrap_or_else(|_| Err(format!("{name}: the tool call failed (the tool panicked)")))
+            });
             // What the tool's own agents spent (a subagent) is this session's spending too. Their calls are already
             // in the day's ledger.
             let children = std::mem::take(&mut *spent.lock().unwrap_or_else(|e| e.into_inner()));
@@ -1484,16 +1647,22 @@ impl Agent {
             Ok(s) => (true, s),
             Err(s) => (false, s),
         };
+        self.trace.set("leeway.output_path", output_path.display().to_string());
+        if !ok {
+            let first: String = output.lines().next().unwrap_or("").chars().take(300).collect();
+            self.trace.fail(if self.cancel.load(Ordering::SeqCst) { "cancelled" } else { "tool_failed" }, &first);
+        }
         // Tools other than bash may not write their output file: keep the full text there for the person.
         if !output_path.exists() {
             let _ = std::fs::write(&output_path, &output);
         }
-        let ev = ToolEvent { session: &sid, cwd: &self.workdir, tool: name, args: &args };
+        let wd = self.workdir.clone();
+        let ev = ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args };
         for (hook, h) in &hooks {
             let t0 = Instant::now();
             h.post_tool(&ev, &ToolOutcome { ok, output: &output, duration_s: dur });
             if h.handles("post_tool") {
-                self.hook_stats.record(hook, "post_tool", t0.elapsed(), false);
+                self.hook_done(hook, "post_tool", t0.elapsed(), false);
             }
         }
         self.session.journal(
@@ -1516,6 +1685,33 @@ impl Agent {
     }
 }
 
+/// A failed run's `error.type` in its trace.
+fn error_type(status: RunStatus) -> &'static str {
+    match status {
+        RunStatus::ContextFull => "context_overflow",
+        RunStatus::Interrupted => "cancelled",
+        RunStatus::StoppedMaxTurns | RunStatus::StoppedMaxCost => "stopped",
+        _ => "internal",
+    }
+}
+
+/// A model call's `error.type` in its trace, from the fixed list.
+fn provider_error_type(e: &ProviderError) -> &'static str {
+    match e {
+        ProviderError::Cancelled => "cancelled",
+        ProviderError::Network(m) if m.to_lowercase().contains("timed out") || m.to_lowercase().contains("timeout") => "timeout",
+        ProviderError::Network(_) => "network",
+        ProviderError::Http { status: 429, .. } => "rate_limited",
+        ProviderError::Http { status: 529 | 503, .. } => "overloaded",
+        ProviderError::Http { status: 401 | 403, .. } => "auth",
+        ProviderError::Http { status: 408 | 504, .. } => "timeout",
+        ProviderError::Http { body, .. } if body.to_lowercase().contains("context") && body.to_lowercase().contains("length") => "context_overflow",
+        ProviderError::Http { status: 400..=499, .. } => "bad_request",
+        ProviderError::Http { .. } => "overloaded",
+        ProviderError::Other(_) => "internal",
+    }
+}
+
 /// The price of the config's model, and its context window filled in when config.json doesn't give one: from
 /// `pricing_per_token`, else the provider's cached model list, the person's entries and Leeway's own notes.
 fn model_details(config: &mut Config) -> Option<Pricing> {
@@ -1528,14 +1724,14 @@ fn model_details(config: &mut Config) -> Option<Pricing> {
 
 /// Give the agent the `subagent` tool when `subagents` is on (built from the registry as it is, so subagents can't
 /// start their own), or take it away when it is off.
-fn install_subagent(registry: &mut Registry, config: &Config) {
+fn install_subagent(registry: &mut Registry, config: &Config, workdir: &Path) {
     registry.remove_tool(crate::subagent::NAME);
     if config.subagents {
         let mut base = registry.clone();
         for name in crate::thread::TOOLS {
             base.remove_tool(name);
         }
-        let tool = crate::subagent::SubagentTool::new(base, config);
+        let tool = crate::subagent::SubagentTool::new(base, config, workdir);
         registry.add_tool(Arc::new(tool));
     }
 }

@@ -14,6 +14,7 @@
 
 pub mod activity;
 pub mod agent;
+pub mod agents;
 pub mod artifact;
 pub mod bash;
 pub mod canvas;
@@ -44,6 +45,7 @@ pub mod suggest;
 pub mod testing;
 pub mod thread;
 pub mod title;
+pub mod trace;
 pub mod tool;
 pub mod undo;
 pub mod util;

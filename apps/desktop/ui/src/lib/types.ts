@@ -337,6 +337,7 @@ export interface Project {
   offline?: boolean; // its folder is on an SSH host that isn't connected: no chats to list or open
   workbench?: string | null; // the installed workbench its sessions use; none when left out
   section?: string | null;
+  model?: string | null; // "provider/model" its new chats start on; none: the one in Settings
   mcp_servers?: Record<string, McpEntry>; // the MCP servers its sessions connect to; left out when none
   plugins?: string[]; // plugins installed for it (name@marketplace); left out when none
 }

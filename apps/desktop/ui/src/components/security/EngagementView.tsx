@@ -142,7 +142,7 @@ function EngagementPage({ e, onEdit }: { e: Engagement; onEdit: () => void }) {
 }
 
 // A host name, URL, range or repository that may wrap only after its dots, slashes and colons, not mid-word.
-function breakable(v: string): ReactNode[] {
+export function breakable(v: string): ReactNode[] {
   // Not a lookbehind split: older Safari (the oldest webview the app supports) can't parse one.
   const out: ReactNode[] = [];
   v.split(/([./:])/).forEach((part, i) => {

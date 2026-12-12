@@ -28,7 +28,7 @@ Leeway ships three workbenches:
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
   [The research workbench](#the-research-workbench).
 - **Security**: authorised security testing of web apps, APIs, networks and code. Views: Engagement (the targets,
-  scope and rules of engagement). Leeway stops any tool call that names a target outside the scope. See
+  scope and rules of engagement) and Assessments (what was assessed on each target, and the findings). Leeway stops any tool call that names a target outside the scope. See
   [The security workbench](#the-security-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
@@ -367,6 +367,17 @@ A project's engagement (targets, scope and rules of engagement), which the app a
 
 Security's Engagement: see [The security workbench](#the-security-workbench).
 
+### `assessments`
+
+A project's assessments and findings (the files in `assessments/` in the project folder), which the app also draws
+itself, so an `assessments` panel has no `command`:
+
+```json
+{"id": "assessments", "title": "Assessments", "view": "assessments"}
+```
+
+Security's Assessments: see [The security workbench](#the-security-workbench).
+
 ## Reviewing changes
 
 **All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
@@ -477,6 +488,13 @@ Its views:
   repository or other) and whether it is in scope; the scope in words; the rules of engagement (allowed, not
   allowed and other rules); the contacts; and the authorisation. **Edit** changes it. Only the person changes it:
   the agent can read it but has no tool to change it.
+- **Assessments**: the project's assessments (an `assessments` view, which the app draws itself), as a **Table** or
+  as **Coverage**. The table has a row for each assessment: its id, what was assessed and on which target, its
+  status, and its outcome (its findings, worst first). Search and the target and status filters narrow it. A row
+  opens to the file as it was written and its findings, each with its severity, whether it was confirmed, and the
+  assessments it was found and confirmed in; a finding or **Open** opens its file. Coverage is a grid of what was
+  assessed (rows, taken from the files) on which target (columns, the engagement's, out of scope ones shaded), so
+  gaps stand out; a cell opens its row in the table.
 
 The engagement is kept in `~/.leeway/projects/<project>/security/engagement.json`, outside the project folder, with a
 version that goes up on each save; a save made from an older version is refused. The agent reaches it with four
@@ -488,6 +506,37 @@ tools, in a project's chats only:
 | `target_list` | The targets, all of them or only those in or out of scope. |
 | `scope_check` | Whether each of some targets (host names, URLs, IP addresses or ranges, repositories) is in scope, and why. |
 | `scope_change_draft` | Drafts a request to the person to add or remove targets, with the reason. Changes nothing. |
+
+**Assessments and findings** are Markdown files in the project folder, so chats, the Files panel and Git see them,
+and the person can edit them by hand:
+
+```
+assessments/
+  a-04-api-access-control.md       one file per assessment
+  findings/
+    f-004-invoice-download-skips-ownership-check.md
+```
+
+Each file opens with a few `key: value` lines and is free text after them. An assessment carries `id`, `target`,
+`assessed` (what was assessed) and `status` (planned, in progress, done or any other word). A finding carries `id`,
+`title`, `severity` (critical, high, medium, low or info), `target`, `verified` (confirmed, partly or not
+confirmed) and `found_in` (the assessment that found it), and may carry `confirmed_in` (another assessment that
+confirmed it), `cvss`, `cve` and `evidence` (paths, comma-separated). Both carry `by` (the chat that wrote them) and
+`updated`. Other lines are kept. What the text says is up to the person; the workbench's `assessment` skill says what
+an assessment and a finding need to include (what was done and how, the result, how a finding was found and how it
+was confirmed or why it wasn't), not how to write it.
+
+| Tool | Does |
+|---|---|
+| `assessment_list` | The assessments, filtered by target, status or words in them. |
+| `assessment_get` | One assessment in full, with its findings. |
+| `assessment_write` | Starts an assessment or changes one (target, what was assessed, status, text). |
+| `finding_list` | The findings, filtered by severity, target or whether they were confirmed. |
+| `finding_add` | Records a finding. |
+| `finding_update` | Changes a finding, such as marking it confirmed in a later assessment. |
+
+The three that write are approved like any other file change, by the chat's permission mode. An assessment's or
+finding's target must be in scope; one that isn't is refused.
 
 **The scope check.** Before a shell command, a browser tool, an MCP tool or a web fetch runs, Leeway reads the host
 names, URLs, IPv4 addresses and ranges in its arguments and checks them against the engagement. The call is stopped,

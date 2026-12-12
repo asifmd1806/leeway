@@ -8,8 +8,9 @@
 // (store/files.ts) browses the session's files, `artifacts` (store/artifacts.ts) lists what the agent kept, `terminal`
 // (store/terminal.ts) opens terminals, `review` (store/compare.ts) is the Changes view a workbench can name, and
 // `library` (store/library.ts) and `experiments` (store/experiments.ts) are the paper library and the project's
-// experiments Research names, and `engagement` (store/security.ts) is the project's targets, scope and rules that
-// Security names. Workbench code never runs in the window.
+// experiments Research names, and `engagement` and `assessments` (store/security.ts) are the project's targets, scope
+// and rules, and the assessments and findings made on them, that Security names. Workbench code never runs in the
+// window.
 
 import { create } from "zustand";
 import { forget, load, save, type Kept } from "@/lib/persisted";
@@ -18,7 +19,7 @@ import type { Artifact, BrowserTab, Opened, PanelInfo, TerminalInfo, WorkbenchIn
 import { useArt } from "./artifacts";
 import { closeBrowser, onBrowserOpened, openBrowser, useBrowser, WAITING_TAB } from "./browser";
 import { loadExperiments, useXp, type Experiment } from "./experiments";
-import { loadEngagement } from "./security";
+import { loadAssessments, loadEngagement } from "./security";
 import { loadLibrary, useLib, type Paper } from "./library";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
@@ -370,7 +371,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement"];
+export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
@@ -392,6 +393,8 @@ export async function refreshPanels() {
   if (shows("experiments", "x:")) void loadExperiments();
   // The engagement: its view shows.
   if (shows("engagement")) void loadEngagement();
+  // The assessments: their view shows.
+  if (shows("assessments")) void loadAssessments();
   const t = activeTab();
   if (t?.kind === "diff") return refreshReview();
   const cur = shownPanels();

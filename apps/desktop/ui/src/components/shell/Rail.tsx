@@ -4,7 +4,9 @@ import {
   Beaker,
   BookOpen,
   CalendarClock,
+  ClipboardCheck,
   Contrast,
+  Crosshair,
   FileText,
   FlaskConical,
   FolderKanban,
@@ -66,6 +68,8 @@ const PANEL_ICONS: [RegExp, LucideIcon][] = [
   [/paper/, BookOpen],
   [/doc|note|read/, FileText],
   [/activ|log|event/, ActivityIcon],
+  [/engagement|scope/, Crosshair],
+  [/assess|finding/, ClipboardCheck],
 ];
 
 export function panelIcon(p: PanelInfo): LucideIcon {

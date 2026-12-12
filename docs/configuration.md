@@ -72,7 +72,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `compaction` | none (off) | Automatic compaction; see below. |
 | `mcp_servers` | none | MCP servers whose tools the model gets; see below. |
 | `mcp_mode` | `"tools"` | How MCP tools reach the model: `tools`, `code` (the `mcp` command in bash) or `both`; see below. |
-| `tool_search_threshold` | `0.45` | The lowest match score (0 to 1) a tool needs to be returned by tool search; see [Finding a tool](#finding-a-tool). |
+| `tool_search_threshold` | `0.4` | The lowest match score (0 to 1) a tool needs to be returned by tool search; see [Finding a tool](#finding-a-tool). |
 | `tool_search_model` | `"minishlab/potion-base-8M"` | The embedding model tool search matches meaning with: a Hugging Face model name, a folder, or `"off"` for words only. |
 | `memory` | `true` | Give the agent a memory folder that lasts across sessions; see below. |
 | `memory_dir` | `~/.leeway/memory` | Where the memory folder is, for chats outside a project. |
@@ -155,6 +155,10 @@ A remote server either takes credentials you give it, or a sign-in:
   `leeway mcp login NAME`, or press Sign in next to it under MCP servers in a project's settings in the desktop or
   web app.
   Your browser opens on the server's own sign-in page; nothing is asked for in Leeway itself.
+- **An API key, instead of a sign-in.** For a server that also takes keys (such as alphaXiv), `leeway mcp key NAME`
+  keeps one, read from standard input, or paste it under API key in the workbench's own section of Settings. It is
+  kept, encrypted, with the sign-ins and sent as `Authorization: Bearer`; a kept key is used ahead of a sign-in, and signing in
+  again forgets it.
 
 What Leeway does for a sign-in, following the [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization):
 it reads the server's protected resource metadata (from the `WWW-Authenticate` challenge, or the well-known
@@ -165,11 +169,11 @@ authorization code flow and PKCE (S256; a server that does not offer S256 is ref
 it falls back to `/authorize`, `/token` and `/register` at the server's own address. The redirect goes to
 `http://127.0.0.1:PORT/auth/callback` on this computer.
 
-Sign-ins are kept in `~/.leeway/auth/mcp.json`, readable only by you, keyed by the server's URL. Leeway sends the
+Sign-ins are kept in `~/.leeway/auth/mcp.json`, encrypted and readable only by you (see [security](security.md#where-keys-are-kept)), keyed by the server's URL. Leeway sends the
 access token only to that server, renews it with the refresh token before it runs out or when the server rejects
 it, and, if the server answers `403 insufficient_scope`, asks for the wider scope at the next sign-in.
 `leeway mcp logout NAME` (or Sign out in the app) revokes the tokens where the server supports revocation and
-forgets them.
+forgets them, along with any API key.
 
 `oauth` sets the sign-in by hand, for servers that need it; every field is optional:
 
@@ -224,7 +228,9 @@ the servers that didn't start or are disconnected. In code mode, `mcp search WOR
 
 A tool's score is 0.7 times how close its name and description are in meaning to the words (cosine similarity of
 embeddings) plus 0.3 times the share of the words found in them; only tools scoring at least
-`tool_search_threshold` are returned. The embeddings come from a small static model (Model2Vec, about 30 MB) that
+`tool_search_threshold` are returned. The default, 0.4, was set with `crates/leeway-mcp/tests/search_tuning.rs`: on 100 tools from
+popular MCP servers, 35 of 47 everyday requests found their tool and none of 16 requests that no tool fits returned
+one. Lower it to return more, at the cost of loose matches. The embeddings come from a small static model (Model2Vec, about 30 MB) that
 runs in Leeway itself, with no service and no GPU. It is downloaded from Hugging Face the first time a search needs
 it, at a fixed revision checked against its SHA-256, into `~/.leeway/models`; until then, or with
 `"tool_search_model": "off"`, matching is by words alone and results say so. `leeway tools model` downloads it now.

@@ -104,7 +104,7 @@ impl Scheduler {
                 last_beat = now();
             }
             if let Err(e) = self.tick(beat) {
-                eprintln!("leeway scheduler: {e:#}");
+                tracing::error!(target: "scheduler", "scheduler: {e:#}");
             }
             std::thread::sleep(TICK);
         }

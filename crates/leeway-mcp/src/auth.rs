@@ -7,7 +7,11 @@
 //!   with a loopback redirect, and keeps the registration.
 //! - `leeway mcp login NAME` runs the authorization code flow with PKCE (S256) in the browser, sends the `resource`
 //!   parameter (RFC 8707) naming the MCP server, checks `state` (and `iss` when given, RFC 9207), and keeps the tokens
-//!   in `~/.leeway/auth/mcp.json`, readable by its owner only, one entry per server address.
+//!   in `~/.leeway/auth/mcp.json`, encrypted (see `leeway_secrets`) and readable by its owner only, one entry per server
+//!   address.
+//! - Instead of signing in, the person can give an API key the server hands out (`leeway mcp key NAME`, or the
+//!   desktop app's settings). It is kept in the same file, sent as the Bearer token, and wins over a sign-in; signing
+//!   in again or signing out forgets it.
 //! - Each request carries `Authorization: Bearer …`; the access token is renewed with the refresh token as it runs
 //!   out, and once more when the server rejects it. `403 insufficient_scope` is remembered, so the next sign-in asks
 //!   for that scope.
@@ -15,7 +19,7 @@
 //! Servers from before this scheme (no resource metadata) are treated as their own authorization server, with
 //! `/authorize`, `/token` and `/register` as defaults, as the 2025-03-26 revision of the spec did.
 
-use leeway_providers::chatgpt::{pkce_challenge, random_token, wait_for_callback, write_private, FileLock};
+use leeway_providers::chatgpt::{pkce_challenge, random_token, wait_for_callback, FileLock};
 use leeway_providers::{http, sigv4};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -89,6 +93,9 @@ impl Entry {
 pub struct Store {
     #[serde(default)]
     pub servers: BTreeMap<String, Entry>,
+    /// API keys the person gave instead of signing in, by the server's address.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<String, String>,
 }
 
 pub fn default_path() -> PathBuf {
@@ -97,20 +104,52 @@ pub fn default_path() -> PathBuf {
 
 impl Store {
     pub fn load(path: &Path) -> Result<Store, String> {
-        match std::fs::read_to_string(path) {
-            Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{} is unreadable: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
-            Err(e) => Err(format!("could not read {}: {e}", path.display())),
+        match leeway_secrets::read(path)? {
+            Some(t) => serde_json::from_str(&t).map_err(|e| format!("{} is unreadable: {e}", path.display())),
+            None => Ok(Store::default()),
         }
     }
 
+    /// Write the file atomically and encrypted (see `leeway_secrets`), readable by its owner only.
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        write_private(path, &serde_json::to_string_pretty(self).map_err(|e| e.to_string())?)
+        leeway_secrets::write(path, &serde_json::to_string_pretty(self).map_err(|e| e.to_string())?)
     }
 
     pub fn get(&self, url: &str) -> Option<&Entry> {
         self.servers.get(&canonical_url(url))
     }
+
+    /// The API key kept for the server at `url`.
+    pub fn key(&self, url: &str) -> Option<&str> {
+        self.keys.get(&canonical_url(url)).map(String::as_str).filter(|k| !k.is_empty())
+    }
+
+    /// Whether requests to `url` carry credentials: an API key, or a sign-in's token.
+    pub fn signed_in(&self, url: &str) -> bool {
+        self.key(url).is_some() || self.get(url).is_some_and(Entry::signed_in)
+    }
+}
+
+/// Keep `key` as the API key for the server at `url`, or forget it (`None`). A key wins over a sign-in.
+pub fn set_api_key(url: &str, key: Option<&str>, path: &Path) -> Result<(), String> {
+    let resource = canonical_url(url);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+    }
+    let _lock = FileLock::take(lock_path(path))?;
+    let mut store = Store::load(path)?;
+    match key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(k) => {
+            if k.chars().any(|c| c.is_control() || c.is_whitespace()) {
+                return Err("an API key is one word, with no spaces".into());
+            }
+            store.keys.insert(resource, k.to_string());
+        }
+        None => {
+            store.keys.remove(&resource);
+        }
+    }
+    store.save(path)
 }
 
 fn lock_path(path: &Path) -> PathBuf {
@@ -603,6 +642,7 @@ pub fn login(
     apply_tokens(&mut e, &r)?;
     let _lock = FileLock::take(lock_path(path))?;
     let mut store = Store::load(path)?;
+    store.keys.remove(&resource);
     store.servers.insert(resource, e.clone());
     store.save(path)?;
     Ok(e)
@@ -614,8 +654,12 @@ pub fn logout(url: &str, settings: &OAuthSettings, path: &Path) -> Result<(bool,
     let resource = canonical_url(url);
     let _lock = FileLock::take(lock_path(path))?;
     let mut store = Store::load(path)?;
+    let had_key = store.keys.remove(&resource).is_some();
     let Some(e) = store.servers.remove(&resource) else {
-        return Ok((false, false));
+        if had_key {
+            store.save(path)?;
+        }
+        return Ok((had_key, false));
     };
     let mut revoked = false;
     if let Some(endpoint) = &e.revocation_endpoint {
@@ -698,6 +742,10 @@ impl OAuth {
             }
         }
         let store = Store::load(&self.path)?;
+        if let Some(k) = store.keys.get(&self.resource).filter(|k| !k.is_empty()) {
+            self.remember(k, 0);
+            return Ok(Some(k.clone()));
+        }
         let Some(e) = store.servers.get(&self.resource).filter(|e| e.signed_in()) else {
             return Ok(None);
         };
@@ -722,6 +770,14 @@ impl OAuth {
         }
         let _lock = FileLock::take(lock_path(&self.path))?;
         let mut store = Store::load(&self.path)?;
+        if let Some(k) = store.keys.get(&self.resource).filter(|k| !k.is_empty()) {
+            // A key changed by another process since this one read it is tried; the same key again is refused.
+            if k != rejected {
+                self.remember(k, 0);
+                return Ok(k.clone());
+            }
+            return Err(format!("{} refused its API key: give a new one, or sign in instead ({})", self.name, sign_in_hint(&self.name)));
+        }
         let Some(e) = store.servers.get_mut(&self.resource) else {
             return Err(format!("{} asks for sign-in: {}", self.name, sign_in_hint(&self.name)));
         };
@@ -787,6 +843,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_api_key_is_sent_instead_of_a_sign_in() {
+        // Saved keys are encrypted; a key in the environment keeps the test off the real keychain.
+        std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("mcp.json");
+        let url = "https://API.example.com/mcp/v1";
+        assert!(set_api_key(url, Some("two words"), &path).is_err());
+        set_api_key(url, Some("  k1 \n"), &path).unwrap();
+        let store = Store::load(&path).unwrap();
+        assert_eq!(store.key("https://api.example.com/mcp/v1"), Some("k1"));
+        assert!(store.signed_in(url) && store.get(url).is_none());
+        let o = OAuth::new("docs", url, OAuthSettings::default(), path.clone());
+        assert_eq!(o.token().unwrap().as_deref(), Some("k1"));
+        // The same key refused again is an error; a key changed meanwhile is tried.
+        assert!(o.renew("k1").unwrap_err().contains("refused its API key"));
+        set_api_key(url, Some("k2"), &path).unwrap();
+        assert_eq!(o.renew("k1").unwrap(), "k2");
+        // Signing out forgets the key.
+        assert_eq!(logout(url, &OAuthSettings::default(), &path).unwrap(), (true, false));
+        assert!(!Store::load(&path).unwrap().signed_in(url));
+        assert_eq!(logout(url, &OAuthSettings::default(), &path).unwrap(), (false, false));
+        set_api_key(url, Some("k3"), &path).unwrap();
+        set_api_key(url, None, &path).unwrap();
+        assert!(Store::load(&path).unwrap().keys.is_empty());
+    }
+
+    #[test]
     fn challenges_are_read() {
         let c = parse_challenge(
             r#"Bearer resource_metadata="https://a.example/.well-known/oauth-protected-resource", scope="read write""#,
@@ -831,6 +914,8 @@ mod tests {
 
     #[test]
     fn store_is_private() {
+        // Saved sign-ins are encrypted; a key in the environment keeps the test off the real keychain.
+        std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("auth/mcp.json");
         let mut s = Store::default();

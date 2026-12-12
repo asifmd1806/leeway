@@ -29,6 +29,7 @@ below print information, sign in, or start a server.
 | `--plugin <NAME>` | Enable a plugin, compiled in or from a plugin folder. Repeatable. `leeway plugins` lists them. |
 | `--no-project-files` | Leave out the project's `AGENTS.md`, project skills and project plugin folders. |
 | `--plain` | Use the line-by-line display instead of the full-screen one. |
+| `--debug` | Write debug lines to the [app log](sessions.md#the-app-log) too, not only info, warnings and errors. Works with any command. |
 | `-h`, `--help` | Print help. |
 | `-V`, `--version` | Print the version. |
 
@@ -81,7 +82,10 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway tools` | Lists every tool Leeway can reach (built in, plugins, workbenches and the tools of each MCP server), by where it comes from. |
 | `leeway tools search WORDS [--threshold N] [--limit N] [--all] [--json]` | Finds the tools that fit WORDS, by meaning and words, with a match score; prints "No tool found." and exits 1 when none scores `tool_search_threshold` or more. `--all` shows every tool's score. Names servers it couldn't reach. See [Finding a tool](configuration.md#finding-a-tool). |
 | `leeway tools model` | Downloads tool search's embedding model now. |
-| `leeway mcp logout NAME` | Signs out of the MCP server NAME: revokes its tokens where the server supports it and forgets them. |
+| `leeway mcp logout NAME` | Signs out of the MCP server NAME: revokes its tokens where the server supports it and forgets them, and forgets its API key. |
+| `leeway mcp key NAME` | Keeps an API key for the remote MCP server NAME instead of a sign-in, read from standard input (it asks for it when run in a terminal). See [Signing in to remote servers](configuration.md#signing-in-to-remote-servers). |
+| `leeway logs [-f] [--level LEVEL] [--from PART] [--session ID] [-n N] [--json]` | The [app log](sessions.md#the-app-log): what Leeway itself ran into, newest last. `-f` keeps printing new lines, `--level` shows that level and louder (default `info`), `--from` keeps one part (`mcp`, `scheduler`, `workbench`, `hook`, `ui`, `panic`), `--session` one session's lines. |
+| `leeway secrets [status\|list\|set NAME\|rm NAME\|use keychain\|passphrase\|file\|reset]` | The API keys saved in Leeway and where the key that encrypts them is kept. `list` shows each name with its last four characters; `set` reads the key without showing it, or from standard input. See [Where keys are kept](security.md#where-keys-are-kept). |
 | `leeway config` | The settings a new session here would get, as JSON, after `config.json` and flags are applied. |
 | `leeway login [SERVICE]` | Signs in with a ChatGPT account (the default service). `--status` shows who is signed in, `--new` adds another account, `--account EMAIL` signs one back in, `--no-browser` prints the address. For `aws`, `gcloud`, `azure`, `anthropic`, `google` or `copilot` it explains how that service signs in, or why Leeway doesn't offer it. See [Providers](providers.md#signing-in-with-an-account). |
 | `leeway logout` | Signs out of ChatGPT: revokes the sign-in and forgets its tokens. |

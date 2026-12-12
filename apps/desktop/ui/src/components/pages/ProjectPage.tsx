@@ -26,7 +26,6 @@ const has = (text: string | null | undefined, q: string) => (text || "").toLower
 export function ProjectPage({ p }: { p: Project }) {
   const [show, setShow] = useState<Show>("chats");
   const chats = useApp((s) => s.chats);
-  const sections = useApp((s) => s.sections);
   const [query, setQuery] = useState("");
   const [which, setWhich] = useState<Which>("active");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -51,7 +50,6 @@ export function ProjectPage({ p }: { p: Project }) {
     });
   const clear = () => setPicked(new Set());
   const ids = chosen.map((r) => r.id);
-  const section = sections.find((s) => s.id === p.section);
 
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
@@ -215,7 +213,7 @@ export function ProjectPage({ p }: { p: Project }) {
           )}
 
           <div className="flex min-w-0 flex-col gap-4 max-[900px]:order-first">
-            <Details p={p} section={section?.name} />
+            <Details p={p} />
             {p.workdir.kind !== "ssh" && (
               <ContextCard p={p} />
             )}
@@ -317,7 +315,7 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
 }
 
 // The details panel: where the project's sessions start, where its code lives, and the rest of its settings.
-function Details({ p, section }: { p: Project; section?: string }) {
+function Details({ p }: { p: Project }) {
   const wd = folderLabel(p.workdir);
   return (
     <aside aria-label="Project details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5">
@@ -344,9 +342,6 @@ function Details({ p, section }: { p: Project; section?: string }) {
         ) : (
           <span className="text-[13px] text-text-3">None</span>
         )}
-      </Detail>
-      <Detail label="Section">
-        <span className="text-[13px]">{section || <span className="text-text-3">None</span>}</span>
       </Detail>
       <Detail label="Workbench">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>

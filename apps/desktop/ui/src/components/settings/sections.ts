@@ -2,6 +2,8 @@
 // has open (so Default model can send you to a provider's page).
 import { Cpu, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
+import { invoke } from "@/lib/transport";
+import type { Catalog } from "@/lib/types";
 import type { SettingsPane } from "@/store/app";
 
 export interface SectionInfo {
@@ -52,3 +54,25 @@ export const useProviderPage = create<ProviderPageState>(() => ({ provider: null
 
 // Back to the list of providers.
 export const resetProviderPage = () => useProviderPage.setState({ provider: null, adding: false, form: null });
+
+// Every installed workbench that has settings of its own (an MCP server to sign in to) gets a section under
+// Extensions, below Workbenches. Settings > Workbenches only installs and uninstalls them.
+export interface WorkbenchSection {
+  name: string;
+  title: string;
+}
+
+export const useWorkbenchSections = create<{ items: WorkbenchSection[] }>(() => ({ items: [] }));
+
+export async function refreshWorkbenchSections() {
+  try {
+    const c = await invoke<Catalog>("list_workbenches");
+    const items = c.workbenches.filter((r) => r.installed && !!r.mcp_servers?.length).map((r) => ({ name: r.name, title: r.title || r.name }));
+    useWorkbenchSections.setState({ items });
+  } catch {
+    // keep the sections already listed
+  }
+}
+
+export const workbenchPane = (name: string): SettingsPane => `wb:${name}`;
+export const paneWorkbench = (pane: SettingsPane) => (pane.startsWith("wb:") ? pane.slice(3) : null);

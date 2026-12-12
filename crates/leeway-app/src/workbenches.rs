@@ -11,13 +11,17 @@ pub use leeway_workbench::{Info, Installed};
 
 /// Every workbench that ships with Leeway.
 pub fn builtins() -> Vec<Arc<dyn Workbench>> {
-    vec![Arc::new(leeway_workbench_dev::Dev), Arc::new(leeway_workbench_protein::Protein)]
+    vec![Arc::new(leeway_workbench_dev::Dev), Arc::new(leeway_workbench_research::Research)]
 }
+
+/// Workbenches put aside for now. Protein's crate stays in `workbenches/protein`; it isn't offered, and an installed
+/// copy is left on disk but not used.
+pub const PAUSED: &[&str] = &["protein"];
 
 /// The catalog of installed and shipped workbenches.
 pub fn catalog() -> &'static Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| Catalog::new(builtins()))
+    CATALOG.get_or_init(|| Catalog::new(builtins()).paused(PAUSED))
 }
 
 /// Settings' list: what is installed, then what ships with Leeway and is not installed.
@@ -33,8 +37,10 @@ mod tests {
     fn every_builtin_offers_something() {
         for w in builtins() {
             let info = leeway_workbench::info_of(w.as_ref());
-            assert!(!info.panels.is_empty() && !info.starters.is_empty() && !info.tools.is_empty(), "{}", info.name);
+            let offers = !info.tools.is_empty() || !w.mcp_servers(std::path::Path::new(".")).is_empty();
+            assert!(!info.panels.is_empty() && !info.starters.is_empty() && offers, "{}", info.name);
             assert!(!w.files().is_empty(), "{}", info.name);
+            assert!(!PAUSED.contains(&info.name.as_str()), "{}", info.name);
         }
     }
 }

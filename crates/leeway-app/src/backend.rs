@@ -88,12 +88,13 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
         if purpose == Use::Session && !servers.is_empty() {
             let c = leeway_mcp::connect(&servers, cwd);
             if let Err(e) = c.register(&mut r, &config.mcp_mode) {
-                eprintln!("leeway: {e}");
+                tracing::warn!(target: "mcp", "{e}");
             }
             leeway_mcp::search::add_search_tool(&mut r, Some(&c), config);
             if !c.failures.is_empty() {
-                let failed: Vec<String> = c.failures.iter().map(|f| format!("{}: {}", f.server, f.error)).collect();
-                eprintln!("leeway: MCP servers that did not start: {}", failed.join("; "));
+                for f in &c.failures {
+                    tracing::warn!(target: "mcp", server = %f.server, "MCP server {} did not start: {}", f.server, f.error);
+                }
             }
         }
         Ok(r)
@@ -204,6 +205,10 @@ pub struct AppInfo {
     pub plugins: Vec<PluginInfo>,
     /// Status of every key the app knows about: `saved`, `environment` or `missing`.
     pub keys: BTreeMap<String, &'static str>,
+    /// Where saved keys and sign-ins are kept, and why they can't be read if they can't.
+    pub secrets: leeway_secrets::Status,
+    /// The folder the app log's files are in.
+    pub logs_dir: String,
     /// The ChatGPT account, for the `chatgpt` provider.
     pub chatgpt: AccountInfo,
     /// The MCP servers a new session would use, and whether each is signed in.
@@ -228,6 +233,9 @@ pub struct McpServerInfo {
     /// Whether the server takes a sign-in (a remote server without credentials of its own).
     pub signs_in: bool,
     pub signed_in: bool,
+    /// It has an API key, given instead of a sign-in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub api_key: bool,
     /// A sign-in for this server is waiting in the browser.
     pub signing_in: bool,
     /// How an open session's connection to the server is doing (none when no open session uses it).
@@ -585,6 +593,19 @@ pub struct Backend {
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
 /// Whether `provider` was set up in Leeway itself: its own key saved in Leeway's key store, or, for a plan, signed in.
 /// The bare Chat Completions provider shares OpenAI's key, so that key adds only OpenAI.
+/// Encrypt the credentials files an older version left in the clear. Where there's no place for the key yet (no
+/// keychain, nothing picked), they stay as they are and are still read, and Settings asks where to keep them.
+pub fn migrate_secrets() {
+    match leeway_secrets::Vault::here().migrate() {
+        Ok(moved) if !moved.is_empty() => {
+            let names: Vec<String> = moved.iter().map(|p| p.display().to_string()).collect();
+            tracing::info!(target: "secrets", "encrypted the saved keys and sign-ins in {}", names.join(", "));
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(target: "secrets", "saved keys are still unencrypted: {e}"),
+    }
+}
+
 fn set_up_here(probe: &Registry, keys: &KeyStore, provider: &str, signed_in: bool) -> bool {
     if auth_of(probe, provider) == "account" {
         return signed_in;
@@ -658,7 +679,7 @@ pub fn market_plugins(config: &Config) -> Vec<leeway_market::MarketPlugin> {
     for p in leeway_market::Store::default().for_session(&config.project_plugins) {
         match p {
             Ok(p) => out.push(p),
-            Err(e) => eprintln!("leeway: {e}; the session goes on without it"),
+            Err(e) => tracing::warn!(target: "backend", "{e}; the session goes on without it"),
         }
     }
     out
@@ -681,7 +702,8 @@ fn mcp_info(servers: &serde_json::Map<String, Value>, signing_in: Option<&str>) 
             McpServerInfo {
                 name: name.clone(),
                 signs_in: target.is_some(),
-                signed_in: target.as_ref().and_then(|(u, _)| store.get(u)).is_some_and(|e| e.signed_in()),
+                signed_in: target.as_ref().is_some_and(|(u, _)| store.signed_in(u)),
+                api_key: target.as_ref().is_some_and(|(u, _)| store.key(u).is_some()),
                 signing_in: signing_in == Some(name.as_str()),
                 connection: health.iter().find(|h| &h.server == name).cloned(),
             }
@@ -745,6 +767,7 @@ impl Backend {
     /// A backend whose sessions use `registry`, offering `plugins` in the Settings panel. API keys saved in the app
     /// are handed to the providers now.
     pub fn new(registry: BaseRegistry, plugins: Vec<PluginInfo>, sink: Sink) -> Backend {
+        migrate_secrets();
         let keys = KeyStore::load(&home());
         keys.apply();
         let settings = DesktopSettings::load(&home()).normalized();
@@ -892,6 +915,14 @@ impl Backend {
                 all
             },
             keys: key_status,
+            secrets: {
+                let mut st = leeway_secrets::Vault::here().status();
+                if st.problem.is_none() {
+                    st.problem = keys.problem.clone();
+                }
+                st
+            },
+            logs_dir: leeway_log::dir().display().to_string(),
             chatgpt: account_info(self.signing_in.load(Ordering::SeqCst)),
             mcp: mcp_info(&mcp_servers(&cfg, &cwd), self.mcp_signing_in.lock().map_err(err)?.as_deref()),
             sandbox: SandboxInfo {
@@ -904,6 +935,20 @@ impl Backend {
     }
 
     /// Save the Settings panel. `keys` maps a key's variable name to a new key; an empty value removes the saved key.
+    /// Keep the key to saved keys and sign-ins somewhere else: `keychain` or `file` (a passphrase can only be typed
+    /// in a terminal, `leeway secrets use passphrase`). Every saved key is written again with the new key.
+    pub fn use_key_store(&self, mode: &str) -> Res<AppInfo> {
+        let mode = match leeway_secrets::Mode::parse(mode) {
+            Some(m @ (leeway_secrets::Mode::Keychain | leeway_secrets::Mode::File)) => m,
+            _ => return Err(err(format!("can't keep keys in {mode:?} from the app"))),
+        };
+        leeway_secrets::Vault::here().use_mode(mode, None).map_err(err)?;
+        let keys = KeyStore::load(&home());
+        keys.apply();
+        *self.keys.lock().map_err(err)? = keys;
+        self.app_info()
+    }
+
     pub fn save_settings(&self, settings: DesktopSettings, keys: BTreeMap<String, String>) -> Res<AppInfo> {
         let mut s = settings.normalized();
         if s.last_workdir.is_none() {
@@ -937,6 +982,7 @@ impl Backend {
             }
         }
         s.save(&home()).map_err(err)?;
+        leeway_log::set_keep_days(s.logs.keep_days);
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
@@ -1514,6 +1560,18 @@ impl Backend {
             return Err(format!("{path} is not one of {}'s folders", p.name));
         }
         crate::reveal::open(&want)
+    }
+
+    /// Something the window ran into (a component that crashed, a command that failed), for the app log.
+    pub fn log_from_ui(&self, level: &str, message: &str, place: Option<&str>) {
+        let message: String = message.chars().take(4000).collect();
+        let place = place.unwrap_or("").chars().take(200).collect::<String>();
+        match level {
+            "error" => tracing::error!(target: "ui", place = %place, "{message}"),
+            "warn" => tracing::warn!(target: "ui", place = %place, "{message}"),
+            "debug" => tracing::debug!(target: "ui", place = %place, "{message}"),
+            _ => tracing::info!(target: "ui", place = %place, "{message}"),
+        }
     }
 
     /// The open session's folders: its working folder, then its source folders. The review panel reads only these.
@@ -2606,7 +2664,79 @@ impl Backend {
     }
 
     fn mcp_login_in(&self, name: &str, project: Option<&str>) -> Res<Option<String>> {
-        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &self.mcp_entry(name, project)?)?;
+        self.mcp_login_entry(name, &self.mcp_entry(name, project)?)
+    }
+
+    /// The installed workbench `workbench`'s MCP server `name`: its entry, and where to sign in to it.
+    fn workbench_mcp_entry(&self, workbench: &str, name: &str) -> Res<(Value, String, leeway_mcp::auth::OAuthSettings)> {
+        let w = catalog().find(workbench).ok_or_else(|| format!("no workbench called {workbench} is installed"))?.map_err(|e| format!("{e:#}"))?;
+        let entry = w.mcp_servers().get(name).cloned().ok_or_else(|| format!("{workbench} has no MCP server {name:?}"))?;
+        let (url, settings) = leeway_mcp::auth::sign_in_target(name, &entry)?;
+        Ok((entry, url, settings))
+    }
+
+    /// An installed workbench's own settings section: `list {workbench}` (its MCP servers, each with its address,
+    /// whether it is signed in or has an API key), `login {workbench, name}` (sign in in the browser; returns the
+    /// address to open), `logout {workbench, name}` (forget the sign-in and the key) and `key {workbench, name, key}`
+    /// (keep an API key instead of a sign-in; an empty key forgets it). Each server's row carries its `title` and, when
+    /// the workbench gives one, `api_key_url`, the server's own page on getting a key; `key_page {workbench, name}`
+    /// opens that page in the browser.
+    pub fn workbench_settings(&self, action: &str, args: Value) -> Res<Value> {
+        let s = |k: &str| -> Res<String> {
+            args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+        };
+        let wb = s("workbench")?;
+        let path = leeway_mcp::auth_path();
+        match action {
+            "list" => {}
+            "key_page" => {
+                let name = s("name")?;
+                let (entry, ..) = self.workbench_mcp_entry(&wb, &name)?;
+                let url = entry.get("api_key_url").and_then(Value::as_str).filter(|u| u.starts_with("https://")).ok_or_else(|| format!("{name} has no page about API keys"))?;
+                return Ok(json!({"url": url, "opened": open_url(url)}));
+            }
+            "login" => {
+                let name = s("name")?;
+                let (entry, ..) = self.workbench_mcp_entry(&wb, &name)?;
+                return serde_json::to_value(self.mcp_login_entry(&name, &entry)?).map_err(err);
+            }
+            "logout" => {
+                let name = s("name")?;
+                let (_, url, settings) = self.workbench_mcp_entry(&wb, &name)?;
+                leeway_mcp::auth::logout(&url, &settings, &path)?;
+            }
+            "key" => {
+                let name = s("name")?;
+                let (_, url, _) = self.workbench_mcp_entry(&wb, &name)?;
+                let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+                leeway_mcp::auth::set_api_key(&url, Some(key).filter(|k| !k.trim().is_empty()), &path)?;
+            }
+            other => return Err(format!("unknown workbench settings action {other}")),
+        }
+        let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
+        let servers = w.mcp_servers();
+        let infos = mcp_info(&servers, self.mcp_signing_in.lock().map_err(err)?.as_deref());
+        let mcp: Vec<Value> = infos
+            .into_iter()
+            .filter_map(|i| {
+                let entry = servers.get(&i.name)?;
+                let url = entry.get("url").and_then(Value::as_str).map(str::to_string);
+                let title = entry.get("title").and_then(Value::as_str).unwrap_or(&i.name).to_string();
+                let mut row = serde_json::to_value(&i).ok()?;
+                row["url"] = json!(url);
+                row["title"] = json!(title);
+                if let Some(k) = entry.get("api_key_url").and_then(Value::as_str).filter(|u| u.starts_with("https://")) {
+                    row["api_key_url"] = json!(k);
+                }
+                Some(row)
+            })
+            .collect();
+        let a = w.about();
+        Ok(json!({"name": a.name, "title": a.title, "mcp": mcp}))
+    }
+
+    fn mcp_login_entry(&self, name: &str, entry: &Value) -> Res<Option<String>> {
+        let (url, settings) = leeway_mcp::auth::sign_in_target(name, entry)?;
         {
             let mut busy = self.mcp_signing_in.lock().map_err(err)?;
             if let Some(other) = busy.as_ref() {
@@ -3088,6 +3218,25 @@ impl Backend {
                 let a: Save = arg(&args)?;
                 out(self.save_settings(a.settings, a.keys)?)
             }
+            "use_key_store" => {
+                #[derive(Deserialize)]
+                struct Use {
+                    mode: String,
+                }
+                let a: Use = arg(&args)?;
+                out(self.use_key_store(&a.mode)?)
+            }
+            "log_message" => {
+                #[derive(Deserialize)]
+                struct Log {
+                    level: String,
+                    message: String,
+                    place: Option<String>,
+                }
+                let a: Log = arg(&args)?;
+                self.log_from_ui(&a.level, &a.message, a.place.as_deref());
+                out(())
+            }
             "list_sessions" => out(self.query_sessions(arg(&args)?)),
             "new_session" => {
                 let a: Dir = arg(&args)?;
@@ -3185,6 +3334,16 @@ impl Backend {
             }
             "uninstall_workbench" => out(self.uninstall_workbench(&arg::<Name>(&args)?.name)?),
             "session_workbenches" => out(self.session_workbench_list()?),
+            "workbench_settings" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.workbench_settings(&a.action, a.args)
+            }
             "project_mcp" => {
                 #[derive(Deserialize)]
                 struct A {

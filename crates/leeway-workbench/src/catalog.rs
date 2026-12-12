@@ -30,6 +30,8 @@ pub fn root() -> PathBuf {
 #[derive(Clone, Default)]
 pub struct Catalog {
     builtins: Vec<Arc<dyn Workbench>>,
+    /// Workbenches that are put aside for now: not offered, and an installed copy is left alone and unused.
+    paused: Vec<String>,
 }
 
 /// A workbench as Settings lists it.
@@ -56,7 +58,18 @@ pub struct List {
 
 impl Catalog {
     pub fn new(builtins: Vec<Arc<dyn Workbench>>) -> Catalog {
-        Catalog { builtins }
+        Catalog { builtins, paused: vec![] }
+    }
+
+    /// Put the workbenches `names` aside: Settings doesn't list them, projects can't pick them, and an installed
+    /// copy's folder is kept but not used (its sessions go on without it).
+    pub fn paused(mut self, names: &[&str]) -> Catalog {
+        self.paused = names.iter().map(|n| n.to_string()).collect();
+        self
+    }
+
+    pub fn is_paused(&self, name: &str) -> bool {
+        self.paused.iter().any(|p| p == name)
     }
 
     pub fn builtins(&self) -> &[Arc<dyn Workbench>] {
@@ -81,6 +94,9 @@ impl Catalog {
     /// The workbench installed in folder `dir`, or None when the folder holds none.
     fn load(&self, dir: &Path) -> Option<anyhow::Result<Installed>> {
         let folder = dir.file_name()?.to_string_lossy().to_string();
+        if self.is_paused(&folder) {
+            return None;
+        }
         if let Some(w) = self.builtin(&folder) {
             return Some(sync(w, dir).map(|()| Installed::new(w.clone(), dir.to_path_buf(), true)));
         }
@@ -124,8 +140,8 @@ impl Catalog {
         for name in self.active(config) {
             match self.find(&name) {
                 Some(Ok(w)) => out.push(w),
-                Some(Err(e)) => eprintln!("leeway: workbench {name}: {e:#}"),
-                None => eprintln!("leeway: workbench {name} is not installed; the session goes on without it"),
+                Some(Err(e)) => tracing::warn!(target: "workbench", workbench = %name, "workbench {name}: {e:#}"),
+                None => tracing::warn!(target: "workbench", workbench = %name, "workbench {name} is not installed; the session goes on without it"),
             }
         }
         out
@@ -158,7 +174,7 @@ impl Catalog {
         if !valid_name(&name) {
             anyhow::bail!("{name:?} is not a workbench name (letters, digits, _ or -)");
         }
-        if self.builtin(&name).is_some() {
+        if self.builtin(&name).is_some() || self.is_paused(&name) {
             anyhow::bail!("{name} is the name of a workbench that ships with Leeway; give yours another name");
         }
         let dest = root().join(&name);

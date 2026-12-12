@@ -276,18 +276,22 @@ files they list.
 
 ## Workbenches
 
-**Settings > Workbenches** lists the [workbenches](workbenches.md) that ship with Leeway (Dev and Protein) and any
+**Settings > Workbenches** lists the [workbenches](workbenches.md) that ship with Leeway (Dev and Research) and any
 you have installed, one line each. None is installed until you install it. Install and Uninstall are on each line;
 `leeway workbench install ./folder` installs your own. Installing one turns it on nowhere: a project picks one installed workbench, or none, in
 its New project dialog (**Workbench**), and the project's sessions get it. The pick can't be changed later: the Edit
 dialog and the project page only show it. A chat with no project gets no workbench, so none of a workbench's tools,
 skills or instructions.
 
+Each installed workbench that ships an MCP server gets its own section in Settings, under Workbenches. **Settings >
+Research** has alphaXiv's **API key** (Save, or Remove once one is kept), with a link to alphaXiv's page on getting
+one. The key serves every project that picks Research.
+
 The side panel button at the right of the title bar shows or hides the side panel on the right of the session. Every
 session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down
 the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file)
-and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Protein's
-Structure and Jobs. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
+and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Research's
+Library, Experiments and Papers. The maximise button in the panel's bar hides the chat so the panel fills the window. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
 own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when the panel opens, after each tool call
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
 that session so the workbench shows at once; sessions with messages keep what they started with.
@@ -296,6 +300,14 @@ Dev's **Changes** view shows the uncommitted changes, all the changes against th
 with the changed files beside the diff: a click shows one file's diff, a double click every file's one after another.
 Its menus hold the file list's place, side by side, word wrap, hide whitespace, group by folder and highlight changed
 words. See [The `review` view](workbenches.md#review).
+
+## Logs
+
+**Settings > Session > Logs and telemetry** turns session traces on or off (off until you turn them on) and sets how
+many days of [app log](sessions.md#the-app-log) files are kept, in `~/.leeway/logs`. The log is kept at info; start
+the app with `--debug` for debug lines too.
+Since the desktop app has no terminal, what it runs into (an MCP server that didn't start, a crash, an error in the
+window itself) is kept there.
 
 ## Plugins
 
@@ -652,10 +664,10 @@ Settings made in the app are kept in `~/.leeway/desktop.json`. The model setting
 `~/.leeway/config.json`, the way flags do in the CLI. A resumed session keeps the settings it was started with, and
 the model picked for it in the message box.
 
-An API key entered in the app is saved in `~/.leeway/desktop-keys.json`, readable only by your user, under the name
+An API key entered in the app is saved, encrypted, in `~/.leeway/desktop-keys.json` (see [security](security.md#where-keys-are-kept)), under the name
 of the variable it stands for (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or the one set in "Key variable"). The app
 hands keys to the providers in memory and never puts them in the environment, so commands the model runs can't
-read them. A key already set in the environment works too, and the Settings panel says where each key comes from.
+read them. A key already set in the environment works too, and the Settings panel says where each key comes from. A saved key wins over the environment's.
 
 ## How it's built
 

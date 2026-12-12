@@ -21,10 +21,13 @@ pub enum ViewKind {
     Library,
     /// The project's experiments (the Research workbench's), which the app fills itself.
     Experiments,
+    /// The project's engagement: targets, scope and rules of engagement (the Security workbench's), which the app
+    /// fills itself.
+    Engagement,
 }
 
 impl ViewKind {
-    pub const ALL: [ViewKind; 6] = [ViewKind::List, ViewKind::Markdown, ViewKind::Structure, ViewKind::Review, ViewKind::Library, ViewKind::Experiments];
+    pub const ALL: [ViewKind; 7] = [ViewKind::List, ViewKind::Markdown, ViewKind::Structure, ViewKind::Review, ViewKind::Library, ViewKind::Experiments, ViewKind::Engagement];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -34,6 +37,7 @@ impl ViewKind {
             ViewKind::Review => "review",
             ViewKind::Library => "library",
             ViewKind::Experiments => "experiments",
+            ViewKind::Engagement => "engagement",
         }
     }
 
@@ -44,7 +48,7 @@ impl ViewKind {
     /// Views the app fills from its own commands, so their panels have no data to give. (Files and terminals are
     /// not views a workbench names: every session's panel has them.)
     pub fn app_drawn(self) -> bool {
-        matches!(self, ViewKind::Review | ViewKind::Library | ViewKind::Experiments)
+        matches!(self, ViewKind::Review | ViewKind::Library | ViewKind::Experiments | ViewKind::Engagement)
     }
 }
 

@@ -90,7 +90,7 @@ export function Severity({ s, label = true }: { s: string; label?: boolean }) {
 }
 
 // Done fills the dot, in progress half fills it, anything else (planned) is a dashed ring.
-function Dot({ status }: { status: string }) {
+export function Dot({ status }: { status: string }) {
   const s = status.toLowerCase();
   return (
     <span
@@ -110,7 +110,7 @@ const Status = ({ status }: { status: string }) => (
   </span>
 );
 
-function Verified({ v }: { v: string }) {
+export function Verified({ v }: { v: string }) {
   const sure = v.toLowerCase() === "confirmed";
   return (
     <span

@@ -14,7 +14,7 @@ import { ago } from "@/lib/format";
 import { fillInput, useApp } from "@/store/app";
 import { loadReport, loadReports, updateReport, useRep, type Report, type ReportBrief } from "@/store/security";
 import { toast } from "@/store/toast";
-import { Severity } from "./AssessmentsView";
+import { Dot, Severity, Verified } from "./AssessmentsView";
 
 // The width at which the list and the open report sit side by side.
 const WIDE = "@[680px]/rp";
@@ -125,23 +125,28 @@ function Page({ brief, onBack }: { brief: ReportBrief; onBack: () => void }) {
       setBusy(false);
     }
   };
+  // The bar's line, and a shorter one for a narrow panel.
   const line = !live ? "No live parts" : old ? `${plural(old, "live part")} out of date` : `${plural(live, "live part")}, up to date`;
+  const short = !live ? "No live parts" : old ? `${old} out of date` : "Up to date";
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b border-border bg-surface px-3 py-1.5 text-[12.5px] text-text-2">
+      <div className="@container/bar flex items-center gap-2 border-b border-border bg-surface px-3 py-1.5 text-[12.5px] text-text-2">
         <Tip label="All reports">
           <Button variant="ghost" size="act" aria-label="All reports" className={`${WIDE}:hidden`} onClick={onBack}>
             <ArrowLeft />
           </Button>
         </Tip>
-        <Layers className="size-3.5 shrink-0 text-text-3" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">
-          {line} · {ago(r.updated)}
+        <Layers className="hidden size-3.5 shrink-0 text-text-3 @[420px]/bar:block" aria-hidden />
+        <span className="min-w-0 flex-1 truncate" title={`${line} · edited ${ago(r.updated)}`}>
+          <span className="@[420px]/bar:hidden">{short}</span>
+          <span className="hidden @[420px]/bar:inline">
+            {line} · {ago(r.updated)}
+          </span>
         </span>
         {chat && (
           <Tip label="Ask about this report">
-            <Button variant="ghost" size="act" aria-label="Ask about this report" onClick={() => fillInput(`About the report "${r.title}" (${r.id}): `)}>
+            <Button variant="ghost" size="act" aria-label="Ask about this report" className="hidden @[360px]/bar:inline-flex" onClick={() => fillInput(`About the report "${r.title}" (${r.id}): `)}>
               <MessageSquare />
             </Button>
           </Tip>
@@ -184,7 +189,15 @@ function Block({ b, report }: { b: CanvasBlock; report: Report }) {
           {old && <span className={cn("whitespace-nowrap text-[11.5px] text-text-3", !b.title && "ml-auto")}>Out of date</span>}
         </div>
       )}
-      {live?.part === "counts" && b.type === "facts" ? <Counts b={b} /> : <BlockBody b={b} />}
+      {live?.part === "counts" && b.type === "facts" ? (
+        <Counts b={b} />
+      ) : live?.part === "findings" && b.type === "table" ? (
+        <FindingRows b={b} />
+      ) : live?.part === "assessments" && b.type === "table" ? (
+        <AssessmentRows b={b} />
+      ) : (
+        <BlockBody b={b} />
+      )}
     </section>
   );
 }
@@ -210,3 +223,68 @@ function Counts({ b }: { b: CanvasBlock }) {
     </div>
   );
 }
+
+// A live findings or assessments table as rows that wrap, so a narrow page keeps every word: the id and the title on
+// one line, the rest under it. The cells are read by their column's name.
+const cell = (b: CanvasBlock, row: string[], name: string) => {
+  const i = (b.columns || []).indexOf(name);
+  const v = i < 0 ? "" : row[i] || "";
+  return v === "–" ? "" : v;
+};
+
+const Rows = ({ children }: { children: ReactNode }) => <ul className="m-0 flex list-none flex-col p-0">{children}</ul>;
+
+function Row({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <li className="flex flex-col gap-1 border-t border-border py-2 first:border-t-0 first:pt-0">
+      <span className="flex items-baseline gap-2 text-[13.5px] leading-snug">
+        <span className="shrink-0 font-mono text-[12px] text-text-3">{id}</span>
+        <span className="min-w-0 font-medium text-text">{title}</span>
+      </span>
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-2">{children}</span>
+    </li>
+  );
+}
+
+function FindingRows({ b }: { b: CanvasBlock }) {
+  const rows = b.rows || [];
+  if (!rows.length) return <p className="m-0 text-[13px] text-text-3">No findings.</p>;
+  return (
+    <Rows>
+      {rows.map((row, i) => {
+        const c = (n: string) => cell(b, row, n);
+        return (
+          <Row key={c("ID") || i} id={c("ID")} title={c("Finding")}>
+            <Severity s={c("Severity")} />
+            {c("Target") && <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{c("Target")}</span>}
+            <Verified v={c("Verified")} />
+            {c("Assessments") && <span className="text-text-3">{c("Assessments")}</span>}
+          </Row>
+        );
+      })}
+    </Rows>
+  );
+}
+
+function AssessmentRows({ b }: { b: CanvasBlock }) {
+  const rows = b.rows || [];
+  if (!rows.length) return <p className="m-0 text-[13px] text-text-3">No assessments.</p>;
+  return (
+    <Rows>
+      {rows.map((row, i) => {
+        const c = (n: string) => cell(b, row, n);
+        return (
+          <Row key={c("ID") || i} id={c("ID")} title={c("Assessed")}>
+            {c("Target") && <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{c("Target")}</span>}
+            <span className="inline-flex items-center gap-1.5">
+              <Dot status={c("Status")} />
+              {c("Status") || "No status"}
+            </span>
+            {c("Findings") && <span className="text-text-3">Findings: {c("Findings")}</span>}
+          </Row>
+        );
+      })}
+    </Rows>
+  );
+}
+

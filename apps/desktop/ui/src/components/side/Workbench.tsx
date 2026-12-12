@@ -41,6 +41,8 @@ import { FilesView, FileView } from "./files/FilesView";
 import { ArtifactsView, ArtifactView, kindIcon } from "./Artifacts";
 import { SchedulesView } from "./Schedules";
 import { PanelFrame } from "./SidePanel";
+import { ExperimentPage } from "@/components/research/ExperimentPage";
+import { ExperimentsView } from "@/components/research/ExperimentsView";
 import { LibraryView } from "@/components/research/LibraryView";
 import { PaperView } from "@/components/research/PaperView";
 import { Select } from "@/components/ui/select";
@@ -86,6 +88,8 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
       return <LayoutPanelLeft />;
     case "library":
       return <Library />;
+    case "experiments":
+      return <Beaker />;
   }
   const id = p?.id || "";
   if (/change|diff/.test(id)) return <GitCompareArrows />;
@@ -126,6 +130,8 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
       return { icon: <Globe />, label: t.tab ? pageName(t.tab) : "New tab", tip: t.tab?.url || "New tab" };
     case "paper":
       return { icon: <FileText />, label: t.paper.title, tip: t.paper.title };
+    case "experiment":
+      return { icon: <Beaker />, label: t.exp.title, tip: t.exp.title };
   }
 }
 
@@ -215,7 +221,7 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
       role="tablist"
       aria-label="Open views"
       className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-      // Tabs keep their names whole and the row scrolls when they don't fit; a mouse wheel scrolls it sideways.
+      // The row scrolls when the tabs don't fit even shortened; a mouse wheel scrolls it sideways.
       onWheel={(e) => {
         const el = e.currentTarget;
         if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
@@ -238,8 +244,10 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
               onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
               className={cn(
-                "group/tab relative flex h-7 max-w-[160px] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
-                on ? "bg-surface-2 pr-1 text-text" : look.dirty ? "pr-1" : "pr-2",
+                "group/tab relative flex h-7 max-w-[160px] cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+                // The shown tab keeps its name whole; the others give way first, down to a few letters and an
+                // ellipsis, before the row has to scroll.
+                on ? "shrink-0 bg-surface-2 pr-1 text-text" : cn("min-w-[84px] shrink", look.dirty ? "pr-1" : "pr-2"),
               )}
             >
               {look.icon}
@@ -306,7 +314,7 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
   return (
     <nav aria-label="Views" className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border py-2">
       {kinds.map((k, i) => {
-        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "browser" ? k.view === "browser" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : active.kind === "paper" ? k.view === "library" : k.view === "files");
+        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "browser" ? k.view === "browser" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : active.kind === "paper" ? k.view === "library" : active.kind === "experiment" ? k.view === "experiments" : k.view === "files");
         const newBench = i > 0 && kinds[i - 1].workbench.name !== k.workbench.name;
         const label = k.view === "terminal" ? "Terminal" : k.title;
         return (
@@ -376,6 +384,8 @@ function TabBody({ tab }: { tab: Tab }) {
       return <BrowserView tab={tab.tab} />;
     case "paper":
       return <PaperView paper={tab.paper} />;
+    case "experiment":
+      return <ExperimentPage x={tab.exp} />;
     case "panel":
       return <ViewBody kind={tab.view} />;
   }
@@ -389,12 +399,12 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library") {
+  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments") {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {note}
         <div className="min-h-0 flex-1">
-          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : <ChangesView />}
+          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : kind.view === "library" ? <LibraryView /> : kind.view === "experiments" ? <ExperimentsView /> : <ChangesView />}
         </div>
       </div>
     );

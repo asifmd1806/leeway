@@ -444,7 +444,7 @@ fn content(b: &Value) -> Value {
 
 /// Put a block cleaned by [`clean`] on the page as `id`: version 1 when new, else one more than `old`'s when it
 /// changed.
-fn finish(mut b: Map<String, Value>, id: String, old: Option<&Value>) -> Value {
+fn finish(mut b: Map<String, Value>, id: String, old: Option<&Value>, by: &str) -> Value {
     let mut out = Map::new();
     out.insert("id".into(), json!(id));
     let fresh = Value::Object(b.clone());
@@ -455,7 +455,7 @@ fn finish(mut b: Map<String, Value>, id: String, old: Option<&Value>) -> Value {
     };
     out.append(&mut b);
     out.insert("v".into(), json!(v));
-    out.insert("by".into(), json!(AGENT));
+    out.insert("by".into(), json!(by));
     Value::Object(out)
 }
 
@@ -480,7 +480,7 @@ fn place(page: &Page, op: &Value) -> Result<usize, String> {
 }
 
 /// Apply one `canvas_edit` op to `page`. Returns what it did, for the reply.
-fn apply(page: &mut Page, op: &Value, media: &mut Media<'_>) -> Result<String, String> {
+fn apply(page: &mut Page, op: &Value, media: &mut Media<'_>, by: &str) -> Result<String, String> {
     let name = text_of(op.get("op")).trim().to_ascii_lowercase();
     let id = text_of(op.get("id")).trim().to_string();
     let need_id = || if id.is_empty() { Err(format!("{name} needs the block's `id`")) } else { Ok(()) };
@@ -493,7 +493,7 @@ fn apply(page: &mut Page, op: &Value, media: &mut Media<'_>) -> Result<String, S
             let at = place(page, op)?;
             let b = clean(raw, media)?;
             let id = page.new_block_id();
-            page.blocks.insert(at, finish(b, id.clone(), None));
+            page.blocks.insert(at, finish(b, id.clone(), None, by));
             Ok(format!("inserted {id}"))
         }
         "update" => {
@@ -509,7 +509,7 @@ fn apply(page: &mut Page, op: &Value, media: &mut Media<'_>) -> Result<String, S
                 }
             }
             let b = clean(&Value::Object(merged), media)?;
-            page.blocks[i] = finish(b, id.clone(), Some(&old));
+            page.blocks[i] = finish(b, id.clone(), Some(&old), by);
             Ok(format!("updated {id} (v{})", page.blocks[i]["v"]))
         }
         "replace_text" => {
@@ -531,7 +531,7 @@ fn apply(page: &mut Page, op: &Value, media: &mut Media<'_>) -> Result<String, S
             let mut b = old.as_object().cloned().unwrap_or_default();
             b.insert("text".into(), json!(limited(text.replacen(&find, &with, 1), "the text")?));
             let b = clean(&Value::Object(b), media)?;
-            page.blocks[i] = finish(b, id.clone(), Some(&old));
+            page.blocks[i] = finish(b, id.clone(), Some(&old), by);
             Ok(format!("changed text in {id} (v{})", page.blocks[i]["v"]))
         }
         "move" => {
@@ -584,7 +584,7 @@ fn apply(page: &mut Page, op: &Value, media: &mut Media<'_>) -> Result<String, S
             let mut b = old.as_object().cloned().unwrap_or_default();
             b.insert("items".into(), Value::Array(items));
             let b = clean(&Value::Object(b), media)?;
-            page.blocks[i] = finish(b, id.clone(), Some(&old));
+            page.blocks[i] = finish(b, id.clone(), Some(&old), by);
             Ok(format!("{id} item {item} is {state}"))
         }
         "" => Err("each op needs `op`".into()),
@@ -606,7 +606,8 @@ pub fn install(registry: &mut crate::plugin::Registry, config: &crate::Config) {
     }
 }
 
-fn block_schema() -> Value {
+/// The JSON schema of one block, for tools that take blocks.
+pub fn block_schema() -> Value {
     json!({
         "type": "object",
         "description": "A block. markdown {text}; callout {tone: info|pass|warn|fail, text}; checklist {items: [{text, state: todo|doing|done|pass|fail|skip, evidence?}]}; table {columns, rows} or {artifact} for a CSV or TSV artifact; facts {items: [{label, value}]}; code {lang?, text}; plan {} shows this chat's live plan; image|video|audio|file {artifact or path, caption?}. Any block but markdown may have a short `title`.",
@@ -687,37 +688,12 @@ impl Tool for WriteTool {
         page.title = title;
         page.kind = kind;
         page.template = args.get("template").and_then(Value::as_str).and_then(|s| artifact::clean_title(Some(s)));
-        let mut media = Media { ctx, kept: vec![] };
-        let mut blocks: Vec<Value> = vec![];
-        let mut errors = vec![];
-        let mut taken = std::collections::HashSet::new();
-        let mut pending: Vec<(Map<String, Value>, Option<Value>)> = vec![];
-        for (k, rb) in raw.iter().enumerate() {
-            match clean(rb, &mut media) {
-                Ok(b) => {
-                    let keep = rb.get("id").and_then(Value::as_str).and_then(|i| old.as_ref().and_then(|o| o.block(i)).cloned()).filter(|o| taken.insert(bid(o).to_string()));
-                    pending.push((b, keep));
-                }
-                Err(e) => errors.push(format!("block {}: {e}", k + 1)),
-            }
-        }
-        if !errors.is_empty() {
-            media.undo();
-            return Err(format!("{WRITE}: nothing was written:\n{}", errors.join("\n")));
-        }
-        for (b, keep) in pending {
-            let id = match &keep {
-                Some(o) => bid(o).to_string(),
-                None => page.new_block_id(),
-            };
-            blocks.push(finish(b, id, keep.as_ref()));
-        }
-        page.blocks = blocks;
+        let kept = set_blocks(&mut page, &raw, ctx, AGENT).map_err(|e| format!("{WRITE}: nothing was written:\n{e}"))?;
         page.version += 1;
         page.updated = t;
         let (made_by, turn) = artifact::made_by(ctx.session_dir);
         if let Err(e) = store(ctx.session_dir, &page, made_by, turn) {
-            media.undo();
+            forget_kept(ctx.session_dir, &kept);
             return Err(format!("{WRITE}: {e}"));
         }
         let ids: Vec<&str> = page.blocks.iter().map(bid).collect();
@@ -791,22 +767,12 @@ impl Tool for EditTool {
         if ops.is_empty() {
             return Err(format!("{EDIT}: `ops` must list at least one op"));
         }
-        let mut media = Media { ctx, kept: vec![] };
-        let mut done = vec![];
-        for (k, op) in ops.iter().enumerate() {
-            match apply(&mut page, op, &mut media) {
-                Ok(d) => done.push(d),
-                Err(e) => {
-                    media.undo();
-                    return Err(format!("{EDIT}: op {} failed, so nothing was changed: {e}", k + 1));
-                }
-            }
-        }
+        let (done, kept) = edit_blocks(&mut page, &ops, ctx, AGENT).map_err(|e| format!("{EDIT}: {e}"))?;
         page.version += 1;
         page.updated = now();
         let (made_by, turn) = artifact::made_by(ctx.session_dir);
         if let Err(e) = store(ctx.session_dir, &page, made_by, turn) {
-            media.undo();
+            forget_kept(ctx.session_dir, &kept);
             return Err(format!("{EDIT}: {e}"));
         }
         Ok(format!("Canvas {} is now version {}: {}.", page.id, page.version, done.join("; ")))
@@ -876,6 +842,99 @@ impl Tool for ReadTool {
     }
 }
 
+// ---- blocks for other pages --------------------------------------------------------------------------------------
+
+/// Put the blocks the model gave on `page` in place of its blocks, as [`WRITE`] does: each is checked, blocks that
+/// give an old `id` of the page keep it (and their version when unchanged), and `by` is who changed them. A media
+/// block's or table's `path` is kept as an artifact of the chat in `ctx` first. Returns the artifacts so kept, for
+/// [`forget_kept`] when the page can't be saved; on an error nothing is kept and the page is as it was.
+pub fn set_blocks(page: &mut Page, raw: &[Value], ctx: &ToolContext<'_>, by: &str) -> Result<Vec<String>, String> {
+    if raw.len() > MAX_BLOCKS {
+        return Err(format!("a page holds at most {MAX_BLOCKS} blocks"));
+    }
+    let old = page.clone();
+    let mut media = Media { ctx, kept: vec![] };
+    let mut errors = vec![];
+    let mut taken = std::collections::HashSet::new();
+    let mut pending: Vec<(Map<String, Value>, Option<Value>)> = vec![];
+    for (k, rb) in raw.iter().enumerate() {
+        match clean(rb, &mut media) {
+            Ok(b) => {
+                let keep = rb.get("id").and_then(Value::as_str).and_then(|i| old.block(i)).cloned().filter(|o| taken.insert(bid(o).to_string()));
+                pending.push((b, keep));
+            }
+            Err(e) => errors.push(format!("block {}: {e}", k + 1)),
+        }
+    }
+    if !errors.is_empty() {
+        media.undo();
+        return Err(errors.join("\n"));
+    }
+    let mut blocks = vec![];
+    for (b, keep) in pending {
+        let id = match &keep {
+            Some(o) => bid(o).to_string(),
+            None => page.new_block_id(),
+        };
+        blocks.push(finish(b, id, keep.as_ref(), by));
+    }
+    page.blocks = blocks;
+    Ok(media.kept)
+}
+
+/// Apply [`EDIT`]'s `ops` to `page` in order, all or none, with `by` as who changed the blocks. Returns what each op
+/// did and the artifacts kept from paths (see [`set_blocks`]).
+pub fn edit_blocks(page: &mut Page, ops: &[Value], ctx: &ToolContext<'_>, by: &str) -> Result<(Vec<String>, Vec<String>), String> {
+    let before = page.clone();
+    let mut media = Media { ctx, kept: vec![] };
+    let mut done = vec![];
+    for (k, op) in ops.iter().enumerate() {
+        match apply(page, op, &mut media, by) {
+            Ok(d) => done.push(d),
+            Err(e) => {
+                media.undo();
+                *page = before;
+                return Err(format!("op {} failed, so nothing was changed: {e}", k + 1));
+            }
+        }
+    }
+    Ok((done, media.kept))
+}
+
+/// Take back the artifacts [`set_blocks`] or [`edit_blocks`] kept, when the page they were for wasn't saved.
+pub fn forget_kept(session_dir: &Path, kept: &[String]) {
+    for id in kept {
+        let _ = artifact::remove(session_dir, id);
+    }
+}
+
+/// Fill in `blocks` as the app shows them (see [`shown`]): each media block's and artifact table's artifact found by
+/// `lookup`, which gives its entry and file. Plan blocks are left as they are.
+pub fn fill_media(blocks: &mut [Value], lookup: &mut dyn FnMut(&str) -> Option<(Entry, PathBuf)>, text_max: u64) {
+    for b in blocks.iter_mut() {
+        let ty = btype(b).to_string();
+        if ty == "plan" {
+            continue;
+        }
+        let Some(aid) = b.get("artifact").and_then(Value::as_str).map(String::from) else { continue };
+        let Some((e, path)) = lookup(&aid) else { continue };
+        let gone = !path.is_file();
+        b["media"] = json!({"session": e.made_by.session, "kind": e.kind, "title": e.title, "mime": e.mime, "gone": gone});
+        if ty == "table" && !gone {
+            if let Ok(file) = std::fs::File::open(&path) {
+                let mut buf = vec![];
+                let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, text_max), &mut buf);
+                b["text"] = json!(String::from_utf8_lossy(&buf));
+            }
+        }
+    }
+}
+
+/// A one-line gist of each block, as the model reads in an outline: `b3 v2 checklist: 4 of 6 done`.
+pub fn outline_lines(blocks: &[Value], session_dir: &Path) -> Vec<String> {
+    blocks.iter().map(|b| format!("{} v{} {}: {}", bid(b), b.get("v").and_then(Value::as_u64).unwrap_or(1), btype(b), gist(b, session_dir))).collect()
+}
+
 // ---- for the app -------------------------------------------------------------------------------------------------
 
 /// Canvas `id` of the session in `session_dir` (or of its project) as the app shows it: each media block with its
@@ -894,27 +953,13 @@ pub fn shown(session_dir: &Path, id: &str, text_max: u64) -> Option<Value> {
         all.iter().find(|x| x.entry.id == aid).map(|x| (x.entry.clone(), x.path()))
     };
     if let Some(blocks) = page.get_mut("blocks").and_then(Value::as_array_mut) {
-        for b in blocks.iter_mut() {
-            let ty = btype(b).to_string();
-            if ty == "plan" {
-                b["steps"] = match crate::plan::Plan::load(&f.dir) {
-                    Some(p) => json!(p.steps),
-                    None => json!([]),
-                };
-                continue;
-            }
-            let Some(aid) = b.get("artifact").and_then(Value::as_str).map(String::from) else { continue };
-            let Some((e, path)) = lookup(&aid) else { continue };
-            let gone = !path.is_file();
-            b["media"] = json!({"session": e.made_by.session, "kind": e.kind, "title": e.title, "mime": e.mime, "gone": gone});
-            if ty == "table" && !gone {
-                if let Ok(file) = std::fs::File::open(&path) {
-                    let mut buf = vec![];
-                    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, text_max), &mut buf);
-                    b["text"] = json!(String::from_utf8_lossy(&buf));
-                }
-            }
+        for b in blocks.iter_mut().filter(|b| btype(b) == "plan") {
+            b["steps"] = match crate::plan::Plan::load(&f.dir) {
+                Some(p) => json!(p.steps),
+                None => json!([]),
+            };
         }
+        fill_media(blocks, &mut lookup, text_max);
     }
     page["chat"] = json!(f.chat);
     Some(page)

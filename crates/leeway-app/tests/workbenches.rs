@@ -178,6 +178,9 @@ fn install_use_narrow_and_uninstall() {
     let panels = wbs[0]["panels"].as_array().unwrap();
     assert!(panels.iter().any(|p| p["id"] == "library" && p["view"] == "library"), "{wbs}");
     assert!(call("workbench_panel", json!({"workbench": "research", "panel": "library"})).unwrap_err().contains("the app fills"));
+    // So are the Experiments.
+    assert!(panels.iter().any(|p| p["id"] == "experiments" && p["view"] == "experiments"), "{wbs}");
+    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "experiments"})).unwrap_err().contains("the app fills"));
     let mcp = call("project_mcp", json!({"action": "list", "args": {"project": r["id"]}})).unwrap();
     let ax = mcp.as_array().unwrap().iter().find(|m| m["name"] == "alphaxiv").cloned().unwrap();
     assert_eq!(ax["from"], "workbench:research", "{mcp}");

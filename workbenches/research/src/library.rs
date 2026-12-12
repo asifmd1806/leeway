@@ -120,7 +120,7 @@ pub fn get(home: &Path, id: &str) -> Result<Paper, String> {
     papers(home).into_iter().find(|p| p.id == id).ok_or_else(|| format!("{id:?} is not a paper in the library"))
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path.parent().ok_or("no folder")?;
     std::fs::create_dir_all(parent).map_err(|e| format!("can't make {}: {e}", parent.display()))?;
     let tmp = parent.join(format!(".{}.{}.tmp", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
@@ -128,10 +128,15 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| format!("can't write {}: {e}", path.display()))
 }
 
-/// Run `f` holding the library's lock. A lock older than 30 seconds is taken as left behind by a crash.
+/// Run `f` holding the library's lock.
 fn locked<T>(home: &Path, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    let d = dir(home);
-    std::fs::create_dir_all(&d).map_err(|e| format!("can't make {}: {e}", d.display()))?;
+    lock_in(&dir(home), "the library", f)
+}
+
+/// Run `f` holding the lock of folder `d` (made when missing), which keeps `what`. A lock older than 30 seconds is
+/// taken as left behind by a crash.
+pub(crate) fn lock_in<T>(d: &Path, what: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::fs::create_dir_all(d).map_err(|e| format!("can't make {}: {e}", d.display()))?;
     let lock = d.join(".lock");
     let start = std::time::Instant::now();
     loop {
@@ -142,12 +147,12 @@ fn locked<T>(home: &Path, f: impl FnOnce() -> Result<T, String>) -> Result<T, St
                 if stale {
                     let _ = std::fs::remove_dir(&lock);
                 } else if start.elapsed() > Duration::from_secs(10) {
-                    return Err("the library is busy; try again".into());
+                    return Err(format!("{what} is busy; try again"));
                 } else {
                     std::thread::sleep(Duration::from_millis(20));
                 }
             }
-            Err(e) => return Err(format!("can't lock the library: {e}")),
+            Err(e) => return Err(format!("can't lock {what}: {e}")),
         }
     }
     let r = f();

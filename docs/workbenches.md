@@ -193,8 +193,8 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 | `layout` | How the side panel lays the workbench's panels out: `tabs` (the default) shows one at a time, with a tab for each in the panel's bar; `stack` shows all of them, one under another, each under its title. Optional. |
 | `panels` | Views for the side panel, in order, after the app's Files, Artifacts and Terminal. Optional. |
 
-A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `review` view, which
-the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the command again every
+A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `review` and `library`
+views, which the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the command again every
 `poll_s` seconds. Every panel on screen also refreshes when the side panel opens, after each tool call and when a
 turn ends. Files and terminals aren't views a workbench names: every session's side panel has them.
 
@@ -333,6 +333,16 @@ and removes, and shows its full path on hover. A click shows that file's diff al
 file's diff one after another, scrolled to that file. The choices are kept. Review comments work here as on the
 review page.
 
+### `library`
+
+The person's paper library, which the app also draws itself, so a `library` panel has no `command`:
+
+```json
+{"id": "library", "title": "Library", "view": "library"}
+```
+
+Research's Library: see [The research workbench](#the-research-workbench).
+
 ## Reviewing changes
 
 **All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
@@ -382,10 +392,31 @@ signs in in the browser instead. Set `LEEWAY_ALPHAXIV_URL` to point the server s
 
 Its views:
 
-- **Library**: the papers the person keeps, pinned ones first. Empty until the library lands in a later version.
+- **Library**: every paper the person or the agent added, one library for all projects (a `library` view, which
+  the app draws itself). Papers pinned in this project come first, then the rest, newest first; each row gives the
+  title and the authors, year, journal and how many notes the person made. The pin on a row pins it in this project.
+  A click opens the paper in a tab of its own: its PDF in the [PDF viewer](artifacts.md#pdf-viewer), where selected
+  text can be highlighted or noted (**Notes** lists them by page, and a note can also be on the paper as a whole).
+  The tab's ⋯ menu copies its BibTeX or `\cite{key}`, edits its details, adds or replaces its PDF and removes it.
+  **+** adds a paper: an arXiv or alphaXiv link, an arXiv id or a DOI fills in the title, authors, year and journal
+  (from arXiv or Crossref), and an arXiv paper's PDF is fetched; or type the details and choose a PDF.
 - **Experiments**: notes on what was run and what came of it. Empty for now.
 - **Papers**: every LaTeX paper in the project folder (a `.tex` file with `\documentclass`, up to three folders
   deep), newest first.
+
+The library is kept in `~/.leeway/library`: `library.json` (each paper's details, its BibTeX key and the projects
+that pinned it), `pdfs/<id>.pdf` and `notes/<id>.json` (the person's notes and highlights). The agent reaches it
+with five tools:
+
+| Tool | Does |
+|---|---|
+| `library_search` | Lists the papers that match words in their details, pinned in this project first. |
+| `library_add` | Adds a paper from an arXiv id or link, an alphaXiv link or a DOI (looked up, with arXiv's PDF), or from details and a PDF in the project folder. A paper already there isn't added twice. Can pin it here. |
+| `library_read` | A paper's details, its BibTeX key, where its PDF is and the person's notes on it. |
+| `library_pin` | Pins a paper in this project, or unpins it. |
+| `library_cite` | BibTeX entries for papers, to put in a paper's `.bib` file. |
+
+Set `LEEWAY_ARXIV_URL` or `LEEWAY_CROSSREF_URL` to look papers up somewhere else.
 
 ## The command line
 

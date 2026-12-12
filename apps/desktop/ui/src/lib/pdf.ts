@@ -21,10 +21,11 @@ export function pdfjs(): Promise<Pdfjs> {
   return lib;
 }
 
-// Where a PDF's bytes come from: an artifact of a session, or a file in one of the open session's folders.
-export type PdfSource = { kind: "artifact"; session: string; id: string } | { kind: "file"; root: number; path: string };
+// Where a PDF's bytes come from: an artifact of a session, a file in one of the open session's folders, or a paper in
+// the library.
+export type PdfSource = { kind: "artifact"; session: string; id: string } | { kind: "file"; root: number; path: string } | { kind: "library"; id: string };
 
-export const sourceKey = (s: PdfSource) => (s.kind === "artifact" ? `a:${s.session}:${s.id}` : `f:${s.root}:${s.path}`);
+export const sourceKey = (s: PdfSource) => (s.kind === "artifact" ? `a:${s.session}:${s.id}` : s.kind === "file" ? `f:${s.root}:${s.path}` : `l:${s.id}`);
 
 function fromBase64(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -37,7 +38,9 @@ async function bytes(s: PdfSource): Promise<Uint8Array> {
   const r =
     s.kind === "artifact"
       ? await invoke<{ data: string }>("artifacts", { action: "pdf", args: { session: s.session, id: s.id } })
-      : await invoke<{ data: string }>("files", { action: "pdf", args: { root: s.root, path: s.path } });
+      : s.kind === "file"
+        ? await invoke<{ data: string }>("files", { action: "pdf", args: { root: s.root, path: s.path } })
+        : await invoke<{ data: string }>("library", { action: "pdf", args: { id: s.id } });
   return fromBase64(r.data);
 }
 

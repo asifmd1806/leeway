@@ -4,10 +4,10 @@
 // session has one workbench at most: its project picks it, and a chat with no project has none. Most views open once;
 // terminals, open files, file diffs and artifacts open as many tabs as the person wants. The backend fills a
 // workbench's panel (`workbench_panel`, see the leeway-workbench crate) and the window draws it with one of the views
-// it has: `list`, `markdown` and `structure`. Four views are the app's own and run nothing in the workbench: `files`
+// it has: `list`, `markdown` and `structure`. Five views are the app's own and run nothing in the workbench: `files`
 // (store/files.ts) browses the session's files, `artifacts` (store/artifacts.ts) lists what the agent kept, `terminal`
-// (store/terminal.ts) opens terminals, and `review` (store/compare.ts) is the Changes view a workbench can name. Workbench
-// code never runs in the window.
+// (store/terminal.ts) opens terminals, `review` (store/compare.ts) is the Changes view a workbench can name, and
+// `library` (store/library.ts) is the paper library Research names. Workbench code never runs in the window.
 
 import { create } from "zustand";
 import { forget, load, save, type Kept } from "@/lib/persisted";
@@ -15,6 +15,7 @@ import { invoke } from "@/lib/transport";
 import type { Artifact, BrowserTab, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
 import { useArt } from "./artifacts";
 import { closeBrowser, onBrowserOpened, openBrowser, useBrowser, WAITING_TAB } from "./browser";
+import { loadLibrary, useLib, type Paper } from "./library";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
 import { closeDoc, openFile, useFiles, type Doc } from "./files";
@@ -47,6 +48,7 @@ export function showAfterInstall(name: string) {
 //   v:ROOT:PATH        an open Markdown file's preview, in a tab of its own (Settings > Workbenches > Markdown preview)
 //   t:ID               a terminal
 //   d:PATH             one file's diff in the Changes view's comparison
+//   l:ID               a paper from the library
 //   a:ID               one of the session's artifacts, or of the project's other chats (store/artifacts.ts)
 //   b:ID               a browser tab (store/browser.ts); b:new is a new one waiting for Chrome
 interface Wb {
@@ -145,16 +147,18 @@ export type Tab =
   | { id: string; kind: "terminal"; term: TerminalInfo }
   | { id: string; kind: "diff"; path: string }
   | { id: string; kind: "artifact"; art: Artifact }
-  | { id: string; kind: "browser"; tab: BrowserTab | null }; // null: waiting for Chrome
+  | { id: string; kind: "browser"; tab: BrowserTab | null } // null: waiting for Chrome
+  | { id: string; kind: "paper"; paper: Paper };
 
 // The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
 // terminal the backend still had after a reload).
-export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[], pages: BrowserTab[] = [], waiting = false): Tab[] {
+export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[], pages: BrowserTab[] = [], waiting = false, papers: Paper[] = []): Tab[] {
   const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal" && k.view !== "browser").map((k) => [k.id, k]));
   const pageMap = new Map(pages.map((t) => [`b:${t.id}`, t]));
   const docMap = new Map(docs.map((d) => [`f:${d.key}`, d]));
   const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
   const artMap = new Map(arts.map((a) => [`a:${a.id}`, a]));
+  const paperMap = new Map(papers.map((p) => [`l:${p.id}`, p]));
   const git = [...kinds.values()].some((k) => k.view === "review");
   const out: Tab[] = [];
   const seen = new Set<string>();
@@ -165,6 +169,7 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     const shown = id.startsWith("v:") ? docMap.get(`f:${id.slice(2)}`) : undefined;
     const term = termMap.get(id);
     const art = artMap.get(id);
+    const paper = paperMap.get(id);
     const page = pageMap.get(id);
     if (page) out.push({ id, kind: "browser", tab: page });
     else if (id === WAITING_TAB && waiting) out.push({ id, kind: "browser", tab: null });
@@ -173,6 +178,7 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     else if (shown) out.push({ id, kind: "preview", doc: shown });
     else if (term) out.push({ id, kind: "terminal", term });
     else if (art) out.push({ id, kind: "artifact", art });
+    else if (paper) out.push({ id, kind: "paper", paper });
     else if (id.startsWith("d:") && git) out.push({ id, kind: "diff", path: id.slice(2) });
     else return;
     seen.add(id);
@@ -196,14 +202,15 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const others = useArt((s) => s.others);
   const pages = useBrowser((s) => s.list);
   const waiting = useBrowser((s) => s.waiting);
-  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], pages, waiting);
+  const papers = useLib((s) => s.papers);
+  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], pages, waiting, papers || []);
   return { tabs, active: tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
 }
 
 function currentTabs() {
   const a = useArt.getState();
   const b = useBrowser.getState();
-  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others], b.list, b.waiting);
+  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others], b.list, b.waiting, useLib.getState().papers || []);
 }
 
 function activeTab(): Tab | null {
@@ -277,6 +284,11 @@ export function openArtifactTab(id: string) {
   showTab(`a:${id}`);
 }
 
+// Opens a paper from the library in a tab of its own.
+export function openPaperTab(id: string) {
+  showTab(`l:${id}`);
+}
+
 // Opens one file's diff, in the Changes view's current comparison, in a tab of its own.
 export function openDiffTab(path: string) {
   showTab(`d:${path}`);
@@ -343,7 +355,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser"];
+export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
@@ -356,6 +368,10 @@ function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
 // Runs the panels on screen again.
 export async function refreshPanels() {
   if (!panelShown()) return;
+  // The library: its view or a paper's tab shows, or a paper's tab waits for the list to show.
+  const t0 = activeTab();
+  if (get().order.some((id) => id.startsWith("l:")) || (t0?.kind === "panel" && (t0.view.view === "library" || (!t0.view.panel && t0.view.workbench.panels.some((p) => p.view === "library")))))
+    void loadLibrary();
   const t = activeTab();
   if (t?.kind === "diff") return refreshReview();
   const cur = shownPanels();

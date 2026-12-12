@@ -388,6 +388,9 @@ the list for every chat shown) to **Archive**, **Bring back** or **Delete** them
 shows its own **Archive** (or **Bring back**) and **Delete** buttons and the ⋯ menu the sidebar has, in place of the
 status mark the sidebar shows (spinner or green dot). Beside the list, the **Details** panel shows the working folder and the
 source folders (with copy buttons, and in the desktop app open buttons), the section and the workbench, with Edit.
+Its **Network** row picks what the project's commands can reach while the sandbox is on: as in Settings, off,
+allowed sites (a list of its own) or on. A Security project lists its in-scope targets and the ones kept out. A
+project on an SSH host runs its commands under the host's own settings, so the row isn't offered there.
 The menu on a project, on its page, its card or in the sidebar, has:
 
 - **New chat:** a session in the project's working folder, told about its source folders.

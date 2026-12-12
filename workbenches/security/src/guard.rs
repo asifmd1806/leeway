@@ -79,6 +79,22 @@ impl Guard {
     }
 }
 
+/// The sandbox's side of the scope: with the sandbox on, a project's commands reach only its in-scope targets (and
+/// the sites the project page adds), never an out-of-scope one. When the engagement can't be read, the network is
+/// off.
+pub struct ScopeNet {
+    /// Leeway's home. None: the user's.
+    pub home: Option<PathBuf>,
+}
+
+impl leeway_core::sandbox::NetLimit for ScopeNet {
+    fn sites(&self, project: &str) -> Result<Vec<String>, String> {
+        let home = self.home.clone().unwrap_or_else(leeway_core::config::home);
+        let e = engagement::load(&home, project).map_err(|e| e.to_string())?;
+        Ok(Scope::new(&e).sites())
+    }
+}
+
 impl Hook for Guard {
     fn name(&self) -> String {
         "security scope".into()

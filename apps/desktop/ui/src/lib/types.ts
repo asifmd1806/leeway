@@ -358,6 +358,22 @@ export interface Project {
   model?: string | null; // "provider/model" its new chats start on; none: the one in Settings
   mcp_servers?: Record<string, McpEntry>; // the MCP servers its sessions connect to; left out when none
   plugins?: string[]; // plugins installed for it (name@marketplace); left out when none
+  network?: SandboxNetwork | null; // the network its commands get in the sandbox; none: the one in Settings
+}
+
+// A sandbox network: off, only the sites listed ("!site" keeps one out), or on.
+export interface SandboxNetwork {
+  mode: "off" | "allowlist" | "all";
+  allow: string[];
+}
+
+// The project page's view of a project's network.
+export interface ProjectNetwork {
+  sandbox: boolean; // the sandbox is on in Settings
+  app: SandboxNetwork; // Settings' network, with its preset applied
+  project: SandboxNetwork | null; // the project's own; null: Settings'
+  limit: { sites?: string[]; error?: string } | null; // what its workbench keeps commands to, if anything
+  effective: SandboxNetwork; // what that comes to
 }
 
 // An MCP server as config.json's `mcp_servers` holds it.

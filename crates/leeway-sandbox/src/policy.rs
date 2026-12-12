@@ -177,7 +177,8 @@ impl Files {
 pub struct Network {
     pub mode: NetMode,
     /// With `allowlist`: the sites commands may reach. `example.com` is that host only; `*.example.com` is any
-    /// host under it (not `example.com` itself).
+    /// host under it (not `example.com` itself); `10.20.0.0/24` is the IPv4 addresses in that range. An entry
+    /// written with a leading `!` keeps what it covers out, whatever the other entries say.
     pub allow: Vec<String>,
 }
 
@@ -204,12 +205,21 @@ pub struct Policy {
     pub network: Network,
     pub escape: Escape,
     pub if_unavailable: Unavailable,
+    /// Set by `effective`: the preset's lists are already filled in, and anything changed since (a project's own
+    /// network, say) stays.
+    #[serde(skip)]
+    pub filled: bool,
 }
 
 impl Policy {
-    /// The policy with a preset's lists filled in (a custom policy as written).
+    /// The policy with a preset's lists filled in (a custom policy as written). Filling an already filled policy
+    /// changes nothing.
     pub fn effective(&self) -> Policy {
         let mut p = self.clone();
+        if p.filled {
+            return p;
+        }
+        p.filled = true;
         match p.preset {
             Preset::ReadOnly => {
                 p.filesystem = Files::read_only();
@@ -260,7 +270,9 @@ impl Policy {
             NetMode::Off => "the network is off".to_string(),
             NetMode::All => "the network is on".to_string(),
             NetMode::Allowlist => {
-                let sites: Vec<&str> = p.network.allow.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+                let all: Vec<&str> = p.network.allow.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+                let sites: Vec<&str> = all.iter().copied().filter(|s| !s.starts_with('!')).collect();
+                let never: Vec<&str> = all.iter().filter_map(|s| s.strip_prefix('!')).map(str::trim).collect();
                 let mut list = sites.iter().take(12).copied().collect::<Vec<_>>().join(", ");
                 if sites.len() > 12 {
                     list.push_str(&format!(" and {} more", sites.len() - 12));
@@ -268,9 +280,14 @@ impl Policy {
                 if list.is_empty() {
                     list = "none".into();
                 }
+                let mut never_list = never.iter().take(12).copied().collect::<Vec<_>>().join(", ");
+                if never.len() > 12 {
+                    never_list.push_str(&format!(" and {} more", never.len() - 12));
+                }
+                let never_part = if never.is_empty() { String::new() } else { format!(" (never: {never_list})") };
                 format!(
-                    "commands reach only these sites, over HTTP and HTTPS through the proxy set in HTTPS_PROXY: {list}; \
-                     other sites, and ssh or other protocols, are blocked"
+                    "commands reach only these sites, over HTTP and HTTPS through the proxy set in HTTPS_PROXY: \
+                     {list}{never_part}; other sites, and ssh or other protocols, are blocked"
                 )
             }
         };
@@ -322,6 +339,14 @@ mod tests {
         p.network = Network { mode: NetMode::Allowlist, allow: vec!["example.com".into(), "*.example.org".into()] };
         let s = p.summary();
         assert!(s.contains("only these sites") && s.contains("example.com, *.example.org"), "{s}");
+        p.network.allow.push("!pay.example.com".into());
+        let s = p.summary();
+        assert!(s.contains("example.com, *.example.org (never: pay.example.com)"), "{s}");
+        // A filled-in policy whose network was changed afterwards keeps the change.
+        let mut p = Policy { enabled: true, ..Default::default() }.effective();
+        p.network = Network { mode: NetMode::Allowlist, allow: vec!["example.com".into()] };
+        assert!(p.summary().contains("only these sites"), "{}", p.summary());
+        assert_eq!(p.effective().network, p.network);
     }
 
     #[test]

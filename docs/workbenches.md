@@ -142,6 +142,7 @@ impl Workbench for Notes {
 | `files` | Files written into the installed folder: `INSTRUCTIONS.md` for the system prompt and `skills/NAME/SKILL.md` for skills. Bump the version when they change. |
 | `panel` | The data for a panel, as a typed view (`List`, `Markdown`, `Structures`). Called when the panel shows, after each tool call, when a turn ends and every `poll` seconds while a turn runs. Never called for `review`, which the app draws itself. |
 | `register`, `mcp_servers` | For more than tools, skills and instructions: anything a `leeway_core::plugin::Plugin` can add, and MCP servers to start. |
+| `net_limit` | Narrows the sandbox's network for the workbench's projects to the sites it names (`!site` keeps one out). |
 
 Then add it to the list in `crates/leeway-app/src/workbenches.rs` and to the workspace. Panels ship no HTML or
 JavaScript: they hand data to views the app already has, so a workbench can't run code in the app's window.
@@ -655,6 +656,14 @@ chat shows a stopped call as **stopped**, with the reason, and the model is told
 person adds targets on the Engagement panel. If the engagement can't be read, every checked call is stopped. The
 testing window and the rules of engagement are given to the agent to follow; Leeway doesn't enforce them. IPv6
 addresses are not checked yet.
+
+**The sandbox's network.** With the sandbox on in Settings, a Security project's commands reach only its in-scope
+targets: host names (and every host under a `*.` target), IPv4 addresses and ranges. Out-of-scope targets are kept
+out, even inside an in-scope range, and repository targets add no sites. The project page's **Network** row shows the
+lists; it can turn the network off, or add sites of its own (a package registry, say) beside the targets, but it
+can't open the network wider or let an out-of-scope target back in. If the engagement can't be read, the network is
+off. Like any allowed-sites network, this covers HTTP and HTTPS through Leeway's proxy; ssh and raw connections reach
+nothing.
 
 ## The command line
 

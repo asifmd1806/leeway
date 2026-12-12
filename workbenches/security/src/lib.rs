@@ -60,11 +60,18 @@ impl Workbench for Security {
         ]
     }
 
+    fn net_limit(&self) -> Option<Arc<dyn leeway_core::sandbox::NetLimit>> {
+        Some(Arc::new(guard::ScopeNet { home: None }))
+    }
+
     fn register(&self, registry: &mut Registry, _config: &Config, dir: &Path) -> anyhow::Result<()> {
         for t in self.tools() {
             registry.add_tool(t);
         }
         registry.add_hook(Arc::new(guard::Guard { home: None }));
+        if let Some(l) = self.net_limit() {
+            registry.add_net_limit(l);
+        }
         add_files(registry, NAME, dir);
         Ok(())
     }

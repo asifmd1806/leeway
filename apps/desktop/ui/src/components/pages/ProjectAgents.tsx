@@ -1,5 +1,6 @@
-// The project page's Agents tab: the agents its chats can hand work to (the general subagent, and the named agents in
-// ~/.leeway/agents and the project's .leeway/agents), each with the runs the project's chats made of it. A run opens
+// The project page's Agents tab: the named agents its chats can hand work to (in ~/.leeway/agents and the project's
+// .leeway/agents), each with the runs the project's chats made of it. Leeway's built-in general subagent isn't listed;
+// chats can still use it. A run opens
 // as its trace: the task, what the agent wrote and every tool call with its result. A named agent's instructions can
 // be edited, and "Improve from runs" starts a chat in the project that reads its recent runs and rewrites them.
 
@@ -45,34 +46,35 @@ export function ProjectAgents({ p }: { p: Project }) {
   if (error) return <p className="m-0 text-[13px] text-text-3">{error}</p>;
   if (!data) return <p className="m-0 text-[13px] text-text-3">Loading…</p>;
   const runsOf = (name: string) => data.runs.filter((r) => (r.agent || GENERAL) === name);
-  const def = open !== null && open !== GENERAL ? data.agents.find((a) => a.name === open) : undefined;
+  const def = open !== null ? data.agents.find((a) => a.name === open) : undefined;
 
   return (
     <section aria-label="Agents" className="flex min-w-0 flex-col gap-2.5">
-      {open !== null && (open === GENERAL || def) ? (
-        <AgentDetail p={p} def={def} runs={runsOf(open)} onBack={() => setOpen(null)} onEdit={() => def && setEditing(def)} />
+      {def ? (
+        <AgentDetail p={p} def={def} runs={runsOf(def.name)} onBack={() => setOpen(null)} onEdit={() => def && setEditing(def)} />
       ) : (
         <>
           <div className="flex items-center gap-2">
-            <span className="flex-1 text-[12.5px] text-text-3">{plural(data.agents.length + 1, "agent", "agents")}</span>
+            <span className="flex-1 text-[12.5px] text-text-3">{plural(data.agents.length, "agent", "agents")}</span>
             <Button variant="outline" onClick={() => setEditing("new")}>
               <Plus />
               New agent
             </Button>
           </div>
-          <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
-            <AgentLine name="General" description="Any task, on the tier the chat picks" tags={["built in"]} runs={runsOf(GENERAL).length} onOpen={() => setOpen(GENERAL)} />
-            {data.agents.map((a) => (
-              <AgentLine
-                key={a.name}
-                name={a.name}
-                description={a.description}
-                tags={[a.tier ? tierName(a.tier) : "", a.scope === "user" ? "yours" : ""].filter(Boolean)}
-                runs={runsOf(a.name).length}
-                onOpen={() => setOpen(a.name)}
-              />
-            ))}
-          </ul>
+          {data.agents.length > 0 && (
+            <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
+              {data.agents.map((a) => (
+                <AgentLine
+                  key={a.name}
+                  name={a.name}
+                  description={a.description}
+                  tags={[a.tier ? tierName(a.tier) : "", a.scope === "user" ? "yours" : ""].filter(Boolean)}
+                  runs={runsOf(a.name).length}
+                  onOpen={() => setOpen(a.name)}
+                />
+              ))}
+            </ul>
+          )}
           {!data.subagents && <p className="m-0 text-[12.5px] text-text-3">Subagents are off for this project's chats.</p>}
         </>
       )}

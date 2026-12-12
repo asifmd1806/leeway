@@ -48,7 +48,7 @@ export function showAfterInstall(name: string) {
 //   t:ID               a terminal
 //   d:PATH             one file's diff in the Changes view's comparison
 //   a:ID               one of the session's artifacts, or of the project's other chats (store/artifacts.ts)
-//   b:ID               a browser tab (store/browser.ts); b:new is a new one waiting for Leeway's Chrome
+//   b:ID               a browser tab (store/browser.ts); b:new is a new one waiting for Chrome
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbench (one at most)
   opened: Opened | null; // the open session as new_session or resume_session returned it
@@ -145,7 +145,7 @@ export type Tab =
   | { id: string; kind: "terminal"; term: TerminalInfo }
   | { id: string; kind: "diff"; path: string }
   | { id: string; kind: "artifact"; art: Artifact }
-  | { id: string; kind: "browser"; tab: BrowserTab | null }; // null: waiting for Leeway's Chrome
+  | { id: string; kind: "browser"; tab: BrowserTab | null }; // null: waiting for Chrome
 
 // The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
 // terminal the backend still had after a reload).

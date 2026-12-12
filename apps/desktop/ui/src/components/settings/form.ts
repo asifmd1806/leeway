@@ -70,7 +70,6 @@ export const schema = z.object({
   br_allowed: z.array(z.string()),
   br_local: z.boolean(),
   br_profiles: z.enum(["project", "shared"]),
-  br_chrome: z.enum(["leeway", "installed"]),
   br_js: z.boolean(),
   // Settings > Session > Artifacts.
   art_auto: z.boolean(),
@@ -308,7 +307,7 @@ export function toSettings(saved: Settings, f: Form): Settings {
   };
 }
 
-function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_chrome" | "br_js"> {
+function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js"> {
   const b = info.settings.browser;
   return {
     br_mode: b?.sites?.mode === "block_all" ? "block_all" : "allow_all",
@@ -316,7 +315,6 @@ function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br
     br_allowed: b?.sites?.allowed || [],
     br_local: !!b?.sites?.local_network,
     br_profiles: b?.profiles === "shared" ? "shared" : "project",
-    br_chrome: b?.chrome === "installed" ? "installed" : "leeway",
     br_js: b?.javascript !== false,
   };
 }
@@ -324,7 +322,6 @@ function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br
 export function browserFrom(f: Form): BrowserSettings {
   return {
     sites: { mode: f.br_mode, blocked: f.br_blocked, allowed: f.br_allowed, local_network: f.br_local },
-    chrome: f.br_chrome,
     profiles: f.br_profiles,
     javascript: f.br_js,
   };

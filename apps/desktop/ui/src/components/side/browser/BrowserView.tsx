@@ -1,6 +1,6 @@
 // A browser tab in the side panel (store/browser.ts): the address bar with back, forward and reload, and the page live
 // under it. The page is Chrome's picture of it, streamed while the tab is shown; the person's pointer, wheel and keys go
-// to the page as Chrome input. A tab that waits for Leeway's Chrome shows the download; a blocked site says so.
+// to the page as Chrome input. A tab that waits for Chrome shows the download; a blocked site says so.
 //
 // While the agent works in the tab, a strip says what it's doing and outlines the element it acts on; Take control
 // (or a press in the page) hands the tab to the person, and the agent waits until they hand it back. A confirm or a
@@ -304,7 +304,7 @@ function Waiting() {
       <Badge>
         <Download />
       </Badge>
-      <p className="m-0 text-[14px] font-semibold text-text">{install.state === "failed" ? "Couldn't get Chrome for Leeway" : install.state === "unsupported" ? "No Chrome for this computer" : "Getting Chrome for Leeway"}</p>
+      <p className="m-0 text-[14px] font-semibold text-text">{install.state === "failed" ? "Couldn't download Chrome" : install.state === "unsupported" ? "No Chrome for this computer" : install.state === "missing" ? "Chrome isn't downloaded" : "Downloading Chrome"}</p>
       {downloading && (
         <>
           <div className="h-1 w-64 overflow-hidden rounded-full bg-surface-2">
@@ -317,7 +317,7 @@ function Waiting() {
       {(install.state === "missing" || install.state === "failed") && (
         <Button size="sm" onClick={downloadChrome}>
           <Download />
-          Download now
+          Download
         </Button>
       )}
     </Centered>

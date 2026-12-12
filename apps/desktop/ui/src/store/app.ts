@@ -1368,7 +1368,7 @@ export async function start() {
   await listen(onEvent);
   const info = await call<AppInfo>("get_app_info");
   set({ info, workdirInput: info.settings.last_workdir || "" });
-  // Where Leeway's Chrome stands comes with the app's info, and as events after that.
+  // Where the browser's Chrome download stands comes with the app's info, and as events after that.
   setBrowserInstall(info.browser);
   useApp.subscribe((st, prev) => {
     if (st.info !== prev.info) setBrowserInstall(st.info?.browser);

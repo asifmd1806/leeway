@@ -116,7 +116,6 @@ export interface ArtifactPrefs {
 // Settings > Browser, as config.json's `browser` keeps it (see the leeway-browser crate).
 export interface BrowserSettings {
   sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
-  chrome: "leeway" | "installed";
   profiles: "project" | "shared";
   javascript?: boolean;
 }
@@ -317,7 +316,7 @@ export interface AppInfo {
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
-  browser?: { install: BrowserInstall; installed_chrome: boolean; override?: boolean };
+  browser?: { install: BrowserInstall; override?: boolean };
   // The window's own choices an older version kept in desktop.json, for the window to take into its storage once.
   legacy_ui?: { appearance?: Partial<Appearance>; transcript?: string; width?: string; panels?: Partial<PanelPrefs> } | null;
 }

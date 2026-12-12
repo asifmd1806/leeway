@@ -218,7 +218,7 @@ pub struct AppInfo {
     pub mcp: Vec<McpServerInfo>,
     /// Whether the sandbox can start here, and the presets' folder lists.
     pub sandbox: SandboxInfo,
-    /// Leeway's Chrome: its download (`install`: state, version, progress) and whether Chrome is installed here.
+    /// The browser's Chrome: its download (`install`: state, version, progress).
     pub browser: Value,
 }
 
@@ -3738,7 +3738,7 @@ impl ScheduleRow {
 
 impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
-    /// Download Leeway's Chrome if it isn't here yet, and keep it up to date (the app and `leeway serve` call this
+    /// Download the browser's Chrome if it isn't here yet, and keep it up to date (the app and `leeway serve` call this
     /// once at start; see [`crate::browsers`]).
     pub fn start_browser(&self) {
         crate::browsers::start(&self.sink);

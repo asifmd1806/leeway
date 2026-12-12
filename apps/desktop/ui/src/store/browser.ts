@@ -16,12 +16,11 @@ export interface BrowserState {
   project: string | null;
   list: BrowserTab[];
   install: BrowserInstall;
-  installed: boolean; // a Chrome is installed on this computer (Settings > Browser > Installed Chrome)
   override: boolean; // LEEWAY_CHROME names the Chrome to run
-  waiting: boolean; // a new tab waits for Leeway's Chrome to arrive
+  waiting: boolean; // a new tab waits for Chrome to download
 }
 
-export const useBrowser = create<BrowserState>(() => ({ owner: null, project: null, list: [], install: { state: "missing" }, installed: false, override: false, waiting: false }));
+export const useBrowser = create<BrowserState>(() => ({ owner: null, project: null, list: [], install: { state: "missing" }, override: false, waiting: false }));
 const get = useBrowser.getState;
 const set = useBrowser.setState;
 
@@ -113,13 +112,13 @@ export async function browserAdopt(worker: number, session: string) {
   }
 }
 
-export function setBrowserInstall(info: { install: BrowserInstall; installed_chrome: boolean; override?: boolean } | undefined) {
-  if (info) set({ install: info.install, installed: info.installed_chrome, override: !!info.override });
+export function setBrowserInstall(info: { install: BrowserInstall; override?: boolean } | undefined) {
+  if (info) set({ install: info.install, override: !!info.override });
 }
 
 // ---- tabs ----------------------------------------------------------------------------------------------------------
 
-/** Opens a new tab for the open chat, at `url` if given. Until Leeway's Chrome is here, a tab waits for it. */
+/** Opens a new tab for the open chat, at `url` if given. Until Chrome is downloaded, a tab waits for it. */
 export async function openBrowser(url?: string): Promise<string | null> {
   const s = get();
   if (!s.owner || !s.project) {
@@ -134,7 +133,7 @@ export async function openBrowser(url?: string): Promise<string | null> {
     opened?.(r.tab.id, true);
     return r.tab.id;
   } catch (e) {
-    if (get().install.state !== "ready" && !get().installed && !get().override) {
+    if (get().install.state !== "ready" && !get().override) {
       set({ waiting: true });
       opened?.(WAITING_TAB, true);
       return WAITING_TAB;
@@ -163,8 +162,8 @@ export async function browserGo(tab: string, action: "go" | "back" | "forward" |
 }
 
 export function downloadChrome() {
-  invoke<{ install: BrowserInstall; installed_chrome: boolean }>("browser_download")
-    .then((r) => r && set({ install: r.install, installed: r.installed_chrome }))
+  invoke<{ install: BrowserInstall }>("browser_download")
+    .then((r) => r && set({ install: r.install }))
     .catch((e) => toast(String(e), 6000));
 }
 

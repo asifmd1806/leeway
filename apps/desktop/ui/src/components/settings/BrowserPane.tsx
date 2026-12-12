@@ -1,5 +1,5 @@
-// Settings > Browser: which sites the browser may open, whether each project keeps its own sign-ins, and which Chrome
-// runs it (Leeway's own, downloaded and kept up to date, or the one installed on this computer).
+// Settings > Browser: which sites the browser may open, whether the agent may run scripts, whether each project keeps
+// its own sign-ins, and the Chrome download (Leeway always downloads its Chrome and keeps it up to date).
 
 import { Download, X } from "lucide-react";
 import { useState } from "react";
@@ -61,14 +61,6 @@ export function BrowserPane() {
         />
       </Setting>
       <Setting label="Chrome">
-        <SegmentedField
-          name="br_chrome"
-          label="Chrome"
-          options={[
-            { value: "leeway", label: "Leeway's Chrome" },
-            { value: "installed", label: "Installed Chrome" },
-          ]}
-        />
         <ChromeStatus />
       </Setting>
     </div>
@@ -133,32 +125,24 @@ const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
 
 function ChromeStatus() {
   const install = useBrowser((s) => s.install);
-  const installed = useBrowser((s) => s.installed);
   const override = useBrowser((s) => s.override);
-  const { watch } = useFormContext<Form>();
   if (override) return <span className="text-[12.5px] text-text-3">Set by LEEWAY_CHROME</span>;
-  if (watch("br_chrome") === "installed") {
-    return <span className="text-[12.5px] text-text-3">{installed ? "Found on this computer" : "Not found on this computer"}</span>;
+  if (install.state === "missing" || install.state === "failed") {
+    return (
+      <div className="flex items-center gap-3">
+        <Button type="button" size="sm" onClick={downloadChrome}>
+          <Download />
+          Download
+        </Button>
+        {install.state === "failed" && <span className="text-[12.5px] text-text-3">Couldn't download: {install.message}</span>}
+      </div>
+    );
   }
   const line =
     install.state === "ready"
-      ? `Chrome for Testing ${install.version}`
+      ? `Chrome ${install.version}`
       : install.state === "downloading"
         ? `Downloading ${install.total ? `${mb(install.done)} of ${mb(install.total)}` : mb(install.done)}`
-        : install.state === "failed"
-          ? `Couldn't download: ${install.message}`
-          : install.state === "unsupported"
-            ? "Not available for this computer"
-            : "Not downloaded";
-  return (
-    <div className="flex items-center gap-3">
-      <span className="text-[12.5px] text-text-3">{line}</span>
-      {(install.state === "missing" || install.state === "failed") && (
-        <Button type="button" size="sm" onClick={downloadChrome}>
-          <Download />
-          Download now
-        </Button>
-      )}
-    </div>
-  );
+        : "Not available for this computer";
+  return <span className="text-[12.5px] text-text-3">{line}</span>;
 }

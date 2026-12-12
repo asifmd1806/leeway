@@ -28,9 +28,9 @@ for automation. It isn't bundled: Leeway downloads it in the background on first
 the last two versions are kept. Downloads come only from `storage.googleapis.com` and are checked against the CRC32C
 checksum Google's storage sends with them. A tab opened before the download is done shows its progress.
 
-**Settings > Browser > Chrome** picks **Leeway's Chrome** (the default) or **Installed Chrome**, the one installed on
-this computer. Either way, the other is the fallback. `LEEWAY_CHROME=/path/to/chrome` overrides both;
-`LEEWAY_BROWSER_NO_DOWNLOAD=1` turns the download off.
+This is the only Chrome the browser runs; there is nothing to pick. **Settings > Browser > Chrome** shows its version, or
+the download's progress, or a **Download** button while it isn't downloaded. `LEEWAY_CHROME=/path/to/chrome` runs
+another Chrome instead (for tests); `LEEWAY_BROWSER_NO_DOWNLOAD=1` turns the background download off.
 
 On Linux, Leeway runs a downloaded Chrome once to check it starts, and if a library is missing, the error names the
 package to install (for example `libnss3`).
@@ -112,5 +112,5 @@ does in words ("Click **Pay $24.00** on localhost:5173?") over a small picture o
 The window drives tabs with `browser_tabs`, `browser_open`, `browser_adopt` (a new chat's tabs go to the chat once it
 has an id), `browser_close`, `browser_go`, `browser_show` and `browser_hide` (start and stop the live picture),
 `browser_input` (mouse, keys and text), `browser_control` (take control, hand back), `browser_dialog` (answer a page's
-confirm or prompt) and `browser_download` (Download now). Changes arrive as `browser_tab`,
+confirm or prompt) and `browser_download` (Download). Changes arrive as `browser_tab`,
 `browser_closed`, `browser_frame` and `browser_install` events.

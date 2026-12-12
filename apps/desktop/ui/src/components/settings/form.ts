@@ -56,7 +56,9 @@ export const schema = z.object({
   sb_write: z.string(),
   sb_deny_write: z.string(),
   sb_deny_read: z.string(),
-  sb_net: z.enum(["off", "all"]),
+  sb_net: z.enum(["off", "allowlist", "all"]),
+  // The allowed sites, one per line.
+  sb_sites: z.string(),
   sb_escape: z.enum(["ask", "never"]),
   sb_unavailable: z.enum(["ask", "refuse"]),
   // config.json had a sandbox setting when the dialog opened (if not, and it stays off, none is written).
@@ -125,7 +127,7 @@ const unlines = (v: string | undefined) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_write" | "sb_deny_write" | "sb_deny_read" | "sb_net" | "sb_escape" | "sb_unavailable" | "sb_was_set"> {
+function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_write" | "sb_deny_write" | "sb_deny_read" | "sb_net" | "sb_sites" | "sb_escape" | "sb_unavailable" | "sb_was_set"> {
   const p = info.settings.sandbox;
   const preset = p?.preset === "read-only" || p?.preset === "custom" ? p.preset : "workspace";
   const files = presetFiles(info.sandbox, preset) ?? { ...(info.sandbox?.workspace ?? EMPTY_FILES), ...p?.filesystem };
@@ -135,7 +137,8 @@ function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_wr
     sb_write: lines(files.write),
     sb_deny_write: lines(files.deny_write),
     sb_deny_read: lines(files.deny_read),
-    sb_net: presetNet(preset) ?? (p?.network?.mode === "off" ? "off" : "all"),
+    sb_net: presetNet(preset) ?? (p?.network?.mode === "off" || p?.network?.mode === "allowlist" ? p.network.mode : "all"),
+    sb_sites: lines(p?.network?.allow ?? info.sandbox?.sites),
     sb_escape: p?.escape === "never" ? "never" : "ask",
     sb_unavailable: p?.if_unavailable === "refuse" ? "refuse" : "ask",
     sb_was_set: !!info.sandbox?.set,
@@ -149,7 +152,7 @@ export function sandboxFrom(f: Form): SandboxPolicy | null {
     enabled: f.sb_on,
     preset: f.sb_preset,
     filesystem: { write: unlines(f.sb_write), deny_write: unlines(f.sb_deny_write), deny_read: unlines(f.sb_deny_read) },
-    network: { mode: f.sb_net },
+    network: { mode: f.sb_net, allow: unlines(f.sb_sites) },
     escape: f.sb_escape,
     if_unavailable: f.sb_unavailable,
   };

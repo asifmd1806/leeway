@@ -30,16 +30,32 @@ impl Preset {
     }
 }
 
-/// Whether commands reach the network. (An allowlist of sites comes with the network proxy.)
+/// Whether commands reach the network.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NetMode {
     /// No network, except Leeway's own MCP code-mode endpoint on this computer.
     Off,
+    /// Only the sites in [`Network::allow`], over HTTP and HTTPS through Leeway's proxy (see [`crate::net`]).
+    Allowlist,
     /// Any site.
     #[default]
     All,
 }
+
+/// The sites an allowlist starts with: code hosting and the main package registries.
+pub const DEFAULT_SITES: &[&str] = &[
+    "github.com",
+    "*.github.com",
+    "*.githubusercontent.com",
+    "registry.npmjs.org",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "crates.io",
+    "index.crates.io",
+    "static.crates.io",
+    "proxy.golang.org",
+];
 
 /// Whether the model may ask to run one command outside the sandbox (`outside_sandbox: true`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,10 +172,25 @@ impl Files {
 }
 
 /// The network part of the policy.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Network {
     pub mode: NetMode,
+    /// With `allowlist`: the sites commands may reach. `example.com` is that host only; `*.example.com` is any
+    /// host under it (not `example.com` itself).
+    pub allow: Vec<String>,
+}
+
+impl Default for Network {
+    fn default() -> Network {
+        Network { mode: NetMode::default(), allow: strings(DEFAULT_SITES) }
+    }
+}
+
+impl Network {
+    fn mode(mode: NetMode) -> Network {
+        Network { mode, ..Default::default() }
+    }
 }
 
 /// The `sandbox` object of config.json.
@@ -182,11 +213,11 @@ impl Policy {
         match p.preset {
             Preset::ReadOnly => {
                 p.filesystem = Files::read_only();
-                p.network = Network { mode: NetMode::Off };
+                p.network = Network::mode(NetMode::Off);
             }
             Preset::Workspace => {
                 p.filesystem = Files::workspace();
-                p.network = Network { mode: NetMode::All };
+                p.network = Network::mode(NetMode::All);
             }
             Preset::Custom => {}
         }
@@ -226,8 +257,22 @@ impl Policy {
             }
         };
         let net = match p.network.mode {
-            NetMode::Off => "the network is off",
-            NetMode::All => "the network is on",
+            NetMode::Off => "the network is off".to_string(),
+            NetMode::All => "the network is on".to_string(),
+            NetMode::Allowlist => {
+                let sites: Vec<&str> = p.network.allow.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+                let mut list = sites.iter().take(12).copied().collect::<Vec<_>>().join(", ");
+                if sites.len() > 12 {
+                    list.push_str(&format!(" and {} more", sites.len() - 12));
+                }
+                if list.is_empty() {
+                    list = "none".into();
+                }
+                format!(
+                    "commands reach only these sites, over HTTP and HTTPS through the proxy set in HTTPS_PROXY: {list}; \
+                     other sites, and ssh or other protocols, are blocked"
+                )
+            }
         };
         format!(
             "Commands run in a sandbox ({} preset): they can change files in {writes}; secrets such as ~/.ssh are hidden; \
@@ -273,5 +318,18 @@ mod tests {
         let s = Policy { enabled: true, preset: Preset::ReadOnly, ..Default::default() }.summary();
         assert!(s.contains("only the session's temporary folder"), "{s}");
         assert!(s.contains("the network is off"), "{s}");
+        let mut p = Policy { enabled: true, preset: Preset::Custom, ..Default::default() };
+        p.network = Network { mode: NetMode::Allowlist, allow: vec!["example.com".into(), "*.example.org".into()] };
+        let s = p.summary();
+        assert!(s.contains("only these sites") && s.contains("example.com, *.example.org"), "{s}");
+    }
+
+    #[test]
+    fn an_allowlist_without_sites_starts_with_the_registries() {
+        let p: Policy = serde_json::from_value(json!({"preset": "custom", "network": {"mode": "allowlist"}})).unwrap();
+        assert_eq!(p.network.mode, NetMode::Allowlist);
+        assert!(p.network.allow.iter().any(|s| s == "registry.npmjs.org"));
+        let p: Policy = serde_json::from_value(json!({"preset": "custom", "network": {"mode": "allowlist", "allow": []}})).unwrap();
+        assert!(p.network.allow.is_empty());
     }
 }

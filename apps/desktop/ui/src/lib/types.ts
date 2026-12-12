@@ -87,7 +87,7 @@ export interface SandboxPolicy {
   enabled: boolean;
   preset: "workspace" | "read-only" | "custom";
   filesystem: SandboxFiles;
-  network: { mode: "off" | "all" };
+  network: { mode: "off" | "allowlist" | "all"; allow?: string[] };
   escape: "ask" | "never";
   if_unavailable: "ask" | "refuse";
 }
@@ -98,6 +98,8 @@ export interface SandboxInfo {
   set: boolean;
   workspace: SandboxFiles;
   read_only: SandboxFiles;
+  // The sites an allowlist starts with.
+  sites?: string[];
 }
 
 // Settings > Session > Artifacts: what new sessions keep of the files the agent makes.

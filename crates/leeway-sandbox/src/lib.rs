@@ -14,11 +14,12 @@
 //! runs (terminals, hooks, panels), and, for now, stdio MCP servers.
 
 pub mod bwrap;
+pub mod net;
 pub mod policy;
 pub mod report;
 pub mod seatbelt;
 
-pub use policy::{Escape, Files, NetMode, Network, Policy, Preset, Unavailable};
+pub use policy::{Escape, Files, NetMode, Network, Policy, Preset, Unavailable, DEFAULT_SITES};
 
 use serde::Serialize;
 use std::ffi::{OsStr, OsString};
@@ -49,7 +50,13 @@ pub struct Resolved {
     pub deny_write: Vec<PathBuf>,
     pub deny_read: Vec<PathBuf>,
     pub network: NetMode,
+    /// With [`NetMode::Allowlist`]: the sites commands may reach.
+    pub allow: Vec<String>,
     pub loopback_ports: Vec<u16>,
+    /// The port of the command's proxy on 127.0.0.1, once started ([`Resolved::start_net`]).
+    pub proxy_port: Option<u16>,
+    /// Linux: ports the relay inside the command's network namespace carries out, each to a unix socket.
+    pub relay: Vec<(u16, PathBuf)>,
     pub session_tmp: PathBuf,
     pub escape: Escape,
     /// The home folder, to show paths as `~/...`.
@@ -173,7 +180,10 @@ impl Vars {
             deny_write: self.expand_all(&p.filesystem.deny_write),
             deny_read: self.expand_all(&p.filesystem.deny_read),
             network: p.network.mode,
+            allow: p.network.allow.clone(),
             loopback_ports: self.loopback_ports.clone(),
+            proxy_port: None,
+            relay: vec![],
             session_tmp: real_path(&self.session_tmp),
             escape: p.escape,
             home: self.home.clone(),
@@ -236,10 +246,43 @@ impl Resolved {
             }
             Backend::Bubblewrap { program: exec, disable_userns } => {
                 let mut c = Command::new(exec);
-                c.args(bwrap::args(self, *disable_userns)).arg("--").arg(program).args(args);
+                c.args(bwrap::args(self, *disable_userns)).arg("--");
+                match net::helper().filter(|_| !self.relay.is_empty()) {
+                    Some(helper) => c.arg(helper).args(net::relay_args(&self.relay)).arg(program).args(args),
+                    None => c.arg(program).args(args),
+                };
                 c
             }
         }
+    }
+
+    /// Start what the command's network needs before it runs, and fill in [`Resolved::proxy_port`] and
+    /// [`Resolved::relay`]: with only some sites allowed, the proxy; on Linux with the network not fully on, the
+    /// forwards to Leeway's code-mode ports. Keep the result until the command is done.
+    pub fn start_net(&mut self, backend: &Backend) -> std::io::Result<Option<net::Net>> {
+        let linux = matches!(backend, Backend::Bubblewrap { .. });
+        let mut started = net::Net { proxy: None, forwards: vec![] };
+        if self.network == NetMode::Allowlist {
+            let p = net::Proxy::start(self.allow.clone(), linux)?;
+            self.proxy_port = Some(p.port);
+            if let Some(s) = &p.socket {
+                self.relay.push((p.port, s.clone()));
+            }
+            started.proxy = Some(p);
+        }
+        if linux && self.network != NetMode::All {
+            for &port in &self.loopback_ports {
+                let f = net::Forward::start(port)?;
+                self.relay.push((port, f.socket.clone()));
+                started.forwards.push(f);
+            }
+        }
+        Ok((started.proxy.is_some() || !started.forwards.is_empty()).then_some(started))
+    }
+
+    /// The variables a command needs for its network: the proxy, when there is one.
+    pub fn net_env(&self) -> Vec<(String, String)> {
+        self.proxy_port.map(net::proxy_env).unwrap_or_default()
     }
 }
 
@@ -351,7 +394,10 @@ pub fn detect() -> Result<Backend, Problem> {
                 deny_write: vec![],
                 deny_read: vec![],
                 network: NetMode::Off,
+                allow: vec![],
                 loopback_ports: vec![],
+                proxy_port: None,
+                relay: vec![],
                 session_tmp: PathBuf::from("/tmp"),
                 escape: Escape::Never,
                 home: PathBuf::from("/"),

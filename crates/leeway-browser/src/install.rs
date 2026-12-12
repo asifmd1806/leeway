@@ -234,6 +234,7 @@ fn update(forced: bool) -> Result<()> {
     let dir = root.join(&version);
     let exe = exe_in(&dir, platform);
     if !exe.exists() {
+        std::fs::create_dir_all(&root).with_context(|| format!("making {}", root.display()))?;
         set_status(Status::Downloading { version: version.clone(), done: 0, total: 0 });
         let zip = root.join(format!("{version}-{platform}.zip"));
         download(&url, &zip, |done, total| set_status(Status::Downloading { version: version.clone(), done, total }))?;
@@ -290,6 +291,9 @@ fn pick(v: &Value, platform: &str) -> Result<(String, String)> {
 fn download(url: &str, dest: &Path, progress: impl Fn(u64, u64)) -> Result<()> {
     let part = dest.with_extension("zip.part");
     let hash_file = dest.with_extension("zip.hash");
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("making {}", parent.display()))?;
+    }
     let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     let agent = leeway_providers::http::agent_for(url, None, Some(120));
     let mut req = agent.get(url);
@@ -507,6 +511,26 @@ mod tests {
         // 0xE3069283 in base64 is 4waSgw==.
         assert_eq!(crc32c_of_header("crc32c=4waSgw==,md5=XrY7u+Ae7tCTyyK7j1rNww=="), Some(0xE306_9283));
         assert_eq!(crc32c_of_header("md5=XrY7u+Ae7tCTyyK7j1rNww=="), None);
+    }
+
+    #[test]
+    fn downloads_into_a_folder_that_isnt_there_yet() {
+        use std::io::BufRead;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let mut r = std::io::BufReader::new(s.try_clone().unwrap());
+            let mut line = String::new();
+            while r.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello").unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("browsers/chrome/1.0-linux64.zip");
+        download(&format!("http://127.0.0.1:{port}/chrome.zip"), &dest, |_, _| {}).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"hello");
     }
 
     #[test]

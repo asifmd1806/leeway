@@ -66,6 +66,9 @@ pub struct Meta {
     /// For a thread: the start of its last reply, its latest report to the session that started it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_reply: Option<String>,
+    /// For a subagent run as one of the agents (see [`crate::agents`]): the agent's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 impl Default for Meta {
@@ -89,6 +92,7 @@ impl Default for Meta {
             memory: Vec::new(),
             thread_of: None,
             last_reply: None,
+            agent: None,
         }
     }
 }

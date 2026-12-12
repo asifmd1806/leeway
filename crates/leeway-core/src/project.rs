@@ -151,6 +151,9 @@ pub struct Project {
     /// The section it is filed under in the sidebar, by id; None: no section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// The model its new chats start on, as `provider/model`; None: the one in the person's settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// The MCP servers its sessions connect to, by name, as in config.json's `mcp_servers`.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub mcp_servers: Map<String, Value>,
@@ -162,11 +165,22 @@ pub struct Project {
 }
 
 impl Project {
-    /// Hand a session of this project its id, MCP servers and plugins (see `Config::project_mcp_servers`).
+    /// Hand a session of this project its id, MCP servers, plugins and memory folder (see
+    /// `Config::project_mcp_servers`).
     pub fn apply(&self, config: &mut crate::Config) {
         config.project_mcp_servers = self.mcp_servers.clone();
         config.project_plugins = self.plugins.clone();
         config.project = Some(self.id.clone());
+        if let Some(dir) = self.memory_dir() {
+            config.memory_dir = Some(dir);
+        }
+    }
+
+    /// The project's own memory folder, `~/.leeway/projects/ID/memory`: its chats read and keep notes there, apart
+    /// from other projects'. None for an id that isn't a plain name (never made by Leeway).
+    pub fn memory_dir(&self) -> Option<PathBuf> {
+        let plain = !self.id.is_empty() && self.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        plain.then(|| crate::config::home().join("projects").join(&self.id).join("memory"))
     }
 
     /// The local source folders, for a session's `source_dirs`.
@@ -215,6 +229,9 @@ pub struct Edit {
     /// Left out: unchanged; `null`: no section; a section's id or name: that section.
     #[serde(default, deserialize_with = "present")]
     pub section: Option<Option<String>>,
+    /// Left out: unchanged; `null` or blank: the settings' model; `provider/model`: that model.
+    #[serde(default, deserialize_with = "present")]
+    pub model: Option<Option<String>>,
 }
 
 /// A field that may be `null`: given (even as `null`) is `Some`, left out is `None`.
@@ -407,6 +424,7 @@ impl Projects {
             archived: false,
             workbench,
             section,
+            model: None,
             mcp_servers: Map::new(),
             plugins: Vec::new(),
             created: t,
@@ -444,7 +462,21 @@ impl Projects {
             Some(_) => Some(None),
             None => None,
         };
+        let model = match edit.model {
+            Some(Some(m)) if !m.trim().is_empty() => {
+                let m = m.trim();
+                if !m.split_once('/').is_some_and(|(p, n)| !p.trim().is_empty() && !n.trim().is_empty()) {
+                    anyhow::bail!("{m:?} is not provider/model");
+                }
+                Some(Some(m.to_string()))
+            }
+            Some(_) => Some(None),
+            None => None,
+        };
         let p = &mut self.projects[i];
+        if let Some(m) = model {
+            p.model = m;
+        }
         if let Some(n) = name {
             p.name = n;
         }
@@ -844,6 +876,8 @@ mod tests {
         assert_eq!(all["gh"]["command"], "npx");
         assert!(all.contains_key("other"));
         assert_eq!(config.project_plugins, p.plugins);
+        // Its chats keep memory in the project's own folder.
+        assert_eq!(config.memory_folder(), Some(crate::config::home().join("projects").join(&p.id).join("memory")));
         // Never written into a session's own config.
         let saved = serde_json::to_value(&config).unwrap();
         assert!(saved.get("project_mcp_servers").is_none() && saved.get("project_plugins").is_none());

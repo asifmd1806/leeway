@@ -881,7 +881,7 @@ pub fn describe_text(session: &str, tool: &str, args: &Value) -> Option<String> 
         "browser_hover" => format!("Point at {}{on}", name("ref")),
         "browser_drag" => format!("Drag {} onto {}{on}", name("from"), name("to")),
         "browser_type" => format!(
-            "Type **{}** into {}{on}{}",
+            "Type “{}” into {}{on}{}",
             quoted(s("text"), 60),
             name("ref"),
             if args.get("submit").and_then(Value::as_bool).unwrap_or(false) { ", then press Enter" } else { "" }
@@ -915,6 +915,10 @@ pub fn describe_text(session: &str, tool: &str, args: &Value) -> Option<String> 
 
 /// A call in words as the panel's strip says it, while it runs in the tab: "Clicking Pay $24.00".
 pub fn doing(words: &str) -> String {
+    // The strip is short: what's typed stays on the card, the strip names the field.
+    if let Some(after) = words.strip_prefix("Type “").and_then(|w| w.find("” into ").map(|i| &w[i + "” into ".len()..])) {
+        return doing(&format!("Type into {after}"));
+    }
     let plain = words.replace("**", "");
     let (plain, enter) = match plain.strip_suffix(", then press Enter") {
         Some(p) => (p.to_string(), " and pressing Enter"),
@@ -1007,8 +1011,8 @@ mod tests {
     #[test]
     fn the_strip_says_what_is_going_on() {
         assert_eq!(doing("Click **Pay $24.00** on localhost:5173"), "Clicking Pay $24.00");
-        assert_eq!(doing("Type **hi** into **Email** on shop.example, then press Enter"), "Typing hi into Email and pressing Enter");
-        assert_eq!(doing("Type **hi** into **Email** on shop.example"), "Typing hi into Email");
+        assert_eq!(doing("Type “hi” into **Email** on shop.example, then press Enter"), "Typing into Email and pressing Enter");
+        assert_eq!(doing("Type “a on b” into **Email** on shop.example"), "Typing into Email");
         assert_eq!(doing("Drag **A** onto **B** on x.dev"), "Dragging A onto B");
         assert_eq!(doing("Run JavaScript in the page on x.dev"), "Running JavaScript in the page");
         assert_eq!(doing("Take a picture of the page"), "Taking a picture of the page");

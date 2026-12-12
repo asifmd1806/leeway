@@ -539,19 +539,22 @@ impl Browsers {
             return None;
         }
         let scale = (560.0 / v.w).min(1.0);
+        // A tall panel makes a tall page: show a band around the element, no taller than 4:3.
+        let band = v.h.min(v.w * 0.75);
+        let top = rect.map_or(0.0, |r| (r.y + r.h / 2.0 - band / 2.0).clamp(0.0, (v.h - band).max(0.0)));
         let shot = conn
             .call_timeout(
                 Some(&cdp),
                 "Page.captureScreenshot",
-                json!({"format": "jpeg", "quality": 70, "clip": {"x": v.x, "y": v.y, "width": v.w, "height": v.h, "scale": scale}}),
+                json!({"format": "jpeg", "quality": 70, "clip": {"x": v.x, "y": v.y + top, "width": v.w, "height": band, "scale": scale}}),
                 Duration::from_secs(5),
             )
             .ok()?;
         Some(json!({
             "data": shot["data"],
             "width": v.w,
-            "height": v.h,
-            "box": rect.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})),
+            "height": band,
+            "box": rect.map(|r| json!({"x": r.x, "y": r.y - top, "w": r.w, "h": r.h})),
         }))
     }
 

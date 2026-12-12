@@ -279,6 +279,12 @@ fn send_message(backend: State<'_, Backend>, text: String) -> Res<()> {
 fn undo(backend: State<'_, Backend>) -> Res<()> {
     backend.undo()
 }
+
+/// Send one of the person's earlier messages again, changed, in place: it and everything after it are dropped first.
+#[tauri::command(rename_all = "snake_case")]
+fn edit_message(backend: State<'_, Backend>, message: usize, text: String, new_text: String) -> Res<()> {
+    backend.edit_message(message, &text, &new_text)
+}
 /// The message box's permission picker: auto, bypass or ask, for the open session only. Returns the mode now in use.
 /// The message box's permission picker: `ask` before each tool call or `auto`, for the open session only.
 #[tauri::command]
@@ -855,6 +861,7 @@ fn main() {
             review_send,
             send_message,
             undo,
+            edit_message,
             set_model,
             set_permission,
             slash_commands,

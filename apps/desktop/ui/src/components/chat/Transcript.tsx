@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, PlainText } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
-import { answerApproval, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
+import { answerApproval, editInFork, editInPlace, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
 import { useThreads } from "@/store/threads";
 import { toast } from "@/store/toast";
 import { PlanCard, PlanMeter } from "./Plan";
@@ -187,17 +187,83 @@ export function Transcript() {
   );
 }
 
+// One of your messages. Its edit button turns it into a box to change it in, with the two ways to send it again: in
+// a fork (a new session; this one stays as it is) or in place (this session goes back to before the message).
+function UserMessage({ item, number }: { item: TextItem; number?: number }) {
+  const [editing, setEditing] = useState(false);
+  const editable = number !== undefined && !item.text.startsWith("[harness]");
+  if (editing && editable) return <MessageEditor item={item} number={number} done={() => setEditing(false)} />;
+  return (
+    <div className="group/m flex flex-col items-end">
+      <div className="max-w-[85%] whitespace-pre-wrap rounded-[14px_14px_4px_14px] border border-border bg-surface px-4 py-2.5 [overflow-wrap:anywhere] [&_.code]:my-2 [&_.code]:whitespace-normal">
+        <PlainText text={item.text} />
+      </div>
+      {editable && <MessageActions text={item.text} onEdit={() => setEditing(true)} />}
+    </div>
+  );
+}
+
+function MessageEditor({ item, number, done }: { item: TextItem; number: number; done: () => void }) {
+  const busy = useApp((s) => s.busy);
+  const [text, setText] = useState(item.text);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const off = busy || !text.trim();
+  const go = (how: "fork" | "place") => {
+    const t = text.trim();
+    if (!t || busy) return;
+    done();
+    const run = how === "fork" ? editInFork(item.text, number, t) : editInPlace(item.id, item.text, number, t);
+    void run.catch((e) => toast(String(e)));
+  };
+  return (
+    <div className="flex flex-col items-end">
+      <div className="flex w-[85%] flex-col gap-2 rounded-[14px_14px_4px_14px] border border-border-strong bg-bg px-4 pb-2.5 pt-2.5 shadow-pop focus-within:border-text-3">
+        <textarea
+          ref={box}
+          rows={1}
+          aria-label="Edit the message"
+          value={text}
+          className="max-h-[40vh] min-h-7 resize-none overflow-y-auto border-0 bg-transparent p-0 font-chat text-chat leading-[1.55] outline-none"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              done();
+            }
+          }}
+        />
+        <div className="flex items-center justify-end gap-1.5 font-ui">
+          <Button variant="ghost" size="sm" onClick={done}>
+            Cancel
+          </Button>
+          <Button size="sm" disabled={off} onClick={() => go("fork")}>
+            Fork
+          </Button>
+          <Button variant="primary" size="sm" disabled={off} onClick={() => go("place")}>
+            Edit in place
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Message({ item, detail, reply, number }: { item: Item; detail: Detail; reply?: { turn: number; message: string }; number?: number }) {
   switch (item.kind) {
     case "user":
-      return (
-        <div className="group/m flex flex-col items-end">
-          <div className="max-w-[85%] whitespace-pre-wrap rounded-[14px_14px_4px_14px] border border-border bg-surface px-4 py-2.5 [overflow-wrap:anywhere] [&_.code]:my-2 [&_.code]:whitespace-normal">
-            <PlainText text={item.text} />
-          </div>
-          {number !== undefined && !item.text.startsWith("[harness]") && <MessageActions text={item.text} number={number} />}
-        </div>
-      );
+      return <UserMessage item={item} number={number} />;
     case "from_parent":
       return <FromParent text={item.text} />;
     case "report":

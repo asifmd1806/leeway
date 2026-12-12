@@ -1294,14 +1294,40 @@ export async function forkAt(text: string, turn: number) {
 
 // Fork just before one of the person's messages (`message` counts them from 0) and put it back in the box, to send it
 // again, changed. The original session is left as it was.
-export async function forkBefore(text: string, message: number) {
+// Send one of your earlier messages again, changed. `id` is its item in the chat, `message` its number (from 0) and
+// `text` what it said.
+// Fork: a new session that ends just before the message, and the new text sent there; the original is unchanged.
+export async function editInFork(text: string, message: number, newText: string) {
   const s = get();
-  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then fork.");
+  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then edit.");
   const o = await call<Opened>("fork_before_message", { session_id: s.sessionId, message, text });
   set({ workdirInput: o.workdir });
   showOpened(o);
-  set((st) => ({ draft: text, suggestion: null, focusInput: st.focusInput + 1 }));
-  toast("Forked into a new session that ends before your message. Change it and send it; the original is unchanged.", 5000);
+  set({ draft: newText, suggestion: null });
+  await send();
+}
+
+// Edit in place: this session goes back to just before the message (it and everything after it are dropped, the
+// files the agent changed since put back where the undo history has them), and the new text is sent here.
+export async function editInPlace(id: number, text: string, message: number, newText: string) {
+  const s = get();
+  if (s.busy || !s.worker) return toast("Wait for the turn to finish, or press Stop, then edit.");
+  const at = s.items.findIndex((it) => it.id === id);
+  if (at < 0) return;
+  resetStream();
+  set({ items: s.items.slice(0, at), suggestion: null });
+  addMessage("user", newText);
+  set((st) => ({ scrollDown: st.scrollDown + 1 }));
+  setBusy(true);
+  set({ waiting: "Waiting for the model" });
+  try {
+    await invoke("edit_message", { message, text, new_text: newText });
+  } catch (e) {
+    // Nothing was sent: the chat is as it was.
+    setBusy(false);
+    set({ items: s.items });
+    addMessage("error", String(e));
+  }
 }
 
 // The /fork command: go on in a copy of the whole conversation.

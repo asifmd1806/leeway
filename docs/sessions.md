@@ -80,7 +80,8 @@ Before each message you send, the session saves a checkpoint: the transcript as 
 working directory's files. `/undo` in the CLI and in the desktop and web apps' message box goes back to the checkpoint
 before your last message: the message and everything the agent did after it leave the transcript, and the files are
 put back as they were. Undo again to go further back. Checkpoints survive resuming, so you can undo in a later
-session too.
+session too. In the apps, **Edit in place** on an earlier message goes back to that message's checkpoint the same way
+and then sends the changed message (see [Message actions](desktop.md#message-actions)).
 
 The file snapshots live in `.state/snapshots.git`, a git store of the session's own; your project's `.git` is never
 touched, and files your project ignores are neither saved nor restored. Snapshots need `git`, and are skipped when
@@ -114,10 +115,9 @@ There are three ways to cut the conversation:
 
 - **At a reply:** the fork keeps everything up to and including that reply's turn (the apps'
   [Reply actions](desktop.md#reply-actions)).
-- **Before one of your messages:** the fork keeps everything before that message, and the message itself goes back in
-  the message box, to change and send again (the apps' [message actions](desktop.md#message-actions), or
-  `leeway --fork <id> --fork-at <N>` in the [CLI](cli.md#options)). Forking before your first message gives an empty
-  session with the first message in the box.
+- **Before one of your messages:** the fork keeps everything before that message, to send it again changed (the
+  apps' **Edit**, then **Fork**, under the message: see [message actions](desktop.md#message-actions), or
+  `leeway --fork <id> --fork-at <N>` in the [CLI](cli.md#options), which puts the message in the box).
 - **The whole conversation:** `/fork` in the apps or the CLI, or **Fork into a new session** in the apps' session menu.
 
 A session that has been compacted can be forked only after the summary. The apps list a fork under the session it

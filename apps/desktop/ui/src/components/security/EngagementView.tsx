@@ -1,7 +1,7 @@
 // The Security workbench's Engagement (view "engagement", the app's own; store/security.ts): the project's targets,
 // scope and rules of engagement on one page. Only the person edits it, with Edit; the agent reads it, and Leeway stops
 // any of its tool calls that names a target outside it.
-import { Ban, Check, Pencil, Plus, X } from "lucide-react";
+import { Ban, Check, Clock, Pencil, Plus, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Caption, Empty } from "@/components/ui/misc";
@@ -49,9 +49,28 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+// "8 to 19 Dec 2026" from two YYYY-MM-DD dates (either may be missing).
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function dateRange(a: string, b: string): string {
+  const parse = (d: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+    return m ? { y: m[1], m: MONTHS[Number(m[2]) - 1] || m[2], d: String(Number(m[3])) } : null;
+  };
+  const x = parse(a);
+  const y = parse(b);
+  const full = (p: { y: string; m: string; d: string }) => `${p.d} ${p.m} ${p.y}`;
+  if (x && y) {
+    if (x.y === y.y && x.m === y.m) return `${x.d} to ${full(y)}`;
+    if (x.y === y.y) return `${x.d} ${x.m} to ${full(y)}`;
+    return `${full(x)} to ${full(y)}`;
+  }
+  if (x) return `From ${full(x)}`;
+  if (y) return `Until ${full(y)}`;
+  return [a, b].filter(Boolean).join(" to ");
+}
+
 function EngagementPage({ e, onEdit }: { e: Engagement; onEdit: () => void }) {
-  const dates = e.starts || e.ends ? [e.starts, e.ends].filter(Boolean).join(" to ") : "";
-  const sub = [e.client, dates, e.type].filter(Boolean);
+  const sub = [e.client, dateRange(e.starts, e.ends), e.type].filter(Boolean);
   const contacts = e.contacts.filter((c) => c.name);
   return (
     <div className="h-full overflow-y-auto">
@@ -64,17 +83,17 @@ function EngagementPage({ e, onEdit }: { e: Engagement; onEdit: () => void }) {
             </Button>
           </div>
           {!!sub.length && <div className="text-[12.5px] text-text-2">{sub.join(" · ")}</div>}
-          {e.window && <div className="text-[12.5px] text-text-2">Testing window: {e.window}</div>}
+          {e.window && (
+            <div className="flex items-start gap-1.5 text-[12.5px] text-text-2 [&_svg]:mt-[3px] [&_svg]:size-3 [&_svg]:shrink-0">
+              <Clock />
+              <span>{e.window}</span>
+            </div>
+          )}
         </div>
 
         <Section title="Targets">
           {e.targets.length ? (
             <div className="overflow-hidden rounded-md border border-border" role="table" aria-label="Targets">
-              <div role="row" className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_84px] gap-2 border-b border-border bg-surface px-3 py-1.5 text-[11.5px] font-semibold text-text-3">
-                <span role="columnheader">Target</span>
-                <span role="columnheader">Kind</span>
-                <span role="columnheader">Scope</span>
-              </div>
               {e.targets.map((t, i) => (
                 <TargetRow key={i} t={t} />
               ))}
@@ -123,23 +142,19 @@ function EngagementPage({ e, onEdit }: { e: Engagement; onEdit: () => void }) {
 }
 
 function TargetRow({ t }: { t: Target }) {
+  const sub = [KIND_LABEL[t.kind] || t.kind, t.notes].filter(Boolean).join(" · ");
   return (
-    <div role="row" className={cn("grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_84px] items-center gap-2 border-b border-border px-3 py-2 last:border-b-0", !t.in_scope && "bg-surface")}>
-      <span role="cell" className="min-w-0">
-        <span className={cn("block truncate font-code text-[12.5px]", !t.in_scope && "text-text-3")} title={t.value}>
-          {t.value}
-        </span>
-        {t.notes && <span className="block truncate text-[11.5px] text-text-3" title={t.notes}>{t.notes}</span>}
+    <div role="row" className={cn("flex items-start gap-2.5 border-b border-border px-3 py-2 last:border-b-0", !t.in_scope && "bg-surface")}>
+      <span role="cell" className="min-w-0 flex-1">
+        <span className={cn("block font-code text-[12.5px] [overflow-wrap:anywhere]", !t.in_scope && "text-text-3")}>{t.value}</span>
+        <span className="block text-[11.5px] text-text-3 [overflow-wrap:anywhere]">{sub}</span>
       </span>
-      <span role="cell" className="truncate text-[12.5px] text-text-2">
-        {KIND_LABEL[t.kind] || t.kind}
-      </span>
-      <span role="cell">
+      <span role="cell" className="shrink-0 pt-px">
         {t.in_scope ? (
-          <span className="rounded-full border border-invert bg-invert px-2 py-px text-[11px] font-semibold text-invert-text">In scope</span>
+          <span className="whitespace-nowrap rounded-full border border-invert bg-invert px-2 py-px text-[11px] font-semibold text-invert-text">In scope</span>
         ) : (
-          <span className="inline-flex items-center gap-1 rounded-full border border-border-strong px-2 py-px text-[11px] font-semibold text-text-2 [&_svg]:size-[11px]">
-            <Ban /> Out
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border-strong px-2 py-px text-[11px] font-semibold text-text-2 [&_svg]:size-[11px]">
+            <Ban /> Out of scope
           </span>
         )}
       </span>
@@ -262,12 +277,11 @@ function EngagementForm({ start, version, onDone }: { start: Engagement; version
                     <X />
                   </Button>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Select<TargetKind> size="sm" label="Kind" className="w-[150px]" value={t.kind} onChange={(kind) => setTarget(i, { kind })} options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Select<TargetKind> size="sm" label="Kind" value={t.kind} onChange={(kind) => setTarget(i, { kind })} options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
                   <Select<"in" | "out">
                     size="sm"
                     label="Scope"
-                    className="w-[110px]"
                     value={t.in_scope ? "in" : "out"}
                     onChange={(v) => setTarget(i, { in_scope: v === "in" })}
                     options={[
@@ -275,8 +289,8 @@ function EngagementForm({ start, version, onDone }: { start: Engagement; version
                       { value: "out", label: "Out of scope" },
                     ]}
                   />
-                  <input className="field min-w-0 flex-1" aria-label="Notes" placeholder="Notes" value={t.notes || ""} onChange={(ev) => setTarget(i, { notes: ev.target.value })} />
                 </div>
+                <input className="field" aria-label="Notes" placeholder="Notes" value={t.notes || ""} onChange={(ev) => setTarget(i, { notes: ev.target.value })} />
               </div>
             ))}
             <div>

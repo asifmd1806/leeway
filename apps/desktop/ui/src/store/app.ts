@@ -331,10 +331,14 @@ function renderHistory(entries: HistoryEntry[]) {
     else if (e.kind === "note") push({ kind: "note", text: e.text || "", level: e.verbose ? "verbose" : "normal" });
     else if (e.kind === "status") push({ kind: "status", text: meterText(e.text || ""), level: "verbose" });
     else if (e.kind === "tool")
-      push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: true, done: true, waiting: false });
+      push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: !notRun(e.name || "tool", e.output), done: true, waiting: false });
   }
   set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
 }
+
+// A call the agent didn't run (declined, or stopped by a hook such as Security's scope check): the history keeps only
+// its output, which the agent starts with these words.
+const notRun = (name: string, output: string | undefined) => !!output && (output.startsWith(`${name}: not run: `) || output.startsWith(`${name}: blocked by hook: `));
 
 function reportItem(e: HistoryEntry, first: boolean): NewItem {
   return { kind: "report", level: "normal", thread: e.thread || "", state: e.state || "done", title: e.title || e.thread || "", text: e.text || "", first };

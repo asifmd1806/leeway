@@ -7,6 +7,7 @@ mod plugin_cmd;
 mod schedule_cmd;
 mod secrets_cmd;
 mod tools_cmd;
+mod trace_cmd;
 mod tui;
 
 use clap::{Parser, Subcommand};
@@ -254,14 +255,10 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// A session's trace: its model calls, tool calls, subagents, hooks and waits as a tree, with times, tokens and
-    /// cost. Kept while traces are on (Settings > Session > Logs and telemetry).
+    /// Session traces, kept while Settings > Session > Logs and telemetry has them on: send one to a trace service.
     Trace {
-        /// The session (its id, or the start of it).
-        session: String,
-        /// Print each span as the OTLP/JSON line it is kept as.
-        #[arg(long)]
-        json: bool,
+        #[command(subcommand)]
+        action: trace_cmd::TraceCmd,
     },
     /// The API keys saved in Leeway (encrypted) and where the key that encrypts them is kept.
     Secrets {
@@ -739,27 +736,6 @@ fn relay(extra: Vec<String>) -> anyhow::Result<i32> {
 }
 
 /// `leeway logs`: the newest lines that `q` keeps, then, with `follow`, new ones as they are written.
-fn trace_cmd(session: &str, json: bool) -> anyhow::Result<i32> {
-    let s = Session::find(&Session::root(), session)?;
-    let file = s.log_dir().join(leeway_core::trace::FILE);
-    if !file.is_file() {
-        let why = if leeway_core::trace::enabled() {
-            "it ran before traces were on, or its trace is older than the days kept"
-        } else {
-            "traces are off (Settings > Session > Logs and telemetry)"
-        };
-        anyhow::bail!("session {} has no trace: {why}", s.dir.file_name().unwrap_or_default().to_string_lossy());
-    }
-    if json {
-        for span in leeway_core::trace::raw(&file) {
-            println!("{span}");
-        }
-    } else {
-        print!("{}", leeway_core::trace::tree(&leeway_core::trace::read(&file)));
-    }
-    Ok(0)
-}
-
 fn logs(q: &leeway_log::Query, follow: bool, json: bool) -> anyhow::Result<i32> {
     if !leeway_log::LEVELS.contains(&q.level.as_deref().unwrap_or("info")) {
         anyhow::bail!("the level is one of {}", leeway_log::LEVELS.join(", "));
@@ -857,7 +833,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let q = leeway_log::Query { level: Some(level.clone()), target: from.clone(), session: session.clone(), limit: *lines };
             return logs(&q, *follow, *json);
         }
-        Some(Cmd::Trace { session, json }) => return trace_cmd(session, *json),
+        Some(Cmd::Trace { action }) => return trace_cmd::run(action),
         Some(Cmd::Secrets { action }) => return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status)),
         Some(Cmd::Sessions { all, limit }) => {
             let rows = Session::list(&root);

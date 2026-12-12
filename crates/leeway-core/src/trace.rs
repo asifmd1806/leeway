@@ -331,7 +331,7 @@ fn plain_value(v: &Value) -> Value {
 }
 
 /// One span as a reader sees it, with times in seconds and plain attributes.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Span {
     pub id: String,
     pub parent: Option<String>,
@@ -423,55 +423,53 @@ pub fn raw(file: &Path) -> Vec<Value> {
     out
 }
 
-/// The spans as an indented tree, one line each: name, duration and the attributes a person reads first.
-pub fn tree(spans: &[Span]) -> String {
-    let ids: std::collections::HashSet<&str> = spans.iter().map(|s| s.id.as_str()).collect();
-    let mut out = String::new();
-    fn walk(spans: &[Span], parent: Option<&str>, ids: &std::collections::HashSet<&str>, depth: usize, out: &mut String) {
-        for s in spans.iter().filter(|s| match parent {
-            None => s.parent.as_deref().is_none_or(|p| !ids.contains(p)),
-            Some(p) => s.parent.as_deref() == Some(p),
-        }) {
-            out.push_str(&format!("{}{} {}", "  ".repeat(depth), s.name, seconds(s.duration())));
-            out.push_str(&summary(s));
-            if let Some(e) = &s.error {
-                let kind = s.attrs.get("error.type").and_then(Value::as_str).unwrap_or("error");
-                out.push_str(&format!("  ✗ {kind}: {e}"));
+/// Where a trace service at `addr` takes traces: OTLP over HTTP's `/v1/traces`, added unless it's there.
+pub fn traces_url(addr: &str) -> String {
+    let a = addr.trim().trim_end_matches('/');
+    if a.ends_with("/v1/traces") {
+        a.to_string()
+    } else {
+        format!("{a}/v1/traces")
+    }
+}
+
+/// Headers as OpenTelemetry's `OTEL_EXPORTER_OTLP_HEADERS` gives them: `name=value,name=value`, values
+/// percent-encoded.
+pub fn otlp_headers(text: &str) -> Vec<(String, String)> {
+    text.split(',')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), percent_decode(v.trim())))
+        .filter(|(k, _)| !k.is_empty())
+        .collect()
+}
+
+fn percent_decode(v: &str) -> String {
+    let b = v.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(n) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(n);
+                i += 3;
+                continue;
             }
-            out.push('\n');
-            walk(spans, Some(&s.id), ids, depth + 1, out);
         }
+        out.push(b[i]);
+        i += 1;
     }
-    walk(spans, None, &ids, 0, &mut out);
-    out
+    String::from_utf8_lossy(&out).into_owned()
 }
 
-fn summary(s: &Span) -> String {
-    let a = &s.attrs;
-    let n = |k: &str| a.get(k).and_then(Value::as_u64);
-    let mut parts = Vec::new();
-    if let (Some(i), Some(o)) = (n("gen_ai.usage.input_tokens"), n("gen_ai.usage.output_tokens")) {
-        parts.push(format!("{} in, {} out", crate::meter::group(i), crate::meter::group(o)));
-    }
-    if let Some(c) = a.get("leeway.cost_usd").and_then(Value::as_f64).filter(|c| *c > 0.0) {
-        parts.push(if c < 0.01 { format!("${c:.4}") } else { format!("${c:.2}") });
-    }
-    if let Some(args) = a.get("gen_ai.tool.call.arguments").and_then(Value::as_str) {
-        parts.push(args.chars().take(80).collect());
-    }
-    if parts.is_empty() {
-        String::new()
-    } else {
-        format!("  {}", parts.join(", "))
-    }
-}
-
-fn seconds(s: f64) -> String {
-    if s < 1.0 {
-        format!("{}ms", (s * 1000.0).round())
-    } else {
-        format!("{s:.1}s")
-    }
+/// The OTLP/JSON request body for `spans` (lines from [`raw`]): one resource, Leeway, with one scope.
+pub fn otlp_body(spans: &[Value]) -> Value {
+    json!({"resourceSpans": [{
+        "resource": {"attributes": [
+            {"key": "service.name", "value": {"stringValue": "leeway"}},
+            {"key": "service.version", "value": {"stringValue": env!("CARGO_PKG_VERSION")}},
+        ]},
+        "scopeSpans": [{"scope": {"name": "leeway", "version": env!("CARGO_PKG_VERSION")}, "schemaUrl": format!("https://opentelemetry.io/schemas/{SEMCONV}"), "spans": spans}],
+    }]})
 }
 
 /// Remove trace files not written to for `keep_days` days, in session folders under `root` (subagents' and threads'
@@ -548,11 +546,10 @@ mod tests {
         let chat = spans.iter().find(|s| s.name == "chat m").unwrap();
         assert_eq!(chat.attrs["gen_ai.usage.input_tokens"], 1200);
         assert_eq!(chat.events.len(), 1);
-        let printed = tree(&spans);
-        assert!(printed.starts_with("session"), "{printed}");
-        assert!(printed.contains("\n    chat m") && printed.contains("1,200 in, 30 out"), "{printed}");
-        assert!(printed.contains("✗ tool_failed: exit 1"), "{printed}");
-        assert!(printed.contains("\n      invoke_agent subagent"), "{printed}");
+        let body = otlp_body(&raw(&d.path().join(FILE)));
+        let sent = body["resourceSpans"][0]["scopeSpans"][0]["spans"].as_array().unwrap();
+        assert_eq!(sent.len(), 5);
+        assert!(sent.iter().all(|s| s["traceId"] == trace_id("20261211-100000-abc123")));
         assert_eq!(trace_id("20261211-100000-abc123").len(), 32);
         assert_ne!(trace_id("a"), trace_id("b"));
 
@@ -562,6 +559,18 @@ mod tests {
         quiet.open("x", INTERNAL);
         quiet.close();
         assert!(!d.path().join("q").join(FILE).exists());
+    }
+
+    #[test]
+    fn addresses_and_headers_for_a_trace_service() {
+        assert_eq!(traces_url("http://localhost:4318"), "http://localhost:4318/v1/traces");
+        assert_eq!(traces_url("https://a.io/otlp/"), "https://a.io/otlp/v1/traces");
+        assert_eq!(traces_url("https://a.io/v1/traces"), "https://a.io/v1/traces");
+        assert_eq!(
+            otlp_headers("Authorization=Bearer%20k1, x-team = a=b ,bad,=v"),
+            vec![("Authorization".into(), "Bearer k1".into()), ("x-team".into(), "a=b".into())]
+        );
+        assert_eq!(otlp_headers(""), vec![]);
     }
 
     #[test]

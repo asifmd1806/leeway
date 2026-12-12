@@ -2,7 +2,7 @@
 // files as a table, or as a grid of what was assessed on which target. The agent writes them with its tools and the
 // person may edit them by hand; this view only reads them. A row opens to the file as it was written and its findings.
 import { Check, ChevronRight, FileText, Search } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Caption, Empty, Segmented } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
@@ -147,8 +147,9 @@ function Outcome({ a, fs }: { a: Assessment; fs: Finding[] }) {
 // ---- table ------------------------------------------------------------------------------------------------------------
 
 const ALL = "\u0000all";
-// ID, what was assessed (with its target), status over outcome, and the opener.
-const COLS = "grid grid-cols-[46px_minmax(0,1fr)_auto_14px] gap-x-2.5";
+// ID, what was assessed (with its target), status and outcome, and the opener. In a narrow panel (the side panel's
+// usual width) the status and outcome go on a line under the target; from 512px they get a column of their own.
+const COLS = "grid grid-cols-[38px_minmax(0,1fr)_14px] gap-x-2 @lg:grid-cols-[46px_minmax(0,1fr)_auto_14px] @lg:gap-x-2.5";
 
 function Table({ w, open, setOpen, mode }: { w: Work; open: string | null; setOpen: (id: string | null) => void; mode: ReactNode }) {
   const [query, setQuery] = useState("");
@@ -209,10 +210,10 @@ function Table({ w, open, setOpen, mode }: { w: Work; open: string | null; setOp
         </div>
         <div className="text-[12px] text-text-3">{sub.join(" · ")}</div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+      <div className="@container min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {rows.length ? (
           <div className="overflow-hidden rounded-md border border-border" role="table" aria-label="Assessments">
-            <div role="row" className={cn(COLS, "border-b border-border bg-surface px-3 py-1.5 text-[11.5px] text-text-3")}>
+            <div role="row" className={cn(COLS, "hidden border-b border-border bg-surface px-3 py-1.5 text-[11.5px] text-text-3 @lg:grid")}>
               <span role="columnheader">ID</span>
               <span role="columnheader">What was assessed</span>
               <span role="columnheader">Status and outcome</span>
@@ -241,20 +242,20 @@ function Row({ w, a, open, onToggle }: { w: Work; a: Assessment; open: boolean; 
         onClick={onToggle}
         className={cn(COLS, "w-full items-start px-3 py-2 text-left hover:bg-surface", open && "bg-surface")}
       >
-        <span role="cell" className="pt-px font-code text-[12px] text-text-3">
+        <span role="cell" className="col-start-1 row-start-1 pt-px font-code text-[12px] text-text-3">
           {a.id}
         </span>
-        <span role="cell" className="min-w-0">
-          <span className="block text-[13px] [overflow-wrap:anywhere]">{a.assessed || "Not said"}</span>
-          <span className="block font-code text-[11.5px] text-text-3 [overflow-wrap:break-word]" title={a.target}>
-            {breakable(a.target)}
+        <span role="cell" className="col-start-2 row-start-1 min-w-0">
+          <span className="block text-[13px] [overflow-wrap:break-word]">{a.assessed || "Not said"}</span>
+          <span className="block truncate font-code text-[11.5px] text-text-3" title={a.target}>
+            {a.target}
           </span>
         </span>
-        <span role="cell" className="flex flex-col gap-0.5 pt-px">
+        <span role="cell" className="col-start-2 row-start-2 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 @lg:col-start-3 @lg:row-start-1 @lg:mt-0 @lg:flex-col @lg:items-start @lg:gap-0.5 @lg:pt-px">
           <Status status={a.status} />
           <Outcome a={a} fs={fs} />
         </span>
-        <ChevronRight aria-hidden className={cn("mt-0.5 size-3.5 text-text-3 transition-transform", open && "rotate-90")} />
+        <ChevronRight aria-hidden className={cn("col-start-3 row-start-1 mt-0.5 size-3.5 text-text-3 transition-transform @lg:col-start-4", open && "rotate-90")} />
       </button>
       {open && <Detail w={w} a={a} fs={fs} />}
     </div>
@@ -264,13 +265,6 @@ function Row({ w, a, open, onToggle }: { w: Work; a: Assessment; open: boolean; 
 function Detail({ w, a, fs }: { w: Work; a: Assessment; fs: Finding[] }) {
   return (
     <div className="flex flex-col gap-3 border-t border-border px-3 pb-3 pt-2.5">
-      {a.text.trim() ? (
-        <div className="text-[13px] [&_h1]:text-[14px] [&_h2]:text-[13.5px] [&_h3]:text-[13px]">
-          <Markdown text={a.text} />
-        </div>
-      ) : (
-        <Empty className="m-0 text-[12.5px]">The file has nothing below its first lines yet.</Empty>
-      )}
       {!!fs.length && (
         <div className="flex flex-col gap-1.5">
           <Caption>Findings</Caption>
@@ -280,6 +274,13 @@ function Detail({ w, a, fs }: { w: Work; a: Assessment; fs: Finding[] }) {
             ))}
           </div>
         </div>
+      )}
+      {a.text.trim() ? (
+        <div className="text-[13px] [&_h1]:text-[14px] [&_h2]:text-[13.5px] [&_h3]:text-[13px]">
+          <Markdown text={a.text} />
+        </div>
+      ) : (
+        <Empty className="m-0 text-[12.5px]">The file has nothing below its first lines yet.</Empty>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => void openFileTab(0, a.file)}>
@@ -312,13 +313,15 @@ function FindingRow({ w, f, here }: { w: Work; f: Finding; here: string }) {
         <Severity s={f.severity} label={false} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] [overflow-wrap:anywhere]">
+        <span className="block text-[13px] [overflow-wrap:break-word]">
           <span className="mr-1.5 font-code text-[12px] text-text-3">{f.id}</span>
           {f.title}
         </span>
-        <span className="block text-[11.5px] text-text-3 [overflow-wrap:anywhere]">{[workBehind(w, f, here), ...extra].join(" · ")}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-text-3">
+          <Verified v={f.verified} />
+          <span className="[overflow-wrap:break-word]">{[workBehind(w, f, here), ...extra].join(" · ")}</span>
+        </span>
       </span>
-      <Verified v={f.verified} />
     </button>
   );
 }
@@ -326,7 +329,8 @@ function FindingRow({ w, f, here }: { w: Work; f: Finding; here: string }) {
 // ---- coverage ---------------------------------------------------------------------------------------------------------
 
 // What was assessed (rows) on which target (columns). Areas are whatever the files say; targets are the engagement's,
-// with any that only the files name after them. Out of scope targets are shaded.
+// with any that only the files name after them. Out of scope targets are shaded. In a narrow panel the grid scrolls
+// sideways with the areas kept in view, and a fade at the right edge says there's more.
 function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: string) => void }) {
   const areas = useMemo(() => {
     const seen = new Map<string, string>();
@@ -341,7 +345,28 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
     for (const a of w.assessments) if (a.target && !out.some((t) => t.value === a.target)) out.push({ value: a.target, kind: "other", in_scope: false });
     return out;
   }, [w]);
-  const tmpl = { gridTemplateColumns: `minmax(130px,1.3fr) repeat(${cols.length}, minmax(84px,1fr))` };
+  // Short column heads, or the whole value where two would read the same.
+  const heads = useMemo(() => {
+    const shorts = cols.map((t) => short(t.value));
+    return shorts.map((h, i) => (shorts.filter((x) => x === h).length > 1 ? cols[i].value : h));
+  }, [cols]);
+  const tmpl = { gridTemplateColumns: `minmax(112px,1.4fr) repeat(${cols.length}, minmax(58px,1fr))` };
+  const scroller = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    el.addEventListener("scroll", check, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", check);
+    };
+  }, [cols.length, areas.length]);
+  const sticky = "sticky left-0 z-[1] border-r border-border";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -349,30 +374,41 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
         <div className="flex items-center gap-2">{mode}</div>
         <div className="text-[12px] text-text-3">What was assessed on each target. Click a cell to open its row.</div>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-3 pb-4">
-        <div className="min-w-max overflow-hidden rounded-md border border-border text-[13px]" role="table" aria-label="Coverage">
-          <div role="row" className="grid border-b border-border bg-surface" style={tmpl}>
-            <span role="columnheader" className="flex items-center px-3 py-2 text-[12px] text-text-3">
-              Area
-            </span>
-            {cols.map((t) => (
-              <span key={t.value} role="columnheader" className="flex flex-col items-center justify-center gap-px border-l border-border px-1.5 py-1.5 text-center leading-tight" title={t.value}>
-                <span className="max-w-[120px] font-code text-[11px] text-text-2 [overflow-wrap:break-word]">{breakable(short(t.value))}</span>
-                <span className="text-[11.5px] text-text-3">{t.in_scope ? KIND_LABEL[t.kind] || t.kind : "Out of scope"}</span>
-              </span>
-            ))}
-          </div>
-          {areas.map(([key, label]) => (
-            <div key={key} role="row" className="grid border-b border-border last:border-b-0" style={tmpl}>
-              <span role="rowheader" className="flex items-center px-3 py-2 [overflow-wrap:anywhere]">
-                {label}
-              </span>
-              {cols.map((t) => (
-                <Cell key={t.value} w={w} t={t} as={w.assessments.filter((a) => a.target === t.value && a.assessed.trim().toLowerCase() === key)} onPick={onPick} />
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+        <div className="relative">
+          <div ref={scroller} className="overflow-x-auto rounded-md border border-border">
+            <div className="min-w-max text-[13px]" role="table" aria-label="Coverage">
+              <div role="row" className="grid border-b border-border bg-surface" style={tmpl}>
+                <span role="columnheader" className={cn(sticky, "flex items-center bg-surface px-3 py-2 text-[12px] text-text-3")}>
+                  Area
+                </span>
+                {cols.map((t, i) => (
+                  <span
+                    key={t.value}
+                    role="columnheader"
+                    className={cn("flex flex-col items-center justify-center gap-px px-1 py-1.5 text-center leading-tight", i && "border-l border-border")}
+                    title={`${t.value} · ${t.in_scope ? KIND_LABEL[t.kind] || t.kind : "out of scope"}`}
+                  >
+                    <span className="max-w-[96px] font-code text-[11px] text-text-2 [overflow-wrap:break-word]">{breakable(heads[i])}</span>
+                    <span className="text-[11px] text-text-3">{t.in_scope ? KIND_SHORT[t.kind] || t.kind : "Out"}</span>
+                  </span>
+                ))}
+              </div>
+              {areas.map(([key, label]) => (
+                <div key={key} role="row" className="grid border-b border-border last:border-b-0" style={tmpl}>
+                  <span role="rowheader" className={cn(sticky, "flex items-center bg-bg px-3 py-2 [overflow-wrap:break-word]")}>
+                    {label}
+                  </span>
+                  {cols.map((t, i) => (
+                    <Cell key={t.value} first={!i} w={w} t={t} as={w.assessments.filter((a) => a.target === t.value && a.assessed.trim().toLowerCase() === key)} onPick={onPick} />
+                  ))}
+                </div>
               ))}
             </div>
-          ))}
+          </div>
+          {more && <div aria-hidden className="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-md bg-gradient-to-l from-bg to-transparent" />}
         </div>
+        {more && <div className="mt-1.5 text-[12px] text-text-3">Scroll sideways for all {cols.length} targets, or widen the panel.</div>}
         <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-text-3 [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5">
           <span>
             <Check className="size-[13px]" strokeWidth={2.2} /> Done, no findings
@@ -393,14 +429,20 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
   );
 }
 
-// The part of a target worth a column head: a URL's host, or the value itself.
+const KIND_SHORT: Record<string, string> = { web: "Web", api: "API", host: "Host", network: "Network", repository: "Code", other: "Other" };
+
+// The part of a target worth a column head: a host's first name ("api" of api.northwind.example), a repository's
+// name, or the value itself (addresses and ranges).
 function short(v: string): string {
-  const m = /^[a-z]+:\/\/([^/]+)/i.exec(v);
-  return m ? m[1] : v;
+  const url = /^[a-z]+:\/\/([^/]+)/i.exec(v);
+  const host = url ? url[1] : v;
+  if (/^[\d.:/]+$/.test(host)) return host;
+  if (/^[\w.-]+\/[\w.-]+$/.test(host)) return host.split("/")[1];
+  return host.split(".")[0] || host;
 }
 
-function Cell({ w, t, as, onPick }: { w: Work; t: Target; as: Assessment[]; onPick: (id: string) => void }) {
-  const base = "flex min-h-[38px] items-center justify-center gap-1.5 border-l border-border px-1.5";
+function Cell({ w, t, as, first, onPick }: { w: Work; t: Target; as: Assessment[]; first: boolean; onPick: (id: string) => void }) {
+  const base = cn("flex min-h-[38px] items-center justify-center gap-1.5 px-1.5", !first && "border-l border-border");
   if (!as.length)
     return (
       <span role="cell" className={cn(base, "text-text-3", !t.in_scope && "bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--surface)_6px_12px)]")}>

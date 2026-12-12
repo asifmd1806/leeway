@@ -4,8 +4,11 @@
 // panel's own width.
 
 import { create } from "zustand";
+import { load, objectOf, save, type Kept } from "@/lib/persisted";
 
-const KEY = "leeway-panel-width";
+// A drag saves once it rests this long.
+const DRAG_REST_MS = 400;
+const KEPT: Kept<Record<string, number>> = { key: "leeway-panel-width", fallback: {}, read: objectOf({}) };
 export const MIN_WIDTH = 280;
 
 // The chat keeps at least this much room, whichever edge is dragged.
@@ -18,12 +21,8 @@ const LIMITS: Record<string, { min: number; max: () => number }> = {
 };
 
 function stored(): Record<string, number> {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) || "{}");
-    return v && typeof v === "object" ? v : {};
-  } catch {
-    return {};
-  }
+  const v = load(KEPT);
+  return Object.fromEntries(Object.entries(v).filter(([, w]) => typeof w === "number" && Number.isFinite(w)));
 }
 
 export const usePanelWidth = create<{ widths: Record<string, number> }>(() => ({ widths: stored() }));
@@ -47,5 +46,5 @@ export function setPanelWidth(panel: string, width: number | null, room?: number
     widths[panel] = Math.round(Math.max(min, Math.min(max, room ?? max, width)));
   }
   usePanelWidth.setState({ widths });
-  localStorage.setItem(KEY, JSON.stringify(widths));
+  save(KEPT, widths, DRAG_REST_MS);
 }

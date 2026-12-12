@@ -3,8 +3,9 @@
 
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
-import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, motionOf, OTHER, sessionOf } from "@/lib/appearance";
-import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
+import { cleanFontName, cleanLook, DEFAULT_LOOK, isKnownFont, motionOf, OTHER, viewOf } from "@/lib/appearance";
+import type { UiPrefs } from "@/store/ui";
+import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting, ViewPrefs } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -166,15 +167,17 @@ export function sandboxFrom(f: Form): SandboxPolicy | null {
   };
 }
 
-export function fromInfo(info: AppInfo): Form {
+// The form from the backend's settings and the window's own choices (look, view, panels).
+export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
   const s = info.settings;
   // The tiers new sessions get: the app's own once it has saved some, else config.json's.
   const tiers = s.model_tiers ?? info.effective.model_tiers ?? {};
   const [fast, fastE] = tierParts(tiers.fast);
   const [standard, standardE] = tierParts(tiers.standard);
   const [deep, deepE] = tierParts(tiers.deep);
-  const a = lookOf(s.appearance);
-  const p = sessionOf(s.session);
+  const a = cleanLook(ui.look);
+  const v = viewOf(ui.view);
+  const p = s.session || {};
   const chatKnown = isKnownFont("chat", a.chat_font);
   const codeKnown = isKnownFont("code", a.code_font);
   const termKnown = isKnownFont("terminal", a.terminal_font);
@@ -189,12 +192,12 @@ export function fromInfo(info: AppInfo): Form {
     spend_warn: warnOf(s.spend?.warn_percent),
     key: "",
     plugins: s.plugins || [],
-    transcript: p.transcript,
-    width: p.width as Form["width"],
+    transcript: v.transcript,
+    width: v.width,
     titles: p.titles !== false,
     suggestions: !!p.suggestions,
     perm: settingsPerm(s),
-    archive: archive(p.archive_after_days),
+    archive: archive(p.archive_after_days ?? 0),
     theme: a.theme as Form["theme"],
     light_theme: a.light_theme,
     dark_theme: a.dark_theme,
@@ -226,8 +229,8 @@ export function fromInfo(info: AppInfo): Form {
     art_auto: s.artifacts?.auto !== false,
     art_copy: String(s.artifacts?.copy_max_mb ?? 100),
     art_images: s.artifacts?.images !== false,
-    preview: s.panels?.preview === "tab" ? "tab" : "side",
-    canvas_open: s.panels?.open_canvas !== false,
+    preview: ui.panels.preview === "tab" ? "tab" : "side",
+    canvas_open: ui.panels.open_canvas !== false,
     log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days)) ? String(s.logs?.keep_days) : "14") as Form["log_keep"],
     traces: !!s.logs?.traces,
   };
@@ -270,11 +273,12 @@ export function lookFrom(f: Partial<Form>): Appearance {
   };
 }
 
+export function viewFrom(f: Partial<Form>): ViewPrefs {
+  return viewOf({ transcript: f.transcript, width: f.width });
+}
+
 export function sessionFrom(f: Partial<Form>): SessionPrefs {
   return {
-    ...sessionOf(null),
-    transcript: f.transcript || "normal",
-    width: f.width || "medium",
     suggestions: !!f.suggestions,
     titles: f.titles !== false,
     archive_after_days: parseInt(f.archive || "0", 10) || 0,
@@ -295,13 +299,11 @@ export function toSettings(saved: Settings, f: Form): Settings {
     plugins: f.plugins,
     approve_tools: f.perm === "ask",
     permissions: f.perm,
-    appearance: lookFrom(f),
-    session: { ...sessionOf(saved.session), ...sessionFrom(f) },
+    session: { ...(saved.session || {}), ...sessionFrom(f) },
     model_tiers: tiersFrom(saved, f),
     sandbox: sandboxFrom(f),
     browser: browserFrom(f),
     artifacts: artifactsFrom(f),
-    panels: panelsFrom(f),
     logs: { keep_days: parseInt(f.log_keep, 10) || 14, traces: !!f.traces },
   };
 }
@@ -326,6 +328,11 @@ export function browserFrom(f: Form): BrowserSettings {
     profiles: f.br_profiles,
     javascript: f.br_js,
   };
+}
+
+// What the window keeps itself from the form.
+export function uiFrom(f: Partial<Form>): UiPrefs {
+  return { look: cleanLook(lookFrom(f)), view: viewFrom(f), panels: panelsFrom(f) };
 }
 
 export function panelsFrom(f: Partial<Form>): PanelPrefs {

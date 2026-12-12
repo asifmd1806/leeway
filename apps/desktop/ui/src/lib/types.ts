@@ -31,9 +31,13 @@ export interface Appearance {
   terminal_size: number;
 }
 
-export interface SessionPrefs {
+// How the chat shows a session (Settings > Session); the window keeps it (store/ui.ts).
+export interface ViewPrefs {
   transcript: Detail;
   width: Width;
+}
+
+export interface SessionPrefs {
   suggestions: boolean;
   titles: boolean;
   archive_after_days: number;
@@ -172,12 +176,10 @@ export interface Settings {
   approve_tools?: boolean;
   permissions?: string | null;
   last_workdir?: string | null;
-  appearance?: Partial<Appearance>;
   session?: Partial<SessionPrefs>;
   model_tiers?: Partial<Record<TierName, TierSetting>> | null;
   sandbox?: SandboxPolicy | null;
   artifacts?: ArtifactPrefs | null;
-  panels?: Partial<PanelPrefs>;
   logs?: LogPrefs;
   browser?: BrowserSettings | null;
   [k: string]: unknown;
@@ -189,7 +191,8 @@ export interface LogPrefs {
   traces: boolean;
 }
 
-// Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own.
+// Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own. The window
+// keeps it (store/ui.ts).
 export interface PanelPrefs {
   preview: "side" | "tab";
   open_canvas: boolean; // open the side panel on a canvas the agent writes
@@ -315,6 +318,8 @@ export interface AppInfo {
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
   browser?: { install: BrowserInstall; installed_chrome: boolean; override?: boolean };
+  // The window's own choices an older version kept in desktop.json, for the window to take into its storage once.
+  legacy_ui?: { appearance?: Partial<Appearance>; transcript?: string; width?: string; panels?: Partial<PanelPrefs> } | null;
 }
 
 export interface Folder {

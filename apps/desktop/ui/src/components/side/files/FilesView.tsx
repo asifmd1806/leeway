@@ -42,7 +42,7 @@ import {
 } from "@/store/files";
 import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
 import { openFileTab, openPreviewTab } from "@/store/workbench";
-import { useApp } from "@/store/app";
+import { useUi } from "@/store/ui";
 import { CodeEditor } from "./CodeEditor";
 
 const PANEL = "Side panel"; // the panel's label, which its width is kept under
@@ -265,7 +265,7 @@ const WHY: Record<string, string> = {
 // shows beside the editor, or in a tab of its own (Settings > Workbenches > Markdown preview).
 export function FileView({ doc }: { doc: Doc }) {
   const roots = useFiles((s) => s.roots) || [];
-  const inTab = useApp((s) => s.info?.settings?.panels?.preview === "tab");
+  const inTab = useUi((s) => s.panels.preview === "tab");
   const preview = useFiles((s) => !!s.preview[doc.key]) && !inTab;
   const root = roots.find((r) => r.id === doc.root);
   const dirty = isDirty(doc);

@@ -10,6 +10,7 @@
 // code never runs in the window.
 
 import { create } from "zustand";
+import { forget, load, save, type Kept } from "@/lib/persisted";
 import { invoke } from "@/lib/transport";
 import type { Artifact, BrowserTab, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
 import { useArt } from "./artifacts";
@@ -20,8 +21,25 @@ import { closeDoc, openFile, useFiles, type Doc } from "./files";
 import { closeTerminal, openTerminal, useTerm } from "./terminal";
 import { toast } from "./toast";
 
-const TABS_KEY = "leeway-panel-tabs";
-export const SHOW_KEY = "leeway-workbench-show";
+interface Tabs {
+  order: string[];
+  active: string | null;
+}
+const TABS: Kept<Tabs> = {
+  key: "leeway-panel-tabs",
+  fallback: { order: [], active: null },
+  read: (raw) => {
+    const v = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof Tabs, unknown>>;
+    return { order: Array.isArray(v.order) ? v.order.filter((x: unknown): x is string => typeof x === "string") : [], active: typeof v.active === "string" ? v.active : null };
+  },
+};
+// A workbench just installed from Settings, whose first view shows when its session starts again. Plain text before
+// values had versions.
+const SHOW: Kept<string | null> = { key: "leeway-workbench-show", fallback: null, read: (raw) => (typeof raw === "string" && raw ? raw : null) };
+
+export function showAfterInstall(name: string) {
+  save(SHOW, name);
+}
 
 // A tab's id says what it shows:
 //   p:WORKBENCH/PANEL  one of a workbench's panels (p:WORKBENCH/* for a workbench whose layout is `stack`)
@@ -42,14 +60,7 @@ interface Wb {
   picked: Record<string, string>; // "workbench/panel" -> the structure shown
 }
 
-function saved(): { order: string[]; active: string | null } {
-  try {
-    const v = JSON.parse(localStorage.getItem(TABS_KEY) || "{}");
-    return { order: Array.isArray(v.order) ? v.order.filter((x: unknown) => typeof x === "string") : [], active: typeof v.active === "string" ? v.active : null };
-  } catch {
-    return { order: [], active: null };
-  }
-}
+const saved = (): Tabs => load(TABS);
 
 export const useWb = create<Wb>(() => ({
   session: [],
@@ -68,7 +79,7 @@ const set = useWb.setState;
 // that has it); files and terminals come back from their stores.
 function keep() {
   const { order, active } = get();
-  localStorage.setItem(TABS_KEY, JSON.stringify({ order: order.filter((t) => t.startsWith("p:") || t.startsWith("d:") || t.startsWith("a:")), active }));
+  save(TABS, { order: order.filter((t) => t.startsWith("p:") || t.startsWith("d:") || t.startsWith("a:")), active });
 }
 
 let gen = 0; // bumped when the session changes, so late answers are dropped
@@ -314,11 +325,11 @@ async function opened(o: Opened) {
     if (mine !== gen) return;
   }
   set({ session: list });
-  const wanted = localStorage.getItem(SHOW_KEY);
+  const wanted = load(SHOW);
   const w = wanted ? wbInfo(wanted) : null;
   if (w) {
     // Just installed from Settings: show its first view.
-    localStorage.removeItem(SHOW_KEY);
+    forget(SHOW.key);
     const first = viewKinds([w]).find((k) => k.view !== "terminal");
     if (first) showTab(first.id);
     else if (useApp.getState().right !== "workbench") setRightPanel("workbench");

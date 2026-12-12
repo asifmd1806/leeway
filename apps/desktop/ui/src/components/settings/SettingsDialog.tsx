@@ -12,8 +12,9 @@ import type { AppInfo } from "@/lib/types";
 import { saveSettings, useApp, type SettingsPane } from "@/store/app";
 import { useHosts } from "@/store/hosts";
 import { toast } from "@/store/toast";
+import { applyUi, setUi, useUi } from "@/store/ui";
 import { AppearancePane } from "./AppearancePane";
-import { fromInfo, lookFrom, schema, sessionFrom, toSettings, type Form } from "./form";
+import { fromInfo, lookFrom, schema, toSettings, uiFrom, viewFrom, type Form } from "./form";
 import { HostsPane } from "./HostsPane";
 import { ModelPane } from "./ModelPane";
 import { PluginsPane } from "./PluginsPane";
@@ -28,10 +29,8 @@ import { WorkbenchSettingsPane } from "./WorkbenchSettingsPane";
 
 // Closing without saving puts the saved look and transcript width back.
 function restore() {
-  const info = useApp.getState().info;
-  useApp.setState({ sessionPreview: null });
-  applyAppearance(info?.settings?.appearance);
-  applyWidth(info?.settings?.session);
+  useUi.setState({ preview: null });
+  applyUi();
 }
 
 const go = (pane: SettingsPane) => {
@@ -130,7 +129,7 @@ function Nav({ pane }: { pane: SettingsPane }) {
 function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPane; onClose: () => void }) {
   // The fields start from the settings as they were when the dialog opened; a sign-in that lands meanwhile only
   // changes the account lines, which read `info` directly.
-  const [initial] = useState(() => fromInfo(info));
+  const [initial] = useState(() => fromInfo(info, useUi.getState()));
   const form = useForm<Form>({ resolver: zodResolver(schema), defaultValues: initial });
   const [error, setError] = useState<string | null>(null);
   const saved = useRef(info.settings);
@@ -145,9 +144,9 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
   useEffect(() => {
     const sub = form.watch((v) => {
       applyAppearance(lookFrom(v as Partial<Form>));
-      const session = sessionFrom(v as Partial<Form>);
-      useApp.setState({ sessionPreview: session });
-      applyWidth(session);
+      const view = viewFrom(v as Partial<Form>);
+      useUi.setState({ preview: view });
+      applyWidth(view);
     });
     return () => sub.unsubscribe();
   }, [form]);
@@ -160,6 +159,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
     async (f) => {
       try {
         await saveSettings(toSettings(saved.current, f), {});
+        setUi(uiFrom(f));
         useApp.setState({ settings: null });
         resetProviderPage();
         toast("Settings saved. New sessions use them.");

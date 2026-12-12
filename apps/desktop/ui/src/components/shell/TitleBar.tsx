@@ -8,7 +8,8 @@ import { usePanelShown } from "@/components/side/SidePanel";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
-import { DETAILS, sessionOf } from "@/lib/appearance";
+import { DETAILS } from "@/lib/appearance";
+import { useUi } from "@/store/ui";
 import { cn } from "@/lib/cn";
 import { ago, cap, markdownToText } from "@/lib/format";
 import {
@@ -246,7 +247,7 @@ function SessionMenu() {
   const busy = useApp((s) => s.busy);
   const pinned = useApp((s) => s.pinned);
   const archived = useApp((s) => s.archived);
-  const def = sessionOf(useApp((s) => s.info?.settings?.session)).transcript;
+  const def = useUi((s) => s.view.transcript);
   const detail = useDetail();
   return (
     <Menu>

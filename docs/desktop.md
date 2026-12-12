@@ -479,9 +479,15 @@ Light and Dark switch shows the other mode without changing the window. It has:
   slide, folds slide open and shut, pages, settings sections and workbench tabs fade in, and new messages and steps
   ease into the chat once, as they arrive (a streaming reply doesn't move).
 
-Changes show as you make them, in the window and the preview. Save keeps them; Cancel puts the old look back. The
-choices are kept in `desktop.json` with the other settings, so the desktop app and `leeway serve` look the same. The
-bundled fonts ship inside both binaries (about 400 KB, Latin characters), so they look the same on every system and
+Changes show as you make them, in the window and the preview. Save keeps them; Cancel puts the old look back.
+
+The look, the transcript view and width, where previews and canvases open, panel widths and tabs, folded groups and
+review layouts are the window's own choices: each window keeps them in its own storage, not in `desktop.json`, so the
+desktop app and the web app each keep theirs. Choices that older versions kept in `desktop.json` are copied into each
+window the first time it starts; the next save sets them aside in the file, under `old_window_choices`, where only a
+window that hasn't taken them yet reads them. What you have typed
+in a chat's message box and not sent is kept per chat in the same storage, so it is there again after switching chats
+or restarting; sending clears it, and so does deleting the chat. Nothing secret is kept there. The bundled fonts ship inside both binaries (about 400 KB, Latin characters), so they look the same on every system and
 need no network; text in other scripts falls back to the system's fonts.
 
 MCP servers in `config.json` and plugin folders work as they do in the CLI.
@@ -489,19 +495,23 @@ MCP servers in `config.json` and plugin folders work as they do in the CLI.
 ## Web app
 
 ```sh
-leeway serve                     # opens http://127.0.0.1:PORT/#token=... in your browser
-leeway serve --port 4870 --no-browser
+leeway serve                     # opens http://127.0.0.1:4870/#token=... in your browser
+leeway serve --port 0 --no-browser   # any free port
 ```
 
 The web app is the same window, served by the `leeway` binary, so it needs no webview or installer: useful on Linux
 without WebKitGTK, over SSH with a forwarded port, or to keep a session open in a browser tab. It shares settings,
 saved keys and sessions with the desktop app.
 
+It runs on port 4870 unless you give `--port`. The browser keeps the web app's own choices (its look, panel widths,
+unsent messages) per address, so a fixed port keeps them between runs. When 4870 is taken, it says so and runs on
+another port, where those choices start fresh; `--port 0` asks for any free port.
+
 The server listens on `127.0.0.1` only. The address it prints carries a random key, which the page keeps for the
 tab and takes out of the address bar; every request must carry it, and requests whose `Host` or `Origin` is another
 site are refused, so other web pages open in the same browser can't drive the agent. Anyone who has the address can,
 so keep it to yourself. To reach it from another computer, forward the port over SSH
-(`ssh -L 4870:127.0.0.1:4870 host`, then `leeway serve --port 4870` on the host) rather than exposing it.
+(`ssh -L 4870:127.0.0.1:4870 host`, then `leeway serve` on the host) rather than exposing it.
 
 Two things differ from the desktop app: the folder button asks for a path instead of showing a picker, and "Sign in
 with ChatGPT" opens the browser on the computer running `leeway serve`.
@@ -696,7 +706,9 @@ The look lives in `src/styles/index.css` as CSS variables: colours (`--bg`, `--s
 `src/lib/appearance.ts` sets from the Appearance and Session settings. A new theme is another block of colour
 variables. Code colors are blocks of `--code-*` variables, one for each palette and theme
 (`[data-code="vivid"][data-scheme="dark"]`); a new palette is two more blocks and an entry in `CODE_THEMES` in
-`appearance.ts` and in `settings.rs`. A new Settings section is a pane in `src/components/settings/` and an entry in
+`appearance.ts`. The window keeps its own choices with `src/lib/persisted.ts` (one key and version for each value, read
+by `load` or the `usePersisted` hook) and unsent messages with `src/lib/drafts.ts`; `src/store/ui.ts` holds the look,
+the transcript view and width and the panel choices. A new Settings section is a pane in `src/components/settings/` and an entry in
 `SECTIONS` in `sections.ts`, with its pane added in `SettingsDialog.tsx`.
 
 The backend registers its own `Hook` (the same extension point plugins use) to report the meter and to hold tool

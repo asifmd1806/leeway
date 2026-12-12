@@ -108,13 +108,13 @@ fn serve_a_session_over_http() {
     assert_eq!(fetch(addr, "GET", "/assets/../../Cargo.toml", &[("Host", &host)], "").0, 404);
     assert_eq!(fetch(addr, "GET", "/app.js", &[("Host", &host)], "").0, 404);
 
-    // Appearance is saved with the settings, cleaned.
-    let save = json!({"settings": {"appearance": {"theme": "dark", "chat_font": "inter", "chat_size": 16, "code_font": "My Mono;}", "code_size": 14, "code_dark": "vivid"}, "session": {"transcript": "verbose", "width": "wide"}}});
+    // The window keeps its own look and view choices; the backend saves only its own settings.
+    let save = json!({"settings": {"appearance": {"theme": "dark"}, "session": {"transcript": "verbose", "width": "wide", "titles": false}}});
     let (st, saved) = fetch(addr, "POST", "/api/save_settings", &ok, &save.to_string());
     assert_eq!(st, 200, "{saved}");
     let saved: Value = serde_json::from_str(&saved).unwrap();
-    assert_eq!(saved["settings"]["appearance"], json!({"theme": "dark", "chat_font": "inter", "chat_size": 16, "code_font": "My Mono", "code_size": 14, "code_light": "mono", "code_dark": "vivid", "line_spacing": "normal", "reduce_motion": "system", "high_contrast": false, "terminal_scrollback": 10000, "terminal_charset": "utf-8", "light_theme": "leeway", "dark_theme": "leeway", "terminal_font": "system", "terminal_size": 13}));
-    assert_eq!(saved["settings"]["session"], json!({"transcript": "verbose", "width": "wide", "suggestions": false, "titles": true, "archive_after_days": 0}));
+    assert!(saved["settings"].get("appearance").is_none() && saved["legacy_ui"].is_null(), "{saved}");
+    assert_eq!(saved["settings"]["session"], json!({"suggestions": false, "titles": false, "archive_after_days": 0}));
 
     let (st, e) = fetch(addr, "POST", "/api/nope", &ok, "{}");
     assert_eq!(st, 400);

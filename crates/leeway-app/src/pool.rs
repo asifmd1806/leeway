@@ -106,12 +106,19 @@ impl Pool {
         (id, shared)
     }
 
-    /// The registry a session gets: the host's, plus the app's hook, permission gate and thread host.
+    /// The registry a session gets: the host's, plus the browser's tools (in a project), and the app's hook, permission
+    /// gate and thread host.
     pub fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
         let base = self.registry.clone();
         let me = self.me.clone();
         Arc::new(move |config: &Config, cwd: &Path| {
             let mut r = base(config, cwd, Use::Session)?;
+            // The browser works in project chats: each project has its own sign-ins (see leeway-browser).
+            if config.project.is_some() {
+                for t in leeway_browser::tools::tools() {
+                    r.add_tool(t);
+                }
+            }
             r.add_hook(Arc::new(AppHook { shared: shared.clone() }));
             r.set_gate(Arc::new(AppGate { shared: shared.clone() }));
             r.set_thread_host(Arc::new(Host { pool: me.clone() }));

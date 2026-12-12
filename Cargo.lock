@@ -2512,6 +2512,7 @@ dependencies = [
  "encoding_rs",
  "jiff 1.1.0",
  "keyring 3.6.3",
+ "leeway-browser",
  "leeway-core",
  "leeway-host",
  "leeway-log",
@@ -2530,6 +2531,25 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "leeway-browser"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "flate2",
+ "leeway-core",
+ "leeway-providers",
+ "libc",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ureq",
+ "url",
 ]
 
 [[package]]

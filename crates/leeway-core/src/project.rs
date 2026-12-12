@@ -162,10 +162,11 @@ pub struct Project {
 }
 
 impl Project {
-    /// Hand a session of this project its MCP servers and plugins (see `Config::project_mcp_servers`).
+    /// Hand a session of this project its id, MCP servers and plugins (see `Config::project_mcp_servers`).
     pub fn apply(&self, config: &mut crate::Config) {
         config.project_mcp_servers = self.mcp_servers.clone();
         config.project_plugins = self.plugins.clone();
+        config.project = Some(self.id.clone());
     }
 
     /// The local source folders, for a session's `source_dirs`.

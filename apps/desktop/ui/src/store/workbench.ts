@@ -11,8 +11,9 @@
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import type { Artifact, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
+import type { Artifact, BrowserTab, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
 import { useArt } from "./artifacts";
+import { closeBrowser, onBrowserOpened, openBrowser, useBrowser, WAITING_TAB } from "./browser";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
 import { closeDoc, openFile, useFiles, type Doc } from "./files";
@@ -29,6 +30,7 @@ export const SHOW_KEY = "leeway-workbench-show";
 //   t:ID               a terminal
 //   d:PATH             one file's diff in the Changes view's comparison
 //   a:ID               one of the session's artifacts, or of the project's other chats (store/artifacts.ts)
+//   b:ID               a browser tab (store/browser.ts); b:new is a new one waiting for Leeway's Chrome
 interface Wb {
   session: WorkbenchInfo[]; // the open session's workbench (one at most)
   opened: Opened | null; // the open session as new_session or resume_session returned it
@@ -94,13 +96,16 @@ export const APP_BENCH: WorkbenchInfo = {
     { id: "files", title: "Files", view: "files" },
     { id: "artifacts", title: "Artifacts", view: "artifacts" },
     { id: "terminal", title: "Terminal", view: "terminal" },
+    { id: "browser", title: "Browser", view: "browser" },
   ],
 };
 const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view }));
 
-// What a session's panel offers: the app's Files, Artifacts and Terminal, then its workbench's views.
+// What a session's panel offers: the app's Files, Artifacts, Terminal and (in a project's chat) Browser, then its
+// workbench's views.
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
-  return [...appKinds, ...benchKinds(session)];
+  const browser = !!useBrowser.getState().owner;
+  return [...appKinds.filter((k) => browser || k.view !== "browser"), ...benchKinds(session)];
 }
 
 function benchKinds(session: WorkbenchInfo[]): ViewKind[] {
@@ -126,12 +131,14 @@ export type Tab =
   | { id: string; kind: "preview"; doc: Doc }
   | { id: string; kind: "terminal"; term: TerminalInfo }
   | { id: string; kind: "diff"; path: string }
-  | { id: string; kind: "artifact"; art: Artifact };
+  | { id: string; kind: "artifact"; art: Artifact }
+  | { id: string; kind: "browser"; tab: BrowserTab | null }; // null: waiting for Leeway's Chrome
 
 // The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
 // terminal the backend still had after a reload).
-export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[]): Tab[] {
-  const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal").map((k) => [k.id, k]));
+export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[], pages: BrowserTab[] = [], waiting = false): Tab[] {
+  const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal" && k.view !== "browser").map((k) => [k.id, k]));
+  const pageMap = new Map(pages.map((t) => [`b:${t.id}`, t]));
   const docMap = new Map(docs.map((d) => [`f:${d.key}`, d]));
   const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
   const artMap = new Map(arts.map((a) => [`a:${a.id}`, a]));
@@ -145,7 +152,10 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     const shown = id.startsWith("v:") ? docMap.get(`f:${id.slice(2)}`) : undefined;
     const term = termMap.get(id);
     const art = artMap.get(id);
-    if (view) out.push({ id, kind: "panel", view });
+    const page = pageMap.get(id);
+    if (page) out.push({ id, kind: "browser", tab: page });
+    else if (id === WAITING_TAB && waiting) out.push({ id, kind: "browser", tab: null });
+    else if (view) out.push({ id, kind: "panel", view });
     else if (doc) out.push({ id, kind: "file", doc });
     else if (shown) out.push({ id, kind: "preview", doc: shown });
     else if (term) out.push({ id, kind: "terminal", term });
@@ -157,6 +167,8 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
   order.forEach(add);
   docMap.forEach((_, id) => add(id));
   termMap.forEach((_, id) => add(id));
+  pageMap.forEach((_, id) => add(id));
+  if (waiting) add(WAITING_TAB);
   return out;
 }
 
@@ -169,13 +181,16 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const terms = useTerm((s) => s.list);
   const own = useArt((s) => s.list);
   const others = useArt((s) => s.others);
-  const tabs = tabsOf(order, session, docs, terms, [...own, ...others]);
+  const pages = useBrowser((s) => s.list);
+  const waiting = useBrowser((s) => s.waiting);
+  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], pages, waiting);
   return { tabs, active: tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
 }
 
 function currentTabs() {
   const a = useArt.getState();
-  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others]);
+  const b = useBrowser.getState();
+  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others], b.list, b.waiting);
 }
 
 function activeTab(): Tab | null {
@@ -200,6 +215,7 @@ export async function closeTab(id: string) {
   const i = tabs.findIndex((t) => t.id === id);
   if (id.startsWith("f:")) await closeDoc(id.slice(2));
   else if (id.startsWith("t:")) await closeTerminal(Number(id.slice(2)));
+  else if (id.startsWith("b:")) await closeBrowser(id.slice(2) === "new" ? WAITING_TAB : id.slice(2));
   // A file with unsaved changes asks first; it stays open when the person says no.
   if (id.startsWith("f:") && useFiles.getState().docs.some((d) => `f:${d.key}` === id)) return;
   set((s) => {
@@ -217,7 +233,18 @@ export async function closeTab(id: string) {
 // (`fresh`); from the strip it shows the last terminal, or opens one when there is none.
 export async function openView(kind: ViewKind, fresh = false) {
   if (kind.view === "terminal") return openTerminalTab(fresh);
+  if (kind.view === "browser") return openBrowserTab(fresh);
   showTab(kind.id);
+}
+
+// Shows a browser tab: a new one with `fresh`, else the last one shown (or a new one when there is none).
+export async function openBrowserTab(fresh = false) {
+  if (!fresh) {
+    const open = currentTabs().filter((t) => t.kind === "browser");
+    const shown = open.find((t) => t.id === get().active) || open[open.length - 1];
+    if (shown) return showTab(shown.id);
+  }
+  await openBrowser();
 }
 
 // Opens a file in a tab of its own (the Files view is the browser; each file it opens gets a tab).
@@ -303,7 +330,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["files", "artifacts", "review", "terminal"];
+export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "browser"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
@@ -374,6 +401,12 @@ export function startWorkbenches() {
   if (started) return;
   started = true;
   onSessionOpened((o) => void opened(o));
+  // A tab the person opens is shown; one the agent opens joins the bar.
+  onBrowserOpened((tab, focus) => {
+    const id = tab === WAITING_TAB ? tab : `b:${tab}`;
+    if (focus) return showTab(id);
+    set((s) => ({ order: s.order.includes(id) ? s.order : [...s.order, id] }));
+  });
   onSessionActivity((kind) => {
     if (!panelShown()) return;
     if (kind === "tool_end" || kind === "idle") void refreshPanels();

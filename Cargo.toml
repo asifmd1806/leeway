@@ -13,6 +13,7 @@ members = [
     "crates/leeway-sandbox",
     "crates/leeway-workbench",
     "crates/leeway-workbench-shared",
+    "crates/leeway-browser",
     "workbenches/dev",
     "workbenches/protein",
     "workbenches/research",
@@ -34,6 +35,7 @@ default-members = [
     "crates/leeway-sandbox",
     "crates/leeway-workbench",
     "crates/leeway-workbench-shared",
+    "crates/leeway-browser",
     "workbenches/dev",
     "workbenches/protein",
     "workbenches/research",
@@ -62,6 +64,8 @@ unicode-width = "0.2"
 regex = "1"
 jiff = "1"
 encoding_rs = "0.8"
+url = "2"
+flate2 = "1"
 leeway-core = { path = "crates/leeway-core" }
 leeway-providers = { path = "crates/leeway-providers" }
 leeway-mcp = { path = "crates/leeway-mcp" }
@@ -75,6 +79,7 @@ leeway-sandbox = { path = "crates/leeway-sandbox" }
 leeway-plugin-example = { path = "plugins/leeway-plugin-example" }
 leeway-workbench = { path = "crates/leeway-workbench" }
 leeway-workbench-shared = { path = "crates/leeway-workbench-shared" }
+leeway-browser = { path = "crates/leeway-browser" }
 leeway-workbench-dev = { path = "workbenches/dev" }
 leeway-workbench-protein = { path = "workbenches/protein" }
 leeway-workbench-research = { path = "workbenches/research" }

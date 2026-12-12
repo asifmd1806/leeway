@@ -2,9 +2,9 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 
 // An on/off switch that acts straight away (not a form field).
-export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: () => void; label: string; disabled?: boolean }) {
+export function Switch({ on, onChange, label, disabled, tip }: { on: boolean; onChange: () => void; label: string; disabled?: boolean; tip?: string }) {
   return (
-    <Tip label={on ? "On for new sessions" : "Off"}>
+    <Tip label={tip ?? (on ? "On for new sessions" : "Off")}>
       <button
         type="button"
         role="switch"

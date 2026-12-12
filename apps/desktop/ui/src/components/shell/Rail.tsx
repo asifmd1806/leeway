@@ -26,7 +26,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { lookOf } from "@/lib/appearance";
+import { useUi } from "@/store/ui";
 import type { PanelInfo } from "@/lib/types";
 import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, useApp } from "@/store/app";
 import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
@@ -84,7 +84,7 @@ export function Rail() {
   const worker = useApp((s) => s.worker);
   const benches = useWb((s) => s.session);
   const { active: tab } = usePanelTabs();
-  const theme = lookOf(useApp((s) => s.info?.settings?.appearance)).theme;
+  const theme = useUi((s) => s.look.theme);
   const themeWord = theme === "system" ? "follow the system" : theme;
   const onChat = !page;
   const items: ViewKind[] = worker ? viewKinds(benches).filter((k) => k.workbench.name) : [];

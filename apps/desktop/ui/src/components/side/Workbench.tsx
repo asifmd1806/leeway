@@ -12,7 +12,8 @@ import { cn } from "@/lib/cn";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import type { PanelInfo } from "@/lib/types";
-import { fillInput, useApp } from "@/store/app";
+import { fillInput } from "@/store/app";
+import { useUi } from "@/store/ui";
 import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
 import { useTerm } from "@/store/terminal";
@@ -662,7 +663,7 @@ function StructureView({ data, pkey }: { data: StructureData; pkey: string }) {
 function Viewer({ s }: { s: Structure }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const tip = useRef<HTMLDivElement>(null);
-  const theme = useApp((st) => st.info?.settings.appearance);
+  const theme = useUi((st) => st.look);
   useEffect(() => {
     const c = canvas.current;
     const t = tip.current;

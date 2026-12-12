@@ -1,9 +1,8 @@
 // Theme, fonts and sizes (Settings > Appearance) and the chat width (Settings > Session), applied through attributes and
-// CSS variables on the root. A copy is kept in localStorage so the window opens in the right look before the settings
-// arrive.
+// CSS variables on the root. The window keeps these choices itself (store/ui.ts).
 
 import { useSyncExternalStore } from "react";
-import type { Appearance, Detail, Motion, SessionPrefs } from "./types";
+import type { Appearance, Detail, Motion, ViewPrefs } from "./types";
 
 const UI_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", sans-serif';
 const UI_SERIF = 'Charter, "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif';
@@ -108,13 +107,7 @@ const LEADING: Record<string, string> = { compact: "1.5", normal: "1.7", relaxed
 export const DETAILS: Detail[] = ["normal", "thinking", "verbose"];
 export const RANK: Record<Detail, number> = { normal: 0, thinking: 1, verbose: 2 };
 
-export const DEFAULT_SESSION: SessionPrefs = {
-  transcript: "normal",
-  width: "medium",
-  suggestions: false,
-  titles: true,
-  archive_after_days: 0,
-};
+export const DEFAULT_VIEW: ViewPrefs = { transcript: "normal", width: "medium" };
 const WIDTHS: Record<string, number> = { narrow: 40, medium: 48, wide: 64 };
 export const OTHER = "__other__";
 
@@ -164,7 +157,42 @@ export function motionReduced(look: Pick<Appearance, "reduce_motion"> = current)
 export function useMotionReduced(): boolean {
   return useSyncExternalStore(onAppearance, () => motionReduced(current));
 }
-export const sessionOf = (p?: Partial<SessionPrefs> | null): SessionPrefs => ({ ...DEFAULT_SESSION, ...(p || {}) });
+// How the chat shows a session, with anything unknown put back to the default.
+export const viewOf = (p?: Partial<ViewPrefs> | null): ViewPrefs => ({
+  transcript: DETAILS.includes(p?.transcript as Detail) ? (p!.transcript as Detail) : DEFAULT_VIEW.transcript,
+  width: p?.width && Object.hasOwn(WIDTHS, p.width) ? p.width : DEFAULT_VIEW.width,
+});
+
+const oneOf = (v: unknown, ids: readonly { id: string }[], fallback: string) => (ids.some((t) => t.id === v) ? String(v) : fallback);
+const within = (v: unknown, lo: number, hi: number, fallback: number) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(hi, Math.max(lo, n)) : fallback;
+};
+const font = (v: unknown, fallback: string) => cleanFontName(v) || fallback;
+
+// A look as it may be kept: known values only, sizes in range, font names that can't break out of a CSS font list.
+export function cleanLook(look?: Partial<Appearance> | null): Appearance {
+  const a = lookOf(look);
+  const d = DEFAULT_LOOK;
+  return {
+    theme: a.theme === "light" || a.theme === "dark" ? a.theme : "system",
+    light_theme: oneOf(a.light_theme, LIGHT_THEMES, d.light_theme),
+    dark_theme: oneOf(a.dark_theme, DARK_THEMES, d.dark_theme),
+    chat_font: font(a.chat_font, d.chat_font),
+    chat_size: within(a.chat_size, 12, 22, d.chat_size),
+    code_font: font(a.code_font, d.code_font),
+    code_size: within(a.code_size, 11, 20, d.code_size),
+    code_light: oneOf(a.code_light, CODE_THEMES, d.code_light),
+    code_dark: oneOf(a.code_dark, CODE_THEMES, d.code_dark),
+    line_spacing: a.line_spacing === "compact" || a.line_spacing === "relaxed" ? a.line_spacing : "normal",
+    reduce_motion: a.reduce_motion,
+    high_contrast: !!a.high_contrast,
+    terminal_scrollback: within(a.terminal_scrollback, 100, 100000, d.terminal_scrollback),
+    terminal_charset: oneOf(String(a.terminal_charset || "").trim().toLowerCase(), CHARSETS, d.terminal_charset),
+    terminal_font: font(a.terminal_font, d.terminal_font),
+    terminal_size: within(a.terminal_size, 9, 24, d.terminal_size),
+  };
+}
 
 export function resolvedScheme(theme: string): "light" | "dark" {
   return theme === "light" || theme === "dark" ? theme : darkQuery?.matches ? "dark" : "light";
@@ -188,11 +216,6 @@ export function applyAppearance(look?: Partial<Appearance> | null) {
   root.style.setProperty("--font-code", fontStack("code", a.code_font));
   root.style.setProperty("--size-chat", `${a.chat_size}px`);
   root.style.setProperty("--size-code", `${a.code_size}px`);
-  try {
-    localStorage.setItem("leeway-appearance", JSON.stringify(a));
-  } catch {
-    // storage can be off; the settings still carry the look
-  }
   for (const fn of listeners) fn(a);
 }
 
@@ -207,28 +230,19 @@ darkQuery?.addEventListener?.("change", () => applyAppearance(current));
 motionQuery?.addEventListener?.("change", () => applyAppearance(current));
 
 // How wide the chat runs.
-export function applyWidth(prefs?: Partial<SessionPrefs> | null) {
-  const p = sessionOf(prefs);
-  document.documentElement.style.setProperty("--measure", String(WIDTHS[p.width] || WIDTHS.medium));
-  try {
-    localStorage.setItem("leeway-session", JSON.stringify({ transcript: p.transcript, width: p.width }));
-  } catch {
-    // as above
-  }
+export function applyWidth(prefs?: Partial<ViewPrefs> | null) {
+  document.documentElement.style.setProperty("--measure", String(WIDTHS[viewOf(prefs).width]));
 }
 
-export function storedLook(): Partial<Appearance> | null {
-  try {
-    return JSON.parse(localStorage.getItem("leeway-appearance") || "null");
-  } catch {
-    return null;
-  }
-}
-
-export function storedSession(): Partial<SessionPrefs> | null {
-  try {
-    return JSON.parse(localStorage.getItem("leeway-session") || "null");
-  } catch {
-    return null;
-  }
+// The copies of the look and the view that versions before the window kept its own choices left in its storage.
+export function oldCopies(): { look: Partial<Appearance> | null; view: Partial<ViewPrefs> | null } {
+  const read = (k: string) => {
+    try {
+      const v = JSON.parse(localStorage.getItem(k) || "null");
+      return v && typeof v === "object" ? v : null;
+    } catch {
+      return null;
+    }
+  };
+  return { look: read("leeway-appearance"), view: read("leeway-session") };
 }

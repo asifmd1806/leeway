@@ -9,7 +9,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Highlighter, languageOf, type Tok } from "@/lib/syntax";
-import { useApp } from "@/store/app";
+import { useUi } from "@/store/ui";
 
 const PAD = 8; // space above the first line and left of the text
 const BUFFER = 30; // lines drawn beyond the screen, above and below
@@ -25,7 +25,7 @@ interface Props {
 
 // How wide one character is and how tall a line, in the code font at its size.
 function useMetrics() {
-  const look = useApp((s) => s.info?.settings.appearance);
+  const look = useUi((s) => s.look);
   const [m, setM] = useState({ cw: 7.8, lh: 20, size: 13 });
   useLayoutEffect(() => {
     const measure = () => {

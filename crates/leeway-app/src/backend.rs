@@ -209,6 +209,9 @@ pub struct AppInfo {
     pub secrets: leeway_secrets::Status,
     /// The folder the app log's files are in.
     pub logs_dir: String,
+    /// The window's own choices an older version kept in desktop.json (see [`DesktopSettings::legacy_ui`]), for the
+    /// window to take into its own storage once.
+    pub legacy_ui: Option<Value>,
     /// The ChatGPT account, for the `chatgpt` provider.
     pub chatgpt: AccountInfo,
     /// The MCP servers a new session would use, and whether each is signed in.
@@ -833,6 +836,7 @@ impl Backend {
         let sandbox_set = home_config.contains_key("sandbox");
         s.sandbox = home_config.get("sandbox").map(|v| serde_json::from_value(v.clone()).unwrap_or_default());
         s.browser = Some(crate::browsers::settings_from(&home_config));
+        let legacy_ui = s.legacy_ui.clone();
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
@@ -929,6 +933,7 @@ impl Backend {
                 st
             },
             logs_dir: leeway_log::dir().display().to_string(),
+            legacy_ui,
             chatgpt: account_info(self.signing_in.load(Ordering::SeqCst)),
             mcp: mcp_info(&mcp_servers(&cfg, &cwd), self.mcp_signing_in.lock().map_err(err)?.as_deref()),
             sandbox: SandboxInfo {
@@ -3023,14 +3028,14 @@ impl Backend {
         Ok((place, title, None))
     }
 
-    /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells. Settings >
-    /// Appearance > Terminal decide how much of its output is kept, and a terminal in UTF-8 gets a UTF-8 locale when
-    /// the app has none.
-    pub fn terminal_open(&self, project: Option<&str>, cols: u16, rows: u16) -> Res<TerminalInfo> {
+    /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells. The window's
+    /// Settings > Appearance > Terminal say how many lines it keeps (`scrollback`, 10,000 when unset) and its
+    /// character set; a terminal in UTF-8 gets a UTF-8 locale when the app has none.
+    pub fn terminal_open(&self, project: Option<&str>, cols: u16, rows: u16, scrollback: Option<u32>, charset: Option<&str>) -> Res<TerminalInfo> {
         let (place, title, project) = self.terminal_place(project)?;
-        let look = DesktopSettings::load(&home()).normalized().appearance;
-        let shell = Shell { locale: (look.terminal_charset == "utf-8").then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
-        let keep = crate::terminals::kept_bytes(look.terminal_scrollback);
+        let utf8 = charset.is_none_or(|c| c.trim().eq_ignore_ascii_case("utf-8"));
+        let shell = Shell { locale: utf8.then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
+        let keep = crate::terminals::kept_bytes(scrollback.unwrap_or(10_000));
         self.terminals.open(&place, &title, project, Size { cols, rows }, &shell, keep)
     }
 
@@ -3251,6 +3256,10 @@ impl Backend {
             cols: u16,
             #[serde(default = "rows24")]
             rows: u16,
+            #[serde(default)]
+            scrollback: Option<u32>,
+            #[serde(default)]
+            charset: Option<String>,
         }
         fn cols80() -> u16 {
             80
@@ -3604,7 +3613,7 @@ impl Backend {
             "mcp_retry" => out(self.mcp_retry(&arg::<Server>(&args)?.server)?),
             "terminal_open" => {
                 let a: TermOpen = arg(&args)?;
-                out(self.terminal_open(a.project.as_deref(), a.cols, a.rows)?)
+                out(self.terminal_open(a.project.as_deref(), a.cols, a.rows, a.scrollback, a.charset.as_deref())?)
             }
             "terminal_write" => {
                 let a: TermWrite = arg(&args)?;

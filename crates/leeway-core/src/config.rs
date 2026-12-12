@@ -92,6 +92,11 @@ pub struct Config {
     /// saved with the session.
     #[serde(skip)]
     pub project: Option<String>,
+    /// The project's own network for commands in the sandbox, set like `project_mcp_servers`; None: the one in
+    /// Settings. Read afresh from the projects file before each command when it's there (see
+    /// [`crate::sandbox::effective`]). Never saved with the session.
+    #[serde(skip)]
+    pub project_network: Option<leeway_sandbox::Network>,
     /// How MCP server tools reach the model: `tools` (each one a tool, the default), `code` (called from bash with
     /// the `mcp` command or over local HTTP, so their schemas stay out of the context), or `both`. A server's own
     /// `"mode"` overrides it.
@@ -181,6 +186,7 @@ impl Default for Config {
             project_mcp_servers: Map::new(),
             project_plugins: Vec::new(),
             project: None,
+            project_network: None,
             mcp_mode: "tools".into(),
             tool_search_threshold: 0.4,
             tool_search_model: "minishlab/potion-base-8M".into(),

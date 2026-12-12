@@ -153,6 +153,12 @@ fn update_project(backend: State<'_, Backend>, id: String, edit: Edit) -> Res<Pr
     backend.update_project(&id, edit)
 }
 
+/// The network a project's commands get when the sandbox is on, for the project page.
+#[tauri::command(rename_all = "snake_case")]
+fn project_network(backend: State<'_, Backend>, id: String) -> Res<Value> {
+    backend.project_network(&id)
+}
+
 /// Take a project off the list; its sessions stay.
 #[tauri::command(rename_all = "snake_case")]
 fn remove_project(backend: State<'_, Backend>, id: String) -> Res<()> {
@@ -814,6 +820,7 @@ fn main() {
             create_project,
             update_project,
             remove_project,
+            project_network,
             archive_project_chats,
             archive_sessions,
             delete_sessions,

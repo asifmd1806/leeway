@@ -359,6 +359,31 @@ impl Scope {
         names.iter().map(|n| (n.show(), self.verdict(n))).collect()
     }
 
+    /// The engagement as sandbox allow-list entries (see `leeway_sandbox::Network::allow`): each in-scope host
+    /// (a `*.` target as itself and every host under it) and IPv4 address or range, then each out-of-scope one with
+    /// a leading `!`, which keeps it out even inside an in-scope range. Repositories and names give none: their
+    /// code is read from the project's folders.
+    pub fn sites(&self) -> Vec<String> {
+        let mut inside = vec![];
+        let mut outside = vec![];
+        for (p, t) in &self.targets {
+            let list = if t.in_scope { &mut inside } else { &mut outside };
+            let bang = if t.in_scope { "" } else { "!" };
+            match p {
+                Pattern::Host { host, wildcard } => {
+                    list.push(format!("{bang}{host}"));
+                    if *wildcard {
+                        list.push(format!("{bang}*.{host}"));
+                    }
+                }
+                Pattern::Net(n) => list.push(format!("{bang}{}", Named::Net(*n).show())),
+                Pattern::RepoUrl { .. } | Pattern::Name(_) => {}
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        inside.into_iter().chain(outside).filter(|s| seen.insert(s.clone())).collect()
+    }
+
     /// Why a call that names these things must stop, or None. The first out-of-scope name wins, then the first
     /// unlisted one.
     pub fn stop(&self, texts: &[&str]) -> Option<String> {
@@ -401,6 +426,29 @@ mod tests {
             ],
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn sites_for_the_sandbox() {
+        assert_eq!(
+            scope().sites(),
+            vec![
+                "app.northwind.example",
+                "api.northwind.example",
+                "10.20.0.0/24",
+                "lab.contoso.example",
+                "*.lab.contoso.example",
+                "!payments.northwind.example",
+                "!10.20.0.99",
+            ]
+        );
+        let list = scope().sites();
+        use leeway_core::sandbox::sb::net::allowed;
+        assert_eq!(allowed(&list, "10.20.0.7"), Some(true));
+        assert_eq!(allowed(&list, "10.20.0.99"), None);
+        assert_eq!(allowed(&list, "payments.northwind.example"), None);
+        assert_eq!(allowed(&list, "x.lab.contoso.example"), Some(false));
+        assert_eq!(allowed(&list, "github.com"), None);
     }
 
     #[test]

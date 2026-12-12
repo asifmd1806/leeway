@@ -17,6 +17,7 @@ import { ProjectArtifacts } from "./ProjectArtifacts";
 import { ContextCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 import { McpServers } from "@/components/dialogs/ProjectSettingsDialog";
+import { NetworkRow } from "./ProjectNetwork";
 
 type Which = "active" | "archived" | "all";
 type Show = "chats" | "artifacts" | "agents" | "skills" | "mcp" | "plugins" | "memory";
@@ -346,6 +347,9 @@ function Details({ p }: { p: Project }) {
       </Detail>
       <Detail label="Workbench">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
+      </Detail>
+      <Detail label="Network">
+        <NetworkRow p={p} />
       </Detail>
       {p.workdir.kind !== "ssh" && <BrowserDataRow project={p.id} />}
     </aside>

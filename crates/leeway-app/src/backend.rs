@@ -1160,6 +1160,38 @@ impl Backend {
         self.row(p)
     }
 
+    /// The network a project's commands get when the sandbox is on, for the project page: whether the sandbox is
+    /// on, Settings' network, the project's own (None: Settings'), the sites its workbench keeps them to (or why they
+    /// can't be read), and what that comes to.
+    pub fn project_network(&self, id: &str) -> Res<Value> {
+        use leeway_core::sandbox;
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = store.find(id).map_err(err)?.clone();
+        let mut config = Config::default();
+        p.apply(&mut config);
+        let app = sandbox::policy(&config).effective();
+        let limits: Vec<Arc<dyn sandbox::NetLimit>> = p
+            .workbench
+            .as_deref()
+            .and_then(|w| catalog().find(w))
+            .and_then(Result::ok)
+            .and_then(|i| i.workbench.net_limit())
+            .into_iter()
+            .collect();
+        let limit = limits.first().map(|l| match l.sites(&p.id) {
+            Ok(sites) => json!({"sites": sites}),
+            Err(e) => json!({"error": e}),
+        });
+        let effective = sandbox::effective(&config, &limits);
+        Ok(json!({
+            "sandbox": app.enabled,
+            "app": app.network,
+            "project": p.network,
+            "limit": limit,
+            "effective": effective.network,
+        }))
+    }
+
     /// Take a project off the list. Its sessions stay, without a project.
     pub fn remove_project(&self, id: &str) -> Res<()> {
         self.with_projects(|s| s.remove(id).map(|_| ()))?;
@@ -3683,6 +3715,7 @@ impl Backend {
                 out(self.update_project(&a.id, a.edit)?)
             }
             "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
+            "project_network" => out(self.project_network(&arg::<Id>(&args)?.id)?),
             "browse_folder" => {
                 let a: Browse = arg(&args)?;
                 self.browse_folder(a)

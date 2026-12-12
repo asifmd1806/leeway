@@ -272,7 +272,8 @@ function Page({ tab }: { tab: BrowserTab }) {
 
 // ---- waiting for Chrome, a blocked site -----------------------------------------------------------------------------
 
-// The element the agent acts on, outlined over the page with its name.
+// The element the agent acts on, outlined over the page, its name at the right so a field's own label (most sit at
+// the left) stays readable.
 function Mark({ tab, scale }: { tab: BrowserTab; scale: number }) {
   const m = tab.mark!;
   const pad = 3;
@@ -281,7 +282,7 @@ function Mark({ tab, scale }: { tab: BrowserTab; scale: number }) {
       className="pointer-events-none absolute rounded-[5px] border-2 border-[#2f6feb]"
       style={{ left: m.x * scale - pad, top: m.y * scale - pad, width: m.w * scale + pad * 2, height: m.h * scale + pad * 2 }}
     >
-      <span className="absolute -top-[18px] left-[-2px] max-w-[240px] truncate rounded-t-[4px] bg-[#2f6feb] px-1.5 text-[11px] leading-[18px] text-white">{m.label}</span>
+      <span className="absolute -top-[18px] right-[-2px] max-w-[240px] truncate rounded-t-[4px] bg-[#2f6feb] px-1.5 text-[11px] leading-[18px] text-white">{m.label}</span>
     </div>
   );
 }

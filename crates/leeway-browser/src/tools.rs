@@ -468,97 +468,115 @@ impl Tool for Act {
         let (tab, _busy) = act_on(args, ctx, name, name == "browser_dialog")?;
         let b = global();
         let e = |e: anyhow::Error| e.to_string();
-        let done = match name {
-            "browser_click" => {
-                let button = args.get("button").and_then(Value::as_str).unwrap_or("left");
-                let button = if ["left", "right", "middle"].contains(&button) { button } else { "left" };
-                let double = args.get("double").and_then(Value::as_bool).unwrap_or(false);
-                let mods = args.get("modifiers").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).fold(0, |m, k| {
-                    m | match k {
-                        "Alt" => 1,
-                        "Control" => 2,
-                        "Meta" => 4,
-                        "Shift" => 8,
-                        _ => 0,
-                    }
-                });
-                let r = b.click(&tab, str_arg(args, "ref")?, button, if double { 2 } else { 1 }, mods).map_err(e)?;
-                format!("{} {}.", if double { "Double-clicked" } else { "Clicked" }, said(&r))
-            }
-            "browser_hover" => format!("Pointing at {}.", said(&b.hover(&tab, str_arg(args, "ref")?).map_err(e)?)),
-            "browser_drag" => {
-                let (a, z) = b.drag(&tab, str_arg(args, "from")?, str_arg(args, "to")?).map_err(e)?;
-                format!("Dragged {} onto {}.", said(&a), said(&z))
-            }
-            "browser_type" => {
-                let text = args.get("text").and_then(Value::as_str).unwrap_or("");
-                let submit = args.get("submit").and_then(Value::as_bool).unwrap_or(false);
-                let slowly = args.get("slowly").and_then(Value::as_bool).unwrap_or(false);
-                let r = b.type_into(&tab, str_arg(args, "ref")?, text, slowly, submit).map_err(e)?;
-                format!("Typed into {}{}.", said(&r), if submit { " and pressed Enter" } else { "" })
-            }
-            "browser_fill_form" => {
-                let fields = args.get("fields").and_then(Value::as_array).cloned().unwrap_or_default();
-                if fields.is_empty() {
-                    return Err("browser_fill_form needs fields".into());
-                }
-                let mut lines = vec![];
-                for f in &fields {
-                    let r = str_arg(f, "ref")?;
-                    let value = match &f["value"] {
-                        Value::String(s) => s.clone(),
-                        Value::Null => String::new(),
-                        v => v.to_string(),
-                    };
-                    let rf = b.find_ref(&tab, r).map_err(e)?;
-                    let line = match rf.role.as_str() {
-                        "checkbox" | "radio" | "switch" | "menuitemcheckbox" | "menuitemradio" => {
-                            let on = matches!(value.trim().to_lowercase().as_str(), "true" | "yes" | "on" | "1" | "checked");
-                            let (rf, changed) = b.set_checked(&tab, r, on).map_err(e)?;
-                            format!("{} {}{}", if on { "ticked" } else { "unticked" }, said(&rf), if changed { "" } else { " (already)" })
+        // What was done, and whether the page should follow it.
+        let run = || -> Result<(String, bool), String> {
+            let done = match name {
+                "browser_click" => {
+                    let button = args.get("button").and_then(Value::as_str).unwrap_or("left");
+                    let button = if ["left", "right", "middle"].contains(&button) { button } else { "left" };
+                    let double = args.get("double").and_then(Value::as_bool).unwrap_or(false);
+                    let mods = args.get("modifiers").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).fold(0, |m, k| {
+                        m | match k {
+                            "Alt" => 1,
+                            "Control" => 2,
+                            "Meta" => 4,
+                            "Shift" => 8,
+                            _ => 0,
                         }
-                        "combobox" | "listbox" | "PopUpButton" => match b.pick(&tab, r, std::slice::from_ref(&value)) {
-                            Ok((rf, picked)) => format!("picked {:?} in {}", picked.join(", "), said(&rf)),
-                            // A combobox that's a text field with suggestions: type into it.
-                            Err(_) => format!("filled {}", said(&b.type_into(&tab, r, &value, false, false).map_err(e)?)),
-                        },
-                        _ => format!("filled {}", said(&b.type_into(&tab, r, &value, false, false).map_err(e)?)),
+                    });
+                    let r = b.click(&tab, str_arg(args, "ref")?, button, if double { 2 } else { 1 }, mods).map_err(e)?;
+                    format!("{} {}.", if double { "Double-clicked" } else { "Clicked" }, said(&r))
+                }
+                "browser_hover" => format!("Pointing at {}.", said(&b.hover(&tab, str_arg(args, "ref")?).map_err(e)?)),
+                "browser_drag" => {
+                    let (a, z) = b.drag(&tab, str_arg(args, "from")?, str_arg(args, "to")?).map_err(e)?;
+                    format!("Dragged {} onto {}.", said(&a), said(&z))
+                }
+                "browser_type" => {
+                    let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+                    let submit = args.get("submit").and_then(Value::as_bool).unwrap_or(false);
+                    let slowly = args.get("slowly").and_then(Value::as_bool).unwrap_or(false);
+                    let r = b.type_into(&tab, str_arg(args, "ref")?, text, slowly, submit).map_err(e)?;
+                    format!("Typed into {}{}.", said(&r), if submit { " and pressed Enter" } else { "" })
+                }
+                "browser_fill_form" => {
+                    let fields = args.get("fields").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if fields.is_empty() {
+                        return Err("browser_fill_form needs fields".into());
+                    }
+                    let mut lines = vec![];
+                    for f in &fields {
+                        let r = str_arg(f, "ref")?;
+                        let value = match &f["value"] {
+                            Value::String(s) => s.clone(),
+                            Value::Null => String::new(),
+                            v => v.to_string(),
+                        };
+                        let rf = b.find_ref(&tab, r).map_err(e)?;
+                        let line = match rf.role.as_str() {
+                            "checkbox" | "radio" | "switch" | "menuitemcheckbox" | "menuitemradio" => {
+                                let on = matches!(value.trim().to_lowercase().as_str(), "true" | "yes" | "on" | "1" | "checked");
+                                let (rf, changed) = b.set_checked(&tab, r, on).map_err(e)?;
+                                format!("{} {}{}", if on { "ticked" } else { "unticked" }, said(&rf), if changed { "" } else { " (already)" })
+                            }
+                            "combobox" | "listbox" | "PopUpButton" => match b.pick(&tab, r, std::slice::from_ref(&value)) {
+                                Ok((rf, picked)) => format!("picked {:?} in {}", picked.join(", "), said(&rf)),
+                                // A combobox that's a text field with suggestions: type into it.
+                                Err(_) => format!("filled {}", said(&b.type_into(&tab, r, &value, false, false).map_err(e)?)),
+                            },
+                            _ => format!("filled {}", said(&b.type_into(&tab, r, &value, false, false).map_err(e)?)),
+                        };
+                        lines.push(line);
+                    }
+                    format!("Filled in the form: {}.", lines.join("; "))
+                }
+                "browser_select" => {
+                    let values: Vec<String> = args.get("values").and_then(Value::as_array).into_iter().flatten().map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).collect();
+                    if values.is_empty() {
+                        return Err("browser_select needs values".into());
+                    }
+                    let (r, picked) = b.pick(&tab, str_arg(args, "ref")?, &values).map_err(e)?;
+                    format!("Picked {} in {}.", picked.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join(", "), said(&r))
+                }
+                "browser_press_key" => {
+                    let key = str_arg(args, "key")?;
+                    b.press(&tab, key).map_err(e)?;
+                    format!("Pressed {key}.")
+                }
+                "browser_scroll" => {
+                    let px = args.get("pixels").and_then(Value::as_f64).unwrap_or(600.0).clamp(1.0, 20_000.0);
+                    let (dx, dy) = match args.get("direction").and_then(Value::as_str).unwrap_or("down") {
+                        "up" => (0.0, -px),
+                        "left" => (-px, 0.0),
+                        "right" => (px, 0.0),
+                        _ => (0.0, px),
                     };
-                    lines.push(line);
+                    let r = args.get("ref").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+                    return Ok((b.scroll(&tab, r, dx, dy).map_err(e)?, false));
                 }
-                format!("Filled in the form: {}.", lines.join("; "))
-            }
-            "browser_select" => {
-                let values: Vec<String> = args.get("values").and_then(Value::as_array).into_iter().flatten().map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).collect();
-                if values.is_empty() {
-                    return Err("browser_select needs values".into());
+                _ => {
+                    let accept = args.get("accept").and_then(Value::as_bool).unwrap_or(false);
+                    let d = b.answer_dialog(&tab, accept, args.get("text").and_then(Value::as_str)).map_err(e)?;
+                    format!("Answered the {} \"{}\" with {}.", d.kind, d.message, if accept { "OK" } else { "Cancel" })
                 }
-                let (r, picked) = b.pick(&tab, str_arg(args, "ref")?, &values).map_err(e)?;
-                format!("Picked {} in {}.", picked.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join(", "), said(&r))
-            }
-            "browser_press_key" => {
-                let key = str_arg(args, "key")?;
-                b.press(&tab, key).map_err(e)?;
-                format!("Pressed {key}.")
-            }
-            "browser_scroll" => {
-                let px = args.get("pixels").and_then(Value::as_f64).unwrap_or(600.0).clamp(1.0, 20_000.0);
-                let (dx, dy) = match args.get("direction").and_then(Value::as_str).unwrap_or("down") {
-                    "up" => (0.0, -px),
-                    "left" => (-px, 0.0),
-                    "right" => (px, 0.0),
-                    _ => (0.0, px),
-                };
-                let r = args.get("ref").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
-                return b.scroll(&tab, r, dx, dy).map_err(e);
-            }
-            _ => {
-                let accept = args.get("accept").and_then(Value::as_bool).unwrap_or(false);
-                let d = b.answer_dialog(&tab, accept, args.get("text").and_then(Value::as_str)).map_err(e)?;
-                format!("Answered the {} \"{}\" with {}.", d.kind, d.message, if accept { "OK" } else { "Cancel" })
-            }
+            };
+            Ok((done, true))
         };
-        after_act(&tab, ctx, &done)
+        let outcome = run();
+        // The person took the tab partway: wait for them to hand it back, then show the page as they left it.
+        if b.tab(&tab).is_some_and(|t| t.person) {
+            let what = match &outcome {
+                Ok((done, _)) => done.clone(),
+                Err(err) => format!("Stopped: {err}"),
+            };
+            b.wait_control(&tab, &ctx.cancel).map_err(|e| e.to_string())?;
+            let note = format!("{what}\nThe person took control of the tab while you worked, and has handed it back. They may have changed the page, so check it before going on.");
+            return after_act(&tab, ctx, &note);
+        }
+        match outcome? {
+            (done, true) => after_act(&tab, ctx, &done),
+            (done, false) => Ok(done),
+        }
     }
 }
 
@@ -937,6 +955,29 @@ pub fn describe(session: &str, tool: &str, args: &Value) -> (Option<String>, Opt
     }
     let r = ["ref", "from"].iter().find_map(|k| args.get(*k).and_then(Value::as_str)).or_else(|| args.get("fields").and_then(|f| f[0]["ref"].as_str()));
     (text, b.preview(&t.id, r))
+}
+
+/// Before the card that asks about a browser call: while the person has control of the tab, wait for them to
+/// hand it back (or for `stop`), so the card doesn't ask about a page they're still using.
+pub fn before_ask(session: &str, tool: &str, args: &Value, stop: &dyn Fn() -> bool) {
+    if !tool.starts_with("browser_") {
+        return;
+    }
+    let b = global();
+    while !stop() && b.tab_of(session, args).is_some_and(|t| t.person) {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// After the card: a declined call leaves no outline on the page.
+pub fn after_ask(session: &str, tool: &str, args: &Value, allowed: bool) {
+    if allowed || !tool.starts_with("browser_") {
+        return;
+    }
+    let b = global();
+    if let Some(t) = b.tab_of(session, args) {
+        b.clear_mark(&t.id);
+    }
 }
 
 #[cfg(test)]

@@ -372,10 +372,11 @@ function StateLabel({ s }: { s: { text: string; running?: boolean; fail?: boolea
 
 // One tool call: a quiet row, opened for the command and its output.
 function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
-  const [open, setOpen] = useState(detail === "verbose" || tool.waiting);
+  // A browser call asks in words with a picture, so its arguments stay folded.
+  const [open, setOpen] = useState(detail === "verbose" || (tool.waiting && !tool.summary));
   useEffect(() => {
-    if (tool.waiting) setOpen(true);
-  }, [tool.waiting]);
+    if (tool.waiting && !tool.summary) setOpen(true);
+  }, [tool.waiting, tool.summary]);
   const command = tool.args && typeof tool.args === "object" ? (tool.args as { command?: unknown }).command : undefined;
   const extra = extraArgs(tool.args);
   const allow = useRef<HTMLButtonElement>(null);
@@ -446,7 +447,7 @@ function PagePicture({ picture }: { picture: NonNullable<ToolItem["picture"]> })
   const pct = (n: number, of: number) => `${(n / of) * 100}%`;
   return (
     <div className="border-t border-border bg-surface px-3 pt-2.5">
-      <div className="relative max-w-[420px] overflow-hidden rounded-sm border border-border bg-white">
+      <div className="relative max-w-[260px] overflow-hidden rounded-sm border border-border bg-white">
         <img alt="The page" src={`data:image/jpeg;base64,${picture.data}`} className="block h-auto w-full" draggable={false} />
         {b && (
           <div
@@ -503,7 +504,11 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
         <Chevron open={shown} />
         <span className="shrink-0 font-[550]">{label}</span>
         {live ? (
-          <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">{describeArgs(live.args)}</span>
+          // The call under way, by name: the label above counts only the finished ones.
+          <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">
+            {done.length ? `${live.name} ` : ""}
+            {describeArgs(live.args)}
+          </span>
         ) : (
           <span className="min-w-0 flex-1 truncate text-[12px] text-text-3" title={why || undefined}>
             {why ? `Not run: ${why}` : ""}

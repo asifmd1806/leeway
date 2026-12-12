@@ -240,39 +240,40 @@ impl Browsers {
 
     // ---- the pointer -----------------------------------------------------------------------------------------
 
-    fn mouse(conn: &Conn, cdp: &str, kind: &str, (x, y): (f64, f64), button: &str, clicks: u32, modifiers: i64) -> Result<()> {
+    /// Pass input to the page. A click or key that opens a confirm or prompt gets no answer from Chrome until the
+    /// dialog closes, so stop waiting once the tab shows one.
+    fn send_input(&self, tab: &str, conn: &Conn, cdp: &str, method: &str, params: Value) -> Result<()> {
+        let open = || self.tab(tab).is_some_and(|t| t.pending.is_some());
+        conn.call_unless(Some(cdp), method, params, &open).map_err(err)?;
+        Ok(())
+    }
+
+    fn mouse(&self, tab: &str, kind: &str, (x, y): (f64, f64), button: &str, clicks: u32, modifiers: i64) -> Result<()> {
         let buttons = match (kind, button) {
             ("mousePressed", "left") => 1,
             ("mousePressed", "right") => 2,
             ("mousePressed", "middle") => 4,
             _ => 0,
         };
-        conn.call(
-            Some(cdp),
-            "Input.dispatchMouseEvent",
-            json!({"type": kind, "x": x, "y": y, "button": button, "buttons": buttons, "clickCount": clicks, "modifiers": modifiers}),
-        )
-        .map_err(err)?;
-        Ok(())
+        let (conn, cdp) = self.conn_of(tab)?;
+        self.send_input(tab, &conn, &cdp, "Input.dispatchMouseEvent", json!({"type": kind, "x": x, "y": y, "button": button, "buttons": buttons, "clickCount": clicks, "modifiers": modifiers}))
     }
 
     /// Press a ref: `clicks` 2 for a double click.
     pub fn click(&self, tab: &str, r: &str, button: &str, clicks: u32, modifiers: i64) -> Result<Ref> {
         let (rf, rect) = self.locate(tab, r)?;
-        let (conn, cdp) = self.conn_of(tab)?;
         let at = rect.center();
-        Self::mouse(&conn, &cdp, "mouseMoved", at, "none", 0, modifiers)?;
+        self.mouse(tab, "mouseMoved", at, "none", 0, modifiers)?;
         for n in 1..=clicks.clamp(1, 2) {
-            Self::mouse(&conn, &cdp, "mousePressed", at, button, n, modifiers)?;
-            Self::mouse(&conn, &cdp, "mouseReleased", at, button, n, modifiers)?;
+            self.mouse(tab, "mousePressed", at, button, n, modifiers)?;
+            self.mouse(tab, "mouseReleased", at, button, n, modifiers)?;
         }
         Ok(rf)
     }
 
     pub fn hover(&self, tab: &str, r: &str) -> Result<Ref> {
         let (rf, rect) = self.locate(tab, r)?;
-        let (conn, cdp) = self.conn_of(tab)?;
-        Self::mouse(&conn, &cdp, "mouseMoved", rect.center(), "none", 0, 0)?;
+        self.mouse(tab, "mouseMoved", rect.center(), "none", 0, 0)?;
         Ok(rf)
     }
 
@@ -281,17 +282,17 @@ impl Browsers {
         let (a, ra) = self.locate(tab, from)?;
         let (conn, cdp) = self.conn_of(tab)?;
         let start = ra.center();
-        Self::mouse(&conn, &cdp, "mouseMoved", start, "none", 0, 0)?;
-        Self::mouse(&conn, &cdp, "mousePressed", start, "left", 1, 0)?;
+        self.mouse(tab, "mouseMoved", start, "none", 0, 0)?;
+        self.mouse(tab, "mousePressed", start, "left", 1, 0)?;
         let (b, rb) = self.locate(tab, to)?;
         let end = rb.center();
         for i in 1..=8 {
             let f = i as f64 / 8.0;
             let p = (start.0 + (end.0 - start.0) * f, start.1 + (end.1 - start.1) * f);
-            conn.call(Some(&cdp), "Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": p.0, "y": p.1, "button": "left", "buttons": 1})).map_err(err)?;
+            self.send_input(tab, &conn, &cdp, "Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": p.0, "y": p.1, "button": "left", "buttons": 1}))?;
             std::thread::sleep(Duration::from_millis(16));
         }
-        Self::mouse(&conn, &cdp, "mouseReleased", end, "left", 1, 0)?;
+        self.mouse(tab, "mouseReleased", end, "left", 1, 0)?;
         Ok((a, b))
     }
 
@@ -323,13 +324,13 @@ impl Browsers {
         if conn.call(Some(&cdp), "DOM.focus", json!({"backendNodeId": rf.backend_node})).is_err() {
             // Not focusable by itself (a box around an editor): press it instead.
             let at = rect.center();
-            Self::mouse(&conn, &cdp, "mousePressed", at, "left", 1, 0)?;
-            Self::mouse(&conn, &cdp, "mouseReleased", at, "left", 1, 0)?;
+            self.mouse(tab, "mousePressed", at, "left", 1, 0)?;
+            self.mouse(tab, "mouseReleased", at, "left", 1, 0)?;
         }
         if !slowly {
             let _ = self.on_element(&conn, &cdp, rf.backend_node, SELECT_ALL, vec![]);
             if text.is_empty() {
-                self.key(&conn, &cdp, "Backspace", 0)?;
+                self.key(tab, &conn, &cdp, "Backspace", 0)?;
             } else {
                 conn.call(Some(&cdp), "Input.insertText", json!({"text": text})).map_err(err)?;
             }
@@ -341,15 +342,15 @@ impl Browsers {
                     bail!("The person took control of the tab after {i} of {total} characters; nothing more was typed.");
                 }
                 if c == '\n' {
-                    self.key(&conn, &cdp, "Enter", 0)?;
+                    self.key(tab, &conn, &cdp, "Enter", 0)?;
                 } else {
-                    self.key(&conn, &cdp, &c.to_string(), 0)?;
+                    self.key(tab, &conn, &cdp, &c.to_string(), 0)?;
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
         if submit {
-            self.key(&conn, &cdp, "Enter", 0)?;
+            self.key(tab, &conn, &cdp, "Enter", 0)?;
         }
         Ok(rf)
     }
@@ -389,19 +390,19 @@ impl Browsers {
         for m in &mods {
             held |= modifier_bit(m);
             let (k, code, vk, _) = key_def(m).unwrap_or_default();
-            conn.call(Some(&cdp), "Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": k, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held})).map_err(err)?;
+            self.send_input(tab, &conn, &cdp, "Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": k, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held}))?;
         }
-        self.key(&conn, &cdp, &key, held)?;
+        self.key(tab, &conn, &cdp, &key, held)?;
         for m in mods.iter().rev() {
             held &= !modifier_bit(m);
             let (k, code, vk, _) = key_def(m).unwrap_or_default();
-            conn.call(Some(&cdp), "Input.dispatchKeyEvent", json!({"type": "keyUp", "key": k, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held})).map_err(err)?;
+            self.send_input(tab, &conn, &cdp, "Input.dispatchKeyEvent", json!({"type": "keyUp", "key": k, "code": code, "windowsVirtualKeyCode": vk, "modifiers": held}))?;
         }
         Ok(())
     }
 
     /// One key down and up, with `modifiers` held.
-    fn key(&self, conn: &Conn, cdp: &str, name: &str, modifiers: i64) -> Result<()> {
+    fn key(&self, tab: &str, conn: &Conn, cdp: &str, name: &str, modifiers: i64) -> Result<()> {
         let (mut key, code, vk, mut text) = key_def(name).ok_or_else(|| anyhow!("Unknown key {name:?}. Use names like Enter, Tab, Escape, ArrowDown, or one character."))?;
         if modifiers & 8 != 0 && key.chars().count() == 1 {
             key = key.to_uppercase();
@@ -429,8 +430,8 @@ impl Browsers {
                 down["commands"] = json!([c]);
             }
         }
-        conn.call(Some(cdp), "Input.dispatchKeyEvent", down).map_err(err)?;
-        conn.call(Some(cdp), "Input.dispatchKeyEvent", json!({"type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk, "modifiers": modifiers})).map_err(err)?;
+        self.send_input(tab, conn, cdp, "Input.dispatchKeyEvent", down)?;
+        self.send_input(tab, conn, cdp, "Input.dispatchKeyEvent", json!({"type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk, "modifiers": modifiers}))?;
         Ok(())
     }
 
@@ -521,7 +522,8 @@ impl Browsers {
     /// A small picture of what the tab shows, with the box of `r` on it, for the card that asks the person.
     /// `{data (JPEG, base64), width, height (the page's, in CSS pixels), box: {x, y, w, h} | null}`.
     pub fn preview(&self, tab: &str, r: Option<&str>) -> Option<Value> {
-        let rect = r.and_then(|r| self.find(tab, r, false).ok()).map(|(_, rc)| rc);
+        // Outlined on the live page too, while the person decides.
+        let rect = r.and_then(|r| self.find(tab, r, true).ok()).map(|(_, rc)| rc);
         let (conn, cdp) = self.conn_of(tab).ok()?;
         let v = self.viewport(&conn, &cdp).ok()?;
         if v.w < 1.0 || v.h < 1.0 {
@@ -542,6 +544,11 @@ impl Browsers {
             "height": v.h,
             "box": rect.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})),
         }))
+    }
+
+    /// Take the outline off (the person declined what it showed).
+    pub fn clear_mark(&self, tab: &str) {
+        self.update(tab, |t| t.mark = None);
     }
 
     /// The tab, for the tools that describe what the agent is about to do.

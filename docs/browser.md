@@ -13,7 +13,9 @@ belong to their chat and outlive the panel tab that shows them; the page streams
 While the agent works in a tab, a strip under the address bar reads **Leeway is using this tab** with what it is doing,
 and the element it acts on is outlined on the page. Press **Take control**, or click or type in the page, and the strip
 reads **You have control**: the agent's next action in that tab waits (up to 15 minutes, or until you stop the turn)
-until you press **Hand back**.
+until you press **Hand back**. Taking control partway through an action (typing a long text, say) stops it there; the
+agent hears what was done and that you took over, once you hand back. A card asking to allow a browser action waits
+until you hand back too.
 
 A confirm or prompt a page shows waits in a bar above the page, for you (OK, Cancel) or the agent (`browser_dialog`) to
 answer. Alerts are read and closed by themselves, and leaving a page goes ahead.

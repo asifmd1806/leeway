@@ -1493,22 +1493,6 @@ impl Backend {
         Ok(SpendBook::default_book().report(&meter))
     }
 
-    /// The open session's trace (see [`leeway_core::trace`]): its spans, oldest first, and whether traces are on.
-    pub fn session_trace(&self) -> Res<Value> {
-        if let Some(r) = self.open_host_call("session_trace", json!({})) {
-            return on_host::typed(r);
-        }
-        let id = match self.pool.open.lock().map_err(err)?.as_ref() {
-            Some(open) => open.shared.session_id.lock().map_err(err)?.clone(),
-            None => None,
-        };
-        let spans = id
-            .and_then(|id| Session::find_exact(&Session::root(), &id))
-            .map(|s| leeway_core::trace::read(&s.log_dir().join(leeway_core::trace::FILE)))
-            .unwrap_or_default();
-        Ok(json!({"on": leeway_core::trace::enabled(), "spans": spans}))
-    }
-
     /// The whole text of one file in the open session's memory folder, by its path inside the folder, for the
     /// activity panel's file view (the report itself carries only short files' text).
     pub fn memory_file(&self, path: &str) -> Res<String> {
@@ -3295,7 +3279,6 @@ impl Backend {
             "set_permission" => out(self.set_permission(&arg::<Mode>(&args)?.mode)?),
             "session_activity" => out(self.session_activity()?),
             "session_spend" => out(self.session_spend()?),
-            "session_trace" => out(self.session_trace()?),
             "memory_file" => {
                 #[derive(Deserialize)]
                 struct A {

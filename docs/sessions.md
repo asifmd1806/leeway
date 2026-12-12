@@ -165,8 +165,7 @@ it as it is. A session is one trace, and its id is made from the session id.
   `context_overflow`, `bad_request`, `tool_failed`, `tool_blocked`, `declined`, `cancelled`, `internal`.
 - Saved keys and token shapes are taken out of arguments and error messages, as in [the app log](#the-app-log).
 - Traces are removed once they're older than the days Settings keeps logs for (14 unless changed); the session stays.
-- `leeway trace SESSION` prints one as a tree, `--json` the lines as kept. The side panel's
-  [Trace](desktop.md#trace) view shows a turn of the open session.
+- `leeway trace SESSION` prints one as a tree, `--json` the lines as kept. The app doesn't show traces.
 
 ## The app log
 

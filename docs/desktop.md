@@ -23,8 +23,8 @@ length, and code in its own font.
   [Picking the model](#picking-the-model).
 - **Reply actions:** under the last reply of each finished turn: copy it, see the turn's hook stats, fork the
   session there, or bookmark it. See [Reply actions](#reply-actions).
-- **Message actions:** under each of your messages, on hover: copy it, or edit it in a fork. See
-  [Message actions](#message-actions).
+- **Message actions:** under each of your messages, on hover: copy it, or edit it and send it again, in a fork or in
+  place. See [Message actions](#message-actions).
 - **Projects:** a named place for related sessions, with one working folder, any number of source folders and one
   workbench or none. See [Projects](#projects).
 - **Side panel:** every session's panel on the right has its files and terminals; a session in a project with a
@@ -173,9 +173,16 @@ Bookmarks are kept in `~/.leeway/bookmarks.json`, so the desktop and web apps sh
 Hover one of your messages for two buttons under it (hidden while a turn runs):
 
 - **Copy** copies the message.
-- **Edit in a fork** starts a new session holding the conversation up to just before that message, opens it, and puts
-  the message in the message box, so you can change it and send it again. The original session is unchanged, and the
-  new one is titled "<title> (fork)". A message that compaction has folded into a summary can't be forked before.
+- **Edit** turns the message into a box where you change it (Escape or **Cancel** leaves it as it was), with two ways
+  to send it again:
+  - **Fork** starts a new session holding the conversation up to just before that message, titled "<title> (fork)",
+    and sends the changed message there. The original session is unchanged.
+  - **Edit in place** sends it in this session instead: the message and everything after it are dropped, for the
+    model too, and the files the agent changed since are put back as they were before it, as
+    [undo](sessions.md#undo) does. Where the undo history has no copy of them (a fork, or a session run with
+    `leeway -p`), the files stay as they are and a note says so.
+
+  A message that compaction has folded into a summary can't be edited.
 
 To fork the whole conversation instead, pick **Fork into a new session** in the session menu (the ⋯ beside the
 title) or the command palette, or send `/fork`. See [Sessions](sessions.md#forking).

@@ -65,7 +65,14 @@ impl Checkpoints {
         Ok(())
     }
 
-    /// Remove and return the newest checkpoint.
+    /// The checkpoint `back` places from the newest (0: the newest), without removing it.
+    pub fn get(&self, back: usize) -> anyhow::Result<Option<Checkpoint>> {
+        let files = self.files();
+        let Some(i) = files.len().checked_sub(back + 1) else { return Ok(None) };
+        Ok(Some(serde_json::from_slice(&std::fs::read(&files[i])?)?))
+    }
+
+    /// Remove the newest checkpoint and return it.
     pub fn pop(&self) -> anyhow::Result<Option<Checkpoint>> {
         let Some(last) = self.files().pop() else { return Ok(None) };
         let cp: Checkpoint = serde_json::from_slice(&std::fs::read(&last)?)?;

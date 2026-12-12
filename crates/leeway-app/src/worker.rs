@@ -264,6 +264,10 @@ pub enum Cmd {
     Wake,
     /// Take back the last message: the transcript, and the files the agent changed in that turn.
     Undo,
+    /// Send the person's message number `message` (from 0; `text` is the message as the window shows it, see
+    /// [`crate::history::message_point`]) again as `new_text`, in place: first go back to just before it, the
+    /// transcript and the files as undo does, dropping it and everything after it.
+    Edit { message: usize, text: String, new_text: String },
     /// Summarize the older part of the context now.
     Compact,
     /// Use another model from the next model call on.
@@ -441,6 +445,33 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 idle(&agent, &shared);
                 after(&shared);
                 continue;
+            }
+            Cmd::Edit { message, text, new_text } => {
+                let back = match agent.as_mut() {
+                    None => Err(anyhow::anyhow!("there is no conversation to go back in yet")),
+                    Some(a) => crate::history::message_point(&a.items, message, &text)
+                        .ok_or_else(|| anyhow::anyhow!("that message isn't in the conversation the model sees any more (compaction folded it into a summary)"))
+                        .and_then(|point| a.rewind(point)),
+                };
+                match back {
+                    // The window has already cut its copy of the chat and shows the new message; the turn follows.
+                    Ok(u) => {
+                        if let (None, Some(n)) = (&u.files, &u.files_note) {
+                            emit(UiEvent::Note { text: format!("Went back to before your message. Note: {n}."), verbose: false });
+                        }
+                        new_text
+                    }
+                    Err(e) => {
+                        if let Some(a) = agent.as_ref() {
+                            let (entries, meter) = snapshot(a);
+                            emit(UiEvent::History { entries, meter });
+                        }
+                        emit(UiEvent::Error { message: format!("could not edit the message: {e:#}") });
+                        idle(&agent, &shared);
+                        after(&shared);
+                        continue;
+                    }
+                }
             }
             Cmd::SetModel(switch) => {
                 match (agent.as_mut(), pending.as_mut()) {

@@ -2877,6 +2877,20 @@ impl Backend {
         self.command(Cmd::Undo)
     }
 
+    /// Send the person's message number `message` (from 0; `text` as the window shows it) again as `new_text` in the
+    /// open session, in place: it and everything after it are dropped first, files included where the undo history
+    /// has them. Refused while a turn runs.
+    pub fn edit_message(&self, message: usize, text: &str, new_text: &str) -> Res<()> {
+        if let Some(r) = self.open_host_call("edit_message", json!({"message": message, "text": text, "new_text": new_text})) {
+            return on_host::typed(r);
+        }
+        let new_text = new_text.trim();
+        if new_text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        self.command(Cmd::Edit { message, text: text.to_string(), new_text: new_text.to_string() })
+    }
+
     /// Summarize the older part of the context now.
     pub fn compact(&self) -> Res<()> {
         if let Some(r) = self.open_host_call("compact", json!({})) {
@@ -3522,6 +3536,12 @@ impl Backend {
             text: String,
         }
         #[derive(Deserialize)]
+        struct EditRef {
+            message: usize,
+            text: String,
+            new_text: String,
+        }
+        #[derive(Deserialize)]
         struct NewBookmark {
             session_id: String,
             #[serde(default)]
@@ -3740,6 +3760,10 @@ impl Backend {
             "resume_session" => out(self.resume_session(&arg::<Id>(&args)?.id)?),
             "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
             "undo" => out(self.undo()?),
+            "edit_message" => {
+                let a: EditRef = arg(&args)?;
+                out(self.edit_message(a.message, &a.text, &a.new_text)?)
+            }
             "set_model" => out(self.set_model(&arg::<ModelArg>(&args)?.model)?),
             "provider_models" => {
                 let a: ProviderModels = arg(&args)?;

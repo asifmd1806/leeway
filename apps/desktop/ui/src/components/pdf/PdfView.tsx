@@ -190,7 +190,7 @@ export function PdfView({ source, title, onFail }: { source: PdfSource; title: s
   const total = sizes?.length || 0;
   return (
     <div className="flex h-full min-h-0 flex-col" onKeyDown={onKey}>
-      <div className="flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1 text-[12.5px]">
+      <div className="@container/bar flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1 text-[12.5px]">
         <Tip label={thumbs ? "Hide pages" : "Show pages"}>
           <Button variant="ghost" size="icon" aria-label={thumbs ? "Hide pages" : "Show pages"} aria-pressed={thumbs} disabled={!doc} onClick={() => setThumbs(!thumbs)}>
             <PanelLeft />
@@ -199,13 +199,13 @@ export function PdfView({ source, title, onFail }: { source: PdfSource; title: s
         <PageBox page={page} total={total} onGo={goTo} />
         <span className="flex-1" />
         <Tip label="Zoom out">
-          <Button variant="ghost" size="icon" aria-label="Zoom out" disabled={!doc} onClick={() => step(-1)}>
+          <Button variant="ghost" size="icon" className="hidden @[400px]/bar:inline-flex" aria-label="Zoom out" disabled={!doc} onClick={() => step(-1)}>
             <Minus />
           </Button>
         </Tip>
         <select
           aria-label="Zoom"
-          className="field h-7 w-[92px] py-0 text-[12.5px] text-text"
+          className="field h-7 w-[106px] shrink-0 py-0 text-[12.5px] text-text"
           value={zoom === "fit" ? "fit" : String(zoom)}
           disabled={!doc}
           onChange={(e) => setZoom(e.target.value === "fit" ? "fit" : Number(e.target.value))}
@@ -219,7 +219,7 @@ export function PdfView({ source, title, onFail }: { source: PdfSource; title: s
           {zoom !== "fit" && !ZOOMS.includes(zoom) && <option value={String(zoom)}>{Math.round(zoom * 100)}%</option>}
         </select>
         <Tip label="Zoom in">
-          <Button variant="ghost" size="icon" aria-label="Zoom in" disabled={!doc} onClick={() => step(1)}>
+          <Button variant="ghost" size="icon" className="hidden @[400px]/bar:inline-flex" aria-label="Zoom in" disabled={!doc} onClick={() => step(1)}>
             <Plus />
           </Button>
         </Tip>
@@ -308,7 +308,7 @@ function PageBox({ page, total, onGo }: { page: number; total: number; onGo: (n:
   const [text, setText] = useState(String(page));
   useEffect(() => setText(String(page)), [page]);
   return (
-    <span className="flex items-center gap-1.5 text-text-2">
+    <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-text-2">
       <input
         aria-label="Page"
         inputMode="numeric"
@@ -396,12 +396,37 @@ const Page = memo(function Page({
     };
   }, [near, scale, doc, n]);
 
-  // Mark the text pieces that hold the search words.
+  // Mark the search words: each match inside a text piece gets a <mark>, so only the words are highlighted, not the
+  // whole line the piece is. A piece goes back to its plain text when the search changes.
   useEffect(() => {
     const t = textBox.current;
     if (!t) return;
     const q = query.toLowerCase();
-    for (const s of t.querySelectorAll<HTMLElement>("span")) s.classList.toggle("pdf-hit", !!q && (s.textContent || "").toLowerCase().includes(q));
+    for (const s of t.querySelectorAll<HTMLElement>("span")) {
+      if (s.querySelector("span")) continue;
+      const text = s.dataset.text ?? s.textContent ?? "";
+      const low = text.toLowerCase();
+      if (!q || !low.includes(q)) {
+        if (s.dataset.text != null) {
+          s.textContent = text;
+          delete s.dataset.text;
+        }
+        continue;
+      }
+      s.dataset.text = text;
+      const parts: Node[] = [];
+      let at = 0;
+      for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length)) {
+        if (i > at) parts.push(document.createTextNode(text.slice(at, i)));
+        const m = document.createElement("mark");
+        m.className = "pdf-hit";
+        m.textContent = text.slice(i, i + q.length);
+        parts.push(m);
+        at = i + q.length;
+      }
+      if (at < text.length) parts.push(document.createTextNode(text.slice(at)));
+      s.replaceChildren(...parts);
+    }
   }, [query, drawn]);
 
   return (

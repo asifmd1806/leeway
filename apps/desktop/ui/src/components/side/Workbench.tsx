@@ -204,7 +204,17 @@ function TabStrip({ tabs, active, add }: { tabs: Tab[]; active: Tab | null; add:
 
 function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; tabs: Tab[]; active: Tab | null }) {
   return (
-    <div ref={row} role="tablist" aria-label="Open views" className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+    <div
+      ref={row}
+      role="tablist"
+      aria-label="Open views"
+      className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+      // Tabs keep their names whole and the row scrolls when they don't fit; a mouse wheel scrolls it sideways.
+      onWheel={(e) => {
+        const el = e.currentTarget;
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
+      }}
+    >
       {tabs.map((t, i) => {
         const look = tabLook(t);
         const same = tabs.slice(0, i).filter((o) => o.kind === t.kind && tabLook(o).label === look.label).length;
@@ -222,8 +232,8 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
               onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
               className={cn(
-                "group/tab flex h-7 max-w-[160px] shrink cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 pr-1 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
-                on ? "min-w-[100px] bg-surface-2 text-text" : "min-w-[48px]",
+                "group/tab relative flex h-7 max-w-[160px] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+                on ? "bg-surface-2 pr-1 text-text" : look.dirty ? "pr-1" : "pr-2",
               )}
             >
               {look.icon}
@@ -238,7 +248,11 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
                   e.stopPropagation();
                   void closeTab(t.id);
                 }}
-                className="grid size-4 shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface hover:text-text [&_svg]:size-3"
+                // A tab that isn't shown keeps no room for its close button: it shows over the name's end on hover.
+                className={cn(
+                  "size-4 shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface hover:text-text [&_svg]:size-3",
+                  on || look.dirty ? "grid" : "absolute right-1 hidden bg-surface-2 group-hover/tab:grid group-focus-visible/tab:grid",
+                )}
               >
                 {look.dirty ? <span className="size-1.5 rounded-full bg-text group-hover/tab:hidden" aria-label="unsaved" /> : null}
                 <X className={cn(look.dirty ? "hidden group-hover/tab:block" : "opacity-0 group-hover/tab:opacity-100 group-aria-selected/tab:opacity-100")} />

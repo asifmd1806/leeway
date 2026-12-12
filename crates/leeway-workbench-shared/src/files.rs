@@ -516,6 +516,31 @@ pub fn read(roots: &[Root], id: usize, path: &str) -> Res<Opened> {
     Ok(o)
 }
 
+/// The largest PDF the viewer opens: [`pdf`] refuses bigger ones.
+pub const PDF_LIMIT: usize = 64 * 1024 * 1024;
+
+/// Whether `bytes` start like a PDF: `%PDF-` within the first kilobyte (some files have junk before it).
+pub fn looks_like_pdf(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(1024)].windows(5).any(|w| w == b"%PDF-")
+}
+
+/// A PDF's bytes, for the viewer: the whole file, up to [`PDF_LIMIT`].
+pub fn pdf(roots: &[Root], id: usize, path: &str) -> Res<Vec<u8>> {
+    let r = root(roots, id)?;
+    let rel = components(path)?;
+    if rel.is_empty() {
+        return Err("give a file".into());
+    }
+    let blob = r.host.read(&r.path, &rel, PDF_LIMIT + 1)?;
+    if blob.size as usize > PDF_LIMIT || blob.bytes.len() > PDF_LIMIT {
+        return Err(format!("{path} is over {} MB, too big to show here", PDF_LIMIT >> 20));
+    }
+    if !looks_like_pdf(&blob.bytes) {
+        return Err(format!("{path} isn't a PDF"));
+    }
+    Ok(blob.bytes)
+}
+
 /// Save `text` to an existing file. `base` is the version it was read at; unless `force`, a file that has changed
 /// since is left alone and the answer says `conflict`.
 pub fn save(roots: &[Root], id: usize, path: &str, text: &str, crlf: bool, base: &str, force: bool) -> Res<Saved> {
@@ -699,6 +724,19 @@ mod tests {
 
     fn local_roots(tmp: &tempfile::TempDir) -> Vec<Root> {
         roots(&[(Folder::local(tmp.path().join("work")), "working"), (Folder::local(tmp.path().join("work")), "source")])
+    }
+
+    #[test]
+    fn a_pdf_is_read_whole_and_nothing_else_passes() {
+        let tmp = tree();
+        let doc = b"junk\n%PDF-1.7\n1 0 obj << >> endobj\n%%EOF\n";
+        std::fs::write(tmp.path().join("work/paper.pdf"), doc).unwrap();
+        let rs = local_roots(&tmp);
+        assert_eq!(pdf(&rs, 0, "paper.pdf").unwrap(), doc);
+        assert!(pdf(&rs, 0, "README.md").unwrap_err().contains("isn't a PDF"));
+        assert!(pdf(&rs, 0, "../secret.txt").is_err());
+        assert!(pdf(&rs, 0, "").is_err());
+        assert!(!looks_like_pdf(b"%PD"));
     }
 
     #[test]

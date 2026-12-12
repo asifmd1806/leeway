@@ -213,7 +213,8 @@ function Cell({ text, status }: { text: string; status: boolean }) {
   );
 }
 
-// The table fits its panel: short columns (numbers, rates, run states) get a width from their longest value, columns
+// The table fits its panel: short columns (numbers, rates, run states) get a width from their longest value (not their
+// header), columns
 // of text share what is left, and every cell stays on one line with an ellipsis and the whole value on hover. Only
 // when even that can't fit does the table scroll, with a scrollbar showing.
 function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
@@ -224,7 +225,8 @@ function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
   if (count && !text.some(Boolean)) text = text.map((_, j) => j === count - 1);
   const widths = Array.from({ length: count }, (_, j) => {
     if (text[j]) return undefined;
-    const longest = Math.max((columns[j] || "").length, ...shown.map((r) => (r[j] || "").trim().length));
+    // Sized to the values; a longer header gives way with an ellipsis (whole on hover) rather than widen the column.
+    const longest = Math.max(Math.min((columns[j] || "").length, 4), ...shown.map((r) => (r[j] || "").trim().length));
     return status[j] ? `calc(${Math.min(longest, 10)}ch + 38px)` : `calc(${Math.min(longest, 14)}ch + 18px)`;
   });
   const fixed = widths.filter(Boolean);

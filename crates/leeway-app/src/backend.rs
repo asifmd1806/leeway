@@ -3288,7 +3288,9 @@ impl Backend {
             "get_app_info" => out(self.app_info()?),
             "save_settings" => {
                 let a: Save = arg(&args)?;
-                out(self.save_settings(a.settings, a.keys)?)
+                let info = self.save_settings(a.settings, a.keys)?;
+                self.push_settings_everywhere();
+                out(info)
             }
             "use_key_store" => {
                 #[derive(Deserialize)]
@@ -3296,7 +3298,9 @@ impl Backend {
                     mode: String,
                 }
                 let a: Use = arg(&args)?;
-                out(self.use_key_store(&a.mode)?)
+                let info = self.use_key_store(&a.mode)?;
+                self.push_settings_everywhere();
+                out(info)
             }
             "log_message" => {
                 #[derive(Deserialize)]
@@ -3372,8 +3376,16 @@ impl Backend {
                 let a: ProviderModels = arg(&args)?;
                 self.provider_models(&a.provider, a.refresh)
             }
-            "save_provider" => out(self.save_provider(arg(&args)?)?),
-            "remove_provider" => out(self.remove_provider(&arg::<ProviderModels>(&args)?.provider)?),
+            "save_provider" => {
+                let info = self.save_provider(arg(&args)?)?;
+                self.push_settings_everywhere();
+                out(info)
+            }
+            "remove_provider" => {
+                let info = self.remove_provider(&arg::<ProviderModels>(&args)?.provider)?;
+                self.push_settings_everywhere();
+                out(info)
+            }
             "test_provider" => self.test_provider(arg(&args)?),
             "list_skills" => self.list_skills(),
             "slash_commands" => self.slash_commands(),
@@ -3424,7 +3436,14 @@ impl Backend {
                     args: Value,
                 }
                 let a: A = arg(&args)?;
-                self.project_mcp(&a.action, a.args)
+                let project = a.args.get("project").and_then(Value::as_str).map(str::to_string);
+                let changes = matches!(a.action.as_str(), "add" | "remove");
+                let v = self.project_mcp(&a.action, a.args)?;
+                // A project on an SSH host keeps its MCP servers in step there.
+                if changes {
+                    self.sync_hosts_in_background(project);
+                }
+                Ok(v)
             }
             "plugin_market" => {
                 #[derive(Deserialize)]
@@ -3434,7 +3453,18 @@ impl Backend {
                     args: Value,
                 }
                 let a: A = arg(&args)?;
-                self.plugin_market(&a.action, a.args)
+                let project = a.args.get("project").and_then(Value::as_str).map(str::to_string);
+                let changes = match a.action.as_str() {
+                    "install" | "remove_from_project" => project.is_some(),
+                    "uninstall" => true,
+                    _ => false,
+                };
+                let v = self.plugin_market(&a.action, a.args)?;
+                // A project on an SSH host keeps its plugins in step there.
+                if changes {
+                    self.sync_hosts_in_background(if a.action == "uninstall" { None } else { project });
+                }
+                Ok(v)
             }
             "hosts" => {
                 #[derive(Deserialize)]

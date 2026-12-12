@@ -588,6 +588,18 @@ impl Hosts {
         r.filter(|r| r.is_alive())
     }
 
+    /// Every running relay, by host key.
+    pub fn relays(&self) -> Vec<(String, Arc<Relay>)> {
+        let slots = self.inner.slots.lock().unwrap_or_else(|e| e.into_inner());
+        slots
+            .iter()
+            .filter_map(|(k, s)| {
+                let r = s.relay.lock().ok()?.clone()?;
+                r.is_alive().then(|| (k.clone(), r))
+            })
+            .collect()
+    }
+
     fn act(&self, target: &str, f: impl FnOnce(&mut SlotState)) {
         let slot = self.slot(target, false);
         if let Ok(mut st) = slot.state.lock() {

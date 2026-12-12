@@ -93,6 +93,9 @@ ASK: deleting or overwriting things the request didn't call for; anything outsid
 folder's settings; installing or removing software; pushing, publishing, deploying or releasing; rewriting git \
 history; sending messages, mail or data to other services; spending money; changing system settings, permissions, \
 credentials or keys; long-running or hard-to-undo commands; and anything you can't tell is safe.\n\
+In the browser (browser_* tools), moving around a site the request named, scrolling, and typing into fields are \
+SAFE. ASK before submitting a form that sends, buys, books, posts or deletes; signing in or entering a password or \
+code; and opening a site the person's request didn't name.\n\
 Reply with SAFE or ASK, a colon, and the reason in under 15 words.";
 
 /// What a reason starts with when the check couldn't judge the call (no answer, an unclear one, or an error), so the

@@ -114,6 +114,11 @@ pub trait Tool: Send + Sync {
     fn runs_commands(&self) -> bool {
         false
     }
+    /// Whether this call only reads (a page, a list) and changes nothing anywhere. The Auto mode runs such calls
+    /// without checking them first; the Ask mode still asks.
+    fn reads_only(&self, _args: &Value) -> bool {
+        false
+    }
 }
 
 /// Why a tool call cannot run as given (arguments not an object, a required field missing), or None.

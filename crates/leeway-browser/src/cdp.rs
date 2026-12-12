@@ -144,6 +144,39 @@ impl Conn {
         }
     }
 
+    /// Like `call`, but stops waiting once `stop` says so (checked every 50 ms) and answers `Null` then. For input
+    /// that may open a dialog: Chrome answers that input only once the dialog closes.
+    pub fn call_unless(&self, session: Option<&str>, method: &str, params: Value, stop: &dyn Fn() -> bool) -> Result<Value, String> {
+        let id = self.inner.next.fetch_add(1, Ordering::SeqCst) + 1;
+        let (tx, rx) = mpsc::channel();
+        self.inner.waiting.lock().map_err(|e| e.to_string())?.insert(id, tx);
+        let forget = || {
+            if let Ok(mut w) = self.inner.waiting.lock() {
+                w.remove(&id);
+            }
+        };
+        if let Err(e) = self.write(id, session, method, params) {
+            forget();
+            return Err(e);
+        }
+        let until = std::time::Instant::now() + DEFAULT_TIMEOUT;
+        loop {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(answer) => return answer,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err("Chrome closed".into()),
+                Err(mpsc::RecvTimeoutError::Timeout) if stop() => {
+                    forget();
+                    return Ok(Value::Null);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if std::time::Instant::now() >= until => {
+                    forget();
+                    return Err(format!("Chrome didn't answer {method} within {} s", DEFAULT_TIMEOUT.as_secs()));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+
     /// Send a command without waiting for its answer (acknowledging a screencast frame, letting a request through).
     pub fn post(&self, session: Option<&str>, method: &str, params: Value) {
         let id = self.inner.next.fetch_add(1, Ordering::SeqCst) + 1;
@@ -200,6 +233,22 @@ mod tests {
         assert_eq!(r["session"], "S1");
         assert_eq!(conn.call(None, "Fail.me", json!({})).unwrap_err(), "no such thing");
         drop(tx);
+    }
+
+    #[test]
+    fn input_that_opens_a_dialog_stops_waiting_for_its_answer() {
+        struct Silent;
+        impl Sender for Silent {
+            fn send(&mut self, _: &str) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (_tx, rx) = mpsc::channel::<String>();
+        let conn = Conn::start(Box::new(Silent), Box::new(FakeIn { rx }), Box::new(|_| {}), Box::new(|| {}));
+        let start = std::time::Instant::now();
+        let dialog = || start.elapsed() > Duration::from_millis(150);
+        assert_eq!(conn.call_unless(None, "Input.dispatchMouseEvent", json!({}), &dialog).unwrap(), Value::Null);
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

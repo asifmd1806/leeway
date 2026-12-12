@@ -653,7 +653,7 @@ impl Agent {
     }
 
     /// After a batch of tool calls: keep the media it made and the documents it created as artifacts (when that is
-    /// on), tell the window about new artifacts, and show the model the images it asked to see with `artifact_read`.
+    /// on) and tell the window about new artifacts.
     fn keep_artifacts(&mut self, calls: &[(String, String, String)], since: std::time::SystemTime, before: &std::collections::HashSet<String>) {
         use crate::artifact;
         if !self.config.artifacts {
@@ -687,6 +687,12 @@ impl Agent {
         if !added.is_empty() {
             self.observe(Event::Artifacts { added });
         }
+    }
+
+    /// After a batch of tool calls: show the model the images its tools asked to show it (`artifact_read`, a
+    /// browser screenshot), in a message of their own.
+    fn show_images(&mut self) {
+        use crate::artifact;
         let images = artifact::take_attachments(&self.session.dir);
         if !images.is_empty() {
             self.flush_notes();
@@ -1149,6 +1155,7 @@ impl Agent {
             }
             if !calls.is_empty() {
                 self.keep_artifacts(&calls, batch_start, &artifacts_before);
+                self.show_images();
             }
             self.remind_plan();
             self.load_transcript_if_edited("mid-turn");
@@ -1395,7 +1402,7 @@ impl Agent {
 
     /// Follow the registry's permission gate for one tool call (see [`crate::permission`]). Returns why the call
     /// may not run, or None to run it. In the Auto mode a short model call judges it first; its cost is counted.
-    fn permission(&mut self, name: &str, args: &Value) -> Option<String> {
+    fn permission(&mut self, name: &str, args: &Value, reads_only: bool) -> Option<String> {
         use crate::permission::Mode;
         let gate = self.registry.gate()?;
         match gate.mode() {
@@ -1406,6 +1413,7 @@ impl Agent {
                 self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
                 answer
             }
+            Mode::Auto if reads_only => None,
             Mode::Auto => {
                 let judged = crate::permission::judge(
                     self.provider.as_ref(),
@@ -1583,7 +1591,7 @@ impl Agent {
         } else {
             (None, false)
         };
-        if let Some(reason) = if asked { None } else { self.permission(name, &args) } {
+        if let Some(reason) = if asked { None } else { self.permission(name, &args, tool.reads_only(&args)) } {
             let out = format!("{name}: not run: {reason}");
             self.trace.fail("declined", &reason);
             self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));

@@ -118,6 +118,7 @@ export interface BrowserSettings {
   sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
   chrome: "leeway" | "installed";
   profiles: "project" | "shared";
+  javascript?: boolean;
 }
 
 // Where Leeway's own Chrome stands: downloaded, coming, or not there.
@@ -136,6 +137,25 @@ export interface BrowserTab {
   url: string;
   loading: boolean;
   blocked: string | null;
+  busy?: string | null; // what the agent is doing in the tab, while it works there
+  person?: boolean; // the person took control: the agent waits until they hand it back
+  dialog?: BrowserDialog | null; // a confirm or prompt the page waits on
+  mark?: { x: number; y: number; w: number; h: number; label: string } | null; // the element the agent acts on
+}
+
+export interface BrowserDialog {
+  kind: string;
+  message: string;
+  default: string;
+}
+
+// For a browser call that waits on the person: a small picture of the page and the element it acts on, in the
+// page's CSS pixels.
+export interface ApprovalPicture {
+  data: string;
+  width: number;
+  height: number;
+  box: { x: number; y: number; w: number; h: number } | null;
 }
 
 export type BrowserEvent =
@@ -507,7 +527,7 @@ export interface Opened {
   forked_from?: ForkParent | null;
   thread_of?: ForkParent | null; // the session that started it, for a thread
   busy?: boolean; // a turn is running: it was still at work in the background
-  asking?: { tool: string; args: unknown; reason?: string | null } | null; // the tool call waiting for approval
+  asking?: { tool: string; args: unknown; reason?: string | null; summary?: string | null; picture?: ApprovalPicture | null } | null; // the tool call waiting for approval
   plan?: Plan | null; // the steps the model keeps with update_plan, when it keeps them
 }
 
@@ -743,7 +763,7 @@ export type BackendEvent =
       | { kind: "assistant"; text: string }
       | { kind: "tool_start"; name: string; args: unknown }
       | { kind: "tool_end"; name: string; ok: boolean; output: string }
-      | { kind: "approval"; tool: string; args: unknown; reason?: string | null }
+      | { kind: "approval"; tool: string; args: unknown; reason?: string | null; summary?: string | null; picture?: ApprovalPicture | null }
       | { kind: "approval_done" }
       | { kind: "report"; reports: HistoryEntry[] }
       | { kind: "plan"; plan: Plan | null }

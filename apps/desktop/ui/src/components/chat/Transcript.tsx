@@ -372,10 +372,11 @@ function StateLabel({ s }: { s: { text: string; running?: boolean; fail?: boolea
 
 // One tool call: a quiet row, opened for the command and its output.
 function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
-  const [open, setOpen] = useState(detail === "verbose" || tool.waiting);
+  // A browser call asks in words with a picture, so its arguments stay folded.
+  const [open, setOpen] = useState(detail === "verbose" || (tool.waiting && !tool.summary));
   useEffect(() => {
-    if (tool.waiting) setOpen(true);
-  }, [tool.waiting]);
+    if (tool.waiting && !tool.summary) setOpen(true);
+  }, [tool.waiting, tool.summary]);
   const command = tool.args && typeof tool.args === "object" ? (tool.args as { command?: unknown }).command : undefined;
   const extra = extraArgs(tool.args);
   const allow = useRef<HTMLButtonElement>(null);
@@ -402,10 +403,11 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
           {tool.done && <pre>{tool.output}</pre>}
         </div>
       </Reveal>
+      {tool.waiting && tool.picture && <PagePicture picture={tool.picture} />}
       {tool.waiting && (
         <div className="flex items-center gap-2 border-t border-border bg-surface px-3 py-2.5">
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="font-semibold">{sandboxAsk(tool.reason) ? "Run this without the sandbox?" : "Run this?"}</span>
+            <span className="font-semibold">{tool.summary ? <InWords text={`${tool.summary}?`} /> : sandboxAsk(tool.reason) ? "Run this without the sandbox?" : "Run this?"}</span>
             {tool.reason && (
               <span className="text-[12px] text-text-3">{askReason(tool.reason)}</span>
             )}
@@ -416,6 +418,44 @@ function ToolCard({ tool, detail }: { tool: ToolItem; detail: Detail }) {
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+// A browser call in words, with the names it acts on in bold ("Click **Pay** on shop.example").
+function InWords({ text }: { text: string }) {
+  return (
+    <>
+      {text.split("**").map((part, i) =>
+        i % 2 ? (
+          <strong key={i} className="font-semibold">
+            {part}
+          </strong>
+        ) : (
+          <span key={i} className="font-normal">
+            {part}
+          </span>
+        ),
+      )}
+    </>
+  );
+}
+
+// The page a browser call acts on, small, with the element outlined.
+function PagePicture({ picture }: { picture: NonNullable<ToolItem["picture"]> }) {
+  const b = picture.box;
+  const pct = (n: number, of: number) => `${(n / of) * 100}%`;
+  return (
+    <div className="border-t border-border bg-surface px-3 pt-2.5">
+      <div className="relative max-w-[260px] overflow-hidden rounded-sm border border-border bg-white">
+        <img alt="The page" src={`data:image/jpeg;base64,${picture.data}`} className="block h-auto w-full" draggable={false} />
+        {b && (
+          <div
+            className="pointer-events-none absolute rounded-[3px] border-2 border-[#2f6feb]"
+            style={{ left: pct(b.x, picture.width), top: pct(b.y, picture.height), width: pct(b.w, picture.width), height: pct(b.h, picture.height) }}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -450,7 +490,8 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
   const failed = done.filter((t) => !t.ok && notRunWhy(t) === null).length;
   const sandboxed = done.filter(blocked).length;
   const why = done.map(notRunWhy).find((w) => w !== null);
-  const label = done.length ? summarize(done) : waiting ? "Asking to run" : "Running";
+  // While a call runs, the row names it; once all are done, it counts them.
+  const label = live ? `${waiting ? "Asking to run" : "Running"} ${live.name}` : summarize(done);
   const state = waiting ? { text: "waiting for you" } : live ? { text: "running", running: true } : sandboxed ? { text: `${sandboxed} blocked by the sandbox`, fail: true } : failed ? { text: `${failed} failed`, fail: true } : { text: "" };
   const shown = open || waiting;
   return (

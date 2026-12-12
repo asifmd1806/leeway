@@ -38,6 +38,18 @@ export function BrowserPane() {
           )}
         />
       </Setting>
+      <Setting label="JavaScript">
+        <Controller
+          control={control}
+          name="br_js"
+          render={({ field }) => (
+            <div className="flex items-center justify-between gap-3">
+              <span>Agent can run JavaScript in pages</span>
+              <Switch on={!!field.value} onChange={() => field.onChange(!field.value)} label="Agent can run JavaScript in pages" tip={field.value ? "On" : "Off"} />
+            </div>
+          )}
+        />
+      </Setting>
       <Setting label="Profiles">
         <SegmentedField
           name="br_profiles"

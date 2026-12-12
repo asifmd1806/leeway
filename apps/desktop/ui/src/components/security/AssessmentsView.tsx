@@ -350,7 +350,10 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
     const shorts = cols.map((t) => short(t.value));
     return shorts.map((h, i) => (shorts.filter((x) => x === h).length > 1 ? cols[i].value : h));
   }, [cols]);
-  const tmpl = { gridTemplateColumns: `minmax(112px,1.4fr) repeat(${cols.length}, minmax(58px,1fr))` };
+  // A narrow, fixed Area column (long areas wrap) so that three targets fit at the side panel's usual width.
+  const AREA = 112;
+  const COL = 52;
+  const tmpl = { gridTemplateColumns: `${AREA}px repeat(${cols.length}, minmax(${COL}px,1fr))` };
   const scroller = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   useLayoutEffect(() => {
@@ -377,9 +380,9 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         <div className="relative">
           <div ref={scroller} className="overflow-x-auto rounded-md border border-border">
-            <div className="min-w-max text-[13px]" role="table" aria-label="Coverage">
+            <div className="text-[12.5px]" style={{ minWidth: AREA + cols.length * COL }} role="table" aria-label="Coverage">
               <div role="row" className="grid border-b border-border bg-surface" style={tmpl}>
-                <span role="columnheader" className={cn(sticky, "flex items-center bg-surface px-3 py-2 text-[12px] text-text-3")}>
+                <span role="columnheader" className={cn(sticky, "flex items-center bg-surface px-2.5 py-2 text-[12px] text-text-3")}>
                   Area
                 </span>
                 {cols.map((t, i) => (
@@ -389,14 +392,14 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
                     className={cn("flex flex-col items-center justify-center gap-px px-1 py-1.5 text-center leading-tight", i && "border-l border-border")}
                     title={`${t.value} · ${t.in_scope ? KIND_LABEL[t.kind] || t.kind : "out of scope"}`}
                   >
-                    <span className="max-w-[96px] font-code text-[11px] text-text-2 [overflow-wrap:break-word]">{breakable(heads[i])}</span>
+                    <span className="max-w-full font-code text-[11px] text-text-2 [overflow-wrap:break-word]">{breakable(heads[i])}</span>
                     <span className="text-[11px] text-text-3">{t.in_scope ? KIND_SHORT[t.kind] || t.kind : "Out"}</span>
                   </span>
                 ))}
               </div>
               {areas.map(([key, label]) => (
                 <div key={key} role="row" className="grid border-b border-border last:border-b-0" style={tmpl}>
-                  <span role="rowheader" className={cn(sticky, "flex items-center bg-bg px-3 py-2 [overflow-wrap:break-word]")}>
+                  <span role="rowheader" className={cn(sticky, "flex items-center bg-bg px-2.5 py-1.5 leading-snug [overflow-wrap:break-word]")}>
                     {label}
                   </span>
                   {cols.map((t, i) => (
@@ -406,7 +409,7 @@ function Coverage({ w, mode, onPick }: { w: Work; mode: ReactNode; onPick: (id: 
               ))}
             </div>
           </div>
-          {more && <div aria-hidden className="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-md bg-gradient-to-l from-bg to-transparent" />}
+          {more && <div aria-hidden className="pointer-events-none absolute inset-y-px right-px w-10 rounded-r-md" style={{ background: "linear-gradient(to left, var(--bg), transparent)" }} />}
         </div>
         {more && <div className="mt-1.5 text-[12px] text-text-3">Scroll sideways for all {cols.length} targets, or widen the panel.</div>}
         <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-text-3 [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5">

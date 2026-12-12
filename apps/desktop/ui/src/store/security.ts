@@ -219,3 +219,141 @@ export async function updateReport(id: string) {
   const pr = project();
   keep(pr, await sec<Report>("report_update", { id }));
 }
+
+// ---- the vulnerability database ---------------------------------------------------------------------------------------
+// Known vulnerabilities and pointers to public exploits by product and version (the backend's `vulns_*` actions),
+// shared by every security project. It's filled from NVD, CISA's known exploited list and ExploitDB's index (Update
+// now, and once a day when the panel opens), and from entries people add. It holds pointers, never exploit code.
+
+export interface VulnRange {
+  vendor?: string;
+  product: string;
+  version?: string;
+  start?: string;
+  start_excl?: boolean;
+  end?: string;
+  end_excl?: boolean;
+  text?: string;
+  fixed?: string;
+  // Filled in by the backend.
+  versions?: string;
+  name?: string;
+  fixed_in?: string;
+}
+
+export interface VulnLink {
+  url: string;
+  kind?: string;
+}
+
+export interface VulnExploit {
+  source: string;
+  id: string;
+  title?: string;
+  verified?: boolean;
+  url?: string;
+  label?: string;
+}
+
+export interface Vuln {
+  id: string;
+  title?: string;
+  summary?: string;
+  severity?: string;
+  cvss?: number;
+  vector?: string;
+  published?: string;
+  affected?: VulnRange[];
+  references?: VulnLink[];
+  exploits?: VulnExploit[];
+  known_exploited?: { cve: string; name?: string; added?: string; due?: string; ransomware?: boolean };
+  notes?: string;
+  checked?: number;
+  source?: string;
+  by?: string;
+  nvd: string;
+  headline: string;
+  fixed: string[];
+}
+
+export interface VulnSource {
+  name: "nvd" | "kev" | "exploitdb";
+  updated: number;
+  count: number;
+  error?: string;
+}
+
+export interface VulnStatus {
+  sources: VulnSource[];
+  running: boolean;
+  step?: string;
+}
+
+export interface VulnQuery {
+  query: string;
+  version: string;
+  severity: string[];
+  known_exploited: boolean;
+  exploit: boolean;
+}
+
+export interface VulnChange {
+  id?: string;
+  title?: string;
+  summary?: string;
+  severity?: string;
+  cvss?: number;
+  affected?: VulnRange[];
+  references?: VulnLink[];
+  exploits?: { source: string; id: string; title?: string }[];
+  notes?: string;
+}
+
+type Vul = {
+  status: VulnStatus | null;
+  products: { key: string; count: number }[];
+  empty: boolean;
+  found: { entries: Vuln[]; total: number; products: string[] } | null;
+  searching: boolean;
+  error: string | null;
+};
+
+export const useVul = create<Vul>(() => ({ status: null, products: [], empty: false, found: null, searching: false, error: null }));
+
+export async function loadVulnStatus() {
+  try {
+    const r = await sec<{ status: VulnStatus; products: { key: string; count: number }[]; empty: boolean }>("vulns_status");
+    useVul.setState({ status: r.status, products: r.products, empty: r.empty, error: null });
+  } catch (e) {
+    useVul.setState({ error: String(e) });
+  }
+}
+
+let vgen = 0;
+export async function searchVulns(q: VulnQuery) {
+  const mine = ++vgen;
+  const blank = !q.query.trim() && !q.known_exploited && !q.exploit;
+  if (blank) return useVul.setState({ found: null, searching: false });
+  useVul.setState({ searching: true });
+  try {
+    const r = await sec<{ entries: Vuln[]; total: number; products: string[] }>("vulns_search", { ...q, limit: 100 });
+    if (mine === vgen) useVul.setState({ found: r, searching: false, error: null });
+  } catch (e) {
+    if (mine === vgen) useVul.setState({ searching: false, error: String(e) });
+  }
+}
+
+// The person's new entry (`add`) or change to one; the entry as it reads now.
+export async function writeVuln(change: VulnChange, add: boolean) {
+  const v = await sec<Vuln>("vuln_write", { change, add });
+  useVul.setState((s) => ({
+    empty: false,
+    found: s.found ? { ...s.found, entries: s.found.entries.some((x) => x.id === v.id) ? s.found.entries.map((x) => (x.id === v.id ? v : x)) : [v, ...s.found.entries] } : { entries: [v], total: 1, products: [] },
+  }));
+  return v;
+}
+
+export async function updateVulns() {
+  const r = await sec<{ status: VulnStatus }>("vulns_update");
+  useVul.setState({ status: r.status });
+}

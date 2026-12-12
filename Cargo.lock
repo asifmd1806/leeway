@@ -2510,6 +2510,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "encoding_rs",
+ "flate2",
  "jiff 1.1.0",
  "keyring 3.6.3",
  "leeway-browser",
@@ -2757,11 +2758,15 @@ name = "leeway-workbench-security"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
+ "jiff 1.1.0",
  "leeway-core",
+ "leeway-providers",
  "leeway-workbench",
  "serde",
  "serde_json",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]

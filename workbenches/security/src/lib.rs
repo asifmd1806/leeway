@@ -2,7 +2,9 @@
 //! work. This first part keeps the engagement (targets, scope and rules of engagement) in the Engagement panel, gives
 //! the agent tools to read it and check scope, and stops any call that would reach a target outside the scope, in
 //! every approval mode ([`guard`]). Assessments and findings are Markdown files in the project folder
-//! ([`assessments`]), listed in the Assessments panel.
+//! ([`assessments`]), listed in the Assessments panel; reports ([`reports`]) pull them in. The vulnerability database
+//! ([`vulndb`]) lists known vulnerabilities and pointers to public exploits by product and version, shared by every
+//! security project.
 //!
 //! It adds no testing, recon, scanning or exploitation tools.
 
@@ -12,6 +14,7 @@ pub mod guard;
 pub mod reports;
 pub mod scope;
 pub mod tools;
+pub mod vulndb;
 
 use leeway_core::plugin::Registry;
 use leeway_core::tool::Tool;
@@ -28,10 +31,11 @@ pub struct Security;
 impl Workbench for Security {
     fn about(&self) -> About {
         About::new(NAME, "Security")
-            .description("Keep a security engagement's targets, scope, rules of engagement, assessments and reports")
+            .description("Keep a security engagement's targets, scope, rules of engagement, assessments and reports, with a database of known vulnerabilities")
             .summary(
                 "Keep a security engagement's targets, scope and rules of engagement beside the chat, its assessments \
-                 and findings as files in the project, and reports that pull them in. Leeway stops any call that would \
+                 and findings as files in the project, reports that pull them in, and a database of known vulnerabilities and public \
+                 exploits by product and version. Leeway stops any call that would \
                  reach a target outside the scope, in every approval mode.",
             )
             .version("0.1.0")
@@ -39,7 +43,7 @@ impl Workbench for Security {
     }
 
     fn panels(&self) -> Vec<Panel> {
-        vec![Panel::new("engagement", "Engagement", ViewKind::Engagement), Panel::new("assessments", "Assessments", ViewKind::Assessments), Panel::new("reports", "Reports", ViewKind::Reports)]
+        vec![Panel::new("engagement", "Engagement", ViewKind::Engagement), Panel::new("assessments", "Assessments", ViewKind::Assessments), Panel::new("reports", "Reports", ViewKind::Reports), Panel::new("vulns", "Vulnerabilities", ViewKind::Vulns)]
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {
@@ -52,6 +56,7 @@ impl Workbench for Security {
             ("skills/engagement/SKILL.md", include_str!("../skills/engagement/SKILL.md")),
             ("skills/assessment/SKILL.md", include_str!("../skills/assessment/SKILL.md")),
             ("skills/report/SKILL.md", include_str!("../skills/report/SKILL.md")),
+            ("skills/vulnerabilities/SKILL.md", include_str!("../skills/vulnerabilities/SKILL.md")),
         ]
     }
 
@@ -73,11 +78,12 @@ mod tests {
     fn offers_the_engagement_panel_tools_and_files() {
         let s = Security;
         assert_eq!(s.about().name, NAME);
-        assert_eq!(s.panels().len(), 3);
+        assert_eq!(s.panels().len(), 4);
         assert!(s.panels().iter().all(|p| p.view.app_drawn()));
-        assert_eq!(s.tools().len(), 14);
+        assert_eq!(s.tools().len(), 18);
         assert!(s.files().iter().any(|(p, _)| *p == "skills/engagement/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/assessment/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/report/SKILL.md"));
+        assert!(s.files().iter().any(|(p, _)| *p == "skills/vulnerabilities/SKILL.md"));
     }
 }

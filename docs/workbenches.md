@@ -28,7 +28,9 @@ Leeway ships three workbenches:
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
   [The research workbench](#the-research-workbench).
 - **Security**: authorised security testing of web apps, APIs, networks and code. Views: Engagement (the targets,
-  scope and rules of engagement), Assessments (what was assessed on each target, and the findings) and Reports. Leeway stops any tool call that names a target outside the scope. See
+  scope and rules of engagement), Assessments (what was assessed on each target, and the findings), Reports and
+  Vulnerabilities (a database of known vulnerabilities and public exploits). Leeway stops any tool call that names a
+  target outside the scope. See
   [The security workbench](#the-security-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
@@ -389,6 +391,17 @@ panel has no `command`:
 
 Security's Reports: see [The security workbench](#the-security-workbench).
 
+### `vulns`
+
+The vulnerability database every security project shares, which the app also draws itself, so a `vulns` panel has
+no `command`:
+
+```json
+{"id": "vulns", "title": "Vulnerabilities", "view": "vulns"}
+```
+
+Security's Vulnerabilities: see [The security workbench](#the-security-workbench).
+
 ## Reviewing changes
 
 **All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
@@ -510,6 +523,14 @@ Its views:
   report, or in a narrow panel the list until one is picked. **New report** puts a request in the message box for
   the agent to write. A report shows its blocks as a page; the bar above it says how many live parts are out of date,
   and **Update** writes them again from the files.
+- **Vulnerabilities**: the vulnerability database (a `vulns` view, which the app draws itself). Search by product,
+  service or server and version, or by CVE or ExploitDB id, and filter by severity and by whether it's known to be
+  exploited or has a public exploit. In a wide panel the results are a table (product, affected versions, id,
+  severity, known exploited, public exploit); in a narrow one each entry is a short block. An entry opens to its
+  summary, affected versions, fixed version, CISA's word on it, and links to NVD, the advisories, CISA's catalogue,
+  ExploitDB and Metasploit. **Add entry** and **Edit** add or change one by hand. With no search it lists the
+  products with the most entries. The line above the results says when each source was last read; **Update now**
+  reads them again.
 
 The engagement is kept in `~/.leeway/projects/<project>/security/engagement.json`, outside the project folder, with a
 version that goes up on each save; a save made from an older version is refused. The agent reaches it with four
@@ -584,6 +605,43 @@ other block as it is, so two reports that pull in the same finding both show a f
 
 The two that write are approved like any other file change.
 
+**The vulnerability database** lists known vulnerabilities and the public exploits that exist for them, the way
+ExploitDB's or Metasploit's index does. It is shared by every security project and kept in Leeway's home folder:
+
+```
+~/.leeway/security/vulndb/
+  nvd/2024.jsonl      NVD's CVEs, a compact entry a line, by the year in the CVE id
+  index.json          product (vendor:product) to CVE ids
+  kev.json            CISA's Known Exploited Vulnerabilities list
+  exploitdb.json      ExploitDB's index: exploit ids, titles and the CVEs they name
+  mine/<id>.json      entries added by hand, and changes to NVD's
+  status.json         when each source was last read
+```
+
+It is filled from three public feeds: NVD's JSON feeds for CVEs (every year the first time and after a week away,
+otherwise only the last eight days' changes), CISA's known exploited list, and ExploitDB's index. **Update now** reads
+them in the background; opening the panel reads them again when the last update was more than a day ago. One source
+failing leaves the others as they were. Reading the feeds touches no target. The addresses can be changed with
+`LEEWAY_NVD_FEEDS_URL`, `LEEWAY_KEV_URL` and `LEEWAY_EXPLOITDB_URL`.
+
+An entry holds the products and affected version ranges with the fixed version, the CVE (or an `EDB-` id for an
+exploit with no CVE, or a `V-` id for an entry added by hand with neither), severity and CVSS, a summary, whether it's
+on CISA's list, pointers to public exploits (ExploitDB ids and Metasploit module names), advisory links, notes, and
+when it was last checked by hand. It stores pointers to public sources only: no exploit code or payloads, and a
+change whose text looks like code is refused. It runs nothing. A change to an NVD entry is kept beside it, so the next
+update doesn't undo it. Versions compare the way people read them (1.10 after 1.9, 3.0rc1 before 3.0, 8.2p1 after
+8.2). The workbench's `vulnerabilities` skill says what an entry needs to include and how to use the database during
+an assessment.
+
+| Tool | Does |
+|---|---|
+| `vuln_search` | Entries by product and version, CVE or ExploitDB id, severity, known exploited, public exploit. |
+| `vuln_get` | One entry in full. |
+| `vuln_add` | Adds an entry. |
+| `vuln_update` | Changes an entry: versions, severity, references, exploit pointers, notes. Marks it checked. |
+
+The two that write are approved like any other change.
+
 **The scope check.** Before a shell command, a browser tool, an MCP tool or a web fetch runs, Leeway reads the host
 names, URLs, IPv4 addresses and ranges in its arguments and checks them against the engagement. The call is stopped,
 before it runs and with no Allow card, in every permission mode including Approve all, when it names:
@@ -619,3 +677,5 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.
 - A catalogue to install workbenches from, beyond the bundled ones and local folders.
+- More sources for the vulnerability database (such as GitHub's advisory database and vendor advisories), and
+  importing another tool's export into it.

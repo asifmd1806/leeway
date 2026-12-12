@@ -207,9 +207,8 @@ function Cell({ text, status }: { text: string; status: boolean }) {
   // A short value with no spaces (a number, a rate like 1e-4, an id) stays on one line; the table scrolls instead.
   if (!state) {
     if (text.length <= 24 && !/\s/.test(text)) return <span className="whitespace-nowrap">{text}</span>;
-    // Longer text keeps a fair width and at most two lines; the whole of it is in the tooltip.
-    if (text.length > 24) return <span className="line-clamp-2 min-w-[9rem]" title={text}>{text}</span>;
-    return <>{text}</>;
+    // Text with spaces keeps a fair width and at most two lines; the whole of it is in the tooltip.
+    return <span className="line-clamp-2 min-w-[9rem]" title={text}>{text}</span>;
   }
   return (
     <span className="inline-flex items-start gap-1.5 whitespace-nowrap [&>span]:mt-[2px] [&>span>svg]:size-3.5">

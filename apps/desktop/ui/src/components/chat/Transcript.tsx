@@ -334,8 +334,24 @@ function notRunWhy(t: ToolItem): string | null {
   if (!t.done || t.ok) return null;
   const out = t.output || "";
   const head = `${t.name}: not run: `;
-  return out.startsWith(head) ? out.slice(head.length).split("\n")[0] : t.declined ? "you declined it" : null;
+  if (out.startsWith(head)) return out.slice(head.length).split("\n")[0];
+  const hook = `${t.name}: blocked by hook: `;
+  if (out.startsWith(hook)) return hookWhy(out.slice(hook.length));
+  return t.declined ? "you declined it" : null;
 }
+
+// A hook's reason, without what it tells the model after it. A workbench's guard (Security's scope check) words a
+// hard stop "Stopped: WHY. What the model should do next."
+function hookWhy(reason: string): string {
+  const first = reason.split("\n")[0];
+  if (!first.startsWith(STOPPED)) return first;
+  const end = first.indexOf(". ", STOPPED.length);
+  return first.slice(STOPPED.length, end < 0 ? undefined : end);
+}
+const STOPPED = "Stopped: ";
+
+// A hook stopped the call outright (no Allow card can let it run).
+const stopped = (t: ToolItem) => !!t.done && !t.ok && (t.output || "").startsWith(`${t.name}: blocked by hook: ${STOPPED}`);
 
 // The sandbox stopped part of what the call did (its output ends with "[sandbox] blocked:" notes).
 const blocked = (t: ToolItem) => !!t.done && /(^|\n)\[sandbox\] blocked:/.test(t.output || "");
@@ -354,6 +370,7 @@ function toolState(t: ToolItem): { text: string; running?: boolean; fail?: boole
   if (t.waiting) return { text: "waiting for you" };
   if (t.declined && !t.done) return { text: "declined" };
   if (!t.done) return { text: "running", running: true };
+  if (stopped(t)) return { text: "stopped", fail: true };
   if (notRunWhy(t) !== null) return { text: "not run" };
   if (blocked(t)) return { text: "blocked by the sandbox", fail: true };
   if (!t.ok) return { text: "failed", fail: true };
@@ -489,7 +506,9 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
   const done = tools.filter((t) => t.done);
   const failed = done.filter((t) => !t.ok && notRunWhy(t) === null).length;
   const sandboxed = done.filter(blocked).length;
-  const why = done.map(notRunWhy).find((w) => w !== null);
+  const skippedOne = done.find((t) => notRunWhy(t) !== null);
+  const why = skippedOne ? notRunWhy(skippedOne) : null;
+  const stop = !!skippedOne && stopped(skippedOne);
   // While a call runs, the row names it; once all are done, it counts them.
   const label = live ? `${waiting ? "Asking to run" : "Running"} ${live.name}` : summarize(done);
   const state = waiting ? { text: "waiting for you" } : live ? { text: "running", running: true } : sandboxed ? { text: `${sandboxed} blocked by the sandbox`, fail: true } : failed ? { text: `${failed} failed`, fail: true } : { text: "" };
@@ -508,7 +527,7 @@ function StepsGroup({ tools }: { tools: ToolItem[] }) {
           <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-3">{describeArgs(live.args)}</span>
         ) : (
           <span className="min-w-0 flex-1 truncate text-[12px] text-text-3" title={why || undefined}>
-            {why ? `Not run: ${why}` : ""}
+            {why ? `${stop ? "Stopped" : "Not run"}: ${why}` : ""}
           </span>
         )}
         <StateLabel s={state} />

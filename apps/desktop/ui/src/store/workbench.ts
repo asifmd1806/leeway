@@ -8,7 +8,8 @@
 // (store/files.ts) browses the session's files, `artifacts` (store/artifacts.ts) lists what the agent kept, `terminal`
 // (store/terminal.ts) opens terminals, `review` (store/compare.ts) is the Changes view a workbench can name, and
 // `library` (store/library.ts) and `experiments` (store/experiments.ts) are the paper library and the project's
-// experiments Research names. Workbench code never runs in the window.
+// experiments Research names, and `engagement` (store/security.ts) is the project's targets, scope and rules that
+// Security names. Workbench code never runs in the window.
 
 import { create } from "zustand";
 import { forget, load, save, type Kept } from "@/lib/persisted";
@@ -17,6 +18,7 @@ import type { Artifact, BrowserTab, Opened, PanelInfo, TerminalInfo, WorkbenchIn
 import { useArt } from "./artifacts";
 import { closeBrowser, onBrowserOpened, openBrowser, useBrowser, WAITING_TAB } from "./browser";
 import { loadExperiments, useXp, type Experiment } from "./experiments";
+import { loadEngagement } from "./security";
 import { loadLibrary, useLib, type Paper } from "./library";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
@@ -368,7 +370,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments"];
+export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
@@ -383,11 +385,13 @@ export async function refreshPanels() {
   if (!panelShown()) return;
   // The library: its view or a paper's tab shows, or a paper's tab waits for the list to show.
   const t0 = activeTab();
-  const shows = (view: string, tab: string) =>
-    get().order.some((id) => id.startsWith(tab)) || (t0?.kind === "panel" && (t0.view.view === view || (!t0.view.panel && t0.view.workbench.panels.some((p) => p.view === view))));
+  const shows = (view: string, tab?: string) =>
+    (!!tab && get().order.some((id) => id.startsWith(tab))) || (t0?.kind === "panel" && (t0.view.view === view || (!t0.view.panel && t0.view.workbench.panels.some((p) => p.view === view))));
   if (shows("library", "l:")) void loadLibrary();
   // The experiments: their view or an experiment's tab shows (its page is read again when its version changes).
   if (shows("experiments", "x:")) void loadExperiments();
+  // The engagement: its view shows.
+  if (shows("engagement")) void loadEngagement();
   const t = activeTab();
   if (t?.kind === "diff") return refreshReview();
   const cur = shownPanels();

@@ -19,7 +19,7 @@ most, and a chat with no project has none. The side panel on the right of every 
 **Files** and **Terminal**, with or without a workbench; a workbench adds its views to them. The side panel button in
 the title bar opens it. The session's activity is a drawer over the chat instead, so both can be open.
 
-Leeway ships two workbenches:
+Leeway ships three workbenches:
 
 - **Dev**: what changed in the repository (the uncommitted changes, all the changes against the base branch, or two
   sides compared) and the project's test runs. Views: Changes and Tests. See [The side panel](#the-side-panel) and
@@ -27,6 +27,9 @@ Leeway ships two workbenches:
 - **Research**: finding, reading and writing papers, with the [alphaXiv](https://www.alphaxiv.org) MCP server.
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
   [The research workbench](#the-research-workbench).
+- **Security**: authorised security testing of web apps, APIs, networks and code. Views: Engagement (the targets,
+  scope and rules of engagement). Leeway stops any tool call that names a target outside the scope. See
+  [The security workbench](#the-security-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
 on disk, and projects that used it open without a workbench (files, previews and the terminal).
@@ -353,6 +356,17 @@ A project's experiments, which the app also draws itself, so an `experiments` pa
 
 Research's Experiments: see [The research workbench](#the-research-workbench).
 
+### `engagement`
+
+A project's engagement (targets, scope and rules of engagement), which the app also draws itself, so an
+`engagement` panel has no `command`:
+
+```json
+{"id": "engagement", "title": "Engagement", "view": "engagement"}
+```
+
+Security's Engagement: see [The security workbench](#the-security-workbench).
+
 ## Reviewing changes
 
 **All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
@@ -450,6 +464,45 @@ the canvas's ids, versions and `by`. The agent reaches them with five tools, in 
 
 A plan block isn't allowed on an experiment's page (a plan is one chat's).
 
+## The security workbench
+
+For authorised security testing: web apps and APIs, networks and hosts, and code review (white box). It brings no
+scanning or exploitation tools; the agent works with the tools the session already has, and the workbench keeps it
+inside the engagement the person set up.
+
+Its views:
+
+- **Engagement**: the project's engagement on one page (an `engagement` view, which the app draws itself): its name,
+  client, dates, type and testing window; the targets, each with its kind (web app, API, host, network, code
+  repository or other) and whether it is in scope; the scope in words; the rules of engagement (allowed, not
+  allowed and other rules); the contacts; and the authorisation. **Edit** changes it. Only the person changes it:
+  the agent can read it but has no tool to change it.
+
+The engagement is kept in `~/.leeway/projects/<project>/security/engagement.json`, outside the project folder, with a
+version that goes up on each save; a save made from an older version is refused. The agent reaches it with four
+tools, in a project's chats only:
+
+| Tool | Does |
+|---|---|
+| `engagement_get` | The engagement in full: targets, scope, testing window, rules and contacts. |
+| `target_list` | The targets, all of them or only those in or out of scope. |
+| `scope_check` | Whether each of some targets (host names, URLs, IP addresses or ranges, repositories) is in scope, and why. |
+| `scope_change_draft` | Drafts a request to the person to add or remove targets, with the reason. Changes nothing. |
+
+**The scope check.** Before a shell command, a browser tool, an MCP tool or a web fetch runs, Leeway reads the host
+names, URLs, IPv4 addresses and ranges in its arguments and checks them against the engagement. The call is stopped,
+before it runs and with no Allow card, in every permission mode including Approve all, when it names:
+
+- a target marked out of scope, or an address range that overlaps one;
+- an IP address that no in-scope target covers (loopback and `0.0.0.0` aside);
+- a host in one of the client's domains (taken from the in-scope host targets) that isn't an in-scope target.
+
+Other sites, such as public references, pass. A shell command that touches the engagement file is stopped too. The
+chat shows a stopped call as **stopped**, with the reason, and the model is told not to try another way and that the
+person adds targets on the Engagement panel. If the engagement can't be read, every checked call is stopped. The
+testing window and the rules of engagement are given to the agent to follow; Leeway doesn't enforce them. IPv6
+addresses are not checked yet.
+
 ## The command line
 
 ```sh
@@ -463,7 +516,7 @@ leeway workbench uninstall research
 `leeway --project NAME` sessions get the project's workbench: its tools, skills, instructions and MCP servers.
 Sessions without a project get none. Panels are only in the apps.
 
-The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-research`.
+The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-research -p leeway-workbench-security`.
 
 ## Not yet
 

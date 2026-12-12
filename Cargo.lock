@@ -2524,6 +2524,7 @@ dependencies = [
  "leeway-workbench",
  "leeway-workbench-dev",
  "leeway-workbench-research",
+ "leeway-workbench-security",
  "leeway-workbench-shared",
  "libc",
  "ring",
@@ -2749,6 +2750,18 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "leeway-workbench-security"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "leeway-core",
+ "leeway-workbench",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

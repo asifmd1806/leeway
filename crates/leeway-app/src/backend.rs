@@ -1888,6 +1888,27 @@ impl Backend {
         }
     }
 
+    /// The Security workbench's engagement of one project (see `leeway_workbench_security::engagement`). Actions:
+    /// `get {project}` (the engagement, empty when it hasn't been filled in, and the kinds of target) and `save
+    /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read).
+    pub fn security(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_security::engagement as eng;
+        let home = home();
+        let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if project.is_empty() {
+            return Err("an engagement belongs to a project".into());
+        }
+        match action {
+            "get" => Ok(json!({"engagement": eng::load(&home, &project)?, "kinds": eng::KINDS})),
+            "save" => {
+                let e: eng::Engagement = serde_json::from_value(args.get("engagement").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not an engagement: {e}"))?;
+                let version = args.get("version").and_then(Value::as_u64);
+                Ok(json!({"engagement": eng::save(&home, &project, e, version)?}))
+            }
+            other => Err(format!("unknown security action {other:?}")),
+        }
+    }
+
     pub fn files(&self, action: &str, args: Value) -> Res<Value> {
         use crate::files;
         let roots = self.file_roots()?;
@@ -3717,6 +3738,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.experiments(&a.action, a.args)
+            }
+            "security" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.security(&a.action, a.args)
             }
             "artifacts" => {
                 #[derive(Deserialize)]

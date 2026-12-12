@@ -264,14 +264,16 @@ impl Browsers {
         self.lock().downloads.iter().filter(|d| d.session == session).cloned().collect()
     }
 
-    /// Downloads the tab started that the agent hasn't heard of, once they're done (waiting up to `max` for ones
-    /// still coming in).
-    pub fn new_downloads(&self, tab: &str, max: Duration, cancel: &AtomicBool) -> Vec<Download> {
-        let deadline = Instant::now() + max;
+    /// Downloads the tab started that the agent hasn't heard of, once they're done: waiting up to `start` for one to
+    /// begin (zero: only those Chrome has already announced), and up to `max` for ones still coming in.
+    pub fn new_downloads(&self, tab: &str, start: Duration, max: Duration, cancel: &AtomicBool) -> Vec<Download> {
+        let begun = Instant::now();
+        let deadline = begun + max;
         let mut st = self.lock();
         loop {
-            let going = st.downloads.iter().any(|d| d.tab == tab && !d.noticed && d.state == "downloading");
-            if !going || Instant::now() > deadline || cancel.load(Ordering::Relaxed) {
+            let mine = || st.downloads.iter().filter(|d| d.tab == tab && !d.noticed);
+            let waiting = if mine().next().is_none() { begun.elapsed() < start } else { mine().any(|d| d.state == "downloading") };
+            if !waiting || Instant::now() > deadline || cancel.load(Ordering::Relaxed) {
                 break;
             }
             st = self.changed.wait_timeout(st, Duration::from_millis(200)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);

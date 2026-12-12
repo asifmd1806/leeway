@@ -129,26 +129,26 @@ pub fn choose_files(tab: &str, files: Option<Vec<String>>) -> Res<()> {
     global().choose_files(tab, files.as_deref()).map_err(err)
 }
 
-/// The profile a project's browser data is in, and whether it's the one shared by every project.
-fn data_key(project: Option<&str>) -> Res<(String, bool)> {
-    let shared = sites::current().profiles == sites::Profiles::Shared;
-    if shared {
-        return Ok(("_shared".into(), true));
+/// The profile a project's browser data is in, and whether it's the one shared by every project. None when each
+/// project has its own and no project is named.
+fn data_key(project: Option<&str>) -> Res<Option<(String, bool)>> {
+    if sites::current().profiles == sites::Profiles::Shared {
+        return Ok(Some(("_shared".into(), true)));
     }
-    let p = project.map(str::trim).filter(|p| !p.is_empty()).ok_or_else(|| "no project".to_string())?;
-    Ok((leeway_browser::browser::profile_key(Some(p)).map_err(err)?, false))
+    let Some(p) = project.map(str::trim).filter(|p| !p.is_empty()) else { return Ok(None) };
+    Ok(Some((leeway_browser::browser::profile_key(Some(p)).map_err(err)?, false)))
 }
 
 /// A project's browser data (or, with one profile for everything, the shared one's): its size and whether it's
-/// shared.
+/// shared. With no project and one profile per project, nothing: `{"shared": false, "bytes": 0}`.
 pub fn data(project: Option<&str>) -> Res<Value> {
-    let (key, shared) = data_key(project)?;
+    let Some((key, shared)) = data_key(project)? else { return Ok(json!({"shared": false, "bytes": 0})) };
     Ok(json!({"shared": shared, "bytes": leeway_browser::browser::data_size(&key)}))
 }
 
 /// Clear a project's browser data (or the shared profile's): close its tabs and sign it out of every site.
 pub fn clear(project: Option<&str>) -> Res<Value> {
-    let (key, _) = data_key(project)?;
+    let (key, _) = data_key(project)?.ok_or_else(|| "Each project clears its own browser data on its page.".to_string())?;
     global().clear_data(&key).map_err(err)?;
     data(project)
 }

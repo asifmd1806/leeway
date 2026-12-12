@@ -121,7 +121,7 @@ fn files_and_profiles_in_a_real_chrome() {
 
     // Downloads land in the chat's folder, under their own names.
     b.click(&tab, &link, "left", 1, 0).unwrap();
-    let got = b.new_downloads(&tab, Duration::from_secs(15), &none);
+    let got = b.new_downloads(&tab, Duration::from_secs(10), Duration::from_secs(15), &none);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].state, "done", "{got:?}");
     let path = got[0].path.clone().unwrap();
@@ -130,11 +130,11 @@ fn files_and_profiles_in_a_real_chrome() {
     assert!(events.lock().unwrap().iter().any(|e| e["kind"] == "browser_download" && e["download"]["state"] == "done"));
     // An address that downloads leaves the page where it was; a second copy gets a number.
     b.go(&tab, &format!("localhost:{port}/notes.txt")).unwrap();
-    let got = b.new_downloads(&tab, Duration::from_secs(15), &none);
+    let got = b.new_downloads(&tab, Duration::from_secs(10), Duration::from_secs(15), &none);
     assert_eq!(got[0].path.as_deref(), Some(home.path().join("sessions/f1/downloads/notes (2).txt").as_path()), "{got:?}");
     // Too big: stopped, and nothing kept.
     b.go(&tab, &format!("localhost:{port}/big.bin")).unwrap();
-    let got = b.new_downloads(&tab, Duration::from_secs(15), &none);
+    let got = b.new_downloads(&tab, Duration::from_secs(10), Duration::from_secs(15), &none);
     assert_eq!(got[0].state, "too_big", "{got:?}");
     assert!(!home.path().join("sessions/f1/downloads/big.bin").exists());
     assert_eq!(b.downloads("f1").len(), 3);

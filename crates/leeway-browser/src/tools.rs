@@ -105,9 +105,10 @@ fn after_load(tab: &str, ctx: &ToolContext<'_>) -> Result<String, String> {
     Ok(format!("{head}{}{}", downloaded(tab, ctx), b.snapshot(tab).map_err(|e| e.to_string())?))
 }
 
-/// Lines on files the tab just downloaded (waiting a while for ones still coming in), or nothing.
+/// Lines on files the tab downloaded since the agent last heard (waiting a while for ones still coming in), or
+/// nothing. One that Chrome hasn't announced yet comes with the next call.
 fn downloaded(tab: &str, ctx: &ToolContext<'_>) -> String {
-    let new = global().new_downloads(tab, Duration::from_secs(30), &ctx.cancel);
+    let new = global().new_downloads(tab, Duration::ZERO, Duration::from_secs(30), &ctx.cancel);
     new.iter().map(|d| format!("Downloaded: {}. Copy it into the project with browser_downloads.\n", d.line())).collect()
 }
 

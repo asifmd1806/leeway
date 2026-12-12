@@ -30,6 +30,9 @@ Times are not made up later. When nothing was running schedules at a run's time,
 the runs as missed; a run up to 10 minutes late still counts as on time. So keep Leeway open, or install the
 scheduler, for runs you rely on.
 
+A schedule in a project on an [SSH host](hosts.md) runs there, started from this computer: both have to be on at
+its time, and a run due while the host isn't connected shows as missed.
+
 A run that is still going when its next time comes is not started twice: the next time is marked skipped.
 If whatever ran it closes partway, the run is marked as stopped once a scheduler notices, a few minutes later.
 

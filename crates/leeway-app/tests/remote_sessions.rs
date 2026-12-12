@@ -59,6 +59,13 @@ fn serve_as_host() {
             json!({"command": format!("echo on-the-host > {marker}")}),
         ),
         reply("Done on the host."),
+        // A scheduled run of the project, started from the other computer.
+        call(
+            "c2",
+            "bash",
+            json!({"command": format!("echo on-the-host > {marker}")}),
+        ),
+        reply("Scheduled run done on the host."),
     ]);
     // The test runner has written "test serve_as_host ... " on the line: the relay's own lines start after it.
     println!();
@@ -227,6 +234,62 @@ fn a_projects_sessions_run_on_its_host() {
         their_servers().is_null()
     });
 
+    // A schedule in the project: this computer keeps it and starts its runs, which happen on the host.
+    std::fs::remove_file(&marker).unwrap();
+    let sched = |action: &str, args: Value| {
+        backend.call("schedules", json!({"action": action, "args": args}))
+    };
+    let draft = json!({"name": "Nightly", "instructions": "Run it there.", "project": pid,
+        "when": {"every": "daily", "times": ["3:00"]}, "permissions": {"mode": "bypass"}});
+    let made = sched("create", json!({ "draft": draft })).unwrap();
+    let sid = made["id"].as_str().unwrap().to_string();
+    let last_run = || {
+        let list = sched("list", json!({})).unwrap();
+        let s = list["schedules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == sid.as_str())
+            .unwrap()
+            .clone();
+        s["runs"]
+            .as_array()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    sched("run_now", json!({ "key": sid })).unwrap();
+    eventually("the scheduled run to end", || {
+        last_run()["status"]
+            .as_str()
+            .is_some_and(|s| s != "running")
+    });
+    let run = last_run();
+    assert_eq!(run["status"], "done", "{run}");
+    assert_eq!(run["summary"], "Scheduled run done on the host.");
+    assert_eq!(
+        std::fs::read_to_string(&marker).unwrap(),
+        "on-the-host\n",
+        "the scheduled run's command ran on the host"
+    );
+    assert_eq!(sessions_in(&there), 2, "its session is the host's");
+    assert_eq!(sessions_in(&here), 0, "and not this computer's");
+    let session = run["session"].as_str().unwrap();
+    let rows = backend.call("list_sessions", json!({})).unwrap();
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == session)
+        .unwrap_or_else(|| panic!("the run's session is listed: {rows}"))
+        .clone();
+    assert_eq!(row["project"], pid);
+    assert!(
+        !there.join("schedules.json").exists(),
+        "the host keeps no schedule of its own"
+    );
+
     // The host goes away: its project stays, offline, and nothing of its chats shows.
     backend.remote_hosts().stop("testbox");
     eventually("the host to go", || {
@@ -244,4 +307,15 @@ fn a_projects_sessions_run_on_its_host() {
         .call("send_message", json!({"text": "Still there?"}))
         .unwrap_err();
     assert!(e.contains("isn't connected"), "{e}");
+
+    // A run while the host is away doesn't happen.
+    sched("run_now", json!({ "key": sid })).unwrap();
+    eventually("the run to give up", || {
+        last_run()["status"]
+            .as_str()
+            .is_some_and(|s| s != "running")
+    });
+    let run = last_run();
+    assert_eq!(run["status"], "failed", "{run}");
+    assert_eq!(run["summary"], "testbox isn't connected.");
 }

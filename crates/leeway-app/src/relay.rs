@@ -288,6 +288,9 @@ pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Ou
                 let answer = match cmd.as_str() {
                     "ping" => Ok(json!("pong")),
                     "use_settings" => crate::backend::on_host::use_settings(&b, &args),
+                    "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
+                        crate::host_runs::serve(&b, &cmd, &args)
+                    }
                     _ => b.call(&cmd, args),
                 };
                 match answer {

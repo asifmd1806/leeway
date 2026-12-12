@@ -5,7 +5,7 @@ import { invoke } from "@/lib/transport";
 import type { Catalog, CatalogRow, Opened } from "@/lib/types";
 import { ask, byId, showOpened, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
-import { SHOW_KEY, useWb } from "@/store/workbench";
+import { showAfterInstall, useWb } from "@/store/workbench";
 import { PreviewSetting } from "./PanelSettings";
 import { refreshWorkbenchSections } from "./sections";
 
@@ -24,7 +24,7 @@ async function afterInstall(info: { name: string; title: string }, update: boole
   const s = useApp.getState();
   const mine = !!o?.project && byId(o.project)?.workbench === info.name;
   if (o && mine && s.worker && !s.sessionId && !s.busy) {
-    localStorage.setItem(SHOW_KEY, info.name);
+    showAfterInstall(info.name);
     try {
       const again = await invoke<Opened>("new_session", { workdir: o.workdir, project: o.project || null });
       showOpened(again);

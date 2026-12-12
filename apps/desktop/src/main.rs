@@ -537,8 +537,15 @@ async fn mcp_logout(backend: State<'_, Backend>, server: String) -> Res<Vec<McpS
 /// Open a terminal: in a project's working folder (over SSH when the project is on another computer), else in the open
 /// session's folder. Its output arrives as `terminal_output` events.
 #[tauri::command(rename_all = "snake_case")]
-fn terminal_open(backend: State<'_, Backend>, project: Option<String>, cols: Option<u16>, rows: Option<u16>) -> Res<TerminalInfo> {
-    backend.terminal_open(project.as_deref(), cols.unwrap_or(80), rows.unwrap_or(24))
+fn terminal_open(
+    backend: State<'_, Backend>,
+    project: Option<String>,
+    cols: Option<u16>,
+    rows: Option<u16>,
+    scrollback: Option<u32>,
+    charset: Option<String>,
+) -> Res<TerminalInfo> {
+    backend.terminal_open(project.as_deref(), cols.unwrap_or(80), rows.unwrap_or(24), scrollback, charset.as_deref())
 }
 
 #[tauri::command]

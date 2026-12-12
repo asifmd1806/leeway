@@ -4,6 +4,7 @@
 // Only the open session's folders can be reviewed: its working folder and its project's source folders.
 
 import { create } from "zustand";
+import { load, save, type Kept } from "@/lib/persisted";
 import { invoke } from "@/lib/transport";
 import { onSessionOpened, showPage, useApp } from "./app";
 
@@ -136,8 +137,9 @@ interface Review {
   ignoreWhitespace: boolean; // diffs leave out changes that only add or remove spaces
 }
 
-const LAYOUT_KEY = "leeway-review-layout";
-const WS_KEY = "leeway-review-ignore-whitespace";
+// Before values had versions these were plain text: "split" or "unified", and "1" or "0".
+const LAYOUT: Kept<ReviewLayout> = { key: "leeway-review-layout", fallback: "unified", read: (raw) => (raw === "split" ? "split" : "unified") };
+const WS: Kept<boolean> = { key: "leeway-review-ignore-whitespace", fallback: false, read: (raw) => raw === true || raw === 1 || raw === "1" };
 
 export const useReview = create<Review>(() => ({
   folders: [],
@@ -149,12 +151,12 @@ export const useReview = create<Review>(() => ({
   compared: null,
   loading: false,
   error: null,
-  layout: (localStorage.getItem(LAYOUT_KEY) as ReviewLayout) === "split" ? "split" : "unified",
+  layout: load(LAYOUT),
   files: {},
   collapsed: {},
   selected: null,
   ready: false,
-  ignoreWhitespace: localStorage.getItem(WS_KEY) === "1",
+  ignoreWhitespace: load(WS),
 }));
 
 const get = useReview.getState;
@@ -226,7 +228,7 @@ export function swapSides() {
 }
 
 export function setLayout(layout: ReviewLayout) {
-  localStorage.setItem(LAYOUT_KEY, layout);
+  save(LAYOUT, layout);
   set({ layout });
 }
 
@@ -241,7 +243,7 @@ export function setAllCollapsed(paths: string[], collapsed: boolean) {
 
 // Leave out changes that only touch spaces: every diff is read again.
 export function setIgnoreWhitespace(on: boolean) {
-  localStorage.setItem(WS_KEY, on ? "1" : "0");
+  save(WS, on);
   set({ ignoreWhitespace: on, files: {} });
 }
 

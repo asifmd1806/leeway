@@ -9,6 +9,7 @@ import { invoke } from "@/lib/transport";
 import type { Artifact, ProjectArtifact } from "@/lib/types";
 import { onArtifacts, onSessionOpened, useApp } from "./app";
 import { toast } from "./toast";
+import { useUi } from "./ui";
 import { openArtifactTab } from "./workbench";
 
 interface Arts {
@@ -123,7 +124,7 @@ export function startArtifacts() {
     // A new canvas opens in the side panel (Settings > Session), unless a page is showing; edits don't open it again.
     const app = useApp.getState();
     const canvas = added.find((a) => a.kind === "canvas" && !had.has(a.id));
-    if (canvas && app.info?.settings?.panels?.open_canvas !== false && !app.page) {
+    if (canvas && useUi.getState().panels.open_canvas && !app.page) {
       openArtifactTab(canvas.id);
     }
   });

@@ -290,9 +290,10 @@ enum Cmd {
     },
     /// Open the web app: the desktop app's window in your browser, served from this computer only.
     Serve {
-        /// The port on 127.0.0.1 (0 picks a free one).
-        #[arg(long, default_value_t = 0)]
-        port: u16,
+        /// The port on 127.0.0.1: 4870 unless it's taken (the browser keeps the web app's own choices, such as its
+        /// look, per address, so the same port keeps them). 0 picks a free one.
+        #[arg(long)]
+        port: Option<u16>,
         /// Print the address instead of opening a browser.
         #[arg(long)]
         no_browser: bool,
@@ -709,12 +710,23 @@ fn base_registry(extra: Vec<String>) -> leeway_app::BaseRegistry {
     })
 }
 
-fn serve(port: u16, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
+/// `leeway serve`'s port when none is given.
+const SERVE_PORT: u16 = 4870;
+
+fn serve(port: Option<u16>, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
     let registry = base_registry(extra);
-    let plugins =
+    let plugins: Vec<leeway_app::PluginInfo> =
         catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
-    let server = leeway_app::web::Server::bind(port, registry, plugins)
-        .map_err(|e| anyhow::anyhow!("could not listen on 127.0.0.1:{port}: {e}"))?;
+    let bind = |port: u16| {
+        leeway_app::web::Server::bind(port, registry.clone(), plugins.clone()).map_err(|e| anyhow::anyhow!("could not listen on 127.0.0.1:{port}: {e}"))
+    };
+    let server = match port {
+        Some(p) => bind(p)?,
+        None => bind(SERVE_PORT).or_else(|_| {
+            eprintln!("Port {SERVE_PORT} is taken, so this runs on another one; the web app's own choices, such as its look, start fresh there.");
+            bind(0)
+        })?,
+    };
     let url = server.url();
     println!("Leeway is serving at {url}");
     println!("Only this computer can reach it, and the address carries a key: keep it to yourself. Ctrl-C stops it.");
@@ -1420,7 +1432,9 @@ mod tests {
         let cli = Cli::parse_from(["leeway", "login", "--new", "--no-browser"]);
         assert!(matches!(cli.command, Some(Cmd::Login { ref service, new: true, no_browser: true, .. }) if service == "chatgpt"));
         let cli = Cli::try_parse_from(["leeway", "serve", "--port", "4870", "--no-browser"]).unwrap();
-        assert!(matches!(cli.command, Some(Cmd::Serve { port: 4870, no_browser: true })));
+        assert!(matches!(cli.command, Some(Cmd::Serve { port: Some(4870), no_browser: true })));
+        let cli = Cli::try_parse_from(["leeway", "serve"]).unwrap();
+        assert!(matches!(cli.command, Some(Cmd::Serve { port: None, no_browser: false })));
         assert!(matches!(
             Cli::parse_from(["leeway", "remote", "box", "--copy"]).command,
             Some(Cmd::Remote { ref target, copy: true, check: false, .. }) if target == "box"

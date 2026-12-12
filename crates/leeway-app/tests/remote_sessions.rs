@@ -182,6 +182,51 @@ fn a_projects_sessions_run_on_its_host() {
     assert_eq!(projects[0]["chats"], 1);
     assert_eq!(projects[0]["offline"], false);
 
+    // Settings saved here reach the host's chat while it is open, spend limits included.
+    let spend = || backend.call("session_spend", json!({})).unwrap();
+    assert_eq!(spend()["session_cap"], Value::Null);
+    backend
+        .call(
+            "save_settings",
+            json!({"settings": {"session": {"titles": false, "suggestions": false}, "spend": {"enabled": true, "session_usd": 2.5}}, "keys": {}}),
+        )
+        .unwrap();
+    eventually("the host to keep to the new limit", || {
+        spend()["session_cap"] == json!(2.5)
+    });
+    assert!(
+        !there.join("spend").exists(),
+        "the host keeps the limits in memory"
+    );
+
+    // A project's MCP servers are kept in step on the host's copy of the project.
+    let relay = backend.remote_hosts().relay("testbox").unwrap();
+    let their_servers = || {
+        let rows = relay
+            .call("list_projects", json!({}), Duration::from_secs(10))
+            .unwrap();
+        rows[0]["mcp_servers"].clone()
+    };
+    let entry = json!({"url": "https://mcp.example.invalid/mcp", "enabled": false});
+    backend
+        .call(
+            "project_mcp",
+            json!({"action": "add", "args": {"project": pid, "name": "docs", "entry": entry}}),
+        )
+        .unwrap();
+    eventually("the server to reach the host", || {
+        their_servers() == json!({ "docs": entry })
+    });
+    backend
+        .call(
+            "project_mcp",
+            json!({"action": "remove", "args": {"project": pid, "name": "docs"}}),
+        )
+        .unwrap();
+    eventually("the server to go from the host", || {
+        their_servers().is_null()
+    });
+
     // The host goes away: its project stays, offline, and nothing of its chats shows.
     backend.remote_hosts().stop("testbox");
     eventually("the host to go", || {

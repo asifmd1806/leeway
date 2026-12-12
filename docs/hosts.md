@@ -33,13 +33,21 @@ What works on such a project today:
   the title bar while the project's page is open, or **Terminal in NAME** in Ctrl+K.
 - **Sessions** run there. A new chat in the project starts on that computer, through the relay: the agent, its
   commands, the sandbox and the session's transcript are all that computer's, under its `~/.leeway`. Nothing of the
-  chat is kept on this computer; the app keeps only the project. The model and its key, the permission mode and
-  your settings are this computer's: the app hands them to the relay, which keeps them in memory only.
+  chat is kept on this computer; the app keeps only the project. The model and its key, the permission mode, the
+  spend limits and your settings are this computer's: the app hands them to the relay, which keeps them in memory
+  only. When you change them here, every connected host gets them at once, so chats already running there use them
+  as chats here do; a host that wasn't connected gets them when a chat starts or opens there.
+- The project's **MCP servers** and **plugins** are kept in step on the host's copy of the project: when a chat
+  starts or opens there, and when you change them while the host is connected. A plugin is installed there from the
+  same marketplace (added there first if it's missing), so a plugin from a marketplace that is only a folder on this
+  computer isn't added. Hooks are off there until you allow them on that computer. Sign-ins to MCP servers are that
+  computer's own.
 - While the host isn't connected, the project stays in the sidebar, greyed out and marked **offline**, with none of
   its chats: they show again once the host connects. A chat that was open when the connection dropped asks to be
   opened again (its turn goes on there).
 - Not yet: the file tree, the editor, the review of changes and the files panel of a chat on another computer, and
-  forking or bookmarking such a chat. Spend limits and a ChatGPT sign-in aren't handed to the host yet either.
+  forking or bookmarking such a chat. A ChatGPT sign-in isn't handed to the host yet either, and scheduled chats
+  don't run on a host.
 
 ### Settings > SSH hosts
 
@@ -220,9 +228,15 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   calls `new_session` there; commands that name a session (`resume_session`, `rename_session`, `archive_session`,
   ...) go to the host the session was seen on, and commands for the open session (`send_message`,
   `set_permission`, `interrupt`, ...) to the host it was opened on, as long as the relay is the same one
-  (`Relay::serial`). Before each, `use_settings {settings, config, keys}` hands the relay this computer's settings,
-  `config.json` (without `memory_dir`) and model keys, which the relay keeps in memory (`settings::hold`,
-  `config::set_home_layer`). `OnHost::localize` turns the host's answers and events into the window's: a host's
+  (`Relay::serial`). Before each, `use_settings {settings, config, keys, limits}` hands the relay this computer's
+  settings, `config.json` (without `memory_dir`), model keys and spend limits, which the relay keeps in memory
+  (`settings::hold`, `config::set_home_layer`, `spend::hold_limits`). `save_settings`, `use_key_store`,
+  `save_provider` and `remove_provider` hand them to every running relay again (`Hosts::relays`), each in a thread
+  of its own. `sync_projects` keeps the host's copy of each project in step: it adds and removes the project's
+  `mcp_servers` there (`project_mcp add/remove`) and its plugins (`plugin_market install/remove_from_project`,
+  `add_marketplace` first when the host lacks the marketplace); it runs before `new_session` and `resume_session`
+  there, and in the background after `project_mcp add/remove` and `plugin_market install/remove_from_project/
+  uninstall` here. `OnHost::localize` turns the host's answers and events into the window's: a host's
   worker number becomes `2^40 * (slot + 1) + n`, the host's project ids become this computer's, and each session
   id seen is noted with its host. `list_sessions` adds the connected hosts' sessions (each host asked at once, 5 s at
   most), `running_sessions` the hosts' running ones, and `list_projects` gives each row `offline` (its host isn't

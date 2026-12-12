@@ -110,7 +110,7 @@ export function ReviewPage() {
               <RotateCw className={cn(s.loading && "animate-spin")} />
             </Button>
           </Tip>
-          <Tip label="Back to the session">
+          <Tip label="Close the review">
             <Button variant="ghost" size="icon" aria-label="Close the review" onClick={closeReview}>
               <X />
             </Button>

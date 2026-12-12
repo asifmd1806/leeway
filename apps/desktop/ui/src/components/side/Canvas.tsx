@@ -204,9 +204,10 @@ const RUN_STATE: Record<string, State> = { done: "done", passed: "pass", pass: "
 
 function Cell({ text, status }: { text: string; status: boolean }) {
   const state = status ? RUN_STATE[text.trim().toLowerCase()] : undefined;
-  if (!state) return <>{text}</>;
+  // A short value with no spaces (a number, a rate like 1e-4, an id) stays on one line; the table scrolls instead.
+  if (!state) return text.length <= 24 && !/\s/.test(text) ? <span className="whitespace-nowrap">{text}</span> : <>{text}</>;
   return (
-    <span className="inline-flex items-start gap-1.5 [&>span]:mt-[2px] [&>span>svg]:size-3.5">
+    <span className="inline-flex items-start gap-1.5 whitespace-nowrap [&>span]:mt-[2px] [&>span>svg]:size-3.5">
       <StateIcon state={state} />
       {text}
     </span>

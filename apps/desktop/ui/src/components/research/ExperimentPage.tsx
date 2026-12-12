@@ -73,8 +73,8 @@ export function ExperimentPage({ x }: { x: Experiment }) {
           </MenuContent>
         </Menu>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <article className="min-h-full bg-bg px-6 py-5">
+      <div className="@container/xp min-h-0 flex-1 overflow-y-auto">
+        <article className="min-h-full bg-bg px-4 py-5 @[440px]/xp:px-6">
           <div className="mx-auto flex max-w-[760px] flex-col gap-4">
             <header className="flex flex-col gap-2.5">
               <span className="text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">Experiment</span>
@@ -126,13 +126,16 @@ function StatusControl({ x }: { x: Experiment }) {
           role="radio"
           aria-checked={x.status === st}
           onClick={() => void setExperimentStatus(x, st)}
+          aria-label={STATUS_LABEL[st]}
+          title={x.status === st ? undefined : STATUS_LABEL[st]}
           className={cn(
-            "flex items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-[13px]",
+            "flex items-center gap-1.5 whitespace-nowrap rounded-[5px] px-2 py-1 text-[13px] @[440px]/xp:px-2.5",
             x.status === st ? "bg-bg text-text shadow-[0_0_0_1px_var(--border-strong)]" : "text-text-2 hover:text-text",
           )}
         >
           <StatusMark status={st} className="size-3" />
-          {STATUS_LABEL[st]}
+          {/* In a narrow panel only the chosen status keeps its word; the others show their mark. */}
+          <span className={cn(x.status !== st && "hidden @[440px]/xp:inline")}>{STATUS_LABEL[st]}</span>
         </button>
       ))}
     </div>

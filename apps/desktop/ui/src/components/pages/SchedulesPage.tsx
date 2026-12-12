@@ -22,7 +22,7 @@ import {
   useSched,
   waitingRun,
 } from "@/store/schedules";
-import { BackButton, BackToChat, PageHead, PageWrap } from "./common";
+import { BackButton, PageHead, PageWrap } from "./common";
 
 // Scheduled sessions: every schedule, with when it runs next and how its last run went; and one schedule's page, with
 // its runs (each a session) and its settings.
@@ -50,7 +50,6 @@ export function SchedulesPage() {
   const paused = list.filter((s) => s.paused).length;
   return (
     <PageWrap>
-      <BackToChat />
       <PageHead
         title="Scheduled"
         sub={<p className="m-0 text-[12.5px] text-text-3">{`${plural(list.length, "schedule", "schedules")}${paused ? `, ${paused} paused` : ""}`}</p>}
@@ -194,10 +193,7 @@ export function SchedulePage({ s }: { s: Schedule }) {
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
-        <div className="flex flex-wrap gap-1.5">
-          <BackButton onClick={() => showPage({ kind: "scheduled" })}>All schedules</BackButton>
-          <BackToChat />
-        </div>
+        <BackButton onClick={() => showPage({ kind: "scheduled" })}>All schedules</BackButton>
         <PageHead
           title={
             <span className="flex flex-wrap items-center gap-2">

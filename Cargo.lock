@@ -2510,6 +2510,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "encoding_rs",
+ "flate2",
  "jiff 1.1.0",
  "keyring 3.6.3",
  "leeway-browser",
@@ -2524,6 +2525,7 @@ dependencies = [
  "leeway-workbench",
  "leeway-workbench-dev",
  "leeway-workbench-research",
+ "leeway-workbench-security",
  "leeway-workbench-shared",
  "libc",
  "ring",
@@ -2739,7 +2741,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "leeway-workbench-protein"
+name = "leeway-workbench-research"
 version = "0.1.0"
 dependencies = [
  "leeway-core",
@@ -2752,13 +2754,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "leeway-workbench-research"
+name = "leeway-workbench-security"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "flate2",
+ "jiff 1.1.0",
  "leeway-core",
+ "leeway-providers",
  "leeway-workbench",
+ "serde",
  "serde_json",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]

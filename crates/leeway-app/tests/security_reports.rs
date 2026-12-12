@@ -1,0 +1,119 @@
+//! The Security workbench's reports: the agent writes a report with live parts drawn from the assessment files, and
+//! the Reports panel lists it, shows which live parts are out of date after a finding changes, and updates them.
+
+use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
+use leeway_core::plugin::Plugin;
+use leeway_core::provider::Provider;
+use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
+use serde_json::{json, Value};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+fn until(rx: &mpsc::Receiver<Value>, kind: &str) {
+    loop {
+        let ev = rx.recv_timeout(Duration::from_secs(30)).expect("events");
+        if ev["kind"] == kind {
+            return;
+        }
+    }
+}
+
+fn no_plugins() -> Vec<Box<dyn Plugin>> {
+    vec![]
+}
+
+#[test]
+fn the_agent_writes_a_report_whose_live_parts_follow_the_findings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::env::set_var("LEEWAY_HOME", &home);
+    std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let work = work.canonicalize().unwrap();
+
+    let model = ScriptedProvider::new(vec![
+        tool_call("c1", "assessment_write", json!({"target": "api.northwind.example", "assessed": "Access control", "status": "done", "text": "Two test accounts."})),
+        tool_call(
+            "c2",
+            "finding_add",
+            json!({"title": "Missing ownership check on invoices", "severity": "high", "target": "api.northwind.example", "verified": "confirmed",
+                   "found_in": "A-01", "text": "Any signed-in user can read any invoice. Fix: check the invoice's owner."}),
+        ),
+        tool_call(
+            "c3",
+            "report_write",
+            json!({"title": "Northwind final report", "blocks": [
+                {"type": "markdown", "text": "## Summary\n\nOne serious issue in the billing API."},
+                {"type": "live", "part": "engagement"},
+                {"type": "live", "part": "counts"},
+                {"type": "live", "part": "finding", "finding": "F-001"}
+            ]}),
+        ),
+        tool_call("c4", "report_get", json!({"report": "northwind-final-report"})),
+        tool_call("c5", "finding_update", json!({"id": "F-001", "severity": "critical"})),
+        tool_call("c6", "report_get", json!({"report": "northwind-final-report"})),
+        reply("Done."),
+        reply("\"Report\""),
+    ]);
+    let m = model.clone();
+    let base = leeway_app::standard_registry(no_plugins);
+    let registry: BaseRegistry = Arc::new(move |config, cwd, purpose| {
+        let mut r = base(config, cwd, purpose)?;
+        let m = m.clone();
+        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        Ok(r)
+    });
+    let (tx, rx) = mpsc::channel::<Value>();
+    let tx = Mutex::new(tx);
+    let sink: Sink = Arc::new(move |v| {
+        let _ = tx.lock().unwrap().send(v);
+    });
+    let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let call = |cmd: &str, args: Value| b.call(cmd, args);
+    let sec = |action: &str, args: Value| b.call("security", json!({"action": action, "args": args}));
+
+    call("install_workbench", json!({"name": "security"})).unwrap();
+    assert!(home.join("workbenches/security/skills/report/SKILL.md").is_file());
+    let p = call("create_project", json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"})).unwrap();
+    let project = p["id"].as_str().unwrap().to_string();
+    let e = json!({"name": "Northwind Q4 test", "targets": [
+        {"value": "api.northwind.example", "kind": "api", "in_scope": true},
+        {"value": "payments.northwind.example", "kind": "web", "in_scope": false}
+    ]});
+    sec("save", json!({"project": project, "engagement": e, "version": 0})).unwrap();
+    assert_eq!(sec("reports", json!({"project": project})).unwrap()["reports"], json!([]));
+
+    call("new_session", json!({"workdir": "", "project": project})).unwrap();
+    let wbs = call("session_workbenches", json!({})).unwrap();
+    assert!(wbs[0]["panels"].as_array().unwrap().iter().any(|p| p["id"] == "reports" && p["view"] == "reports"), "{wbs}");
+    call("set_permission", json!({"mode": "bypass"})).unwrap();
+    call("send_message", json!({"text": "Write the final report."})).unwrap();
+    until(&rx, "turn_end");
+
+    let results = model.requests().last().unwrap().iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
+    assert!(results.contains("Made report northwind-final-report"), "{results}");
+    assert!(results.contains("[live: finding F-001]"), "{results}");
+    assert!(results.contains("[live: counts, out of date]"), "{results}");
+    assert!(work.join("reports/northwind-final-report.canvas").is_file());
+
+    // The panel lists the report with its out-of-date parts, and Update brings them in line.
+    let list = sec("reports", json!({"project": project})).unwrap();
+    assert_eq!(list["reports"][0]["title"], "Northwind final report");
+    assert_eq!(list["reports"][0]["file"], "reports/northwind-final-report.canvas");
+    assert!(list["reports"][0].get("blocks").is_none());
+    assert_eq!(list["reports"][0]["stale"], json!(["b3", "b4"]));
+    let r = sec("report", json!({"project": project, "id": "northwind-final-report"})).unwrap();
+    assert_eq!(r["blocks"][1]["items"][0], json!({"label": "Engagement", "value": "Northwind Q4 test"}));
+    assert_eq!(r["blocks"][1]["items"].as_array().unwrap().iter().find(|i| i["label"] == "Out of scope").unwrap()["value"], "payments.northwind.example");
+    let u = sec("report_update", json!({"project": project, "id": "northwind-final-report"})).unwrap();
+    assert_eq!(u["changed"], json!(["b3", "b4"]));
+    assert_eq!(u["stale"], json!([]));
+    assert_eq!(u["blocks"][2]["items"][0], json!({"label": "Critical", "value": "1"}));
+    assert!(u["blocks"][3]["text"].as_str().unwrap().contains("**Severity:** Critical"));
+    assert_eq!(u["blocks"][0]["v"], 1);
+    assert_eq!(u["by"], "you");
+}

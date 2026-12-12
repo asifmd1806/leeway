@@ -23,7 +23,7 @@ interface Media {
   gone: boolean;
 }
 
-interface Block {
+export interface CanvasBlock {
   id: string;
   type: string;
   v: number;
@@ -46,7 +46,7 @@ export interface CanvasPage {
   kind: string;
   template?: string;
   version: number;
-  blocks: Block[];
+  blocks: CanvasBlock[];
   created: number;
   updated: number;
   chat: string | null;
@@ -89,7 +89,7 @@ export function CanvasBody({ a, session, onFail }: { a: Artifact; session: strin
   );
 }
 
-function BlockBody({ b }: { b: Block }) {
+export function BlockBody({ b }: { b: CanvasBlock }) {
   switch (b.type) {
     case "markdown":
       return (
@@ -199,18 +199,52 @@ function PlanSteps({ steps }: { steps: PlanStep[] }) {
 
 const TABLE_ROWS = 1000;
 
-function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
+// A run's state in a table's Status column, drawn with its mark: done, running, queued, failed, skipped.
+const RUN_STATE: Record<string, State> = { done: "done", passed: "pass", pass: "pass", ok: "pass", running: "doing", doing: "doing", queued: "todo", planned: "todo", todo: "todo", waiting: "todo", failed: "fail", fail: "fail", error: "fail", skipped: "skip", skip: "skip" };
+
+function Cell({ text, status }: { text: string; status: boolean }) {
+  const state = status ? RUN_STATE[text.trim().toLowerCase()] : undefined;
+  if (!state) return <>{text}</>;
   return (
-    <div className="md overflow-x-auto text-[13px]">
-      <table>
+    <span className="inline-flex items-start gap-1.5 whitespace-nowrap [&>span]:mt-[2px] [&>span>svg]:size-3.5">
+      <StateIcon state={state} />
+      {text}
+    </span>
+  );
+}
+
+// The table fits its panel: short columns (numbers, rates, run states) get a width from their longest value, not their
+// header, and columns of text share what is left. Every cell stays on one line with an ellipsis and the whole value on
+// hover. Only when even that can't fit does the table scroll, with a scrollbar showing.
+function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
+  const shown = rows.slice(0, TABLE_ROWS);
+  const count = columns.length || Math.max(0, ...shown.map((r) => r.length));
+  const status = Array.from({ length: count }, (_, j) => /^(status|state)$/i.test((columns[j] || "").trim()));
+  let text = Array.from({ length: count }, (_, j) => shown.some((r) => /\s/.test((r[j] || "").trim())));
+  if (count && !text.some(Boolean)) text = text.map((_, j) => j === count - 1);
+  const widths = Array.from({ length: count }, (_, j) => {
+    if (text[j]) return undefined;
+    // Sized to the values; a longer header gives way with an ellipsis (whole on hover) rather than widen the column.
+    const longest = Math.max(Math.min((columns[j] || "").length, 4), ...shown.map((r) => (r[j] || "").trim().length));
+    return status[j] ? `calc(${Math.min(longest, 10)}ch + 38px)` : `calc(${Math.min(longest, 14)}ch + 18px)`;
+  });
+  const fixed = widths.filter(Boolean);
+  const minWidth = `calc(${[...fixed, ...text.filter(Boolean).map(() => "3.5rem")].join(" + ") || "0px"})`;
+  const pad = { padding: "7px 8px" };
+  return (
+    <div className="md overflow-x-auto text-[13px] [scrollbar-width:thin]">
+      <table style={{ tableLayout: "fixed", minWidth }}>
+        <colgroup>{widths.map((w, j) => <col key={j} style={w ? { width: w } : undefined} />)}</colgroup>
         {!!columns.length && (
           <thead>
-            <tr>{columns.map((c, i) => <th key={i}>{c}</th>)}</tr>
+            <tr>{columns.map((c, i) => <th key={i} style={pad} className="truncate" title={c}>{c}</th>)}</tr>
           </thead>
         )}
         <tbody>
-          {rows.slice(0, TABLE_ROWS).map((r, i) => (
-            <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+          {shown.map((r, i) => (
+            <tr key={i}>
+              {r.map((c, j) => <td key={j} style={pad} className="truncate" title={c || undefined}><Cell text={c} status={!!status[j]} /></td>)}
+            </tr>
           ))}
         </tbody>
       </table>
@@ -219,7 +253,7 @@ function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
   );
 }
 
-function MediaBlock({ b }: { b: Block }) {
+function MediaBlock({ b }: { b: CanvasBlock }) {
   const m = b.media;
   const [failed, setFailed] = useState(false);
   if (!m || m.gone || !b.artifact) return <Missing b={b} />;
@@ -263,7 +297,7 @@ function MediaBlock({ b }: { b: Block }) {
   );
 }
 
-function Missing({ b }: { b: Block }) {
+function Missing({ b }: { b: CanvasBlock }) {
   return (
     <div className="rounded-[6px] border border-dashed border-border px-3 py-2 text-[12.5px] text-text-3">
       {b.media?.title || b.artifact} is gone.

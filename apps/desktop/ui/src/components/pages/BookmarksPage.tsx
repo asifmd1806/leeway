@@ -8,7 +8,7 @@ import { Markdown } from "@/lib/markdown";
 import type { Bookmark } from "@/lib/types";
 import { openBookmark, projectName, removeBookmark, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
-import { BackToChat, PageHead, PageWrap, SearchBox } from "./common";
+import { PageHead, PageWrap, SearchBox } from "./common";
 
 // Saved replies, newest first.
 export function BookmarksPage() {
@@ -22,7 +22,6 @@ export function BookmarksPage() {
   );
   return (
     <PageWrap>
-      <BackToChat />
       <PageHead title="Bookmarks" sub={<p className="m-0 text-[12.5px] text-text-3">{loaded ? plural(rows.length, "saved reply", "saved replies") : ""}</p>} />
       <div className="flex flex-wrap items-center gap-2.5">
         <SearchBox value={query} onChange={setQuery} label="Search bookmarks" />

@@ -30,8 +30,9 @@ pub fn root() -> PathBuf {
 #[derive(Clone, Default)]
 pub struct Catalog {
     builtins: Vec<Arc<dyn Workbench>>,
-    /// Workbenches that are put aside for now: not offered, and an installed copy is left alone and unused.
-    paused: Vec<String>,
+    /// Workbenches that no longer ship: not offered, the name can't be reused, and an installed copy is left alone
+    /// and unused.
+    retired: Vec<String>,
 }
 
 /// A workbench as Settings lists it.
@@ -58,18 +59,18 @@ pub struct List {
 
 impl Catalog {
     pub fn new(builtins: Vec<Arc<dyn Workbench>>) -> Catalog {
-        Catalog { builtins, paused: vec![] }
+        Catalog { builtins, retired: vec![] }
     }
 
-    /// Put the workbenches `names` aside: Settings doesn't list them, projects can't pick them, and an installed
-    /// copy's folder is kept but not used (its sessions go on without it).
-    pub fn paused(mut self, names: &[&str]) -> Catalog {
-        self.paused = names.iter().map(|n| n.to_string()).collect();
+    /// The workbenches `names` were removed from Leeway: Settings doesn't list them, projects can't pick them, and an
+    /// installed copy's folder is kept but not used (its sessions go on without a workbench).
+    pub fn retired(mut self, names: &[&str]) -> Catalog {
+        self.retired = names.iter().map(|n| n.to_string()).collect();
         self
     }
 
-    pub fn is_paused(&self, name: &str) -> bool {
-        self.paused.iter().any(|p| p == name)
+    pub fn is_retired(&self, name: &str) -> bool {
+        self.retired.iter().any(|p| p == name)
     }
 
     pub fn builtins(&self) -> &[Arc<dyn Workbench>] {
@@ -94,7 +95,7 @@ impl Catalog {
     /// The workbench installed in folder `dir`, or None when the folder holds none.
     fn load(&self, dir: &Path) -> Option<anyhow::Result<Installed>> {
         let folder = dir.file_name()?.to_string_lossy().to_string();
-        if self.is_paused(&folder) {
+        if self.is_retired(&folder) {
             return None;
         }
         if let Some(w) = self.builtin(&folder) {
@@ -174,7 +175,7 @@ impl Catalog {
         if !valid_name(&name) {
             anyhow::bail!("{name:?} is not a workbench name (letters, digits, _ or -)");
         }
-        if self.builtin(&name).is_some() || self.is_paused(&name) {
+        if self.builtin(&name).is_some() || self.is_retired(&name) {
             anyhow::bail!("{name} is the name of a workbench that ships with Leeway; give yours another name");
         }
         let dest = root().join(&name);

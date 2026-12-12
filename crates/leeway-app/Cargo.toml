@@ -23,6 +23,7 @@ leeway-workbench.workspace = true
 leeway-workbench-shared.workspace = true
 leeway-workbench-dev.workspace = true
 leeway-workbench-research.workspace = true
+leeway-workbench-security.workspace = true
 leeway-host = { workspace = true, features = ["pty"] }
 base64.workspace = true
 jiff.workspace = true
@@ -38,3 +39,4 @@ keyring = ["dep:keyring"]
 
 [dev-dependencies]
 tempfile.workspace = true
+flate2.workspace = true

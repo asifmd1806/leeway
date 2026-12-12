@@ -15,8 +15,8 @@ members = [
     "crates/leeway-workbench-shared",
     "crates/leeway-browser",
     "workbenches/dev",
-    "workbenches/protein",
     "workbenches/research",
+    "workbenches/security",
     "plugins/leeway-plugin-example",
     "apps/desktop",
 ]
@@ -37,8 +37,8 @@ default-members = [
     "crates/leeway-workbench-shared",
     "crates/leeway-browser",
     "workbenches/dev",
-    "workbenches/protein",
     "workbenches/research",
+    "workbenches/security",
     "plugins/leeway-plugin-example",
 ]
 
@@ -81,5 +81,5 @@ leeway-workbench = { path = "crates/leeway-workbench" }
 leeway-workbench-shared = { path = "crates/leeway-workbench-shared" }
 leeway-browser = { path = "crates/leeway-browser" }
 leeway-workbench-dev = { path = "workbenches/dev" }
-leeway-workbench-protein = { path = "workbenches/protein" }
 leeway-workbench-research = { path = "workbenches/research" }
+leeway-workbench-security = { path = "workbenches/security" }

@@ -1160,6 +1160,38 @@ impl Backend {
         self.row(p)
     }
 
+    /// The network a project's commands get when the sandbox is on, for the project page: whether the sandbox is
+    /// on, Settings' network, the project's own (None: Settings'), the sites its workbench keeps them to (or why they
+    /// can't be read), and what that comes to.
+    pub fn project_network(&self, id: &str) -> Res<Value> {
+        use leeway_core::sandbox;
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = store.find(id).map_err(err)?.clone();
+        let mut config = Config::default();
+        p.apply(&mut config);
+        let app = sandbox::policy(&config).effective();
+        let limits: Vec<Arc<dyn sandbox::NetLimit>> = p
+            .workbench
+            .as_deref()
+            .and_then(|w| catalog().find(w))
+            .and_then(Result::ok)
+            .and_then(|i| i.workbench.net_limit())
+            .into_iter()
+            .collect();
+        let limit = limits.first().map(|l| match l.sites(&p.id) {
+            Ok(sites) => json!({"sites": sites}),
+            Err(e) => json!({"error": e}),
+        });
+        let effective = sandbox::effective(&config, &limits);
+        Ok(json!({
+            "sandbox": app.enabled,
+            "app": app.network,
+            "project": p.network,
+            "limit": limit,
+            "effective": effective.network,
+        }))
+    }
+
     /// Take a project off the list. Its sessions stay, without a project.
     pub fn remove_project(&self, id: &str) -> Res<()> {
         self.with_projects(|s| s.remove(id).map(|_| ()))?;
@@ -1746,6 +1778,292 @@ impl Backend {
     /// The Dev workbench's Files view: `roots`, `list {root, path}`, `read {root, path}`, `pdf {root, path}` (a PDF's
     /// bytes as base64, for the PDF viewer),
     /// `save {root, path, text, crlf, version, force}` and `find {query}`. Paths are inside a root, with `/`.
+    /// The Research workbench's paper library (one for all projects, in `~/.leeway/library`; see
+    /// `leeway_workbench_research::library`):
+    /// `list {project?}` (pinned in `project` first, each with `notes`, its notes count), `lookup {ref}` (an arXiv id
+    /// or link, or a DOI, looked up on arXiv or Crossref), `add {title, authors, year?, venue?, arxiv?, doi?, url?,
+    /// pdf? (base64), project? (pins it there)}` (an arXiv paper without a PDF gets arXiv's), `edit {id, title,
+    /// authors, year?, venue?}`, `remove {id}`, `pin {id, project, pinned}`, `set_pdf {id, data}`, `pdf {id}`,
+    /// `bibtex {id}`, `notes {id}`, `add_note {id, page, quote?, text?}`, `edit_note {id, note, text}` and
+    /// `remove_note {id, note}`.
+    pub fn library(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_research::library as lib;
+        let home = home();
+        let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let id = s("id");
+        let details = || lib::Details {
+            title: s("title"),
+            authors: args.get("authors").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default(),
+            year: args.get("year").and_then(Value::as_u64).and_then(|y| u32::try_from(y).ok()),
+            venue: s("venue"),
+            arxiv: s("arxiv"),
+            doi: s("doi"),
+            url: s("url"),
+        };
+        let bytes = |k: &str| -> Res<Option<Vec<u8>>> {
+            use base64::Engine as _;
+            match args.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()) {
+                None => Ok(None),
+                Some(v) => base64::engine::general_purpose::STANDARD.decode(v).map(Some).map_err(|_| "the PDF didn't come through".to_string()),
+            }
+        };
+        let paper = |p: &lib::Paper| {
+            let mut v = serde_json::to_value(p).unwrap_or(Value::Null);
+            v["notes"] = json!(lib::notes(&home, &p.id).len());
+            v
+        };
+        match action {
+            "list" => {
+                let project = s("project");
+                let mut list = lib::papers(&home);
+                lib::sort(&mut list, Some(project.as_str()).filter(|p| !p.is_empty()));
+                let counts = lib::note_counts(&home);
+                let papers: Vec<Value> = list
+                    .iter()
+                    .map(|p| {
+                        let mut v = serde_json::to_value(p).unwrap_or(Value::Null);
+                        v["notes"] = json!(counts.get(&p.id).copied().unwrap_or(0));
+                        v
+                    })
+                    .collect();
+                Ok(json!({"papers": papers}))
+            }
+            "lookup" => {
+                let r = s("ref");
+                let parsed = lib::parse_ref(&r).ok_or("That isn't an arXiv link or id, or a DOI.")?;
+                serde_json::to_value(lib::lookup(&parsed)?).map_err(err)
+            }
+            "add" => {
+                let d = details();
+                let mut pdf = bytes("pdf")?;
+                let source = if pdf.is_some() && d.arxiv.is_empty() && d.doi.is_empty() {
+                    "pdf"
+                } else if !d.arxiv.is_empty() {
+                    "arxiv"
+                } else if !d.doi.is_empty() {
+                    "doi"
+                } else {
+                    "manual"
+                };
+                if pdf.is_none() && !d.arxiv.is_empty() {
+                    pdf = lib::fetch_arxiv_pdf(&d.arxiv).ok();
+                }
+                let project = s("project");
+                let (p, fresh) = lib::add(&home, d, source, pdf.as_deref(), Some(project.as_str()).filter(|p| !p.is_empty()))?;
+                Ok(json!({"paper": paper(&p), "added": fresh}))
+            }
+            "edit" => Ok(paper(&lib::edit(&home, &id, details())?)),
+            "remove" => lib::remove(&home, &id).map(|()| Value::Null),
+            "pin" => {
+                let on = args.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+                Ok(paper(&lib::pin(&home, &id, &s("project"), on)?))
+            }
+            "set_pdf" => {
+                let data = bytes("data")?.ok_or("no PDF was chosen")?;
+                Ok(paper(&lib::set_pdf(&home, &id, &data)?))
+            }
+            "pdf" => {
+                let p = lib::get(&home, &id)?;
+                if !p.pdf {
+                    return Err(format!("{} has no PDF yet", p.title));
+                }
+                let data = std::fs::read(lib::pdf_path(&home, &id)).map_err(|e| format!("can't read its PDF: {e}"))?;
+                Ok(json!({"data": b64(&data)}))
+            }
+            "bibtex" => Ok(json!({"text": lib::bibtex(&lib::get(&home, &id)?)})),
+            "notes" => serde_json::to_value(lib::notes(&home, &id)).map_err(err),
+            "add_note" => {
+                let page = args.get("page").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()).unwrap_or(0);
+                serde_json::to_value(lib::add_note(&home, &id, page, &s("quote"), &s("text"))?).map_err(err)
+            }
+            "edit_note" => serde_json::to_value(lib::edit_note(&home, &id, &s("note"), &s("text"))?).map_err(err),
+            "remove_note" => lib::remove_note(&home, &id, &s("note")).map(|()| Value::Null),
+            other => Err(format!("unknown library action {other}")),
+        }
+    }
+
+    /// The Research workbench's experiments of one project (see `leeway_workbench_research::experiments`). Actions:
+    /// `list {project}` (each without its blocks), `get {project, id}` (with its blocks, media filled in), `create
+    /// {project, title, question?}`, `edit {project, id, title?, question?}`, `status {project, id, status, note?}` and
+    /// `remove {project, id}`. Changes made here are by `you`.
+    pub fn experiments(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_research::experiments as xp;
+        let home = home();
+        let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let opt = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
+        let project = s("project");
+        if project.is_empty() {
+            return Err("experiments belong to a project".into());
+        }
+        let id = s("id");
+        let brief = |x: &xp::Experiment| {
+            let mut v = serde_json::to_value(x).unwrap_or(Value::Null);
+            if let Some(o) = v.as_object_mut() {
+                o.remove("blocks");
+            }
+            v
+        };
+        match action {
+            "list" => Ok(json!({"experiments": xp::list(&home, &project).iter().map(brief).collect::<Vec<_>>()})),
+            "get" => {
+                let x = xp::get(&home, &project, &id)?;
+                Ok(xp::shown(&x, &Session::root(), &project, TEXT_SHOW_MAX))
+            }
+            "create" => Ok(brief(&xp::create(&home, &project, &s("title"), &s("question"), xp::YOU, |_| Ok(()))?)),
+            "edit" => Ok(brief(&xp::edit(&home, &project, &id, opt("title").as_deref(), opt("question").as_deref(), xp::YOU)?)),
+            "status" => Ok(brief(&xp::set_status(&home, &project, &id, &s("status"), opt("note").as_deref(), None, xp::YOU)?)),
+            "remove" => {
+                xp::remove(&home, &project, &id)?;
+                Ok(json!({"removed": id}))
+            }
+            other => Err(format!("unknown experiments action {other:?}")),
+        }
+    }
+
+    /// The Security workbench's vulnerability database, shared by every security project (see
+    /// `leeway_workbench_security::vulndb`). Actions: `vulns_status` (when each source was read, whether an update is
+    /// running, the products with the most entries; it starts the daily update when the copy is a day old),
+    /// `vulns_search {query, version, severity, known_exploited, exploit, limit}`, `vuln_get {id}`, `vuln_write
+    /// {change, add}` (the person's entry or change) and `vulns_update` (reads the public feeds in the background).
+    pub fn vulns(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_security::vulndb as vdb;
+        let home = home();
+        let shown = |v: &vdb::Vuln| {
+            let mut j = serde_json::to_value(v).unwrap_or(Value::Null);
+            j["nvd"] = v.nvd_url().into();
+            j["headline"] = v.headline().into();
+            j["fixed"] = json!(v.fixed());
+            if let Some(list) = j.get_mut("exploits").and_then(Value::as_array_mut) {
+                for (e, x) in list.iter_mut().zip(&v.exploits) {
+                    e["url"] = x.url().into();
+                    e["label"] = x.label().into();
+                }
+            }
+            if let Some(list) = j.get_mut("affected").and_then(Value::as_array_mut) {
+                for (a, x) in list.iter_mut().zip(&v.affected) {
+                    a["versions"] = x.versions().into();
+                    a["name"] = x.name().into();
+                    a["fixed_in"] = x.fixed_in().into();
+                }
+            }
+            j
+        };
+        match action {
+            "vulns_status" => {
+                if vdb::due(&home) {
+                    vdb::start(home.clone());
+                }
+                let mut st = vdb::status(&home);
+                st.running = st.running || vdb::updating();
+                let products: Vec<Value> = vdb::products(&home, 12).into_iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
+                Ok(json!({"status": st, "products": products, "empty": vdb::is_empty(&home)}))
+            }
+            "vulns_search" => {
+                let q: vdb::Query = serde_json::from_value(args).map_err(|e| format!("not a search: {e}"))?;
+                let f = vdb::search(&home, &q);
+                Ok(json!({"entries": f.entries.iter().map(shown).collect::<Vec<_>>(), "total": f.total, "products": f.products}))
+            }
+            "vuln_get" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                Ok(shown(&vdb::get(&home, id)?))
+            }
+            "vuln_write" => {
+                let c: vdb::Change = serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not an entry: {e}"))?;
+                let add = args.get("add").and_then(Value::as_bool).unwrap_or(false);
+                Ok(shown(&vdb::write(&home, c, vdb::YOU, add)?))
+            }
+            "vulns_update" => {
+                vdb::start(home.clone());
+                let mut st = vdb::status(&home);
+                st.running = true;
+                Ok(json!({"status": st}))
+            }
+            other => Err(format!("unknown security action {other:?}")),
+        }
+    }
+
+    /// The Security workbench's engagement of one project (see `leeway_workbench_security::engagement`). Actions:
+    /// `get {project}` (the engagement, empty when it hasn't been filled in, and the kinds of target) and `save
+    /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read).
+    pub fn security(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_security::engagement as eng;
+        let home = home();
+        if action.starts_with("vuln") {
+            return self.vulns(action, args);
+        }
+        let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if project.is_empty() {
+            return Err("an engagement belongs to a project".into());
+        }
+        match action {
+            "get" => Ok(json!({"engagement": eng::load(&home, &project)?, "kinds": eng::KINDS})),
+            "save" => {
+                let e: eng::Engagement = serde_json::from_value(args.get("engagement").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not an engagement: {e}"))?;
+                let version = args.get("version").and_then(Value::as_u64);
+                Ok(json!({"engagement": eng::save(&home, &project, e, version)?}))
+            }
+            // The project's assessments and findings (files in its folder), with the engagement's targets for the
+            // coverage grid.
+            "assessments" => {
+                use leeway_workbench_security::assessments as asm;
+                let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+                let Some(dir) = p.workdir.local_path() else {
+                    return Err("assessments of a project on another computer can't be shown here yet".into());
+                };
+                let targets = eng::load(&home, &project)?.targets;
+                // With each file's text, so the panel can show it as it was written.
+                let with_text = |v: Result<Value, serde_json::Error>, text: String| {
+                    v.map(|mut v| {
+                        v["text"] = text.into();
+                        v
+                    })
+                };
+                let assessments = asm::assessments(dir).into_iter().map(|a| with_text(serde_json::to_value(&a), a.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
+                let findings = asm::findings(dir).into_iter().map(|f| with_text(serde_json::to_value(&f), f.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
+                Ok(json!({"assessments": assessments, "findings": findings, "targets": targets}))
+            }
+            // The project's reports (`reports`: each without its blocks, with how many live parts are out of date),
+            // one report as the app shows it (`report {id}`: its blocks, media filled in, and `stale`, the live
+            // blocks out of date), and the person's Update of a report's live parts (`report_update {id}`).
+            "reports" | "report" | "report_update" => {
+                use leeway_workbench_security::reports as rp;
+                let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+                let Some(dir) = p.workdir.local_path() else {
+                    return Err("reports of a project on another computer can't be shown here yet".into());
+                };
+                let e = eng::load(&home, &project).ok().filter(|e| !e.is_empty());
+                let src = rp::Sources::read(dir, e);
+                let shown = |r: &rp::Report, blocks: bool| {
+                    let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
+                    v["file"] = r.file().into();
+                    v["stale"] = json!(rp::stale(r, &src));
+                    if let Some(o) = v.as_object_mut() {
+                        if !blocks {
+                            o.remove("blocks");
+                        } else if let Some(b) = o.get_mut("blocks").and_then(Value::as_array_mut) {
+                            let all = leeway_core::artifact::in_project(&Session::root(), &project);
+                            let mut lookup = |aid: &str| all.iter().find(|f| f.entry.id == aid).map(|f| (f.entry.clone(), f.path()));
+                            leeway_core::canvas::fill_media(b, &mut lookup, TEXT_SHOW_MAX);
+                        }
+                    }
+                    v
+                };
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                match action {
+                    "reports" => Ok(json!({"reports": rp::list(dir).iter().map(|r| shown(r, false)).collect::<Vec<_>>()})),
+                    "report" => Ok(shown(&rp::get(dir, id)?, true)),
+                    _ => {
+                        let (r, changed) = rp::refresh(dir, id, &src, rp::YOU)?;
+                        let mut v = shown(&r, true);
+                        v["changed"] = json!(changed);
+                        Ok(v)
+                    }
+                }
+            }
+            other => Err(format!("unknown security action {other:?}")),
+        }
+    }
+
     pub fn files(&self, action: &str, args: Value) -> Res<Value> {
         use crate::files;
         let roots = self.file_roots()?;
@@ -3397,6 +3715,7 @@ impl Backend {
                 out(self.update_project(&a.id, a.edit)?)
             }
             "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
+            "project_network" => out(self.project_network(&arg::<Id>(&args)?.id)?),
             "browse_folder" => {
                 let a: Browse = arg(&args)?;
                 self.browse_folder(a)
@@ -3555,6 +3874,36 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.files(&a.action, a.args)
+            }
+            "library" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.library(&a.action, a.args)
+            }
+            "experiments" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.experiments(&a.action, a.args)
+            }
+            "security" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.security(&a.action, a.args)
             }
             "artifacts" => {
                 #[derive(Deserialize)]

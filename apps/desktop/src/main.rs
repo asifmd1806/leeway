@@ -139,18 +139,32 @@ fn list_projects(backend: State<'_, Backend>) -> Res<Vec<ProjectRow>> {
 fn create_project(
     backend: State<'_, Backend>,
     name: String,
+    description: Option<String>,
     workdir: Option<leeway_core::project::Folder>,
     sources: Option<Vec<leeway_core::project::Folder>>,
     workbench: Option<String>,
     section: Option<String>,
 ) -> Res<ProjectRow> {
-    backend.create_project(Draft { name, workdir, sources: sources.unwrap_or_default(), workbench, section })
+    backend.create_project(Draft {
+        name,
+        description: description.unwrap_or_default(),
+        workdir,
+        sources: sources.unwrap_or_default(),
+        workbench,
+        section,
+    })
 }
 
 /// Rename, move, pin or archive a project; fields left out stay as they are.
 #[tauri::command(rename_all = "snake_case")]
 fn update_project(backend: State<'_, Backend>, id: String, edit: Edit) -> Res<ProjectRow> {
     backend.update_project(&id, edit)
+}
+
+/// The network a project's commands get when the sandbox is on, for the project page.
+#[tauri::command(rename_all = "snake_case")]
+fn project_network(backend: State<'_, Backend>, id: String) -> Res<Value> {
+    backend.project_network(&id)
 }
 
 /// Take a project off the list; its sessions stay.
@@ -360,6 +374,24 @@ async fn files(backend: State<'_, Backend>, action: String, args: Option<Value>)
 #[tauri::command]
 async fn artifacts(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
     backend.artifacts(&action, args.unwrap_or(Value::Null))
+}
+
+/// The Research workbench's paper library (see `Backend::library`).
+#[tauri::command]
+async fn library(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.library(&action, args.unwrap_or(Value::Null))
+}
+
+/// The Research workbench's experiments of a project (see `Backend::experiments`).
+#[tauri::command]
+async fn experiments(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.experiments(&action, args.unwrap_or(Value::Null))
+}
+
+/// The Security workbench's engagement of a project (see `Backend::security`).
+#[tauri::command]
+async fn security(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.security(&action, args.unwrap_or(Value::Null))
 }
 
 /// Open an artifact in the default app for its kind, or show it in the file manager.
@@ -796,6 +828,7 @@ fn main() {
             create_project,
             update_project,
             remove_project,
+            project_network,
             archive_project_chats,
             archive_sessions,
             delete_sessions,
@@ -838,6 +871,9 @@ fn main() {
             files,
             artifacts,
             project_page,
+            library,
+            experiments,
+            security,
             open_artifact,
             plugin_market,
             project_mcp,

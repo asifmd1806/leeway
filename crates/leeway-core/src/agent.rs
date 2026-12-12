@@ -1469,7 +1469,7 @@ impl Agent {
     ) -> Result<(Option<crate::sandbox::Confine>, bool), String> {
         use crate::permission::Mode;
         use crate::sandbox::sb;
-        let policy = crate::sandbox::policy(&self.config).effective();
+        let policy = crate::sandbox::effective(&self.config, self.registry.net_limits());
         if !policy.enabled {
             return Ok((None, false));
         }
@@ -1760,7 +1760,7 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
             crate::memory::INDEX
         ));
     }
-    let sandbox = crate::sandbox::policy(config).effective();
+    let sandbox = crate::sandbox::effective(config, registry.net_limits());
     if sandbox.enabled && registry.tools().iter().any(|t| t.runs_commands()) {
         env.push_str(&format!("\nsandbox: {}", sandbox.summary()));
     }

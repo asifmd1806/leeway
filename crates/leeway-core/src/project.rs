@@ -160,6 +160,9 @@ pub struct Project {
     /// Plugins installed for it, by id (`name@marketplace`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<String>,
+    /// The network its commands get when the sandbox is on; None: the one in Settings > Sandbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<leeway_sandbox::Network>,
     pub created: f64,
     pub updated: f64,
 }
@@ -171,6 +174,7 @@ impl Project {
         config.project_mcp_servers = self.mcp_servers.clone();
         config.project_plugins = self.plugins.clone();
         config.project = Some(self.id.clone());
+        config.project_network = self.network.clone();
         if let Some(dir) = self.memory_dir() {
             config.memory_dir = Some(dir);
         }
@@ -232,6 +236,28 @@ pub struct Edit {
     /// Left out: unchanged; `null` or blank: the settings' model; `provider/model`: that model.
     #[serde(default, deserialize_with = "present")]
     pub model: Option<Option<String>>,
+    /// Left out: unchanged; `null`: the network in Settings; a network: that one.
+    #[serde(default, deserialize_with = "present")]
+    pub network: Option<Option<leeway_sandbox::Network>>,
+}
+
+/// A project's network as kept: each site trimmed, blanks and repeats dropped, at most 500.
+fn checked_network(n: leeway_sandbox::Network) -> anyhow::Result<leeway_sandbox::Network> {
+    let mut allow: Vec<String> = vec![];
+    for s in n.allow {
+        let s = s.trim();
+        if s.is_empty() || s == "!" || allow.iter().any(|a| a.eq_ignore_ascii_case(s)) {
+            continue;
+        }
+        if s.len() > 253 || s.chars().any(char::is_whitespace) {
+            anyhow::bail!("{s:?} isn't a site");
+        }
+        allow.push(s.to_string());
+    }
+    if allow.len() > 500 {
+        anyhow::bail!("a project can list at most 500 sites");
+    }
+    Ok(leeway_sandbox::Network { mode: n.mode, allow })
 }
 
 /// A field that may be `null`: given (even as `null`) is `Some`, left out is `None`.
@@ -427,6 +453,7 @@ impl Projects {
             model: None,
             mcp_servers: Map::new(),
             plugins: Vec::new(),
+            network: None,
             created: t,
             updated: t,
         };
@@ -473,7 +500,11 @@ impl Projects {
             Some(_) => Some(None),
             None => None,
         };
+        let network = edit.network.map(|n| n.map(checked_network).transpose()).transpose()?;
         let p = &mut self.projects[i];
+        if let Some(n) = network {
+            p.network = n;
+        }
         if let Some(m) = model {
             p.model = m;
         }
@@ -737,7 +768,7 @@ mod tests {
         assert_eq!(p.workbench.as_deref(), Some("dev"));
         let p = ps.update(&p.id, edit(serde_json::json!({"workbench": "dev", "name": "P2"}))).unwrap();
         assert_eq!((p.name.as_str(), p.workbench.as_deref()), ("P2", Some("dev")));
-        for change in [serde_json::json!({"workbench": "protein"}), serde_json::json!({"workbench": null}), serde_json::json!({"workbench": " ", "name": "P3"})] {
+        for change in [serde_json::json!({"workbench": "research"}), serde_json::json!({"workbench": null}), serde_json::json!({"workbench": " ", "name": "P3"})] {
             let err = ps.update(&p.id, edit(change)).unwrap_err().to_string();
             assert!(err.contains("can't be changed"), "{err}");
         }

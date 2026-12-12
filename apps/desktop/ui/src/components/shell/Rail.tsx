@@ -4,7 +4,9 @@ import {
   Beaker,
   BookOpen,
   CalendarClock,
+  ClipboardCheck,
   Contrast,
+  Crosshair,
   FileText,
   FlaskConical,
   FolderKanban,
@@ -17,6 +19,7 @@ import {
   Moon,
   Plus,
   Puzzle,
+  ShieldAlert,
   SlidersHorizontal,
   Sun,
   SquareTerminal,
@@ -58,14 +61,18 @@ const PANEL_ICONS: [RegExp, LucideIcon][] = [
   [/change|diff|review|git/, GitCompare],
   [/experiment/, Beaker],
   [/test/, FlaskConical],
-  [/struct|protein|fold|molec/, Atom],
+  [/struct|fold|molec/, Atom],
   [/job|task|queue/, ListChecks],
   [/file|tree|explor/, FolderTree],
   [/term|shell|console/, SquareTerminal],
   [/librar/, Library],
   [/paper/, BookOpen],
+  [/report/, FileText],
+  [/vuln|exploit|cve/, ShieldAlert],
   [/doc|note|read/, FileText],
   [/activ|log|event/, ActivityIcon],
+  [/engagement|scope/, Crosshair],
+  [/assess|finding/, ClipboardCheck],
 ];
 
 export function panelIcon(p: PanelInfo): LucideIcon {
@@ -75,7 +82,8 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
 // chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's workbench
-// panels (the app's own Files, Artifacts and Terminal are only in the side panel); theme and Settings at the foot.
+// panels (the app's own Files, Artifacts and Terminal, and Dev's Changes and Tests, are only in the side panel); theme
+// and Settings at the foot.
 export function Rail() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const lights = useMacLights();
@@ -87,7 +95,7 @@ export function Rail() {
   const theme = useUi((s) => s.look.theme);
   const themeWord = theme === "system" ? "follow the system" : theme;
   const onChat = !page;
-  const items: ViewKind[] = worker ? viewKinds(benches).filter((k) => k.workbench.name) : [];
+  const items: ViewKind[] = worker ? viewKinds(benches).filter((k) => k.workbench.name && k.workbench.name !== "dev") : [];
   return (
     <div className="flex w-[52px] shrink-0 flex-col border-r border-border bg-side">
       {/* The rail's piece of the title bar: the mark, or on a Mac the room for the traffic lights. */}

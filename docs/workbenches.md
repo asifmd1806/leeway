@@ -19,7 +19,7 @@ most, and a chat with no project has none. The side panel on the right of every 
 **Files** and **Terminal**, with or without a workbench; a workbench adds its views to them. The side panel button in
 the title bar opens it. The session's activity is a drawer over the chat instead, so both can be open.
 
-Leeway ships two workbenches:
+Leeway ships three workbenches:
 
 - **Dev**: what changed in the repository (the uncommitted changes, all the changes against the base branch, or two
   sides compared) and the project's test runs. Views: Changes and Tests. See [The side panel](#the-side-panel) and
@@ -27,9 +27,14 @@ Leeway ships two workbenches:
 - **Research**: finding, reading and writing papers, with the [alphaXiv](https://www.alphaxiv.org) MCP server.
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
   [The research workbench](#the-research-workbench).
+- **Security**: authorised security testing of web apps, APIs, networks and code. Views: Engagement (the targets,
+  scope and rules of engagement), Assessments (what was assessed on each target, and the findings), Reports and
+  Vulnerabilities (a database of known vulnerabilities and public exploits). Leeway stops any tool call that names a
+  target outside the scope. See
+  [The security workbench](#the-security-workbench).
 
-The Protein workbench is paused: its crate stays in the repository, but the app doesn't offer it, and a
-`~/.leeway/workbenches/protein` folder left from before is ignored.
+The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
+on disk, and projects that used it open without a workbench (files, previews and the terminal).
 
 ## The side panel
 
@@ -57,7 +62,6 @@ Press it again, or close the panel, to bring the chat back. The choice is kept f
 | [`leeway-workbench-shared`](../crates/leeway-workbench-shared) | The Files view's backend (listing, reading, saving and finding the session's files, here or over SSH). Every session's side panel has Files. |
 | [`workbenches/dev`](../workbenches/dev) (`leeway-workbench-dev`) | The Dev workbench. |
 | [`workbenches/research`](../workbenches/research) (`leeway-workbench-research`) | The Research workbench. |
-| [`workbenches/protein`](../workbenches/protein) (`leeway-workbench-protein`) | The Protein workbench (paused: not offered by the app). |
 
 The app's list of the workbenches that ship is `crates/leeway-app/src/workbenches.rs`. The git work behind Dev's Git
 view lives in `leeway-core` (`git`) and the app's `review` command, so any workbench can show a `review` panel.
@@ -138,6 +142,7 @@ impl Workbench for Notes {
 | `files` | Files written into the installed folder: `INSTRUCTIONS.md` for the system prompt and `skills/NAME/SKILL.md` for skills. Bump the version when they change. |
 | `panel` | The data for a panel, as a typed view (`List`, `Markdown`, `Structures`). Called when the panel shows, after each tool call, when a turn ends and every `poll` seconds while a turn runs. Never called for `review`, which the app draws itself. |
 | `register`, `mcp_servers` | For more than tools, skills and instructions: anything a `leeway_core::plugin::Plugin` can add, and MCP servers to start. |
+| `net_limit` | Narrows the sandbox's network for the workbench's projects to the sites it names (`!site` keeps one out). |
 
 Then add it to the list in `crates/leeway-app/src/workbenches.rs` and to the workspace. Panels ship no HTML or
 JavaScript: they hand data to views the app already has, so a workbench can't run code in the app's window.
@@ -194,8 +199,8 @@ Everything outside `workbench` is an ordinary plugin manifest; see [Extending](e
 | `layout` | How the side panel lays the workbench's panels out: `tabs` (the default) shows one at a time, with a tab for each in the panel's bar; `stack` shows all of them, one under another, each under its title. Optional. |
 | `panels` | Views for the side panel, in order, after the app's Files, Artifacts and Terminal. Optional. |
 
-A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `review` view, which
-the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the command again every
+A panel has an `id`, a `title`, a `view` (one of the views below), a `command` (except for the `review` and `library`
+views, which the app fills itself), and an optional `poll_s`: while the agent is working, the app runs the command again every
 `poll_s` seconds. Every panel on screen also refreshes when the side panel opens, after each tool call and when a
 turn ends. Files and terminals aren't views a workbench names: every session's side panel has them.
 
@@ -334,6 +339,70 @@ and removes, and shows its full path on hover. A click shows that file's diff al
 file's diff one after another, scrolled to that file. The choices are kept. Review comments work here as on the
 review page.
 
+### `library`
+
+The person's paper library, which the app also draws itself, so a `library` panel has no `command`:
+
+```json
+{"id": "library", "title": "Library", "view": "library"}
+```
+
+Research's Library: see [The research workbench](#the-research-workbench).
+
+### `experiments`
+
+A project's experiments, which the app also draws itself, so an `experiments` panel has no `command`:
+
+```json
+{"id": "experiments", "title": "Experiments", "view": "experiments"}
+```
+
+Research's Experiments: see [The research workbench](#the-research-workbench).
+
+### `engagement`
+
+A project's engagement (targets, scope and rules of engagement), which the app also draws itself, so an
+`engagement` panel has no `command`:
+
+```json
+{"id": "engagement", "title": "Engagement", "view": "engagement"}
+```
+
+Security's Engagement: see [The security workbench](#the-security-workbench).
+
+### `assessments`
+
+A project's assessments and findings (the files in `assessments/` in the project folder), which the app also draws
+itself, so an `assessments` panel has no `command`:
+
+```json
+{"id": "assessments", "title": "Assessments", "view": "assessments"}
+```
+
+Security's Assessments: see [The security workbench](#the-security-workbench).
+
+### `reports`
+
+A project's reports (the files in `reports/` in the project folder), which the app also draws itself, so a `reports`
+panel has no `command`:
+
+```json
+{"id": "reports", "title": "Reports", "view": "reports"}
+```
+
+Security's Reports: see [The security workbench](#the-security-workbench).
+
+### `vulns`
+
+The vulnerability database every security project shares, which the app also draws itself, so a `vulns` panel has
+no `command`:
+
+```json
+{"id": "vulns", "title": "Vulnerabilities", "view": "vulns"}
+```
+
+Security's Vulnerabilities: see [The security workbench](#the-security-workbench).
+
 ## Reviewing changes
 
 **All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
@@ -383,24 +452,218 @@ signs in in the browser instead. Set `LEEWAY_ALPHAXIV_URL` to point the server s
 
 Its views:
 
-- **Library**: the papers the person keeps, pinned ones first. Empty until the library lands in a later version.
-- **Experiments**: notes on what was run and what came of it. Empty for now.
+- **Library**: every paper the person or the agent added, one library for all projects (a `library` view, which
+  the app draws itself). Papers pinned in this project come first, then the rest, newest first; each row gives the
+  title and the authors, year, journal and how many notes the person made. The pin on a row pins it in this project.
+  A click opens the paper in a tab of its own: its PDF in the [PDF viewer](artifacts.md#pdf-viewer), where selected
+  text can be highlighted or noted (**Notes** lists them by page, and a note can also be on the paper as a whole).
+  The tab's ⋯ menu copies its BibTeX or `\cite{key}`, edits its details, adds or replaces its PDF and removes it.
+  **+** adds a paper: an arXiv or alphaXiv link, an arXiv id or a DOI fills in the title, authors, year and journal
+  (from arXiv or Crossref), and an arXiv paper's PDF is fetched; or type the details and choose a PDF.
+- **Experiments**: the project's experiments (an `experiments` view, which the app draws itself). An experiment
+  belongs to the project, not to one chat, so every chat in the project can read and change it. It is a page of
+  [canvas](canvas.md) blocks (the question and setup as facts, a table of runs, the results so far) with a status:
+  Planned, Running, Done or Failed. The view lists them, running ones first with a bar for their runs, with a chip
+  for each status to show only those. A click opens one in a tab of its own, where the status is set; the tab's ⋯
+  menu edits its title and question and removes it. **New experiment** makes an empty one, and **Plan one with the
+  agent** starts a message asking the agent to plan one. A table's Status column shows each run's state with its
+  mark (done, running, queued, failed), in canvases too.
 - **Papers**: every LaTeX paper in the project folder (a `.tex` file with `\documentclass`, up to three folders
   deep), newest first.
 
-## The protein workbench (paused)
+The library is kept in `~/.leeway/library`: `library.json` (each paper's details, its BibTeX key and the projects
+that pinned it), `pdfs/<id>.pdf` and `notes/<id>.json` (the person's notes and highlights). The agent reaches it
+with five tools:
 
-The app doesn't offer it for now. What follows is how it works when it is built back in.
+| Tool | Does |
+|---|---|
+| `library_search` | Lists the papers that match words in their details, pinned in this project first. |
+| `library_add` | Adds a paper from an arXiv id or link, an alphaXiv link or a DOI (looked up, with arXiv's PDF), or from details and a PDF in the project folder. A paper already there isn't added twice. Can pin it here. |
+| `library_read` | A paper's details, its BibTeX key, where its PDF is and the person's notes on it. |
+| `library_pin` | Pins a paper in this project, or unpins it. |
+| `library_cite` | BibTeX entries for papers, to put in a paper's `.bib` file. |
 
-It needs nothing but Leeway. Nothing heavy is installed: folding runs on Meta's public ESMFold
-service (ESM Atlas), which takes one sequence of up to 400 residues, needs no multiple sequence alignment and
-usually answers within a minute. Structures come from the RCSB PDB and AlphaFold DB, and protein entries from
-UniProt. Each tool's result says which service it used.
+Set `LEEWAY_ARXIV_URL` or `LEEWAY_CROSSREF_URL` to look papers up somewhere else.
 
-Set `LEEWAY_ESMFOLD_URL`, `LEEWAY_RCSB_URL`, `LEEWAY_AFDB_URL` or `LEEWAY_UNIPROT_URL` to point a tool at another
-server, such as your own ESMFold. For longer sequences, complexes or design work (ColabFold, Boltz, ProteinMPNN,
-RFdiffusion), install those tools yourself and add them as tools or MCP servers; the Structure panel shows any `.pdb`
-or `.cif` file put in `structures/`.
+Experiments are kept in `~/.leeway/projects/<project>/experiments/<id>.json`: the title, question, status, a line on
+how it stands (`note`, such as why it failed), the runs done of how many, when it started and finished, the page's
+blocks, who changed it last (`by`: a chat's session id, or `you`) and the chats that changed it (`chats`). Blocks keep
+the canvas's ids, versions and `by`. The agent reaches them with five tools, in a project's chats only:
+
+| Tool | Does |
+|---|---|
+| `experiment_list` | The project's experiments, each with its status, runs, question and note. Running ones first. |
+| `experiment_create` | Makes one, with its question and blocks (as `canvas_write`); it starts planned. |
+| `experiment_read` | Its status, question, note and an outline of its page, or blocks in full. |
+| `experiment_edit` | Changes its title, question or blocks (with `canvas_edit`'s ops, or all blocks at once). |
+| `experiment_set_status` | Sets its status, and a note and the runs done of how many. |
+
+A plan block isn't allowed on an experiment's page (a plan is one chat's).
+
+## The security workbench
+
+For authorised security testing: web apps and APIs, networks and hosts, and code review (white box). It brings no
+scanning or exploitation tools; the agent works with the tools the session already has, and the workbench keeps it
+inside the engagement the person set up.
+
+Its views:
+
+- **Engagement**: the project's engagement on one page (an `engagement` view, which the app draws itself): its name,
+  client, dates, type and testing window; the targets, each with its kind (web app, API, host, network, code
+  repository or other) and whether it is in scope; the scope in words; the rules of engagement (allowed, not
+  allowed and other rules); the contacts; and the authorisation. **Edit** changes it. Only the person changes it:
+  the agent can read it but has no tool to change it.
+- **Assessments**: the project's assessments (an `assessments` view, which the app draws itself), as a **Table** or
+  as **Coverage**. The table has a row for each assessment: its id, what was assessed and on which target, its
+  status, and its outcome (its findings, worst first). Search and the target and status filters narrow it. A row
+  opens to the file as it was written and its findings, each with its severity, whether it was confirmed, and the
+  assessments it was found and confirmed in; a finding or **Open** opens its file. Coverage is a grid of what was
+  assessed (rows, taken from the files) on which target (columns, the engagement's, out of scope ones shaded), so
+  gaps stand out; a cell opens its row in the table.
+- **Reports**: the project's reports (a `reports` view, which the app draws itself): a flat list beside the open
+  report, or in a narrow panel the list until one is picked. **New report** puts a request in the message box for
+  the agent to write. A report shows its blocks as a page; the bar above it says how many live parts are out of date,
+  and **Update** writes them again from the files.
+- **Vulnerabilities**: the vulnerability database (a `vulns` view, which the app draws itself). Search by product,
+  service or server and version, or by CVE or ExploitDB id, and filter by severity and by whether it's known to be
+  exploited or has a public exploit. In a wide panel the results are a table (product, affected versions, id,
+  severity, known exploited, public exploit); in a narrow one each entry is a short block. An entry opens to its
+  summary, affected versions, fixed version, CISA's word on it, and links to NVD, the advisories, CISA's catalogue,
+  ExploitDB and Metasploit. **Add entry** and **Edit** add or change one by hand. With no search it lists the
+  products with the most entries. The line above the results says when each source was last read; **Update now**
+  reads them again.
+
+The engagement is kept in `~/.leeway/projects/<project>/security/engagement.json`, outside the project folder, with a
+version that goes up on each save; a save made from an older version is refused. The agent reaches it with four
+tools, in a project's chats only:
+
+| Tool | Does |
+|---|---|
+| `engagement_get` | The engagement in full: targets, scope, testing window, rules and contacts. |
+| `target_list` | The targets, all of them or only those in or out of scope. |
+| `scope_check` | Whether each of some targets (host names, URLs, IP addresses or ranges, repositories) is in scope, and why. |
+| `scope_change_draft` | Drafts a request to the person to add or remove targets, with the reason. Changes nothing. |
+
+**Assessments and findings** are Markdown files in the project folder, so chats, the Files panel and Git see them,
+and the person can edit them by hand:
+
+```
+assessments/
+  a-04-api-access-control.md       one file per assessment
+  findings/
+    f-004-invoice-download-skips-ownership-check.md
+```
+
+Each file opens with a few `key: value` lines and is free text after them. An assessment carries `id`, `target`,
+`assessed` (what was assessed) and `status` (planned, in progress, done or any other word). A finding carries `id`,
+`title`, `severity` (critical, high, medium, low or info), `target`, `verified` (confirmed, partly or not
+confirmed) and `found_in` (the assessment that found it), and may carry `confirmed_in` (another assessment that
+confirmed it), `cvss`, `cve` and `evidence` (paths, comma-separated). Both carry `by` (the chat that wrote them) and
+`updated`. Other lines are kept. What the text says is up to the person; the workbench's `assessment` skill says what
+an assessment and a finding need to include (what was done and how, the result, how a finding was found and how it
+was confirmed or why it wasn't), not how to write it.
+
+| Tool | Does |
+|---|---|
+| `assessment_list` | The assessments, filtered by target, status or words in them. |
+| `assessment_get` | One assessment in full, with its findings. |
+| `assessment_write` | Starts an assessment or changes one (target, what was assessed, status, text). |
+| `finding_list` | The findings, filtered by severity, target or whether they were confirmed. |
+| `finding_add` | Records a finding. |
+| `finding_update` | Changes a finding, such as marking it confirmed in a later assessment. |
+
+The three that write are approved like any other file change, by the chat's permission mode. An assessment's or
+finding's target must be in scope; one that isn't is refused.
+
+**Reports** are pages of canvas blocks (the same blocks as a chat's canvas) kept as `reports/<name>.canvas` in the
+project folder. There are no report kinds and no template: one report can cover the whole engagement, another one
+team's findings, another an interim update. The workbench's `report` skill says what a report needs to include (the
+scope and rules, what was done, each finding's severity, impact and fix, how it was found and confirmed or why it
+wasn't, the evidence and assessments behind it, and a plain summary), not how to lay it out.
+
+A block can be a **live part**, given as `{"type": "live", "part": ...}`, which the workbench turns into an ordinary
+block drawn from the engagement and the assessment files:
+
+| Part | Shows |
+|---|---|
+| `counts` | Findings by severity, and how many are confirmed (a facts block; the app draws it as cards). |
+| `findings` | A table of findings: id, title, severity, target, verified, the assessments behind it. |
+| `assessments` | A table of assessments: id, target, what was assessed, status, findings. |
+| `finding` | One finding (`finding`: its id) in full: severity, target, verified, CVSS and CVE, the assessments it was found and confirmed in, its text and evidence. |
+| `engagement` | The engagement's name, client, dates, type, testing window, targets in and out of scope, and rules. |
+
+`counts`, `findings` and `assessments` take a `target` to show only that target's. The file notes which blocks are
+live; a live block someone changes by hand stops being live. When the files change, the live parts that no longer
+match are out of date until they are refreshed (by `report_refresh` or the panel's **Update**), which leaves every
+other block as it is, so two reports that pull in the same finding both show a fix to it.
+
+| Tool | Does |
+|---|---|
+| `report_list` | The reports: id, title, blocks and live parts, version, file. |
+| `report_get` | One report as an outline (each live part with what it shows and whether it is out of date), or blocks in full. |
+| `report_write` | Makes a report, or changes one: its title, all its blocks, or some with canvas edit ops. |
+| `report_refresh` | Brings a report's live parts up to date with the files. |
+
+The two that write are approved like any other file change.
+
+**The vulnerability database** lists known vulnerabilities and the public exploits that exist for them, the way
+ExploitDB's or Metasploit's index does. It is shared by every security project and kept in Leeway's home folder:
+
+```
+~/.leeway/security/vulndb/
+  nvd/2024.jsonl      NVD's CVEs, a compact entry a line, by the year in the CVE id
+  index.json          product (vendor:product) to CVE ids
+  kev.json            CISA's Known Exploited Vulnerabilities list
+  exploitdb.json      ExploitDB's index: exploit ids, titles and the CVEs they name
+  mine/<id>.json      entries added by hand, and changes to NVD's
+  status.json         when each source was last read
+```
+
+It is filled from three public feeds: NVD's JSON feeds for CVEs (every year the first time and after a week away,
+otherwise only the last eight days' changes), CISA's known exploited list, and ExploitDB's index. **Update now** reads
+them in the background; opening the panel reads them again when the last update was more than a day ago. One source
+failing leaves the others as they were. Reading the feeds touches no target. The addresses can be changed with
+`LEEWAY_NVD_FEEDS_URL`, `LEEWAY_KEV_URL` and `LEEWAY_EXPLOITDB_URL`.
+
+An entry holds the products and affected version ranges with the fixed version, the CVE (or an `EDB-` id for an
+exploit with no CVE, or a `V-` id for an entry added by hand with neither), severity and CVSS, a summary, whether it's
+on CISA's list, pointers to public exploits (ExploitDB ids and Metasploit module names), advisory links, notes, and
+when it was last checked by hand. It stores pointers to public sources only: no exploit code or payloads, and a
+change whose text looks like code is refused. It runs nothing. A change to an NVD entry is kept beside it, so the next
+update doesn't undo it. Versions compare the way people read them (1.10 after 1.9, 3.0rc1 before 3.0, 8.2p1 after
+8.2). The workbench's `vulnerabilities` skill says what an entry needs to include and how to use the database during
+an assessment.
+
+| Tool | Does |
+|---|---|
+| `vuln_search` | Entries by product and version, CVE or ExploitDB id, severity, known exploited, public exploit. |
+| `vuln_get` | One entry in full. |
+| `vuln_add` | Adds an entry. |
+| `vuln_update` | Changes an entry: versions, severity, references, exploit pointers, notes. Marks it checked. |
+
+The two that write are approved like any other change.
+
+**The scope check.** Before a shell command, a browser tool, an MCP tool or a web fetch runs, Leeway reads the host
+names, URLs, IPv4 addresses and ranges in its arguments and checks them against the engagement. The call is stopped,
+before it runs and with no Allow card, in every permission mode including Approve all, when it names:
+
+- a target marked out of scope, or an address range that overlaps one;
+- an IP address that no in-scope target covers (loopback and `0.0.0.0` aside);
+- a host in one of the client's domains (taken from the in-scope host targets) that isn't an in-scope target.
+
+Other sites, such as public references, pass. A shell command that touches the engagement file is stopped too. The
+chat shows a stopped call as **stopped**, with the reason, and the model is told not to try another way and that the
+person adds targets on the Engagement panel. If the engagement can't be read, every checked call is stopped. The
+testing window and the rules of engagement are given to the agent to follow; Leeway doesn't enforce them. IPv6
+addresses are not checked yet.
+
+**The sandbox's network.** With the sandbox on in Settings, a Security project's commands reach only its in-scope
+targets: host names (and every host under a `*.` target), IPv4 addresses and ranges. Out-of-scope targets are kept
+out, even inside an in-scope range, and repository targets add no sites. The project page's **Network** row shows the
+lists; it can turn the network off, or add sites of its own (a package registry, say) beside the targets, but it
+can't open the network wider or let an out-of-scope target back in. If the engagement can't be read, the network is
+off. Like any allowed-sites network, this covers HTTP and HTTPS through Leeway's proxy; ssh and raw connections reach
+nothing.
 
 ## The command line
 
@@ -415,7 +678,7 @@ leeway workbench uninstall research
 `leeway --project NAME` sessions get the project's workbench: its tools, skills, instructions and MCP servers.
 Sessions without a project get none. Panels are only in the apps.
 
-The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-research`.
+The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-research -p leeway-workbench-security`.
 
 ## Not yet
 
@@ -423,3 +686,5 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.
 - A catalogue to install workbenches from, beyond the bundled ones and local folders.
+- More sources for the vulnerability database (such as GitHub's advisory database and vendor advisories), and
+  importing another tool's export into it.

@@ -3,13 +3,24 @@
 //! * MCP server: alphaXiv (`https://api.alphaxiv.org/mcp/v1`), reached with an API key the person enters once under
 //!   Settings > Research (`leeway mcp login alphaxiv` still signs in instead). Its tools reach the model as
 //!   `alphaxiv__...`.
-//! * Panels: Library, Experiments and Papers (the `.tex` papers in the working folder).
+//! * Panels: Library (the person's papers, one library for all projects, drawn by the app; see [`library`]),
+//!   Experiments (the project's experiments, drawn by the app; see [`experiments`]) and Papers (the `.tex` papers in
+//!   the working folder).
+//! * Tools: `library_search`, `library_add`, `library_read`, `library_pin` and `library_cite` (see [`tools`]), and
+//!   `experiment_list`, `experiment_create`, `experiment_read`, `experiment_edit` and `experiment_set_status` (see
+//!   [`experiments`]).
 //!
 //! alphaXiv's `publish_paper` is left out: it posts a paper in public. The server's address can be changed with
 //! `LEEWAY_ALPHAXIV_URL`.
 
+pub mod experiments;
+pub mod library;
+pub mod tools;
+
+use leeway_core::tool::Tool;
 use leeway_workbench::view::{Action, Item, List};
 use leeway_workbench::{About, Panel, PanelContext, View, ViewKind, Workbench};
+use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -66,8 +77,8 @@ impl Workbench for Research {
                 "Find and read papers with alphaXiv, keep a library of them, track experiments and write papers, \
                  beside the chat.",
             )
-            .version("0.1.0")
-            .network(&["api.alphaxiv.org"])
+            .version("0.3.0")
+            .network(&["api.alphaxiv.org", "export.arxiv.org", "arxiv.org", "api.crossref.org"])
             .starters(&[
                 "Find the most cited recent papers on ",
                 "Read this paper and tell me how they measured their results: ",
@@ -77,10 +88,16 @@ impl Workbench for Research {
 
     fn panels(&self) -> Vec<Panel> {
         vec![
-            Panel::new("library", "Library", ViewKind::List),
-            Panel::new("experiments", "Experiments", ViewKind::List),
+            Panel::new("library", "Library", ViewKind::Library),
+            Panel::new("experiments", "Experiments", ViewKind::Experiments),
             Panel::new("papers", "Papers", ViewKind::List),
         ]
+    }
+
+    fn tools(&self) -> Vec<Arc<dyn Tool>> {
+        let mut all = tools::all();
+        all.extend(experiments::tools());
+        all
     }
 
     fn files(&self) -> Vec<(&'static str, &'static str)> {
@@ -92,8 +109,6 @@ impl Workbench for Research {
 
     fn panel(&self, id: &str, ctx: &PanelContext) -> Result<View, String> {
         match id {
-            "library" => Ok(library_panel().into()),
-            "experiments" => Ok(experiments_panel().into()),
             "papers" => Ok(papers_panel(ctx.workdir).into()),
             _ => Err(format!("Research has no panel {id:?}")),
         }
@@ -103,27 +118,6 @@ impl Workbench for Research {
         let mut m = Map::new();
         m.insert("alphaxiv".into(), json!({"title": "alphaXiv", "url": alphaxiv_url(), "tools": ALPHAXIV_TOOLS, "api_key_url": ALPHAXIV_KEY_DOCS}));
         m
-    }
-}
-
-/// The Library panel. Papers are kept here from the next version on; for now it offers the searches.
-pub fn library_panel() -> List {
-    List {
-        empty: Some("Papers you add show here.".into()),
-        actions: vec![
-            Action::prompt("Find papers", "Find the most relevant recent papers on "),
-            Action::prompt("What's new", "What's new on alphaXiv this week in my area?"),
-        ],
-        ..List::default()
-    }
-}
-
-/// The Experiments panel. Experiments are kept here from a later version on.
-pub fn experiments_panel() -> List {
-    List {
-        empty: Some("Experiments you run show here, with their status.".into()),
-        actions: vec![Action::prompt("Plan an experiment", "Help me plan an experiment to test ")],
-        ..List::default()
     }
 }
 
@@ -256,10 +250,15 @@ mod tests {
     #[test]
     fn empty_panels_say_what_goes_there() {
         let d = tempfile::tempdir().unwrap();
-        for id in ["library", "experiments", "papers"] {
-            let ctx = PanelContext { workdir: d.path(), session_dir: None, dir: d.path() };
-            let v = serde_json::to_value(Research.panel(id, &ctx).unwrap()).unwrap();
-            assert!(v["items"].as_array().unwrap().is_empty() && v["empty"].is_string(), "{id}");
-        }
+        let ctx = PanelContext { workdir: d.path(), session_dir: None, dir: d.path() };
+        let v = serde_json::to_value(Research.panel("papers", &ctx).unwrap()).unwrap();
+        assert!(v["items"].as_array().unwrap().is_empty() && v["empty"].is_string());
+    }
+
+    #[test]
+    fn tool_names_are_unique() {
+        let names: Vec<String> = Research.tools().iter().map(|t| t.spec().name).collect();
+        let set: std::collections::HashSet<&String> = names.iter().collect();
+        assert_eq!((names.len(), set.len()), (10, 10));
     }
 }

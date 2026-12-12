@@ -38,6 +38,8 @@ pub struct Registry {
     providers: BTreeMap<String, Arc<dyn ProviderFactory>>,
     context_managers: Vec<Arc<dyn ContextManager>>,
     environments: Vec<Arc<dyn Environment>>,
+    /// What narrows the network of a project's commands (see [`crate::sandbox::NetLimit`]).
+    net_limits: Vec<Arc<dyn crate::sandbox::NetLimit>>,
     evaluators: Vec<Arc<dyn Evaluator>>,
     installed: Vec<String>,
     /// Instruction files from plugins: `(plugin, path)`, sent at the start of a session.
@@ -162,6 +164,12 @@ impl Registry {
         self
     }
 
+    /// Narrow the network of the session's commands when the sandbox is on (see [`crate::sandbox::effective`]).
+    pub fn add_net_limit(&mut self, l: Arc<dyn crate::sandbox::NetLimit>) -> &mut Self {
+        self.net_limits.push(l);
+        self
+    }
+
     pub fn add_evaluator(&mut self, e: Arc<dyn Evaluator>) -> &mut Self {
         self.evaluators.push(e);
         self
@@ -195,6 +203,9 @@ impl Registry {
     }
     pub fn environments(&self) -> &[Arc<dyn Environment>] {
         &self.environments
+    }
+    pub fn net_limits(&self) -> &[Arc<dyn crate::sandbox::NetLimit>] {
+        &self.net_limits
     }
     pub fn evaluators(&self) -> &[Arc<dyn Evaluator>] {
         &self.evaluators

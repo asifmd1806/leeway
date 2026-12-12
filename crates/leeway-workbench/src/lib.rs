@@ -1,8 +1,8 @@
-//! Workbenches: everything Leeway needs for one kind of work (coding, protein design, security, ...): tools, skills,
+//! Workbenches: everything Leeway needs for one kind of work (coding, research, security, ...): tools, skills,
 //! instructions for the model, and panels beside the chat that show the workbench's own data.
 //!
 //! A workbench is a type that implements [`Workbench`]. The ones that ship with Leeway are crates of their own
-//! (`workbenches/dev`, `workbenches/protein`) that the app lists in its catalog; a folder with a `plugin.json` that
+//! (`workbenches/dev`, `workbenches/research`) that the app lists in its catalog; a folder with a `plugin.json` that
 //! has a `workbench` object is one too, through [`folder::FolderWorkbench`].
 //!
 //! ```ignore
@@ -85,8 +85,17 @@ pub trait Workbench: Send + Sync {
         for t in self.tools() {
             registry.add_tool(t);
         }
+        if let Some(l) = self.net_limit() {
+            registry.add_net_limit(l);
+        }
         add_files(registry, &self.about().name, dir);
         Ok(())
+    }
+
+    /// What narrows the network of its projects' commands when the sandbox is on, if anything. The project page
+    /// shows the sites it allows.
+    fn net_limit(&self) -> Option<Arc<dyn leeway_core::sandbox::NetLimit>> {
+        None
     }
 
     /// MCP servers to start for sessions that use it, as in config.json's `mcp_servers`.

@@ -1,7 +1,7 @@
 //! Workbenches through the backend the windows share: Settings installs one that ships with Leeway, a project picks
 //! it and its new sessions get it (its tools, its instructions, its panels and its MCP servers), a session without a
 //! project gets none, a panel runs with the session's folders, a workbench's own settings sign in to its MCP server or
-//! keep an API key, a paused workbench is neither offered nor used, and uninstalling leaves later sessions without it.
+//! keep an API key, a removed workbench is neither offered nor used, and uninstalling leaves later sessions without it.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;
@@ -51,7 +51,7 @@ fn install_use_narrow_and_uninstall() {
     std::env::set_var("NO_PROXY", "127.0.0.1,localhost");
     std::env::set_var("no_proxy", "127.0.0.1,localhost");
 
-    // Protein is paused: a copy installed before is left on disk and not used.
+    // Protein was removed: a copy installed before is left on disk and not used.
     std::fs::create_dir_all(home.join("workbenches/protein")).unwrap();
     std::fs::write(home.join("workbenches/protein/workbench.json"), r#"{"name":"protein","version":"0.2.0"}"#).unwrap();
 
@@ -78,11 +78,11 @@ fn install_use_narrow_and_uninstall() {
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
 
-    // Settings lists the two that ship, neither installed; Protein isn't offered, and its old folder is no error.
+    // Settings lists the three that ship, none installed; Protein isn't offered, and its old folder is no error.
     let list = call("list_workbenches", json!({})).unwrap();
     let rows = list["workbenches"].as_array().unwrap();
     let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["dev", "research"]);
+    assert_eq!(names, ["dev", "research", "security"]);
     assert!(rows.iter().all(|r| r["installed"] == false && r["bundled"] == true));
     assert_eq!(list["errors"], json!([]));
     let research = rows.iter().find(|r| r["name"] == "research").unwrap();
@@ -105,7 +105,7 @@ fn install_use_narrow_and_uninstall() {
     assert!(call("install_workbench", json!({"name": "chemistry"})).unwrap_err().contains("no workbench named"));
     assert!(call("install_workbench", json!({})).is_err());
     let list = call("list_workbenches", json!({})).unwrap();
-    assert!(list["workbenches"].as_array().unwrap().iter().all(|r| r["installed"] == true && r["update"] == false));
+    assert!(list["workbenches"].as_array().unwrap().iter().filter(|r| r["name"] != "security").all(|r| r["installed"] == true && r["update"] == false));
     // Installing writes the skills and instructions the session reads; the code is in Leeway itself.
     assert!(home.join("workbenches/dev/INSTRUCTIONS.md").is_file());
     assert!(home.join("workbenches/dev/skills/fix-failing-tests/SKILL.md").is_file());
@@ -174,8 +174,13 @@ fn install_use_narrow_and_uninstall() {
     assert_eq!(wbs[0]["mcp_servers"], json!(["alphaxiv"]), "{wbs}");
     let papers = call("workbench_panel", json!({"workbench": "research", "panel": "papers"})).unwrap();
     assert_eq!(papers["items"][0]["title"], "Open models on one GPU", "{papers}");
-    let library = call("workbench_panel", json!({"workbench": "research", "panel": "library"})).unwrap();
-    assert_eq!(library["items"], json!([]), "{library}");
+    // The Library is drawn by the app from its own library command.
+    let panels = wbs[0]["panels"].as_array().unwrap();
+    assert!(panels.iter().any(|p| p["id"] == "library" && p["view"] == "library"), "{wbs}");
+    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "library"})).unwrap_err().contains("the app fills"));
+    // So are the Experiments.
+    assert!(panels.iter().any(|p| p["id"] == "experiments" && p["view"] == "experiments"), "{wbs}");
+    assert!(call("workbench_panel", json!({"workbench": "research", "panel": "experiments"})).unwrap_err().contains("the app fills"));
     let mcp = call("project_mcp", json!({"action": "list", "args": {"project": r["id"]}})).unwrap();
     let ax = mcp.as_array().unwrap().iter().find(|m| m["name"] == "alphaxiv").cloned().unwrap();
     assert_eq!(ax["from"], "workbench:research", "{mcp}");
@@ -206,6 +211,10 @@ fn install_use_narrow_and_uninstall() {
     let bare = call("create_project", json!({"name": "Lab plain", "workdir": folder})).unwrap();
     assert!(bare.get("workbench").is_none() || bare["workbench"].is_null(), "{bare}");
     assert_eq!(call("new_session", json!({"workdir": "", "project": "lab plain"})).unwrap()["workbenches"], json!([]));
+
+    // A project made with Protein before it was removed opens without a workbench, though its old folder is still there.
+    call("create_project", json!({"name": "Lab protein", "workdir": folder, "workbench": "protein"})).unwrap();
+    assert_eq!(call("new_session", json!({"workdir": "", "project": "lab protein"})).unwrap()["workbenches"], json!([]));
 
     // Uninstalled: new sessions go without it, and Settings offers it again.
     call("uninstall_workbench", json!({"name": "dev"})).unwrap();

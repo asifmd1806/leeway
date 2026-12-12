@@ -205,7 +205,12 @@ const RUN_STATE: Record<string, State> = { done: "done", passed: "pass", pass: "
 function Cell({ text, status }: { text: string; status: boolean }) {
   const state = status ? RUN_STATE[text.trim().toLowerCase()] : undefined;
   // A short value with no spaces (a number, a rate like 1e-4, an id) stays on one line; the table scrolls instead.
-  if (!state) return text.length <= 24 && !/\s/.test(text) ? <span className="whitespace-nowrap">{text}</span> : <>{text}</>;
+  if (!state) {
+    if (text.length <= 24 && !/\s/.test(text)) return <span className="whitespace-nowrap">{text}</span>;
+    // Longer text keeps a fair width and at most two lines; the whole of it is in the tooltip.
+    if (text.length > 24) return <span className="line-clamp-2 min-w-[9rem]" title={text}>{text}</span>;
+    return <>{text}</>;
+  }
   return (
     <span className="inline-flex items-start gap-1.5 whitespace-nowrap [&>span]:mt-[2px] [&>span>svg]:size-3.5">
       <StateIcon state={state} />
@@ -221,7 +226,7 @@ function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
       <table>
         {!!columns.length && (
           <thead>
-            <tr>{columns.map((c, i) => <th key={i}>{c}</th>)}</tr>
+            <tr>{columns.map((c, i) => <th key={i} className="whitespace-nowrap">{c}</th>)}</tr>
           </thead>
         )}
         <tbody>

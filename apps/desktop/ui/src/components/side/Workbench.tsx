@@ -221,7 +221,7 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
       role="tablist"
       aria-label="Open views"
       className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-      // Tabs keep their names whole and the row scrolls when they don't fit; a mouse wheel scrolls it sideways.
+      // The row scrolls when the tabs don't fit even shortened; a mouse wheel scrolls it sideways.
       onWheel={(e) => {
         const el = e.currentTarget;
         if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
@@ -244,8 +244,10 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
               onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
               className={cn(
-                "group/tab relative flex h-7 max-w-[160px] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
-                on ? "bg-surface-2 pr-1 text-text" : look.dirty ? "pr-1" : "pr-2",
+                "group/tab relative flex h-7 max-w-[160px] cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+                // The shown tab keeps its name whole; the others give way first, down to a few letters and an
+                // ellipsis, before the row has to scroll.
+                on ? "shrink-0 bg-surface-2 pr-1 text-text" : cn("min-w-[84px] shrink", look.dirty ? "pr-1" : "pr-2"),
               )}
             >
               {look.icon}

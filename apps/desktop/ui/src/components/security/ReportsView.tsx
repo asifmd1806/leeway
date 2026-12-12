@@ -16,8 +16,8 @@ import { loadReport, loadReports, updateReport, useRep, type Report, type Report
 import { toast } from "@/store/toast";
 import { Dot, Severity, Verified } from "./AssessmentsView";
 
-// The width at which the list and the open report sit side by side.
-const WIDE = "@[680px]/rp";
+// From 680px wide the list and the open report sit side by side (the class names are written out whole so the
+// stylesheet has them).
 
 export function ReportsView() {
   const list = useRep((s) => s.list);
@@ -49,8 +49,8 @@ export function ReportsView() {
   const shown = picked || list[0];
   return (
     <div className="@container/rp h-full min-h-0">
-      <div className={cn("grid h-full min-h-0 grid-cols-1", `${WIDE}:grid-cols-[208px_minmax(0,1fr)]`)}>
-        <nav aria-label="Reports" className={cn("min-h-0 flex-col overflow-y-auto border-border bg-side px-2 pb-3 pt-3", `${WIDE}:border-r`, picked ? `hidden ${WIDE}:flex` : "flex")}>
+      <div className={"grid h-full min-h-0 grid-cols-1 @[680px]/rp:grid-cols-[208px_minmax(0,1fr)]"}>
+        <nav aria-label="Reports" className={cn("min-h-0 flex-col overflow-y-auto border-border bg-side px-2 pb-3 pt-3 @[680px]/rp:border-r", picked ? "hidden @[680px]/rp:flex" : "flex")}>
           <div className="mb-1.5 flex items-center gap-1 pl-2">
             <Caption className="flex-1">Reports</Caption>
             <Tip label="New report">
@@ -71,7 +71,7 @@ export function ReportsView() {
             <Plus /> New report
           </button>
         </nav>
-        <div className={cn("min-h-0 min-w-0 flex-col", picked ? "flex" : `hidden ${WIDE}:flex`)}>
+        <div className={cn("min-h-0 min-w-0 flex-col", picked ? "flex" : "hidden @[680px]/rp:flex")}>
           <Page brief={shown} onBack={() => setSel(null)} />
         </div>
       </div>
@@ -133,7 +133,7 @@ function Page({ brief, onBack }: { brief: ReportBrief; onBack: () => void }) {
     <>
       <div className="@container/bar flex items-center gap-2 border-b border-border bg-surface px-3 py-1.5 text-[12.5px] text-text-2">
         <Tip label="All reports">
-          <Button variant="ghost" size="act" aria-label="All reports" className={`${WIDE}:hidden`} onClick={onBack}>
+          <Button variant="ghost" size="act" aria-label="All reports" className="@[680px]/rp:hidden" onClick={onBack}>
             <ArrowLeft />
           </Button>
         </Tip>

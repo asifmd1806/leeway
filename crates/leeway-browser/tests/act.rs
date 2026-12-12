@@ -147,7 +147,8 @@ fn acting_in_a_real_chrome() {
     let pic = b.preview(&tab, Some(&send)).unwrap();
     assert!(pic["data"].as_str().unwrap().len() > 100 && pic["box"]["w"].as_f64().unwrap() > 10.0, "{pic}");
     b.emulate(&tab, Some(leeway_browser::browser::Emulation::phone()), Some("dark")).unwrap();
-    assert_eq!(b.eval(&tab, "innerWidth").unwrap(), json!(390));
+    // A page with no viewport tag lays out at 980 px on a phone, as on a real one; the screen is the phone's.
+    assert_eq!(b.eval(&tab, "screen.width").unwrap(), json!(390));
     assert_eq!(b.eval(&tab, "matchMedia('(prefers-color-scheme: dark)').matches").unwrap(), json!(true));
     b.emulate(&tab, None, Some("auto")).unwrap();
 

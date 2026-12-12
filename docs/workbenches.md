@@ -22,7 +22,7 @@ the title bar opens it. The session's activity is a drawer over the chat instead
 Leeway ships three workbenches:
 
 - **Dev**: what changed in the repository (the uncommitted changes, all the changes against the base branch, or two
-  sides compared) and the project's test runs. Views: Changes and Tests. See [The side panel](#the-side-panel) and
+  sides compared), and a `run_tests` tool for the agent. View: Changes. See [The side panel](#the-side-panel) and
   [Reviewing changes](#reviewing-changes).
 - **Research**: finding, reading and writing papers, with the [alphaXiv](https://www.alphaxiv.org) MCP server.
   Views: Library, Experiments and Papers (the LaTeX papers in the project folder). See
@@ -42,7 +42,7 @@ The panel on the right of a session shows views as tabs in its bar. Nothing is o
 in the bar, or with the strip of icons down the panel's right edge, one per view. Both list the app's two views first,
 **Files** (see [Files](#files)) and **Terminal** (see [Terminals](#terminals)), which every session has, then after
 a line the views of the session's workbench, if it has one. A chat with no project, or a session in a project that
-picks no workbench, has Files and Terminal only. A view such as Files, Changes, Tests or Structure opens once; pressing
+picks no workbench, has Files and Terminal only. A view such as Files, Changes or Library opens once; pressing
 it again shows its tab. Some views open more tabs of their own: each file opened from **Files** gets a
 tab with an editor, and each terminal is a tab (**+ > New
 terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open

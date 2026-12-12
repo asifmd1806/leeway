@@ -1,11 +1,15 @@
 // Markdown for replies, reasoning, bookmarks and workbench panels, rendered as React elements: nothing the model or a
 // tool writes becomes markup. Links are shown, not followed: a click copies the address, so text from the model can't
-// move the window. Code is highlighted in the monochrome scheme (keywords bold, comments italic, strings and numbers a
+// move the window. Pictures (`![alt](path)`), and recordings and videos written the same way, show in place when they
+// are files in the open session's folders and the Markdown says where it is (MarkdownFiles); pictures from the web
+// are never fetched, since an address can carry what the agent read to someone else's server. Code is highlighted in the monochrome scheme (keywords bold, comments italic, strings and numbers a
 // step lighter), colored by the palette picked in Settings > Appearance > Code.
 
-import { memo, useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { createContext, memo, useContext, useState, type ReactNode } from "react";
+import { Check, Copy, Image as ImageIcon } from "lucide-react";
 import { copyText } from "./format";
+import { isAbsolute, joinPath, mediaKind, type MediaKind } from "./media";
+import { fileMediaUrl } from "./transport";
 import { toast } from "../store/toast";
 
 const KEYWORDS = new Set(
@@ -123,6 +127,67 @@ function Link({ text, href }: { text: string; href: string }) {
   );
 }
 
+// Where the Markdown is, for the files it shows: a folder of the open session (`root`, and `dir` inside it, "" for
+// the folder itself), or an absolute folder (`dir`), which has to be inside one of the session's folders. `open`
+// opens a picture the person clicks, in a tab of the side panel.
+export interface MdFiles {
+  root: number;
+  dir: string;
+  open?: (root: number | "abs", path: string) => void;
+}
+export const MarkdownFiles = createContext<MdFiles | null>(null);
+
+type Target = { url: string; kind: MediaKind; root?: number | "abs"; path?: string } | { web: string } | null;
+
+function target(src: string, files: MdFiles | null): Target {
+  src = src.trim();
+  if (/^data:image\//i.test(src)) return { url: src, kind: "image" };
+  if (/^https?:/i.test(src)) return { web: src };
+  let path = src.replace(/^file:\/\/(localhost)?/i, "");
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) return null;
+  path = path.replace(/[?#].*$/, "");
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // kept as written
+  }
+  if (!files || !path) return null;
+  const full = joinPath(files.dir, path);
+  if (full == null) return null;
+  const root = isAbsolute(full) ? ("abs" as const) : files.root;
+  return { url: fileMediaUrl(root, full), kind: mediaKind(full) || "image", root, path: full };
+}
+
+// A picture, recording or video in Markdown; where it can't be shown, its name and where it is.
+function MdMedia({ alt, src }: { alt: string; src: string }) {
+  const files = useContext(MarkdownFiles);
+  const [failed, setFailed] = useState(false);
+  const t = target(src, files);
+  const name = src.split(/[\\/]/).pop() || src;
+  if (!t || failed || "web" in t) {
+    return (
+      <span className="md-media-missing" title={src}>
+        <ImageIcon aria-hidden />
+        {t && "web" in t ? <Link text={alt || name} href={t.web} /> : <span>{alt || name}</span>}
+      </span>
+    );
+  }
+  if (t.kind === "video") return <video className="md-video" src={t.url} controls preload="metadata" aria-label={alt || name} onError={() => setFailed(true)} />;
+  if (t.kind === "audio") return <audio className="md-audio" src={t.url} controls preload="metadata" aria-label={alt || name} onError={() => setFailed(true)} />;
+  const open = t.path && t.root != null && files?.open ? () => files.open!(t.root!, t.path!) : undefined;
+  return (
+    <img
+      className={open ? "md-img md-img-open" : "md-img"}
+      src={t.url}
+      alt={alt}
+      title={alt || undefined}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      onClick={open}
+    />
+  );
+}
+
 const INLINE = new RegExp(
   [
     String.raw`(\x60+)([^\x60]|[\s\S]*?[^\x60])\1(?!\x60)`, //            1, 2: code
@@ -133,6 +198,7 @@ const INLINE = new RegExp(
     String.raw`\*(?=[^\s*])([^*\n]+?)\*(?![\w*])`, //                    8: italic
     String.raw`_(?=[^\s_])([^_\n]+?)_(?![\w_])`, //                      9: italic
     String.raw`(https?:\/\/[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"])`, //     10: bare address
+    String.raw`!\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"]*")?\)`, // 11, 12/13: picture
   ].join("|"),
   "g",
 );
@@ -160,6 +226,7 @@ function inline(text: string): ReactNode[] {
     else if (m[8] !== undefined) out.push(<em key={key}>{inline(m[8])}</em>);
     else if (m[9] !== undefined) out.push(<em key={key}>{inline(m[9])}</em>);
     else if (m[10] !== undefined) out.push(<Link key={key} text={m[10]} href={m[10]} />);
+    else if (m[11] !== undefined) out.push(<MdMedia key={key} alt={m[11]} src={m[12] ?? m[13]} />);
     last = re.lastIndex;
   }
   if (last < text.length) out.push(text.slice(last));

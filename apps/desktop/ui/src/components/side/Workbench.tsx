@@ -1,4 +1,4 @@
-import { Atom, Beaker, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
+import { Atom, Beaker, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -11,6 +11,7 @@ import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
+import { mediaKind } from "@/lib/media";
 import type { PanelInfo } from "@/lib/types";
 import { fillInput } from "@/store/app";
 import { useUi } from "@/store/ui";
@@ -37,7 +38,7 @@ import {
 import { ReviewBar } from "@/components/review/ReviewBar";
 import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
-import { FilesView, FileView } from "./files/FilesView";
+import { DocPreview, FilesView, FileView } from "./files/FilesView";
 import { ArtifactsView, ArtifactView, kindIcon } from "./Artifacts";
 import { SchedulesView } from "./Schedules";
 import { PanelFrame } from "./SidePanel";
@@ -120,7 +121,9 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
       return { icon: viewIcon(t.view.view, t.view.panel), label: t.view.title, tip: viewTip(t.view) };
     case "file": {
       const name = t.doc.path.split("/").pop() || t.doc.path;
-      return { icon: /\.(md|markdown|txt)$/i.test(name) ? <FileText /> : <File />, label: name, tip: t.doc.path, dirty: isDirty(t.doc) };
+      const kind = mediaKind(name);
+      const icon = kind === "image" ? <FileImage /> : kind === "audio" ? <FileAudio /> : kind === "video" ? <FileVideoCamera /> : /\.(md|markdown|txt)$/i.test(name) ? <FileText /> : <File />;
+      return { icon, label: name, tip: t.doc.path, dirty: isDirty(t.doc) };
     }
     case "terminal":
       return {
@@ -384,8 +387,8 @@ function TabBody({ tab }: { tab: Tab }) {
       return <FileDiffTab path={tab.path} />;
     case "preview":
       return (
-        <div className="h-full overflow-auto px-4 py-3 font-chat text-chat leading-[var(--leading)]">
-          <Markdown text={tab.doc.draft} />
+        <div className={/\.svg$/i.test(tab.doc.path) ? "h-full overflow-auto" : "h-full overflow-auto px-4 py-3 font-chat text-chat leading-[var(--leading)]"}>
+          <DocPreview doc={tab.doc} />
         </div>
       );
     case "terminal":

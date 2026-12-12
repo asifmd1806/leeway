@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CopyButton, OpenFolderButton } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { parentDir } from "@/lib/format";
-import { Markdown } from "@/lib/markdown";
+import { Markdown, MarkdownFiles } from "@/lib/markdown";
 import { invoke } from "@/lib/transport";
 import { refreshActivity } from "@/store/app";
 import { toast } from "@/store/toast";
@@ -182,7 +182,9 @@ function Body({ file }: { file: OpenFile }) {
             <p className="m-0 text-[13px] text-text-3">This file is empty.</p>
           ) : isMarkdown(file.name) ? (
             <div className="font-chat text-chat leading-[var(--leading)]">
-              <Markdown text={text} />
+              <MarkdownFiles.Provider value={{ root: 0, dir: parentDir(file.path) }}>
+                <Markdown text={text} />
+              </MarkdownFiles.Provider>
             </div>
           ) : (
             <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">{text}</pre>

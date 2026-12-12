@@ -7,10 +7,11 @@ import { Reveal } from "@/components/ui/reveal";
 import { RANK } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
-import { Markdown, PlainText } from "@/lib/markdown";
+import { Markdown, MarkdownFiles, PlainText, type MdFiles } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
 import { answerApproval, editInFork, editInPlace, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
 import { useThreads } from "@/store/threads";
+import { openMediaTab } from "@/store/workbench";
 import { toast } from "@/store/toast";
 import { useFollow } from "./follow";
 import { PlanCard, PlanMeter } from "./Plan";
@@ -82,6 +83,10 @@ export function EmptyChat() {
     </div>
   );
 }
+
+// Pictures in replies are files of the session's working folder, by a path from it or an absolute one; a click opens
+// one in the side panel.
+const CHAT_FILES: MdFiles = { root: 0, dir: "", open: (root, path) => void openMediaTab(root, path) };
 
 export function Transcript() {
   const worker = useApp((s) => s.worker);
@@ -160,6 +165,7 @@ export function Transcript() {
         {...follow.props}
         className="flex flex-1 flex-col gap-[18px] overflow-y-auto px-6 pb-3 pt-7 font-chat text-chat leading-[var(--leading)] [&>*]:w-full [&>*]:max-w-[calc(var(--measure)*var(--size-chat))] [&>*]:self-center"
       >
+        <MarkdownFiles.Provider value={CHAT_FILES}>
         {blocks.map((b) =>
           b.kind === "group" ? (
             <div key={`g${b.id}`} className={cn(b.id > floor && "enter")}>
@@ -171,6 +177,7 @@ export function Transcript() {
             </div>
           ),
         )}
+        </MarkdownFiles.Provider>
         {waiting && <div className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
       </div>
     </div>

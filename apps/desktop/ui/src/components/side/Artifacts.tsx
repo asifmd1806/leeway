@@ -13,8 +13,9 @@ import { CAN_OPEN_FOLDERS, mediaUrl } from "@/lib/transport";
 import type { Artifact, ArtifactKind, ProjectArtifact } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
 import { artifactLine, artifactText, isTextArtifact, openArtifactOutside, refreshOthers, removeArtifact, useArt } from "@/store/artifacts";
-import { Markdown } from "@/lib/markdown";
-import { openArtifactTab } from "@/store/workbench";
+import { Markdown, MarkdownFiles } from "@/lib/markdown";
+import { parentDir } from "@/lib/format";
+import { openArtifactTab, openMediaTab } from "@/store/workbench";
 import { PdfView } from "@/components/pdf/PdfView";
 import { CanvasBody } from "./Canvas";
 
@@ -312,7 +313,9 @@ function TextBody({ a, session, onFail }: { a: Artifact; session: string; onFail
         </div>
       ) : md ? (
         <div className="mx-auto max-w-[760px] font-chat text-[14px] leading-[1.6]">
-          <Markdown text={got.text} />
+          <MarkdownFiles.Provider value={{ root: 0, dir: parentDir(a.source), open: (root, path) => void openMediaTab(root, path) }}>
+            <Markdown text={got.text} />
+          </MarkdownFiles.Provider>
         </div>
       ) : (
         <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px] leading-[1.55] text-text [overflow-wrap:anywhere]">{got.text}</pre>

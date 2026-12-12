@@ -14,7 +14,10 @@ length, and code in its own font.
 
 - **Chat:** one view per session. Replies appear as they stream, with Markdown shown as headings, lists, tables,
   quotes and code blocks (each with a Copy button, and colors you choose for each theme). Links are shown but not
-  followed: clicking one copies its address. Each tool call is a card that opens to show the command and its
+  followed: clicking one copies its address. Pictures in a reply (`![alt](path)`, a path from the working folder
+  or an absolute one inside the session's folders) show in place, and clicking one opens it in the side panel;
+  recordings and videos written the same way get a player. Pictures from the web aren't loaded (an address can carry
+  what the agent read to another server): they show as a link whose address a click copies. Each tool call is a card that opens to show the command and its
   output. How much of the session the chat shows is up to you: see [Transcript view](#transcript-view). The
   Verbose view shows the status line (turn, context, tokens, cost, time) after each model turn, and the activity
   panel shows how the context is spent.

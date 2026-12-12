@@ -50,6 +50,21 @@ impl Limits {
     }
 }
 
+/// Limits held in memory in place of the person's own book (see [`hold_limits`]).
+static HELD: std::sync::RwLock<Option<Limits>> = std::sync::RwLock::new(None);
+
+/// Use `limits` in place of the person's `limits.json`, so every session here keeps to them: a relay on an SSH host
+/// holds the limits of the app that connected to it. None goes back to the file.
+pub fn hold_limits(limits: Option<Limits>) {
+    if let Ok(mut h) = HELD.write() {
+        *h = limits.map(Limits::normalized);
+    }
+}
+
+fn held() -> Option<Limits> {
+    HELD.read().ok().and_then(|h| h.clone())
+}
+
 /// The folder that holds the limits. Cloning is cheap.
 #[derive(Clone, Debug)]
 pub struct SpendBook {
@@ -74,8 +89,16 @@ impl SpendBook {
         self.dir.join("limits.json")
     }
 
+    /// Whether this is the person's own book, the one held limits stand in for.
+    fn is_default(&self) -> bool {
+        self.dir == crate::config::home().join("spend")
+    }
+
     /// The limits in force (off when the file is missing or unreadable).
     pub fn limits(&self) -> Limits {
+        if let Some(l) = held().filter(|_| self.is_default()) {
+            return l;
+        }
         std::fs::read(self.limits_path())
             .ok()
             .and_then(|b| serde_json::from_slice::<Limits>(&b).ok())
@@ -83,7 +106,12 @@ impl SpendBook {
             .normalized()
     }
 
+    /// Save the limits; while limits are held, the person's own book changes only in memory.
     pub fn save_limits(&self, limits: &Limits) -> anyhow::Result<()> {
+        if self.is_default() && held().is_some() {
+            hold_limits(Some(limits.clone()));
+            return Ok(());
+        }
         std::fs::create_dir_all(&self.dir)?;
         let tmp = self.dir.join("limits.json.tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(&limits.clone().normalized())?)?;
@@ -232,5 +260,23 @@ mod tests {
         std::fs::write(book.limits_path(), r#"{"enabled": true, "session_usd": 2.0, "daily_usd": 1.0}"#).unwrap();
         let r = book.report(&Meter { cost_usd: 1.0, ..Default::default() });
         assert!(r.session_cap == Some(2.0) && !r.reached && !r.warning);
+    }
+
+    #[test]
+    fn held_limits_stand_in_for_the_persons_book_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let elsewhere = SpendBook::new(tmp.path().join("spend"));
+        let mine = SpendBook::new(crate::config::home().join("spend"));
+        let held = Limits { enabled: true, session_usd: Some(3.0), ..Default::default() };
+        hold_limits(Some(held.clone()));
+        assert_eq!(mine.limits(), held);
+        assert_eq!(elsewhere.limits(), Limits::default());
+        // A save while held changes the held limits, not the file.
+        let changed = Limits { session_usd: Some(4.0), ..held };
+        mine.save_limits(&changed).unwrap();
+        assert_eq!(mine.limits(), changed);
+        assert!(!tmp.path().join("spend").exists());
+        hold_limits(None);
+        assert_eq!(elsewhere.limits(), Limits::default());
     }
 }

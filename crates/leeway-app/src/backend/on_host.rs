@@ -57,19 +57,67 @@ impl Backend {
         self.on_host.session_host(id.trim())
     }
 
-    /// Hand the host's relay this computer's settings, model keys and `config.json`, which it uses in memory for the
-    /// sessions it runs (nothing is written there). Paths that only mean something here are left out.
-    fn push_settings(&self, relay: &Relay) -> Res<()> {
+    /// What a host's relay is handed: this computer's settings, model keys, `config.json` and spend limits, which it
+    /// uses in memory for the sessions it runs (nothing is written there). Paths that only mean something here are
+    /// left out.
+    fn settings_for_host(&self) -> Res<Value> {
         let settings = DesktopSettings::load(&home());
         let mut config = read_home_config()?;
         config.remove("memory_dir");
         let keys = self.keys.lock().map_err(err)?.keys().clone();
-        relay.call(
-            "use_settings",
-            json!({"settings": settings, "config": config, "keys": keys}),
-            WAIT,
-        )?;
+        let limits = SpendBook::default_book().limits();
+        Ok(json!({"settings": settings, "config": config, "keys": keys, "limits": limits}))
+    }
+
+    /// Hand the host's relay this computer's settings (see [`Self::settings_for_host`]).
+    fn push_settings(&self, relay: &Relay) -> Res<()> {
+        relay.call("use_settings", self.settings_for_host()?, WAIT)?;
         Ok(())
+    }
+
+    /// Hand every connected host the settings again after they changed here, so its chats, running ones included,
+    /// use them as chats here do. Each host is reached in the background, none waiting on another; one that doesn't
+    /// answer gets them when a chat starts or opens there.
+    pub(super) fn push_settings_everywhere(&self) {
+        let relays = self.hosts.relays();
+        if relays.is_empty() {
+            return;
+        }
+        let Ok(args) = self.settings_for_host() else {
+            return;
+        };
+        for (key, relay) in relays {
+            let args = args.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = relay.call("use_settings", args, WAIT) {
+                    tracing::warn!(target: "hosts", "{key} didn't take the new settings: {e}");
+                }
+            });
+        }
+    }
+
+    /// Bring the hosts' copies of this computer's projects in step with them (see [`sync_projects`]), in the
+    /// background: only project `only`, or all of them. Done after a project's MCP servers or plugins change here.
+    pub(super) fn sync_hosts_in_background(&self, only: Option<String>) {
+        let markets = reachable_markets();
+        for (key, projects) in self.connected_projects(only.as_deref()) {
+            let Ok(relay) = self.relay_of(&key) else {
+                continue;
+            };
+            let (on_host, markets) = (self.on_host.clone(), markets.clone());
+            std::thread::spawn(move || {
+                for problem in sync_projects(&on_host, &key, &relay, &projects, &markets) {
+                    tracing::warn!(target: "hosts", "{key}: {problem}");
+                }
+            });
+        }
+    }
+
+    /// Bring the host's copies of `projects` in step with them now, before a chat starts or opens there.
+    fn sync_now(&self, key: &str, relay: &Relay, projects: &[Project]) {
+        for problem in sync_projects(&self.on_host, key, relay, projects, &reachable_markets()) {
+            tracing::warn!(target: "hosts", "{key}: {problem}");
+        }
     }
 
     /// A folder on the host as the host names it: `~` becomes the home folder there.
@@ -87,45 +135,9 @@ impl Backend {
         }
     }
 
-    /// The host's own project for this computer's project `p`, made there the first time: same name, working folder
-    /// and workbench, and the source folders on that host.
+    /// The host's own project for this computer's project `p` (see [`their_project`]).
     fn their_project(&self, key: &str, relay: &Relay, p: &Project) -> Res<String> {
-        if let Some(id) = self.on_host.their_project(&p.id) {
-            return Ok(id);
-        }
-        let Folder::Ssh { path, .. } = &p.workdir else {
-            return Err(format!("{} is on this computer", p.name));
-        };
-        let path = Self::host_path(relay, path);
-        let rows = relay.call("list_projects", json!({}), WAIT)?;
-        let found = rows.as_array().into_iter().flatten().find(|r| {
-            r["workdir"]["kind"] == "local"
-                && r["workdir"]["path"].as_str() == Some(path.as_str())
-                && r["archived"] != true
-        });
-        let id = match found.and_then(|r| r["id"].as_str()) {
-            Some(id) => id.to_string(),
-            None => {
-                let sources: Vec<Value> = p
-                    .sources
-                    .iter()
-                    .filter_map(|f| match f {
-                        Folder::Ssh { path, .. } if f.machine().as_deref() == Some(key) => {
-                            Some(json!({"kind": "local", "path": Self::host_path(relay, path)}))
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                let draft = json!({"name": p.name, "workdir": {"kind": "local", "path": path}, "sources": sources, "workbench": p.workbench});
-                let made = relay.call("create_project", draft, WAIT)?;
-                made["id"]
-                    .as_str()
-                    .ok_or("the host made no project")?
-                    .to_string()
-            }
-        };
-        self.on_host.note_project(&p.id, key, &id);
-        Ok(id)
+        their_project(&self.on_host, key, relay, p)
     }
 
     /// The window now shows a session that runs on host `key` (through `relay`): the session open here before ends
@@ -146,6 +158,7 @@ impl Backend {
             .map_err(|e| format!("{}: {e}", p.name))?;
         self.push_settings(&relay)?;
         let theirs = self.their_project(&key, &relay, p)?;
+        self.sync_now(&key, &relay, std::slice::from_ref(p));
         let mut v = relay.call(
             "new_session",
             json!({"workdir": "", "project": theirs}),
@@ -161,6 +174,11 @@ impl Backend {
     pub(super) fn resume_on_host(&self, key: &str, id: &str) -> Res<Opened> {
         let relay = self.relay_of(key)?;
         self.push_settings(&relay)?;
+        let projects = self
+            .connected_projects(None)
+            .remove(key)
+            .unwrap_or_default();
+        self.sync_now(key, &relay, &projects);
         let mut v = relay.call("resume_session", json!({ "id": id }), WAIT)?;
         self.on_host.localize(key, &mut v);
         let opened: Opened = serde_json::from_value(v).map_err(err)?;
@@ -248,8 +266,169 @@ impl Backend {
     }
 }
 
-/// The relay side: `use_settings` hands a relay the settings, keys and `config.json` of the app that connected to it,
-/// which it keeps in memory for its sessions.
+/// The host's own project for this computer's project `p`, made there the first time: same name, working folder
+/// and workbench, and the source folders on that host. Its MCP servers and plugins are kept in step by
+/// [`sync_projects`].
+fn their_project(
+    on_host: &crate::onhost::OnHost,
+    key: &str,
+    relay: &Relay,
+    p: &Project,
+) -> Res<String> {
+    if let Some(id) = on_host.their_project(&p.id) {
+        return Ok(id);
+    }
+    let Folder::Ssh { path, .. } = &p.workdir else {
+        return Err(format!("{} is on this computer", p.name));
+    };
+    let path = Backend::host_path(relay, path);
+    let rows = relay.call("list_projects", json!({}), WAIT)?;
+    let found = rows.as_array().into_iter().flatten().find(|r| {
+        r["workdir"]["kind"] == "local"
+            && r["workdir"]["path"].as_str() == Some(path.as_str())
+            && r["archived"] != true
+    });
+    let id = match found.and_then(|r| r["id"].as_str()) {
+        Some(id) => id.to_string(),
+        None => {
+            let sources: Vec<Value> = p
+                .sources
+                .iter()
+                .filter_map(|f| match f {
+                    Folder::Ssh { path, .. } if f.machine().as_deref() == Some(key) => {
+                        Some(json!({"kind": "local", "path": Backend::host_path(relay, path)}))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let draft = json!({"name": p.name, "workdir": {"kind": "local", "path": path}, "sources": sources, "workbench": p.workbench});
+            let made = relay.call("create_project", draft, WAIT)?;
+            made["id"]
+                .as_str()
+                .ok_or("the host made no project")?
+                .to_string()
+        }
+    };
+    on_host.note_project(&p.id, key, &id);
+    Ok(id)
+}
+
+/// This computer's marketplaces that a host can fetch too (on GitHub, another git address or the web), by name, as
+/// `add_marketplace` takes them.
+fn reachable_markets() -> BTreeMap<String, String> {
+    leeway_market::Store::default()
+        .marketplaces()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| matches!(m.source_kind, "github" | "git" | "url"))
+        .map(|m| {
+            let spec = m
+                .source
+                .strip_prefix("github:")
+                .unwrap_or(&m.source)
+                .to_string();
+            (m.name, spec)
+        })
+        .collect()
+}
+
+/// Bring the host's copies of `projects` (this computer's projects on host `key`) in step with them: the same MCP
+/// servers, and the same plugins, installed there for the project from the same marketplace, added there first when
+/// it is missing. A plugin from a marketplace that is only on this computer can't be added there. Returns what
+/// couldn't be done.
+pub(crate) fn sync_projects(
+    on_host: &crate::onhost::OnHost,
+    key: &str,
+    relay: &Relay,
+    projects: &[Project],
+    markets: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let rows = match relay.call("list_projects", json!({}), WAIT) {
+        Ok(v) => v,
+        Err(e) => return vec![e],
+    };
+    let mut problems = Vec::new();
+    for p in projects {
+        let theirs = match their_project(on_host, key, relay, p) {
+            Ok(id) => id,
+            Err(e) => {
+                problems.push(format!("{}: {e}", p.name));
+                continue;
+            }
+        };
+        let row = rows
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["id"].as_str() == Some(theirs.as_str()));
+        let none = serde_json::Map::new();
+        let their_servers = row
+            .and_then(|r| r["mcp_servers"].as_object())
+            .unwrap_or(&none);
+        let mut mcp = |action: &str, name: &str, entry: Option<&Value>| {
+            let mut args = json!({"project": theirs, "name": name});
+            if let Some(e) = entry {
+                args["entry"] = e.clone();
+            }
+            if let Err(e) = relay.call("project_mcp", json!({"action": action, "args": args}), WAIT)
+            {
+                problems.push(format!("{}: MCP server {name}: {e}", p.name));
+            }
+        };
+        for (name, entry) in &p.mcp_servers {
+            if their_servers.get(name) != Some(entry) {
+                mcp("add", name, Some(entry));
+            }
+        }
+        for name in their_servers.keys() {
+            if !p.mcp_servers.contains_key(name) {
+                mcp("remove", name, None);
+            }
+        }
+        let their_plugins: Vec<&str> = row
+            .and_then(|r| r["plugins"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let market = |action: &str, args: Value| {
+            relay.call(
+                "plugin_market",
+                json!({"action": action, "args": args}),
+                WAIT,
+            )
+        };
+        for id in &p.plugins {
+            if their_plugins.contains(&id.as_str()) {
+                continue;
+            }
+            let install = || market("install", json!({"project": theirs, "spec": id}));
+            let done = install().or_else(|e| {
+                let source = id
+                    .rsplit_once('@')
+                    .and_then(|(_, m)| markets.get(m))
+                    .ok_or_else(|| format!("{e}; its marketplace is only on this computer"))?;
+                market("add_marketplace", json!({ "source": source }))?;
+                install()
+            });
+            if let Err(e) = done {
+                problems.push(format!("{}: plugin {id}: {e}", p.name));
+            }
+        }
+        for id in their_plugins {
+            if !p.plugins.iter().any(|x| x == id) {
+                if let Err(e) = market("remove_from_project", json!({"project": theirs, "id": id}))
+                {
+                    problems.push(format!("{}: plugin {id}: {e}", p.name));
+                }
+            }
+        }
+    }
+    problems
+}
+
+/// The relay side: `use_settings` hands a relay the settings, keys, `config.json` and spend limits of the app that
+/// connected to it, which it keeps in memory for its sessions.
 pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
     let settings: DesktopSettings =
         serde_json::from_value(args.get("settings").cloned().unwrap_or(Value::Null))
@@ -277,6 +456,12 @@ pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
         .titles
         .store(settings.session.titles, Ordering::SeqCst);
     settings::hold(Some(settings));
+    // An app from before limits were handed over sends none; the host's own then stay.
+    if let Some(limits) = args.get("limits").filter(|l| !l.is_null()) {
+        let limits: leeway_core::spend::Limits =
+            serde_json::from_value(limits.clone()).map_err(err)?;
+        leeway_core::spend::hold_limits(Some(limits));
+    }
     Ok(json!(true))
 }
 

@@ -6,6 +6,7 @@
 //! * [`pool`]: the open session's worker and those running in the background (threads, and sessions the person
 //!   left while a turn ran).
 //! * [`bookmarks`]: replies the person bookmarked, across sessions.
+//! * [`browsers`]: a chat's browser tabs in the side panel, Settings > Browser and Leeway's own Chrome.
 //! * [`files`]: the session's folders for the Dev workbench's Files view, on this computer or another one.
 //! * [`workbenches`]: the workbenches that ship with Leeway, for Settings to install.
 //! * [`terminals`]: shells in a project's folder, on this computer or over SSH, for the window's terminal view.
@@ -17,9 +18,11 @@
 
 pub mod backend;
 pub mod bookmarks;
+pub mod browsers;
 pub mod browse;
 pub use leeway_workbench_shared::files;
 pub mod history;
+pub mod host_runs;
 pub mod media;
 pub mod pool;
 pub mod onhost;

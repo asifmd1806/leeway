@@ -7,7 +7,15 @@ export function ago(ts: number): string {
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(ts * 1000).toLocaleDateString();
+  return shortDate(ts);
+}
+
+// A day as its month's short name and the day, "Dec 10" (or "10 Dec", by the reader's locale), with the year only
+// when it isn't this one: never all numbers, which read differently from one country to the next.
+export function shortDate(ts: number): string {
+  const d = new Date(ts * 1000);
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
 }
 
 // A moment as a date and time, on this window's clock, or in the time zone given (a schedule's runs use the

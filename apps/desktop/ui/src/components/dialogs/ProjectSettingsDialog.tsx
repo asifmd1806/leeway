@@ -102,7 +102,7 @@ function words(line: string) {
   return (line.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, "$2"));
 }
 
-function McpServers({ projectId }: { projectId: string }) {
+export function McpServers({ projectId }: { projectId: string }) {
   const info = useApp((s) => s.info);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);

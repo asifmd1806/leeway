@@ -31,9 +31,13 @@ export interface Appearance {
   terminal_size: number;
 }
 
-export interface SessionPrefs {
+// How the chat shows a session (Settings > Session); the window keeps it (store/ui.ts).
+export interface ViewPrefs {
   transcript: Detail;
   width: Width;
+}
+
+export interface SessionPrefs {
   suggestions: boolean;
   titles: boolean;
   archive_after_days: number;
@@ -87,7 +91,7 @@ export interface SandboxPolicy {
   enabled: boolean;
   preset: "workspace" | "read-only" | "custom";
   filesystem: SandboxFiles;
-  network: { mode: "off" | "all" };
+  network: { mode: "off" | "allowlist" | "all"; allow?: string[] };
   escape: "ask" | "never";
   if_unavailable: "ask" | "refuse";
 }
@@ -98,6 +102,8 @@ export interface SandboxInfo {
   set: boolean;
   workspace: SandboxFiles;
   read_only: SandboxFiles;
+  // The sites an allowlist starts with.
+  sites?: string[];
 }
 
 // Settings > Session > Artifacts: what new sessions keep of the files the agent makes.
@@ -106,6 +112,56 @@ export interface ArtifactPrefs {
   copy_max_mb: number; // files up to this size are copied into the session; bigger ones stay where they are
   images: boolean; // artifact_read shows images to the model
 }
+
+// Settings > Browser, as config.json's `browser` keeps it (see the leeway-browser crate).
+export interface BrowserSettings {
+  sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
+  profiles: "project" | "shared";
+  javascript?: boolean;
+}
+
+// Where Leeway's own Chrome stands: downloaded, coming, or not there.
+export type BrowserInstall =
+  | { state: "missing" }
+  | { state: "downloading"; version: string; done: number; total: number }
+  | { state: "ready"; version: string }
+  | { state: "failed"; message: string; version?: string | null }
+  | { state: "unsupported" };
+
+// A browser tab in the side panel, as the backend keeps it. `session` is its chat, or `draft:WORKER` for a new chat.
+export interface BrowserTab {
+  id: string;
+  session: string;
+  title: string;
+  url: string;
+  loading: boolean;
+  blocked: string | null;
+  busy?: string | null; // what the agent is doing in the tab, while it works there
+  person?: boolean; // the person took control: the agent waits until they hand it back
+  dialog?: BrowserDialog | null; // a confirm or prompt the page waits on
+  mark?: { x: number; y: number; w: number; h: number; label: string } | null; // the element the agent acts on
+}
+
+export interface BrowserDialog {
+  kind: string;
+  message: string;
+  default: string;
+}
+
+// For a browser call that waits on the person: a small picture of the page and the element it acts on, in the
+// page's CSS pixels.
+export interface ApprovalPicture {
+  data: string;
+  width: number;
+  height: number;
+  box: { x: number; y: number; w: number; h: number } | null;
+}
+
+export type BrowserEvent =
+  | { kind: "browser_tab"; tab: BrowserTab; opened?: boolean }
+  | { kind: "browser_closed"; tab: string; session: string }
+  | { kind: "browser_frame"; tab: string; data: string; width: number; height: number }
+  | ({ kind: "browser_install" } & BrowserInstall);
 
 export interface Settings {
   provider?: string | null;
@@ -119,13 +175,12 @@ export interface Settings {
   approve_tools?: boolean;
   permissions?: string | null;
   last_workdir?: string | null;
-  appearance?: Partial<Appearance>;
   session?: Partial<SessionPrefs>;
   model_tiers?: Partial<Record<TierName, TierSetting>> | null;
   sandbox?: SandboxPolicy | null;
   artifacts?: ArtifactPrefs | null;
-  panels?: Partial<PanelPrefs>;
   logs?: LogPrefs;
+  browser?: BrowserSettings | null;
   [k: string]: unknown;
 }
 
@@ -135,7 +190,8 @@ export interface LogPrefs {
   traces: boolean;
 }
 
-// Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own.
+// Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own. The window
+// keeps it (store/ui.ts).
 export interface PanelPrefs {
   preview: "side" | "tab";
   open_canvas: boolean; // open the side panel on a canvas the agent writes
@@ -260,6 +316,9 @@ export interface AppInfo {
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
+  browser?: { install: BrowserInstall; override?: boolean };
+  // The window's own choices an older version kept in desktop.json, for the window to take into its storage once.
+  legacy_ui?: { appearance?: Partial<Appearance>; transcript?: string; width?: string; panels?: Partial<PanelPrefs> } | null;
 }
 
 export interface Folder {
@@ -282,6 +341,7 @@ export interface Project {
   offline?: boolean; // its folder is on an SSH host that isn't connected: no chats to list or open
   workbench?: string | null; // the installed workbench its sessions use; none when left out
   section?: string | null;
+  model?: string | null; // "provider/model" its new chats start on; none: the one in Settings
   mcp_servers?: Record<string, McpEntry>; // the MCP servers its sessions connect to; left out when none
   plugins?: string[]; // plugins installed for it (name@marketplace); left out when none
 }
@@ -466,7 +526,7 @@ export interface Opened {
   forked_from?: ForkParent | null;
   thread_of?: ForkParent | null; // the session that started it, for a thread
   busy?: boolean; // a turn is running: it was still at work in the background
-  asking?: { tool: string; args: unknown; reason?: string | null } | null; // the tool call waiting for approval
+  asking?: { tool: string; args: unknown; reason?: string | null; summary?: string | null; picture?: ApprovalPicture | null } | null; // the tool call waiting for approval
   plan?: Plan | null; // the steps the model keeps with update_plan, when it keeps them
 }
 
@@ -689,6 +749,7 @@ export type TerminalEvent =
 
 export type BackendEvent =
   | TerminalEvent
+  | BrowserEvent
   | { kind: "account"; account: ChatgptAccount & { label: string }; error?: string }
   | { kind: "mcp_account"; server: string; error?: string }
   | ({ kind: "mcp_health" } & McpHealth)
@@ -701,7 +762,7 @@ export type BackendEvent =
       | { kind: "assistant"; text: string }
       | { kind: "tool_start"; name: string; args: unknown }
       | { kind: "tool_end"; name: string; ok: boolean; output: string }
-      | { kind: "approval"; tool: string; args: unknown; reason?: string | null }
+      | { kind: "approval"; tool: string; args: unknown; reason?: string | null; summary?: string | null; picture?: ApprovalPicture | null }
       | { kind: "approval_done" }
       | { kind: "report"; reports: HistoryEntry[] }
       | { kind: "plan"; plan: Plan | null }

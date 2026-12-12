@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import { charsetFor } from "../components/terminal/look";
+import { currentLook } from "../lib/appearance";
 import { invoke } from "../lib/transport";
 import type { TerminalEvent, TerminalInfo } from "../lib/types";
 import { toast } from "./toast";
@@ -104,7 +105,15 @@ export async function loadTerminals() {
  */
 export async function openTerminal(project?: string | null, size?: { cols: number; rows: number }) {
   try {
-    const t = await invoke<TerminalInfo>("terminal_open", { project: project || null, cols: size?.cols ?? 100, rows: size?.rows ?? 24 });
+    // The scrollback and character set are the window's own choices (Settings > Appearance > Terminal).
+    const look = currentLook();
+    const t = await invoke<TerminalInfo>("terminal_open", {
+      project: project || null,
+      cols: size?.cols ?? 100,
+      rows: size?.rows ?? 24,
+      scrollback: look.terminal_scrollback,
+      charset: look.terminal_charset || "utf-8",
+    });
     set((s) => ({ list: [...s.list, t], active: t.id }));
     return t;
   } catch (e) {

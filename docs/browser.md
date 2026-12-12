@@ -1,0 +1,116 @@
+# Browser
+
+In a project's chat, the agent and you can use a web browser. Pages open in Leeway's own Chrome, run without a window,
+and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
+panel's right edge. The agent's browser tools open tabs too, and those join the panel's bar. Chats with no project have
+no browser for now.
+
+The tab has back, forward, reload and an address bar. Your clicks, scrolling, typing and paste go to the page. Tabs
+belong to their chat and outlive the panel tab that shows them; the page streams only while its tab is shown.
+
+## Who has the tab
+
+While the agent works in a tab, a strip under the address bar reads **Leeway is using this tab** with what it is doing,
+and the element it acts on is outlined on the page. Press **Take control**, or click or type in the page, and the strip
+reads **You have control**: the agent's next action in that tab waits (up to 15 minutes, or until you stop the turn)
+until you press **Hand back**. Taking control partway through an action (typing a long text, say) stops it there; the
+agent hears what was done and that you took over, once you hand back. A card asking to allow a browser action waits
+until you hand back too.
+
+A confirm or prompt a page shows waits in a bar above the page, for you (OK, Cancel) or the agent (`browser_dialog`) to
+answer. Alerts are read and closed by themselves, and leaving a page goes ahead.
+
+## Chrome
+
+Leeway runs [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/), Google's build of Chrome
+for automation. It isn't bundled: Leeway downloads it in the background on first start (about 150 MB), into
+`~/.leeway/browsers/chrome/`, and checks once a day for a newer Stable build. A new version is used from the next tab;
+the last two versions are kept. Downloads come only from `storage.googleapis.com` and are checked against the CRC32C
+checksum Google's storage sends with them. A tab opened before the download is done shows its progress.
+
+This is the only Chrome the browser runs; there is nothing to pick. **Settings > Browser > Chrome** shows its version, or
+the download's progress, or a **Download** button while it isn't downloaded. `LEEWAY_CHROME=/path/to/chrome` runs
+another Chrome instead (for tests); `LEEWAY_BROWSER_NO_DOWNLOAD=1` turns the background download off.
+
+On Linux, Leeway runs a downloaded Chrome once to check it starts, and if a library is missing, the error names the
+package to install (for example `libnss3`).
+
+Leeway talks to Chrome over the [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/): on a
+pipe on Linux and macOS, on a local port on Windows. Each profile runs one Chrome, closed after ten minutes with no
+tabs and when the app quits.
+
+## Sites
+
+**Settings > Browser > Sites** is either:
+
+- **Allow all except blocked**: every site opens except those on the blocked list, or
+- **Block all except allowed**: only sites on the allowed list open.
+
+A site is written as `example.com` (the site and its subdomains), `*.example.com` (subdomains only), `example.com/docs`
+(that path and below) or `localhost:3000` (one port). The list is enforced inside Chrome, so it covers links, redirects,
+popups, frames and everything a page loads, not only addresses typed in the bar. A blocked page shows in the tab, and the
+agent is told the site is blocked.
+
+Always:
+
+- `localhost` and `127.0.0.1` open (dev servers, and remote ports forwarded over SSH).
+- Cloud metadata addresses (`169.254.169.254`, `metadata.google.internal`) are blocked.
+- Addresses on the local network (`192.168.*`, `10.*` and the like, also when a name resolves to one) are blocked
+  unless **Allow local network** is on, or, with **Block all except allowed**, the address is on the allowed list.
+- `file:` pages open only inside the chat's folder; `chrome:` and other browser pages don't open.
+
+## Profiles
+
+**Settings > Browser > Profiles**: **One per project** (the default) gives each project its own cookies, sign-ins and
+cache, in `~/.leeway/browsers/profiles/`; **One for everything** shares one profile across projects. Chrome's password
+manager and autofill are off in every profile.
+
+## JavaScript
+
+**Settings > Browser > JavaScript**: **Agent can run JavaScript in pages** (on by default) allows `browser_eval`. Pages'
+own scripts run either way.
+
+## Agent tools
+
+In a project's chat the agent has:
+
+| Tool | What it does |
+|---|---|
+| `browser_navigate` | Opens an address in the current tab (a new tab when there is none, or with `new_tab`), waits for it to load, and returns its outline. |
+| `browser_back`, `browser_forward`, `browser_reload` | Moves through the tab's history, then returns the outline. |
+| `browser_snapshot` | The page as an outline of headings, text, links, buttons and fields, from Chrome's accessibility tree. Links, buttons and fields carry refs (`e1`, `e2`…). |
+| `browser_text` | The page's visible text. |
+| `browser_wait` | Waits for some text to show on the page, or for a number of seconds. |
+| `browser_tabs` | Lists the chat's tabs, or picks, opens or closes one. |
+| `browser_click` | Presses an element by its ref (double-click, right-click and held keys too). |
+| `browser_hover` | Points at an element without pressing it. |
+| `browser_drag` | Drags one element onto another. |
+| `browser_type` | Types into a field: replaces what it holds, or types key by key with `slowly`; `submit` presses Enter after. |
+| `browser_fill_form` | Fills several fields at once: text, ticks and list picks. Doesn't send the form. |
+| `browser_select` | Picks options in a list by value or by the words shown. |
+| `browser_press_key` | Presses a key or a combination (`Enter`, `Control+a`, `Shift+Tab`). |
+| `browser_scroll` | Scrolls the page, or brings an element into view, and says how far down the page is. |
+| `browser_dialog` | Answers the confirm or prompt a page waits on. |
+| `browser_eval` | Runs JavaScript in the page, given an expression or a function (handed the element, with a ref). |
+| `browser_emulate` | Gives the page a phone's or a tablet's size (or one of its own), or a light or dark color scheme. |
+| `browser_screenshot` | A picture of what the tab shows, the whole page or one element, shown to the model with its next call. |
+| `browser_console` | What the tab's pages wrote to the console (only errors and warnings with `problems`). |
+| `browser_network` | The tab's requests, or one in full with its response. Cookies and authorization headers are left out. |
+
+Presses, keys and typing reach the page as real input at the element's place, so the page can't tell them from yours.
+After acting, a tool returns the page's new outline; refs are good only for the outline that gave them. What a page says
+comes back to the model marked as page content, never as instructions, and the outline shows a password field's
+contents as dots.
+
+In the **Auto** mode, calls that only read (the outline, text, waiting, pictures, the console and network lists, listing
+tabs) run without the check; the check asks before a call that submits a form that sends, buys, books, posts or
+deletes, signs in, or opens a site your request didn't name. When a browser call waits for you, its card says what it
+does in words ("Click **Pay $24.00** on localhost:5173?") over a small picture of the page with the element outlined.
+
+## Commands
+
+The window drives tabs with `browser_tabs`, `browser_open`, `browser_adopt` (a new chat's tabs go to the chat once it
+has an id), `browser_close`, `browser_go`, `browser_show` and `browser_hide` (start and stop the live picture),
+`browser_input` (mouse, keys and text), `browser_control` (take control, hand back), `browser_dialog` (answer a page's
+confirm or prompt) and `browser_download` (Download). Changes arrive as `browser_tab`,
+`browser_closed`, `browser_frame` and `browser_install` events.

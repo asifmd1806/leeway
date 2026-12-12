@@ -1,4 +1,4 @@
-import { Atom, Beaker, BookOpen, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
+import { Atom, Beaker, CalendarClock, BookOpen, Eye, File, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -12,10 +12,13 @@ import { cn } from "@/lib/cn";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import type { PanelInfo } from "@/lib/types";
-import { fillInput, useApp } from "@/store/app";
+import { fillInput } from "@/store/app";
+import { useUi } from "@/store/ui";
 import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
 import { useTerm } from "@/store/terminal";
+import { useBrowser } from "@/store/browser";
+import { BrowserView, pageName } from "./browser/BrowserView";
 import {
   APP_VIEWS,
   closeTab,
@@ -36,6 +39,7 @@ import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
 import { FilesView, FileView } from "./files/FilesView";
 import { ArtifactsView, ArtifactView, kindIcon } from "./Artifacts";
+import { SchedulesView } from "./Schedules";
 import { PanelFrame } from "./SidePanel";
 import { Select } from "@/components/ui/select";
 
@@ -64,10 +68,14 @@ function viewIcon(view: string, p: PanelInfo | null): ReactNode {
       return <FolderTree />;
     case "artifacts":
       return <Images />;
+    case "schedules":
+      return <CalendarClock />;
     case "review":
       return <GitBranch />;
     case "terminal":
       return <SquareTerminal />;
+    case "browser":
+      return <Globe />;
     case "structure":
       return <Atom />;
     case "markdown":
@@ -110,6 +118,8 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
     }
     case "artifact":
       return { icon: kindIcon(t.art.kind), label: t.art.title, tip: t.art.title };
+    case "browser":
+      return { icon: <Globe />, label: t.tab ? pageName(t.tab) : "New tab", tip: t.tab?.url || "New tab" };
   }
 }
 
@@ -120,6 +130,7 @@ export function WorkbenchPanel() {
   const session = useWb((s) => s.session);
   const { tabs, active } = usePanelTabs();
   const terms = useTerm((s) => s.list);
+  useBrowser((s) => s.owner); // a project's chat has the browser
   const kinds = viewKinds(session);
   // A workbench's own panel reads its data again; a file's diff reads the repository again. (Changes has Refresh in
   // its own menu.)
@@ -272,7 +283,7 @@ function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
             {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && <MenuSep />}
             <MenuItem onSelect={() => void openView(k, true)}>
               {viewIcon(k.view, k.panel)}
-              <span className="flex-1">{k.view === "terminal" ? "New terminal" : k.title}</span>
+              <span className="flex-1">{k.view === "terminal" ? "New terminal" : k.view === "browser" ? "New browser tab" : k.title}</span>
               {k.view === "terminal" && <span className="text-[11.5px] text-text-3">{TERMINAL_KEY}</span>}
             </MenuItem>
           </div>
@@ -289,7 +300,7 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
   return (
     <nav aria-label="Views" className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border py-2">
       {kinds.map((k, i) => {
-        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : k.view === "files");
+        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "browser" ? k.view === "browser" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : k.view === "files");
         const newBench = i > 0 && kinds[i - 1].workbench.name !== k.workbench.name;
         const label = k.view === "terminal" ? "Terminal" : k.title;
         return (
@@ -323,11 +334,11 @@ function NoTab({ kinds }: { kinds: ViewKind[] }) {
           {i > 0 && kinds[i - 1].workbench.name !== k.workbench.name && <div aria-hidden className="mx-2 my-1 border-t border-border" />}
           <button
             type="button"
-            onClick={() => void openView(k, k.view === "terminal")}
+            onClick={() => void openView(k, k.view === "terminal" || k.view === "browser")}
             className="flex h-8 items-center gap-2.5 rounded-sm px-2.5 text-left text-[13px] text-text-2 outline-none hover:bg-surface-2 hover:text-text focus-visible:ring-2 focus-visible:ring-text [&>svg]:size-4 [&>svg]:shrink-0"
           >
             {viewIcon(k.view, k.panel)}
-            <span className="truncate">{k.view === "terminal" ? "New terminal" : k.title}</span>
+            <span className="truncate">{k.view === "terminal" ? "New terminal" : k.view === "browser" ? "New browser tab" : k.title}</span>
           </button>
         </div>
       ))}
@@ -355,6 +366,8 @@ function TabBody({ tab }: { tab: Tab }) {
       return null; // drawn by the terminals layer, so each terminal keeps its screen
     case "artifact":
       return <ArtifactView a={tab.art} />;
+    case "browser":
+      return <BrowserView tab={tab.tab} />;
     case "panel":
       return <ViewBody kind={tab.view} />;
   }
@@ -368,11 +381,13 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts") {
+  if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules") {
     return (
       <div className="flex h-full min-h-0 flex-col">
         {note}
-        <div className="min-h-0 flex-1">{kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : <ChangesView />}</div>
+        <div className="min-h-0 flex-1">
+          {kind.view === "files" ? <FilesView /> : kind.view === "artifacts" ? <ArtifactsView /> : kind.view === "schedules" ? <SchedulesView /> : <ChangesView />}
+        </div>
       </div>
     );
   }
@@ -662,7 +677,7 @@ function StructureView({ data, pkey }: { data: StructureData; pkey: string }) {
 function Viewer({ s }: { s: Structure }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const tip = useRef<HTMLDivElement>(null);
-  const theme = useApp((st) => st.info?.settings.appearance);
+  const theme = useUi((st) => st.look);
   useEffect(() => {
     const c = canvas.current;
     const t = tip.current;

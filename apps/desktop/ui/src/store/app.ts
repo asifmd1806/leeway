@@ -4,24 +4,22 @@
 
 import { create } from "zustand";
 import { asPerm, type Perm } from "@/lib/permissions";
+import { draftOf, dropDraft, flushDraft, keepDraft, keepDraftsOf } from "@/lib/drafts";
+import { load, objectOf, save, type Kept } from "@/lib/persisted";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
+import { browserAdopt, browserChat, onBrowserEvent, setBrowserInstall } from "./browser";
 import { onHostsEvent } from "./hosts";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import { notify, threadsChanged, watchWaiting } from "./threads";
-import {
-  applyAppearance,
-  applyWidth,
-  DETAILS,
-  lookOf,
-  sessionOf,
-  storedSession,
-} from "../lib/appearance";
+import { DETAILS } from "../lib/appearance";
+import { applyUi, setUi, takeOldChoices, useUi, viewPrefs } from "./ui";
 import { cap, meterText, plural, replyKey } from "../lib/format";
 import type {
   Activity,
   AppInfo,
+  ApprovalPicture,
   Artifact,
   BackendEvent,
   Bookmark,
@@ -35,7 +33,6 @@ import type {
   Plan,
   Project,
   Section,
-  SessionPrefs,
   SessionRow,
   Settings,
   SpendReport,
@@ -73,6 +70,9 @@ export interface ToolItem {
   waiting: boolean;
   // Why the Auto mode's check asks about this call (none when the session asks about every call).
   reason?: string | null;
+  // A browser call in words (names in **bold**), and the page it acts on, for the question.
+  summary?: string | null;
+  picture?: ApprovalPicture | null;
   declined?: boolean;
 }
 // A thread's report, as the session that started the thread got it. `first` marks the first of the reports that came in
@@ -100,18 +100,18 @@ export type Page =
 // The panel on the right of a session: the side panel (files, terminals and the views of its workbench). The session's
 // activity (its folders, instructions, memory and context) is a drawer over the chat instead (`activityOpen`).
 export type RightPanel = "workbench";
-const RIGHT_KEY = "leeway-right-panel";
+// Before values had versions this was plain text, "workbench" or "closed".
+const RIGHT: Kept<RightPanel | null> = { key: "leeway-right-panel", fallback: null, read: (raw) => (raw === "workbench" ? "workbench" : null) };
 
-// Whether the side panel fills the window, hiding the chat (its bar's maximise button). Kept between runs.
-const MAX_KEY = "leeway-panel-maximized";
+// Whether the side panel fills the window, hiding the chat (its bar's maximise button). Kept between runs; "1" or "0"
+// before values had versions.
+const MAXIMIZED: Kept<boolean> = { key: "leeway-panel-maximized", fallback: false, read: (raw) => raw === true || raw === 1 || raw === "1" };
 
-function savedRight(): RightPanel | null {
-  const v = localStorage.getItem(RIGHT_KEY);
-  return v === "workbench" ? v : null;
-}
+// Which sidebar groups are folded.
+const COLLAPSED: Kept<Record<string, boolean>> = { key: "leeway-collapsed", fallback: {}, read: objectOf({}) };
 
 // `wb:NAME` is an installed workbench's own section (its MCP servers' sign-in or API key).
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "hosts" | `wb:${string}`;
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "browser" | "hosts" | `wb:${string}`;
 
 interface Confirm {
   title: string;
@@ -142,7 +142,6 @@ export interface AppState {
   permOwn: boolean; // ...because it was picked for this session, not by following Settings > Session
   items: Item[];
   own: Detail | null; // the view picked for the open session, or null to follow Settings > Session
-  sessionPreview: SessionPrefs | null; // Settings > Session while its dialog is open
   waiting: string | null; // the "waiting for the model" line under the transcript
   suggestion: string | null;
   draft: string;
@@ -204,7 +203,6 @@ export const useApp = create<AppState>(() => ({
   permOwn: false,
   items: [],
   own: null,
-  sessionPreview: null,
   waiting: null,
   suggestion: null,
   draft: "",
@@ -230,8 +228,8 @@ export const useApp = create<AppState>(() => ({
   bookmarks: [],
   bookmarksLoaded: false,
   sidebarOpen: false,
-  right: savedRight(),
-  panelMaximized: localStorage.getItem(MAX_KEY) === "1",
+  right: load(RIGHT),
+  panelMaximized: load(MAXIMIZED),
   activityOpen: false,
   activity: null,
   spend: null,
@@ -243,11 +241,7 @@ export const useApp = create<AppState>(() => ({
 }));
 
 function readCollapsed(): Record<string, boolean> {
-  try {
-    return JSON.parse(localStorage.getItem("leeway-collapsed") || "{}") || {};
-  } catch {
-    return {};
-  }
+  return load(COLLAPSED);
 }
 
 const set = useApp.setState;
@@ -255,16 +249,18 @@ const get = useApp.getState;
 
 // ---- derived values ------------------------------------------------------------------------------------------------
 
-export function sessionPrefs(s: AppState = get()): SessionPrefs {
-  return sessionOf(s.sessionPreview || s.info?.settings?.session || storedSession());
-}
-
+// The transcript view: the open session's own, or the window's (Settings > Session, or its dialog while open).
 export function currentDetail(s: AppState = get()): Detail {
-  const d = s.own || sessionPrefs(s).transcript;
+  const d = s.own || viewPrefs().transcript;
   return DETAILS.includes(d) ? d : "normal";
 }
 
-export const useDetail = () => useApp((s) => currentDetail(s));
+export const useDetail = (): Detail => {
+  const own = useApp((s) => s.own);
+  const view = useUi((u) => (u.preview || u.view).transcript);
+  const d = own || view;
+  return DETAILS.includes(d) ? d : "normal";
+};
 
 export function projectName(id: string | null | undefined, projects = get().projects): string {
   return projects.find((p) => p.id === id)?.name || "a removed project";
@@ -444,6 +440,7 @@ const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", 
 
 export function onEvent(ev: BackendEvent) {
   if (ev.kind === "terminal_output" || ev.kind === "terminal_exit") return onTerminalEvent(ev);
+  if (ev.kind === "browser_tab" || ev.kind === "browser_closed" || ev.kind === "browser_frame" || ev.kind === "browser_install") return onBrowserEvent(ev);
   if (ev.kind === "account") {
     const info = get().info;
     if (info) set({ info: { ...info, chatgpt: ev.account } });
@@ -505,7 +502,7 @@ export function onEvent(ev: BackendEvent) {
       set({ waiting: null });
       // The tool's card is already up (the loop announces a call before hooks see it): the question goes under it.
       if (!stream.openTool) stream.openTool = addTool(ev.tool, ev.args);
-      patchItem(stream.openTool, { waiting: true, reason: ev.reason || null } as Partial<ToolItem>);
+      patchItem(stream.openTool, { waiting: true, reason: ev.reason || null, summary: ev.summary || null, picture: ev.picture || null } as Partial<ToolItem>);
       break;
     }
     case "approval_done":
@@ -535,6 +532,7 @@ export function onEvent(ev: BackendEvent) {
       break;
     case "session": {
       set({ sessionId: ev.id, title: ev.title || ev.id });
+      void browserAdopt(get().worker, ev.id);
       // A view picked before the first message is kept now that the session exists.
       const own = get().own;
       if (own) invoke("set_session_view", { id: ev.id, view: own }).catch(() => {});
@@ -599,7 +597,10 @@ export async function answerApproval(id: number, allow: boolean) {
 
 export function showOpened(o: Opened) {
   resetStream();
+  // Another chat brings back its own unsent message; the same chat opened again keeps what is in the box.
+  const same = !!o.session_id && o.session_id === get().sessionId;
   set((s) => ({
+    ...(same ? {} : { draft: "" }),
     page: null,
     suggestion: null,
     worker: o.worker,
@@ -623,21 +624,36 @@ export function showOpened(o: Opened) {
     spend: null,
     focusInput: s.focusInput + 1,
   }));
+  if (o.session_id && !same) void restoreDraft(o.session_id);
   showModel(o.provider, o.model);
   renderHistory(o.history || []);
   setBusy(!!o.busy);
   // A thread still at work in the background, waiting on a question: the question shows under its tool's card.
   if (o.asking) {
     stream.openTool = addTool(o.asking.tool, o.asking.args);
-    patchItem(stream.openTool, { waiting: true, reason: o.asking.reason || null } as Partial<ToolItem>);
+    patchItem(stream.openTool, { waiting: true, reason: o.asking.reason || null, summary: o.asking.summary || null, picture: o.asking.picture || null } as Partial<ToolItem>);
   } else if (o.busy) set({ waiting: "Working" });
   if (o.session_id) void markSeen(o.session_id).finally(refreshSessions);
   else void refreshSessions();
   void refreshActivity();
   void refreshSpend();
   threadsChanged();
+  void browserChat(o.session_id || null, o.worker, o.project || null);
   for (const fn of openListeners) fn(o);
 }
+
+async function restoreDraft(id: string) {
+  const text = await draftOf(id);
+  const s = get();
+  if (text && s.sessionId === id && !s.draft) set({ draft: text, suggestion: null });
+}
+
+// The open chat's message box is kept as it changes (lib/drafts); leaving a chat writes its draft at once.
+useApp.subscribe((s, prev) => {
+  if (s.sessionId !== prev.sessionId) {
+    if (prev.sessionId) flushDraft(prev.sessionId);
+  } else if (s.sessionId && s.draft !== prev.draft) keepDraft(s.sessionId, s.draft);
+});
 
 // The artifacts store hears of files kept during a turn.
 const artifactListeners = new Set<(added: Artifact[]) => void>();
@@ -721,6 +737,7 @@ export async function send() {
   const text = s.draft.trim();
   if (!text || s.busy || !s.worker) return;
   set({ draft: "", suggestion: null });
+  if (s.sessionId) dropDraft(s.sessionId);
   if (text === "/undo" || text === "/compact") return runCommand(text.slice(1) as "undo" | "compact");
   if (text === "/fork") return void forkCopy().catch(() => set({ draft: text }));
   addMessage("user", text);
@@ -833,6 +850,7 @@ export async function deleteOpenSession() {
     "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed in the working folder stay as they are.";
   if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
   await call("delete_session", { id: s.sessionId });
+  dropDraft(s.sessionId);
   const project = s.projectId;
   set({ sessionId: null });
   toast(`Deleted “${title}”.`);
@@ -866,15 +884,8 @@ export async function chooseSessionView(d: Detail) {
 
 export async function chooseDetail(d: Detail) {
   if (get().worker) return chooseSessionView(d);
-  const info = get().info;
-  const session = { ...sessionOf(info?.settings?.session), transcript: d };
+  setUi({ view: { ...useUi.getState().view, transcript: d } });
   toast(`Transcript view: ${cap(d)}`, 1600);
-  if (!info) return;
-  try {
-    await saveSettingsQuietly({ ...info.settings, session });
-  } catch (e) {
-    toast(`Couldn't save the transcript view: ${e}`, 6000);
-  }
 }
 
 export function cycleDetail() {
@@ -909,13 +920,6 @@ export async function refreshInfo() {
   }
 }
 
-async function saveSettingsQuietly(settings: Settings) {
-  const info = await invoke<AppInfo>("save_settings", { settings, keys: {} });
-  set({ info });
-  applyAppearance(info.settings.appearance);
-  applyWidth(info.settings.session);
-}
-
 // Keep the key to saved keys and sign-ins in the keychain or in a file.
 export async function chooseKeyStore(mode: "keychain" | "file"): Promise<void> {
   set({ info: await invoke<AppInfo>("use_key_store", { mode }) });
@@ -927,9 +931,7 @@ export const settingsPerm = (s: { permissions?: string | null; approve_tools?: b
 
 export async function saveSettings(settings: Settings, keys: Record<string, string>): Promise<void> {
   const info = await invoke<AppInfo>("save_settings", { settings, keys });
-  set((s) => ({ info, sessionPreview: null, perm: s.permOwn ? s.perm : settingsPerm(info.settings) }));
-  applyAppearance(info.settings.appearance);
-  applyWidth(info.settings.session);
+  set((s) => ({ info, perm: s.permOwn ? s.perm : settingsPerm(info.settings) }));
   if (!info.settings.session?.suggestions) set({ suggestion: null });
   void refreshSessions(); // archiving may have taken some off the list
   void refreshSpend(); // the header follows new spend limits at once
@@ -945,23 +947,15 @@ export async function refreshSpend() {
   }
 }
 
-// The rail button: System, Light, Dark in turn, saved straight away.
-export async function setTheme(theme: Theme) {
-  const info = get().info;
-  if (!info) return;
-  const look = { ...lookOf(info.settings.appearance), theme };
-  applyAppearance(look);
-  try {
-    await saveSettingsQuietly({ ...info.settings, appearance: look });
-  } catch (e) {
-    toast(`Couldn't save the theme: ${e}`, 6000);
-  }
+// The rail button: System, Light, Dark in turn, kept straight away.
+export function setTheme(theme: Theme) {
+  setUi({ look: { ...useUi.getState().look, theme } });
 }
 
 export function cycleTheme() {
   const order: Theme[] = ["system", "light", "dark"];
-  const now = lookOf(get().info?.settings?.appearance).theme;
-  void setTheme(order[(order.indexOf(now) + 1) % order.length]);
+  const now = useUi.getState().look.theme;
+  setTheme(order[(order.indexOf(now) + 1) % order.length]);
 }
 
 export async function openSettings(pane: SettingsPane = "model") {
@@ -1042,11 +1036,13 @@ export async function refreshSessions() {
 }
 
 export async function refreshProjects() {
-  const [list, chats, sections] = await Promise.all([
+  const [list, listed, sections] = await Promise.all([
     invoke<Project[]>("list_projects").catch(() => get().projects),
-    invoke<SessionRow[]>("list_sessions", { include_archived: true, limit: 5000 }).catch(() => get().chats),
+    invoke<SessionRow[]>("list_sessions", { include_archived: true, limit: 5000 }).catch(() => null),
     invoke<Section[]>("list_sections").catch(() => get().sections),
   ]);
+  if (listed && listed.length < 5000) void keepDraftsOf(listed.map((r) => r.id));
+  const chats = listed || get().chats;
   set((s) => {
     // A project page whose project is gone goes back to all projects.
     const page = s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id) ? { kind: "all" as const } : s.page;
@@ -1106,7 +1102,7 @@ export function toggleCollapsed(key: string, open?: boolean) {
   set((s) => {
     const collapsed = { ...s.collapsed, [key]: open === undefined ? !s.collapsed[key] : !open };
     if (!collapsed[key]) delete collapsed[key];
-    localStorage.setItem("leeway-collapsed", JSON.stringify(collapsed));
+    save(COLLAPSED, collapsed);
     return { collapsed };
   });
 }
@@ -1195,6 +1191,7 @@ export async function deleteRow(r: SessionRow) {
   const text = "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed stay as they are.";
   if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
   await call("delete_session", { id: r.id });
+  dropDraft(r.id);
   if (r.id === get().sessionId) closeDeleted();
   toast(`Deleted “${title}”.`);
   void refreshSessions();
@@ -1215,6 +1212,7 @@ export async function deleteChats(ids: string[]): Promise<string[]> {
   const text = `${plural(ids.length, "chat", "chats")}, with ${ids.length === 1 ? "its transcript and undo history, is" : "their transcripts and undo histories, are"} deleted from this computer for good. Files the agent changed stay as they are.`;
   if (!(await ask(`Delete ${plural(ids.length, "chat", "chats")}?`, text, "Delete"))) return [];
   const out = await call<Deleted>("delete_sessions", { ids });
+  out.deleted.forEach(dropDraft);
   if (out.deleted.includes(get().sessionId || "")) closeDeleted();
   if (out.failed.length) toast(`Deleted ${out.deleted.length}; ${out.failed.length} couldn't be: ${out.failed[0][1]}`, 6000);
   else toast(`Deleted ${plural(out.deleted.length, "chat", "chats")}.`);
@@ -1343,7 +1341,7 @@ export function setRightPanel(right: RightPanel | null, keep = true) {
   // Closing a maximised panel brings the chat back, and the panel opens at its own width next time.
   if (!right && get().panelMaximized) setPanelMaximized(false);
   set({ right });
-  if (keep) localStorage.setItem(RIGHT_KEY, right || "closed");
+  if (keep) save(RIGHT, right);
 }
 
 // The activity drawer slides over the chat. It is only shown once the session exists, so until then the shortcut
@@ -1357,7 +1355,7 @@ export const toggleActivity = () => {
 export const closeActivity = () => set({ activityOpen: false });
 export function setPanelMaximized(on: boolean) {
   set({ panelMaximized: on });
-  localStorage.setItem(MAX_KEY, on ? "1" : "0");
+  save(MAXIMIZED, on);
 }
 export const togglePanelMaximized = () => setPanelMaximized(!get().panelMaximized);
 export const toggleWorkbench = () => setRightPanel(get().right === "workbench" ? null : "workbench");
@@ -1370,8 +1368,14 @@ export async function start() {
   await listen(onEvent);
   const info = await call<AppInfo>("get_app_info");
   set({ info, workdirInput: info.settings.last_workdir || "" });
-  applyAppearance(info.settings.appearance);
-  applyWidth(info.settings.session);
+  // Where the browser's Chrome download stands comes with the app's info, and as events after that.
+  setBrowserInstall(info.browser);
+  useApp.subscribe((st, prev) => {
+    if (st.info !== prev.info) setBrowserInstall(st.info?.browser);
+  });
+  // The look and view an older version kept in desktop.json become the window's own, once.
+  takeOldChoices(info);
+  applyUi();
   if (WEB) document.title = "Leeway (web)";
   void refreshSessions();
   watchRunning();

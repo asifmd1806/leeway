@@ -11,12 +11,14 @@ import { ago, folderLabel, plural } from "@/lib/format";
 import type { Catalog, Project, SessionRow } from "@/lib/types";
 import { archiveChats, deleteChats, newChatIn, renameRow, resume, showPage, useApp, useChatStatus } from "@/store/app";
 import { BackButton } from "./common";
+import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
+import { ContextCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
-import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
+import { McpServers } from "@/components/dialogs/ProjectSettingsDialog";
 
 type Which = "active" | "archived" | "all";
-type Show = "chats" | "artifacts";
+type Show = "chats" | "artifacts" | "agents" | "skills" | "mcp" | "plugins" | "memory";
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
 // One project: its chats as a list (search, select, archive, delete) or the files they kept (Artifacts), and its
@@ -24,7 +26,6 @@ const has = (text: string | null | undefined, q: string) => (text || "").toLower
 export function ProjectPage({ p }: { p: Project }) {
   const [show, setShow] = useState<Show>("chats");
   const chats = useApp((s) => s.chats);
-  const sections = useApp((s) => s.sections);
   const [query, setQuery] = useState("");
   const [which, setWhich] = useState<Which>("active");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -49,7 +50,6 @@ export function ProjectPage({ p }: { p: Project }) {
     });
   const clear = () => setPicked(new Set());
   const ids = chosen.map((r) => r.id);
-  const section = sections.find((s) => s.id === p.section);
 
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
@@ -89,12 +89,31 @@ export function ProjectPage({ p }: { p: Project }) {
           options={[
             { value: "chats", label: "Chats" },
             { value: "artifacts", label: "Artifacts" },
+            { value: "agents", label: "Agents" },
+            { value: "skills", label: "Skills" },
+            { value: "mcp", label: "MCP servers" },
+            { value: "plugins", label: "Plugins" },
+            { value: "memory", label: "Memory" },
           ]}
         />
 
         <div className="grid grid-cols-[minmax(0,1fr)_280px] items-start gap-6 max-[900px]:grid-cols-1">
           {show === "artifacts" ? (
             <ProjectArtifacts p={p} />
+          ) : show !== "chats" && p.offline ? (
+            <p className="m-0 text-[13px] text-text-3">{`Shows when ${p.workdir.kind === "ssh" ? p.workdir.host : "its computer"} connects.`}</p>
+          ) : show === "agents" ? (
+            <ProjectAgents p={p} />
+          ) : show === "skills" ? (
+            <ProjectSkills p={p} />
+          ) : show === "mcp" ? (
+            <section aria-label="MCP servers" className="flex min-w-0 flex-col gap-2.5">
+              <McpServers projectId={p.id} />
+            </section>
+          ) : show === "plugins" ? (
+            <ProjectPlugins p={p} />
+          ) : show === "memory" ? (
+            <ProjectMemoryTab p={p} />
           ) : (
             <section aria-label="Chats" className="flex min-w-0 flex-col gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -193,7 +212,12 @@ export function ProjectPage({ p }: { p: Project }) {
             </section>
           )}
 
-          <Details p={p} section={section?.name} />
+          <div className="flex min-w-0 flex-col gap-4 max-[900px]:order-first">
+            <Details p={p} />
+            {p.workdir.kind !== "ssh" && (
+              <ContextCard p={p} />
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -291,10 +315,10 @@ function ChatLine({ r, picked, selecting, onPick }: { r: SessionRow; picked: boo
 }
 
 // The details panel: where the project's sessions start, where its code lives, and the rest of its settings.
-function Details({ p, section }: { p: Project; section?: string }) {
+function Details({ p }: { p: Project }) {
   const wd = folderLabel(p.workdir);
   return (
-    <aside aria-label="Project details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
+    <aside aria-label="Project details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5">
       <div className="flex items-center">
         <Caption>Details</Caption>
         <span className="flex-1" />
@@ -319,17 +343,8 @@ function Details({ p, section }: { p: Project; section?: string }) {
           <span className="text-[13px] text-text-3">None</span>
         )}
       </Detail>
-      <Detail label="Section">
-        <span className="text-[13px]">{section || <span className="text-text-3">None</span>}</span>
-      </Detail>
       <Detail label="Workbench">
         <span className="text-[13px]">{p.workbench ? <BenchTitle name={p.workbench} /> : <span className="text-text-3">None</span>}</span>
-      </Detail>
-      <Detail label="MCP servers">
-        <SettingsLink onClick={() => openProjectSettings(p.id, "mcp")} count={Object.keys(p.mcp_servers || {}).length} one="server" many="servers" />
-      </Detail>
-      <Detail label="Plugins">
-        <SettingsLink onClick={() => openProjectSettings(p.id, "plugins")} count={(p.plugins || []).length} one="plugin" many="plugins" />
       </Detail>
     </aside>
   );
@@ -350,14 +365,6 @@ function BenchTitle({ name }: { name: string }) {
   return <>{title || name}</>;
 }
 
-// Opens the project's settings on one tab: "2 servers", or Add when it has none.
-function SettingsLink({ onClick, count, one, many }: { onClick: () => void; count: number; one: string; many: string }) {
-  return (
-    <button type="button" onClick={onClick} className="self-start text-left text-[13px] underline decoration-border-strong underline-offset-2 hover:decoration-text">
-      {count ? plural(count, one, many) : "Add"}
-    </button>
-  );
-}
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (

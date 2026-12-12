@@ -3,8 +3,9 @@
 
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
-import { cleanFontName, DEFAULT_LOOK, isKnownFont, lookOf, motionOf, OTHER, sessionOf } from "@/lib/appearance";
-import type { AppInfo, Appearance, ArtifactPrefs, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting } from "@/lib/types";
+import { cleanFontName, cleanLook, DEFAULT_LOOK, isKnownFont, motionOf, OTHER, viewOf } from "@/lib/appearance";
+import type { UiPrefs } from "@/store/ui";
+import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting, ViewPrefs } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -56,11 +57,20 @@ export const schema = z.object({
   sb_write: z.string(),
   sb_deny_write: z.string(),
   sb_deny_read: z.string(),
-  sb_net: z.enum(["off", "all"]),
+  sb_net: z.enum(["off", "allowlist", "all"]),
+  // The allowed sites, one per line.
+  sb_sites: z.string(),
   sb_escape: z.enum(["ask", "never"]),
   sb_unavailable: z.enum(["ask", "refuse"]),
   // config.json had a sandbox setting when the dialog opened (if not, and it stays off, none is written).
   sb_was_set: z.boolean(),
+  // Settings > Browser.
+  br_mode: z.enum(["allow_all", "block_all"]),
+  br_blocked: z.array(z.string()),
+  br_allowed: z.array(z.string()),
+  br_local: z.boolean(),
+  br_profiles: z.enum(["project", "shared"]),
+  br_js: z.boolean(),
   // Settings > Session > Artifacts.
   art_auto: z.boolean(),
   art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
@@ -125,7 +135,7 @@ const unlines = (v: string | undefined) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_write" | "sb_deny_write" | "sb_deny_read" | "sb_net" | "sb_escape" | "sb_unavailable" | "sb_was_set"> {
+function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_write" | "sb_deny_write" | "sb_deny_read" | "sb_net" | "sb_sites" | "sb_escape" | "sb_unavailable" | "sb_was_set"> {
   const p = info.settings.sandbox;
   const preset = p?.preset === "read-only" || p?.preset === "custom" ? p.preset : "workspace";
   const files = presetFiles(info.sandbox, preset) ?? { ...(info.sandbox?.workspace ?? EMPTY_FILES), ...p?.filesystem };
@@ -135,7 +145,8 @@ function sandboxFields(info: AppInfo): Pick<Form, "sb_on" | "sb_preset" | "sb_wr
     sb_write: lines(files.write),
     sb_deny_write: lines(files.deny_write),
     sb_deny_read: lines(files.deny_read),
-    sb_net: presetNet(preset) ?? (p?.network?.mode === "off" ? "off" : "all"),
+    sb_net: presetNet(preset) ?? (p?.network?.mode === "off" || p?.network?.mode === "allowlist" ? p.network.mode : "all"),
+    sb_sites: lines(p?.network?.allow ?? info.sandbox?.sites),
     sb_escape: p?.escape === "never" ? "never" : "ask",
     sb_unavailable: p?.if_unavailable === "refuse" ? "refuse" : "ask",
     sb_was_set: !!info.sandbox?.set,
@@ -149,21 +160,23 @@ export function sandboxFrom(f: Form): SandboxPolicy | null {
     enabled: f.sb_on,
     preset: f.sb_preset,
     filesystem: { write: unlines(f.sb_write), deny_write: unlines(f.sb_deny_write), deny_read: unlines(f.sb_deny_read) },
-    network: { mode: f.sb_net },
+    network: { mode: f.sb_net, allow: unlines(f.sb_sites) },
     escape: f.sb_escape,
     if_unavailable: f.sb_unavailable,
   };
 }
 
-export function fromInfo(info: AppInfo): Form {
+// The form from the backend's settings and the window's own choices (look, view, panels).
+export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
   const s = info.settings;
   // The tiers new sessions get: the app's own once it has saved some, else config.json's.
   const tiers = s.model_tiers ?? info.effective.model_tiers ?? {};
   const [fast, fastE] = tierParts(tiers.fast);
   const [standard, standardE] = tierParts(tiers.standard);
   const [deep, deepE] = tierParts(tiers.deep);
-  const a = lookOf(s.appearance);
-  const p = sessionOf(s.session);
+  const a = cleanLook(ui.look);
+  const v = viewOf(ui.view);
+  const p = s.session || {};
   const chatKnown = isKnownFont("chat", a.chat_font);
   const codeKnown = isKnownFont("code", a.code_font);
   const termKnown = isKnownFont("terminal", a.terminal_font);
@@ -178,12 +191,12 @@ export function fromInfo(info: AppInfo): Form {
     spend_warn: warnOf(s.spend?.warn_percent),
     key: "",
     plugins: s.plugins || [],
-    transcript: p.transcript,
-    width: p.width as Form["width"],
+    transcript: v.transcript,
+    width: v.width,
     titles: p.titles !== false,
     suggestions: !!p.suggestions,
     perm: settingsPerm(s),
-    archive: archive(p.archive_after_days),
+    archive: archive(p.archive_after_days ?? 0),
     theme: a.theme as Form["theme"],
     light_theme: a.light_theme,
     dark_theme: a.dark_theme,
@@ -211,11 +224,12 @@ export function fromInfo(info: AppInfo): Form {
     tier_deep_effort: deepE,
     tiers_were_set: !!(fast || standard || deep),
     ...sandboxFields(info),
+    ...browserFields(info),
     art_auto: s.artifacts?.auto !== false,
     art_copy: String(s.artifacts?.copy_max_mb ?? 100),
     art_images: s.artifacts?.images !== false,
-    preview: s.panels?.preview === "tab" ? "tab" : "side",
-    canvas_open: s.panels?.open_canvas !== false,
+    preview: ui.panels.preview === "tab" ? "tab" : "side",
+    canvas_open: ui.panels.open_canvas !== false,
     log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days)) ? String(s.logs?.keep_days) : "14") as Form["log_keep"],
     traces: !!s.logs?.traces,
   };
@@ -258,11 +272,12 @@ export function lookFrom(f: Partial<Form>): Appearance {
   };
 }
 
+export function viewFrom(f: Partial<Form>): ViewPrefs {
+  return viewOf({ transcript: f.transcript, width: f.width });
+}
+
 export function sessionFrom(f: Partial<Form>): SessionPrefs {
   return {
-    ...sessionOf(null),
-    transcript: f.transcript || "normal",
-    width: f.width || "medium",
     suggestions: !!f.suggestions,
     titles: f.titles !== false,
     archive_after_days: parseInt(f.archive || "0", 10) || 0,
@@ -283,14 +298,38 @@ export function toSettings(saved: Settings, f: Form): Settings {
     plugins: f.plugins,
     approve_tools: f.perm === "ask",
     permissions: f.perm,
-    appearance: lookFrom(f),
-    session: { ...sessionOf(saved.session), ...sessionFrom(f) },
+    session: { ...(saved.session || {}), ...sessionFrom(f) },
     model_tiers: tiersFrom(saved, f),
     sandbox: sandboxFrom(f),
+    browser: browserFrom(f),
     artifacts: artifactsFrom(f),
-    panels: panelsFrom(f),
     logs: { keep_days: parseInt(f.log_keep, 10) || 14, traces: !!f.traces },
   };
+}
+
+function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js"> {
+  const b = info.settings.browser;
+  return {
+    br_mode: b?.sites?.mode === "block_all" ? "block_all" : "allow_all",
+    br_blocked: b?.sites?.blocked || [],
+    br_allowed: b?.sites?.allowed || [],
+    br_local: !!b?.sites?.local_network,
+    br_profiles: b?.profiles === "shared" ? "shared" : "project",
+    br_js: b?.javascript !== false,
+  };
+}
+
+export function browserFrom(f: Form): BrowserSettings {
+  return {
+    sites: { mode: f.br_mode, blocked: f.br_blocked, allowed: f.br_allowed, local_network: f.br_local },
+    profiles: f.br_profiles,
+    javascript: f.br_js,
+  };
+}
+
+// What the window keeps itself from the form.
+export function uiFrom(f: Partial<Form>): UiPrefs {
+  return { look: cleanLook(lookFrom(f)), view: viewFrom(f), panels: panelsFrom(f) };
 }
 
 export function panelsFrom(f: Partial<Form>): PanelPrefs {

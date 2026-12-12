@@ -11,3 +11,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# Runs its own main, so the test program can also be the relay inside a command's sandbox.
+[[test]]
+name = "net"
+harness = false

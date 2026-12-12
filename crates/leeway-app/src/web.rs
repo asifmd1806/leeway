@@ -126,6 +126,7 @@ impl Server {
     pub fn run(self) {
         // Scheduled sessions run while the server runs.
         self.backend.start_scheduler("serve");
+        self.backend.start_browser();
         self.backend.start_hosts();
         let shared = Arc::new(self);
         for conn in shared.listener.incoming() {

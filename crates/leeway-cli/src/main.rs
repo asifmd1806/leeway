@@ -7,6 +7,7 @@ mod plugin_cmd;
 mod schedule_cmd;
 mod secrets_cmd;
 mod tools_cmd;
+mod trace_cmd;
 mod tui;
 
 use clap::{Parser, Subcommand};
@@ -254,6 +255,11 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Session traces, kept while Settings > Session > Logs and telemetry has them on: send one to a trace service.
+    Trace {
+        #[command(subcommand)]
+        action: trace_cmd::TraceCmd,
+    },
     /// The API keys saved in Leeway (encrypted) and where the key that encrypts them is kept.
     Secrets {
         #[command(subcommand)]
@@ -284,9 +290,10 @@ enum Cmd {
     },
     /// Open the web app: the desktop app's window in your browser, served from this computer only.
     Serve {
-        /// The port on 127.0.0.1 (0 picks a free one).
-        #[arg(long, default_value_t = 0)]
-        port: u16,
+        /// The port on 127.0.0.1: 4870 unless it's taken (the browser keeps the web app's own choices, such as its
+        /// look, per address, so the same port keeps them). 0 picks a free one.
+        #[arg(long)]
+        port: Option<u16>,
         /// Print the address instead of opening a browser.
         #[arg(long)]
         no_browser: bool,
@@ -703,12 +710,23 @@ fn base_registry(extra: Vec<String>) -> leeway_app::BaseRegistry {
     })
 }
 
-fn serve(port: u16, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
+/// `leeway serve`'s port when none is given.
+const SERVE_PORT: u16 = 4870;
+
+fn serve(port: Option<u16>, no_browser: bool, extra: Vec<String>) -> anyhow::Result<i32> {
     let registry = base_registry(extra);
-    let plugins =
+    let plugins: Vec<leeway_app::PluginInfo> =
         catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
-    let server = leeway_app::web::Server::bind(port, registry, plugins)
-        .map_err(|e| anyhow::anyhow!("could not listen on 127.0.0.1:{port}: {e}"))?;
+    let bind = |port: u16| {
+        leeway_app::web::Server::bind(port, registry.clone(), plugins.clone()).map_err(|e| anyhow::anyhow!("could not listen on 127.0.0.1:{port}: {e}"))
+    };
+    let server = match port {
+        Some(p) => bind(p)?,
+        None => bind(SERVE_PORT).or_else(|_| {
+            eprintln!("Port {SERVE_PORT} is taken, so this runs on another one; the web app's own choices, such as its look, start fresh there.");
+            bind(0)
+        })?,
+    };
     let url = server.url();
     println!("Leeway is serving at {url}");
     println!("Only this computer can reach it, and the address carries a key: keep it to yourself. Ctrl-C stops it.");
@@ -774,6 +792,8 @@ fn logs(q: &leeway_log::Query, follow: bool, json: bool) -> anyhow::Result<i32> 
 }
 
 fn main() {
+    // Inside a sandboxed command's own network, this program carries its connections to the proxy (see leeway-sandbox).
+    leeway_core::sandbox::sb::net::relay_if_asked();
     leeway_app::secrets::askpass_if_asked();
     let cli = Cli::parse();
     let app = match &cli.command {
@@ -807,6 +827,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(
             Cmd::Secrets { .. }
                 | Cmd::Logs { .. }
+                | Cmd::Trace { .. }
                 | Cmd::Serve { .. }
                 | Cmd::Relay
                 | Cmd::Sessions { .. }
@@ -826,6 +847,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let q = leeway_log::Query { level: Some(level.clone()), target: from.clone(), session: session.clone(), limit: *lines };
             return logs(&q, *follow, *json);
         }
+        Some(Cmd::Trace { action }) => return trace_cmd::run(action),
         Some(Cmd::Secrets { action }) => return secrets_cmd::run(action.as_ref().unwrap_or(&secrets_cmd::SecretsCmd::Status)),
         Some(Cmd::Sessions { all, limit }) => {
             let rows = Session::list(&root);
@@ -1410,7 +1432,9 @@ mod tests {
         let cli = Cli::parse_from(["leeway", "login", "--new", "--no-browser"]);
         assert!(matches!(cli.command, Some(Cmd::Login { ref service, new: true, no_browser: true, .. }) if service == "chatgpt"));
         let cli = Cli::try_parse_from(["leeway", "serve", "--port", "4870", "--no-browser"]).unwrap();
-        assert!(matches!(cli.command, Some(Cmd::Serve { port: 4870, no_browser: true })));
+        assert!(matches!(cli.command, Some(Cmd::Serve { port: Some(4870), no_browser: true })));
+        let cli = Cli::try_parse_from(["leeway", "serve"]).unwrap();
+        assert!(matches!(cli.command, Some(Cmd::Serve { port: None, no_browser: false })));
         assert!(matches!(
             Cli::parse_from(["leeway", "remote", "box", "--copy"]).command,
             Some(Cmd::Remote { ref target, copy: true, check: false, .. }) if target == "box"

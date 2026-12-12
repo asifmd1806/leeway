@@ -35,8 +35,10 @@ pub const READ: &str = "artifact_read";
 pub const TOOLS: [&str; 3] = [SAVE, LIST, READ];
 /// Most images one [`READ`] call shows the model.
 pub const MAX_IMAGES: usize = 4;
-/// How the message that shows the model images from [`READ`] starts.
-pub const IMAGES_NOTE: &str = "[harness] images from artifact_read";
+/// How the message that shows the model the images its tools asked to show it ([`READ`], a browser screenshot)
+/// starts. Transcripts from before browser screenshots start with [`IMAGES_NOTE_OLD`].
+pub const IMAGES_NOTE: &str = "[harness] images the tools asked to show you";
+pub const IMAGES_NOTE_OLD: &str = "[harness] images from artifact_read";
 /// How the note that lists the artifacts picked up after tool calls starts; a line per artifact follows.
 pub const KEPT_NOTE: &str = "[harness] kept as artifacts";
 /// Most files and folders one [`capture`] looks at, so a huge working folder can't stall a turn.
@@ -610,7 +612,8 @@ pub fn take_attachments(session_dir: &Path) -> Vec<String> {
     serde_json::from_slice(&raw).unwrap_or_default()
 }
 
-fn attach(session_dir: &Path, paths: &[String]) -> std::io::Result<()> {
+/// Show the model these image files with its next call (see [`take_attachments`]).
+pub fn attach(session_dir: &Path, paths: &[String]) -> std::io::Result<()> {
     let mut all = take_attachments(session_dir);
     all.extend(paths.iter().cloned());
     std::fs::create_dir_all(session_dir.join(".state"))?;

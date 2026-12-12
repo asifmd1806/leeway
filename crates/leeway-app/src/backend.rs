@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) mod on_host;
+mod project_page;
 
 /// What a registry is built for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,12 +209,17 @@ pub struct AppInfo {
     pub secrets: leeway_secrets::Status,
     /// The folder the app log's files are in.
     pub logs_dir: String,
+    /// The window's own choices an older version kept in desktop.json (see [`DesktopSettings::legacy_ui`]), for the
+    /// window to take into its own storage once.
+    pub legacy_ui: Option<Value>,
     /// The ChatGPT account, for the `chatgpt` provider.
     pub chatgpt: AccountInfo,
     /// The MCP servers a new session would use, and whether each is signed in.
     pub mcp: Vec<McpServerInfo>,
     /// Whether the sandbox can start here, and the presets' folder lists.
     pub sandbox: SandboxInfo,
+    /// The browser's Chrome: its download (`install`: state, version, progress).
+    pub browser: Value,
 }
 
 #[derive(Serialize)]
@@ -224,6 +230,8 @@ pub struct SandboxInfo {
     /// The folder lists of the Workspace and Read-only presets, to start a custom policy from.
     pub workspace: leeway_sandbox::Files,
     pub read_only: leeway_sandbox::Files,
+    /// The sites an allowlist starts with.
+    pub sites: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -780,6 +788,7 @@ impl Backend {
         let approve = Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8()));
         let suggest = Arc::new(AtomicBool::new(settings.session.suggestions));
         let titles = Arc::new(AtomicBool::new(settings.session.titles));
+        crate::browsers::connect(&sink);
         let backend = Backend {
             pool: Pool::new(registry.clone(), sink.clone(), approve.clone(), suggest.clone(), titles.clone()),
             approve,
@@ -832,6 +841,8 @@ impl Backend {
         let home_config = read_home_config().unwrap_or_default();
         let sandbox_set = home_config.contains_key("sandbox");
         s.sandbox = home_config.get("sandbox").map(|v| serde_json::from_value(v.clone()).unwrap_or_default());
+        s.browser = Some(crate::browsers::settings_from(&home_config));
+        let legacy_ui = s.legacy_ui.clone();
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
         let cfg = self.new_config(&s, &cwd).map_err(err)?;
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
@@ -928,6 +939,7 @@ impl Backend {
                 st
             },
             logs_dir: leeway_log::dir().display().to_string(),
+            legacy_ui,
             chatgpt: account_info(self.signing_in.load(Ordering::SeqCst)),
             mcp: mcp_info(&mcp_servers(&cfg, &cwd), self.mcp_signing_in.lock().map_err(err)?.as_deref()),
             sandbox: SandboxInfo {
@@ -935,7 +947,9 @@ impl Backend {
                 set: sandbox_set,
                 workspace: leeway_sandbox::Files::workspace(),
                 read_only: leeway_sandbox::Files::read_only(),
+                sites: leeway_sandbox::DEFAULT_SITES.iter().map(|s| s.to_string()).collect(),
             },
+            browser: crate::browsers::info(),
         })
     }
 
@@ -986,8 +1000,18 @@ impl Backend {
                 write_home_config(&c)?;
             }
         }
+        // So does the browser's, where the browser reads it before every request a page makes.
+        if let Some(b) = s.browser.take() {
+            let mut c = read_home_config()?;
+            let v = leeway_browser::sites::Settings::from_json(&b).to_json();
+            if c.get("browser") != Some(&v) {
+                c.insert("browser".into(), v);
+                write_home_config(&c)?;
+            }
+        }
         s.save(&home()).map_err(err)?;
         leeway_log::set_keep_days(s.logs.keep_days);
+        s.logs.apply_traces();
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
@@ -1391,6 +1415,9 @@ impl Backend {
             p.apply(&mut config);
         }
         catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
+        if let Some(m) = project.as_ref().and_then(|p| p.model.as_deref()) {
+            self.use_project_model(&mut config, &dir, m);
+        }
         let workbenches = config.workbenches.clone().unwrap_or_default();
         let project = project.map(|p| p.id);
         let mut preview = self.preview_activity(&config, &dir);
@@ -2081,8 +2108,17 @@ impl Backend {
     /// that is ready to use (its key is saved or in the environment, or the ChatGPT account is signed in). Cloud
     /// providers need their own settings, so they appear only from those lists. The session's own model comes first.
     pub fn model_choices(&self, provider: &str, model: &str, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices(Some(ModelChoice::new(provider, model)), cwd)
+    }
+
+    /// Only the models of providers the person set up, for an override such as a project's model.
+    pub fn configured_models(&self, cwd: &Path) -> Vec<ModelChoice> {
+        self.choices(None, cwd)
+    }
+
+    fn choices(&self, own: Option<ModelChoice>, cwd: &Path) -> Vec<ModelChoice> {
         let s = DesktopSettings::load(&home());
-        let mut out = vec![ModelChoice::new(provider, model)];
+        let mut out: Vec<ModelChoice> = own.into_iter().collect();
         let Ok(cfg) = self.new_config(&s, cwd) else { return out };
         let Ok(probe) = (self.registry)(&cfg, cwd, Use::Probe) else { return out };
         let names = probe.provider_names();
@@ -2402,6 +2438,23 @@ impl Backend {
             .map(|d| d.display().to_string())
             .collect();
         Ok(json!({ "workdir": cwd.display().to_string(), "skills": skills, "dirs": dirs }))
+    }
+
+    /// Start a project's new chat on the project's own model (`provider/model`). A provider that is no longer set up
+    /// is skipped, so the chat starts on the settings' model instead.
+    fn use_project_model(&self, config: &mut Config, dir: &Path, value: &str) {
+        let Some((provider, model)) = value.split_once('/').map(|(p, m)| (p.trim(), m.trim())) else { return };
+        let Ok(probe) = (self.registry)(config, dir, Use::Probe) else { return };
+        if !probe.provider_names().iter().any(|n| n == provider) || model.is_empty() {
+            return;
+        }
+        if config.provider != provider {
+            // The address and key variable in the settings belong to the settings' provider.
+            config.api_base = None;
+            config.api_key_env = None;
+        }
+        config.provider = provider.to_string();
+        config.model = model.to_string();
     }
 
     /// Switch the open session to `value` ("provider/model"), from the next model call on. A session that has not
@@ -3001,14 +3054,14 @@ impl Backend {
         Ok((place, title, None))
     }
 
-    /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells. Settings >
-    /// Appearance > Terminal decide how much of its output is kept, and a terminal in UTF-8 gets a UTF-8 locale when
-    /// the app has none.
-    pub fn terminal_open(&self, project: Option<&str>, cols: u16, rows: u16) -> Res<TerminalInfo> {
+    /// Open a terminal (see [`Backend::terminal_place`] for where), sized `cols`×`rows` cells. The window's
+    /// Settings > Appearance > Terminal say how many lines it keeps (`scrollback`, 10,000 when unset) and its
+    /// character set; a terminal in UTF-8 gets a UTF-8 locale when the app has none.
+    pub fn terminal_open(&self, project: Option<&str>, cols: u16, rows: u16, scrollback: Option<u32>, charset: Option<&str>) -> Res<TerminalInfo> {
         let (place, title, project) = self.terminal_place(project)?;
-        let look = DesktopSettings::load(&home()).normalized().appearance;
-        let shell = Shell { locale: (look.terminal_charset == "utf-8").then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
-        let keep = crate::terminals::kept_bytes(look.terminal_scrollback);
+        let utf8 = charset.is_none_or(|c| c.trim().eq_ignore_ascii_case("utf-8"));
+        let shell = Shell { locale: utf8.then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
+        let keep = crate::terminals::kept_bytes(scrollback.unwrap_or(10_000));
         self.terminals.open(&place, &title, project, Size { cols, rows }, &shell, keep)
     }
 
@@ -3177,6 +3230,63 @@ impl Backend {
             allow: bool,
         }
         #[derive(Deserialize)]
+        struct BrowserSession {
+            session: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserOpen {
+            #[serde(default)]
+            session: Option<String>,
+            #[serde(default)]
+            key: Option<String>,
+            #[serde(default)]
+            project: Option<String>,
+            #[serde(default)]
+            url: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserAdopt {
+            key: String,
+            session: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserTab {
+            tab: String,
+        }
+        #[derive(Deserialize)]
+        struct BrowserGo {
+            tab: String,
+            action: String,
+            #[serde(default)]
+            url: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserShow {
+            tab: String,
+            width: u32,
+            height: u32,
+            #[serde(default)]
+            scale: Option<f64>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserControl {
+            tab: String,
+            take: bool,
+        }
+        #[derive(Deserialize)]
+        struct BrowserDialog {
+            tab: String,
+            accept: bool,
+            #[serde(default)]
+            text: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct BrowserInput {
+            tab: String,
+            kind: String,
+            params: Value,
+        }
+        #[derive(Deserialize)]
         struct TermOpen {
             #[serde(default)]
             project: Option<String>,
@@ -3184,6 +3294,10 @@ impl Backend {
             cols: u16,
             #[serde(default = "rows24")]
             rows: u16,
+            #[serde(default)]
+            scrollback: Option<u32>,
+            #[serde(default)]
+            charset: Option<String>,
         }
         fn cols80() -> u16 {
             80
@@ -3212,7 +3326,9 @@ impl Backend {
             "get_app_info" => out(self.app_info()?),
             "save_settings" => {
                 let a: Save = arg(&args)?;
-                out(self.save_settings(a.settings, a.keys)?)
+                let info = self.save_settings(a.settings, a.keys)?;
+                self.push_settings_everywhere();
+                out(info)
             }
             "use_key_store" => {
                 #[derive(Deserialize)]
@@ -3220,7 +3336,9 @@ impl Backend {
                     mode: String,
                 }
                 let a: Use = arg(&args)?;
-                out(self.use_key_store(&a.mode)?)
+                let info = self.use_key_store(&a.mode)?;
+                self.push_settings_everywhere();
+                out(info)
             }
             "log_message" => {
                 #[derive(Deserialize)]
@@ -3296,8 +3414,16 @@ impl Backend {
                 let a: ProviderModels = arg(&args)?;
                 self.provider_models(&a.provider, a.refresh)
             }
-            "save_provider" => out(self.save_provider(arg(&args)?)?),
-            "remove_provider" => out(self.remove_provider(&arg::<ProviderModels>(&args)?.provider)?),
+            "save_provider" => {
+                let info = self.save_provider(arg(&args)?)?;
+                self.push_settings_everywhere();
+                out(info)
+            }
+            "remove_provider" => {
+                let info = self.remove_provider(&arg::<ProviderModels>(&args)?.provider)?;
+                self.push_settings_everywhere();
+                out(info)
+            }
             "test_provider" => self.test_provider(arg(&args)?),
             "list_skills" => self.list_skills(),
             "slash_commands" => self.slash_commands(),
@@ -3348,7 +3474,14 @@ impl Backend {
                     args: Value,
                 }
                 let a: A = arg(&args)?;
-                self.project_mcp(&a.action, a.args)
+                let project = a.args.get("project").and_then(Value::as_str).map(str::to_string);
+                let changes = matches!(a.action.as_str(), "add" | "remove");
+                let v = self.project_mcp(&a.action, a.args)?;
+                // A project on an SSH host keeps its MCP servers in step there.
+                if changes {
+                    self.sync_hosts_in_background(project);
+                }
+                Ok(v)
             }
             "plugin_market" => {
                 #[derive(Deserialize)]
@@ -3358,7 +3491,18 @@ impl Backend {
                     args: Value,
                 }
                 let a: A = arg(&args)?;
-                self.plugin_market(&a.action, a.args)
+                let project = a.args.get("project").and_then(Value::as_str).map(str::to_string);
+                let changes = match a.action.as_str() {
+                    "install" | "remove_from_project" => project.is_some(),
+                    "uninstall" => true,
+                    _ => false,
+                };
+                let v = self.plugin_market(&a.action, a.args)?;
+                // A project on an SSH host keeps its plugins in step there.
+                if changes {
+                    self.sync_hosts_in_background(if a.action == "uninstall" { None } else { project });
+                }
+                Ok(v)
             }
             "hosts" => {
                 #[derive(Deserialize)]
@@ -3409,6 +3553,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.artifacts(&a.action, a.args)
+            }
+            "project_page" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.project_page(&a.action, a.args)
             }
             "workbench_panel" => {
                 let a: PanelArgs = arg(&args)?;
@@ -3497,7 +3651,7 @@ impl Backend {
             "mcp_retry" => out(self.mcp_retry(&arg::<Server>(&args)?.server)?),
             "terminal_open" => {
                 let a: TermOpen = arg(&args)?;
-                out(self.terminal_open(a.project.as_deref(), a.cols, a.rows)?)
+                out(self.terminal_open(a.project.as_deref(), a.cols, a.rows, a.scrollback, a.charset.as_deref())?)
             }
             "terminal_write" => {
                 let a: TermWrite = arg(&args)?;
@@ -3510,6 +3664,38 @@ impl Backend {
             "terminal_close" => out(self.terminal_close(arg::<TermId>(&args)?.id)?),
             "terminal_list" => out(self.terminal_list()?),
             "terminal_buffer" => out(self.terminal_buffer(arg::<TermId>(&args)?.id)?),
+            "browser_tabs" => out(crate::browsers::tabs(&arg::<BrowserSession>(&args)?.session)),
+            "browser_open" => {
+                let a: BrowserOpen = arg(&args)?;
+                out(crate::browsers::open(a.session.as_deref(), a.key.as_deref(), a.project.as_deref(), a.url.as_deref())?)
+            }
+            "browser_close" => out(crate::browsers::close(&arg::<BrowserTab>(&args)?.tab)?),
+            "browser_go" => {
+                let a: BrowserGo = arg(&args)?;
+                out(crate::browsers::go(&a.tab, &a.action, a.url.as_deref())?)
+            }
+            "browser_show" => {
+                let a: BrowserShow = arg(&args)?;
+                out(crate::browsers::show(&a.tab, a.width, a.height, a.scale.unwrap_or(1.0))?)
+            }
+            "browser_hide" => out(crate::browsers::hide(&arg::<BrowserTab>(&args)?.tab)?),
+            "browser_input" => {
+                let a: BrowserInput = arg(&args)?;
+                out(crate::browsers::input(&a.tab, &a.kind, a.params)?)
+            }
+            "browser_adopt" => {
+                let a: BrowserAdopt = arg(&args)?;
+                out(crate::browsers::adopt(&a.key, &a.session)?)
+            }
+            "browser_download" => out(crate::browsers::download_now()),
+            "browser_control" => {
+                let a: BrowserControl = arg(&args)?;
+                out(crate::browsers::control(&a.tab, a.take)?)
+            }
+            "browser_dialog" => {
+                let a: BrowserDialog = arg(&args)?;
+                out(crate::browsers::dialog(&a.tab, a.accept, a.text.as_deref())?)
+            }
             _ => Err(format!("unknown command {cmd:?}")),
         }
     }
@@ -3578,9 +3764,35 @@ impl ScheduleRow {
 
 impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
+    /// Download the browser's Chrome if it isn't here yet, and keep it up to date (the app and `leeway serve` call this
+    /// once at start; see [`crate::browsers`]).
+    pub fn start_browser(&self) {
+        crate::browsers::start(&self.sink);
+    }
+
     pub fn start_scheduler(&self, kind: &str) {
-        let s = self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), kind));
-        s.start();
+        self.scheduler_as(kind).start();
+    }
+
+    /// This program's scheduler, made as `kind` the first time; it reaches SSH hosts through the app's connections.
+    fn scheduler_as(&self, kind: &str) -> Arc<Scheduler> {
+        self.scheduler
+            .get_or_init(|| {
+                let s = Scheduler::new(self.registry.clone(), self.sink.clone(), kind);
+                s.reach_hosts(crate::host_runs::HostRuns::new(self.hosts.clone(), self.on_host.clone()));
+                s
+            })
+            .clone()
+    }
+
+    /// The registry sessions are made with.
+    pub(crate) fn base_registry(&self) -> BaseRegistry {
+        self.registry.clone()
+    }
+
+    /// Where events for the window go.
+    pub(crate) fn event_sink(&self) -> Sink {
+        self.sink.clone()
     }
 
     /// The hosts that are always connected: every host in Settings > SSH hosts, and every host a project's folder
@@ -3787,7 +3999,7 @@ impl Backend {
     }
 
     fn scheduler(&self) -> Arc<Scheduler> {
-        self.scheduler.get_or_init(|| Scheduler::new(self.registry.clone(), self.sink.clone(), "app")).clone()
+        self.scheduler_as("app")
     }
 
     /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,

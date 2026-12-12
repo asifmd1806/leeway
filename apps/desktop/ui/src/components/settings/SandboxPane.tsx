@@ -16,6 +16,7 @@ export function SandboxPane() {
   const info = useApp((s) => s.info?.sandbox);
   const { watch, setValue, register } = useFormContext<Form>();
   const preset = watch("sb_preset");
+  const net = watch("sb_net");
   const status = info?.status;
 
   // Picking a preset fills in its lists and network; Custom starts from whatever was there.
@@ -78,11 +79,23 @@ export function SandboxPane() {
               name="sb_net"
               label="Network"
               options={[
-                { value: "all", label: "On" },
                 { value: "off", label: "Off" },
+                { value: "allowlist", label: "Allowed sites" },
+                { value: "all", label: "On" },
               ]}
             />
           </Setting>
+          {net === "allowlist" && (
+            <Setting label="Sites" htmlFor="sb-sites">
+              <textarea
+                id="sb-sites"
+                rows={8}
+                spellCheck={false}
+                className="field min-h-[150px] max-w-[420px] resize-y whitespace-pre font-code text-[12px] leading-[1.55] text-text"
+                {...register("sb_sites")}
+              />
+            </Setting>
+          )}
         </>
       )}
       <Setting label="Leaving the sandbox">

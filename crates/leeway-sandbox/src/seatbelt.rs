@@ -6,7 +6,8 @@
 //!
 //! * writes anywhere but the writable folders (each minus the protected paths inside it) and `/dev`;
 //! * reads of the secret paths;
-//! * with the network off, connections to any address but Leeway's own ports on this computer.
+//! * with the network off or limited to some sites, connections to any address but Leeway's own ports on this
+//!   computer (code mode, and the command's proxy, which lets through only the allowed sites).
 //!
 //! The keychain is left alone: git and curl reach the Security framework for TLS, and macOS asks before a command
 //! reads a saved password.
@@ -53,8 +54,9 @@ pub fn profile(r: &Resolved) -> String {
         // Hidden paths can't be changed either, even inside a writable folder.
         p.push_str(&format!("(deny file-write*\n  {})\n", secrets.join("\n  ")));
     }
-    if r.network == NetMode::Off {
-        let mut allowed: Vec<String> = r.loopback_ports.iter().map(|port| format!("(remote ip \"localhost:{port}\")")).collect();
+    if r.network != NetMode::All {
+        let mut allowed: Vec<String> =
+            r.loopback_ports.iter().chain(r.proxy_port.iter()).map(|port| format!("(remote ip \"localhost:{port}\")")).collect();
         if allowed.is_empty() {
             p.push_str("(deny network-outbound (remote ip \"*:*\"))\n");
         } else {
@@ -80,7 +82,10 @@ mod tests {
             deny_write: vec![PathBuf::from("/Users/a/proj/.git/hooks"), PathBuf::from("/Users/a/.leeway")],
             deny_read: vec![PathBuf::from("/Users/a/.ssh"), PathBuf::from("/Users/a/we\"ird")],
             network: net,
+            allow: vec![],
             loopback_ports: vec![5555],
+            proxy_port: None,
+            relay: vec![],
             session_tmp: PathBuf::from("/Users/a/.leeway/sessions/s/tmp"),
             escape: Escape::Ask,
             home: PathBuf::from("/Users/a"),
@@ -106,6 +111,15 @@ mod tests {
         let mut r = resolved(NetMode::Off);
         r.loopback_ports.clear();
         assert!(profile(&r).contains("(deny network-outbound (remote ip \"*:*\"))"));
+        assert_eq!(p.matches('(').count(), p.matches(')').count());
+    }
+
+    #[test]
+    fn allowed_sites_go_through_the_proxy_port_only() {
+        let mut r = resolved(NetMode::Allowlist);
+        r.proxy_port = Some(6000);
+        let p = profile(&r);
+        assert!(p.contains("(require-not (require-any (remote ip \"localhost:5555\") (remote ip \"localhost:6000\")))"), "{p}");
         assert_eq!(p.matches('(').count(), p.matches(')').count());
     }
 }

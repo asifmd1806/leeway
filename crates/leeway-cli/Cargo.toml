@@ -27,6 +27,7 @@ leeway-secrets.workspace = true
 tracing.workspace = true
 leeway-log.workspace = true
 leeway-host.workspace = true
+ureq.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

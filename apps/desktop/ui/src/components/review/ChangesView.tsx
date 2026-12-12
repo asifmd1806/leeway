@@ -16,6 +16,7 @@ import { CopyButton } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { objectOf, usePersisted, type Kept } from "@/lib/persisted";
 import {
   loadAll,
   loadFile,
@@ -48,32 +49,14 @@ interface Prefs {
   words: boolean;
 }
 
-const PREFS_KEY = "leeway-changes-view";
 const DEFAULTS: Prefs = { showFiles: true, listPos: "auto", wrap: true, group: true, words: true };
+const PREFS: Kept<Prefs> = { key: "leeway-changes-view", fallback: DEFAULTS, read: objectOf(DEFAULTS) };
 // With the file list on Automatic, it sits beside the diff when the view is at least this wide, and above it otherwise.
 const BESIDE_MIN = 600;
 
-function readPrefs(): Prefs {
-  try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
-  } catch {
-    return DEFAULTS;
-  }
-}
-
 function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
-  const [prefs, setPrefs] = useState(readPrefs);
-  const update = (p: Partial<Prefs>) =>
-    setPrefs((cur) => {
-      const next = { ...cur, ...p };
-      try {
-        localStorage.setItem(PREFS_KEY, JSON.stringify(next));
-      } catch {
-        // storage full or blocked: the choice lasts until the view closes
-      }
-      return next;
-    });
-  return [prefs, update];
+  const [prefs, setPrefs] = usePersisted(PREFS);
+  return [prefs, (p: Partial<Prefs>) => setPrefs((cur) => ({ ...cur, ...p }))];
 }
 
 // Which of the three comparisons the sides on screen are.

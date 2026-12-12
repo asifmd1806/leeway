@@ -47,9 +47,7 @@ pub struct DesktopSettings {
     pub permissions: Option<String>,
     /// The folder the last session was started in.
     pub last_workdir: Option<PathBuf>,
-    /// How the window looks. Only the window reads it; sessions ignore it.
-    pub appearance: Appearance,
-    /// How sessions are shown and kept.
+    /// What sessions do between turns and how long they're kept.
     pub session: SessionPrefs,
     /// The models subagents run on, by tier (Settings > Providers). Unset leaves config.json's `model_tiers`;
     /// once set here, even to nothing, it replaces them.
@@ -60,15 +58,21 @@ pub struct DesktopSettings {
     /// left it alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<leeway_sandbox::Policy>,
+    /// Settings > Browser: the site list, which Chrome, and the profiles. It lives in config.json's `browser`, where
+    /// the browser reads it; this mirrors it for the window. None: the window left it alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<serde_json::Value>,
     /// What new sessions keep as artifacts (Settings > Session). None: config.json's own settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<ArtifactPrefs>,
-    /// Where a Markdown preview shows (Settings > Workbenches) and whether a new canvas opens the side panel
-    /// (Settings > Session). Only the window reads it.
-    pub panels: PanelPrefs,
     /// Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces. The
     /// CLI, the scheduler and `leeway serve` read it too.
     pub logs: LogPrefs,
+    /// The window's own choices that older versions kept here (`appearance`, the session's `transcript` and `width`,
+    /// `panels`), handed to a window once so it can take them into its own storage. The first save moves them aside
+    /// to `old_window_choices`, where nothing else reads them, so the desktop app and the web app can each take them.
+    #[serde(skip)]
+    pub legacy_ui: Option<Value>,
 }
 
 /// Settings > Session > Logs and telemetry (see [`leeway_log`]). The log's level isn't a setting: it is `info`, or `debug` when
@@ -94,7 +98,8 @@ impl LogPrefs {
         self
     }
 
-    /// Start the app log of the program `app` with these settings, at `debug` when it was started with `--debug`.
+    /// Start the app log of the program `app` with these settings, at `debug` when it was started with `--debug`,
+    /// and turn session traces on or off.
     pub fn start_log(&self, app: &str, stderr: bool, debug: bool) {
         leeway_log::init(leeway_log::Options {
             app: app.into(),
@@ -102,29 +107,21 @@ impl LogPrefs {
             keep_days: Some(self.keep_days),
             stderr,
         });
+        leeway_core::trace::set_redactor(leeway_log::redact::text);
+        self.apply_traces();
     }
-}
 
-/// Where the window shows a Markdown file's preview, and whether it opens the side panel on a new canvas.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct PanelPrefs {
-    /// A Markdown file's preview: `side` (beside the editor, in the file's tab) or `tab` (a tab of its own).
-    pub preview: String,
-    /// Open the side panel on a canvas the agent writes (see [`leeway_core::canvas`]).
-    pub open_canvas: bool,
-}
-
-impl Default for PanelPrefs {
-    fn default() -> PanelPrefs {
-        PanelPrefs { preview: "side".into(), open_canvas: true }
-    }
-}
-
-impl PanelPrefs {
-    pub fn normalized(mut self) -> PanelPrefs {
-        self.preview = one_of(self.preview, &["side", "tab"]);
-        self
+    /// Turn session traces on or off for this process, and remove trace files older than the days kept (in the
+    /// background). Traces are kept as long as the app log.
+    pub fn apply_traces(&self) {
+        leeway_core::trace::set_enabled(self.traces);
+        let keep = self.keep_days;
+        std::thread::spawn(move || {
+            let n = leeway_core::trace::prune(&leeway_core::session::Session::root(), keep);
+            if n > 0 {
+                tracing::info!(target: "trace", removed = n, "removed {n} trace file(s) older than {keep} days");
+            }
+        });
     }
 }
 
@@ -146,16 +143,11 @@ impl Default for ArtifactPrefs {
     }
 }
 
-/// Choices about sessions: how much of one the chat shows, how wide it is, whether the app suggests the next
-/// message, and when quiet sessions are archived.
+/// Choices about sessions: whether the app suggests the next message, whether it titles them, and when quiet
+/// sessions are archived. How the chat shows them is the window's own choice, kept in the window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionPrefs {
-    /// How much of a session the chat shows: `normal` (replies, with tool calls folded into summaries),
-    /// `thinking` (also the model's reasoning) or `verbose` (every tool call and step, and the reasoning).
-    pub transcript: String,
-    /// How wide the chat column is: `narrow`, `medium` or `wide`.
-    pub width: String,
     /// After each turn, ask the model for a likely next message and show it in the message box.
     /// Each suggestion is a small model call, so it is off unless turned on.
     pub suggestions: bool,
@@ -169,8 +161,6 @@ pub struct SessionPrefs {
 impl Default for SessionPrefs {
     fn default() -> SessionPrefs {
         SessionPrefs {
-            transcript: "normal".into(),
-            width: "medium".into(),
             suggestions: false,
             titles: true,
             archive_after_days: 0,
@@ -178,16 +168,9 @@ impl Default for SessionPrefs {
     }
 }
 
-/// `v` if it is one of `allowed`, else the first of them.
-fn one_of(v: String, allowed: &[&str]) -> String {
-    if allowed.contains(&v.as_str()) { v } else { allowed[0].to_string() }
-}
-
 impl SessionPrefs {
     pub fn normalized(self) -> SessionPrefs {
         SessionPrefs {
-            transcript: one_of(self.transcript, &["normal", "thinking", "verbose"]),
-            width: one_of(self.width, &["medium", "narrow", "wide"]),
             suggestions: self.suggestions,
             titles: self.titles,
             archive_after_days: if matches!(self.archive_after_days, 0 | 7 | 30 | 90) { self.archive_after_days } else { 0 },
@@ -195,148 +178,25 @@ impl SessionPrefs {
     }
 }
 
-/// The window's look: theme, the fonts and sizes for chat text and code, how code is colored in each theme,
-/// and a few accessibility choices.
-///
-/// A font is either the id of one of the window's own choices (`system`, `inter`, `jetbrains-mono`...) or the
-/// family name of a font installed on the computer.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Appearance {
-    /// `system` (follow the computer), `light` or `dark`.
-    pub theme: String,
-    /// The colors used while the window is light: one of [`LIGHT_THEMES`].
-    pub light_theme: String,
-    /// The colors used while the window is dark: one of [`DARK_THEMES`].
-    pub dark_theme: String,
-    pub chat_font: String,
-    /// Chat text size in CSS pixels.
-    pub chat_size: u32,
-    pub code_font: String,
-    /// Code size in CSS pixels.
-    pub code_size: u32,
-    /// How code is colored in the light theme: `mono` (shades of grey, the window's own look), `quiet` (soft
-    /// colors), `vivid` or `contrast` (the strongest colors, for reading at a distance or with low vision).
-    pub code_light: String,
-    /// How code is colored in the dark theme, from the same choices.
-    pub code_dark: String,
-    /// Space between lines of chat text: `compact`, `normal` or `relaxed`.
-    pub line_spacing: String,
-    /// The window's animations: `system` (on, unless the computer asks for less motion), `on` (reduce motion: no
-    /// animations) or `off` (animate even when the computer asks for less motion). Settings saved when this was a
-    /// tick box read `true` as `on` and `false` as `system`.
-    #[serde(deserialize_with = "motion_choice")]
-    pub reduce_motion: String,
-    /// Darker text and stronger borders.
-    pub high_contrast: bool,
-    /// How many lines a terminal keeps above its screen to scroll back through (100 to 100,000).
-    pub terminal_scrollback: u32,
-    /// The character set a terminal reads what programs print in and sends typing in: a WHATWG encoding name from
-    /// [`TERMINAL_CHARSETS`], `utf-8` unless a program or server uses an older one.
-    pub terminal_charset: String,
-    /// The terminal's font: `system` (the font of the computer's own terminal app), `code` (the code font), one of
-    /// the window's monospace fonts or the family name of an installed font.
-    pub terminal_font: String,
-    /// The terminal's text size in CSS pixels.
-    pub terminal_size: u32,
-}
+const OLD_WINDOW_CHOICES: &str = "old_window_choices";
 
-/// The window's color themes for light and for dark (the colors are in the window's index.css).
-pub const LIGHT_THEMES: &[&str] = &["leeway", "paper", "mist", "solarized"];
-pub const DARK_THEMES: &[&str] = &["leeway", "graphite", "midnight", "nord", "solarized"];
-
-const CODE_THEMES: &[&str] = &["mono", "quiet", "vivid", "contrast"];
-
-/// Reduce motion as saved now (`system`, `on`, `off`) or as it was saved when it was a tick box (`true`, `false`).
-fn motion_choice<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Saved {
-        Ticked(bool),
-        Named(String),
+/// The window's choices an older version kept in desktop.json, if any: where it kept them, or set aside since.
+fn legacy_ui(raw: &Value) -> Option<Value> {
+    if raw[OLD_WINDOW_CHOICES].is_object() {
+        return Some(raw[OLD_WINDOW_CHOICES].clone());
     }
-    Ok(match Saved::deserialize(d)? {
-        Saved::Ticked(true) => "on".into(),
-        Saved::Ticked(false) => "system".into(),
-        Saved::Named(s) => s,
-    })
-}
-
-/// The character sets a terminal can use (the window lists them with their names in Settings > Appearance).
-pub const TERMINAL_CHARSETS: &[&str] = &[
-    "utf-8",
-    "windows-1252",
-    "iso-8859-15",
-    "iso-8859-2",
-    "windows-1250",
-    "iso-8859-5",
-    "windows-1251",
-    "koi8-r",
-    "iso-8859-7",
-    "windows-1254",
-    "shift_jis",
-    "euc-jp",
-    "euc-kr",
-    "gb18030",
-    "big5",
-];
-
-impl Default for Appearance {
-    fn default() -> Appearance {
-        Appearance {
-            theme: "system".into(),
-            light_theme: "leeway".into(),
-            dark_theme: "leeway".into(),
-            chat_font: "inter".into(),
-            chat_size: 15,
-            code_font: "jetbrains-mono".into(),
-            code_size: 13,
-            code_light: "mono".into(),
-            code_dark: "mono".into(),
-            line_spacing: "normal".into(),
-            reduce_motion: "system".into(),
-            high_contrast: false,
-            terminal_scrollback: 10_000,
-            terminal_charset: "utf-8".into(),
-            terminal_font: "system".into(),
-            terminal_size: 13,
+    let mut m = Map::new();
+    for k in ["appearance", "panels"] {
+        if raw[k].is_object() {
+            m.insert(k.into(), raw[k].clone());
         }
     }
-}
-
-/// A font id or family name, kept to characters that can't break out of a CSS font list.
-fn clean_font(v: &str, fallback: &str) -> String {
-    let s: String = v
-        .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
-        .take(64)
-        .collect();
-    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if s.is_empty() { fallback.to_string() } else { s }
-}
-
-impl Appearance {
-    pub fn normalized(self) -> Appearance {
-        let d = Appearance::default();
-        Appearance {
-            theme: if matches!(self.theme.as_str(), "system" | "light" | "dark") { self.theme } else { d.theme },
-            light_theme: one_of(self.light_theme, LIGHT_THEMES),
-            dark_theme: one_of(self.dark_theme, DARK_THEMES),
-            chat_font: clean_font(&self.chat_font, &d.chat_font),
-            chat_size: self.chat_size.clamp(12, 22),
-            code_font: clean_font(&self.code_font, &d.code_font),
-            code_size: self.code_size.clamp(11, 20),
-            code_light: one_of(self.code_light, CODE_THEMES),
-            code_dark: one_of(self.code_dark, CODE_THEMES),
-            line_spacing: one_of(self.line_spacing, &["normal", "compact", "relaxed"]),
-            reduce_motion: one_of(self.reduce_motion, &["system", "on", "off"]),
-            high_contrast: self.high_contrast,
-            terminal_scrollback: self.terminal_scrollback.clamp(100, 100_000),
-            terminal_charset: one_of(self.terminal_charset.trim().to_ascii_lowercase(), TERMINAL_CHARSETS),
-            terminal_font: clean_font(&self.terminal_font, &d.terminal_font),
-            terminal_size: self.terminal_size.clamp(9, 24),
+    for k in ["transcript", "width"] {
+        if let Some(v) = raw["session"][k].as_str() {
+            m.insert(k.into(), json!(v));
         }
     }
+    (!m.is_empty()).then_some(Value::Object(m))
 }
 
 fn blank_to_none(v: &mut Option<String>) {
@@ -367,10 +227,18 @@ impl DesktopSettings {
         if let Some(s) = HELD.read().ok().and_then(|h| h.clone()) {
             return s;
         }
-        std::fs::read_to_string(Self::path(home))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let Some(raw) = std::fs::read_to_string(Self::path(home)).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
+            return DesktopSettings::default();
+        };
+        let mut s: DesktopSettings = serde_json::from_value(raw.clone()).unwrap_or_default();
+        s.legacy_ui = legacy_ui(&raw);
+        s
+    }
+
+    /// The old window choices kept aside in the file as it is now, for a save that doesn't carry them.
+    fn kept_aside(home: &Path) -> Option<Value> {
+        let raw = serde_json::from_str::<Value>(&std::fs::read_to_string(Self::path(home)).ok()?).ok()?;
+        legacy_ui(&raw)
     }
 
     pub fn save(&self, home: &Path) -> anyhow::Result<()> {
@@ -381,7 +249,11 @@ impl DesktopSettings {
             }
         }
         std::fs::create_dir_all(home)?;
-        std::fs::write(Self::path(home), serde_json::to_string_pretty(self)?)?;
+        let mut v = serde_json::to_value(self)?;
+        if let Some(old) = self.legacy_ui.clone().or_else(|| Self::kept_aside(home)) {
+            v[OLD_WINDOW_CHOICES] = old;
+        }
+        std::fs::write(Self::path(home), serde_json::to_string_pretty(&v)?)?;
         Ok(())
     }
 
@@ -397,9 +269,7 @@ impl DesktopSettings {
         self.plugins.retain(|p| !p.trim().is_empty());
         self.plugins.sort();
         self.plugins.dedup();
-        self.appearance = self.appearance.normalized();
         self.session = self.session.normalized();
-        self.panels = self.panels.normalized();
         self.logs = self.logs.normalized();
         if let Some(a) = &mut self.artifacts {
             a.copy_max_mb = a.copy_max_mb.min(10_000);
@@ -592,60 +462,37 @@ mod tests {
     }
 
     #[test]
-    fn appearance_is_cleaned() {
-        let a = Appearance {
-            theme: "neon".into(),
-            chat_font: "  Iosevka\"; } body { x: \"  Term ".into(),
-            chat_size: 99,
-            code_font: "".into(),
-            code_size: 2,
-            code_light: "rainbow".into(),
-            code_dark: "vivid".into(),
-            line_spacing: "huge".into(),
-            reduce_motion: "always".into(),
-            high_contrast: false,
-            terminal_scrollback: 7,
-            terminal_charset: " Shift_JIS ".into(),
-            light_theme: "paper".into(),
-            dark_theme: "plasma".into(),
-            terminal_font: "".into(),
-            terminal_size: 60,
-        }
-        .normalized();
-        assert_eq!(a.theme, "system");
-        assert_eq!((a.light_theme.as_str(), a.dark_theme.as_str()), ("paper", "leeway"));
-        assert_eq!((a.terminal_font.as_str(), a.terminal_size), ("system", 24));
-        assert_eq!((a.terminal_scrollback, a.terminal_charset.as_str()), (100, "shift_jis"));
-        let b = Appearance { terminal_scrollback: 5_000_000, terminal_charset: "ebcdic".into(), ..Appearance::default() }.normalized();
-        assert_eq!((b.terminal_scrollback, b.terminal_charset.as_str()), (100_000, "utf-8"));
-        assert_eq!(a.chat_font, "Iosevka body x Term");
-        assert_eq!(a.chat_size, 22);
-        assert_eq!(a.code_font, "jetbrains-mono");
-        assert_eq!(a.code_size, 11);
-        assert_eq!((a.code_light.as_str(), a.code_dark.as_str()), ("mono", "vivid"));
-        assert_eq!(a.line_spacing, "normal");
-        assert_eq!(a.reduce_motion, "system");
-        // Reduce motion was a tick box: ticked is On, unticked follows the computer.
-        let old: Appearance = serde_json::from_str(r#"{"reduce_motion":true}"#).unwrap();
-        assert_eq!(old.reduce_motion, "on");
-        let old: Appearance = serde_json::from_str(r#"{"reduce_motion":false}"#).unwrap();
-        assert_eq!(old.reduce_motion, "system");
-        let new: Appearance = serde_json::from_str(r#"{"reduce_motion":"off"}"#).unwrap();
-        assert_eq!(new.normalized().reduce_motion, "off");
-        // Older desktop.json files have no appearance or session choices and get the defaults.
-        let s: DesktopSettings = serde_json::from_str(r#"{"provider":"openai","appearance":{"theme":"dark"}}"#).unwrap();
-        assert_eq!(s.appearance, Appearance { theme: "dark".into(), ..Appearance::default() });
-        assert_eq!(s.session, SessionPrefs::default());
+    fn the_windows_old_choices_are_set_aside_for_each_window() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(
+            DesktopSettings::path(home.path()),
+            r#"{"provider":"openai","appearance":{"theme":"dark"},"session":{"transcript":"verbose","width":"wide","titles":false},"panels":{"preview":"tab"}}"#,
+        )
+        .unwrap();
+        let s = DesktopSettings::load(home.path());
+        assert_eq!(s.provider.as_deref(), Some("openai"));
+        assert!(!s.session.titles);
+        assert_eq!(
+            s.legacy_ui,
+            Some(json!({"appearance": {"theme": "dark"}, "panels": {"preview": "tab"}, "transcript": "verbose", "width": "wide"}))
+        );
+        let old = s.legacy_ui.clone();
+        s.save(home.path()).unwrap();
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(DesktopSettings::path(home.path())).unwrap()).unwrap();
+        assert!(raw.get("appearance").is_none() && raw.get("panels").is_none() && raw["session"].get("transcript").is_none(), "{raw}");
+        assert_eq!(raw["old_window_choices"], old.clone().unwrap());
+        // A save from the window, which never has them, keeps them aside for the other window.
+        DesktopSettings { provider: Some("groq".into()), ..Default::default() }.save(home.path()).unwrap();
+        let again = DesktopSettings::load(home.path());
+        assert_eq!((again.provider.as_deref(), again.legacy_ui), (Some("groq"), old));
     }
 
     #[test]
     fn session_choices_are_cleaned() {
-        let p = SessionPrefs { transcript: "everything".into(), width: "huge".into(), suggestions: true, titles: true, archive_after_days: 12 }
-            .normalized();
+        let p = SessionPrefs { suggestions: true, titles: true, archive_after_days: 12 }.normalized();
         assert_eq!(p, SessionPrefs { suggestions: true, ..SessionPrefs::default() });
-        let p = SessionPrefs { transcript: "thinking".into(), width: "wide".into(), suggestions: false, titles: false, archive_after_days: 30 }
-            .normalized();
-        assert_eq!((p.transcript.as_str(), p.width.as_str(), p.archive_after_days), ("thinking", "wide", 30));
+        let p = SessionPrefs { suggestions: false, titles: false, archive_after_days: 30 }.normalized();
+        assert_eq!(p.archive_after_days, 30);
     }
 
     #[test]
@@ -686,17 +533,5 @@ mod tests {
         s.model_tiers = Some(t);
         let back: DesktopSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.layer()["model_tiers"]["fast"]["model"], "groq/llama");
-    }
-
-    #[test]
-    fn markdown_preview_is_side_or_tab() {
-        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"preview": "window"}})).unwrap();
-        assert_eq!(s.normalized().panels.preview, "side");
-        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"preview": "tab"}})).unwrap();
-        assert_eq!(s.normalized().panels.preview, "tab");
-        assert_eq!(DesktopSettings::default().panels.preview, "side");
-        assert!(DesktopSettings::default().panels.open_canvas);
-        let s: DesktopSettings = serde_json::from_value(json!({"panels": {"open_canvas": false}})).unwrap();
-        assert!(!s.normalized().panels.open_canvas);
     }
 }

@@ -204,12 +204,7 @@ const RUN_STATE: Record<string, State> = { done: "done", passed: "pass", pass: "
 
 function Cell({ text, status }: { text: string; status: boolean }) {
   const state = status ? RUN_STATE[text.trim().toLowerCase()] : undefined;
-  // A short value with no spaces (a number, a rate like 1e-4, an id) stays on one line; the table scrolls instead.
-  if (!state) {
-    if (text.length <= 24 && !/\s/.test(text)) return <span className="whitespace-nowrap">{text}</span>;
-    // Text with spaces keeps a fair width and at most two lines; the whole of it is in the tooltip.
-    return <span className="line-clamp-2 min-w-[9rem]" title={text}>{text}</span>;
-  }
+  if (!state) return <>{text}</>;
   return (
     <span className="inline-flex items-start gap-1.5 whitespace-nowrap [&>span]:mt-[2px] [&>span>svg]:size-3.5">
       <StateIcon state={state} />
@@ -218,19 +213,37 @@ function Cell({ text, status }: { text: string; status: boolean }) {
   );
 }
 
+// The table fits its panel: short columns (numbers, rates, run states) get a width from their longest value, columns
+// of text share what is left, and every cell stays on one line with an ellipsis and the whole value on hover. Only
+// when even that can't fit does the table scroll, with a scrollbar showing.
 function Table({ columns, rows }: { columns: string[]; rows: string[][] }) {
-  const status = columns.map((c) => /^(status|state)$/i.test(c.trim()));
+  const shown = rows.slice(0, TABLE_ROWS);
+  const count = columns.length || Math.max(0, ...shown.map((r) => r.length));
+  const status = Array.from({ length: count }, (_, j) => /^(status|state)$/i.test((columns[j] || "").trim()));
+  let text = Array.from({ length: count }, (_, j) => shown.some((r) => /\s/.test((r[j] || "").trim())));
+  if (count && !text.some(Boolean)) text = text.map((_, j) => j === count - 1);
+  const widths = Array.from({ length: count }, (_, j) => {
+    if (text[j]) return undefined;
+    const longest = Math.max((columns[j] || "").length, ...shown.map((r) => (r[j] || "").trim().length));
+    return status[j] ? `calc(${Math.min(longest, 10)}ch + 38px)` : `calc(${Math.min(longest, 14)}ch + 18px)`;
+  });
+  const fixed = widths.filter(Boolean);
+  const minWidth = `calc(${[...fixed, ...text.filter(Boolean).map(() => "3.5rem")].join(" + ") || "0px"})`;
+  const pad = { padding: "7px 8px" };
   return (
-    <div className="md overflow-x-auto text-[13px]">
-      <table>
+    <div className="md overflow-x-auto text-[13px] [scrollbar-width:thin]">
+      <table style={{ tableLayout: "fixed", minWidth }}>
+        <colgroup>{widths.map((w, j) => <col key={j} style={w ? { width: w } : undefined} />)}</colgroup>
         {!!columns.length && (
           <thead>
-            <tr>{columns.map((c, i) => <th key={i} className="whitespace-nowrap">{c}</th>)}</tr>
+            <tr>{columns.map((c, i) => <th key={i} style={pad} className="truncate" title={c}>{c}</th>)}</tr>
           </thead>
         )}
         <tbody>
-          {rows.slice(0, TABLE_ROWS).map((r, i) => (
-            <tr key={i}>{r.map((c, j) => <td key={j}><Cell text={c} status={!!status[j]} /></td>)}</tr>
+          {shown.map((r, i) => (
+            <tr key={i}>
+              {r.map((c, j) => <td key={j} style={pad} className="truncate" title={c || undefined}><Cell text={c} status={!!status[j]} /></td>)}
+            </tr>
           ))}
         </tbody>
       </table>

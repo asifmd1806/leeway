@@ -88,7 +88,7 @@ function PageName() {
     const p = s.page;
     if (!p) return "";
     if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
-    return ({ all: "Projects", bookmarks: "Bookmarks", extensions: "Plugins and skills", review: "Review" } as Record<string, string>)[p.kind] || "";
+    return ({ all: "Projects", bots: "Bots", bookmarks: "Bookmarks", extensions: "Plugins and skills", review: "Review" } as Record<string, string>)[p.kind] || "";
   });
   return <span className="truncate text-[13px] font-semibold text-text-2">{name}</span>;
 }

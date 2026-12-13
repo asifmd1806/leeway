@@ -15,6 +15,7 @@ use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
+use leeway_core::bot::{self, BotDraft, Picture};
 use leeway_core::project::{self, Draft, Edit, Folder, Project, Projects, Section};
 use leeway_core::review::{self, Anchor, Author, DiffRef, Place, Reviews, Thread};
 use leeway_core::session::Session;
@@ -319,6 +320,17 @@ pub struct ProjectRow {
     pub last_active: f64,
     /// The project's folder is on an SSH host that isn't connected: its chats can't be listed or opened now.
     pub offline: bool,
+}
+
+/// A bot as the window lists it: its project's row, its picture and its purpose.
+#[derive(Serialize)]
+pub struct BotRow {
+    #[serde(flatten)]
+    pub row: ProjectRow,
+    pub picture: Picture,
+    pub purpose: String,
+    /// The bot's one chat, once made.
+    pub chat: Option<String>,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -1195,11 +1207,96 @@ impl Backend {
         }))
     }
 
-    /// Take a project off the list. Its sessions stay, without a project.
+    /// Take a project off the list. Its sessions stay, without a project. A bot's `bot.json` goes with it.
     pub fn remove_project(&self, id: &str) -> Res<()> {
-        self.with_projects(|s| s.remove(id).map(|_| ()))?;
+        let p = self.with_projects(|s| s.remove(id))?;
+        if p.is_bot() {
+            bot::forget(&p);
+        }
         crate::browsers::forget_project(id);
         Ok(())
+    }
+
+    // ---- bots -------------------------------------------------------------------------------------------------------
+
+    fn bot_rows(&self, store: &Projects, projects: Vec<Project>) -> Vec<BotRow> {
+        self.rows(store, projects)
+            .into_iter()
+            .map(|row| {
+                let b = bot::Bot::load(&row.project).unwrap_or_default();
+                BotRow { row, picture: b.picture, purpose: b.purpose, chat: b.chat }
+            })
+            .collect()
+    }
+
+    /// Every bot, in the order they were made.
+    pub fn list_bots(&self) -> Res<Vec<BotRow>> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let bots = store.projects.iter().filter(|p| p.is_bot()).cloned().collect();
+        Ok(self.bot_rows(&store, bots))
+    }
+
+    /// One bot, by id or name.
+    pub fn get_bot(&self, id: &str) -> Res<BotRow> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = bot::find(&store, id).map_err(err)?.clone();
+        self.bot_rows(&store, vec![p]).pop().ok_or_else(|| "no bot".to_string())
+    }
+
+    /// Add a bot: its name, purpose and picture, its home folder (made if missing), workbench and model.
+    /// The bot starts at once: its chat is made and it greets the person (see [`Backend::bot_chat`]).
+    pub fn create_bot(&self, draft: BotDraft) -> Res<BotRow> {
+        let (p, _) = self.with_projects(|s| bot::create(s, draft))?;
+        if let Err(e) = self.bot_chat(&p.id) {
+            tracing::warn!(bot = %p.id, "could not start the bot's chat: {e}");
+        }
+        self.get_bot(&p.id)
+    }
+
+    /// The id of a bot's one chat. A bot without one (or whose chat was deleted) gets a new one, which starts in the
+    /// background with the bot's greeting, so the chat has the bot's first message when the person opens it.
+    pub fn bot_chat(&self, id: &str) -> Res<String> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = bot::find(&store, id).map_err(err)?.clone();
+        let mut b = bot::Bot::load(&p).map_err(err)?;
+        if let Some(sid) = b.chat.as_deref().filter(|sid| Session::find_exact(&Session::root(), sid).is_some()) {
+            return Ok(sid.to_string());
+        }
+        let path = p.workdir.local_path().ok_or("bots run on this computer for now")?;
+        let dir = check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?;
+        let mut config = self.new_config(&DesktopSettings::load(&home()), &dir).map_err(err)?;
+        config.source_dirs = p.source_dirs();
+        p.apply(&mut config);
+        catalog().settle(&mut config, p.workbench.as_deref());
+        if let Some(m) = p.model.as_deref() {
+            self.use_project_model(&mut config, &dir, m);
+        }
+        let session = Session::create_with(&Session::root(), &dir, &config, true).map_err(err)?;
+        let meta = session.load_meta().map_err(err)?;
+        let sid = meta.session_id.clone();
+        session
+            .save_meta(&leeway_core::session::Meta {
+                project: Some(p.id.clone()),
+                title: Some(p.name.clone()),
+                title_by: TitleSource::Person,
+                ..meta
+            })
+            .map_err(err)?;
+        b.chat = Some(sid.clone());
+        b.save(&p).map_err(err)?;
+        if let Err(e) = self.pool.deliver(&sid, Cmd::Introduce) {
+            tracing::warn!(bot = %p.id, "could not start the bot's greeting: {e:#}");
+        }
+        Ok(sid)
+    }
+
+    /// Take a bot off the list. Its home folder, memory and chats stay.
+    pub fn remove_bot(&self, id: &str) -> Res<()> {
+        let p = {
+            let store = Projects::load(&project::default_path()).map_err(err)?;
+            bot::find(&store, id).map_err(err)?.clone()
+        };
+        self.remove_project(&p.id)
     }
 
     /// Archive every session in a project. Returns how many were archived.
@@ -3747,6 +3844,13 @@ impl Backend {
                 out(self.update_project(&a.id, a.edit)?)
             }
             "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
+            "list_bots" => out(self.list_bots()?),
+            // The models a new project or bot can be set to start on, as the project page offers them.
+            "configured_models" => out(self.configured_models(&leeway_host::home_dir())),
+            "get_bot" => out(self.get_bot(&arg::<Id>(&args)?.id)?),
+            "create_bot" => out(self.create_bot(arg(&args)?)?),
+            "remove_bot" => out(self.remove_bot(&arg::<Id>(&args)?.id)?),
+            "bot_chat" => out(self.bot_chat(&arg::<Id>(&args)?.id)?),
             "project_network" => out(self.project_network(&arg::<Id>(&args)?.id)?),
             "browse_folder" => {
                 let a: Browse = arg(&args)?;

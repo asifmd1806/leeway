@@ -1,6 +1,7 @@
 //! `leeway`: an agent harness that leaves the decisions to the model.
 
 mod acp;
+mod bot_cmd;
 mod login;
 mod models_cmd;
 mod plugin_cmd;
@@ -154,6 +155,11 @@ enum Cmd {
         /// Include archived projects.
         #[arg(long)]
         all: bool,
+    },
+    /// Bots: standing workers with a purpose, each with its own chats, memory and home folder.
+    Bot {
+        #[command(subcommand)]
+        action: Option<bot_cmd::BotCmd>,
     },
     /// Sections: named groups of projects in the sidebar of the desktop and web apps.
     Sections {
@@ -832,6 +838,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 | Cmd::Relay
                 | Cmd::Sessions { .. }
                 | Cmd::Projects { .. }
+                | Cmd::Bot { .. }
                 | Cmd::Sections { .. }
                 | Cmd::Workbench { .. }
                 | Cmd::Plugins
@@ -871,7 +878,8 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         Some(Cmd::Projects { all }) => {
             let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
-            let shown: Vec<_> = store.projects.iter().filter(|p| *all || !p.archived).collect();
+            // Bots are listed by `leeway bot`.
+            let shown: Vec<_> = store.projects.iter().filter(|p| !p.is_bot() && (*all || !p.archived)).collect();
             if shown.is_empty() {
                 println!("No projects{}. Make one in the desktop app or `leeway serve`.", if *all { "" } else { " (try --all)" });
             }
@@ -951,6 +959,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(Cmd::Plugin { action }) => {
             return plugin_cmd::run(action.as_ref().unwrap_or(&plugin_cmd::PluginCmd::List), &cwd);
         }
+        Some(Cmd::Bot { action }) => return bot_cmd::run(action.as_ref().unwrap_or(&bot_cmd::BotCmd::List)),
         Some(Cmd::Sections { action }) => return section_cmd(action.as_ref().unwrap_or(&SectionCmd::List)),
         Some(Cmd::Workbench { action }) => return workbench_cmd(action.as_ref().unwrap_or(&WorkbenchCmd::List)),
         Some(Cmd::Schedule { action }) => {
@@ -1460,6 +1469,12 @@ mod tests {
             Some(Cmd::Sections { action: Some(SectionCmd::File { section: None, .. }) })
         ));
         assert!(matches!(Cli::parse_from(["leeway", "sections"]).command, Some(Cmd::Sections { action: None })));
+        assert!(matches!(Cli::parse_from(["leeway", "bot"]).command, Some(Cmd::Bot { action: None })));
+        assert!(Cli::try_parse_from(["leeway", "bot", "add", "Scout"]).is_err(), "a bot needs a purpose");
+        assert!(matches!(
+            Cli::parse_from(["leeway", "bot", "add", "Scout", "--purpose", "Watches prices"]).command,
+            Some(Cmd::Bot { action: Some(bot_cmd::BotCmd::Add { tone: 0, .. }) })
+        ));
     }
 
     #[test]

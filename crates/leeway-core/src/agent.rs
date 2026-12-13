@@ -162,10 +162,14 @@ impl Agent {
             }
         };
         let tool_names: Vec<String> = registry.tools().iter().map(|t| t.spec().name).collect();
-        let prompt = raw_prompt
+        let mut prompt = raw_prompt
             .replace("{transcript_path}", &session.transcript_path().display().to_string())
             .replace("{image_part}", crate::IMAGE_PART)
             .replace("{tool_names}", &tool_names.join(", "));
+        // A bot's sessions are told who they work for; built afresh each time, so a changed purpose or a new bot shows.
+        if let Some(bot) = &config.bot {
+            prompt.push_str(&crate::bot::prompt_block(bot, meta.thread_of.is_some()));
+        }
         let elapsed_base = meta.meter.elapsed_s;
         let mut trace = crate::trace::Tracer::for_session(&session.log_dir(), &meta.session_id, meta.created);
         // A subagent's steps go into the trace of the session whose tool call started it.
@@ -524,6 +528,18 @@ impl Agent {
             self.save_transcript(true)?;
         }
         self.interactive_turn(text)
+    }
+
+    /// Start a bot's chat before the person writes: [`crate::bot::INTRO`] is its first message, and the bot greets
+    /// them. None when the chat has already started.
+    pub fn introduce(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {
+        if !self.items.is_empty() || self.config.bot.is_none() {
+            return Ok(None);
+        }
+        self.cancel.store(false, Ordering::SeqCst);
+        self.hook_stats = HookStats::default();
+        self.begin(crate::bot::INTRO, vec![])?;
+        self.interactive_turn(crate::bot::INTRO).map(Some)
     }
 
     /// Run a turn for the reports the session's threads sent (see [`crate::thread`]): they become its next message.

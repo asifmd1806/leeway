@@ -60,6 +60,10 @@ fn strip_context(text: &str) -> &str {
 
 /// A message as the person sees it: theirs, or the parent session's in a thread.
 fn user_entry(text: String) -> Entry {
+    // The app's first message to a bot, which starts its chat: the person sees the bot's greeting, not the ask.
+    if text.starts_with(leeway_core::bot::INTRO) {
+        return Entry::Note { text, verbose: true };
+    }
     match text.strip_prefix(thread::FROM_PARENT) {
         Some(rest) => Entry::FromParent { text: rest.trim_start().to_string() },
         None => Entry::User { text },

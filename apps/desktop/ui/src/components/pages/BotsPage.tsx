@@ -1,0 +1,123 @@
+import { Ellipsis, Laptop, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BotPicture } from "@/components/bots/BotPicture";
+import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
+import { Tip } from "@/components/ui/tip";
+import { ago, folderLabel, plural } from "@/lib/format";
+import { invoke } from "@/lib/transport";
+import type { Bot, Catalog } from "@/lib/types";
+import { openBot, removeBot, useApp } from "@/store/app";
+import { PageHead, PageWrap, SearchBox } from "./common";
+
+export const openBotDialog = () => useApp.setState({ botDialog: true });
+
+// The installed workbenches' titles, by name.
+function useWorkbenchTitles() {
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  useEffect(() => {
+    invoke<Catalog>("list_workbenches")
+      .then((c) => setTitles(Object.fromEntries(c.workbenches.map((w) => [w.name, w.title || w.name]))))
+      .catch(() => setTitles({}));
+  }, []);
+  return titles;
+}
+
+// Every bot, as cards: what it's for, where it runs and its workbench. A card opens the bot's chat.
+export function BotsPage() {
+  const bots = useApp((s) => s.bots);
+  const titles = useWorkbenchTitles();
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = bots.filter((b) => !q || b.name.toLowerCase().includes(q) || b.purpose.toLowerCase().includes(q));
+  return (
+    <PageWrap>
+      <PageHead title="Bots" sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}>
+        <Button variant="primary" onClick={openBotDialog}>
+          <Plus />
+          New bot
+        </Button>
+      </PageHead>
+      {!!bots.length && <SearchBox value={query} onChange={setQuery} label="Search bots" />}
+      {q && !shown.length ? (
+        <p className="m-0 p-1.5 text-text-3">No bots match.</p>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+          {shown.map((b) => (
+            <BotCard key={b.id} b={b} workbench={b.workbench ? titles[b.workbench] || b.workbench : "None"} />
+          ))}
+          {!q && (
+            <button
+              type="button"
+              onClick={openBotDialog}
+              className="flex min-h-[150px] flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-border-strong bg-transparent text-[13px] text-text-2 transition-colors hover:border-text-3 hover:text-text"
+            >
+              <Plus className="size-4" />
+              New bot
+            </button>
+          )}
+        </div>
+      )}
+    </PageWrap>
+  );
+}
+
+function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
+  const open = () => void openBot(b.id);
+  return (
+    <div
+      role="link"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) open();
+      }}
+      className="flex min-w-0 cursor-pointer flex-col gap-3 rounded-md border border-border bg-bg px-4 pb-3 pt-4 transition-colors hover:border-border-strong hover:bg-side"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <BotPicture name={b.name} tone={b.picture.tone} />
+        <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{b.name}</span>
+        <BotMenu b={b} />
+      </div>
+      <p className="m-0 line-clamp-3 text-[13px] leading-[1.5] text-text-2">{b.purpose}</p>
+      <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-2 gap-y-1.5 text-[12.5px]">
+        <dt className="text-text-3">Runs on</dt>
+        <dd className="m-0 flex min-w-0 items-center gap-1.5" title={folderLabel(b.workdir)}>
+          <Laptop className="size-[13px] shrink-0 text-text-3" />
+          <span className="truncate">This computer</span>
+        </dd>
+        <dt className="text-text-3">Workbench</dt>
+        <dd className="m-0 truncate">{workbench}</dd>
+      </dl>
+      <div className="border-t border-border pt-2.5 text-[12px] text-text-3">
+        Active {ago(b.last_active)}
+      </div>
+    </div>
+  );
+}
+
+// A bot's ⋯ menu on its card.
+function BotMenu({ b }: { b: Bot }) {
+  return (
+    <Menu>
+      <Tip label="More">
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={`More for ${b.name}`} className="-my-1 -mr-1.5 p-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <Ellipsis />
+          </Button>
+        </MenuTrigger>
+      </Tip>
+      <MenuContent>
+        <MenuItem onSelect={() => void openBot(b.id)}>
+          <MessageSquare />
+          Open chat
+        </MenuItem>
+        <MenuSep />
+        <MenuItem onSelect={() => void removeBot(b)}>
+          <Trash2 />
+          Remove
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}

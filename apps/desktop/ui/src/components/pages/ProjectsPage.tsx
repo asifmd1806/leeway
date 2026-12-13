@@ -5,7 +5,7 @@ import { Segmented, Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { ago, folderLabel, plural } from "@/lib/format";
 import type { Project, SessionRow } from "@/lib/types";
-import { resume, showPage, useApp } from "@/store/app";
+import { plainProjects, resume, showPage, useApp } from "@/store/app";
 import { PageHead, PageWrap, SearchBox } from "./common";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 
@@ -21,7 +21,7 @@ const KEEP: Record<Filter, (p: Project) => boolean> = {
 
 // Every project, as cards; a search also finds the chats in them.
 export function ProjectsPage() {
-  const projects = useApp((s) => s.projects);
+  const projects = plainProjects(useApp((s) => s.projects));
   const chats = useApp((s) => s.chats);
   const filter = useApp((s) => s.projectFilter);
   const [query, setQuery] = useState("");

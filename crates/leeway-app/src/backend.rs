@@ -357,6 +357,9 @@ pub struct BotRow {
     pub chat: Option<String>,
     /// The suggested routines the person dismissed, by the key the window gives each.
     pub dismissed: Vec<String>,
+    pub permissions: bot::Permissions,
+    /// Paused: its routines don't run.
+    pub paused: bool,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -1254,7 +1257,15 @@ impl Backend {
             .into_iter()
             .map(|row| {
                 let b = bot::Bot::load(&row.project).unwrap_or_default();
-                BotRow { row, picture: b.picture, purpose: b.purpose, chat: b.chat, dismissed: b.dismissed }
+                BotRow {
+                    row,
+                    picture: b.picture,
+                    purpose: b.purpose,
+                    chat: b.chat,
+                    dismissed: b.dismissed,
+                    permissions: b.permissions,
+                    paused: b.paused,
+                }
             })
             .collect()
     }
@@ -1280,6 +1291,18 @@ impl Backend {
         if let Err(e) = self.bot_chat(&p.id) {
             tracing::warn!(bot = %p.id, "could not start the bot's chat: {e}");
         }
+        self.get_bot(&p.id)
+    }
+
+    /// The bot's Settings: its name, purpose, picture, permission setting, model, or pausing it. A new permission
+    /// setting reaches its sessions that are running from their next tool call; a new model, its new sessions.
+    pub fn update_bot(&self, id: &str, e: bot::BotEdit) -> Res<BotRow> {
+        let perm = e.permissions;
+        let (p, _) = self.with_projects(|s| bot::edit(s, id, e))?;
+        if let Some(perm) = perm {
+            self.pool.set_project_mode(&p.id, perm.mode());
+        }
+        (self.sink)(json!({"kind": "schedules"}));
         self.get_bot(&p.id)
     }
 
@@ -1555,6 +1578,10 @@ impl Backend {
             Start::Resume(agent) => agent.config.clone(),
         });
         opened.worker = id;
+        // A bot's chats follow the bot's permission setting.
+        if let Some(m) = crate::pool::bot_mode(config.project.as_deref()) {
+            *shared.mode.lock().map_err(err)? = Some(m);
+        }
         opened.permission = shared.mode().as_str().to_string();
         *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
         let tx = worker::spawn(st, shared.clone(), make);
@@ -4090,6 +4117,16 @@ impl Backend {
             "configured_models" => out(self.configured_models(&leeway_host::home_dir())),
             "get_bot" => out(self.get_bot(&arg::<Id>(&args)?.id)?),
             "create_bot" => out(self.create_bot(arg(&args)?)?),
+            "update_bot" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    #[serde(flatten)]
+                    edit: bot::BotEdit,
+                }
+                let a: A = arg(&args)?;
+                out(self.update_bot(&a.id, a.edit)?)
+            }
             "remove_bot" => out(self.remove_bot(&arg::<Id>(&args)?.id)?),
             "bot_chat" => out(self.bot_chat(&arg::<Id>(&args)?.id)?),
             "bot_dismiss" => {

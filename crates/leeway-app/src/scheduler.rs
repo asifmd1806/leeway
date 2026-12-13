@@ -194,6 +194,11 @@ impl Scheduler {
     /// (or as missed or skipped). Of the times that have passed, only the latest can run, and only if it is at most
     /// [`schedules::GRACE_S`] late; the others are recorded as missed.
     fn claim_due(&self, all: &mut Schedules, at: f64) -> Vec<Claim> {
+        self.claim_due_with(all, at, &paused_bots())
+    }
+
+    /// [`Scheduler::claim_due`], with the routines of the bots in `paused` skipped.
+    fn claim_due_with(&self, all: &mut Schedules, at: f64, paused: &std::collections::HashSet<String>) -> Vec<Claim> {
         let mut claims = vec![];
         for s in all.schedules.iter_mut() {
             let Some(first) = s.next_run.filter(|n| *n <= at && !s.paused) else { continue };
@@ -238,6 +243,10 @@ impl Scheduler {
                     summary: Some("The previous run was still going.".into()),
                     ..base
                 });
+                continue;
+            }
+            if s.bot.as_ref().is_some_and(|b| paused.contains(b)) {
+                s.push_run(Run { status: "skipped".into(), finished: Some(at), summary: Some("The bot is paused.".into()), ..base });
                 continue;
             }
             let run = Run { status: "running".into(), runner: Some(self.runner.id.clone()), ..base };
@@ -508,8 +517,10 @@ impl Scheduler {
         if let (Some(_), Some(host)) = (&chat, self.threads.get()) {
             registry.set_thread_host(host.clone());
         }
+        // A bot's routine follows the bot's permission setting.
+        let mode = crate::pool::bot_mode(s.bot.as_deref()).unwrap_or_else(|| s.permissions.mode());
         let gate = Arc::new(RunGate {
-            mode: s.permissions.mode(),
+            mode,
             path: self.path.clone(),
             schedule: s.id.clone(),
             run: c.run.clone(),
@@ -664,6 +675,17 @@ pub fn stop(path: &std::path::Path, schedule: &str, run: &str) -> anyhow::Result
         }
         Ok(())
     })
+}
+
+/// The ids of the bots that are paused, whose routines don't run.
+fn paused_bots() -> std::collections::HashSet<String> {
+    let Ok(store) = Projects::load(&project::default_path()) else { return Default::default() };
+    store
+        .projects
+        .iter()
+        .filter(|p| p.is_bot() && leeway_core::bot::Bot::load(p).is_ok_and(|b| b.paused))
+        .map(|p| p.id.clone())
+        .collect()
 }
 
 /// Bot `bot`'s chat, when it has one: its folder and meta.
@@ -859,6 +881,26 @@ mod tests {
         stop(&sch.path, &fresh.id, &running).unwrap();
         let c = Schedules::load(&sch.path).unwrap().get(&fresh.id).unwrap().clone();
         assert!(c.running().is_none());
+    }
+
+    #[test]
+    fn a_paused_bots_routines_are_skipped() {
+        let t = tempfile::tempdir().unwrap();
+        let sch = scheduler(t.path());
+        let r = add(&sch.path, "routine");
+        let at = now();
+        Schedules::update(&sch.path, |all| {
+            all.schedules[0].bot = Some("b-1".into());
+            all.schedules[0].next_run = Some(at - 1.0);
+            Ok(())
+        })
+        .unwrap();
+        let paused = std::collections::HashSet::from(["b-1".to_string()]);
+        assert!(Schedules::update(&sch.path, |all| Ok(sch.claim_due_with(all, at, &paused))).unwrap().is_empty());
+        let s = Schedules::load(&sch.path).unwrap().get(&r.id).unwrap().clone();
+        let last = s.runs.last().unwrap();
+        assert_eq!((last.status.as_str(), last.summary.as_deref()), ("skipped", Some("The bot is paused.")));
+        assert!(s.next_run.unwrap() > at, "it waits for its next time");
     }
 
     #[test]

@@ -27,7 +27,11 @@ use std::path::PathBuf;
 /// How many tones a letter picture can have: the app's greys, darkest first.
 pub const TONES: u8 = 3;
 
-/// A bot's picture: the first letter of its name on one of the app's tones.
+/// The most an image picture may take, as a data URL (the window makes it a small square first).
+pub const IMAGE_MAX: usize = 300_000;
+
+/// A bot's picture: the first letter of its name on one of the app's tones, or an image you picked, kept as a
+/// `data:image/...;base64,` URL.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Picture {
@@ -35,6 +39,29 @@ pub enum Picture {
         #[serde(default)]
         tone: u8,
     },
+    Image {
+        data: String,
+    },
+}
+
+/// A bot's one permission setting, for its chat, threads and routine runs alike.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Permissions {
+    /// Calls flagged safe run; any other asks (Auto-approve).
+    #[default]
+    AllowSafe,
+    /// Every call runs without asking (Approve all).
+    AlwaysAllow,
+}
+
+impl Permissions {
+    pub fn mode(self) -> crate::permission::Mode {
+        match self {
+            Permissions::AllowSafe => crate::permission::Mode::Auto,
+            Permissions::AlwaysAllow => crate::permission::Mode::Bypass,
+        }
+    }
 }
 
 impl Default for Picture {
@@ -57,6 +84,11 @@ pub struct Bot {
     /// Suggested routines the person dismissed in the chat, by the key the app gives each suggestion (newest last).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dismissed: Vec<String>,
+    #[serde(default)]
+    pub permissions: Permissions,
+    /// Paused: its routines don't run (each due run is recorded as skipped).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
     /// Keys written by a newer Leeway, kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -216,8 +248,62 @@ pub fn checked_purpose(purpose: &str) -> anyhow::Result<String> {
 fn checked_picture(p: Option<Picture>) -> anyhow::Result<Picture> {
     match p.unwrap_or_default() {
         Picture::Letter { tone } if tone >= TONES => anyhow::bail!("a picture's tone is 0 to {}", TONES - 1),
+        Picture::Image { data } => {
+            let kind = ["png", "jpeg", "webp", "gif"].iter().any(|k| data.starts_with(&format!("data:image/{k};base64,")));
+            if !kind {
+                anyhow::bail!("a picture is a PNG, JPEG, WebP or GIF image");
+            }
+            if data.len() > IMAGE_MAX {
+                anyhow::bail!("the picture is too big ({} KB at most)", IMAGE_MAX / 1000);
+            }
+            Ok(Picture::Image { data })
+        }
         p => Ok(p),
     }
+}
+
+/// What the bot's Settings change; what is left out stays as it is.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct BotEdit {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub purpose: Option<String>,
+    #[serde(default)]
+    pub picture: Option<Picture>,
+    #[serde(default)]
+    pub permissions: Option<Permissions>,
+    #[serde(default)]
+    pub paused: Option<bool>,
+    /// The model its chats start on, as `provider/model`; Some(None) or blank: the one in the person's settings.
+    #[serde(default, deserialize_with = "crate::project::present")]
+    pub model: Option<Option<String>>,
+}
+
+/// Change bot `id_or_name` in `store` and its `bot.json`. Everything is checked before anything is written.
+pub fn edit(store: &mut Projects, id_or_name: &str, e: BotEdit) -> anyhow::Result<(Project, Bot)> {
+    let p = find(store, id_or_name)?.clone();
+    let mut bot = Bot::load(&p)?;
+    if let Some(purpose) = &e.purpose {
+        bot.purpose = checked_purpose(purpose)?;
+    }
+    if let Some(picture) = e.picture {
+        bot.picture = checked_picture(Some(picture))?;
+    }
+    if let Some(perm) = e.permissions {
+        bot.permissions = perm;
+    }
+    if let Some(paused) = e.paused {
+        bot.paused = paused;
+    }
+    let model = e.model.map(|m| m.filter(|m| !m.trim().is_empty()));
+    let p = if e.name.is_some() || model.is_some() {
+        store.update(&p.id, Edit { name: e.name, model, ..Edit::default() })?
+    } else {
+        p
+    };
+    bot.save(&p)?;
+    Ok((p, bot))
 }
 
 /// Add a bot to `store`: its project (kind `bot`) and its `bot.json`. Its home folder is made if it isn't there.
@@ -251,7 +337,7 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
             }
         }
     }
-    let bot = Bot { picture, purpose, chat: None, dismissed: vec![], extra: Map::new() };
+    let bot = Bot { picture, purpose, ..Bot::default() };
     if let Err(e) = bot.save(&p) {
         let _ = store.remove(&p.id);
         return Err(e);
@@ -306,6 +392,23 @@ mod tests {
         assert!(checked_purpose(&"x".repeat(1001)).is_err());
         assert!(checked_picture(Some(Picture::Letter { tone: TONES })).is_err());
         assert_eq!(checked_picture(None).unwrap(), Picture::Letter { tone: 0 });
+        let png = Picture::Image { data: "data:image/png;base64,iVBORw0KGgo=".into() };
+        assert_eq!(checked_picture(Some(png.clone())).unwrap(), png);
+        assert!(checked_picture(Some(Picture::Image { data: "data:text/html;base64,PGI+".into() })).is_err());
+        let big = format!("data:image/png;base64,{}", "A".repeat(IMAGE_MAX));
+        assert!(checked_picture(Some(Picture::Image { data: big })).is_err());
+    }
+
+    #[test]
+    fn permissions_and_pause_read_back() {
+        let b: Bot = serde_json::from_str(r#"{"purpose":"p"}"#).unwrap();
+        assert_eq!(b.permissions, Permissions::AllowSafe);
+        assert_eq!(b.permissions.mode(), crate::permission::Mode::Auto);
+        assert!(!b.paused);
+        let b: Bot = serde_json::from_str(r#"{"purpose":"p","permissions":"always_allow","paused":true}"#).unwrap();
+        assert_eq!(b.permissions.mode(), crate::permission::Mode::Bypass);
+        assert!(b.paused);
+        assert!(serde_json::to_value(Bot::default()).unwrap().get("paused").is_none());
     }
 
     #[test]

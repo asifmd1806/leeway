@@ -340,6 +340,10 @@ Dev's Changes view. A bar under the panel's tabs holds, from the left:
 - **More settings**: Refresh, Group files by folder and Highlight changed words (both on at first), and the
   repository when the session has more than one.
 
+In a narrow panel (under 340 px) File list and Diff view become submenus of More settings, the comparison shows a
+short name, and From and To sit one above the other. With Word wrap on, long lines wrap at spaces and break a word
+only when it can't fit on a line by itself; with it off, lines stay whole and the diff scrolls sideways.
+
 Each file in the list is coloured by its kind of change (added, changed, deleted, renamed), shows the lines it adds
 and removes, and shows its full path on hover. A click shows that file's diff alone; a double click shows every
 file's diff one after another, scrolled to that file. The choices are kept. Review comments work here as on the

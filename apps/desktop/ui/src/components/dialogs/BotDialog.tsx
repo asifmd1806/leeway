@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Folder, Laptop } from "lucide-react";
+import { Folder, Laptop, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
@@ -7,31 +7,36 @@ import { BOT_TONES, BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormSelect } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { useKept } from "@/lib/kept";
 import { invoke } from "@/lib/transport";
 import type { Bot, Catalog, ModelChoice } from "@/lib/types";
 import { openBot, refreshProjects, useApp } from "@/store/app";
+import { refreshHosts, useHosts } from "@/store/hosts";
 import { toast } from "@/store/toast";
-import { pickFolder, Steps } from "./ProjectDialog";
+import { hostState, pickFolder, Steps } from "./ProjectDialog";
 
-// New bot, in three steps: the bot (its name, picture and what it's for), where it runs (this computer for now, and
-// its home folder there, ~/leeway-bots/NAME unless another is chosen), then the one workbench its chats get and the
-// model they start on. The computer and workbench stay as picked.
+// New bot, in three steps: the bot (its name, picture and what it's for), where it runs (this computer or an SSH host
+// from Settings > SSH hosts, its home folder there, ~/leeway-bots/NAME unless another is chosen, and, on a host,
+// whether it keeps running while this computer is off), then the one workbench its chats get and the model they start
+// on. The computer and workbench stay as picked.
 
 const schema = z.object({
   name: z.string().trim().min(1, "Give the bot a name."),
   tone: z.number(),
   purpose: z.string().trim().min(1, "Say what the bot is for."),
+  computer: z.string(),
   workdir: z.string(),
+  keep: z.boolean(),
   workbench: z.string(),
   model: z.string(),
 });
 type Form = z.infer<typeof schema>;
 
 const STEPS = ["Bot", "Location", "Details"] as const;
-const STEP_FIELDS: (keyof Form)[][] = [["name", "tone", "purpose"], ["workdir"], ["workbench", "model"]];
+const STEP_FIELDS: (keyof Form)[][] = [["name", "tone", "purpose"], ["computer", "workdir", "keep"], ["workbench", "model"]];
 const LAST = STEPS.length - 1;
 
 // The home folder a bot gets when none is chosen, as the backend makes it.
@@ -79,7 +84,7 @@ export function BotDialog() {
 function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) => void; onDone: () => void }) {
   const form = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", tone: 0, purpose: "", workdir: "", workbench: "", model: "" },
+    defaultValues: { name: "", tone: 0, purpose: "", computer: "", workdir: "", keep: false, workbench: "", model: "" },
   });
   const { register, handleSubmit, formState, watch, setValue, getValues } = form;
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +98,8 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
         name: f.name,
         purpose: f.purpose,
         picture: { kind: "letter", tone: f.tone },
-        workdir: dir ? { kind: "local", path: dir } : null,
+        workdir: f.computer ? { kind: "ssh", host: f.computer, path: dir } : dir ? { kind: "local", path: dir } : null,
+        keep_running: !!f.computer && f.keep,
         workbench: f.workbench || null,
         model: f.model || null,
       });
@@ -116,7 +122,7 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
   };
 
   const pickHome = async () => {
-    const dir = await pickFolder("", getValues("workdir"), "Home folder");
+    const dir = await pickFolder(getValues("computer"), getValues("workdir"), "Home folder");
     if (dir) setValue("workdir", dir);
   };
 
@@ -158,16 +164,7 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
       )}
       {step === 1 && (
         <>
-          <div className="flex flex-col gap-1.5">
-            <span className="font-semibold">Computer</span>
-            <div className="flex items-center gap-2.5 rounded-sm border border-text px-3 py-2.5 text-[13px]">
-              <span aria-hidden className="grid size-4 place-items-center rounded-full border-[1.5px] border-text">
-                <span className="size-2 rounded-full bg-text" />
-              </span>
-              <Laptop className="size-[15px] text-text-2" />
-              This computer
-            </div>
-          </div>
+          <Computers form={form} />
           <div className="flex flex-col gap-1.5">
             <span className="font-semibold">Home folder</span>
             <div className="flex gap-1.5">
@@ -179,6 +176,12 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
               </Tip>
             </div>
           </div>
+          {watch("computer") && (
+            <label className="flex items-center gap-2.5">
+              <Switch on={watch("keep")} onChange={() => setValue("keep", !getValues("keep"))} label="Keep running when this computer is off" tip="" />
+              <span>Keep running when this computer is off</span>
+            </label>
+          )}
         </>
       )}
       {step === 2 && (
@@ -189,6 +192,61 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
       )}
       {(error || firstError) && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>}
     </form>
+  );
+}
+
+// Where the bot runs: this computer or one of the SSH hosts, each with how its connection stands. A bot is made on a
+// host while it is connected.
+function Computers({ form }: { form: UseFormReturn<Form> }) {
+  const list = useHosts((s) => s.list);
+  useEffect(() => {
+    void refreshHosts();
+  }, []);
+  const current = form.watch("computer");
+  const pick = (c: string) => {
+    if (c === current) return;
+    form.setValue("computer", c);
+    // The folder typed was for the other computer.
+    form.setValue("workdir", "");
+    if (!c) form.setValue("keep", false);
+  };
+  const rows = [{ name: "", state: "" }, ...(list?.hosts || []).map((h) => ({ name: h.name, state: hostState(h.status) }))];
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="font-semibold">Computer</span>
+      <div role="radiogroup" aria-label="Computer" className="flex flex-col gap-2">
+        {rows.map((r) => {
+          const on = r.name === current;
+          const away = !!r.name && r.state !== "Connected";
+          return (
+            <button
+              key={r.name || "here"}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => pick(r.name)}
+              className={cn(
+                "flex items-center gap-2.5 rounded-sm border px-3 py-2.5 text-left text-[13px]",
+                on ? "border-text" : "border-border-strong",
+                away && !on && "text-text-3",
+              )}
+            >
+              <span aria-hidden className={cn("grid size-4 shrink-0 place-items-center rounded-full border-[1.5px]", on ? "border-text" : "border-border-strong")}>
+                {on && <span className="size-2 rounded-full bg-text" />}
+              </span>
+              {r.name ? <Server className="size-[15px] text-text-2" /> : <Laptop className="size-[15px] text-text-2" />}
+              <span className="min-w-0 flex-1 truncate">{r.name || "This computer"}</span>
+              {r.name && (
+                <span className="flex items-center gap-1.5 text-[12px] text-text-2">
+                  {r.state === "Connected" && <span aria-hidden className="size-1.5 rounded-full bg-text" />}
+                  {r.state}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

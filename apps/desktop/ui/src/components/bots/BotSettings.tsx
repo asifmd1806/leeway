@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BOT_TONES, BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { invoke } from "@/lib/transport";
 import type { Bot, BotPictureValue, Catalog, ModelChoice } from "@/lib/types";
@@ -47,6 +48,11 @@ export function BotSettings({ b }: { b: Bot }) {
         <Row label="Workbench">
           <Workbench name={b.workbench} />
         </Row>
+        {b.workdir.kind === "ssh" && (
+          <Row label="Keep running">
+            <Switch on={!!b.keep_running} onChange={() => void save({ keep_running: !b.keep_running })} label="Keep running when this computer is off" tip="" />
+          </Row>
+        )}
       </Section>
       <Section title="Permissions">
         <Row label="Permissions">

@@ -65,10 +65,11 @@ fn bots_are_projects_of_kind_bot() {
     assert!(!kinds.contains(&"user"), "{kinds:?}");
     assert!(shown["history"].as_array().unwrap().iter().any(|e| e["kind"] == "assistant" && e["text"] == "Hello."));
 
-    // Bots only on SSH hosts come later; names are shared with projects.
+    // A bot on an SSH host is made only while the host is connected (see host_bots.rs); names are shared with projects.
     assert!(call("create_bot", json!({"name": "Far", "purpose": "p", "workdir": {"kind": "ssh", "host": "box", "path": "/srv"}}))
         .unwrap_err()
-        .contains("this computer"));
+        .contains("isn't connected"));
+    assert_eq!(call("list_bots", json!({})).unwrap().as_array().unwrap().len(), 1);
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
     call("create_project", json!({"name": "Billing", "workdir": {"kind": "local", "path": work}})).unwrap();

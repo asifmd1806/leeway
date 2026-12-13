@@ -63,7 +63,7 @@ impl Backend {
     }
 
     /// Hand the host's relay this computer's settings (see [`Self::settings_for_host`]).
-    fn push_settings(&self, relay: &Relay) -> Res<()> {
+    pub(super) fn push_settings(&self, relay: &Relay) -> Res<()> {
         relay.call("use_settings", self.settings_for_host()?, WAIT)?;
         Ok(())
     }
@@ -114,7 +114,7 @@ impl Backend {
     }
 
     /// A folder on the host as the host names it: `~` becomes the home folder there.
-    fn host_path(relay: &Relay, path: &str) -> String {
+    pub(super) fn host_path(relay: &Relay, path: &str) -> String {
         let home = relay
             .hello
             .get("home")
@@ -276,13 +276,24 @@ pub(crate) fn their_project(
     };
     let path = Backend::host_path(relay, path);
     let rows = relay.call("list_projects", json!({}), WAIT)?;
+    // A bot's copy is a bot there, and a project's a project.
+    let kind = if p.is_bot() { "bot" } else { "project" };
     let found = rows.as_array().into_iter().flatten().find(|r| {
         r["workdir"]["kind"] == "local"
             && r["workdir"]["path"].as_str() == Some(path.as_str())
             && r["archived"] != true
+            && r["kind"].as_str().unwrap_or("project") == kind
     });
     let id = match found.and_then(|r| r["id"].as_str()) {
         Some(id) => id.to_string(),
+        // A bot whose copy there is gone (removed there, or a host made new) gets a new one.
+        None if p.is_bot() => {
+            let b = leeway_core::bot::Bot::load(p).unwrap_or_default();
+            let draft = json!({"name": p.name, "purpose": b.purpose, "picture": b.picture,
+                "workdir": {"kind": "local", "path": path}, "workbench": p.workbench, "model": p.model});
+            let made = relay.call("create_bot", draft, WAIT)?;
+            made["id"].as_str().ok_or("the host made no bot")?.to_string()
+        }
         None => {
             let sources: Vec<Value> = p
                 .sources

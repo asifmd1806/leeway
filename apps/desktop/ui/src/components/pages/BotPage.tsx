@@ -31,10 +31,11 @@ export function BotPage({ b }: { b: Bot }) {
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
         <BackButton onClick={() => showPage({ kind: "bots" })}>All bots</BackButton>
         <header className="flex items-center gap-4">
-          <BotPicture name={b.name} picture={b.picture} dim={b.paused} />
+          <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="m-0 truncate text-[22px] font-semibold tracking-[-.015em]">{b.name}</h1>
+              {b.offline && <Tag>offline</Tag>}
               {b.paused && <Tag>paused</Tag>}
             </div>
             <p className="m-0 line-clamp-2 text-[13px] text-text-2">{b.purpose}</p>

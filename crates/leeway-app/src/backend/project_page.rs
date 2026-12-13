@@ -18,6 +18,15 @@ impl Backend {
         };
         let id = s("project")?;
         let p = Projects::load(&project::default_path()).map_err(err)?.find(&id).map_err(err)?.clone();
+        // A project on a host keeps its memory there (a bot's Memory tab).
+        if matches!(action, "memory" | "memory_read" | "memory_save") {
+            if let Some(on) = self.on_its_host(&p) {
+                let (key, theirs) = on?;
+                let mut a = args.clone();
+                a["project"] = json!(theirs);
+                return self.host_call(&key, "project_page", json!({"action": action, "args": a}));
+            }
+        }
         let dir = p.workdir.local_path().map(Path::to_path_buf).ok_or("this project's folder is on another computer")?;
         match action {
             "agents" => self.page_agents(&p, &dir),

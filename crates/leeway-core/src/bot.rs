@@ -11,7 +11,11 @@
 //! ```
 //!
 //! A bot's working folder is its home folder, `~/leeway-bots/NAME` unless another is picked; it is made when the bot
-//! is. Bots run on this computer for now.
+//! is. A bot runs on the computer it was made on, for good: this one, or an SSH host. A bot on a host has its own copy
+//! there, a bot of the host's (made by the app through the host's relay), where its chat, threads, memory and runs
+//! live; this computer keeps the bot's entry and its settings, and hands the host copy its settings and the other
+//! bots' names and purposes (`roster`). With `keep_running`, the host runs the bot's routines by itself, while this
+//! computer is off (see the app's `kept` module).
 //!
 //! **One chat.** A bot has one conversation, its `chat`: the app makes it when the bot is made (or first opened) and
 //! starts it with [`INTRO`], so the bot greets the person before they write. Longer work goes to threads of that chat;
@@ -89,6 +93,12 @@ pub struct Bot {
     /// Paused: its routines don't run (each due run is recorded as skipped).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
+    /// For a bot on an SSH host: its routines run on the host, by themselves, while this computer is off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_running: bool,
+    /// The other bots, as the app that made this bot's host copy knows them; None: the bots on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster: Option<Vec<Peer>>,
     /// Keys written by a newer Leeway, kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -128,6 +138,14 @@ pub const INTRO: &str = "[bot start] You were just made, and the person is openi
 them in a few short lines: what you understood your job to be, two or three things they can ask you, and the one \
 question you need answered before you can start, if any. Do no other work in this turn.";
 
+/// Another bot, as a bot's roster names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    pub name: String,
+    #[serde(default)]
+    pub purpose: String,
+}
+
 /// Who a session of a bot's project works for, read from the bot's files when the session opens (see
 /// [`crate::project::Project::apply`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -140,7 +158,12 @@ pub struct Persona {
 
 /// The persona of bot `p`, with the other bots in `store`.
 pub fn persona(p: &Project, store: &Projects) -> Persona {
-    let purpose = Bot::load(p).map(|b| b.purpose).unwrap_or_default();
+    let b = Bot::load(p).unwrap_or_default();
+    if let Some(roster) = b.roster {
+        let others = roster.into_iter().filter(|o| o.name != p.name).map(|o| (o.name, o.purpose)).collect();
+        return Persona { name: p.name.clone(), purpose: b.purpose, others };
+    }
+    let purpose = b.purpose;
     let others = store
         .projects
         .iter()
@@ -206,10 +229,13 @@ pub struct BotDraft {
     /// The model its chats start on, as `provider/model`; None or blank: the one in the person's settings.
     #[serde(default)]
     pub model: Option<String>,
+    /// On an SSH host: run its routines there while this computer is off.
+    #[serde(default)]
+    pub keep_running: bool,
 }
 
-/// The home folder a bot gets when none is picked: `~/leeway-bots/NAME`, its name in lower case with dashes.
-pub fn default_home(name: &str) -> PathBuf {
+/// A bot's name as a folder name: lower case, with dashes.
+pub fn slug(name: &str) -> String {
     let mut slug = String::new();
     for c in name.trim().chars() {
         if c.is_ascii_alphanumeric() {
@@ -219,8 +245,13 @@ pub fn default_home(name: &str) -> PathBuf {
         }
     }
     let slug = slug.trim_end_matches('-');
+    if slug.is_empty() { "bot".into() } else { slug.into() }
+}
+
+/// The home folder a bot gets when none is picked: `~/leeway-bots/NAME`, its name in lower case with dashes.
+pub fn default_home(name: &str) -> PathBuf {
     let base = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(leeway_host::home_dir);
-    base.join("leeway-bots").join(if slug.is_empty() { "bot" } else { slug })
+    base.join("leeway-bots").join(slug(name))
 }
 
 /// `~` and `~/...` as the person's home folder; any other path as it is.
@@ -278,6 +309,11 @@ pub struct BotEdit {
     /// The model its chats start on, as `provider/model`; Some(None) or blank: the one in the person's settings.
     #[serde(default, deserialize_with = "crate::project::present")]
     pub model: Option<Option<String>>,
+    #[serde(default)]
+    pub keep_running: Option<bool>,
+    /// The other bots, for a host copy (see [`Bot::roster`]).
+    #[serde(default)]
+    pub roster: Option<Vec<Peer>>,
 }
 
 /// Change bot `id_or_name` in `store` and its `bot.json`. Everything is checked before anything is written.
@@ -296,6 +332,15 @@ pub fn edit(store: &mut Projects, id_or_name: &str, e: BotEdit) -> anyhow::Resul
     if let Some(paused) = e.paused {
         bot.paused = paused;
     }
+    if let Some(keep) = e.keep_running {
+        if keep && p.workdir.is_local() {
+            anyhow::bail!("only a bot on another computer keeps running while this one is off");
+        }
+        bot.keep_running = keep;
+    }
+    if let Some(roster) = e.roster {
+        bot.roster = Some(roster);
+    }
     let model = e.model.map(|m| m.filter(|m| !m.trim().is_empty()));
     let p = if e.name.is_some() || model.is_some() {
         store.update(&p.id, Edit { name: e.name, model, ..Edit::default() })?
@@ -313,9 +358,15 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
     store.checked_name(&draft.name, None)?;
     let workdir = match draft.workdir {
         None => Folder::local(default_home(&draft.name)),
-        Some(Folder::Ssh { .. }) => anyhow::bail!("bots run on this computer for now"),
+        // A folder on a host is made there, by the host's copy of the bot.
+        Some(Folder::Ssh { host, path }) => {
+            let path = path.trim();
+            let path = if path.is_empty() { format!("~/leeway-bots/{}", slug(&draft.name)) } else { path.to_string() };
+            Folder::Ssh { host, path }
+        }
         Some(f) => f,
     };
+    let keep_running = draft.keep_running && !workdir.is_local();
     let workdir = match workdir {
         Folder::Local { path } => Folder::Local { path: expand_home(path.to_string_lossy().trim()) },
         f => f,
@@ -337,7 +388,7 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
             }
         }
     }
-    let bot = Bot { picture, purpose, ..Bot::default() };
+    let bot = Bot { picture, purpose, keep_running, ..Bot::default() };
     if let Err(e) = bot.save(&p) {
         let _ = store.remove(&p.id);
         return Err(e);

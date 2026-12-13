@@ -8,9 +8,10 @@ Bots handing work to each other comes in a later release.
 
 The **Bots** button on the left rail opens the Bots page: a card for each bot with its picture, name, purpose, where it
 runs and its workbench, a search box and **New bot**. Bots also show in the sidebar under **Bots**, above the projects,
-and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its page: its name, purpose, **Open chat**, and its routines. The bot's row in the sidebar
-shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it works, a dot when it said
-something since you last looked.
+and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its page: its name, purpose, **Open chat**, and its routines. In the sidebar, a bot's
+name opens its chat and shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it
+works, a dot when it said something since you last looked. Under the name are the threads the chat started, its longer
+work and its routine runs, newest first, each with the same marks; the chevron hides them.
 
 **New bot** asks in three steps:
 

@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
-import { ArrowDown, ArrowUp, Bot, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, GitFork, Layers, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, GitFork, Hand, Layers, LoaderCircle, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { openBotDialog } from "@/components/pages/BotsPage";
@@ -11,7 +11,7 @@ import { Tip } from "@/components/ui/tip";
 import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
-import type { Bot as BotRowType, Project, Schedule, Section, SessionRow } from "@/lib/types";
+import type { Bot as BotRowType, Project, Schedule, Section, SessionRow, ThreadInfo } from "@/lib/types";
 import {
   moveSection,
   newChatIn,
@@ -30,6 +30,8 @@ import { describeWhen, nextLabel, openScheduleDialog, runNow, setPaused, useSche
 import { usePanelWidth } from "@/store/panelWidth";
 import { useMacLights } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
+import { threadState } from "./Threads";
+import { useThreads } from "@/store/threads";
 
 // How many of a project's chats show before "Show more".
 const FIRST = 5;
@@ -99,7 +101,8 @@ export function Sidebar() {
   };
   // Bots are listed under Bots, and their chats open from there.
   const live = projects.filter((p) => p.kind !== "bot" && !p.archived && (!q || has(p.name, q) || chatsOf(p).length));
-  const liveBots = bots.filter((b) => !b.archived && (!q || has(b.name, q)));
+  const botThreads = useThreads((s) => s.bots);
+  const liveBots = bots.filter((b) => !b.archived && (!q || has(b.name, q) || (botThreads[b.chat || ""] || []).some((t) => has(t.title || t.id, q))));
   const inSection = (id: string | null) => live.filter((p) => (id ? p.section === id : !p.section || !sections.some((s) => s.id === p.section)));
   const loose = shown.filter((c) => !c.pinned && !(c.project && known.has(c.project)) && (!q || has(c.title || c.id, q)));
   // A schedule's runs, newest first; with a search, those that match, or all of them when its name matches.
@@ -176,7 +179,7 @@ export function Sidebar() {
               }
             >
               {liveBots.map((b) => (
-                <BotItem key={b.id} b={b} />
+                <BotItem key={b.id} b={b} search={q} />
               ))}
             </Group>
           )}
@@ -493,19 +496,83 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
   );
 }
 
-// A bot: its picture and name; it opens the bot's chat.
-function BotItem({ b }: { b: BotRowType }) {
-  const current = useApp((s) => !s.page && s.projectId === b.id);
+const NO_THREADS: ThreadInfo[] = [];
+
+// A bot: its picture and name, which open its one chat, and under it the threads that chat started (its longer work
+// and its routine runs), newest first; the chevron shows or hides them.
+function BotItem({ b, search }: { b: BotRowType; search: string }) {
+  const key = `bot:${b.id}`;
+  const current = useApp((s) => !s.page && s.sessionId === b.chat);
+  const shut = useApp((s) => !!s.collapsed[key]) && !search;
+  const all = useThreads((s) => (b.chat && s.bots[b.chat]) || NO_THREADS);
+  const [more, setMore] = useState(false);
+  const threads = [...all].reverse().filter((t) => !search || has(b.name, search) || has(t.title || t.id, search));
+  const rows = search || more ? threads : threads.slice(0, FIRST);
+  return (
+    <div className="flex flex-col gap-px">
+      <div className={cn("flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2", current && "bg-surface-2")}>
+        {threads.length ? (
+          <button
+            type="button"
+            aria-expanded={!shut}
+            aria-label={`${shut ? "Show" : "Hide"} ${b.name}'s threads`}
+            onClick={() => toggleCollapsed(key)}
+            className="flex shrink-0 items-center text-text-3 hover:text-text"
+          >
+            <ChevronRight className={cn("size-3 transition-transform", !shut && "rotate-90")} />
+          </button>
+        ) : (
+          <span className="w-3 shrink-0" />
+        )}
+        <button type="button" title={b.purpose} onClick={() => void openBot(b.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <BotPicture name={b.name} tone={b.picture.tone} size="sm" />
+          <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
+          {b.chat && <BotStatus chat={b.chat} />}
+        </button>
+      </div>
+      <Reveal open={!shut && !!rows.length}>
+        <div className="flex flex-col gap-px">
+          {rows.map((t) => (
+            <ThreadLine key={t.id} t={t} />
+          ))}
+          {!search && !more && threads.length > FIRST && (
+            <button type="button" onClick={() => setMore(true)} className="rounded-sm py-[3px] pl-[46px] text-left text-[12px] text-text-3 hover:text-text">
+              Show {threads.length - FIRST} more
+            </button>
+          )}
+        </div>
+      </Reveal>
+    </div>
+  );
+}
+
+// One of a bot's threads: its title, and a hand while it waits on you, a spinner while it works, a dot for news.
+function ThreadLine({ t }: { t: ThreadInfo }) {
+  const open = useApp((s) => s.sessionId === t.id && !s.page);
+  const title = t.title || t.id;
+  const working = t.state === "working" || t.state === "starting";
   return (
     <button
       type="button"
-      title={b.purpose}
-      onClick={() => void openBot(b.id)}
-      className={cn("flex items-center gap-2 rounded-sm py-[5px] pl-[22px] pr-1 text-left hover:bg-surface-2", current && "bg-surface-2")}
+      title={`${title}\n${threadState(t.state)}`}
+      aria-current={open || undefined}
+      onClick={() => void resume(t.id).catch(() => {})}
+      className={cn(
+        "relative flex items-center gap-1.5 rounded-sm py-[5px] pl-[46px] pr-1 text-left text-[13px] text-text-2 hover:bg-surface-2 hover:text-text",
+        open && "bg-surface-2 font-medium text-text before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-text",
+        t.state === "failed" && "text-text-3",
+      )}
     >
-      <BotPicture name={b.name} tone={b.picture.tone} size="sm" />
-      <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
-      {b.chat && <BotStatus chat={b.chat} />}
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span aria-label={threadState(t.state)} className="flex size-[22px] shrink-0 items-center justify-center">
+        {t.state === "waiting" ? (
+          <Hand className="size-[13px] text-text" />
+        ) : working ? (
+          <LoaderCircle className="size-[13px] animate-spin text-text-3" />
+        ) : t.unread && !open ? (
+          <span className="size-[7px] rounded-full bg-unseen" />
+        ) : null}
+      </span>
     </button>
   );
 }

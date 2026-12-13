@@ -1,5 +1,5 @@
 // Threads in the window: the open session's threads (the header's threads list), the session that started it when it
-// is a thread, and every tool call waiting on the person (the rail's and the header's "waiting on you" count), with a
+// is a thread, each bot's threads (listed under the bot in the sidebar), and every tool call waiting on the person (the rail's and the header's "waiting on you" count), with a
 // system notification for each new one. The backend keeps all of it in the sessions' folders (see
 // Backend::session_threads and Backend::waiting_on_you); this reads it again when the sessions say something changed,
 // and every few seconds for what other windows and scheduled runs do.
@@ -14,9 +14,10 @@ interface Threads {
   threads: ThreadInfo[]; // the open session's threads, oldest first
   of: ForkParent | null; // the session that started the open one, for a thread
   waiting: WaitingItem[]; // every tool call waiting on the person, oldest first
+  bots: Record<string, ThreadInfo[]>; // each bot chat's threads (its own work and its routine runs), by the chat's id
 }
 
-export const useThreads = create<Threads>(() => ({ threads: [], of: null, waiting: [] }));
+export const useThreads = create<Threads>(() => ({ threads: [], of: null, waiting: [], bots: {} }));
 const set = useThreads.setState;
 const get = useThreads.getState;
 
@@ -25,6 +26,21 @@ export async function refreshThreads() {
   if (!id) return set({ threads: [], of: null });
   const r = await invoke<SessionThreads>("session_threads", { id }).catch(() => null);
   if (r && useApp.getState().sessionId === id) set({ threads: r.threads, of: r.parent || null });
+}
+
+// Each bot's threads, for the sidebar. A bot has one chat, so what it did shows as the threads of that chat.
+export async function refreshBotThreads() {
+  const chats = useApp
+    .getState()
+    .bots.filter((b) => b.chat && !b.archived)
+    .map((b) => b.chat!);
+  const lists = await Promise.all(chats.map((id) => invoke<SessionThreads>("session_threads", { id }).catch(() => null)));
+  const bots: Record<string, ThreadInfo[]> = {};
+  chats.forEach((id, i) => {
+    const r = lists[i];
+    if (r) bots[id] = r.threads;
+  });
+  set({ bots });
 }
 
 // The waits already seen, so each new one is notified once.
@@ -61,13 +77,18 @@ export function threadsChanged() {
     soon = null;
     void refreshThreads();
     void refreshWaiting();
+    void refreshBotThreads();
   }, 150);
 }
 
 // Every few seconds, also while the window is hidden, so notifications come.
 export function watchWaiting() {
   void refreshWaiting();
-  setInterval(() => void refreshWaiting(), 4000);
+  void refreshBotThreads();
+  setInterval(() => {
+    void refreshWaiting();
+    void refreshBotThreads();
+  }, 4000);
 }
 
 // Where a wait is, in a few words.

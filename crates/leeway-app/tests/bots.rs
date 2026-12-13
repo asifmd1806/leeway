@@ -1,5 +1,5 @@
-//! Bots through the backend: add one (its home folder is made, its purpose and picture kept in bot.json), list it apart
-//! from projects' own list, start a chat in it, and remove it (its home folder stays).
+//! Bots through the backend: add one (its home folder is made, its purpose and picture kept in bot.json), see it start
+//! its one chat with a greeting, list it apart from projects' own list, and remove it (its home folder stays).
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
@@ -45,6 +45,26 @@ fn bots_are_projects_of_kind_bot() {
     assert_eq!(scout["workdir"]["path"], folder.canonicalize().unwrap().to_string_lossy().as_ref());
     assert!(home.join("projects").join(&id).join("bot.json").is_file());
 
+    // The bot starts at once: its one chat is made, named after it, and greets before the person writes. The window
+    // shows the greeting; the app's ask that started it is a note for the Verbose view.
+    let chat = scout["chat"].as_str().expect("the bot's chat").to_string();
+    assert_eq!(call("bot_chat", json!({"id": "Scout"})).unwrap(), chat.as_str());
+    for _ in 0..200 {
+        if !call("running_sessions", json!({})).unwrap().as_array().unwrap().iter().any(|v| v == chat.as_str()) {
+            let t = std::fs::read_to_string(home.join("sessions").join(&chat).join("transcript.json")).unwrap_or_default();
+            if t.contains("Hello.") {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let shown = call("resume_session", json!({"id": chat})).unwrap();
+    assert_eq!(shown["title"], "Scout");
+    assert_eq!(shown["project"], id.as_str());
+    let kinds: Vec<&str> = shown["history"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap_or("")).collect();
+    assert!(!kinds.contains(&"user"), "{kinds:?}");
+    assert!(shown["history"].as_array().unwrap().iter().any(|e| e["kind"] == "assistant" && e["text"] == "Hello."));
+
     // Bots only on SSH hosts come later; names are shared with projects.
     assert!(call("create_bot", json!({"name": "Far", "purpose": "p", "workdir": {"kind": "ssh", "host": "box", "path": "/srv"}}))
         .unwrap_err()
@@ -59,7 +79,7 @@ fn bots_are_projects_of_kind_bot() {
     let bots = call("list_bots", json!({})).unwrap();
     assert_eq!(bots.as_array().unwrap().len(), 1);
     assert_eq!(bots[0]["name"], "Scout");
-    assert_eq!(bots[0]["chats"], 0);
+    assert_eq!(bots[0]["chat"], chat.as_str());
     let projects = call("list_projects", json!({})).unwrap();
     let kinds: Vec<_> = projects.as_array().unwrap().iter().map(|p| p["kind"].as_str().unwrap_or("project").to_string()).collect();
     assert_eq!(kinds.len(), 2);

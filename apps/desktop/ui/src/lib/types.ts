@@ -368,6 +368,7 @@ export interface Bot extends Project {
   kind: "bot";
   picture: { kind: "letter"; tone: number };
   purpose: string;
+  chat?: string | null; // its one chat's session id, once made
 }
 
 // A sandbox network: off, only the sites listed ("!site" keeps one out), or on.

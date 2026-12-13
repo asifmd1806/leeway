@@ -5,12 +5,18 @@
 //! ```json
 //! {
 //!   "picture": {"kind": "letter", "tone": 1},
-//!   "purpose": "Keeps an eye on our competitors' pricing and launches, and writes me a Monday summary."
+//!   "purpose": "Keeps an eye on our competitors' pricing and launches, and writes me a Monday summary.",
+//!   "chat": "SESSION_ID"
 //! }
 //! ```
 //!
 //! A bot's working folder is its home folder, `~/leeway-bots/NAME` unless another is picked; it is made when the bot
 //! is. Bots run on this computer for now.
+//!
+//! **One chat.** A bot has one conversation, its `chat`: the app makes it when the bot is made (or first opened) and
+//! starts it with [`INTRO`], so the bot greets the person before they write. Longer work goes to threads of that chat;
+//! compaction keeps the one conversation going. Every session of the bot's project gets [`prompt_block`] in its system
+//! prompt: who the bot is, its purpose, how to work, and the other bots.
 
 use crate::project::{Draft, Edit, Folder, Kind, Project, Projects};
 use serde::{Deserialize, Serialize};
@@ -44,6 +50,9 @@ pub struct Bot {
     /// What the bot is for, in the person's words.
     #[serde(default)]
     pub purpose: String,
+    /// The id of the bot's one chat, once made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
     /// Keys written by a newer Leeway, kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -76,6 +85,71 @@ impl Bot {
         std::fs::rename(&tmp, &path)?;
         Ok(())
     }
+}
+
+/// The first message of a bot's chat, sent by the app, not the person: the window shows the bot's reply only.
+pub const INTRO: &str = "[bot start] You were just made, and the person is opening your chat for the first time. Greet \
+them in a few short lines: what you understood your job to be, two or three things they can ask you, and the one \
+question you need answered before you can start, if any. Do no other work in this turn.";
+
+/// Who a session of a bot's project works for, read from the bot's files when the session opens (see
+/// [`crate::project::Project::apply`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Persona {
+    pub name: String,
+    pub purpose: String,
+    /// The other bots, as (name, purpose).
+    pub others: Vec<(String, String)>,
+}
+
+/// The persona of bot `p`, with the other bots in `store`.
+pub fn persona(p: &Project, store: &Projects) -> Persona {
+    let purpose = Bot::load(p).map(|b| b.purpose).unwrap_or_default();
+    let others = store
+        .projects
+        .iter()
+        .filter(|o| o.is_bot() && o.id != p.id)
+        .map(|o| (o.name.clone(), Bot::load(o).map(|b| b.purpose).unwrap_or_default()))
+        .collect();
+    Persona { name: p.name.clone(), purpose, others }
+}
+
+/// What a bot's sessions add to their system prompt. A thread of the bot's chat gets a short version: it does one
+/// piece of the bot's work and reports to the chat.
+pub fn prompt_block(b: &Persona, thread: bool) -> String {
+    let purpose = one_line(&b.purpose);
+    if thread {
+        return format!(
+            "\nYou are doing one piece of work for {}, a bot whose purpose is: {purpose}\nThe limits in that purpose apply \
+             to you too.\n",
+            b.name
+        );
+    }
+    let mut s = format!(
+        "\n# You are {name}\n\nYou are {name}, a bot: a standing assistant with one job, which you do for the person in one \
+         ongoing conversation.\nYour purpose, in their words: {purpose}\n\n\
+         - Read the purpose as your job: what to watch or make, from which sources, in what form, how often, and its \
+         limits (\"don't send\", \"ask first\"). Its limits are rules.\n\
+         - Answer quick things yourself. Hand work of more than a few steps to a thread ({start}), and tell the person \
+         the result in a line or two when it reports.\n\
+         - Draft anything that sends, posts, buys, books or deletes outside this computer, and ask before doing it.\n\
+         - Keep rules and preferences the person gives you in your memory folder, and say so in a few words. Check \
+         current data before acting on a remembered fact that may have changed.\n\
+         - Keep replies short: the answer or the result first, no play-by-play.\n",
+        name = b.name,
+        start = crate::thread::START,
+    );
+    if !b.others.is_empty() {
+        s.push_str("\nThe other bots, each with its own memory; when a request fits one of them better, say so:\n");
+        for (name, purpose) in &b.others {
+            s.push_str(&format!("- {name}: {}\n", one_line(purpose)));
+        }
+    }
+    s
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// What a person enters for a new bot.
@@ -171,7 +245,7 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
             }
         }
     }
-    let bot = Bot { picture, purpose, extra: Map::new() };
+    let bot = Bot { picture, purpose, chat: None, extra: Map::new() };
     if let Err(e) = bot.save(&p) {
         let _ = store.remove(&p.id);
         return Err(e);

@@ -199,6 +199,8 @@ impl Project {
         if let Some(dir) = self.memory_dir() {
             config.memory_dir = Some(dir);
         }
+        // A bot's sessions learn who they work for, and which other bots there are, from the files as they are now.
+        config.bot = self.is_bot().then(|| crate::bot::persona(self, &Projects::load(&default_path()).unwrap_or_default()));
     }
 
     /// The project's own memory folder, `~/.leeway/projects/ID/memory`: its chats read and keep notes there, apart

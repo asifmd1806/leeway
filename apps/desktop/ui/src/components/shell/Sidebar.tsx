@@ -504,8 +504,15 @@ function BotItem({ b }: { b: BotRowType }) {
     >
       <BotPicture name={b.name} tone={b.picture.tone} size="sm" />
       <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
+      {b.chat && <BotStatus chat={b.chat} />}
     </button>
   );
+}
+
+// The bot's chat status, as a chat row shows it: waiting on you, working, or news since you last looked.
+function BotStatus({ chat }: { chat: string }) {
+  const row = useApp((s) => s.chats.find((c) => c.id === chat));
+  return <StatusMark row={row ?? ({ id: chat } as SessionRow)} className="-my-1" />;
 }
 
 // A schedule and its runs (each a session). Its name opens its page; the chevron shows or hides its runs.

@@ -262,6 +262,8 @@ pub enum Cmd {
     Send(String),
     /// Take in the reports the session's threads sent, in a turn of their own (nothing when none is waiting).
     Wake,
+    /// Start a bot's chat with its greeting (see [`leeway_core::bot::INTRO`]); nothing once the chat has started.
+    Introduce,
     /// Take back the last message: the transcript, and the files the agent changed in that turn.
     Undo,
     /// Send the person's message number `message` (from 0; `text` is the message as the window shows it, see
@@ -403,10 +405,11 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
     for cmd in rx {
         let text = match cmd {
             Cmd::Send(text) => text,
-            Cmd::Wake => {
+            Cmd::Wake | Cmd::Introduce => {
+                let intro = matches!(cmd, Cmd::Introduce);
                 if let Some(a) = agent.as_mut() {
                     shared.busy.store(true, Ordering::SeqCst);
-                    match a.wake() {
+                    match if intro { a.introduce() } else { a.wake() } {
                         Ok(Some((status, summary))) => {
                             ended(a, &shared, status, summary);
                             follow_up(a, &shared);

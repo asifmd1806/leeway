@@ -32,7 +32,8 @@ to know to start, if any. That first ask from the app shows only in the Verbose 
 greets you the first time you open it in the app. If its chat is deleted, opening the bot starts a new one.
 
 The bot answers quick things itself and hands longer work to [threads](threads.md) of its chat, which run in the
-background and report back; you can open one, write to it or stop it. When the chat gets long, compaction folds the
+background and report back. The chat's **Threads** button lists them, routine runs included; picking one opens it in
+the side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the
 older part into a summary, so it stays one conversation.
 
 Every session of a bot, its chat and its threads, is told who the bot is, in a few lines added to its system prompt:

@@ -9,6 +9,7 @@ import { ago } from "@/lib/format";
 import type { ThreadInfo, WaitingItem } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
 import { openWaiting, stopThread, useThreads, whereOf } from "@/store/threads";
+import { openChatTab } from "@/store/workbench";
 
 // The open session's threads, the session a thread was started by, and what waits on the person: the header's
 // threads button and back link, and the "waiting on you" count in the header and on the rail.
@@ -51,7 +52,7 @@ function StateDot({ state }: { state: string }) {
 }
 
 // The header's threads button: how many threads the open session started (and whether one waits on the person), and
-// the list of them, each with its state and last report, to open or stop.
+// the list of them, each with its state and last report, to open in the side panel or stop.
 export function ThreadsButton() {
   const threads = useThreads((s) => s.threads);
   if (!threads.length) return null;
@@ -90,7 +91,7 @@ function ThreadRow({ t }: { t: ThreadInfo }) {
         : "";
   return (
     <DropdownMenu.Item
-      onSelect={() => void resume(t.id).catch(() => {})}
+      onSelect={() => openChatTab(t.id, t.title)}
       className="group/t flex cursor-pointer select-none items-start gap-2.5 rounded-sm px-2.5 py-[7px] outline-none data-[highlighted]:bg-surface-2"
     >
       <span className="mt-[6px]">

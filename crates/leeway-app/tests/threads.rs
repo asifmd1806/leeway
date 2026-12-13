@@ -66,8 +66,13 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
         call("p1", "start_thread", json!({"title": "Count the files", "task": "Count the files in the folder."})),
         reply("I started a thread to count the files."),
         reply("The thread counted the files."),
+        reply("Noted."),
     ]);
-    let thread = ScriptedProvider::new(vec![call("t1", "bash", json!({"command": "echo 3"})), reply("There are 3 files.")]);
+    let thread = ScriptedProvider::new(vec![
+        call("t1", "bash", json!({"command": "echo 3"})),
+        reply("There are 3 files."),
+        reply("Yes, all three are text files."),
+    ]);
     let router = Router { parent: parent.clone(), thread: thread.clone() };
     let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
@@ -140,6 +145,14 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     assert_eq!(rows[0]["waiting"], true);
     assert_eq!(call("list_sessions", json!({"include_threads": true})).unwrap().as_array().unwrap().len(), 2);
 
+    // The side panel reads the thread without opening it.
+    let side = call("read_session", json!({"id": tid})).unwrap();
+    assert_eq!(side["busy"], true);
+    assert_eq!(side["waiting"], true);
+    assert_eq!(side["title"], "Count the files");
+    assert_eq!(side["thread_of"]["id"], pid.as_str());
+    assert_eq!(side["history"][0], json!({"kind": "from_parent", "text": "Count the files in the folder."}));
+
     // Opening the thread shows the running worker, with its question.
     let shown = call("resume_session", json!({"id": tid})).unwrap();
     assert_eq!(shown["worker"], thread_worker);
@@ -169,4 +182,23 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
 
     // Stopping a session with no turn running does nothing.
     assert_eq!(call("stop_session", json!({"id": pid})).unwrap(), false);
+
+    // The side panel writes to the thread without opening it: the thread answers in the background.
+    call("send_to_session", json!({"id": tid, "text": "Are they text files?"})).unwrap();
+    eventually("the thread's answer", || {
+        let side = call("read_session", json!({"id": tid})).unwrap();
+        !side["busy"].as_bool().unwrap()
+            && side["history"].as_array().unwrap().iter().any(|e| e["text"] == "Yes, all three are text files.")
+    });
+    assert!(call("send_to_session", json!({"id": tid, "text": "  "})).is_err());
+
+    // Its message box: the model and permission mode it has, and a pick of a mode for its next turn.
+    let side = call("read_session", json!({"id": tid})).unwrap();
+    assert!(["auto", "bypass", "ask"].contains(&side["permission"].as_str().unwrap()));
+    assert!(!side["model"].as_str().unwrap().is_empty());
+    assert_eq!(side["models"][0]["model"], side["model"]);
+    assert_eq!(call("set_session_permission", json!({"id": tid, "mode": "bypass"})).unwrap(), "bypass");
+    assert_eq!(call("read_session", json!({"id": tid})).unwrap()["permission"], "bypass");
+    assert!(call("set_session_permission", json!({"id": tid, "mode": "nope"})).is_err());
+    assert!(call("edit_session_message", json!({"id": tid, "message": 0, "text": "x", "new_text": " "})).is_err());
 }

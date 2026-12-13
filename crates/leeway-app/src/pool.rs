@@ -53,6 +53,9 @@ pub(crate) struct Pool {
     pub titles: Arc<AtomicBool>,
     pub registry: BaseRegistry,
     pub sink: Sink,
+    /// Permission modes picked in the side panel for sessions with no worker yet: the next worker started for one
+    /// takes it.
+    picked: Mutex<HashMap<String, Mode>>,
     me: Weak<Pool>,
 }
 
@@ -67,6 +70,7 @@ impl Pool {
             titles,
             registry,
             sink,
+            picked: Mutex::new(HashMap::new()),
             me: me.clone(),
         })
     }
@@ -246,14 +250,9 @@ impl Pool {
         if found.is_running() {
             return Ok(false);
         }
-        // A thread takes the permission mode the session that started it picked in the window.
-        let mode = found.load_meta().ok().and_then(|m| m.thread_of).and_then(|parent| {
-            let pick = |o: &Open| *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner());
-            match open.as_ref().filter(|o| o.session_id().as_deref() == Some(parent.as_str())) {
-                Some(o) => pick(o),
-                None => bg.get(&parent).and_then(pick),
-            }
-        });
+        // A mode picked for it in the side panel, or for a thread the one the session that started it picked.
+        let picked = self.picked.lock().unwrap_or_else(|e| e.into_inner()).remove(session);
+        let mode = picked.or_else(|| self.parent_mode(&found, open.as_ref(), &bg));
         let o = self.start(found, mode)?;
         o.shared.busy.store(true, Ordering::SeqCst);
         o.tx.send(cmd).map_err(|_| anyhow::anyhow!("the session's worker has stopped"))?;
@@ -262,6 +261,42 @@ impl Pool {
         drop(open);
         self.changed();
         Ok(true)
+    }
+
+    /// The permission mode the session that started thread `found` picked, while it has a worker here.
+    fn parent_mode(&self, found: &Session, open: Option<&Open>, bg: &HashMap<String, Open>) -> Option<Mode> {
+        let parent = found.load_meta().ok()?.thread_of?;
+        let pick = |o: &Open| *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner());
+        match open.filter(|o| o.session_id().as_deref() == Some(parent.as_str())) {
+            Some(o) => pick(o),
+            None => bg.get(&parent).and_then(pick),
+        }
+    }
+
+    /// Session `session`'s permission mode, as its message box shows it: its worker's, or the one picked for it, or
+    /// for a thread the starting session's, or the window's default.
+    pub fn mode_of(&self, session: &str) -> Mode {
+        if let Some((_, shared)) = self.live(session) {
+            return shared.mode();
+        }
+        if let Some(m) = self.picked.lock().unwrap_or_else(|e| e.into_inner()).get(session) {
+            return *m;
+        }
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        Session::find_exact(&Session::root(), session)
+            .and_then(|f| self.parent_mode(&f, open.as_ref(), &bg))
+            .unwrap_or_else(|| Mode::from_u8(self.approve.load(Ordering::SeqCst)))
+    }
+
+    /// Pick session `session`'s permission mode from its next tool call on: on its worker, or kept for the next one.
+    pub fn pick_mode(&self, session: &str, mode: Mode) {
+        match self.live(session) {
+            Some((_, shared)) => *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = Some(mode),
+            None => {
+                self.picked.lock().unwrap_or_else(|e| e.into_inner()).insert(session.to_string(), mode);
+            }
+        }
     }
 
     /// A worker for `session`, opened from its folder.

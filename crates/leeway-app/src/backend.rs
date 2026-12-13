@@ -289,6 +289,30 @@ pub struct SessionThreads {
     pub threads: Vec<leeway_core::thread::Info>,
 }
 
+/// Another conversation, read for the side panel without opening it (see [`Backend::read_session`]).
+#[derive(Serialize, Deserialize)]
+pub struct SessionView {
+    pub id: String,
+    pub title: Option<String>,
+    pub history: Vec<Entry>,
+    /// A turn is running.
+    pub busy: bool,
+    /// A tool call waits for the person's approval, which is answered with the conversation open.
+    pub waiting: bool,
+    /// The session that started it, for a thread.
+    pub thread_of: Option<ForkParent>,
+    /// Its project, for the message box's computer.
+    pub project: Option<String>,
+    pub provider: String,
+    pub model: String,
+    /// The models its message box's picker offers, its own first.
+    pub models: Vec<ModelChoice>,
+    /// Its permission mode: `auto`, `bypass` or `ask`.
+    pub permission: String,
+    /// Its plan, for a thread's goal card.
+    pub plan: Option<leeway_core::plan::Plan>,
+}
+
 /// A tool call waiting for the person's approval (see [`Backend::waiting_on_you`]).
 #[derive(Serialize)]
 pub struct WaitingItem {
@@ -2495,6 +2519,105 @@ impl Backend {
         })
     }
 
+    /// Session `id` as saved so far, with whether it is at work, for the side panel: reading it doesn't open it or
+    /// change which conversation the window shows.
+    pub fn read_session(&self, id: &str) -> Res<SessionView> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "read_session", json!({"id": id})));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let meta = session.load_meta().map_err(err)?;
+        let items = session.items().map_err(err)?;
+        let (history, _) = crate::history::entries(&items);
+        let busy = self.pool.live(&meta.session_id).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) || session.is_running();
+        // Its model as saved with it (a switch is saved at once), or the settings it was made with.
+        let saved: Value = std::fs::read(session.config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let field = |k: &str| saved.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (provider, model) = (field("provider"), field("model"));
+        let cwd = saved.get("workdir").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| session.dir.clone());
+        Ok(SessionView {
+            id: meta.session_id.clone(),
+            title: meta.title.clone(),
+            history,
+            busy,
+            waiting: session.waiting().is_some(),
+            thread_of: ForkParent::of(meta.thread_of.as_deref()),
+            project: meta.project.clone(),
+            models: self.model_choices(&provider, &model, &cwd),
+            provider,
+            model,
+            permission: self.pool.mode_of(&meta.session_id).as_str().to_string(),
+            plan: leeway_core::plan::Plan::load(&session.dir),
+        })
+    }
+
+    /// The side panel's model picker: switch session `id` to `value` ("provider/model") from its next model call on.
+    pub fn set_session_model(&self, id: &str, value: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "set_session_model", json!({"id": id, "model": value})));
+        }
+        let switch = self.switch_to(value)?;
+        let sid = Session::find(&Session::root(), id.trim()).map_err(err)?.load_meta().map_err(err)?.session_id;
+        if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
+            return Err("a turn is still running; wait for it or press Stop".into());
+        }
+        if !self.pool.deliver(&sid, Cmd::SetModel(switch)).map_err(err)? {
+            return Err("That conversation is open in another window or the CLI.".into());
+        }
+        Ok(())
+    }
+
+    /// The side panel's permission picker, for session `id` (see [`Backend::set_permission`]). Returns its mode now.
+    pub fn set_session_permission(&self, id: &str, mode: &str) -> Res<String> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "set_session_permission", json!({"id": id, "mode": mode})));
+        }
+        let m = leeway_core::permission::Mode::parse(mode)
+            .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
+        let sid = Session::find(&Session::root(), id.trim()).map_err(err)?.load_meta().map_err(err)?.session_id;
+        self.pool.pick_mode(&sid, m);
+        Ok(self.pool.mode_of(&sid).as_str().to_string())
+    }
+
+    /// The side panel's Edit in place, for session `id` (see [`Backend::edit_message`]).
+    pub fn edit_session_message(&self, id: &str, message: usize, text: &str, new_text: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            let args = json!({"id": id, "message": message, "text": text, "new_text": new_text});
+            return on_host::typed(self.host_call(&key, "edit_session_message", args));
+        }
+        let new_text = new_text.trim();
+        if new_text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        let sid = Session::find(&Session::root(), id.trim()).map_err(err)?.load_meta().map_err(err)?.session_id;
+        if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
+            return Err("Wait for the turn to finish, or press Stop, then edit.".into());
+        }
+        let cmd = Cmd::Edit { message, text: text.to_string(), new_text: new_text.to_string() };
+        if !self.pool.deliver(&sid, cmd).map_err(err)? {
+            return Err("That conversation is open in another window or the CLI.".into());
+        }
+        Ok(())
+    }
+
+    /// Send `text` to session `id` from the side panel, without opening it: it joins a running turn or starts one in
+    /// the background, as a thread's messages do.
+    pub fn send_to_session(&self, id: &str, text: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "send_to_session", json!({"id": id, "text": text})));
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        if !self.pool.deliver(&sid, Cmd::Send(text.to_string())).map_err(err)? {
+            return Err("That conversation is open in another window or the CLI.".into());
+        }
+        Ok(())
+    }
+
     /// The threads session `id` started, with their state and last report, and the session that started it, for
     /// a thread.
     pub fn session_threads(&self, id: &str) -> Res<SessionThreads> {
@@ -2960,6 +3083,12 @@ impl Backend {
         if let Some(r) = self.open_host_call("set_model", json!({"model": value})) {
             return on_host::typed(r);
         }
+        let switch = self.switch_to(value)?;
+        self.command(Cmd::SetModel(switch))
+    }
+
+    /// The switch to `value` ("provider/model"), with the person's settings for its provider.
+    fn switch_to(&self, value: &str) -> Res<worker::Switch> {
         let (provider, model) = value
             .trim()
             .split_once('/')
@@ -2976,7 +3105,7 @@ impl Backend {
         // The address and key variable in the person's settings belong to the provider those settings pick.
         let (api_base, api_key_env) =
             if cfg.provider == provider { (cfg.api_base.clone(), cfg.api_key_env.clone()) } else { (None, None) };
-        self.command(Cmd::SetModel(worker::Switch { provider, model, api_base, api_key_env }))
+        Ok(worker::Switch { provider, model, api_base, api_key_env })
     }
 
     /// Hand `cmd` to the open session, unless a turn is running.
@@ -3908,6 +4037,45 @@ impl Backend {
             "running_sessions" => out(self.running_sessions()),
             "mark_seen" => out(self.mark_seen(&arg::<Id>(&args)?.id)?),
             "session_threads" => out(self.session_threads(&arg::<Id>(&args)?.id)?),
+            "read_session" => out(self.read_session(&arg::<Id>(&args)?.id)?),
+            "set_session_model" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    model: String,
+                }
+                let a: A = arg(&args)?;
+                out(self.set_session_model(&a.id, &a.model)?)
+            }
+            "set_session_permission" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    mode: String,
+                }
+                let a: A = arg(&args)?;
+                out(self.set_session_permission(&a.id, &a.mode)?)
+            }
+            "edit_session_message" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    message: usize,
+                    text: String,
+                    new_text: String,
+                }
+                let a: A = arg(&args)?;
+                out(self.edit_session_message(&a.id, a.message, &a.text, &a.new_text)?)
+            }
+            "send_to_session" => {
+                #[derive(Deserialize)]
+                struct ToSession {
+                    id: String,
+                    text: String,
+                }
+                let a: ToSession = arg(&args)?;
+                out(self.send_to_session(&a.id, &a.text)?)
+            }
             "waiting_on_you" => out(self.waiting_on_you()?),
             "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),

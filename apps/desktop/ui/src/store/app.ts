@@ -327,6 +327,12 @@ function finishTool(id: number, ok: boolean, output: string) {
 type NewItem = Item extends infer T ? (T extends Item ? Omit<T, "id"> : never) : never;
 
 function renderHistory(entries: HistoryEntry[]) {
+  const items = historyItems(entries);
+  set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
+}
+
+// A saved transcript as the chat draws it (also for a conversation shown in the side panel).
+export function historyItems(entries: HistoryEntry[]): Item[] {
   const items: Item[] = [];
   const push = (it: NewItem) => items.push({ ...it, id: nextId++ } as Item);
   for (const e of entries) {
@@ -340,7 +346,7 @@ function renderHistory(entries: HistoryEntry[]) {
     else if (e.kind === "tool")
       push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: !notRun(e.name || "tool", e.output), done: true, waiting: false });
   }
-  set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
+  return items;
 }
 
 // A call the agent didn't run (declined, or stopped by a hook such as Security's scope check): the history keeps only
@@ -1297,14 +1303,15 @@ export async function loadBookmarks() {
 export const bookmarkId = (bookmarks: Bookmark[], sessionId: string | null, key: string) =>
   bookmarks.find((b) => b.session_id === sessionId && b.reply_key === key)?.id;
 
-export async function toggleBookmark(text: string, turn: number, message: string) {
+// `session` is the conversation the reply is in: the open one, or one in a side panel tab.
+export async function toggleBookmark(text: string, turn: number, message: string, session = get().sessionId) {
   const s = get();
-  const id = bookmarkId(s.bookmarks, s.sessionId, replyKey(text));
+  const id = bookmarkId(s.bookmarks, session, replyKey(text));
   if (id) {
     await call("remove_bookmark", { id });
     toast("Bookmark removed.", 2000);
   } else {
-    await call("add_bookmark", { session_id: s.sessionId, turn, text, message });
+    await call("add_bookmark", { session_id: session, turn, text, message });
     toast("Bookmarked. Find it under the bookmark button beside the session title.", 3000);
   }
   await loadBookmarks();
@@ -1315,10 +1322,10 @@ export async function removeBookmark(id: string) {
   await loadBookmarks();
 }
 
-export async function forkAt(text: string, turn: number) {
+export async function forkAt(text: string, turn: number, side?: { session: string; busy: boolean }) {
   const s = get();
-  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then fork.");
-  const o = await call<Opened>("fork_session", { session_id: s.sessionId, turn, reply_key: replyKey(text) });
+  if (side ? side.busy : s.busy) return toast("Wait for the turn to finish, or press Stop, then fork.");
+  const o = await call<Opened>("fork_session", { session_id: side ? side.session : s.sessionId, turn, reply_key: replyKey(text) });
   set({ workdirInput: o.workdir });
   showOpened(o);
   toast("Forked into a new session that ends at that reply. The original is unchanged.", 5000);
@@ -1329,10 +1336,10 @@ export async function forkAt(text: string, turn: number) {
 // Send one of your earlier messages again, changed. `id` is its item in the chat, `message` its number (from 0) and
 // `text` what it said.
 // Fork: a new session that ends just before the message, and the new text sent there; the original is unchanged.
-export async function editInFork(text: string, message: number, newText: string) {
+export async function editInFork(text: string, message: number, newText: string, side?: { session: string; busy: boolean }) {
   const s = get();
-  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then edit.");
-  const o = await call<Opened>("fork_before_message", { session_id: s.sessionId, message, text });
+  if (side ? side.busy : s.busy) return toast("Wait for the turn to finish, or press Stop, then edit.");
+  const o = await call<Opened>("fork_before_message", { session_id: side ? side.session : s.sessionId, message, text });
   set({ workdirInput: o.workdir });
   showOpened(o);
   set({ draft: newText, suggestion: null });

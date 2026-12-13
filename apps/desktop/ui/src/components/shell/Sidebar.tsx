@@ -503,7 +503,7 @@ function BotItem({ b }: { b: BotRowType }) {
       onClick={() => void openBot(b.id)}
       className={cn("flex items-center gap-2 rounded-sm py-[5px] pl-[22px] pr-1 text-left hover:bg-surface-2", current && "bg-surface-2")}
     >
-      <BotPicture name={b.name} tone={b.picture.tone} size="sm" />
+      <BotPicture name={b.name} picture={b.picture} size="sm" dim={b.paused} />
       <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
       {b.chat && <BotStatus chat={b.chat} />}
     </button>

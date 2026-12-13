@@ -362,12 +362,15 @@ export interface Project {
   network?: SandboxNetwork | null; // the network its commands get in the sandbox; none: the one in Settings
 }
 
-// A bot: its project, the picture beside its name (its first letter on one of three tones, darkest first) and
-// what it is for.
+// A bot's picture: its first letter on one of the tones, or an image (a data URL).
+export type BotPictureValue = { kind: "letter"; tone: number } | { kind: "image"; data: string };
+
 export interface Bot extends Project {
   kind: "bot";
-  picture: { kind: "letter"; tone: number };
-  purpose: string;
+  picture: BotPictureValue;
+  permissions: "allow_safe" | "always_allow"; // its one permission setting, for its chat, threads and routines
+  paused: boolean; // its routines don't run
+  purpose: string; // what it is for
   chat?: string | null; // its one chat's session id, once made
   dismissed: string[]; // the suggested routines dismissed in its chat, by key (routineKey)
 }

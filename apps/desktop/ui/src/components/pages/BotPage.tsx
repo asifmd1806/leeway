@@ -2,6 +2,7 @@ import { Ellipsis, MessageSquare, Pause, Pencil, Play, Plus, Trash2 } from "luci
 import { useEffect, useMemo, useState } from "react";
 import { BotMemory } from "@/components/bots/BotMemory";
 import { BotPicture } from "@/components/bots/BotPicture";
+import { BotSettings } from "@/components/bots/BotSettings";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/misc";
@@ -14,11 +15,11 @@ import { describeWhen, openScheduleDialog, refreshSchedules, removeSchedule, run
 import { BackButton } from "./common";
 import { ProjectArtifacts } from "./ProjectArtifacts";
 
-const TABS = ["Routines", "Memory", "Library"] as const;
+const TABS = ["Routines", "Memory", "Library", "Settings"] as const;
 type BotTab = (typeof TABS)[number];
 
 // One bot: its picture, name and purpose, then its routines, its own memory and its library (the artifacts its chat,
-// threads and routine runs kept). Settings joins them later.
+// threads and routine runs kept), and its settings.
 export function BotPage({ b }: { b: Bot }) {
   const [tab, setTab] = useState<BotTab>("Routines");
   const list = useSched((s) => s.list);
@@ -30,9 +31,12 @@ export function BotPage({ b }: { b: Bot }) {
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
         <BackButton onClick={() => showPage({ kind: "bots" })}>All bots</BackButton>
         <header className="flex items-center gap-4">
-          <BotPicture name={b.name} tone={b.picture.tone} />
+          <BotPicture name={b.name} picture={b.picture} dim={b.paused} />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <h1 className="m-0 truncate text-[22px] font-semibold tracking-[-.015em]">{b.name}</h1>
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="m-0 truncate text-[22px] font-semibold tracking-[-.015em]">{b.name}</h1>
+              {b.paused && <Tag>paused</Tag>}
+            </div>
             <p className="m-0 line-clamp-2 text-[13px] text-text-2">{b.purpose}</p>
           </div>
           <Button onClick={() => void openBot(b.id)}>
@@ -56,6 +60,7 @@ export function BotPage({ b }: { b: Bot }) {
         </div>
         {tab === "Memory" && <BotMemory b={b} />}
         {tab === "Library" && <ProjectArtifacts p={b} />}
+        {tab === "Settings" && <BotSettings b={b} />}
         {tab === "Routines" && (
           <>
             <div className="flex items-center">

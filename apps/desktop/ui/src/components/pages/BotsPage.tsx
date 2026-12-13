@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
+import { Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { ago, folderLabel, plural } from "@/lib/format";
 import { invoke } from "@/lib/transport";
@@ -75,8 +76,9 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
       className="flex min-w-0 cursor-pointer flex-col gap-3 rounded-md border border-border bg-bg px-4 pb-3 pt-4 transition-colors hover:border-border-strong hover:bg-side"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <BotPicture name={b.name} tone={b.picture.tone} />
+        <BotPicture name={b.name} picture={b.picture} dim={b.paused} />
         <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{b.name}</span>
+        {b.paused && <Tag>paused</Tag>}
         <BotMenu b={b} />
       </div>
       <p className="m-0 line-clamp-3 text-[13px] leading-[1.5] text-text-2">{b.purpose}</p>

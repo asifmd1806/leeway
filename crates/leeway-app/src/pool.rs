@@ -289,6 +289,19 @@ impl Pool {
             .unwrap_or_else(|| Mode::from_u8(self.approve.load(Ordering::SeqCst)))
     }
 
+    /// A bot's permission setting changed: its sessions with a worker here follow it from their next tool call.
+    pub fn set_project_mode(&self, project: &str, mode: Mode) {
+        let set = |o: &Open| {
+            if o.project.as_deref() == Some(project) {
+                *o.shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = Some(mode);
+            }
+        };
+        if let Some(o) = self.open.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            set(o);
+        }
+        self.bg.lock().unwrap_or_else(|e| e.into_inner()).values().for_each(set);
+    }
+
     /// Pick session `session`'s permission mode from its next tool call on: on its worker, or kept for the next one.
     pub fn pick_mode(&self, session: &str, mode: Mode) {
         match self.live(session) {
@@ -302,9 +315,10 @@ impl Pool {
     /// A worker for `session`, opened from its folder.
     fn start(&self, session: Session, mode: Option<Mode>) -> anyhow::Result<Open> {
         let (id, shared) = self.shared();
-        *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode;
         let make = self.registry_fn(shared.clone());
         let agent = worker::open_agent(session, &make)?;
+        // A bot's sessions follow the bot's permission setting, unless a mode was picked for this one.
+        *shared.mode.lock().unwrap_or_else(|e| e.into_inner()) = mode.or_else(|| bot_mode(agent.meta.project.as_deref()));
         *shared.session_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.meta.session_id.clone());
         let o = Open {
             id,
@@ -360,4 +374,12 @@ impl ThreadHost for Host {
             let _ = pool.deliver(parent, Cmd::Wake);
         }
     }
+}
+
+/// The permission mode a session of `project` starts with when it is a bot: the bot's setting. None for a plain
+/// project (the session follows Settings).
+pub(crate) fn bot_mode(project: Option<&str>) -> Option<Mode> {
+    let store = leeway_core::project::Projects::load(&leeway_core::project::default_path()).ok()?;
+    let p = store.find(project?).ok().filter(|p| p.is_bot())?;
+    Some(leeway_core::bot::Bot::load(p).ok()?.permissions.mode())
 }

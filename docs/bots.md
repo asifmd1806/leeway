@@ -8,13 +8,13 @@ Bots handing work to each other comes in a later release.
 
 The **Bots** button on the left rail opens the Bots page: a card for each bot with its picture, name, purpose, where it
 runs and its workbench, a search box and **New bot**. Bots also show in the sidebar under **Bots**, above the projects,
-and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its page: its name, purpose, **Open chat**, and its routines. The bot's row in the sidebar
+and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its page: its name, purpose, **Open chat**, and its Routines, Memory, Library and Settings tabs. The bot's row in the sidebar
 shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it works, a dot when it said
 something since you last looked.
 
 **New bot** asks in three steps:
 
-1. **Bot:** the name, a picture (the name's first letter in one of three tones) and the purpose.
+1. **Bot:** the name, a picture (the name's first letter in one of three tones; Settings can set an image) and the purpose.
 2. **Location:** the computer (this computer only, for now) and the home folder. Left empty, the home folder is
    `~/leeway-bots/<name>`; it is made if it doesn't exist.
 3. **Details:** the workbench (fixed once the bot exists, as for any project) and the model, or the default model.
@@ -63,7 +63,8 @@ A routine is work a bot does on a schedule, such as "every Monday at 9 AM, sum u
   folds to one line and stays dismissed. The bot can't add a routine itself.
 - **Runs:** each run is a thread of the bot's chat, titled with the routine's name and the date. Nobody is watching it,
   so it does the work and ends with a short report; the report goes to the bot's chat, which tells you what matters.
-  Runs ask before risky steps, as Auto-approve does. Missed times are skipped.
+  Runs follow the bot's permission setting (see Settings). Missed times are skipped, and so are times while the bot
+  is paused.
 - **Failures:** after 3 failed runs in a row the routine pauses, and the bot tells you in its chat.
 - **Routines tab:** on the bot page, each routine with how often it repeats and when it last ran and how. A row opens
   the routine's page, with its runs; **Run now**, **Edit**, **Pause** and **Delete** are on the row.
@@ -84,6 +85,20 @@ The bot page's **Memory** tab lists the files, `MEMORY.md` first, beside the ope
 The bot page's **Library** tab holds the artifacts its chat, threads and routine runs kept, newest first, with a search
 and a kind filter, as on a project's Artifacts tab. Each shows which chat or run made it.
 
+## Settings
+
+The bot page's **Settings** tab, in sections:
+
+- **Bot:** the name, the picture (a tone for its first letter, or **Choose image**, which makes the image 128 pixels
+  square) and the purpose. Each saves as you leave the field.
+- **Runs on:** the computer, home folder and workbench, fixed when the bot was made.
+- **Permissions:** one setting for the bot's chat, threads and routine runs. **Allow safe, ask otherwise** (the
+  default) works as Auto-approve does: it asks before anything not known to be safe. **Always allow** asks about
+  nothing, as Bypass does. A change applies to its open chats and threads at once.
+- **Model:** the model its new chats and threads start on, or the default model.
+- **Actions:** **Clear** the bot's browser data, **Pause bot** (its routines don't run while it is paused; Run now still
+  works, and a paused bot's picture is dimmed), and **Delete**, which removes it as the ⋯ menu's Remove does.
+
 ## In the CLI
 
 | Command | What it does |
@@ -97,6 +112,7 @@ and a kind filter, as on a project's Artifacts tab. Each shows which chat or run
 ## Files
 
 A bot is an entry in `~/.leeway/projects.json` with `"kind": "bot"`, plus `~/.leeway/projects/ID/bot.json`, which holds
-its picture (`{"kind": "letter", "tone": 0}`), purpose, `chat`, the id of its one chat, and `dismissed`, the suggested
+its picture (`{"kind": "letter", "tone": 0}`, or `{"kind": "image", "data": "data:image/png;base64,..."}`), purpose,
+`permissions` (`allow_safe` or `always_allow`), `paused` (left out when false), `chat`, the id of its one chat, and `dismissed`, the suggested
 routines you dismissed. Routines are in `~/.leeway/schedules.json` with `"bot": ID`. Keys a newer Leeway adds to `bot.json` are kept when an older
 one saves it.

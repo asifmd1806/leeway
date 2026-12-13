@@ -91,6 +91,33 @@ fn bots_are_projects_of_kind_bot() {
     let opened = call("new_session", json!({"project": id})).unwrap();
     assert_eq!(opened["workdir"], folder.canonicalize().unwrap().to_string_lossy().as_ref());
 
+    // A chat in the bot follows its permission setting: Allow safe, ask otherwise (Auto-approve) to begin with.
+    assert_eq!(opened["permission"], "auto");
+    assert_eq!(scout["permissions"], "allow_safe");
+    assert_eq!(scout["paused"], false);
+
+    // Settings: name, purpose, picture, permissions, model and pause, each checked.
+    let png = "data:image/png;base64,iVBORw0KGgo=";
+    let edited = call(
+        "update_bot",
+        json!({"id": id, "name": "Scout 2", "purpose": "Watches launches.", "picture": {"kind": "image", "data": png},
+               "permissions": "always_allow", "paused": true, "model": null}),
+    )
+    .unwrap();
+    assert_eq!(edited["name"], "Scout 2");
+    assert_eq!(edited["purpose"], "Watches launches.");
+    assert_eq!(edited["picture"], json!({"kind": "image", "data": png}));
+    assert_eq!(edited["permissions"], "always_allow");
+    assert_eq!(edited["paused"], true);
+    assert!(edited["model"].is_null());
+    assert_eq!(call("new_session", json!({"project": id})).unwrap()["permission"], "bypass");
+    assert!(call("update_bot", json!({"id": id, "purpose": " "})).is_err());
+    assert!(call("update_bot", json!({"id": id, "picture": {"kind": "image", "data": "data:text/html;base64,x"}})).is_err());
+    assert!(call("update_bot", json!({"id": id, "name": "Billing"})).unwrap_err().contains("already"));
+    let back = call("update_bot", json!({"id": id, "name": "Scout", "paused": false, "model": "scripted/m"})).unwrap();
+    assert_eq!((back["name"].as_str(), back["paused"].as_bool(), back["model"].as_str()), (Some("Scout"), Some(false), Some("scripted/m")));
+    assert_eq!(back["purpose"], "Watches launches.");
+
     // Remove: bot.json goes, the home folder stays; a project can't be removed as a bot.
     assert!(call("remove_bot", json!({"id": "Billing"})).is_err());
     call("remove_bot", json!({"id": id})).unwrap();

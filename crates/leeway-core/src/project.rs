@@ -296,7 +296,7 @@ fn checked_network(n: leeway_sandbox::Network) -> anyhow::Result<leeway_sandbox:
 }
 
 /// A field that may be `null`: given (even as `null`) is `Some`, left out is `None`.
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(d).map(Some)
 }
 

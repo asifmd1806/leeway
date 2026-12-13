@@ -1,16 +1,17 @@
 // Another conversation in a side panel tab, beside the open chat: a thread the chat started, or another chat of the
-// project. It shows the transcript as saved so far (read again every few seconds) and has a message box that writes to
-// that conversation without opening it. Open makes it the chat in the main view, where its approvals are answered.
+// project. It is drawn by the same transcript and message box as the main view (ChatColumn and Composer, inside a
+// ChatScopeContext), from the conversation as saved so far, read again every few seconds. The box writes to that
+// conversation without opening it; Open makes it the chat in the main view, where its approvals are answered.
 
-import { ArrowUp } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SideTranscript } from "@/components/chat/Transcript";
-import { useFollow } from "@/components/chat/follow";
+import { useEffect, useMemo, useState } from "react";
+import { Composer, type SideBox } from "@/components/chat/Composer";
+import { ChatColumn } from "@/components/chat/Transcript";
+import { ChatScopeContext, type ChatScope } from "@/components/chat/scope";
 import { threadState } from "@/components/shell/Threads";
 import { Button } from "@/components/ui/button";
-import { Tip } from "@/components/ui/tip";
-import type { HistoryEntry } from "@/lib/types";
-import { call, historyItems, resume } from "@/store/app";
+import { asPerm } from "@/lib/permissions";
+import type { ForkParent, HistoryEntry, ModelChoice, Plan } from "@/lib/types";
+import { call, historyItems, resume, type Item } from "@/store/app";
 import { toast } from "@/store/toast";
 import { useChatTitles } from "@/store/workbench";
 
@@ -20,16 +21,23 @@ interface SessionView {
   history: HistoryEntry[];
   busy: boolean;
   waiting: boolean;
-  thread_of?: { id: string; title?: string | null } | null;
+  thread_of?: ForkParent | null;
+  project?: string | null;
+  provider: string;
+  model: string;
+  models: ModelChoice[];
+  permission: string;
+  plan?: Plan | null;
 }
 
 export function ChatTab({ id }: { id: string }) {
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
+  const [sent, setSent] = useState<string | null>(null); // a message on its way, shown until the transcript has it
+  const [switching, setSwitching] = useState(false);
   const [tick, setTick] = useState(0);
-  const scroller = useRef<HTMLDivElement>(null);
-  const follow = useFollow(scroller);
+  const again = () => setTick((t) => t + 1);
 
   useEffect(() => {
     let live = true;
@@ -50,68 +58,86 @@ export function ChatTab({ id }: { id: string }) {
     };
   }, [id, tick]);
 
-  const items = useMemo(() => (view ? historyItems(view.history) : []), [view?.history.length, view?.id]);
-  useLayoutEffect(() => follow.jump(), [items.length, view?.busy]);
+  // The transcript's items, numbered from 1 so a re-read keeps each one's place (and only new ones ease in).
+  const saved = useMemo(
+    () => (view ? historyItems(view.history).map((it, i) => ({ ...it, id: i + 1 }) as Item) : []),
+    [view?.history.length, view?.id],
+  );
+  useEffect(() => setSent(null), [saved.length]);
+  const items = useMemo(
+    () => (sent ? [...saved, { kind: "user", text: sent, level: "normal", id: saved.length + 1 } as Item] : saved),
+    [saved, sent],
+  );
 
-  const send = () => {
-    const text = draft.trim();
-    if (!text) return;
-    setDraft("");
-    call("send_to_session", { id, text })
-      .then(() => setTick((t) => t + 1))
-      .catch((e) => (setDraft(text), toast(String(e))));
-  };
+  const busy = !!view && (view.busy || !!sent);
+  const scope = useMemo<ChatScope | null>(
+    () =>
+      view && {
+        sessionId: view.id,
+        busy,
+        threadOf: view.thread_of || null,
+        plan: view.plan && view.plan.steps.length ? view.plan : null,
+        replied: saved.some((i) => i.kind === "assistant" && !!i.text.trim()),
+        editInPlace: (text, message, newText) =>
+          call("edit_session_message", { id, message, text, new_text: newText }).then(() => (setSent(newText), again())),
+      },
+    [view, busy, saved],
+  );
 
   if (error) return <p className="m-3 text-[12.5px] text-text-3">{error}</p>;
-  if (!view) return null;
-  const state = view.waiting ? "waiting" : view.busy ? "working" : "";
+  if (!view || !scope) return null;
+
+  const box: SideBox = {
+    draft,
+    setDraft,
+    busy,
+    send: () => {
+      const text = draft.trim();
+      if (!text || busy) return;
+      setDraft("");
+      setSent(text);
+      call("send_to_session", { id, text })
+        .then(again)
+        .catch((e) => (setSent(null), setDraft(text), toast(String(e))));
+    },
+    stop: () => void call("stop_session", { id }).then(again, (e) => toast(String(e))),
+    project: view.project || null,
+    model: view.model ? { provider: view.provider, model: view.model } : null,
+    models: view.models,
+    switching,
+    pickModel: (value) => {
+      if (value === `${view.provider}/${view.model}`) return;
+      setSwitching(true);
+      call("set_session_model", { id, model: value })
+        .then(again, (e) => toast(String(e)))
+        .finally(() => setSwitching(false));
+    },
+    perm: asPerm(view.permission),
+    setPerm: (mode) => void call("set_session_permission", { id, mode }).then(again, (e) => toast(String(e))),
+  };
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
-        <span className="min-w-0 flex-1 truncate text-[12px] text-text-3">{state && threadState(state)}</span>
-        <Tip label="Open it as the main chat">
-          <Button size="sm" variant="ghost" onClick={() => void resume(id).catch((e) => toast(String(e)))}>
-            Open
-          </Button>
-        </Tip>
+    <ChatScopeContext.Provider value={scope}>
+      <div className="flex h-full min-h-0 flex-col">
+        {view.waiting && (
+          <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5 font-ui">
+            <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold">{threadState("waiting")}</span>
+            <Button size="sm" variant="ghost" onClick={() => void resume(id).catch((e) => toast(String(e)))}>
+              Open to answer
+            </Button>
+          </div>
+        )}
+        <ChatColumn
+          items={items}
+          busy={busy}
+          waiting={busy && !view.waiting ? "Working" : null}
+          thread={!!view.thread_of}
+          scrollDown={items.length}
+          flash={null}
+          historyEnd={0}
+        />
+        <Composer side={box} />
       </div>
-      <div
-        ref={scroller}
-        {...follow.props}
-        className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-3.5 py-3 font-chat text-chat leading-[var(--leading)]"
-      >
-        <SideTranscript items={items} from={view.thread_of ? view.thread_of.title || null : null} />
-        {view.busy && !view.waiting && <div className="wait-dots font-ui text-[12.5px] text-text-3">Working</div>}
-      </div>
-      {view.waiting ? (
-        <p className="m-0 shrink-0 border-t border-border px-3.5 py-2.5 text-[12.5px] text-text-2">Waiting on you. Open it to answer.</p>
-      ) : (
-        <form
-          className="flex shrink-0 items-end gap-2 border-t border-border p-2.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-        >
-          <textarea
-            aria-label={`Message ${view.title || "this conversation"}`}
-            rows={1}
-            placeholder="Message"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            className="max-h-32 min-h-[34px] flex-1 resize-none rounded-md border border-border-strong bg-bg px-2.5 py-[7px] text-[13px] text-text outline-none focus:border-text"
-          />
-          <Button type="submit" variant="primary" size="round" aria-label="Send" disabled={!draft.trim()}>
-            <ArrowUp />
-          </Button>
-        </form>
-      )}
-    </div>
+    </ChatScopeContext.Provider>
   );
 }

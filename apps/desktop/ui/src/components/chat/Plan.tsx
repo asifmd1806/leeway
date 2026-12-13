@@ -4,7 +4,7 @@ import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { PlainText } from "@/lib/markdown";
 import type { Plan, PlanProgress, PlanStep } from "@/lib/types";
-import { useApp } from "@/store/app";
+import { useScoped } from "./scope";
 
 // Above the transcript: what a thread was asked to do (the brief from the session that started it) and the plan the
 // model keeps with update_plan. It shrinks to one line while the person reads further down, and folds to one line
@@ -31,10 +31,10 @@ export function PlanMeter({ p, className }: { p: PlanProgress; className?: strin
 const firstLine = (text: string) => text.trim().split("\n").find((l) => l.trim()) || "";
 
 export function PlanCard({ goal, scrolled }: { goal: string | null; scrolled: boolean }) {
-  const plan = useApp((s) => s.plan);
-  const busy = useApp((s) => s.busy);
-  const parent = useApp((s) => s.threadOf);
-  const replied = useApp((s) => s.items.some((i) => i.kind === "assistant" && !i.streaming && !!i.text.trim()));
+  const plan = useScoped((c) => c.plan, (s) => s.plan);
+  const busy = useScoped((c) => c.busy, (s) => s.busy);
+  const parent = useScoped((c) => c.threadOf, (s) => s.threadOf);
+  const replied = useScoped((c) => c.replied, (s) => s.items.some((i) => i.kind === "assistant" && !i.streaming && !!i.text.trim()));
   const progress = progressOf(plan);
   // Done: every step ticked, or, with no plan, the thread answered and stopped.
   const finished = !busy && (progress ? progress.done === progress.total : replied);

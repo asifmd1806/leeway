@@ -16,6 +16,7 @@ import { openChatTab, openMediaTab } from "@/store/workbench";
 import { toast } from "@/store/toast";
 import { useFollow } from "./follow";
 import { PlanCard, PlanMeter } from "./Plan";
+import { useScoped, useSideScope } from "./scope";
 import { MessageActions, ReplyActions } from "./ReplyActions";
 
 const QUIET_TOOLS = new Set(["artifact_save", "artifact_list", "artifact_read", "canvas_write", "canvas_edit", "canvas_read", "update_plan"]);
@@ -97,10 +98,44 @@ export function Transcript() {
   const scrollDown = useApp((s) => s.scrollDown);
   const flash = useApp((s) => s.flash);
   const historyEnd = useApp((s) => s.historyEnd);
-  const detail = useDetail();
   const threadOf = useApp((s) => s.threadOf);
+
+  if (!worker) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 text-center text-[14px] text-text-3">
+        <Mark big />
+        <h1 className="m-0 mt-3.5 text-[24px] font-semibold tracking-[-.02em] text-text">Leeway</h1>
+        <p className="m-0 max-w-[30em]">Open a project or a session from the sidebar on the left, or start a new one.</p>
+      </div>
+    );
+  }
+  return (
+    <ChatColumn
+      items={items}
+      busy={busy}
+      waiting={waiting}
+      thread={!!threadOf}
+      scrollDown={scrollDown}
+      flash={flash}
+      historyEnd={historyEnd}
+    />
+  );
+}
+
+// A conversation's transcript: the open session's in the main view, and another one's in a side panel tab (inside a
+// ChatScopeContext), drawn the same way: the goal card, messages, steps, cards and the actions under them.
+export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, historyEnd }: {
+  items: Item[];
+  busy: boolean;
+  waiting: string | null;
+  thread: boolean;
+  scrollDown: number;
+  flash: { key: string; turn: number } | null;
+  historyEnd: number;
+}) {
+  const detail = useDetail();
   // In a thread, the brief it was started with heads the chat as its goal, instead of being its first message.
-  const goal = useMemo(() => (threadOf ? items.find((i) => i.kind === "from_parent") || null : null), [items, threadOf]);
+  const goal = useMemo(() => (thread ? items.find((i) => i.kind === "from_parent") || null : null), [items, thread]);
   const blocks = useMemo(() => layout(items, detail, goal), [items, detail, goal]);
   const [scrolled, setScrolled] = useState(false);
   const replies = useMemo(() => replyTurns(items, busy), [items, busy]);
@@ -147,16 +182,6 @@ export function Transcript() {
     node.classList.add("flash");
   }, [flash]);
 
-  if (!worker) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 text-center text-[14px] text-text-3">
-        <Mark big />
-        <h1 className="m-0 mt-3.5 text-[24px] font-semibold tracking-[-.02em] text-text">Leeway</h1>
-        <p className="m-0 max-w-[30em]">Open a project or a session from the sidebar on the left, or start a new one.</p>
-      </div>
-    );
-  }
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PlanCard goal={goal && "text" in goal ? goal.text : null} scrolled={scrolled} />
@@ -185,26 +210,6 @@ export function Transcript() {
   );
 }
 
-// Another conversation's transcript, read-only, for the side panel: the same messages and steps as the chat, without
-// the edit and reply actions (those are the open chat's).
-export function SideTranscript({ items, from }: { items: Item[]; from: string | null }) {
-  const detail = useDetail();
-  const blocks = useMemo(() => layout(items, detail, null), [items, detail]);
-  return (
-    <MarkdownFiles.Provider value={CHAT_FILES}>
-      {blocks.map((b) =>
-        b.kind === "group" ? (
-          <StepsGroup key={`g${b.id}`} tools={b.tools} />
-        ) : b.item.kind === "from_parent" ? (
-          <FromParent key={b.item.id} text={b.item.text} from={from} />
-        ) : (
-          <Message key={b.item.id} item={b.item} detail={detail} />
-        ),
-      )}
-    </MarkdownFiles.Provider>
-  );
-}
-
 // One of your messages. Its edit button turns it into a box to change it in, with the two ways to send it again: in
 // a fork (a new session; this one stays as it is) or in place (this session goes back to before the message).
 function UserMessage({ item, number }: { item: TextItem; number?: number }) {
@@ -222,7 +227,8 @@ function UserMessage({ item, number }: { item: TextItem; number?: number }) {
 }
 
 function MessageEditor({ item, number, done }: { item: TextItem; number: number; done: () => void }) {
-  const busy = useApp((s) => s.busy);
+  const side = useSideScope();
+  const busy = useScoped((c) => c.busy, (s) => s.busy);
   const [text, setText] = useState(item.text);
   const box = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -242,7 +248,13 @@ function MessageEditor({ item, number, done }: { item: TextItem; number: number;
     const t = text.trim();
     if (!t || busy) return;
     done();
-    const run = how === "fork" ? editInFork(item.text, number, t) : editInPlace(item.id, item.text, number, t);
+    const where = side ? { session: side.sessionId, busy: side.busy } : undefined;
+    const run =
+      how === "fork"
+        ? editInFork(item.text, number, t, where)
+        : side
+          ? side.editInPlace(item.text, number, t)
+          : editInPlace(item.id, item.text, number, t);
     void run.catch((e) => toast(String(e)));
   };
   return (
@@ -372,9 +384,8 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
 }
 
 // In a thread, a message from the session that started it: the task, or more work.
-function FromParent({ text, from }: { text: string; from?: string | null }) {
-  const opened = useApp((s) => s.threadOf);
-  const parent = from === undefined ? opened : { title: from };
+function FromParent({ text }: { text: string }) {
+  const parent = useScoped((c) => c.threadOf, (s) => s.threadOf);
   return (
     <div className="flex flex-col items-start gap-1">
       <span className="flex items-center gap-1 font-ui text-[11.5px] font-medium text-text-3">

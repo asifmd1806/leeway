@@ -1,5 +1,5 @@
 import { ArrowUp, AtSign, ChevronDown, Laptop, Plus, Server, Square, SquareSlash } from "lucide-react";
-import { asPerm, PERMS, permOf } from "@/lib/permissions";
+import { asPerm, PERMS, permOf, type Perm } from "@/lib/permissions";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,36 @@ import { SuggestList, useSuggest, type Suggest } from "./Suggest";
 // the session's files (see Suggest); the plus menu starts either. Under the bar: the computer the session runs on on
 // the left, its model and permission mode on the right. Undo and Compact are the /undo and /compact commands (and in
 // the Ctrl+K palette).
-export function Composer() {
-  const worker = useApp((s) => s.worker);
-  const busy = useApp((s) => s.busy);
-  const draft = useApp((s) => s.draft);
-  const suggestion = useApp((s) => s.suggestion);
+// In a side panel tab the same box writes to that tab's conversation: `side` gives its draft, model and permission
+// mode, and what Send, Stop and the pickers do there.
+export interface SideBox {
+  draft: string;
+  setDraft: (text: string) => void;
+  send: () => void;
+  stop: () => void;
+  busy: boolean;
+  project: string | null;
+  model: { provider: string; model: string } | null;
+  models: ModelChoice[];
+  switching: boolean;
+  pickModel: (value: string) => void;
+  perm: Perm;
+  setPerm: (mode: Perm) => void;
+}
+
+export function Composer({ side }: { side?: SideBox } = {}) {
+  const mainWorker = useApp((s) => s.worker);
+  const mainBusy = useApp((s) => s.busy);
+  const mainDraft = useApp((s) => s.draft);
+  const mainSuggestion = useApp((s) => s.suggestion);
   const focus = useApp((s) => s.focusInput);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const worker = side ? 1 : mainWorker;
+  const busy = side ? side.busy : mainBusy;
+  const draft = side ? side.draft : mainDraft;
+  const suggestion = side ? null : mainSuggestion;
+  const put = side ? side.setDraft : setDraft;
+  const go = side ? side.send : () => void send();
 
   useLayoutEffect(() => {
     const t = ref.current;
@@ -30,22 +53,22 @@ export function Composer() {
     t.style.height = `${Math.min(t.scrollHeight, window.innerHeight * 0.4)}px`;
   }, [draft]);
   useEffect(() => {
-    if (focus) ref.current?.focus();
+    if (focus && !side) ref.current?.focus();
   }, [focus]);
-  const menu = useSuggest(ref, draft, setDraft);
+  const menu = useSuggest(ref, draft, put);
 
   const off = !worker;
   return (
-    <footer className="flex flex-col items-center px-6 pb-3 pt-1.5">
+    <footer className={cn("flex shrink-0 flex-col items-center pb-3 pt-1.5", side ? "px-3" : "px-6")}>
       <div className="flex w-full max-w-[calc(var(--measure)*var(--size-chat))] flex-col gap-1.5">
         <form
           className="relative flex items-end gap-1.5 rounded-[22px] border border-border-strong bg-bg p-1.5 shadow-pop transition-colors focus-within:border-text-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void send();
+            go();
           }}
         >
-          <PlusMenu menu={menu} box={ref} off={off} />
+          <PlusMenu menu={menu} box={ref} off={off} draft={draft} />
           <textarea
             ref={ref}
             rows={1}
@@ -63,7 +86,7 @@ export function Composer() {
               suggestion && "suggesting",
             )}
             onChange={(e) => {
-              setDraft(e.target.value);
+              put(e.target.value);
               menu.onCaret(e.target.selectionStart ?? e.target.value.length);
             }}
             onSelect={(e) => menu.onCaret(e.currentTarget.selectionStart ?? 0)}
@@ -72,15 +95,15 @@ export function Composer() {
               if (menu.onKey(e)) return;
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                void send();
-              } else if (e.key === "Tab" && !e.shiftKey && takeSuggestion()) {
+                go();
+              } else if (e.key === "Tab" && !e.shiftKey && !side && takeSuggestion()) {
                 e.preventDefault();
               }
             }}
           />
           {busy ? (
             <Tip label="Stop this turn">
-              <Button size="round" aria-label="Stop" onClick={() => void interrupt()}>
+              <Button size="round" aria-label="Stop" onClick={() => (side ? side.stop() : void interrupt())}>
                 <Square className="!size-3.5 fill-current" />
               </Button>
             </Tip>
@@ -95,10 +118,10 @@ export function Composer() {
         </form>
         {worker ? (
           <div className="flex min-w-0 items-center gap-1 px-1.5">
-            <RunsOn />
+            <RunsOn side={side} />
             <span className="flex-1" />
-            <ModelPicker />
-            <PermissionPicker />
+            <ModelPicker side={side} />
+            <PermissionPicker side={side} />
           </div>
         ) : null}
       </div>
@@ -107,8 +130,7 @@ export function Composer() {
 }
 
 // The plus at the start of the bar: add a file (starts an `@`) or pick a command or skill (starts a `/`).
-function PlusMenu({ menu, box, off }: { menu: Suggest; box: React.RefObject<HTMLTextAreaElement | null>; off: boolean }) {
-  const draft = useApp((s) => s.draft);
+function PlusMenu({ menu, box, off, draft }: { menu: Suggest; box: React.RefObject<HTMLTextAreaElement | null>; off: boolean; draft: string }) {
   const file = () => {
     const t = box.current;
     const at = t && document.activeElement === t ? (t.selectionStart ?? draft.length) : draft.length;
@@ -144,12 +166,15 @@ function PlusMenu({ menu, box, off }: { menu: Suggest; box: React.RefObject<HTML
 }
 
 // The computer the open session runs on: this one, or the SSH host its project's folder is on.
-function RunsOn() {
-  const project = useApp((s) => (s.projectId ? s.projects.find((p) => p.id === s.projectId) : undefined));
+function RunsOn({ side }: { side?: SideBox }) {
+  const project = useApp((s) => {
+    const id = side ? side.project : s.projectId;
+    return id ? s.projects.find((p) => p.id === id) : undefined;
+  });
   const host = project?.workdir.kind === "ssh" ? project.workdir.host || "" : "";
   const Icon = host ? Server : Laptop;
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 px-1 py-[5px] text-[12.5px] text-text-3 [&_svg]:size-3.5 [&_svg]:shrink-0">
+    <span className="inline-flex min-w-0 shrink-[4] items-center gap-1.5 px-1 py-[5px] text-[12.5px] text-text-3 [&_svg]:size-3.5 [&_svg]:shrink-0">
       <Icon />
       <span className="truncate">{host || "This computer"}</span>
     </span>
@@ -158,11 +183,12 @@ function RunsOn() {
 
 // The open session's permission mode: Auto-approve, Approve all or Ask. It changes this session only, from its next tool call; new
 // sessions follow Settings > Session > Permissions.
-function PermissionPicker() {
+function PermissionPicker({ side }: { side?: SideBox }) {
   const worker = useApp((s) => s.worker);
-  const value = useApp((s) => s.perm);
+  const mainValue = useApp((s) => s.perm);
+  const value = side ? side.perm : mainValue;
   const mode = permOf(value);
-  if (!worker) return null;
+  if (!worker && !side) return null;
   return (
     <DropdownMenu.Root>
       <Tip side="top" label={`Permissions for this session: ${mode.title}`}>
@@ -179,7 +205,7 @@ function PermissionPicker() {
       </Tip>
       <MenuContent align="end" className="w-[320px]">
         <MenuHeading>Permissions for this session</MenuHeading>
-        <DropdownMenu.RadioGroup value={value} onValueChange={(v) => void setPermission(asPerm(v))}>
+        <DropdownMenu.RadioGroup value={value} onValueChange={(v) => (side ? side.setPerm(asPerm(v)) : void setPermission(asPerm(v)))}>
           {PERMS.map((m) => (
             <DropdownMenu.RadioItem
               key={m.value}
@@ -208,11 +234,15 @@ function PermissionPicker() {
 }
 
 // The model this session's next message goes to, grouped by provider.
-function ModelPicker() {
-  const models = useApp((s) => s.models);
-  const model = useApp((s) => s.model);
-  const busy = useApp((s) => s.busy);
-  const switching = useApp((s) => s.switching);
+function ModelPicker({ side }: { side?: SideBox }) {
+  const mainModels = useApp((s) => s.models);
+  const mainModel = useApp((s) => s.model);
+  const mainBusy = useApp((s) => s.busy);
+  const mainSwitching = useApp((s) => s.switching);
+  const models = side ? side.models : mainModels;
+  const model = side ? side.model : mainModel;
+  const busy = side ? side.busy : mainBusy;
+  const switching = side ? side.switching : mainSwitching;
   const providers = useApp((s) => s.info?.providers);
   if (!model) return null;
   const value = `${model.provider}/${model.model}`;
@@ -227,7 +257,10 @@ function ModelPicker() {
           <button
             type="button"
             aria-label="Model"
-            className="inline-flex min-w-0 max-w-[240px] items-center gap-1 rounded-sm px-[9px] py-[5px] text-[12.5px] text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text disabled:opacity-60 max-[860px]:max-w-[160px]"
+            className={cn(
+              "inline-flex min-w-0 max-w-[240px] items-center gap-1 rounded-sm px-[9px] py-[5px] text-[12.5px] text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text disabled:opacity-60 max-[860px]:max-w-[160px]",
+              side && "max-w-[120px] shrink-0 max-[860px]:max-w-[120px]",
+            )}
           >
             <span className="truncate">{shown}</span>
             <ChevronDown className="size-3 shrink-0 text-text-3" />
@@ -236,7 +269,7 @@ function ModelPicker() {
       </Tip>
       {/* Capped so a long list scrolls inside the menu; each provider's heading stays at the top while its models scroll by. */}
       <MenuContent className="max-h-[min(420px,var(--radix-dropdown-menu-content-available-height))] w-[300px] max-w-[360px] pt-0">
-        <DropdownMenu.RadioGroup value={value} onValueChange={(v) => void pickModel(v)}>
+        <DropdownMenu.RadioGroup value={value} onValueChange={(v) => (side ? side.pickModel(v) : void pickModel(v))}>
           {[...groups].map(([provider, list], i) => (
             <div key={provider}>
               {i > 0 && <MenuSep />}

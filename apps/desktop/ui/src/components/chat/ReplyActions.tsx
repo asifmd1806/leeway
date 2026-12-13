@@ -8,6 +8,7 @@ import { ago, copyText, markdownToText, ms, plural, replyKey } from "@/lib/forma
 import type { HookStats as Stats } from "@/lib/types";
 import { bookmarkId, call, forkAt, toggleBookmark, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
+import { useScoped, useSideScope } from "./scope";
 
 const btn = "inline-flex items-center justify-center rounded-sm p-[5px] text-text-3 hover:bg-surface-2 hover:text-text [&_svg]:size-4";
 
@@ -42,8 +43,8 @@ function Act({ label, onClick, on, pressed, expanded, children, className }: {
 // Under each of the person's messages, shown on hover: copy it, or fork the session just before it to send it again,
 // changed (the original session keeps the message and everything after it). Hidden while a turn runs.
 export function MessageActions({ text, onEdit }: { text: string; onEdit: () => void }) {
-  const busy = useApp((s) => s.busy);
-  const saved = useApp((s) => !!s.sessionId);
+  const busy = useScoped((c) => c.busy, (s) => s.busy);
+  const saved = useScoped(() => true, (s) => !!s.sessionId);
   if (busy || !saved) return null;
   return (
     <div
@@ -64,7 +65,8 @@ export function MessageActions({ text, onEdit }: { text: string; onEdit: () => v
 // Under the last reply of each finished turn: copy it, see the turn's hook stats (in a dialog), fork the session
 // there, bookmark it.
 export function ReplyActions({ text, turn, message }: { text: string; turn: number; message: string }) {
-  const sessionId = useApp((s) => s.sessionId);
+  const side = useSideScope();
+  const sessionId = useScoped((c) => c.sessionId, (s) => s.sessionId);
   const marked = !!bookmarkId(useApp((s) => s.bookmarks), sessionId, replyKey(text));
   const [stats, setStats] = useState(false);
   const done = (what: string) => toast(what, 2000);
@@ -105,13 +107,13 @@ export function ReplyActions({ text, turn, message }: { text: string; turn: numb
         <Act label="Hook stats for this turn" on={stats} onClick={() => setStats(true)}>
           <Gauge />
         </Act>
-        <Act label="Fork the session from here" onClick={() => void forkAt(text, turn).catch(() => {})}>
+        <Act label="Fork the session from here" onClick={() => void forkAt(text, turn, side ? { session: side.sessionId, busy: side.busy } : undefined).catch(() => {})}>
           <GitFork />
         </Act>
         <Act
           label={marked ? "Remove the bookmark" : "Bookmark this reply"}
           pressed={marked}
-          onClick={() => void toggleBookmark(text, turn, message).catch(() => {})}
+          onClick={() => void toggleBookmark(text, turn, message, sessionId).catch(() => {})}
         >
           {marked ? <BookmarkCheck /> : <Bookmark />}
         </Act>

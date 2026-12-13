@@ -191,4 +191,14 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
             && side["history"].as_array().unwrap().iter().any(|e| e["text"] == "Yes, all three are text files.")
     });
     assert!(call("send_to_session", json!({"id": tid, "text": "  "})).is_err());
+
+    // Its message box: the model and permission mode it has, and a pick of a mode for its next turn.
+    let side = call("read_session", json!({"id": tid})).unwrap();
+    assert!(["auto", "bypass", "ask"].contains(&side["permission"].as_str().unwrap()));
+    assert!(!side["model"].as_str().unwrap().is_empty());
+    assert_eq!(side["models"][0]["model"], side["model"]);
+    assert_eq!(call("set_session_permission", json!({"id": tid, "mode": "bypass"})).unwrap(), "bypass");
+    assert_eq!(call("read_session", json!({"id": tid})).unwrap()["permission"], "bypass");
+    assert!(call("set_session_permission", json!({"id": tid, "mode": "nope"})).is_err());
+    assert!(call("edit_session_message", json!({"id": tid, "message": 0, "text": "x", "new_text": " "})).is_err());
 }

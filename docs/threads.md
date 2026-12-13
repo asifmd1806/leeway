@@ -62,9 +62,11 @@ thread and scheduled run.
 
 - **Threads button** (session header): how many threads the session started, with each one's state, last report and
   time. Pick one to open it in a tab of the side panel, beside the chat; the square stops its turn.
-- **A conversation in the side panel**: its messages and steps, read again every few seconds while it works, and a
-  message box that writes to it without leaving the chat you have open. **Open** makes it the main chat; a call that
-  waits on you is answered there. Any other chat can open the same way: **Open in side panel** in its ⋯ menu.
+- **A conversation in the side panel**: the same chat view as the main one, narrower: its goal card, messages, steps,
+  cards and the actions under them, read again every few seconds while it works, and the same message box (plus menu,
+  computer, model, permission mode), which writes to it without leaving the chat you have open. Its model and
+  permission mode are its own. A call that waits on you is answered in the main view: **Open to answer** opens it
+  there. Any other chat can open the same way: **Open in side panel** in its ⋯ menu.
 - **Thread of** (a thread's header): back to the session that started it.
 - **Waiting on you**: a count in the header while something waits, and a hand on the left rail, always there. Both
   list every waiting tool call; pick one to open where it is answered. A chat's row in the sidebar shows a hand while it

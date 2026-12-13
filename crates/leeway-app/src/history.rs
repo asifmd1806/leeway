@@ -12,8 +12,13 @@ use serde_json::Value;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Entry {
     User { text: String },
-    /// A message from the session that started this thread (see [`leeway_core::thread`]).
-    FromParent { text: String },
+    /// A message from the session that started this thread (see [`leeway_core::thread`]), or for a thread another
+    /// bot asked for, from that bot (`from`, its name).
+    FromParent {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
     /// A report from one of the session's threads: its id, state and title, and what it said.
     Report { thread: String, state: String, title: String, text: String },
     Assistant { text: String },
@@ -64,8 +69,11 @@ fn user_entry(text: String) -> Entry {
     if text.starts_with(leeway_core::bot::INTRO) {
         return Entry::Note { text, verbose: true };
     }
+    if let Some((bot, rest)) = thread::from_bot(&text) {
+        return Entry::FromParent { text: rest.to_string(), from: Some(bot.to_string()) };
+    }
     match text.strip_prefix(thread::FROM_PARENT) {
-        Some(rest) => Entry::FromParent { text: rest.trim_start().to_string() },
+        Some(rest) => Entry::FromParent { text: rest.trim_start().to_string(), from: None },
         None => Entry::User { text },
     }
 }

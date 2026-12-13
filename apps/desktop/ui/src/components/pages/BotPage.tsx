@@ -35,6 +35,7 @@ export function BotPage({ b }: { b: Bot }) {
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="m-0 truncate text-[22px] font-semibold tracking-[-.015em]">{b.name}</h1>
+              {b.primary && <Tag>primary</Tag>}
               {b.offline && <Tag>offline</Tag>}
               {b.paused && <Tag>paused</Tag>}
             </div>

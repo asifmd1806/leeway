@@ -30,7 +30,7 @@ export function PlanMeter({ p, className }: { p: PlanProgress; className?: strin
 
 const firstLine = (text: string) => text.trim().split("\n").find((l) => l.trim()) || "";
 
-export function PlanCard({ goal, scrolled }: { goal: string | null; scrolled: boolean }) {
+export function PlanCard({ goal, from, scrolled }: { goal: string | null; from?: string; scrolled: boolean }) {
   const plan = useScoped((c) => c.plan, (s) => s.plan);
   const busy = useScoped((c) => c.busy, (s) => s.busy);
   const parent = useScoped((c) => c.threadOf, (s) => s.threadOf);
@@ -66,7 +66,7 @@ export function PlanCard({ goal, scrolled }: { goal: string | null; scrolled: bo
             </>
           ) : (
             <span className="min-w-0 truncate text-[12px] font-medium text-text-3">
-              {goal ? `From ${parent?.title || "the chat that started this thread"}` : "Plan"}
+              {goal ? `From ${from || parent?.title || "the chat that started this thread"}` : "Plan"}
             </span>
           )}
           <span className="ml-auto flex shrink-0 items-center gap-2.5">

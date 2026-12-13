@@ -63,6 +63,9 @@ pub struct Meta {
     /// For a thread: the session that started it, which its reports go to (see [`crate::thread`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_of: Option<String>,
+    /// For a thread another bot asked for: which bot, and the chat its answers go to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<crate::thread::Asked>,
     /// For a thread: the start of its last reply, its latest report to the session that started it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_reply: Option<String>,
@@ -91,6 +94,7 @@ impl Default for Meta {
             schedule: None,
             memory: Vec::new(),
             thread_of: None,
+            asked_by: None,
             last_reply: None,
             agent: None,
         }

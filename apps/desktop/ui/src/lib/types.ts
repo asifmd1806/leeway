@@ -371,6 +371,7 @@ export interface Bot extends Project {
   permissions: "allow_safe" | "always_allow"; // its one permission setting, for its chat, threads and routines
   paused: boolean; // its routines don't run
   keep_running?: boolean; // on an SSH host: its routines run there while this computer is off
+  primary?: boolean; // the one the person talks to for all the bots
   purpose: string; // what it is for
   chat?: string | null; // its one chat's session id, once made
   dismissed: string[]; // the suggested routines dismissed in its chat, by key (routineKey)
@@ -518,6 +519,8 @@ export interface ModelChoice {
 export interface HistoryEntry {
   kind: "user" | "from_parent" | "report" | "assistant" | "thinking" | "note" | "status" | "tool";
   text?: string;
+  // from_parent in a thread another bot asked for: that bot's name.
+  from?: string;
   // A thread's report: the thread's id, state and title.
   thread?: string;
   state?: string;

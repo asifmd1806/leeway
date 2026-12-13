@@ -1023,9 +1023,9 @@ impl Backend {
             s.last_workdir = DesktopSettings::load(&home()).last_workdir;
         }
         if let Some(p) = &s.provider {
-            // Check the provider and plugins before saving, so a typo does not break the next session.
-            let mut probe_cfg = Config::layered(&[s.layer()]).map_err(err)?;
-            probe_cfg.plugins = s.plugins.clone();
+            // Check the provider and plugins before saving, so a typo does not break the next session. The check
+            // reads config.json too, the way a session does, since the providers the person added are kept there.
+            let probe_cfg = session_config(&self.registry, &s, Path::new(".")).map_err(err)?;
             let probe = (self.registry)(&probe_cfg, Path::new("."), Use::Probe).map_err(err)?;
             if probe.provider_factory(p).is_none() {
                 return Err(format!("unknown provider {p:?}"));

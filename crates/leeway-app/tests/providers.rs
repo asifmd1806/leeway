@@ -100,4 +100,18 @@ fn providers_models_and_tiers() {
     let opened = call("new_session", json!({"workdir": work.display().to_string()})).unwrap();
     let values: Vec<&str> = opened["models"].as_array().unwrap().iter().map(|m| m["value"].as_str().unwrap()).collect();
     assert!(values.contains(&"local/small-1"), "{values:?}");
+
+    // A provider the person added themselves can be the default model: Settings saves it.
+    let mut settings = info["settings"].clone();
+    settings["provider"] = json!("local");
+    settings["model"] = json!("big-2");
+    let info = call("save_settings", json!({"settings": settings})).unwrap();
+    assert_eq!(info["settings"]["provider"], "local");
+    assert_eq!(info["settings"]["model"], "big-2");
+    assert_eq!(info["effective"]["provider"], "local");
+    assert_eq!(info["effective"]["model"], "big-2");
+    // A provider nobody added is still refused.
+    let mut settings = info["settings"].clone();
+    settings["provider"] = json!("nowhere");
+    assert!(call("save_settings", json!({"settings": settings})).unwrap_err().contains("unknown provider"));
 }

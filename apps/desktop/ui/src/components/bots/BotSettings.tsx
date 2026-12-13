@@ -34,6 +34,9 @@ export function BotSettings({ b }: { b: Bot }) {
         <Row label="Purpose" top>
           <PurposeField b={b} save={save} />
         </Row>
+        <Row label="Primary bot">
+          <Switch on={!!b.primary} onChange={() => void save({ primary: !b.primary })} label="Primary bot" tip="" />
+        </Row>
       </Section>
       <Section title="Runs on">
         <Row label="Computer">

@@ -49,6 +49,8 @@ export interface TextItem {
   // from_parent: a message from the session that started this one, when it is a thread
   kind: "user" | "from_parent" | "assistant" | "note" | "status" | "error";
   text: string;
+  // from_parent in a thread another bot asked for: that bot's name.
+  from?: string;
   level: Detail;
   streaming?: boolean;
 }
@@ -337,7 +339,7 @@ export function historyItems(entries: HistoryEntry[]): Item[] {
   const push = (it: NewItem) => items.push({ ...it, id: nextId++ } as Item);
   for (const e of entries) {
     if (e.kind === "user") push({ kind: "user", text: e.text || "", level: "normal" });
-    else if (e.kind === "from_parent") push({ kind: "from_parent", text: e.text || "", level: "normal" });
+    else if (e.kind === "from_parent") push({ kind: "from_parent", text: e.text || "", from: e.from, level: "normal" });
     else if (e.kind === "report") push(reportItem(e, items[items.length - 1]?.kind !== "report"));
     else if (e.kind === "assistant") push({ kind: "assistant", text: e.text || "", level: "normal" });
     else if (e.kind === "thinking") push({ kind: "reasoning", text: e.text || "", level: "thinking", live: false });

@@ -96,6 +96,9 @@ pub struct Bot {
     /// For a bot on an SSH host: its routines run on the host, by themselves, while this computer is off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_running: bool,
+    /// The primary bot: the one the person talks to for all of them. At most one bot is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub primary: bool,
     /// The other bots, as the app that made this bot's host copy knows them; None: the bots on this computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roster: Option<Vec<Peer>>,
@@ -154,24 +157,36 @@ pub struct Persona {
     pub purpose: String,
     /// The other bots, as (name, purpose).
     pub others: Vec<(String, String)>,
+    /// Those of `others` on another computer, by name: they can't be sent work from here.
+    pub elsewhere: Vec<String>,
+    /// The primary bot: the person brings it anything (see [`Bot::primary`]).
+    pub primary: bool,
 }
 
 /// The persona of bot `p`, with the other bots in `store`.
 pub fn persona(p: &Project, store: &Projects) -> Persona {
     let b = Bot::load(p).unwrap_or_default();
+    let primary = b.primary;
+    let here = |o: &Project| o.is_bot() && o.id != p.id && o.workdir.machine() == p.workdir.machine();
     if let Some(roster) = b.roster {
-        let others = roster.into_iter().filter(|o| o.name != p.name).map(|o| (o.name, o.purpose)).collect();
-        return Persona { name: p.name.clone(), purpose: b.purpose, others };
+        // A host copy: the bots it can send work to are the other copies on its host.
+        let others: Vec<(String, String)> = roster.into_iter().filter(|o| o.name != p.name).map(|o| (o.name, o.purpose)).collect();
+        let elsewhere = others
+            .iter()
+            .filter(|(name, _)| !store.projects.iter().any(|o| here(o) && &o.name == name))
+            .map(|(name, _)| name.clone())
+            .collect();
+        return Persona { name: p.name.clone(), purpose: b.purpose, others, elsewhere, primary };
     }
     let purpose = b.purpose;
-    let others = store
-        .projects
-        .iter()
-        .filter(|o| o.is_bot() && o.id != p.id)
-        .map(|o| (o.name.clone(), Bot::load(o).map(|b| b.purpose).unwrap_or_default()))
-        .collect();
-    Persona { name: p.name.clone(), purpose, others }
+    let bots: Vec<&Project> = store.projects.iter().filter(|o| o.is_bot() && o.id != p.id).collect();
+    let others = bots.iter().map(|o| (o.name.clone(), Bot::load(o).map(|b| b.purpose).unwrap_or_default())).collect();
+    let elsewhere = bots.iter().filter(|o| !here(o)).map(|o| o.name.clone()).collect();
+    Persona { name: p.name.clone(), purpose, others, elsewhere, primary }
 }
+
+/// The tool a bot's chat sends another bot work with (the app's).
+pub const MESSAGE_BOT: &str = "message_bot";
 
 /// What a bot's sessions add to their system prompt. A thread of the bot's chat gets a short version: it does one
 /// piece of the bot's work and reports to the chat.
@@ -200,10 +215,21 @@ pub fn prompt_block(b: &Persona, thread: bool) -> String {
         name = b.name,
         start = crate::thread::START,
     );
+    if b.primary {
+        s.push_str(
+            "\nYou are the person's primary bot: they may bring you anything. Do what fits your purpose; send work that \
+             fits another bot better to it, and pass its answer on.\n",
+        );
+    }
     if !b.others.is_empty() {
-        s.push_str("\nThe other bots, each with its own memory; when a request fits one of them better, say so:\n");
+        s.push_str(&format!(
+            "\nThe other bots, each with its own memory. To have one of them do something, send it the request with \
+             {MESSAGE_BOT}: it does the work as itself and its answer comes back here as a report. A bot on another \
+             computer can't be sent work from here; suggest the person ask it.\n"
+        ));
         for (name, purpose) in &b.others {
-            s.push_str(&format!("- {name}: {}\n", one_line(purpose)));
+            let away = if b.elsewhere.contains(name) { " (on another computer)" } else { "" };
+            s.push_str(&format!("- {name}{away}: {}\n", one_line(purpose)));
         }
     }
     s
@@ -314,6 +340,9 @@ pub struct BotEdit {
     /// The other bots, for a host copy (see [`Bot::roster`]).
     #[serde(default)]
     pub roster: Option<Vec<Peer>>,
+    /// Make it the primary bot (the others stop being it), or stop it being the primary bot.
+    #[serde(default)]
+    pub primary: Option<bool>,
 }
 
 /// Change bot `id_or_name` in `store` and its `bot.json`. Everything is checked before anything is written.
@@ -341,6 +370,9 @@ pub fn edit(store: &mut Projects, id_or_name: &str, e: BotEdit) -> anyhow::Resul
     if let Some(roster) = e.roster {
         bot.roster = Some(roster);
     }
+    if let Some(primary) = e.primary {
+        bot.primary = primary;
+    }
     let model = e.model.map(|m| m.filter(|m| !m.trim().is_empty()));
     let p = if e.name.is_some() || model.is_some() {
         store.update(&p.id, Edit { name: e.name, model, ..Edit::default() })?
@@ -348,6 +380,16 @@ pub fn edit(store: &mut Projects, id_or_name: &str, e: BotEdit) -> anyhow::Resul
         p
     };
     bot.save(&p)?;
+    if e.primary == Some(true) {
+        for o in store.projects.iter().filter(|o| o.is_bot() && o.id != p.id) {
+            if let Ok(mut ob) = Bot::load(o) {
+                if ob.primary {
+                    ob.primary = false;
+                    ob.save(o)?;
+                }
+            }
+        }
+    }
     Ok((p, bot))
 }
 

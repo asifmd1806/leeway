@@ -1,4 +1,4 @@
-import { ChevronRight, CornerDownRight, Repeat, Split } from "lucide-react";
+import { ChevronRight, CornerDownRight, Repeat, Send, Split } from "lucide-react";
 import { threadState } from "@/components/shell/Threads";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Mark } from "@/components/shell/Mark";
@@ -184,7 +184,7 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PlanCard goal={goal && "text" in goal ? goal.text : null} scrolled={scrolled} />
+      <PlanCard goal={goal && "text" in goal ? goal.text : null} from={goal && "from" in goal ? goal.from : undefined} scrolled={scrolled} />
       <div
         ref={scroller}
         aria-live="polite"
@@ -295,7 +295,7 @@ function Message({ item, detail, reply, number }: { item: Item; detail: Detail; 
     case "user":
       return <UserMessage item={item} number={number} />;
     case "from_parent":
-      return <FromParent text={item.text} />;
+      return <FromParent text={item.text} from={item.from} />;
     case "report":
       return <Report item={item} />;
     case "assistant":
@@ -331,15 +331,17 @@ function Message({ item, detail, reply, number }: { item: Item; detail: Detail; 
       return <Reasoning item={item} />;
     case "tool":
       if (item.name === START_THREAD) return <ThreadStarted tool={item} detail={detail} />;
+      if (item.name === MESSAGE_BOT) return <BotAsked tool={item} detail={detail} />;
       if (item.name === SUGGEST_ROUTINE) return <SuggestedRoutine tool={item} detail={detail} />;
       return <ToolCard tool={item} detail={detail} />;
   }
 }
 
 const START_THREAD = "start_thread";
+const MESSAGE_BOT = "message_bot";
 const SUGGEST_ROUTINE = "suggest_routine";
 // Tool calls drawn as their own card, never folded into a row of calls.
-const OWN_CARD = new Set([START_THREAD, SUGGEST_ROUTINE]);
+const OWN_CARD = new Set([START_THREAD, MESSAGE_BOT, SUGGEST_ROUTINE]);
 
 // A bot suggested a routine: the person adds it or dismisses it. Nothing runs until they press Add.
 function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) {
@@ -384,13 +386,13 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
 }
 
 // In a thread, a message from the session that started it: the task, or more work.
-function FromParent({ text }: { text: string }) {
+function FromParent({ text, from }: { text: string; from?: string }) {
   const parent = useScoped((c) => c.threadOf, (s) => s.threadOf);
   return (
     <div className="flex flex-col items-start gap-1">
       <span className="flex items-center gap-1 font-ui text-[11.5px] font-medium text-text-3">
         <CornerDownRight className="size-3" />
-        From {parent?.title || "the chat that started this thread"}
+        From {from || parent?.title || "the chat that started this thread"}
       </span>
       <div className="max-w-[85%] whitespace-pre-wrap rounded-[14px_14px_14px_4px] border border-dashed border-border-strong bg-surface px-4 py-2.5 [overflow-wrap:anywhere]">
         <PlainText text={text} />
@@ -442,6 +444,24 @@ function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
         </Button>
       </div>
       {now && <div className="ml-6 mt-0.5 truncate text-[12px] text-text-2">Now: {now}</div>}
+    </div>
+  );
+}
+
+// The bot sent another bot work: one row, to open that bot's thread.
+function BotAsked({ tool, detail }: { tool: ToolItem; detail: Detail }) {
+  const id = /thread "?([^\s".)]+)/.exec(tool.output || "")?.[1];
+  const args = (tool.args || {}) as { bot?: string; title?: string; message?: string };
+  if (!id || !tool.ok) return <ToolCard tool={tool} detail={detail} />;
+  const title = args.title || (args.message || "").split(/\s+/).slice(0, 6).join(" ");
+  return (
+    <div className="flex items-center gap-2.5 rounded-md border border-border px-3 py-2 font-ui text-[13px]">
+      <Send className="size-3.5 shrink-0 text-text-3" />
+      <span className="shrink-0 text-text-3">Asked {args.bot}</span>
+      <span className="min-w-0 truncate font-semibold">{title}</span>
+      <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openChatTab(id, `${args.bot}: ${title}`)}>
+        Open
+      </Button>
     </div>
   );
 }

@@ -511,7 +511,7 @@ impl Agent {
             self.begin(text, images)?;
         } else {
             // A thread tells the session that started it when the person writes to it.
-            if self.meta.thread_of.is_some() && !text.starts_with(crate::thread::FROM_PARENT) {
+            if self.meta.thread_of.is_some() && !crate::thread::from_a_session(text) {
                 crate::thread::note_person_message(&self.session, &self.meta, text);
             }
             let reports = self.take_thread_news();
@@ -603,6 +603,11 @@ impl Agent {
         for d in crate::thread::take_inbox(&dir) {
             if d.wakes() {
                 reports.push(crate::thread::report_text(&d));
+            } else if d.kind == "asked" {
+                self.notes.push(format!(
+                    "[harness] your thread \"{}\" ({}) did work another bot asked for, and answered it: {}",
+                    d.title, d.thread, d.text
+                ));
             } else {
                 self.notes.push(format!(
                     "[harness] the person wrote in your thread \"{}\" ({}): {}",

@@ -141,7 +141,7 @@ impl Backend {
 /// paused, and the other bots.
 fn host_copy(p: &Project, b: &bot::Bot, theirs: &str, others: &[bot::Peer]) -> Value {
     json!({"id": theirs, "name": p.name, "purpose": b.purpose, "picture": b.picture, "permissions": b.permissions,
-           "paused": b.paused, "model": p.model, "roster": others})
+           "paused": b.paused, "primary": b.primary, "model": p.model, "roster": others})
 }
 
 /// The bots on this computer but `except`, as a host copy's roster.

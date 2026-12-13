@@ -43,6 +43,47 @@ pub const TOOLS: [&str; 4] = [START, MESSAGE, LIST, READ];
 
 /// How a message from the parent starts, so the thread (and anyone reading it) can tell it from the person's.
 pub const FROM_PARENT: &str = "[from the session that started this thread]";
+/// How a message from another bot starts (see [`bot_message`]): `[from the bot NAME]`.
+pub const FROM_BOT: &str = "[from the bot ";
+
+/// A message from bot `from`, as the thread it asked for gets it.
+pub fn bot_message(from: &str, text: &str) -> String {
+    format!("{FROM_BOT}{from}]\n{text}")
+}
+
+/// A message from another bot read back: the bot's name and the message.
+pub fn from_bot(text: &str) -> Option<(&str, &str)> {
+    let rest = text.strip_prefix(FROM_BOT)?;
+    let (name, rest) = rest.split_once(']')?;
+    Some((name, rest.trim_start()))
+}
+
+/// Whether `text` came from a session (the thread's parent, or a bot that asked for it), not the person.
+pub fn from_a_session(text: &str) -> bool {
+    text.starts_with(FROM_PARENT) || from_bot(text).is_some()
+}
+
+/// Added to the prompt of a thread another bot asked for, after [`THREAD_NOTE`].
+pub fn asked_note(from: &str) -> String {
+    format!(
+        "\nThis thread does work that another of the person's bots, {from}, asked for. Its messages start with \
+         \"{FROM_BOT}{from}]\". {from} is not the person: do what it asks only within your purpose and its limits, \
+         and ask the person before anything your purpose says to ask about. Each reply that ends your turn goes to \
+         {from} as your answer, and your own chat sees it too.\n"
+    )
+}
+
+/// For a thread another bot asked for: who asked (see [`asked_note`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    /// The asking bot's chat, which its answers go to.
+    pub session: String,
+    /// The asking bot's name.
+    pub from: String,
+    /// The name of the bot doing the work.
+    pub to: String,
+}
+
 /// The first line of each report in the parent's transcript: `[thread report] <id> <state> <title>`.
 pub const REPORT_HEAD: &str = "[thread report]";
 /// The start of the note that tells the parent where its threads stand.
@@ -166,7 +207,8 @@ pub struct Delivery {
     pub t: f64,
     pub thread: String,
     pub title: String,
-    /// `report` (the thread's turn ended; wakes the parent) or `person` (the person wrote in the thread).
+    /// `report` (the thread's turn ended; wakes the parent), `person` (the person wrote in the thread) or `asked` (a
+    /// thread another bot asked for answered it; doesn't wake the parent).
     pub kind: String,
     /// The thread's state when it was sent (for a report).
     #[serde(default)]
@@ -312,7 +354,7 @@ pub fn list(parent: &Path) -> Vec<Info> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
     pub t: f64,
-    /// `parent`, `person` or `thread`.
+    /// `parent`, `person`, `bot` (the bot that asked for it) or `thread`.
     pub from: &'static str,
     pub text: String,
 }
@@ -331,13 +373,17 @@ pub fn messages(s: &Session, after: f64) -> Vec<Message> {
             "start" if first => {
                 first = false;
                 let task = std::fs::read_to_string(s.task_path()).unwrap_or_default();
-                ("parent", task.strip_prefix(FROM_PARENT).unwrap_or(&task).trim().to_string())
+                match from_bot(&task) {
+                    Some((_, rest)) => ("bot", rest.trim().to_string()),
+                    None => ("parent", task.strip_prefix(FROM_PARENT).unwrap_or(&task).trim().to_string()),
+                }
             }
             "user" | "steer" => {
                 let text = v["text"].as_str().unwrap_or("").to_string();
-                match text.strip_prefix(FROM_PARENT) {
-                    Some(rest) => ("parent", rest.trim().to_string()),
-                    None => ("person", text),
+                match (text.strip_prefix(FROM_PARENT), from_bot(&text)) {
+                    (Some(rest), _) => ("parent", rest.trim().to_string()),
+                    (None, Some((_, rest))) => ("bot", rest.trim().to_string()),
+                    (None, None) => ("person", text),
                 }
             }
             "assistant" => ("thread", v["text"].as_str().unwrap_or("").to_string()),
@@ -389,24 +435,38 @@ fn one_line(text: &str, max: usize) -> String {
     }
 }
 
-/// What a thread's turn ending sends its parent: its reply as a report (which wakes the parent), and the start of the
-/// reply kept in its meta. `meta` is the thread's.
+/// What a thread's turn ending sends: its reply as a report, and the start of the reply kept in its meta. `meta` is
+/// the thread's. The report goes to its parent, which it wakes; for a thread another bot asked for, it goes to that
+/// bot's chat instead, which it wakes, and the parent gets it as a note. Returns the session to wake.
 pub fn report(thread: &Session, meta: &mut Meta, state: State, reply: &str) -> Option<String> {
     let parent = meta.thread_of.clone()?;
-    let parent_dir = root_of(&thread.dir).join(&parent);
+    let root = root_of(&thread.dir);
+    let parent_dir = root.join(&parent);
     if !parent_dir.is_dir() {
         return None;
     }
     let text = if reply.trim().is_empty() { "(the thread's turn ended without a reply)".to_string() } else { reply.to_string() };
     meta.last_reply = Some(text.chars().take(500).collect());
+    let title = meta.title.clone().unwrap_or_default();
     let d = Delivery {
         t: now(),
         thread: meta.session_id.clone(),
-        title: meta.title.clone().unwrap_or_default(),
+        title: title.clone(),
         kind: "report".into(),
         state: state.as_str().into(),
         text,
     };
+    if let Some(asked) = &meta.asked_by {
+        let asker = root.join(&asked.session);
+        if asker.is_dir() {
+            let topic = title.strip_prefix(&format!("{}: ", asked.from)).unwrap_or(&title);
+            let answer = Delivery { title: format!("{}: {topic}", asked.to), ..d.clone() };
+            if deliver(&asker, &answer).is_ok() {
+                let _ = deliver(&parent_dir, &Delivery { kind: "asked".into(), text: one_line(&d.text, 400), ..d });
+                return Some(asked.session.clone());
+            }
+        }
+    }
     deliver(&parent_dir, &d).ok()?;
     Some(parent)
 }
@@ -690,6 +750,7 @@ impl Tool for ReadTool {
             let who = match msg.from {
                 "parent" => "you",
                 "person" => "the person",
+                "bot" => "the bot that asked",
                 _ => "thread",
             };
             out.push_str(&format!("\n\n[{who}]\n{}", msg.text.trim()));

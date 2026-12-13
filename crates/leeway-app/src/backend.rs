@@ -363,6 +363,8 @@ pub struct BotRow {
     pub paused: bool,
     /// On an SSH host: its routines run there while this computer is off.
     pub keep_running: bool,
+    /// The primary bot, the one the person talks to for all of them.
+    pub primary: bool,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -1273,6 +1275,7 @@ impl Backend {
                     permissions: b.permissions,
                     paused: b.paused,
                     keep_running: b.keep_running,
+                    primary: b.primary,
                 }
             })
             .collect()

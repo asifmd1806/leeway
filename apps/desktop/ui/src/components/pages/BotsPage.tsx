@@ -30,7 +30,10 @@ export function BotsPage() {
   const titles = useWorkbenchTitles();
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
-  const shown = bots.filter((b) => !q || b.name.toLowerCase().includes(q) || b.purpose.toLowerCase().includes(q));
+  // The primary bot comes first.
+  const shown = bots
+    .filter((b) => !q || b.name.toLowerCase().includes(q) || b.purpose.toLowerCase().includes(q))
+    .sort((a, b) => Number(!!b.primary) - Number(!!a.primary));
   return (
     <PageWrap>
       <PageHead title="Bots" sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}>
@@ -78,6 +81,7 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
       <div className="flex min-w-0 items-center gap-3">
         <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
         <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{b.name}</span>
+        {b.primary && <Tag>primary</Tag>}
         {b.offline && <Tag>offline</Tag>}
         {b.paused && <Tag>paused</Tag>}
         <BotMenu b={b} />

@@ -760,13 +760,19 @@ fn project_on_host(s: &Schedule) -> Option<Project> {
 /// Settings), in its project (working folder, source folders, workbenches) or the person's home folder, on its
 /// model. API keys saved in the app are handed to the providers first.
 pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Config, PathBuf)> {
-    let home = leeway_core::config::home();
-    KeyStore::load(&home).apply();
     let project = match &s.project {
         Some(id) => Some(Projects::load(&project::default_path())?.find(id)?.clone()),
         None => None,
     };
-    let dir = match &project {
+    project_config(registry, project.as_ref(), s.model.as_deref())
+}
+
+/// The settings and folder a session started by the app (not the person) gets in `project`, or in the person's home
+/// folder, on `model` (`provider/model`) when one is given. See [`run_config`].
+pub fn project_config(registry: &BaseRegistry, project: Option<&Project>, model: Option<&str>) -> anyhow::Result<(Config, PathBuf)> {
+    let home = leeway_core::config::home();
+    KeyStore::load(&home).apply();
+    let dir = match project {
         Some(p) => p
             .workdir
             .local_path()
@@ -779,15 +785,15 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
     }
     let settings = DesktopSettings::load(&home).normalized();
     let mut config = session_config(registry, &settings, &dir)?;
-    if let Some((provider, model)) = s.model.as_deref().and_then(|m| m.split_once('/')) {
+    if let Some((provider, model)) = model.and_then(|m| m.split_once('/')) {
         let switch = crate::worker::Switch { provider: provider.trim().into(), model: model.trim().into(), api_base: None, api_key_env: None };
         config = crate::worker::switched(&config, &switch);
     }
-    if let Some(p) = &project {
+    if let Some(p) = project {
         config.source_dirs = p.source_dirs();
         p.apply(&mut config);
     }
-    crate::workbenches::catalog().settle(&mut config, project.as_ref().and_then(|p| p.workbench.as_deref()));
+    crate::workbenches::catalog().settle(&mut config, project.and_then(|p| p.workbench.as_deref()));
     Ok((config, dir))
 }
 

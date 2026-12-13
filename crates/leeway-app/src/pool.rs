@@ -127,6 +127,10 @@ impl Pool {
             if let Some(t) = crate::routines::tool_for(config) {
                 r.add_tool(t);
             }
+            // A bot's chat can send the other bots work (see crate::bot_messages).
+            if let Some(t) = crate::bot_messages::tool_for(config, base.clone(), Arc::new(Host { pool: me.clone() })) {
+                r.add_tool(t);
+            }
             r.add_hook(Arc::new(AppHook { shared: shared.clone() }));
             r.set_gate(Arc::new(AppGate { shared: shared.clone() }));
             r.set_thread_host(Arc::new(Host { pool: me.clone() }));

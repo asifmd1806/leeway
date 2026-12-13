@@ -2,8 +2,7 @@
 
 A bot is a project with a purpose: one place you talk to for one ongoing job, such as watching competitors or filing
 receipts. Each bot has a name, a picture, a purpose, a home folder on this computer or an SSH host, a workbench or none,
-and a model.
-Bots handing work to each other comes in a later release.
+and a model. Bots know each other and can send each other work.
 
 ## In the app
 
@@ -50,10 +49,29 @@ Every session of a bot, its chat and its threads, is told who the bot is, in a f
   and check current data before acting on a remembered fact;
 - to suggest a routine for work that should repeat, and pass on what matters in routine reports;
 - to keep replies short;
-- the other bots, by name and purpose, so it can tell you when a request fits one of them better.
+- the other bots, by name and purpose, and that it can send one of them work with `message_bot` (see below);
+- for the primary bot, that you may bring it anything, and it sends what fits another bot to that bot.
 
 A thread gets only who it works for and the purpose's limits. The block is built each time a session opens, so a new
 bot shows up in the others' lists.
+
+## Bots working together
+
+Bots don't share memory, but each bot's chat knows the other bots' names and purposes and can send one of them a
+request with the `message_bot` tool. The request becomes a thread of the other bot's chat, titled with the asking
+bot's name, and runs as that bot: its purpose, memory, home folder, model and permission setting. The thread is told
+another bot asked, not you, so it keeps to its purpose's limits and asks you where its purpose says to. When the
+thread's turn ends, its reply goes back to the asking bot's chat as a report ("Report from Scout: ..."), and the
+other bot's chat gets a note of it with its next turn. A follow-up to the same work goes to the same thread. In the
+asking bot's chat the request shows as one row, **Asked** and the bot, with **Open**; the thread also shows in the
+other bot's **Threads** list.
+
+A bot sends work only to bots on the same computer. Bots on another computer are listed as such, and the bot
+suggests you ask them.
+
+One bot can be the **primary bot** (**Primary bot** in its Settings; turning it on for one bot turns it off for the
+others). It is the one to talk to for all of them: it does what fits its own purpose and sends the rest to the bot
+it fits. It comes first on the Bots page, with a "primary" tag.
 
 ## Routines
 
@@ -109,7 +127,7 @@ still runs from this computer. The setting can be changed in the bot's Settings.
 The bot page's **Settings** tab, in sections:
 
 - **Bot:** the name, the picture (a tone for its first letter, or **Choose image**, which makes the image 128 pixels
-  square) and the purpose. Each saves as you leave the field.
+  square), the purpose and **Primary bot**. Each saves as you leave the field.
 - **Runs on:** the computer, home folder and workbench, fixed when the bot was made, and, for a bot on a host, **Keep
   running** (when this computer is off).
 - **Permissions:** one setting for the bot's chat, threads and routine runs. **Allow safe, ask otherwise** (the
@@ -136,7 +154,7 @@ removes it as the ⋯ menu's Remove does.
 
 A bot is an entry in `~/.leeway/projects.json` with `"kind": "bot"`, plus `~/.leeway/projects/ID/bot.json`, which holds
 its picture (`{"kind": "letter", "tone": 0}`, or `{"kind": "image", "data": "data:image/png;base64,..."}`), purpose,
-`permissions` (`allow_safe` or `always_allow`), `paused` (left out when false), `keep_running` (a bot on a host; left
+`permissions` (`allow_safe` or `always_allow`), `paused` and `primary` (each left out when false), `keep_running` (a bot on a host; left
 out when false), `chat`, the id of its one chat, and `dismissed`, the suggested routines you dismissed. A bot on a host
 has an `ssh` folder in `projects.json`, and its copy on the host also has `roster`, the other bots it knows of.
 Routines are in `~/.leeway/schedules.json` with `"bot": ID`; a host keeps the routines it runs by itself in

@@ -28,7 +28,7 @@ impl Workbench for Dev {
                  changed in the repository: the uncommitted changes, a branch's commits and two branches compared, \
                  beside the chat.",
             )
-            .version("0.5.0")
+            .version("0.6.0")
             .requires(&["git"])
             .starters(&["Run the tests and fix what fails.", "Review my uncommitted changes.", "Summarise what changed on this branch."])
     }
@@ -44,8 +44,6 @@ impl Workbench for Dev {
     fn files(&self) -> Vec<(&'static str, &'static str)> {
         vec![
             ("INSTRUCTIONS.md", include_str!("../INSTRUCTIONS.md")),
-            ("skills/review-changes/SKILL.md", include_str!("../skills/review-changes/SKILL.md")),
-            ("skills/fix-failing-tests/SKILL.md", include_str!("../skills/fix-failing-tests/SKILL.md")),
         ]
     }
 }

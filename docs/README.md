@@ -17,6 +17,7 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 - [Sessions](sessions.md): the session directory, the editable transcript, undo, the meter, results
 - [Scheduled sessions](scheduled.md): tasks that run on a schedule, with their own instructions, time zone and permission set
 - [Desktop and web apps](desktop.md): the Tauri app on Linux, macOS and Windows, and `leeway serve`
+- [Bots](bots.md): projects with a purpose that you talk to for one ongoing job
 - [Hosts](hosts.md): projects on another computer over SSH, and the host layer terminals and other features use
 - [Workbenches](workbenches.md): installable setups for one kind of work, such as dev and research, with panels beside the chat
 - [Review comments](review-comments.md): comments on lines of a diff that you and the agent talk through and resolve

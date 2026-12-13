@@ -1,7 +1,9 @@
+import { openBotDialog } from "@/components/pages/BotsPage";
 import { ALL_SECTIONS } from "@/components/settings/sections";
 import { Command } from "cmdk";
 import { Dialog as D } from "radix-ui";
 import {
+  Bot,
   CalendarClock,
   Activity,
   Archive,
@@ -100,7 +102,7 @@ function Palette({ close }: { close: () => void }) {
   };
   useEffect(() => void refreshProjects(), []);
   const sessions = s.sessions.slice(0, 30);
-  const projects = s.projects.filter((p) => !p.archived);
+  const projects = s.projects.filter((p) => !p.archived && p.kind !== "bot");
   return (
     <Command label="Commands" loop className="flex max-h-[min(70vh,520px)] flex-col">
       <div className="flex items-center gap-2.5 border-b border-border px-3.5">
@@ -166,6 +168,12 @@ function Palette({ close }: { close: () => void }) {
           </Item>
           <Item value="New project" icon={<Plus />} onSelect={run(() => openProjectDialog(null))}>
             New project
+          </Item>
+          <Item value="Bots" icon={<Bot />} onSelect={run(() => showPage({ kind: "bots" }))}>
+            Bots
+          </Item>
+          <Item value="New bot" icon={<Plus />} onSelect={run(openBotDialog)}>
+            New bot
           </Item>
           <Item value="Scheduled sessions" keywords={["schedule", "recurring", "cron"]} icon={<CalendarClock />} onSelect={run(() => showPage({ kind: "scheduled" }))}>
             Scheduled sessions

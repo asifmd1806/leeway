@@ -274,6 +274,16 @@
 .md th, .md td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 .md th { font-weight: 600; background: var(--surface); }
 .md tr:last-child td { border-bottom: 0; }
+/* Pictures, recordings and videos in Markdown (lib/markdown.tsx), and what shows where one can't be shown. */
+.md img.md-img { display: block; max-width: 100%; max-height: 420px; height: auto; margin: .4em 0 .9em; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.md img.md-img-open { cursor: zoom-in; }
+.md video.md-video { display: block; max-width: 100%; max-height: 420px; margin: .4em 0 .9em; border-radius: 6px; background: #000; }
+.md audio.md-audio { display: block; width: 100%; max-width: 420px; margin: .4em 0 .9em; }
+.md .md-media-missing { display: inline-flex; align-items: center; gap: .4em; max-width: 100%; padding: .15em .5em; border: 1px dashed var(--border-strong); border-radius: 5px; color: var(--text-2); font-size: .9em; vertical-align: middle; }
+.md .md-media-missing > svg { width: 1em; height: 1em; flex: none; color: var(--text-3); }
+.md .md-media-missing > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A picture's preview: a checkerboard behind it, so see-through parts show as such. */
+.checker { background-color: var(--surface); background-image: linear-gradient(45deg, var(--surface-2) 25%, transparent 25%, transparent 75%, var(--surface-2) 75%), linear-gradient(45deg, var(--surface-2) 25%, transparent 25%, transparent 75%, var(--surface-2) 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
 
 /* The streaming reply's caret, after its last block. */
 .streaming > .md > :last-child::after { content: ""; display: inline-block; width: .5em; height: 1.05em; margin-left: 2px; vertical-align: -.15em; background: var(--text); animation: blink 1s steps(1) infinite; }

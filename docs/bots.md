@@ -1,0 +1,64 @@
+# Bots
+
+A bot is a project with a purpose: one place you talk to for one ongoing job, such as watching competitors or filing
+receipts. Each bot has a name, a picture, a purpose, a home folder on this computer, a workbench or none, and a model.
+Routines, the bot's own page, and bots handing work to each other come in later releases.
+
+## In the app
+
+The **Bots** button on the left rail opens the Bots page: a card for each bot with its picture, name, purpose, where it
+runs and its workbench, a search box and **New bot**. Bots also show in the sidebar under **Bots**, above the projects,
+and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its chat. The bot's row in the sidebar
+shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it works, a dot when it said
+something since you last looked.
+
+**New bot** asks in three steps:
+
+1. **Bot:** the name, a picture (the name's first letter in one of three tones) and the purpose.
+2. **Location:** the computer (this computer only, for now) and the home folder. Left empty, the home folder is
+   `~/leeway-bots/<name>`; it is made if it doesn't exist.
+3. **Details:** the workbench (fixed once the bot exists, as for any project) and the model, or the default model.
+
+The card's ⋯ menu has **Open chat** and **Remove**. Removing a bot asks first; its home folder and its chats are kept.
+Bots don't show on the projects page or in the Projects part of the sidebar, and the rail's New chat in a bot's chat
+starts an ordinary chat.
+
+## One chat
+
+A bot has one conversation, which never needs a new chat. It starts as soon as the bot is made: the bot reads its
+purpose and greets you with what it understood its job to be, a few things you can ask it, and the one thing it needs
+to know to start, if any. That first ask from the app shows only in the Verbose view. A bot made with `leeway bot add`
+greets you the first time you open it in the app. If its chat is deleted, opening the bot starts a new one.
+
+The bot answers quick things itself and hands longer work to [threads](threads.md) of its chat, which run in the
+background and report back; you can open one, write to it or stop it. When the chat gets long, compaction folds the
+older part into a summary, so it stays one conversation.
+
+Every session of a bot, its chat and its threads, is told who the bot is, in a few lines added to its system prompt:
+
+- its name and its purpose, in your words;
+- to read the purpose as its job (what to watch or make, from which sources, in what form, how often) and its limits,
+  such as "don't send", as rules;
+- to answer quick things itself and give longer work to a thread;
+- to draft anything that sends, posts, buys, books or deletes outside this computer, and ask first;
+- to keep your rules and preferences in its memory folder, and check current data before acting on a remembered fact;
+- to keep replies short;
+- the other bots, by name and purpose, so it can tell you when a request fits one of them better.
+
+A thread gets only who it works for and the purpose's limits. The block is built each time a session opens, so a new
+bot shows up in the others' lists.
+
+## In the CLI
+
+| Command | What it does |
+|---------|--------------|
+| `leeway bot list` | Every bot: name, id and purpose. |
+| `leeway bot show BOT` | One bot, by name or id: purpose, home folder, workbench, model and number of chats. |
+| `leeway bot add NAME --purpose TEXT [--folder DIR] [--workbench NAME] [--model PROVIDER/MODEL] [--tone 0-2]` | Make a bot. |
+| `leeway bot remove BOT` | Remove a bot. Its home folder and chats are kept. |
+
+## Files
+
+A bot is an entry in `~/.leeway/projects.json` with `"kind": "bot"`, plus `~/.leeway/projects/ID/bot.json`, which holds
+its picture (`{"kind": "letter", "tone": 0}`), purpose and `chat`, the id of its one chat. Keys a newer Leeway adds to `bot.json` are kept when an older
+one saves it.

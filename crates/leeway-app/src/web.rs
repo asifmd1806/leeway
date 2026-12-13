@@ -164,7 +164,10 @@ impl Server {
                 if !media_token(req.header("cookie")).is_some_and(|t| same(t, &self.token)) {
                     return respond(&mut out, 401, "text/plain", b"missing or wrong token");
                 }
-                let r = crate::media::serve(&leeway_core::session::Session::root(), &p["/media".len()..], req.header("range"));
+                let r = match p.strip_prefix("/media/file").filter(|r| r.starts_with('/')) {
+                    Some(rest) => self.backend.serve_file(rest, req.header("range")),
+                    None => crate::media::serve(&leeway_core::session::Session::root(), &p["/media".len()..], req.header("range")),
+                };
                 send_media(&mut out, &r)
             }
             ("GET", p) => match asset(p) {

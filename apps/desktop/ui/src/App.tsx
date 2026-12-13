@@ -5,6 +5,7 @@ import { EmptyChat, Transcript, useEmptyChat } from "@/components/chat/Transcrip
 import { CommandPalette } from "@/components/dialogs/CommandPalette";
 import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
 import { FolderBrowser } from "@/components/dialogs/FolderBrowser";
+import { BotDialog } from "@/components/dialogs/BotDialog";
 import { ProjectDialog } from "@/components/dialogs/ProjectDialog";
 import { ProjectSettingsDialog, useProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { ScheduleDialog } from "@/components/dialogs/ScheduleDialog";
@@ -96,6 +97,7 @@ export function App() {
         </div>
         <SettingsDialog />
         <ProjectDialog />
+        <BotDialog />
         <ProjectSettingsDialog />
         <FolderBrowser />
         <ScheduleDialog />

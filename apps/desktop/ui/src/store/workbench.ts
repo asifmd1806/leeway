@@ -156,7 +156,8 @@ export type Tab =
   | { id: string; kind: "artifact"; art: Artifact }
   | { id: string; kind: "browser"; tab: BrowserTab | null } // null: waiting for Chrome
   | { id: string; kind: "paper"; paper: Paper }
-  | { id: string; kind: "experiment"; exp: Experiment };
+  | { id: string; kind: "experiment"; exp: Experiment }
+  | { id: string; kind: "chat"; session: string }; // another conversation: a thread, or another chat of the project
 
 // The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
 // terminal the backend still had after a reload).
@@ -191,6 +192,7 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     else if (paper) out.push({ id, kind: "paper", paper });
     else if (exp) out.push({ id, kind: "experiment", exp });
     else if (id.startsWith("d:") && git) out.push({ id, kind: "diff", path: id.slice(2) });
+    else if (id.startsWith("c:")) out.push({ id, kind: "chat", session: id.slice(2) });
     else return;
     seen.add(id);
   };
@@ -310,6 +312,15 @@ export function openArtifactTab(id: string) {
 export function openPaperTab(id: string) {
   showTab(`l:${id}`);
 }
+
+// Opens another conversation (a thread of this chat, or another chat) in a tab of its own, beside this one.
+export function openChatTab(id: string, title?: string | null) {
+  if (title) useChatTitles.setState((s) => ({ titles: { ...s.titles, [id]: title } }));
+  showTab(`c:${id}`);
+}
+
+// The names of the conversations open in tabs, as they were opened or last read.
+export const useChatTitles = create<{ titles: Record<string, string> }>(() => ({ titles: {} }));
 
 // Opens one of the project's experiments in a tab of its own.
 export function openExperimentTab(id: string) {
@@ -467,7 +478,11 @@ let started = false;
 export function startWorkbenches() {
   if (started) return;
   started = true;
-  onSessionOpened((o) => void opened(o));
+  onSessionOpened((o) => {
+    // A conversation opened as the main chat leaves the side panel.
+    if (o.session_id && get().order.includes(`c:${o.session_id}`)) void closeTab(`c:${o.session_id}`);
+    void opened(o);
+  });
   // A tab the person opens is shown; one the agent opens joins the bar.
   onBrowserOpened((tab, focus) => {
     const id = tab === WAITING_TAB ? tab : `b:${tab}`;

@@ -289,6 +289,20 @@ pub struct SessionThreads {
     pub threads: Vec<leeway_core::thread::Info>,
 }
 
+/// Another conversation, read for the side panel without opening it (see [`Backend::read_session`]).
+#[derive(Serialize, Deserialize)]
+pub struct SessionView {
+    pub id: String,
+    pub title: Option<String>,
+    pub history: Vec<Entry>,
+    /// A turn is running.
+    pub busy: bool,
+    /// A tool call waits for the person's approval, which is answered with the conversation open.
+    pub waiting: bool,
+    /// The session that started it, for a thread.
+    pub thread_of: Option<ForkParent>,
+}
+
 /// A tool call waiting for the person's approval (see [`Backend::waiting_on_you`]).
 #[derive(Serialize)]
 pub struct WaitingItem {
@@ -2495,6 +2509,45 @@ impl Backend {
         })
     }
 
+    /// Session `id` as saved so far, with whether it is at work, for the side panel: reading it doesn't open it or
+    /// change which conversation the window shows.
+    pub fn read_session(&self, id: &str) -> Res<SessionView> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "read_session", json!({"id": id})));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let meta = session.load_meta().map_err(err)?;
+        let items = session.items().map_err(err)?;
+        let (history, _) = crate::history::entries(&items);
+        let busy = self.pool.live(&meta.session_id).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) || session.is_running();
+        Ok(SessionView {
+            id: meta.session_id.clone(),
+            title: meta.title.clone(),
+            history,
+            busy,
+            waiting: session.waiting().is_some(),
+            thread_of: ForkParent::of(meta.thread_of.as_deref()),
+        })
+    }
+
+    /// Send `text` to session `id` from the side panel, without opening it: it joins a running turn or starts one in
+    /// the background, as a thread's messages do.
+    pub fn send_to_session(&self, id: &str, text: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "send_to_session", json!({"id": id, "text": text})));
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        if !self.pool.deliver(&sid, Cmd::Send(text.to_string())).map_err(err)? {
+            return Err("That conversation is open in another window or the CLI.".into());
+        }
+        Ok(())
+    }
+
     /// The threads session `id` started, with their state and last report, and the session that started it, for
     /// a thread.
     pub fn session_threads(&self, id: &str) -> Res<SessionThreads> {
@@ -3908,6 +3961,16 @@ impl Backend {
             "running_sessions" => out(self.running_sessions()),
             "mark_seen" => out(self.mark_seen(&arg::<Id>(&args)?.id)?),
             "session_threads" => out(self.session_threads(&arg::<Id>(&args)?.id)?),
+            "read_session" => out(self.read_session(&arg::<Id>(&args)?.id)?),
+            "send_to_session" => {
+                #[derive(Deserialize)]
+                struct ToSession {
+                    id: String,
+                    text: String,
+                }
+                let a: ToSession = arg(&args)?;
+                out(self.send_to_session(&a.id, &a.text)?)
+            }
             "waiting_on_you" => out(self.waiting_on_you()?),
             "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),

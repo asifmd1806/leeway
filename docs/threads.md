@@ -61,15 +61,18 @@ thread and scheduled run.
 ## In the app
 
 - **Threads button** (session header): how many threads the session started, with each one's state, last report and
-  time. Pick one to open it; the square stops its turn.
+  time. Pick one to open it in a tab of the side panel, beside the chat; the square stops its turn.
+- **A conversation in the side panel**: its messages and steps, read again every few seconds while it works, and a
+  message box that writes to it without leaving the chat you have open. **Open** makes it the main chat; a call that
+  waits on you is answered there. Any other chat can open the same way: **Open in side panel** in its ⋯ menu.
 - **Thread of** (a thread's header): back to the session that started it.
 - **Waiting on you**: a count in the header while something waits, and a hand on the left rail, always there. Both
   list every waiting tool call; pick one to open where it is answered. A chat's row in the sidebar shows a hand while it
   or one of its threads waits.
 - **Notifications**: a system notification for each new call that waits on you, unless it is the chat you have open.
   The web app asks the browser's permission first.
-- **In the chat**: the parent shows a row for each thread it started and a card for each report; a thread shows its
-  parent's messages apart from yours.
+- **In the chat**: the parent shows a row for each thread it started and a card for each report, each with **Open**,
+  which opens the thread in the side panel; a thread shows its parent's messages apart from yours.
 - **Goal and plan**: a thread shows the brief it was started with above the chat, with its [plan](plan.md); the
   parent's rows and the Threads list show how far the plan is ("3 of 5") and the step it is on.
 

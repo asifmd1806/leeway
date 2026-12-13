@@ -327,6 +327,12 @@ function finishTool(id: number, ok: boolean, output: string) {
 type NewItem = Item extends infer T ? (T extends Item ? Omit<T, "id"> : never) : never;
 
 function renderHistory(entries: HistoryEntry[]) {
+  const items = historyItems(entries);
+  set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
+}
+
+// A saved transcript as the chat draws it (also for a conversation shown in the side panel).
+export function historyItems(entries: HistoryEntry[]): Item[] {
   const items: Item[] = [];
   const push = (it: NewItem) => items.push({ ...it, id: nextId++ } as Item);
   for (const e of entries) {
@@ -340,7 +346,7 @@ function renderHistory(entries: HistoryEntry[]) {
     else if (e.kind === "tool")
       push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: !notRun(e.name || "tool", e.output), done: true, waiting: false });
   }
-  set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
+  return items;
 }
 
 // A call the agent didn't run (declined, or stopped by a hook such as Security's scope check): the history keeps only

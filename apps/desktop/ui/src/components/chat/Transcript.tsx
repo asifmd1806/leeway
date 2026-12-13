@@ -9,10 +9,10 @@ import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, MarkdownFiles, PlainText, type MdFiles } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
-import { answerApproval, editInFork, editInPlace, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
+import { answerApproval, editInFork, editInPlace, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
 import { addSuggested, describeWhen, dismissSuggested, routineKey, useSched, type Suggested } from "@/store/schedules";
 import { useThreads } from "@/store/threads";
-import { openMediaTab } from "@/store/workbench";
+import { openChatTab, openMediaTab } from "@/store/workbench";
 import { toast } from "@/store/toast";
 import { useFollow } from "./follow";
 import { PlanCard, PlanMeter } from "./Plan";
@@ -185,6 +185,26 @@ export function Transcript() {
   );
 }
 
+// Another conversation's transcript, read-only, for the side panel: the same messages and steps as the chat, without
+// the edit and reply actions (those are the open chat's).
+export function SideTranscript({ items, from }: { items: Item[]; from: string | null }) {
+  const detail = useDetail();
+  const blocks = useMemo(() => layout(items, detail, null), [items, detail]);
+  return (
+    <MarkdownFiles.Provider value={CHAT_FILES}>
+      {blocks.map((b) =>
+        b.kind === "group" ? (
+          <StepsGroup key={`g${b.id}`} tools={b.tools} />
+        ) : b.item.kind === "from_parent" ? (
+          <FromParent key={b.item.id} text={b.item.text} from={from} />
+        ) : (
+          <Message key={b.item.id} item={b.item} detail={detail} />
+        ),
+      )}
+    </MarkdownFiles.Provider>
+  );
+}
+
 // One of your messages. Its edit button turns it into a box to change it in, with the two ways to send it again: in
 // a fork (a new session; this one stays as it is) or in place (this session goes back to before the message).
 function UserMessage({ item, number }: { item: TextItem; number?: number }) {
@@ -352,8 +372,9 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
 }
 
 // In a thread, a message from the session that started it: the task, or more work.
-function FromParent({ text }: { text: string }) {
-  const parent = useApp((s) => s.threadOf);
+function FromParent({ text, from }: { text: string; from?: string | null }) {
+  const opened = useApp((s) => s.threadOf);
+  const parent = from === undefined ? opened : { title: from };
   return (
     <div className="flex flex-col items-start gap-1">
       <span className="flex items-center gap-1 font-ui text-[11.5px] font-medium text-text-3">
@@ -376,7 +397,7 @@ function Report({ item }: { item: ReportItem }) {
         <span className="shrink-0 text-text-3">Report from</span>
         <span className="min-w-0 truncate font-semibold">{item.title}</span>
         <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", item.state === "waiting" && "font-semibold text-text")}>{threadState(item.state)}</span>
-        <Button size="sm" variant="ghost" onClick={() => void resume(item.thread).catch(() => {})}>
+        <Button size="sm" variant="ghost" onClick={() => openChatTab(item.thread, item.title)}>
           Open
         </Button>
       </div>
@@ -405,7 +426,7 @@ function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
           {info?.plan && <PlanMeter p={info.plan} />}
           {info && <span className={cn("text-[11.5px] text-text-3", info.state === "waiting" && "font-semibold text-text")}>{threadState(info.state)}</span>}
         </span>
-        <Button size="sm" variant="ghost" onClick={() => void resume(id).catch(() => {})}>
+        <Button size="sm" variant="ghost" onClick={() => openChatTab(id, title)}>
           Open
         </Button>
       </div>

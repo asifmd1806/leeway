@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Ellipsis, Hand, LoaderCircle, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Ellipsis, Hand, LoaderCircle, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import type { SessionRow as Row } from "@/lib/types";
 import { archiveChats, archiveRow, deleteRow, pinRow, useApp, useChatStatus } from "@/store/app";
 import { useThreads } from "@/store/threads";
+import { openChatTab } from "@/store/workbench";
 
 // The hover button that archives a chat, or brings an archived one back.
 export function ArchiveRowButton({ row, className }: { row: Row; className?: string }) {
@@ -57,10 +58,11 @@ export const PinMark = ({ className }: { className?: string }) => (
   <Pin aria-label="Pinned" className={cn("inline size-[11px] shrink-0 align-[-1px] text-text-2", className)} />
 );
 
-// A chat's ⋯ menu, in the sidebar and on a project's page: rename, pin, archive, delete. Right-clicking the chat's
+// A chat's ⋯ menu, in the sidebar and on a project's page: open beside the open chat, rename, pin, archive, delete. Right-clicking the chat's
 // row opens it too (`open`, `onOpenChange`: see useRowMenu).
 export function ChatMenu({ row, className, open, onOpenChange }: { row: Row; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const title = row.title || row.id;
+  const beside = useApp((s) => !!s.worker && s.sessionId !== row.id);
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
       <MenuTrigger asChild>
@@ -76,6 +78,15 @@ export function ChatMenu({ row, className, open, onOpenChange }: { row: Row; cla
         </Button>
       </MenuTrigger>
       <MenuContent>
+        {beside && (
+          // The row under the menu opens its chat on a click; this one keeps the open chat where it is.
+          <div onClick={(e) => e.stopPropagation()}>
+            <MenuItem onSelect={() => openChatTab(row.id, row.title)}>
+              <PanelRight />
+              Open in side panel
+            </MenuItem>
+          </div>
+        )}
         <MenuItem onSelect={() => useApp.setState({ editing: `chat:${row.id}` })}>
           <Pencil />
           Rename

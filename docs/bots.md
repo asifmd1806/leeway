@@ -8,10 +8,9 @@ Bots handing work to each other comes in a later release.
 
 The **Bots** button on the left rail opens the Bots page: a card for each bot with its picture, name, purpose, where it
 runs and its workbench, a search box and **New bot**. Bots also show in the sidebar under **Bots**, above the projects,
-and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its page: its name, purpose, **Open chat**, and its routines. In the sidebar, a bot's
-name opens its chat and shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it
-works, a dot when it said something since you last looked. Under the name are the threads the chat started, its longer
-work and its routine runs, newest first, each with the same marks; the chevron hides them.
+and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its page: its name, purpose, **Open chat**, and its routines. The bot's row in the sidebar
+shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it works, a dot when it said
+something since you last looked.
 
 **New bot** asks in three steps:
 
@@ -33,7 +32,8 @@ to know to start, if any. That first ask from the app shows only in the Verbose 
 greets you the first time you open it in the app. If its chat is deleted, opening the bot starts a new one.
 
 The bot answers quick things itself and hands longer work to [threads](threads.md) of its chat, which run in the
-background and report back; you can open one, write to it or stop it. When the chat gets long, compaction folds the
+background and report back. The chat's **Threads** button lists them, routine runs included; picking one opens it in
+the side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the
 older part into a summary, so it stays one conversation.
 
 Every session of a bot, its chat and its threads, is told who the bot is, in a few lines added to its system prompt:

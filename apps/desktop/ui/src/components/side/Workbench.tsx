@@ -1,4 +1,4 @@
-import { Atom, Beaker, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
+import { Atom, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -28,6 +28,7 @@ import {
   pickStructure,
   refreshPanels,
   showTab,
+  useChatTitles,
   usePanelTabs,
   useWb,
   viewKinds,
@@ -42,6 +43,7 @@ import { DocPreview, FilesView, FileView } from "./files/FilesView";
 import { ArtifactsView, ArtifactView, kindIcon } from "./Artifacts";
 import { SchedulesView } from "./Schedules";
 import { PanelFrame } from "./SidePanel";
+import { ChatTab } from "./ChatTab";
 import { ExperimentPage } from "@/components/research/ExperimentPage";
 import { ExperimentsView } from "@/components/research/ExperimentsView";
 import { AssessmentsView } from "@/components/security/AssessmentsView";
@@ -147,6 +149,10 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
       return { icon: <FileText />, label: t.paper.title, tip: t.paper.title };
     case "experiment":
       return { icon: <Beaker />, label: t.exp.title, tip: t.exp.title };
+    case "chat": {
+      const title = useChatTitles.getState().titles[t.session] || "Conversation";
+      return { icon: <MessageSquare />, label: title, tip: title };
+    }
   }
 }
 
@@ -216,6 +222,7 @@ function FadeOnChange({ id, children }: { id: string; children: ReactNode }) {
 // Middle-click closes one.
 function TabStrip({ tabs, active, add }: { tabs: Tab[]; active: Tab | null; add: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
+  useChatTitles((s) => s.titles); // a conversation's tab takes its name once it is read
   // Bring the tab shown into view when it changes.
   useEffect(() => {
     if (!active) return;
@@ -329,7 +336,7 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
   return (
     <nav aria-label="Views" className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-border py-2">
       {kinds.map((k, i) => {
-        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "browser" ? k.view === "browser" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : active.kind === "paper" ? k.view === "library" : active.kind === "experiment" ? k.view === "experiments" : k.view === "files");
+        const on = !!active && (active.kind === "panel" ? active.id === k.id : active.kind === "terminal" ? k.view === "terminal" : active.kind === "browser" ? k.view === "browser" : active.kind === "diff" ? k.view === "review" : active.kind === "artifact" ? k.view === "artifacts" : active.kind === "paper" ? k.view === "library" : active.kind === "experiment" ? k.view === "experiments" : active.kind === "chat" ? false : k.view === "files");
         const newBench = i > 0 && kinds[i - 1].workbench.name !== k.workbench.name;
         const label = k.view === "terminal" ? "Terminal" : k.title;
         return (
@@ -401,6 +408,8 @@ function TabBody({ tab }: { tab: Tab }) {
       return <PaperView paper={tab.paper} />;
     case "experiment":
       return <ExperimentPage x={tab.exp} />;
+    case "chat":
+      return <ChatTab key={tab.session} id={tab.session} />;
     case "panel":
       return <ViewBody kind={tab.view} />;
   }

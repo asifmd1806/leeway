@@ -200,8 +200,8 @@ function UnifiedRow({ l, path, lang, ctx, addons, gutter, cols, nowrap, marks }:
         <Num n={l.old} />
         <Num n={l.new} />
         <GutterCell a={a} l={l} ctx={ctx} gutter={gutter} />
-        <td className={cn("review-code pr-3 align-top", nowrap ? "whitespace-pre" : "whitespace-pre-wrap break-all")}>
-          <span className="review-sign inline-block w-[1.4em] select-none text-center">{sign(l.kind)}</span>
+        <td className={cn("review-code pr-3 align-top", nowrap ? "whitespace-pre" : "whitespace-pre-wrap pl-[1.4em] -indent-[1.4em] [overflow-wrap:anywhere]")}>
+          <span className="review-sign inline-block w-[1.4em] select-none indent-0 text-center">{sign(l.kind)}</span>
           <Code l={l} lang={lang} pieces={marks.words.get(l)} />
         </td>
       </tr>
@@ -231,7 +231,7 @@ export function pairLines(lines: DiffLine[]): [DiffLine | null, DiffLine | null]
 }
 
 function SplitRows({ hunk, path, lang, ctx, addons, gutter, cols, nowrap, marks }: Omit<RowProps, "l"> & { hunk: Hunk }) {
-  const wrap = nowrap ? "whitespace-pre" : "whitespace-pre-wrap break-all";
+  const wrap = nowrap ? "whitespace-pre" : "whitespace-pre-wrap [overflow-wrap:anywhere]";
   return (
     <>
       {pairLines(hunk.lines).map(([left, right], i) => {

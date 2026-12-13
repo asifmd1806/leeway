@@ -2,13 +2,14 @@
 // bar: a button that shows or hides the file list, the comparison (the uncommitted changes, all the changes against the
 // base branch, or two sides picked by hand) and three menus: the file list (show it, where it sits, go to a file, find
 // in the changes), the diff (fold or open every file, side by side, word wrap, hide whitespace) and more (refresh,
-// group files by folder, highlight changed words, the repository).
+// group files by folder, highlight changed words, the repository). In a narrow panel the first two menus fold into
+// the third and the pickers take less room.
 //
 // Below the bar, the changed files and the diff. A click on a file shows its diff alone; a double click shows every
 // file's diff one after another, scrolled to that file. Each file is coloured by its kind of change and shows the
 // lines it adds and removes.
 
-import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronUp, Columns2, Ellipsis, Files, FoldVertical, ListTree, Search, UnfoldVertical, X } from "lucide-react";
+import { ArrowLeftRight, ArrowUpDown, ChevronDown, ChevronRight, ChevronUp, Columns2, Ellipsis, Files, FoldVertical, ListTree, Search, UnfoldVertical, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuSub, MenuTrigger } from "@/components/ui/menu";
@@ -53,6 +54,8 @@ const DEFAULTS: Prefs = { showFiles: true, listPos: "auto", wrap: true, group: t
 const PREFS: Kept<Prefs> = { key: "leeway-changes-view", fallback: DEFAULTS, read: objectOf(DEFAULTS) };
 // With the file list on Automatic, it sits beside the diff when the view is at least this wide, and above it otherwise.
 const BESIDE_MIN = 600;
+// Below this width the bar's menus fold into one and the pickers show short labels, so they keep room to be read.
+const TIGHT_MAX = 340;
 
 function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
   const [prefs, setPrefs] = usePersisted(PREFS);
@@ -138,6 +141,7 @@ export function ChangesView() {
   const box = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
+  const [tight, setTight] = useState(false);
 
   useEffect(() => {
     if (!s.ready && !s.loading && !s.error) void startReview();
@@ -154,9 +158,13 @@ export function ChangesView() {
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWide(el.clientWidth >= BESIDE_MIN));
+    const measure = () => {
+      setWide(el.clientWidth >= BESIDE_MIN);
+      setTight(el.clientWidth < TIGHT_MAX);
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setWide(el.clientWidth >= BESIDE_MIN);
+    measure();
     return () => ro.disconnect();
   }, []);
 
@@ -268,6 +276,84 @@ export function ChangesView() {
     />
   );
 
+  // The bar's three menus. Below TIGHT_MAX the first two become submenus of the third, so the picker has room.
+  const fileListItems = (
+    <>
+      <MenuCheck checked={prefs.showFiles} onSelect={() => setPrefs({ showFiles: !prefs.showFiles })}>
+        Show files
+      </MenuCheck>
+      <MenuSub label="File list position">
+        {(["left", "right", "auto"] as ListPos[]).map((p) => (
+          <MenuCheck key={p} checked={prefs.listPos === p} onSelect={() => setPrefs({ listPos: p, showFiles: true })}>
+            {p === "auto" ? "Automatic" : p === "left" ? "Left" : "Right"}
+          </MenuCheck>
+        ))}
+      </MenuSub>
+      <MenuSep />
+      <MenuItem
+        onSelect={() => {
+          focusNext.current = "Go to file";
+          goToFile();
+        }}
+      >
+        Go to file…
+      </MenuItem>
+      <MenuItem
+        onSelect={() => {
+          focusNext.current = "Find in changes";
+          setFinding(true);
+        }}
+      >
+        Find in changes…
+      </MenuItem>
+    </>
+  );
+  const diffItems = (
+    <>
+      <MenuItem onSelect={collapseAll}>
+        <FoldVertical />
+        Collapse all files
+      </MenuItem>
+      <MenuItem onSelect={expandAll}>
+        <UnfoldVertical />
+        Expand all files
+      </MenuItem>
+      <MenuSep />
+      <MenuCheck checked={s.layout === "split"} onSelect={() => setLayout(s.layout === "split" ? "unified" : "split")}>
+        Side by side
+      </MenuCheck>
+      <MenuCheck checked={prefs.wrap} onSelect={() => setPrefs({ wrap: !prefs.wrap })}>
+        Word wrap
+      </MenuCheck>
+      <MenuCheck checked={s.ignoreWhitespace} onSelect={() => setIgnoreWhitespace(!s.ignoreWhitespace)}>
+        Hide whitespace
+      </MenuCheck>
+    </>
+  );
+  const moreItems = (
+    <>
+      <MenuItem onSelect={() => void startReview(s.folder || undefined)}>Refresh</MenuItem>
+      <MenuSep />
+      <MenuCheck checked={prefs.group} onSelect={() => setPrefs({ group: !prefs.group })}>
+        Group files by folder
+      </MenuCheck>
+      <MenuCheck checked={prefs.words} onSelect={() => setPrefs({ words: !prefs.words })}>
+        Highlight changed words
+      </MenuCheck>
+      {usable.length > 1 && (
+        <>
+          <MenuSep />
+          <MenuHeading>Repository</MenuHeading>
+          {usable.map((f) => (
+            <MenuCheck key={f.path} checked={s.folder === f.path} onSelect={() => void startReview(f.path)}>
+              {f.root || f.path}
+            </MenuCheck>
+          ))}
+        </>
+      )}
+    </>
+  );
+
   return (
     <div ref={box} className="flex h-full min-h-0 flex-col bg-bg">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-1.5">
@@ -281,121 +367,73 @@ export function ChangesView() {
           size="sm"
           value={mode}
           onChange={setMode}
-          className="h-[28px] min-w-0 max-w-[240px] flex-1"
+          className="mr-auto h-[28px] min-w-0 max-w-[240px] flex-1"
           options={[
-            { value: "uncommitted", label: "Uncommitted changes", disabled: !!refs && !refs.head },
-            { value: "base", label: `All changes vs ${baseName_}`, disabled: !refs?.default_base },
-            { value: "compare", label: "Compare…" },
+            { value: "uncommitted", label: "Uncommitted changes", short: tight ? "Uncommitted" : undefined, disabled: !!refs && !refs.head },
+            { value: "base", label: `All changes vs ${baseName_}`, short: tight ? `vs ${baseName_}` : undefined, disabled: !refs?.default_base },
+            { value: "compare", label: "Compare…", short: tight ? "Compare" : undefined },
           ]}
         />
-        <span className="flex-1" />
-        <Menu>
-          <Tip label="File list">
-            <MenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="File list">
-                <ListTree />
-              </Button>
-            </MenuTrigger>
-          </Tip>
-          <MenuContent onCloseAutoFocus={leaveFocus}>
-            <MenuCheck checked={prefs.showFiles} onSelect={() => setPrefs({ showFiles: !prefs.showFiles })}>
-              Show files
-            </MenuCheck>
-            <MenuSub label="File list position">
-              {(["left", "right", "auto"] as ListPos[]).map((p) => (
-                <MenuCheck key={p} checked={prefs.listPos === p} onSelect={() => setPrefs({ listPos: p, showFiles: true })}>
-                  {p === "auto" ? "Automatic" : p === "left" ? "Left" : "Right"}
-                </MenuCheck>
-              ))}
-            </MenuSub>
-            <MenuSep />
-            <MenuItem
-              onSelect={() => {
-                focusNext.current = "Go to file";
-                goToFile();
-              }}
-            >
-              Go to file…
-            </MenuItem>
-            <MenuItem
-              onSelect={() => {
-                focusNext.current = "Find in changes";
-                setFinding(true);
-              }}
-            >
-              Find in changes…
-            </MenuItem>
-          </MenuContent>
-        </Menu>
-        <Menu>
-          <Tip label="Diff view">
-            <MenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Diff view">
-                <Columns2 />
-              </Button>
-            </MenuTrigger>
-          </Tip>
-          <MenuContent>
-            <MenuItem onSelect={collapseAll}>
-              <FoldVertical />
-              Collapse all files
-            </MenuItem>
-            <MenuItem onSelect={expandAll}>
-              <UnfoldVertical />
-              Expand all files
-            </MenuItem>
-            <MenuSep />
-            <MenuCheck checked={s.layout === "split"} onSelect={() => setLayout(s.layout === "split" ? "unified" : "split")}>
-              Side by side
-            </MenuCheck>
-            <MenuCheck checked={prefs.wrap} onSelect={() => setPrefs({ wrap: !prefs.wrap })}>
-              Word wrap
-            </MenuCheck>
-            <MenuCheck checked={s.ignoreWhitespace} onSelect={() => setIgnoreWhitespace(!s.ignoreWhitespace)}>
-              Hide whitespace
-            </MenuCheck>
-          </MenuContent>
-        </Menu>
-        <Menu>
-          <Tip label="More settings">
-            <MenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="More settings">
-                <Ellipsis />
-              </Button>
-            </MenuTrigger>
-          </Tip>
-          <MenuContent>
-            <MenuItem onSelect={() => void startReview(s.folder || undefined)}>Refresh</MenuItem>
-            <MenuSep />
-            <MenuCheck checked={prefs.group} onSelect={() => setPrefs({ group: !prefs.group })}>
-              Group files by folder
-            </MenuCheck>
-            <MenuCheck checked={prefs.words} onSelect={() => setPrefs({ words: !prefs.words })}>
-              Highlight changed words
-            </MenuCheck>
-            {usable.length > 1 && (
-              <>
-                <MenuSep />
-                <MenuHeading>Repository</MenuHeading>
-                {usable.map((f) => (
-                  <MenuCheck key={f.path} checked={s.folder === f.path} onSelect={() => void startReview(f.path)}>
-                    {f.root || f.path}
-                  </MenuCheck>
-                ))}
-              </>
-            )}
-          </MenuContent>
-        </Menu>
+        {tight ? (
+          <Menu>
+            <Tip label="More settings">
+              <MenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="More settings">
+                  <Ellipsis />
+                </Button>
+              </MenuTrigger>
+            </Tip>
+            <MenuContent onCloseAutoFocus={leaveFocus}>
+              <MenuSub label="File list">{fileListItems}</MenuSub>
+              <MenuSub label="Diff view">{diffItems}</MenuSub>
+              <MenuSep />
+              {moreItems}
+            </MenuContent>
+          </Menu>
+        ) : (
+          <>
+            <Menu>
+              <Tip label="File list">
+                <MenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="File list">
+                    <ListTree />
+                  </Button>
+                </MenuTrigger>
+              </Tip>
+              <MenuContent onCloseAutoFocus={leaveFocus}>{fileListItems}</MenuContent>
+            </Menu>
+            <Menu>
+              <Tip label="Diff view">
+                <MenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="Diff view">
+                    <Columns2 />
+                  </Button>
+                </MenuTrigger>
+              </Tip>
+              <MenuContent>{diffItems}</MenuContent>
+            </Menu>
+            <Menu>
+              <Tip label="More settings">
+                <MenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="More settings">
+                    <Ellipsis />
+                  </Button>
+                </MenuTrigger>
+              </Tip>
+              <MenuContent>{moreItems}</MenuContent>
+            </Menu>
+          </>
+        )}
       </div>
       {mode === "compare" && refs && (
-        <div className="flex shrink-0 items-end gap-1 border-b border-border px-2 pb-2 pt-1.5">
-          <RefPicker narrow label="From" value={s.base} refs={refs} history={history} onChange={(base) => pickSide({ base })} />
+        <div className={cn("shrink-0 gap-1 border-b border-border px-2 pb-2 pt-1.5", tight ? "grid grid-cols-[minmax(0,1fr)_auto] items-center" : "flex items-end")}>
+          <RefPicker narrow inline={tight} label="From" value={s.base} refs={refs} history={history} onChange={(base) => pickSide({ base })} />
           <Tip label="Swap">
-            <Button variant="ghost" size="icon" aria-label="Swap from and to" disabled={s.target === WORKTREE} onClick={() => pickSide({ base: s.target, target: s.base })}>
-              <ArrowLeftRight />
+            <Button variant="ghost" size="icon" aria-label="Swap from and to" disabled={s.target === WORKTREE} onClick={() => pickSide({ base: s.target, target: s.base })} className={cn(tight && "row-span-2")}>
+              {tight ? <ArrowUpDown /> : <ArrowLeftRight />}
             </Button>
           </Tip>
-          <RefPicker narrow label="To" value={s.target} refs={refs} history={history} local={{ changed: refs.changed || 0 }} onChange={(target) => pickSide({ target })} />
+          <RefPicker narrow inline={tight} label="To" value={s.target} refs={refs} history={history} local={{ changed: refs.changed || 0 }} onChange={(target) => pickSide({ target })} />
         </div>
       )}
       {finding && (

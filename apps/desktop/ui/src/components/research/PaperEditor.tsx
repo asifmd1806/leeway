@@ -1,5 +1,5 @@
 // The Research workbench's paper editor (store/paper.ts): a LaTeX file opened in a Research session. The bar's
-// Source, Split and Preview, the build line and Build sit in the file's own header (PaperBar); the body is the source
+// Source, Split and Preview, the build line and Build sit in a row under the file's header (PaperBar); the body is the source
 // with the build's errors and warnings under it, and the built PDF beside it (PaperBody).
 import { useEffect, useState } from "react";
 import { PdfView } from "@/components/pdf/PdfView";
@@ -50,10 +50,13 @@ export function PaperBar({ doc }: { doc: Doc }) {
           </button>
         ))}
       </div>
-      {line && <span className={cn("shrink-0 truncate text-[11.5px]", bad ? "font-medium text-text" : "text-text-3")}>{line}</span>}
+      <span className={cn("min-w-0 flex-1 truncate text-[11.5px]", bad ? "font-medium text-text" : "text-text-3")} title={line || undefined}>
+        {line}
+      </span>
       <Button
         size="sm"
         variant="outline"
+        className="shrink-0"
         disabled={building}
         onClick={async () => {
           await save(doc.key);

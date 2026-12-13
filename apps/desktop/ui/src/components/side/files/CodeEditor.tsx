@@ -310,6 +310,23 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label, com
   for (let i = first; i < last; i++) shown.push(i);
   const font = { fontSize: size, lineHeight: `${lh}px`, tabSize: 4, fontVariantLigatures: "none" } as const;
 
+  // Where the list goes: under the caret's line, or over it when there's no room below, and always inside the part of
+  // the editor that shows (an editor scrolled sideways keeps it in view, and a narrow one makes it narrower).
+  const offerBox = (o: Completion) => {
+    const box = scroller.current;
+    const shownWidth = box ? box.clientWidth - gutter : 420;
+    const scrolled = box?.scrollLeft || 0;
+    const w = Math.max(200, Math.min(420, shownWidth - 8));
+    const caret = PAD + cols(value.slice(value.lastIndexOf("\n", o.from - 1) + 1, o.from)) * cw - 8;
+    const left = Math.max(scrolled + 4, Math.min(caret, scrolled + shownWidth - w - 4));
+    const line = value.slice(0, o.from).split("\n").length; // 1-based
+    const tall = o.items.length * 44 + (o.title ? 28 : 0) + 12;
+    const below = PAD + line * lh + 2;
+    const above = PAD + (line - 1) * lh - tall - 2;
+    const top = below + tall > view.top + view.height && above >= view.top ? above : below;
+    return { top, left, width: w };
+  };
+
   return (
     <div
       ref={scroller}
@@ -371,7 +388,7 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label, com
             className="editor-input absolute inset-0 m-0 block resize-none overflow-hidden whitespace-pre border-0 bg-transparent outline-none"
             style={{ font: "inherit", ...font, padding: PAD, width: "100%", height: "100%" }}
           />
-          {offer && <Offer offer={offer} top={PAD + (value.slice(0, offer.from).split("\n").length) * lh + 2} left={PAD + cols(value.slice(value.lastIndexOf("\n", offer.from - 1) + 1, offer.from)) * cw} onTake={take} />}
+          {offer && <Offer offer={offer} {...offerBox(offer)} onTake={take} />}
         </div>
       </div>
     </div>
@@ -379,13 +396,13 @@ export function CodeEditor({ path, value, onChange, onSave, readOnly, label, com
 }
 
 // What `complete` offers, under the caret. Pressing an item puts it in (the textarea keeps the focus).
-function Offer({ offer, top, left, onTake }: { offer: Completion & { pick: number }; top: number; left: number; onTake: (v: string) => void }) {
+function Offer({ offer, top, left, width, onTake }: { offer: Completion & { pick: number }; top: number; left: number; width: number; onTake: (v: string) => void }) {
   return (
     <div
       role="listbox"
       aria-label={offer.title || "Suggestions"}
-      className="absolute z-[3] w-[min(420px,80vw)] overflow-hidden rounded-md border border-border-strong bg-bg p-[5px] font-ui text-[12.5px] shadow-pop"
-      style={{ top, left: Math.max(0, left - 8) }}
+      className="absolute z-[3] overflow-hidden rounded-md border border-border-strong bg-bg p-[5px] font-ui text-[12.5px] shadow-pop"
+      style={{ top, left, width }}
       onMouseDown={(e) => e.preventDefault()}
     >
       {offer.title && <div className="px-2.5 pt-2 pb-1 text-[10.5px] font-semibold tracking-wide text-text-3 uppercase">{offer.title}</div>}

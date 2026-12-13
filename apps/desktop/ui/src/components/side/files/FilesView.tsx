@@ -353,7 +353,6 @@ export function FileView({ doc }: { doc: Doc }) {
             </Button>
           </Tip>
         )}
-        {paper && <PaperBar doc={doc} />}
         {media === "image" && (
           <Tip label={fit ? "Actual size" : "Fit"}>
             <Button variant="ghost" size="act" aria-label={fit ? "Show at actual size" : "Fit to the panel"} onClick={() => setFit(!fit)}>
@@ -377,6 +376,12 @@ export function FileView({ doc }: { doc: Doc }) {
         {local && folder && <OpenFolderButton path={folder} label="Open the folder it's in" />}
         <WidenButton />
       </div>
+      {/* A paper's own row, so the file's header keeps its name and buttons in a narrow panel. */}
+      {paper && (
+        <div className="flex min-h-[34px] items-center gap-2 border-b border-border px-2 py-1">
+          <PaperBar doc={doc} />
+        </div>
+      )}
       {doc.changedOnDisk && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-1.5 text-[12px] text-text-2">
           <span className="min-w-0 flex-1">This file changed on disk while you were editing it.</span>

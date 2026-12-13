@@ -1,5 +1,5 @@
 import { ArrowUp, AtSign, ChevronDown, Laptop, Plus, Server, Square, SquareSlash } from "lucide-react";
-import { asPerm, PERMS, permOf, type Perm } from "@/lib/permissions";
+import { asPerm, PERMS, permName, permOf, SCHEDULE_PERMS, type Perm } from "@/lib/permissions";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
@@ -182,31 +182,35 @@ function RunsOn({ side }: { side?: SideBox }) {
 }
 
 // The open session's permission mode: Auto-approve, Approve all or Ask. It changes this session only, from its next tool call; new
-// sessions follow Settings > Session > Permissions.
+// sessions follow Settings > Session > Permissions. A bot's chat and threads list only the bot's two choices, by its own names.
 function PermissionPicker({ side }: { side?: SideBox }) {
   const worker = useApp((s) => s.worker);
   const mainValue = useApp((s) => s.perm);
   const value = side ? side.perm : mainValue;
+  const mainProject = useApp((s) => s.projectId);
+  const project = side ? side.project : mainProject;
+  const bot = useApp((s) => !!project && s.bots.some((b) => b.id === project));
   const mode = permOf(value);
+  const title = permName(mode.value, bot, true);
   if (!worker && !side) return null;
   return (
     <DropdownMenu.Root>
-      <Tip side="top" label={`Permissions for this session: ${mode.title}`}>
+      <Tip side="top" label={`Permissions for this session: ${title}`}>
         <DropdownMenu.Trigger asChild>
           <button
             type="button"
-            aria-label={`Permissions: ${mode.title}`}
+            aria-label={`Permissions: ${title}`}
             className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-sm px-[9px] py-[5px] text-[12.5px] text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text disabled:opacity-60 [&_svg]:size-3.5 [&_svg]:shrink-0"
           >
-            <span className="truncate">{mode.label}</span>
+            <span className="truncate">{permName(mode.value, bot)}</span>
             <ChevronDown className="!size-3 text-text-3" />
           </button>
         </DropdownMenu.Trigger>
       </Tip>
-      <MenuContent align="end" className="w-[320px]">
+      <MenuContent align="end" className={bot ? "w-[270px]" : "w-[320px]"}>
         <MenuHeading>Permissions for this session</MenuHeading>
         <DropdownMenu.RadioGroup value={value} onValueChange={(v) => (side ? side.setPerm(asPerm(v)) : void setPermission(asPerm(v)))}>
-          {PERMS.map((m) => (
+          {(bot ? SCHEDULE_PERMS : PERMS).map((m) => (
             <DropdownMenu.RadioItem
               key={m.value}
               value={m.value}
@@ -214,20 +218,24 @@ function PermissionPicker({ side }: { side?: SideBox }) {
             >
               <m.icon />
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-[450] group-data-[state=checked]:font-semibold">{m.title}</span>
-                <span className="text-[12px] leading-snug text-text-3">{m.help}</span>
+                <span className="font-[450] group-data-[state=checked]:font-semibold">{permName(m.value, bot, true)}</span>
+                {bot ? null : <span className="text-[12px] leading-snug text-text-3">{m.help}</span>}
               </span>
               <DropdownMenu.ItemIndicator className="absolute right-2.5 top-[13px] size-1.5 rounded-full bg-text" />
             </DropdownMenu.RadioItem>
           ))}
         </DropdownMenu.RadioGroup>
-        <MenuSep />
-        <DropdownMenu.Item
-          className="cursor-pointer select-none rounded-sm px-2.5 py-[7px] text-[12.5px] text-text-2 outline-none data-[highlighted]:bg-surface-2"
-          onSelect={() => void openSettings("session")}
-        >
-          Default for new sessions…
-        </DropdownMenu.Item>
+        {bot ? null : (
+          <>
+            <MenuSep />
+            <DropdownMenu.Item
+              className="cursor-pointer select-none rounded-sm px-2.5 py-[7px] text-[12.5px] text-text-2 outline-none data-[highlighted]:bg-surface-2"
+              onSelect={() => void openSettings("session")}
+            >
+              Default for new sessions…
+            </DropdownMenu.Item>
+          </>
+        )}
       </MenuContent>
     </DropdownMenu.Root>
   );

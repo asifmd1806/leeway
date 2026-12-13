@@ -31,6 +31,13 @@ export const PERMS: { value: Perm; label: string; title: string; help: string; s
   },
 ];
 
+// In a bot's chat and threads, the two modes a bot's Permissions setting maps to go by that setting's names.
+const BOT_NAMES: Partial<Record<Perm, string>> = { auto: "Allow safe, ask otherwise", bypass: "Always allow" };
+export const permName = (p: Perm, bot: boolean, full = false) => {
+  const m = permOf(p);
+  return (bot && BOT_NAMES[p]) || (full ? m.title : m.label);
+};
+
 export const SCHEDULE_PERMS = PERMS.filter((p) => p.value !== "ask");
 
 export const asPerm = (v: unknown): Perm => (v === "bypass" || v === "ask" ? v : "auto");

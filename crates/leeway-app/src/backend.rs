@@ -331,6 +331,8 @@ pub struct BotRow {
     pub purpose: String,
     /// The bot's one chat, once made.
     pub chat: Option<String>,
+    /// The suggested routines the person dismissed, by the key the window gives each.
+    pub dismissed: Vec<String>,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -1212,6 +1214,10 @@ impl Backend {
         let p = self.with_projects(|s| s.remove(id))?;
         if p.is_bot() {
             bot::forget(&p);
+            // Its routines go with it.
+            if Schedules::update(&sched::default_path(), |all| Ok(all.remove_bot(&p.id))).unwrap_or(0) > 0 {
+                (self.sink)(json!({"kind": "schedules"}));
+            }
         }
         crate::browsers::forget_project(id);
         Ok(())
@@ -1224,7 +1230,7 @@ impl Backend {
             .into_iter()
             .map(|row| {
                 let b = bot::Bot::load(&row.project).unwrap_or_default();
-                BotRow { row, picture: b.picture, purpose: b.purpose, chat: b.chat }
+                BotRow { row, picture: b.picture, purpose: b.purpose, chat: b.chat, dismissed: b.dismissed }
             })
             .collect()
     }
@@ -1291,6 +1297,25 @@ impl Backend {
     }
 
     /// Take a bot off the list. Its home folder, memory and chats stay.
+    /// The person dismissed a routine the bot suggested in its chat: remember it by `key`, so the suggestion stays
+    /// dismissed.
+    pub fn dismiss_suggestion(&self, id: &str, key: &str) -> Res<BotRow> {
+        let key: String = key.trim().chars().take(80).collect();
+        if key.is_empty() {
+            return Err("dismiss needs the suggestion's key".into());
+        }
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = bot::find(&store, id).map_err(err)?.clone();
+        let mut b = bot::Bot::load(&p).map_err(err)?;
+        if !b.dismissed.contains(&key) {
+            b.dismissed.push(key);
+            let cut = b.dismissed.len().saturating_sub(100);
+            b.dismissed.drain(..cut);
+            b.save(&p).map_err(err)?;
+        }
+        self.get_bot(&p.id)
+    }
+
     pub fn remove_bot(&self, id: &str) -> Res<()> {
         let p = {
             let store = Projects::load(&project::default_path()).map_err(err)?;
@@ -3570,6 +3595,11 @@ impl Backend {
             id: String,
         }
         #[derive(Deserialize)]
+        struct BotDismiss {
+            id: String,
+            key: String,
+        }
+        #[derive(Deserialize)]
         struct Ids {
             ids: Vec<String>,
             #[serde(default)]
@@ -3851,6 +3881,10 @@ impl Backend {
             "create_bot" => out(self.create_bot(arg(&args)?)?),
             "remove_bot" => out(self.remove_bot(&arg::<Id>(&args)?.id)?),
             "bot_chat" => out(self.bot_chat(&arg::<Id>(&args)?.id)?),
+            "bot_dismiss" => {
+                let a: BotDismiss = arg(&args)?;
+                out(self.dismiss_suggestion(&a.id, &a.key)?)
+            }
             "project_network" => out(self.project_network(&arg::<Id>(&args)?.id)?),
             "browse_folder" => {
                 let a: Browse = arg(&args)?;
@@ -4292,6 +4326,7 @@ impl Backend {
             .get_or_init(|| {
                 let s = Scheduler::new(self.registry.clone(), self.sink.clone(), kind);
                 s.reach_hosts(crate::host_runs::HostRuns::new(self.hosts.clone(), self.on_host.clone()));
+                s.wake_through(self.pool.thread_host());
                 s
             })
             .clone()

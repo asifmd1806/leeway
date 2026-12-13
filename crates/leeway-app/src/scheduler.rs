@@ -15,6 +15,11 @@
 //! A run of a project on an SSH host happens on that host, through its relay (see [`crate::host_runs`]): the
 //! schedule and its runs stay here, the session there.
 //!
+//! A run of a bot's routine is a thread of the bot's chat (see [`leeway_core::thread::adopt`]): its last reply goes to
+//! the chat as a report, which wakes the chat in this program when it has a [`ThreadHost`] (see
+//! [`Scheduler::wake_through`]), or waits in the chat's inbox for its next turn otherwise. A routine pauses after
+//! [`schedules::PAUSE_AFTER_FAILURES`] failed runs in a row, and the chat is told.
+//!
 //! A run follows its schedule's permission mode through a [`RunGate`]. In Auto-approve, a tool call the model's
 //! check finds risky waits, recorded on the run in `schedules.json`, until the person allows or declines it in the
 //! app (any window, whichever program runs it); then the run carries on.
@@ -27,6 +32,7 @@ use leeway_core::item::Item;
 use leeway_core::permission::{Gate, Mode};
 use leeway_core::project::{self, Project, Projects};
 use leeway_core::session::{Meta, Session};
+use leeway_core::thread::{self, ThreadHost};
 use leeway_core::title::TitleSource;
 use leeway_core::util::now;
 use leeway_core::{Agent, Config};
@@ -55,6 +61,8 @@ pub struct Scheduler {
     last_beat: Mutex<f64>,
     /// How runs of projects on SSH hosts reach them: the app's connections, or this program's own.
     host_runs: std::sync::OnceLock<Arc<HostRuns>>,
+    /// What wakes a bot's chat when one of its routine runs reports: the app's sessions.
+    threads: std::sync::OnceLock<Arc<dyn ThreadHost>>,
 }
 
 /// A run claimed in the file, to start.
@@ -90,12 +98,19 @@ impl Scheduler {
             looping: AtomicBool::new(false),
             last_beat: Mutex::new(0.0),
             host_runs: std::sync::OnceLock::new(),
+            threads: std::sync::OnceLock::new(),
         })
     }
 
     /// Reach SSH hosts through `runs` (the app's connections). Without this, a run on a host makes its own.
     pub fn reach_hosts(&self, runs: Arc<HostRuns>) {
         let _ = self.host_runs.set(runs);
+    }
+
+    /// Wake bots' chats through `host` (the app's sessions) when their routine runs report. Without it, a report
+    /// waits for the chat's next turn.
+    pub fn wake_through(&self, host: Arc<dyn ThreadHost>) {
+        let _ = self.threads.set(host);
     }
 
     pub(crate) fn path(&self) -> &std::path::Path {
@@ -425,8 +440,9 @@ impl Scheduler {
 
     fn finish(&self, schedule: &str, run: &str, status: &str, summary: Option<String>, cost: Option<f64>) {
         let short = summary.map(|s| shorten(&s, 400));
-        let _ = Schedules::update(&self.path, |all| {
-            if let Some(r) = all.schedules.iter_mut().find(|s| s.id == schedule).and_then(|s| s.run_mut(run)) {
+        let paused = Schedules::update(&self.path, |all| {
+            let Some(s) = all.schedules.iter_mut().find(|s| s.id == schedule) else { return Ok(None) };
+            if let Some(r) = s.run_mut(run) {
                 r.status = status.into();
                 r.finished = Some(now());
                 r.summary = short.clone();
@@ -435,16 +451,63 @@ impl Scheduler {
                 r.waiting = None;
                 r.answer = None;
             }
-            Ok(())
-        });
+            // A routine that keeps failing stops until the person turns it back on.
+            if s.bot.is_some() && !s.paused && status == "failed" && s.failed_in_a_row() >= schedules::PAUSE_AFTER_FAILURES {
+                s.paused = true;
+                s.next_run = None;
+                s.updated = now();
+                let session = s.runs.iter().rev().find(|r| r.id == run).and_then(|r| r.session.clone());
+                return Ok(Some((s.clone(), session)));
+            }
+            Ok(None)
+        })
+        .ok()
+        .flatten();
+        if let Some((s, session)) = paused {
+            self.tell_bot_paused(&s, session, short.as_deref());
+        }
         self.tell(json!({"kind": "schedules", "schedule": schedule, "status": status}));
+    }
+
+    /// Tell a routine's bot, in its chat, that the routine paused after failing again and again.
+    fn tell_bot_paused(&self, s: &Schedule, session: Option<String>, last: Option<&str>) {
+        let Some((chat_dir, chat)) = s.bot.as_deref().and_then(bot_chat) else { return };
+        let text = format!(
+            "The routine \"{}\" failed {} times in a row, so it is paused and won't run until the person turns it back \
+             on. The last run ended: {}\nTell the person in a line or two, and offer to fix the routine.",
+            s.name,
+            schedules::PAUSE_AFTER_FAILURES,
+            last.unwrap_or("with an error.")
+        );
+        let d = thread::Delivery {
+            t: now(),
+            thread: session.unwrap_or_else(|| s.id.clone()),
+            title: s.name.clone(),
+            kind: "report".into(),
+            state: "failed".into(),
+            text,
+        };
+        if thread::deliver(&chat_dir, &d).is_ok() {
+            if let Some(host) = self.threads.get() {
+                host.wake(&chat.session_id);
+            }
+        }
     }
 
     /// The run's session and agent, the message it starts with, and its permission gate.
     fn prepare(&self, c: &Claim) -> anyhow::Result<(Agent, String, Arc<RunGate>)> {
         let s = &c.schedule;
-        let (config, dir) = run_config(&self.registry, s)?;
+        let (mut config, dir) = run_config(&self.registry, s)?;
+        // A routine's run is a thread of its bot's chat, when the chat is there (a bot made with the CLI has none
+        // until the app first opens it): then it reports to the chat, and starts no threads of its own.
+        let chat = s.bot.as_deref().and_then(bot_chat);
+        if chat.is_some() {
+            config.threads = false;
+        }
         let mut registry = (self.registry)(&config, &dir, Use::Session)?;
+        if let (Some(_), Some(host)) = (&chat, self.threads.get()) {
+            registry.set_thread_host(host.clone());
+        }
         let gate = Arc::new(RunGate {
             mode: s.permissions.mode(),
             path: self.path.clone(),
@@ -463,10 +526,13 @@ impl Scheduler {
             session.save_meta(&Meta {
                 project: s.project.clone(),
                 schedule: Some(s.id.clone()),
-                title: Some(title),
+                title: Some(title.clone()),
                 title_by: TitleSource::Person,
                 ..session.load_meta()?
             })?;
+            if let Some((chat_dir, chat)) = &chat {
+                thread::adopt(chat_dir, chat, &session, &title, TitleSource::Person)?;
+            }
             let mut agent = Agent::new(config, session, registry)?;
             // Scheduled runs keep to the spend limits too, and their spending counts toward the day's.
             agent.set_spend_book(leeway_core::spend::SpendBook::default_book());
@@ -600,6 +666,16 @@ pub fn stop(path: &std::path::Path, schedule: &str, run: &str) -> anyhow::Result
     })
 }
 
+/// Bot `bot`'s chat, when it has one: its folder and meta.
+fn bot_chat(bot: &str) -> Option<(PathBuf, Meta)> {
+    let store = Projects::load(&project::default_path()).ok()?;
+    let p = store.find(bot).ok()?;
+    let id = leeway_core::bot::Bot::load(p).ok()?.chat?;
+    let dir = Session::root().join(&id);
+    let meta = Session::open(&dir).ok()?.load_meta().ok()?;
+    Some((dir, meta))
+}
+
 /// The project of `s`, when its working folder is on an SSH host.
 fn project_on_host(s: &Schedule) -> Option<Project> {
     let id = s.project.as_deref()?;
@@ -644,6 +720,19 @@ pub fn run_config(registry: &BaseRegistry, s: &Schedule) -> anyhow::Result<(Conf
 
 /// The message a run starts with: a line on what this is, then the schedule's instructions.
 pub fn prompt_for(s: &Schedule, trigger: &str, due: f64) -> String {
+    if s.bot.is_some() {
+        let why = match trigger {
+            "manual" => "started by hand".to_string(),
+            _ => format!("it runs {}", s.when.describe()),
+        };
+        return format!(
+            "[Routine \"{}\", {}: {why}. Nobody is watching this run, so don't wait for answers: do the work, then end \
+             with a short report for the bot's chat: what you found, and whether anything needs the person.]\n\n{}",
+            s.name,
+            local_label(due, &s.tz()),
+            s.instructions
+        );
+    }
     let why = match trigger {
         "manual" => "started by hand with Run now".to_string(),
         _ => format!("it runs {}", s.when.describe()),
@@ -800,6 +889,7 @@ mod tests {
             description: String::new(),
             instructions: "Sort the issues.".into(),
             project: None,
+            bot: None,
             model: None,
             when: Recurrence::Daily { times: vec!["09:00".into()] },
             timezone: "UTC".into(),

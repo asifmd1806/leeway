@@ -92,13 +92,14 @@ export function ScheduleDialog() {
   const dlg = useKept(live);
   const close = () => useSched.setState({ dialog: null });
   const s = dlg?.schedule || null;
+  const bot = dlg?.bot || null;
   const [step, setStep] = useState<Step>(1);
   useEffect(() => setStep(1), [dlg]);
   return (
     <Dialog
       open={!!live}
       onClose={close}
-      title={s ? `Edit ${s.name}` : "New scheduled session"}
+      title={s ? `Edit ${s.name}` : bot ? "New routine" : "New scheduled session"}
       className="w-[min(600px,calc(100vw-32px))]"
       footer={
         step === 1 ? (
@@ -115,13 +116,13 @@ export function ScheduleDialog() {
             </Button>
             <Button onClick={close}>Cancel</Button>
             <Button variant="primary" type="submit" form="schedule-form">
-              {s ? "Save" : "Create schedule"}
+              {s ? "Save" : bot ? "Add routine" : "Create schedule"}
             </Button>
           </>
         )
       }
     >
-      {dlg && <ScheduleForm key={s?.id || "new"} schedule={s} project={dlg.project} step={step} setStep={setStep} onDone={close} />}
+      {dlg && <ScheduleForm key={s?.id || "new"} schedule={s} project={dlg.project} bot={bot} step={step} setStep={setStep} onDone={close} />}
     </Dialog>
   );
 }
@@ -170,12 +171,15 @@ const Field = ({ label, hint, children, htmlFor }: { label: string; hint?: React
 function ScheduleForm({
   schedule: s,
   project,
+  bot,
   step,
   setStep,
   onDone,
 }: {
   schedule: Schedule | null;
   project?: string | null;
+  /** A routine of this bot: only its title, instructions and cadence; it runs in the bot, as the bot allows. */
+  bot: string | null;
   step: Step;
   setStep: (s: Step) => void;
   onDone: () => void;
@@ -232,22 +236,24 @@ function ScheduleForm({
       return;
     }
     setError(null);
-    const draft = {
-      name: f.name,
-      description: f.description,
-      instructions: f.instructions,
-      project: f.project,
-      model: f.model,
-      when,
-      permissions: { mode: f.mode },
-    };
+    const draft = bot
+      ? { name: f.name, instructions: f.instructions, when, ...(s ? {} : { bot }) }
+      : {
+          name: f.name,
+          description: f.description,
+          instructions: f.instructions,
+          project: f.project,
+          model: f.model,
+          when,
+          permissions: { mode: f.mode },
+        };
     try {
       const row = s ? await sched<Schedule>("edit", { key: s.id, draft }) : await sched<Schedule>("create", { draft });
       onDone();
       await refreshSchedules();
       const first = nextLabel(row);
-      toast(s ? `Saved ${row.name}.` : `Created ${row.name}${first ? `. Its first run is ${first}` : ""}.`);
-      showPage({ kind: "schedule", id: row.id });
+      toast(s ? `Saved ${row.name}.` : `${bot ? "Added" : "Created"} ${row.name}${first ? `. Its first run is ${first}` : ""}.`);
+      if (!bot) showPage({ kind: "schedule", id: row.id });
     } catch (e) {
       setError(String(e).replace(/^Error: /, ""));
     }
@@ -277,20 +283,24 @@ function ScheduleForm({
       {step === 1 ? (
         <div key="task" style={slide.style} className={cn("flex min-h-[544px] flex-col gap-4", slide.className)}>
           <Field label="Title" htmlFor="sch-name">
-            <input id="sch-name" className="field" maxLength={100} placeholder="Morning triage" autoComplete="off" autoFocus value={f.name} onChange={(e) => put("name", e.target.value)} />
+            <input id="sch-name" className="field" maxLength={100} placeholder={bot ? "Monday competitor summary" : "Morning triage"} autoComplete="off" autoFocus value={f.name} onChange={(e) => put("name", e.target.value)} />
           </Field>
-          <Field label="Description" htmlFor="sch-desc" hint="A line on what it's for, shown in the list.">
-            <input id="sch-desc" className="field" maxLength={300} placeholder="Sorts new issues and flags the urgent ones" value={f.description} onChange={(e) => put("description", e.target.value)} />
-          </Field>
+          {!bot && (
+            <Field label="Description" htmlFor="sch-desc" hint="A line on what it's for, shown in the list.">
+              <input id="sch-desc" className="field" maxLength={300} placeholder="Sorts new issues and flags the urgent ones" value={f.description} onChange={(e) => put("description", e.target.value)} />
+            </Field>
+          )}
           <Field label="Instructions" htmlFor="sch-ins" hint="The message each run starts with.">
             <textarea
               id="sch-ins"
-              className="field min-h-[104px] resize-y font-code text-[12.5px]"
+              className={cn("field resize-y font-code text-[12.5px]", bot ? "min-h-[200px]" : "min-h-[104px]")}
               placeholder="Look at the issues opened since yesterday, label each one, and list the urgent ones."
               value={f.instructions}
               onChange={(e) => put("instructions", e.target.value)}
             />
           </Field>
+          {!bot && (
+            <>
           <div className="grid grid-cols-2 gap-x-3 gap-y-4 max-[560px]:grid-cols-1">
             <Field label="Project" htmlFor="sch-project">
               <Select
@@ -312,6 +322,8 @@ function ScheduleForm({
               options={SCHEDULE_PERMS.map((p) => ({ value: p.value as SchedulePermissions["mode"], label: p.title }))}
             />
           </Field>
+            </>
+          )}
         </div>
       ) : (
         // As tall as the task step, so the dialog keeps its size and an open list has room above the buttons.

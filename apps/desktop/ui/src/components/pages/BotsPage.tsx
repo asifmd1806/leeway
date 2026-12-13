@@ -7,7 +7,7 @@ import { Tip } from "@/components/ui/tip";
 import { ago, folderLabel, plural } from "@/lib/format";
 import { invoke } from "@/lib/transport";
 import type { Bot, Catalog } from "@/lib/types";
-import { openBot, removeBot, useApp } from "@/store/app";
+import { openBot, removeBot, showPage, useApp } from "@/store/app";
 import { PageHead, PageWrap, SearchBox } from "./common";
 
 export const openBotDialog = () => useApp.setState({ botDialog: true });
@@ -23,7 +23,7 @@ function useWorkbenchTitles() {
   return titles;
 }
 
-// Every bot, as cards: what it's for, where it runs and its workbench. A card opens the bot's chat.
+// Every bot, as cards: what it's for, where it runs and its workbench. A card opens the bot's page.
 export function BotsPage() {
   const bots = useApp((s) => s.bots);
   const titles = useWorkbenchTitles();
@@ -63,7 +63,7 @@ export function BotsPage() {
 }
 
 function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
-  const open = () => void openBot(b.id);
+  const open = () => showPage({ kind: "bot", id: b.id });
   return (
     <div
       role="link"

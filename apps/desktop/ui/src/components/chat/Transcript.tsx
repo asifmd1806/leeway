@@ -1,4 +1,4 @@
-import { ChevronRight, CornerDownRight, Split } from "lucide-react";
+import { ChevronRight, CornerDownRight, Repeat, Split } from "lucide-react";
 import { threadState } from "@/components/shell/Threads";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Mark } from "@/components/shell/Mark";
@@ -10,6 +10,7 @@ import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, MarkdownFiles, PlainText, type MdFiles } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
 import { answerApproval, editInFork, editInPlace, resume, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
+import { addSuggested, describeWhen, dismissSuggested, routineKey, useSched, type Suggested } from "@/store/schedules";
 import { useThreads } from "@/store/threads";
 import { openMediaTab } from "@/store/workbench";
 import { toast } from "@/store/toast";
@@ -30,7 +31,7 @@ function layout(items: Item[], detail: Detail, goal: Item | null): Block[] {
     // The artifact tools and update_plan have their own places (the Artifacts list, the plan card); the chat shows
     // them only in Verbose (or while one waits on the person).
     if (it.kind === "tool" && detail !== "verbose" && QUIET_TOOLS.has(it.name) && !it.waiting) continue;
-    if (it.kind === "tool" && detail !== "verbose" && it.name !== START_THREAD) {
+    if (it.kind === "tool" && detail !== "verbose" && !OWN_CARD.has(it.name)) {
       const last = out[out.length - 1];
       if (last?.kind === "group") last.tools.push(it);
       else out.push({ kind: "group", id: it.id, tools: [it] });
@@ -297,11 +298,58 @@ function Message({ item, detail, reply, number }: { item: Item; detail: Detail; 
     case "reasoning":
       return <Reasoning item={item} />;
     case "tool":
-      return item.name === START_THREAD ? <ThreadStarted tool={item} detail={detail} /> : <ToolCard tool={item} detail={detail} />;
+      if (item.name === START_THREAD) return <ThreadStarted tool={item} detail={detail} />;
+      if (item.name === SUGGEST_ROUTINE) return <SuggestedRoutine tool={item} detail={detail} />;
+      return <ToolCard tool={item} detail={detail} />;
   }
 }
 
 const START_THREAD = "start_thread";
+const SUGGEST_ROUTINE = "suggest_routine";
+// Tool calls drawn as their own card, never folded into a row of calls.
+const OWN_CARD = new Set([START_THREAD, SUGGEST_ROUTINE]);
+
+// A bot suggested a routine: the person adds it or dismisses it. Nothing runs until they press Add.
+function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) {
+  const bot = useApp((s) => s.bots.find((b) => b.id === s.projectId));
+  const routines = useSched((s) => s.list);
+  const r = tool.args as Suggested | null;
+  const when = useMemo(() => {
+    try {
+      return r?.when ? describeWhen(r.when) : "";
+    } catch {
+      return "";
+    }
+  }, [r]);
+  if (!bot || !tool.ok || !r?.name || !when) return <ToolCard tool={tool} detail={detail} />;
+  const added = routines.some((s) => s.bot === bot.id && s.name.toLowerCase() === r.name.toLowerCase());
+  const dismissed = !added && bot.dismissed.includes(routineKey(r));
+  return (
+    <div className="overflow-hidden rounded-md border border-border font-ui">
+      <div className="flex items-center gap-2 border-b border-border bg-surface px-3 py-2 text-[13px]">
+        <Repeat className="size-3.5 shrink-0 text-text-3" />
+        <span className="shrink-0 text-text-3">Suggested routine</span>
+        <span className="min-w-0 truncate font-semibold">{r.name}</span>
+        <span className="ml-auto shrink-0 text-[11.5px] text-text-3">{added ? "Added" : dismissed ? "Dismissed" : when}</span>
+      </div>
+      {!dismissed && (
+        <div className="px-3.5 py-2.5">
+          <div className="line-clamp-4 whitespace-pre-wrap text-[13px] text-text-2 [overflow-wrap:anywhere]">{r.instructions}</div>
+          {!added && (
+            <div className="mt-2.5 flex justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={() => void dismissSuggested(bot.id, r)}>
+                Dismiss
+              </Button>
+              <Button size="sm" onClick={() => void addSuggested(bot.id, r)}>
+                Add
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // In a thread, a message from the session that started it: the task, or more work.
 function FromParent({ text }: { text: string }) {

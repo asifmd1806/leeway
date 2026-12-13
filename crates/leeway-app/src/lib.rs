@@ -30,6 +30,7 @@ pub mod relay;
 pub mod remote;
 pub mod reveal;
 pub mod review;
+pub mod routines;
 pub mod scheduler;
 pub mod schedules;
 pub mod secrets;

@@ -19,6 +19,9 @@ Times are on the computer's own clock, and follow it through daylight-saving cha
 
 The schedules are kept in `~/.leeway/schedules.json`, with the last 100 runs of each.
 
+A schedule can also belong to a bot, as one of its [routines](bots.md#routines): it runs in the bot, as a thread of
+its chat, and reports there.
+
 ## What runs them
 
 Schedules run while something that runs them is open: the desktop app, `leeway serve`, or `leeway scheduler run`.

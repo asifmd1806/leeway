@@ -23,6 +23,10 @@
 //! }]}
 //! ```
 //!
+//! A **routine** is a schedule that belongs to a bot (`"bot": ID`, the bot's project id): it runs in the bot's project,
+//! each run is a thread of the bot's chat that reports there, and it pauses after [`PAUSE_AFTER_FAILURES`] failed runs
+//! in a row (see [`crate::scheduler`]).
+//!
 //! Every process that runs schedules (the desktop app, `leeway serve`, `leeway scheduler run`) reads and writes the
 //! file under a lock file beside it, and claims a run by moving `next_run` on before starting it, so two of them
 //! never start the same run (see [`crate::scheduler`]). Schedules run only while one of them is running: times
@@ -42,6 +46,8 @@ use std::time::Duration;
 pub const KEEP_RUNS: usize = 100;
 /// The shortest interval between runs.
 pub const MIN_INTERVAL_MINUTES: u32 = 5;
+/// A routine pauses after this many failed runs in a row.
+pub const PAUSE_AFTER_FAILURES: usize = 3;
 /// A run that starts this late (the computer was asleep, or nothing was running) still counts as on time.
 pub const GRACE_S: f64 = 10.0 * 60.0;
 
@@ -385,6 +391,9 @@ pub struct Schedule {
     /// one, runs start in the person's home folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// A routine: the bot it belongs to (the bot's project id, which is also its `project`). Set when it is made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
     /// `provider/model` for its runs; unset uses the model new sessions use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -438,6 +447,16 @@ impl Schedule {
         }
     }
 
+    /// How many of its latest runs failed in a row (runs that were missed, skipped or are under way don't count).
+    pub fn failed_in_a_row(&self) -> usize {
+        self.runs
+            .iter()
+            .rev()
+            .filter(|r| matches!(r.status.as_str(), "done" | "failed" | "stopped"))
+            .take_while(|r| r.status == "failed")
+            .count()
+    }
+
     /// A run by its id or its session's id.
     pub fn run_mut(&mut self, id: &str) -> Option<&mut Run> {
         self.runs.iter_mut().rev().find(|r| r.id == id || r.session.as_deref() == Some(id))
@@ -451,8 +470,10 @@ pub struct Draft {
     pub name: Option<String>,
     pub description: Option<String>,
     pub instructions: Option<String>,
-    /// A project id; an empty string takes the schedule out of its project.
+    /// A project id; an empty string takes the schedule out of its project. A routine's project is its bot.
     pub project: Option<String>,
+    /// Makes it a routine of this bot (its id or name). Only when it is made.
+    pub bot: Option<String>,
     /// `provider/model`; an empty string goes back to the model new sessions use.
     pub model: Option<String>,
     pub when: Option<Recurrence>,
@@ -623,6 +644,7 @@ impl Schedules {
             description: String::new(),
             instructions: String::new(),
             project: None,
+            bot: None,
             model: None,
             when: d.when.clone().ok_or_else(|| anyhow::anyhow!("say when it runs"))?,
             timezone: String::new(),
@@ -634,12 +656,18 @@ impl Schedules {
             runs: vec![],
             extra: Map::new(),
         };
+        if let Some(b) = d.bot.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            let store = leeway_core::project::Projects::load(&leeway_core::project::default_path())?;
+            let bot = leeway_core::bot::find(&store, b)?;
+            s.bot = Some(bot.id.clone());
+            s.project = Some(bot.id.clone());
+        }
         apply(&mut s, d)?;
         if s.name.is_empty() {
             anyhow::bail!("give the schedule a name");
         }
-        if self.schedules.iter().any(|o| o.name.eq_ignore_ascii_case(&s.name)) {
-            anyhow::bail!("there is already a schedule named {:?}", s.name);
+        if self.schedules.iter().any(|o| o.bot == s.bot && o.name.eq_ignore_ascii_case(&s.name)) {
+            anyhow::bail!("there is already a {} named {:?}", if s.bot.is_some() { "routine" } else { "schedule" }, s.name);
         }
         s.next_run = s.next_after(at);
         self.schedules.push(s.clone());
@@ -649,9 +677,13 @@ impl Schedules {
     /// Change a schedule. A change to when it runs (or un-pausing it) works out its next run again.
     pub fn edit(&mut self, key: &str, d: Draft) -> anyhow::Result<Schedule> {
         let id = self.find(key)?.id.clone();
+        let bot = self.get(&id).and_then(|s| s.bot.clone());
+        if d.bot.as_deref().is_some_and(|b| !b.trim().is_empty() && Some(b.trim()) != bot.as_deref()) {
+            anyhow::bail!("a schedule's bot is set when it is made");
+        }
         if let Some(n) = &d.name {
-            if self.schedules.iter().any(|o| o.id != id && o.name.eq_ignore_ascii_case(n.trim())) {
-                anyhow::bail!("there is already a schedule named {:?}", n.trim());
+            if self.schedules.iter().any(|o| o.id != id && o.bot == bot && o.name.eq_ignore_ascii_case(n.trim())) {
+                anyhow::bail!("there is already a {} named {:?}", if bot.is_some() { "routine" } else { "schedule" }, n.trim());
             }
         }
         let s = self.schedules.iter_mut().find(|s| s.id == id).expect("found");
@@ -668,6 +700,13 @@ impl Schedules {
         let id = self.find(key)?.id.clone();
         let at = self.schedules.iter().position(|s| s.id == id).expect("found");
         Ok(self.schedules.remove(at))
+    }
+
+    /// Take out every routine of `bot` (its project id), when the bot is removed. Returns how many.
+    pub fn remove_bot(&mut self, bot: &str) -> usize {
+        let before = self.schedules.len();
+        self.schedules.retain(|s| s.bot.as_deref() != Some(bot));
+        before - self.schedules.len()
     }
 
     /// Record that `runner` is alive, and forget runners that stopped long ago.
@@ -725,7 +764,8 @@ fn apply(s: &mut Schedule, d: Draft) -> anyhow::Result<()> {
     if s.instructions.is_empty() {
         anyhow::bail!("write the instructions each run starts with");
     }
-    if let Some(p) = d.project {
+    // A routine stays in its bot's project.
+    if let Some(p) = d.project.filter(|_| s.bot.is_none()) {
         let p = p.trim();
         if p.is_empty() {
             s.project = None;
@@ -892,6 +932,7 @@ mod tests {
             description: String::new(),
             instructions: "y".into(),
             project: None,
+            bot: None,
             model: None,
             when: Recurrence::Daily { times: vec!["09:00".into()] },
             timezone: "UTC".into(),

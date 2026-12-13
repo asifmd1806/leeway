@@ -1,5 +1,5 @@
 import { ArrowUp, AtSign, ChevronDown, Laptop, Plus, Server, Square, SquareSlash } from "lucide-react";
-import { asPerm, PERMS, permOf, type Perm } from "@/lib/permissions";
+import { asPerm, PERMS, permName, permOf, type Perm } from "@/lib/permissions";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
@@ -187,18 +187,22 @@ function PermissionPicker({ side }: { side?: SideBox }) {
   const worker = useApp((s) => s.worker);
   const mainValue = useApp((s) => s.perm);
   const value = side ? side.perm : mainValue;
+  const mainProject = useApp((s) => s.projectId);
+  const project = side ? side.project : mainProject;
+  const bot = useApp((s) => !!project && s.bots.some((b) => b.id === project));
   const mode = permOf(value);
+  const title = permName(mode.value, bot, true);
   if (!worker && !side) return null;
   return (
     <DropdownMenu.Root>
-      <Tip side="top" label={`Permissions for this session: ${mode.title}`}>
+      <Tip side="top" label={`Permissions for this session: ${title}`}>
         <DropdownMenu.Trigger asChild>
           <button
             type="button"
-            aria-label={`Permissions: ${mode.title}`}
+            aria-label={`Permissions: ${title}`}
             className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-sm px-[9px] py-[5px] text-[12.5px] text-text-2 hover:enabled:bg-surface-2 hover:enabled:text-text disabled:opacity-60 [&_svg]:size-3.5 [&_svg]:shrink-0"
           >
-            <span className="truncate">{mode.label}</span>
+            <span className="truncate">{permName(mode.value, bot)}</span>
             <ChevronDown className="!size-3 text-text-3" />
           </button>
         </DropdownMenu.Trigger>
@@ -214,7 +218,7 @@ function PermissionPicker({ side }: { side?: SideBox }) {
             >
               <m.icon />
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-[450] group-data-[state=checked]:font-semibold">{m.title}</span>
+                <span className="font-[450] group-data-[state=checked]:font-semibold">{permName(m.value, bot, true)}</span>
                 <span className="text-[12px] leading-snug text-text-3">{m.help}</span>
               </span>
               <DropdownMenu.ItemIndicator className="absolute right-2.5 top-[13px] size-1.5 rounded-full bg-text" />

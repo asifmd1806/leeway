@@ -23,8 +23,8 @@ length, and code in its own font.
   [Picking the model](#picking-the-model).
 - **Reply actions:** under the last reply of each finished turn: copy it, see the turn's hook stats, fork the
   session there, or bookmark it. See [Reply actions](#reply-actions).
-- **Message actions:** under each of your messages, on hover: copy it, or edit it in a fork. See
-  [Message actions](#message-actions).
+- **Message actions:** under each of your messages, on hover: copy it, or edit it and send it again, in a fork or in
+  place. See [Message actions](#message-actions).
 - **Projects:** a named place for related sessions, with one working folder, any number of source folders and one
   workbench or none. See [Projects](#projects).
 - **Side panel:** every session's panel on the right has its files and terminals; a session in a project with a
@@ -173,9 +173,16 @@ Bookmarks are kept in `~/.leeway/bookmarks.json`, so the desktop and web apps sh
 Hover one of your messages for two buttons under it (hidden while a turn runs):
 
 - **Copy** copies the message.
-- **Edit in a fork** starts a new session holding the conversation up to just before that message, opens it, and puts
-  the message in the message box, so you can change it and send it again. The original session is unchanged, and the
-  new one is titled "<title> (fork)". A message that compaction has folded into a summary can't be forked before.
+- **Edit** turns the message into a box where you change it (Escape or **Cancel** leaves it as it was), with two ways
+  to send it again:
+  - **Fork** starts a new session holding the conversation up to just before that message, titled "<title> (fork)",
+    and sends the changed message there. The original session is unchanged.
+  - **Edit in place** sends it in this session instead: the message and everything after it are dropped, for the
+    model too, and the files the agent changed since are put back as they were before it, as
+    [undo](sessions.md#undo) does. Where the undo history has no copy of them (a fork, or a session run with
+    `leeway -p`), the files stay as they are and a note says so.
+
+  A message that compaction has folded into a summary can't be edited.
 
 To fork the whole conversation instead, pick **Fork into a new session** in the session menu (the ⋯ beside the
 title) or the command palette, or send `/fork`. See [Sessions](sessions.md#forking).
@@ -290,7 +297,7 @@ one. The key serves every project that picks Research.
 The side panel button at the right of the title bar shows or hides the side panel on the right of the session. Every
 session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down
 the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file)
-and **Terminal**, then after a line the views of the session's workbench, such as Dev's Git and Tests or Research's
+and **Terminal**, then after a line the views of the session's workbench, such as Dev's Changes or Research's
 Library, Experiments and Papers. The maximise button in the panel's bar hides the chat so the panel fills the window. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
 own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when the panel opens, after each tool call
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
@@ -334,8 +341,9 @@ A thin rail of icons runs down the left edge. From the top:
 - **Plugins and skills** opens a page listing every skill new sessions get (yours, the project's, a workbench's or a
   plugin's, each with **Use** to start a message with it), the plugins installed from marketplaces and Leeway's own,
   each with a switch, and the installed workbenches.
-- **Side panel views:** with a session open, one button for each view in its side panel (Files, Terminal, and its
-  workbench's, such as Git and Tests) opens that view on the right; pressing it again closes it.
+- **Side panel views:** with a session open, one button for each view of its workbench (such as Research's Library)
+  opens that view on the right; pressing it again closes it. Dev's Changes, and the app's Files and Terminal, are
+  only in the side panel.
 - **Theme** and **Settings** sit at the bottom. The command list (Ctrl+K, Cmd+K on a Mac) opens with its keys and
   also has [Bookmarks](#bookmarks).
 
@@ -388,6 +396,9 @@ the list for every chat shown) to **Archive**, **Bring back** or **Delete** them
 shows its own **Archive** (or **Bring back**) and **Delete** buttons and the ⋯ menu the sidebar has, in place of the
 status mark the sidebar shows (spinner or green dot). Beside the list, the **Details** panel shows the working folder and the
 source folders (with copy buttons, and in the desktop app open buttons), the section and the workbench, with Edit.
+Its **Network** row picks what the project's commands can reach while the sandbox is on: as in Settings, off,
+allowed sites (a list of its own) or on. A Security project lists its in-scope targets and the ones kept out. A
+project on an SSH host runs its commands under the host's own settings, so the row isn't offered there.
 The menu on a project, on its page, its card or in the sidebar, has:
 
 - **New chat:** a session in the project's working folder, told about its source folders.
@@ -410,6 +421,9 @@ order; a project's `section` is a section's id) and the list of archived session
 picked with the project dialog's **Computer** (this computer or an SSH host) and its folder browser. A project on another computer gets terminals there; its sessions can't run
 there yet (see [Hosts](hosts.md)). In the CLI, `leeway projects` lists them, `leeway sections` makes and
 files sections, and `leeway --project NAME` starts a session in one (see the [CLI reference](cli.md)).
+
+Bots are projects with a purpose. They have their own page, opened from the rail, and their own part of the sidebar,
+and don't show among the projects (see [Bots](bots.md)).
 
 ## Terminals
 

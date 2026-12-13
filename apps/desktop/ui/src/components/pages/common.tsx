@@ -1,13 +1,6 @@
 import { ArrowLeft, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { showPage, useApp } from "@/store/app";
-
-export function BackToChat() {
-  const worker = useApp((s) => s.worker);
-  if (!worker) return null;
-  return <BackButton onClick={() => showPage(null)}>Back to the session</BackButton>;
-}
 
 export function BackButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (

@@ -373,6 +373,51 @@ fn undo_restores_transcript_and_files() {
 }
 
 #[test]
+fn rewind_goes_back_to_before_an_earlier_message() {
+    let f = fixture();
+    let (mut a, p, s) = agent(
+        &f,
+        json!({}),
+        vec![
+            reply("Hi."),
+            call("c1", "bash", bash("echo made > made.txt")),
+            reply("Made it."),
+            reply("Third."),
+            call("c2", "bash", bash("echo two > two.txt")),
+            reply("Changed."),
+        ],
+    );
+    a.submit("hello", vec![]).unwrap();
+    let after_first = a.items.clone();
+    a.submit("make a file", vec![]).unwrap();
+    a.submit("and a third", vec![]).unwrap();
+    assert_eq!(a.undo_depth(), 3);
+    let point = a.items.iter().position(|i| i.is_message() && i.text() == "make a file").unwrap();
+    assert!(a.rewind(point + 1).is_err(), "only a message of the person's can be gone back to");
+    let back = a.rewind(point).unwrap();
+    assert_eq!(back.text, "make a file");
+    assert_eq!(a.items, after_first, "the message and everything after it are gone");
+    assert_eq!(a.undo_depth(), 1, "the checkpoints of the dropped messages go too");
+    let on_disk = leeway_core::agent::parse_transcript(&std::fs::read(s.transcript_path()).unwrap()).unwrap();
+    assert_eq!(on_disk, after_first);
+    if back.files_note.is_none() {
+        assert!(!f.work.join("made.txt").exists(), "files go back to before the message");
+    }
+    a.submit("make two files", vec![]).unwrap();
+    let last = p.requests().last().unwrap().clone();
+    let said: Vec<String> = last.iter().map(|i| i.text()).collect();
+    assert!(said.iter().any(|t| t == "make two files"));
+    assert!(!said.iter().any(|t| t.contains("make a file") || t.contains("and a third") || t.contains("Made it")), "{said:?}");
+
+    // With no checkpoint for it, the transcript is still cut there, and the note says the files stayed.
+    std::fs::remove_dir_all(s.state_dir().join("checkpoints")).unwrap();
+    let point = a.items.iter().position(|i| i.is_message() && i.text() == "make two files").unwrap();
+    let back = a.rewind(point).unwrap();
+    assert_eq!(a.items, after_first);
+    assert!(back.files_note.unwrap().contains("not put back"), "a tool ran after it, so files may have changed");
+}
+
+#[test]
 fn automatic_compaction_summarizes_older_items() {
     let f = fixture();
     let big = "x".repeat(3000);

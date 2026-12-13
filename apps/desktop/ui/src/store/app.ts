@@ -23,6 +23,7 @@ import type {
   Artifact,
   BackendEvent,
   Bookmark,
+  Bot,
   Detail,
   HistoryEntry,
   McpHealth,
@@ -92,6 +93,7 @@ export type Item = TextItem | ReasoningItem | ToolItem | ReportItem;
 export type Page =
   | { kind: "all" }
   | { kind: "project"; id: string }
+  | { kind: "bots" }
   | { kind: "bookmarks" }
   | { kind: "extensions" }
   | { kind: "review" }
@@ -157,6 +159,7 @@ export interface AppState {
   sessions: SessionRow[];
   // projects, the sections the sidebar files them under, and the pages in the main column
   projects: Project[];
+  bots: Bot[]; // the bots, also in projects (kind "bot") so their chats find them
   sections: Section[];
   collapsed: Record<string, boolean>; // sidebar groups folded shut: "pinned", "loose", "s:<section id>", "p:<project id>"
   sidebarArchived: boolean; // the sidebar also lists archived chats
@@ -177,6 +180,7 @@ export interface AppState {
   spend: SpendReport | null; // the open session's cost against the spend limits (shown only while they're on)
   settings: SettingsPane | null;
   projectDialog: { project: Project | null; section?: string | null } | null;
+  botDialog: boolean; // New bot is open
   sectionDialog: { project: string | null } | null; // naming a new section (and filing that project under it)
   palette: boolean;
   confirm: Confirm | null;
@@ -216,6 +220,7 @@ export const useApp = create<AppState>(() => ({
   archivedOnly: false,
   sessions: [],
   projects: [],
+  bots: [],
   sections: [],
   collapsed: readCollapsed(),
   sidebarArchived: false,
@@ -235,6 +240,7 @@ export const useApp = create<AppState>(() => ({
   spend: null,
   settings: null,
   projectDialog: null,
+  botDialog: false,
   sectionDialog: null,
   palette: false,
   confirm: null,
@@ -331,10 +337,14 @@ function renderHistory(entries: HistoryEntry[]) {
     else if (e.kind === "note") push({ kind: "note", text: e.text || "", level: e.verbose ? "verbose" : "normal" });
     else if (e.kind === "status") push({ kind: "status", text: meterText(e.text || ""), level: "verbose" });
     else if (e.kind === "tool")
-      push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: true, done: true, waiting: false });
+      push({ kind: "tool", level: "normal", name: e.name || "tool", args: e.args, output: e.output ?? "(no result)", ok: !notRun(e.name || "tool", e.output), done: true, waiting: false });
   }
   set((s) => ({ items, historyEnd: nextId - 1, scrollDown: s.scrollDown + 1 }));
 }
+
+// A call the agent didn't run (declined, or stopped by a hook such as Security's scope check): the history keeps only
+// its output, which the agent starts with these words.
+const notRun = (name: string, output: string | undefined) => !!output && (output.startsWith(`${name}: not run: `) || output.startsWith(`${name}: blocked by hook: `));
 
 function reportItem(e: HistoryEntry, first: boolean): NewItem {
   return { kind: "report", level: "normal", thread: e.thread || "", state: e.state || "done", title: e.title || e.thread || "", text: e.text || "", first };
@@ -719,7 +729,8 @@ export async function newChatIn(id: string) {
 export async function railNew() {
   const s = get();
   const id = s.page?.kind === "project" ? s.page.id : s.projectId;
-  if (id && byId(id)) return newChatIn(id);
+  // A bot has its one chat only, so from a bot's chat this starts an ordinary one.
+  if (id && byId(id) && byId(id)?.kind !== "bot") return newChatIn(id);
   if (s.workdirInput.trim()) return newSession();
   return newChatInFolder();
 }
@@ -855,7 +866,7 @@ export async function deleteOpenSession() {
   set({ sessionId: null });
   toast(`Deleted “${title}”.`);
   // Carry on in a new chat in the same place, as after closing a tab.
-  if (project && byId(project)) await newChatIn(project);
+  if (project && byId(project) && byId(project)?.kind !== "bot") await newChatIn(project);
   else if (get().workdirInput.trim()) await newSession();
   else void refreshSessions();
 }
@@ -1036,17 +1047,18 @@ export async function refreshSessions() {
 }
 
 export async function refreshProjects() {
-  const [list, listed, sections] = await Promise.all([
+  const [list, listed, sections, bots] = await Promise.all([
     invoke<Project[]>("list_projects").catch(() => get().projects),
     invoke<SessionRow[]>("list_sessions", { include_archived: true, limit: 5000 }).catch(() => null),
     invoke<Section[]>("list_sections").catch(() => get().sections),
+    invoke<Bot[]>("list_bots").catch(() => get().bots),
   ]);
   if (listed && listed.length < 5000) void keepDraftsOf(listed.map((r) => r.id));
   const chats = listed || get().chats;
   set((s) => {
     // A project page whose project is gone goes back to all projects.
     const page = s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id) ? { kind: "all" as const } : s.page;
-    return { projects: list, chats, sections, page };
+    return { projects: list, bots, chats, sections, page };
   });
 }
 
@@ -1080,6 +1092,27 @@ export async function setProjectArchived(p: Project, archived: boolean) {
 export async function archiveProjectChats(p: Project) {
   const n = await call<number>("archive_project_chats", { id: p.id });
   toast(n ? `Archived ${plural(n, "chat", "chats")} in ${p.name}.` : `${p.name} has no chats to archive.`);
+  void refreshSessions();
+}
+
+// ---- bots ----------------------------------------------------------------------------------------------------------
+
+// Projects as listed for projects: bots have their own page and sidebar section.
+export const plainProjects = (list: Project[]) => list.filter((p) => p.kind !== "bot");
+
+// A bot's chat: its newest one, or a new one in its home folder when it has none.
+// A bot has one chat: open it. The backend makes it, and starts the bot's greeting, when the bot has none yet.
+export async function openBot(id: string) {
+  const chat = await call<string>("bot_chat", { id });
+  if (!chat) return;
+  if (!get().bots.some((b) => b.id === id && b.chat === chat)) void refreshProjects();
+  return resume(chat);
+}
+
+export async function removeBot(b: Bot) {
+  if (!(await ask(`Remove ${b.name}?`, "The bot leaves the list. Its home folder, memory and chats stay on this computer.", "Remove"))) return;
+  await call("remove_bot", { id: b.id });
+  toast(`Removed ${b.name}.`);
   void refreshSessions();
 }
 
@@ -1232,7 +1265,7 @@ export function showPage(page: Page | null) {
 
 // The rail's Projects and Plugins and skills buttons (and Bookmarks from the bar): the page, or back to the session
 // from it.
-export function railPage(kind: "all" | "bookmarks" | "extensions" | "scheduled") {
+export function railPage(kind: "all" | "bots" | "bookmarks" | "extensions" | "scheduled") {
   const s = get();
   if (s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);
@@ -1290,14 +1323,40 @@ export async function forkAt(text: string, turn: number) {
 
 // Fork just before one of the person's messages (`message` counts them from 0) and put it back in the box, to send it
 // again, changed. The original session is left as it was.
-export async function forkBefore(text: string, message: number) {
+// Send one of your earlier messages again, changed. `id` is its item in the chat, `message` its number (from 0) and
+// `text` what it said.
+// Fork: a new session that ends just before the message, and the new text sent there; the original is unchanged.
+export async function editInFork(text: string, message: number, newText: string) {
   const s = get();
-  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then fork.");
+  if (s.busy) return toast("Wait for the turn to finish, or press Stop, then edit.");
   const o = await call<Opened>("fork_before_message", { session_id: s.sessionId, message, text });
   set({ workdirInput: o.workdir });
   showOpened(o);
-  set((st) => ({ draft: text, suggestion: null, focusInput: st.focusInput + 1 }));
-  toast("Forked into a new session that ends before your message. Change it and send it; the original is unchanged.", 5000);
+  set({ draft: newText, suggestion: null });
+  await send();
+}
+
+// Edit in place: this session goes back to just before the message (it and everything after it are dropped, the
+// files the agent changed since put back where the undo history has them), and the new text is sent here.
+export async function editInPlace(id: number, text: string, message: number, newText: string) {
+  const s = get();
+  if (s.busy || !s.worker) return toast("Wait for the turn to finish, or press Stop, then edit.");
+  const at = s.items.findIndex((it) => it.id === id);
+  if (at < 0) return;
+  resetStream();
+  set({ items: s.items.slice(0, at), suggestion: null });
+  addMessage("user", newText);
+  set((st) => ({ scrollDown: st.scrollDown + 1 }));
+  setBusy(true);
+  set({ waiting: "Waiting for the model" });
+  try {
+    await invoke("edit_message", { message, text, new_text: newText });
+  } catch (e) {
+    // Nothing was sent: the chat is as it was.
+    setBusy(false);
+    set({ items: s.items });
+    addMessage("error", String(e));
+  }
 }
 
 // The /fork command: go on in a copy of the whole conversation.

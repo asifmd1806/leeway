@@ -85,8 +85,17 @@ pub trait Workbench: Send + Sync {
         for t in self.tools() {
             registry.add_tool(t);
         }
+        if let Some(l) = self.net_limit() {
+            registry.add_net_limit(l);
+        }
         add_files(registry, &self.about().name, dir);
         Ok(())
+    }
+
+    /// What narrows the network of its projects' commands when the sandbox is on, if anything. The project page
+    /// shows the sites it allows.
+    fn net_limit(&self) -> Option<Arc<dyn leeway_core::sandbox::NetLimit>> {
+        None
     }
 
     /// MCP servers to start for sessions that use it, as in config.json's `mcp_servers`.

@@ -11,7 +11,7 @@ pub use leeway_workbench::{Info, Installed};
 
 /// Every workbench that ships with Leeway.
 pub fn builtins() -> Vec<Arc<dyn Workbench>> {
-    vec![Arc::new(leeway_workbench_dev::Dev), Arc::new(leeway_workbench_research::Research)]
+    vec![Arc::new(leeway_workbench_dev::Dev), Arc::new(leeway_workbench_research::Research), Arc::new(leeway_workbench_security::Security)]
 }
 
 /// Workbenches that were removed from Leeway. An installed copy is left on disk but not used, and projects that used

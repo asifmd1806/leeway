@@ -15,6 +15,7 @@ use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
+use leeway_core::bot::{self, BotDraft, Picture};
 use leeway_core::project::{self, Draft, Edit, Folder, Project, Projects, Section};
 use leeway_core::review::{self, Anchor, Author, DiffRef, Place, Reviews, Thread};
 use leeway_core::session::Session;
@@ -319,6 +320,17 @@ pub struct ProjectRow {
     pub last_active: f64,
     /// The project's folder is on an SSH host that isn't connected: its chats can't be listed or opened now.
     pub offline: bool,
+}
+
+/// A bot as the window lists it: its project's row, its picture and its purpose.
+#[derive(Serialize)]
+pub struct BotRow {
+    #[serde(flatten)]
+    pub row: ProjectRow,
+    pub picture: Picture,
+    pub purpose: String,
+    /// The bot's one chat, once made.
+    pub chat: Option<String>,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -1160,11 +1172,128 @@ impl Backend {
         self.row(p)
     }
 
-    /// Take a project off the list. Its sessions stay, without a project.
+    /// The network a project's commands get when the sandbox is on, for the project page: whether the sandbox is
+    /// on, Settings' network, the project's own (None: Settings'), the sites its workbench keeps them to (or why they
+    /// can't be read), and what that comes to.
+    pub fn project_network(&self, id: &str) -> Res<Value> {
+        use leeway_core::sandbox;
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = store.find(id).map_err(err)?.clone();
+        let mut config = Config::default();
+        p.apply(&mut config);
+        let app = sandbox::policy(&config).effective();
+        let limits: Vec<Arc<dyn sandbox::NetLimit>> = p
+            .workbench
+            .as_deref()
+            .and_then(|w| catalog().find(w))
+            .and_then(Result::ok)
+            .and_then(|i| i.workbench.net_limit())
+            .into_iter()
+            .collect();
+        let limit = limits.first().map(|l| match l.sites(&p.id) {
+            Ok(sites) => json!({"sites": sites}),
+            Err(e) => json!({"error": e}),
+        });
+        let effective = sandbox::effective(&config, &limits);
+        Ok(json!({
+            "sandbox": app.enabled,
+            "app": app.network,
+            "project": p.network,
+            "limit": limit,
+            "effective": effective.network,
+        }))
+    }
+
+    /// Take a project off the list. Its sessions stay, without a project. A bot's `bot.json` goes with it.
     pub fn remove_project(&self, id: &str) -> Res<()> {
-        self.with_projects(|s| s.remove(id).map(|_| ()))?;
+        let p = self.with_projects(|s| s.remove(id))?;
+        if p.is_bot() {
+            bot::forget(&p);
+        }
         crate::browsers::forget_project(id);
         Ok(())
+    }
+
+    // ---- bots -------------------------------------------------------------------------------------------------------
+
+    fn bot_rows(&self, store: &Projects, projects: Vec<Project>) -> Vec<BotRow> {
+        self.rows(store, projects)
+            .into_iter()
+            .map(|row| {
+                let b = bot::Bot::load(&row.project).unwrap_or_default();
+                BotRow { row, picture: b.picture, purpose: b.purpose, chat: b.chat }
+            })
+            .collect()
+    }
+
+    /// Every bot, in the order they were made.
+    pub fn list_bots(&self) -> Res<Vec<BotRow>> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let bots = store.projects.iter().filter(|p| p.is_bot()).cloned().collect();
+        Ok(self.bot_rows(&store, bots))
+    }
+
+    /// One bot, by id or name.
+    pub fn get_bot(&self, id: &str) -> Res<BotRow> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = bot::find(&store, id).map_err(err)?.clone();
+        self.bot_rows(&store, vec![p]).pop().ok_or_else(|| "no bot".to_string())
+    }
+
+    /// Add a bot: its name, purpose and picture, its home folder (made if missing), workbench and model.
+    /// The bot starts at once: its chat is made and it greets the person (see [`Backend::bot_chat`]).
+    pub fn create_bot(&self, draft: BotDraft) -> Res<BotRow> {
+        let (p, _) = self.with_projects(|s| bot::create(s, draft))?;
+        if let Err(e) = self.bot_chat(&p.id) {
+            tracing::warn!(bot = %p.id, "could not start the bot's chat: {e}");
+        }
+        self.get_bot(&p.id)
+    }
+
+    /// The id of a bot's one chat. A bot without one (or whose chat was deleted) gets a new one, which starts in the
+    /// background with the bot's greeting, so the chat has the bot's first message when the person opens it.
+    pub fn bot_chat(&self, id: &str) -> Res<String> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = bot::find(&store, id).map_err(err)?.clone();
+        let mut b = bot::Bot::load(&p).map_err(err)?;
+        if let Some(sid) = b.chat.as_deref().filter(|sid| Session::find_exact(&Session::root(), sid).is_some()) {
+            return Ok(sid.to_string());
+        }
+        let path = p.workdir.local_path().ok_or("bots run on this computer for now")?;
+        let dir = check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?;
+        let mut config = self.new_config(&DesktopSettings::load(&home()), &dir).map_err(err)?;
+        config.source_dirs = p.source_dirs();
+        p.apply(&mut config);
+        catalog().settle(&mut config, p.workbench.as_deref());
+        if let Some(m) = p.model.as_deref() {
+            self.use_project_model(&mut config, &dir, m);
+        }
+        let session = Session::create_with(&Session::root(), &dir, &config, true).map_err(err)?;
+        let meta = session.load_meta().map_err(err)?;
+        let sid = meta.session_id.clone();
+        session
+            .save_meta(&leeway_core::session::Meta {
+                project: Some(p.id.clone()),
+                title: Some(p.name.clone()),
+                title_by: TitleSource::Person,
+                ..meta
+            })
+            .map_err(err)?;
+        b.chat = Some(sid.clone());
+        b.save(&p).map_err(err)?;
+        if let Err(e) = self.pool.deliver(&sid, Cmd::Introduce) {
+            tracing::warn!(bot = %p.id, "could not start the bot's greeting: {e:#}");
+        }
+        Ok(sid)
+    }
+
+    /// Take a bot off the list. Its home folder, memory and chats stay.
+    pub fn remove_bot(&self, id: &str) -> Res<()> {
+        let p = {
+            let store = Projects::load(&project::default_path()).map_err(err)?;
+            bot::find(&store, id).map_err(err)?.clone()
+        };
+        self.remove_project(&p.id)
     }
 
     /// Archive every session in a project. Returns how many were archived.
@@ -1885,6 +2014,150 @@ impl Backend {
                 Ok(json!({"removed": id}))
             }
             other => Err(format!("unknown experiments action {other:?}")),
+        }
+    }
+
+    /// The Security workbench's vulnerability database, shared by every security project (see
+    /// `leeway_workbench_security::vulndb`). Actions: `vulns_status` (when each source was read, whether an update is
+    /// running, the products with the most entries; it starts the daily update when the copy is a day old),
+    /// `vulns_search {query, version, severity, known_exploited, exploit, limit}`, `vuln_get {id}`, `vuln_write
+    /// {change, add}` (the person's entry or change) and `vulns_update` (reads the public feeds in the background).
+    pub fn vulns(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_security::vulndb as vdb;
+        let home = home();
+        let shown = |v: &vdb::Vuln| {
+            let mut j = serde_json::to_value(v).unwrap_or(Value::Null);
+            j["nvd"] = v.nvd_url().into();
+            j["headline"] = v.headline().into();
+            j["fixed"] = json!(v.fixed());
+            if let Some(list) = j.get_mut("exploits").and_then(Value::as_array_mut) {
+                for (e, x) in list.iter_mut().zip(&v.exploits) {
+                    e["url"] = x.url().into();
+                    e["label"] = x.label().into();
+                }
+            }
+            if let Some(list) = j.get_mut("affected").and_then(Value::as_array_mut) {
+                for (a, x) in list.iter_mut().zip(&v.affected) {
+                    a["versions"] = x.versions().into();
+                    a["name"] = x.name().into();
+                    a["fixed_in"] = x.fixed_in().into();
+                }
+            }
+            j
+        };
+        match action {
+            "vulns_status" => {
+                if vdb::due(&home) {
+                    vdb::start(home.clone());
+                }
+                let mut st = vdb::status(&home);
+                st.running = st.running || vdb::updating();
+                let products: Vec<Value> = vdb::products(&home, 12).into_iter().map(|(k, n)| json!({"key": k, "count": n})).collect();
+                Ok(json!({"status": st, "products": products, "empty": vdb::is_empty(&home)}))
+            }
+            "vulns_search" => {
+                let q: vdb::Query = serde_json::from_value(args).map_err(|e| format!("not a search: {e}"))?;
+                let f = vdb::search(&home, &q);
+                Ok(json!({"entries": f.entries.iter().map(shown).collect::<Vec<_>>(), "total": f.total, "products": f.products}))
+            }
+            "vuln_get" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                Ok(shown(&vdb::get(&home, id)?))
+            }
+            "vuln_write" => {
+                let c: vdb::Change = serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not an entry: {e}"))?;
+                let add = args.get("add").and_then(Value::as_bool).unwrap_or(false);
+                Ok(shown(&vdb::write(&home, c, vdb::YOU, add)?))
+            }
+            "vulns_update" => {
+                vdb::start(home.clone());
+                let mut st = vdb::status(&home);
+                st.running = true;
+                Ok(json!({"status": st}))
+            }
+            other => Err(format!("unknown security action {other:?}")),
+        }
+    }
+
+    /// The Security workbench's engagement of one project (see `leeway_workbench_security::engagement`). Actions:
+    /// `get {project}` (the engagement, empty when it hasn't been filled in, and the kinds of target) and `save
+    /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read).
+    pub fn security(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_security::engagement as eng;
+        let home = home();
+        if action.starts_with("vuln") {
+            return self.vulns(action, args);
+        }
+        let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if project.is_empty() {
+            return Err("an engagement belongs to a project".into());
+        }
+        match action {
+            "get" => Ok(json!({"engagement": eng::load(&home, &project)?, "kinds": eng::KINDS})),
+            "save" => {
+                let e: eng::Engagement = serde_json::from_value(args.get("engagement").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not an engagement: {e}"))?;
+                let version = args.get("version").and_then(Value::as_u64);
+                Ok(json!({"engagement": eng::save(&home, &project, e, version)?}))
+            }
+            // The project's assessments and findings (files in its folder), with the engagement's targets for the
+            // coverage grid.
+            "assessments" => {
+                use leeway_workbench_security::assessments as asm;
+                let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+                let Some(dir) = p.workdir.local_path() else {
+                    return Err("assessments of a project on another computer can't be shown here yet".into());
+                };
+                let targets = eng::load(&home, &project)?.targets;
+                // With each file's text, so the panel can show it as it was written.
+                let with_text = |v: Result<Value, serde_json::Error>, text: String| {
+                    v.map(|mut v| {
+                        v["text"] = text.into();
+                        v
+                    })
+                };
+                let assessments = asm::assessments(dir).into_iter().map(|a| with_text(serde_json::to_value(&a), a.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
+                let findings = asm::findings(dir).into_iter().map(|f| with_text(serde_json::to_value(&f), f.text)).collect::<Result<Vec<_>, _>>().map_err(err)?;
+                Ok(json!({"assessments": assessments, "findings": findings, "targets": targets}))
+            }
+            // The project's reports (`reports`: each without its blocks, with how many live parts are out of date),
+            // one report as the app shows it (`report {id}`: its blocks, media filled in, and `stale`, the live
+            // blocks out of date), and the person's Update of a report's live parts (`report_update {id}`).
+            "reports" | "report" | "report_update" => {
+                use leeway_workbench_security::reports as rp;
+                let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+                let Some(dir) = p.workdir.local_path() else {
+                    return Err("reports of a project on another computer can't be shown here yet".into());
+                };
+                let e = eng::load(&home, &project).ok().filter(|e| !e.is_empty());
+                let src = rp::Sources::read(dir, e);
+                let shown = |r: &rp::Report, blocks: bool| {
+                    let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
+                    v["file"] = r.file().into();
+                    v["stale"] = json!(rp::stale(r, &src));
+                    if let Some(o) = v.as_object_mut() {
+                        if !blocks {
+                            o.remove("blocks");
+                        } else if let Some(b) = o.get_mut("blocks").and_then(Value::as_array_mut) {
+                            let all = leeway_core::artifact::in_project(&Session::root(), &project);
+                            let mut lookup = |aid: &str| all.iter().find(|f| f.entry.id == aid).map(|f| (f.entry.clone(), f.path()));
+                            leeway_core::canvas::fill_media(b, &mut lookup, TEXT_SHOW_MAX);
+                        }
+                    }
+                    v
+                };
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                match action {
+                    "reports" => Ok(json!({"reports": rp::list(dir).iter().map(|r| shown(r, false)).collect::<Vec<_>>()})),
+                    "report" => Ok(shown(&rp::get(dir, id)?, true)),
+                    _ => {
+                        let (r, changed) = rp::refresh(dir, id, &src, rp::YOU)?;
+                        let mut v = shown(&r, true);
+                        v["changed"] = json!(changed);
+                        Ok(v)
+                    }
+                }
+            }
+            other => Err(format!("unknown security action {other:?}")),
         }
     }
 
@@ -2701,6 +2974,20 @@ impl Backend {
         self.command(Cmd::Undo)
     }
 
+    /// Send the person's message number `message` (from 0; `text` as the window shows it) again as `new_text` in the
+    /// open session, in place: it and everything after it are dropped first, files included where the undo history
+    /// has them. Refused while a turn runs.
+    pub fn edit_message(&self, message: usize, text: &str, new_text: &str) -> Res<()> {
+        if let Some(r) = self.open_host_call("edit_message", json!({"message": message, "text": text, "new_text": new_text})) {
+            return on_host::typed(r);
+        }
+        let new_text = new_text.trim();
+        if new_text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        self.command(Cmd::Edit { message, text: text.to_string(), new_text: new_text.to_string() })
+    }
+
     /// Summarize the older part of the context now.
     pub fn compact(&self) -> Res<()> {
         if let Some(r) = self.open_host_call("compact", json!({})) {
@@ -3346,6 +3633,12 @@ impl Backend {
             text: String,
         }
         #[derive(Deserialize)]
+        struct EditRef {
+            message: usize,
+            text: String,
+            new_text: String,
+        }
+        #[derive(Deserialize)]
         struct NewBookmark {
             session_id: String,
             #[serde(default)]
@@ -3539,6 +3832,14 @@ impl Backend {
                 out(self.update_project(&a.id, a.edit)?)
             }
             "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
+            "list_bots" => out(self.list_bots()?),
+            // The models a new project or bot can be set to start on, as the project page offers them.
+            "configured_models" => out(self.configured_models(&leeway_host::home_dir())),
+            "get_bot" => out(self.get_bot(&arg::<Id>(&args)?.id)?),
+            "create_bot" => out(self.create_bot(arg(&args)?)?),
+            "remove_bot" => out(self.remove_bot(&arg::<Id>(&args)?.id)?),
+            "bot_chat" => out(self.bot_chat(&arg::<Id>(&args)?.id)?),
+            "project_network" => out(self.project_network(&arg::<Id>(&args)?.id)?),
             "browse_folder" => {
                 let a: Browse = arg(&args)?;
                 self.browse_folder(a)
@@ -3563,6 +3864,10 @@ impl Backend {
             "resume_session" => out(self.resume_session(&arg::<Id>(&args)?.id)?),
             "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
             "undo" => out(self.undo()?),
+            "edit_message" => {
+                let a: EditRef = arg(&args)?;
+                out(self.edit_message(a.message, &a.text, &a.new_text)?)
+            }
             "set_model" => out(self.set_model(&arg::<ModelArg>(&args)?.model)?),
             "provider_models" => {
                 let a: ProviderModels = arg(&args)?;
@@ -3717,6 +4022,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.experiments(&a.action, a.args)
+            }
+            "security" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.security(&a.action, a.args)
             }
             "artifacts" => {
                 #[derive(Deserialize)]

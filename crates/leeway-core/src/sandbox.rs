@@ -63,6 +63,61 @@ pub fn policy(config: &Config) -> sb::Policy {
     }
 }
 
+/// What narrows the network a project's commands get, such as a workbench that keeps them to an engagement's
+/// targets. Asked before each command, so a change reaches running sessions.
+pub trait NetLimit: Send + Sync {
+    /// The most `project`'s commands may reach, as allow-list entries (with `!` entries for what must stay out; see
+    /// [`sb::Network::allow`]). An error turns the network off: when the limit can't be read, nothing is let out.
+    fn sites(&self, project: &str) -> Result<Vec<String>, String>;
+}
+
+/// The project's own network: from the projects file as it is now when the project is there (a change on the
+/// project page reaches running sessions), else the one the session started with. None: the one in Settings.
+pub fn project_network(config: &Config) -> Option<sb::Network> {
+    let id = config.project.as_deref()?;
+    match crate::project::Projects::load(&crate::project::default_path()) {
+        Ok(store) => match store.get(id) {
+            Some(p) => p.network.clone(),
+            None => config.project_network.clone(),
+        },
+        Err(_) => config.project_network.clone(),
+    }
+}
+
+/// The policy a session's commands run under: Settings' (with its preset's lists), the project's own network in
+/// place of Settings' when it has one, then narrowed by `limits`.
+pub fn effective(config: &Config, limits: &[Arc<dyn NetLimit>]) -> sb::Policy {
+    let mut p = policy(config).effective();
+    if let Some(n) = project_network(config) {
+        p.network = n;
+    }
+    if let Some(project) = config.project.as_deref() {
+        narrow(&mut p.network, project, limits);
+    }
+    p
+}
+
+/// Narrow `net` by `limits`: off stays off; otherwise only the limits' sites, with the allowed sites already listed
+/// (the project's own extras) kept beside them. `!` entries keep out what they cover whatever else is listed.
+pub fn narrow(net: &mut sb::Network, project: &str, limits: &[Arc<dyn NetLimit>]) {
+    if limits.is_empty() || net.mode == sb::NetMode::Off {
+        return;
+    }
+    let mut allow = if net.mode == sb::NetMode::Allowlist { std::mem::take(&mut net.allow) } else { vec![] };
+    for l in limits {
+        match l.sites(project) {
+            Ok(sites) => allow.extend(sites),
+            Err(_) => {
+                *net = sb::Network { mode: sb::NetMode::Off, allow: vec![] };
+                return;
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    allow.retain(|s| seen.insert(s.trim().to_ascii_lowercase()));
+    *net = sb::Network { mode: sb::NetMode::Allowlist, allow };
+}
+
 /// The session's folders for the policy's placeholders. `env` holds the tools' extra environment, where MCP code
 /// mode names its endpoint.
 pub fn vars(config: &Config, workdir: &Path, session_dir: &Path, env: &ToolEnv) -> sb::Vars {
@@ -140,6 +195,37 @@ pub fn with_notes(ctx: &ToolContext<'_>, command: &str, text: String, failed: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Fixed(Result<Vec<String>, String>);
+    impl NetLimit for Fixed {
+        fn sites(&self, _project: &str) -> Result<Vec<String>, String> {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn limits_narrow_the_network() {
+        use sb::{NetMode, Network};
+        let l: Vec<Arc<dyn NetLimit>> = vec![Arc::new(Fixed(Ok(vec!["app.example.com".into(), "!pay.example.com".into()])))];
+        let mut n = Network { mode: NetMode::All, allow: vec!["github.com".into()] };
+        narrow(&mut n, "p", &l);
+        assert_eq!(n.mode, NetMode::Allowlist);
+        assert_eq!(n.allow, vec!["app.example.com", "!pay.example.com"]);
+        let mut n = Network { mode: NetMode::Allowlist, allow: vec!["pypi.org".into(), "pay.example.com".into()] };
+        narrow(&mut n, "p", &l);
+        assert_eq!(n.allow, vec!["pypi.org", "pay.example.com", "app.example.com", "!pay.example.com"]);
+        assert_eq!(sb::net::allowed(&n.allow, "pay.example.com"), None);
+        let mut n = Network { mode: NetMode::Off, allow: vec![] };
+        narrow(&mut n, "p", &l);
+        assert_eq!(n.mode, NetMode::Off);
+        let broken: Vec<Arc<dyn NetLimit>> = vec![Arc::new(Fixed(Err("can't read".into())))];
+        let mut n = Network { mode: NetMode::All, allow: vec![] };
+        narrow(&mut n, "p", &broken);
+        assert_eq!(n.mode, NetMode::Off);
+        let mut n = Network { mode: NetMode::All, allow: vec![] };
+        narrow(&mut n, "p", &[]);
+        assert_eq!(n.mode, NetMode::All);
+    }
 
     #[test]
     fn code_mode_port_reaches_the_sandbox() {

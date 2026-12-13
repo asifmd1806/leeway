@@ -100,6 +100,8 @@ above.
 files and network it allows; see [Security](security.md#the-sandbox) for what it covers. Settings › Sandbox in the
 apps writes it to `~/.leeway/config.json`, and that copy is read before every command, so a change reaches running
 sessions; a project's `config.json` can't loosen it. The pane shows the file lists and network only when Custom is picked, and the sites only for Allowed sites.
+A project can have its own `network` (same keys as `sandbox.network`, kept in `projects.json`), set on the project
+page's **Network** row; it takes the place of Settings' network for that project's commands while the sandbox is on.
 
 ```json
 {"sandbox": {"enabled": true, "preset": "workspace"}}
@@ -113,7 +115,7 @@ sessions; a project's `config.json` can't loosen it. The pane shows the file lis
 | `filesystem.deny_write` | the preset's | Paths kept read-only inside those, such as `{workdir}/.git/hooks`. |
 | `filesystem.deny_read` | the preset's | Secrets hidden from commands, such as `~/.ssh`. |
 | `network.mode` | `"all"` | `all`, `off`, or `allowlist` (only the sites in `network.allow`, over HTTP and HTTPS through Leeway's proxy). |
-| `network.allow` | GitHub and the npm, PyPI, crates.io and Go registries | With `allowlist`: one host per entry; `*.example.com` is any host under it. |
+| `network.allow` | GitHub and the npm, PyPI, crates.io and Go registries | With `allowlist`: one host per entry; `*.example.com` is any host under it, `10.20.0.0/24` an IPv4 range, and `!entry` keeps out what it covers. |
 | `escape` | `"ask"` | `ask`: the model may ask to run one command outside the sandbox, and you decide (never in Approve all, never with nobody to ask). `never`: it can't. |
 | `if_unavailable` | `"ask"` | When the sandbox can't start here: `ask` once per session in the apps (refused in Approve all, the CLI and scheduled runs), or `refuse`. |
 

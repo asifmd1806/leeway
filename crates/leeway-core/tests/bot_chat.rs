@@ -1,0 +1,65 @@
+//! A bot's chat: its sessions are told who the bot is (purpose, how to work, the other bots), a thread of its chat
+//! gets the short version, and the chat starts with the bot's greeting before the person writes.
+
+use leeway_core::bot::{self, Persona};
+use leeway_core::config::Config;
+use leeway_core::item::Item;
+use leeway_core::plugin::Registry;
+use leeway_core::session::Session;
+use leeway_core::testing::{reply, ScriptedProvider};
+use leeway_core::Agent;
+use serde_json::json;
+
+fn scout() -> Persona {
+    Persona {
+        name: "Scout".into(),
+        purpose: "Watches Acme's pricing page.\nDon't email anyone.".into(),
+        others: vec![("Ledger".into(), "Files my receipts.".into())],
+    }
+}
+
+#[test]
+fn the_prompt_says_who_the_bot_is() {
+    let chat = bot::prompt_block(&scout(), false);
+    assert!(chat.contains("You are Scout, a bot"));
+    assert!(chat.contains("Your purpose, in their words: Watches Acme's pricing page. Don't email anyone."));
+    assert!(chat.contains("start_thread"));
+    assert!(chat.contains("- Ledger: Files my receipts."));
+    let alone = bot::prompt_block(&Persona { others: vec![], ..scout() }, false);
+    assert!(!alone.contains("other bots"));
+    let thread = bot::prompt_block(&scout(), true);
+    assert!(thread.contains("one piece of work for Scout"));
+    assert!(!thread.contains("start_thread") && !thread.contains("Ledger"));
+    // Kept short: every word goes into every call.
+    assert!(chat.split_whitespace().count() < 220, "{} words", chat.split_whitespace().count());
+}
+
+#[test]
+fn a_bot_greets_before_the_person_writes() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let root = tmp.path().join("sessions");
+    let mut cfg = Config::layered(&[json!({"provider": "main", "model": "m", "status_line": false})]).unwrap();
+    cfg.bot = Some(scout());
+    let reg = Registry::core(&cfg, &work);
+    let model = ScriptedProvider::new(vec![reply("Hi, I'm Scout. Which pages should I watch?")]);
+    let s = Session::create(&root, &work, &cfg).unwrap();
+    let mut a = Agent::with_provider(cfg.clone(), s.clone(), reg.clone(), Box::new(model.clone())).unwrap();
+    assert!(a.prompt().contains("You are Scout, a bot"));
+
+    let (status, said) = a.introduce().unwrap().expect("the greeting runs");
+    assert!(status.ok());
+    assert!(said.contains("Which pages"));
+    assert!(matches!(&a.items[0], Item::User { .. }) && a.items[0].text().contains(bot::INTRO));
+    // Once started, it doesn't greet again.
+    assert!(a.introduce().unwrap().is_none());
+
+    // A session outside a bot never greets on its own.
+    cfg.bot = None;
+    let plain = Session::create(&root, &work, &cfg).unwrap();
+    let mut p = Agent::with_provider(cfg, plain, reg, Box::new(model)).unwrap();
+    assert!(!p.prompt().contains("a bot"));
+    assert!(p.introduce().unwrap().is_none());
+}

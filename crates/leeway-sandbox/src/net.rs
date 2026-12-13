@@ -39,9 +39,31 @@ fn clean_host(host: &str) -> String {
     host.trim().trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase()
 }
 
+/// An IPv4 address or range as written in the list (`10.20.0.5`, `10.20.0.0/24`): its first address and mask.
+fn ipv4_range(s: &str) -> Option<(u32, u32)> {
+    let (a, prefix) = match s.split_once('/') {
+        Some((a, p)) => (a, p.parse::<u32>().ok().filter(|p| *p <= 32)?),
+        None => (s, 32),
+    };
+    let ip: std::net::Ipv4Addr = a.trim().parse().ok()?;
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+    Some((u32::from(ip) & mask, mask))
+}
+
+fn in_range(range: (u32, u32), ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(a) => u32::from(a) & range.1 == range.0,
+        IpAddr::V6(a) => a.to_ipv4_mapped().is_some_and(|v4| u32::from(v4) & range.1 == range.0),
+    }
+}
+
 /// One entry of the list as written, forgiving a scheme, a path or a port: `https://github.com/x` is `github.com`.
+/// An IPv4 range keeps its `/prefix`.
 fn clean_entry(entry: &str) -> String {
     let e = entry.trim();
+    if ipv4_range(e).is_some() {
+        return e.to_string();
+    }
     let e = e.split_once("://").map(|(_, r)| r).unwrap_or(e);
     let e = e.split('/').next().unwrap_or("");
     let e = match e.rsplit_once(':') {
@@ -51,21 +73,48 @@ fn clean_entry(entry: &str) -> String {
     clean_host(e)
 }
 
-/// Whether the list lets `host` through: `None` when it doesn't, `Some(true)` when an entry names it exactly.
+/// Whether `entry` (as cleaned) covers `host`: `Some(true)` when it names it exactly (an IPv4 range counts as naming
+/// the addresses in it), `Some(false)` under a wildcard.
+fn covers(e: &str, host: &str) -> Option<bool> {
+    if e == host {
+        return Some(true);
+    }
+    if let (Some(range), Ok(ip)) = (ipv4_range(e), host.parse::<IpAddr>()) {
+        return in_range(range, ip).then_some(true);
+    }
+    let base = e.strip_prefix("*.")?;
+    (!base.is_empty() && host.ends_with(base) && host.len() > base.len() && host.as_bytes()[host.len() - base.len() - 1] == b'.')
+        .then_some(false)
+}
+
+/// The list's entries that keep hosts out: written with a leading `!` (`!payments.example.com`, `!*.example.com`,
+/// `!10.20.0.0/28`). They win over every other entry.
+fn excluded(list: &[String]) -> impl Iterator<Item = String> + '_ {
+    list.iter().filter_map(|e| e.trim().strip_prefix('!')).map(clean_entry).filter(|e| !e.is_empty())
+}
+
+/// Whether one of the list's `!` entries covers this address.
+pub fn excluded_ip(list: &[String], ip: IpAddr) -> bool {
+    excluded(list).any(|e| ipv4_range(&e).is_some_and(|r| in_range(r, ip)))
+}
+
+/// Whether the list lets `host` through: `None` when it doesn't, `Some(true)` when an entry names it exactly (or an
+/// IPv4 range holds it). A `!` entry that covers it keeps it out, whatever else the list says.
 pub fn allowed(list: &[String], host: &str) -> Option<bool> {
     let host = clean_host(host);
     if host.is_empty() {
         return None;
     }
+    if excluded(list).any(|e| covers(&e, &host).is_some()) {
+        return None;
+    }
     let mut found = None;
-    for e in list.iter().map(|e| clean_entry(e)) {
-        if e == host {
-            return Some(true);
-        }
-        if let Some(base) = e.strip_prefix("*.") {
-            if !base.is_empty() && host.ends_with(base) && host.len() > base.len() && host.as_bytes()[host.len() - base.len() - 1] == b'.' {
-                found = Some(false);
+    for e in list.iter().filter(|e| !e.trim().starts_with('!')).map(|e| clean_entry(e)) {
+        if let Some(exact) = covers(&e, &host) {
+            if exact {
+                return Some(true);
             }
+            found = Some(false);
         }
     }
     found
@@ -343,14 +392,19 @@ fn host_port(s: &str, default: u16) -> Option<(String, u16)> {
     }
 }
 
-/// Connect to an allowed host, keeping away from local addresses unless the list names the host exactly.
-fn connect(host: &str, port: u16, exact: bool) -> Result<TcpStream, (Refused, String)> {
+/// Connect to an allowed host, keeping away from local addresses unless the list names the host exactly, and from
+/// addresses in the list's `!` ranges always.
+fn connect(list: &[String], host: &str, port: u16, exact: bool) -> Result<TcpStream, (Refused, String)> {
     let addrs: Vec<SocketAddr> = match clean_host(host).parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
         Err(_) => (host, port).to_socket_addrs().map_err(|e| (Refused::NotAllowed, e.to_string()))?.collect(),
     };
+    let addrs: Vec<SocketAddr> = addrs.into_iter().filter(|a| !excluded_ip(list, a.ip())).collect();
+    if addrs.is_empty() {
+        return Err((Refused::NotAllowed, String::new()));
+    }
     let usable: Vec<SocketAddr> = addrs.iter().copied().filter(|a| exact || !is_local(a.ip())).collect();
-    if usable.is_empty() && !addrs.is_empty() {
+    if usable.is_empty() {
         return Err((Refused::Local, String::new()));
     }
     let mut last = String::from("no address");
@@ -399,8 +453,16 @@ fn handle(state: &State, mut c: Box<dyn Conn>) {
             &format!("Leeway's sandbox blocked {host}: it isn't in the allowed sites.\n"),
         );
     };
-    let up = match connect(&host, port, exact) {
+    let up = match connect(&state.allow, &host, port, exact) {
         Ok(s) => s,
+        Err((Refused::NotAllowed, e)) if e.is_empty() => {
+            state.refuse(&host, Refused::NotAllowed);
+            return answer(
+                c.as_mut(),
+                "403 Forbidden",
+                &format!("Leeway's sandbox blocked {host}: its address is in a range the allowed sites keep out.\n"),
+            );
+        }
         Err((Refused::Local, _)) => {
             state.refuse(&host, Refused::Local);
             return answer(
@@ -580,6 +642,26 @@ mod tests {
     }
 
     #[test]
+    fn ranges_and_exclusions() {
+        let l = list(&["10.20.0.0/24", "app.example.com", "*.example.com", "!pay.example.com", "!10.20.0.128/25", "203.0.113.7"]);
+        assert_eq!(allowed(&l, "10.20.0.5"), Some(true));
+        assert_eq!(allowed(&l, "10.20.0.200"), None);
+        assert_eq!(allowed(&l, "10.20.1.5"), None);
+        assert_eq!(allowed(&l, "203.0.113.7"), Some(true));
+        assert_eq!(allowed(&l, "203.0.113.8"), None);
+        assert_eq!(allowed(&l, "app.example.com"), Some(true));
+        assert_eq!(allowed(&l, "api.example.com"), Some(false));
+        assert_eq!(allowed(&l, "pay.example.com"), None);
+        assert!(excluded_ip(&l, "10.20.0.130".parse().unwrap()));
+        assert!(!excluded_ip(&l, "10.20.0.5".parse().unwrap()));
+        let l = list(&["*.example.com", "!*.pay.example.com"]);
+        assert_eq!(allowed(&l, "a.example.com"), Some(false));
+        assert_eq!(allowed(&l, "x.pay.example.com"), None);
+        // A `!` entry alone lets nothing through.
+        assert_eq!(allowed(&list(&["!x.com"]), "y.com"), None);
+    }
+
+    #[test]
     fn local_addresses_are_told_apart() {
         for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "0.0.0.0"] {
             assert!(is_local(ip.parse().unwrap()), "{ip}");
@@ -641,8 +723,9 @@ mod tests {
         let no = ask(p.port, "CONNECT evil.test:443 HTTP/1.1\r\nHost: evil.test:443\r\n\r\n");
         assert!(no.starts_with("HTTP/1.1 403") && no.contains("evil.test"), "{no}");
         // Only an exact entry reaches this computer or the local network; a wildcard one doesn't.
-        assert!(matches!(connect("127.0.0.1", site_port, false), Err((Refused::Local, _))));
-        assert!(connect("127.0.0.1", site_port, true).is_ok());
+        assert!(matches!(connect(&[], "127.0.0.1", site_port, false), Err((Refused::Local, _))));
+        assert!(connect(&[], "127.0.0.1", site_port, true).is_ok());
+        assert!(matches!(connect(&list(&["!127.0.0.0/8"]), "127.0.0.1", site_port, true), Err((Refused::NotAllowed, e)) if e.is_empty()));
         assert_eq!(p.refused(), vec![("evil.test".to_string(), Refused::NotAllowed)]);
         let bad = ask(p.port, "GET /relative HTTP/1.1\r\n\r\n");
         assert!(bad.starts_with("HTTP/1.1 400"), "{bad}");

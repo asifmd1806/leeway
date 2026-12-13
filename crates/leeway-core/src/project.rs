@@ -36,6 +36,9 @@
 //! installed for it (`plugins`, by id `name@marketplace`; see `leeway_market`). The app hands both to each of its
 //! sessions when the session starts or resumes, over the person's own settings.
 //!
+//! A project of kind `bot` (`"kind": "bot"`) is a bot: a standing worker with a purpose, its own chats, memory and
+//! settings (see [`crate::bot`]). Bots are listed apart from projects; everything else about them is a project's.
+//!
 //! A folder is tagged with its kind, so a project can live on another computer: `{"kind": "ssh", "host":
 //! "me@build-box", "path": "/srv/billing"}`. Such a project's terminals run on that computer (see
 //! [`leeway_host`]); its sessions can't run there yet, so starting one says so.
@@ -129,10 +132,28 @@ impl Folder {
     }
 }
 
+/// What a project is: a plain project, or a bot (see [`crate::bot`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Project,
+    Bot,
+}
+
+impl Kind {
+    pub fn is_project(&self) -> bool {
+        *self == Kind::Project
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
     pub name: String,
+    /// A plain project, or a bot; left out: a project.
+    #[serde(default, skip_serializing_if = "Kind::is_project")]
+    pub kind: Kind,
     /// A few words on what the project is; empty: none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
@@ -160,6 +181,9 @@ pub struct Project {
     /// Plugins installed for it, by id (`name@marketplace`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<String>,
+    /// The network its commands get when the sandbox is on; None: the one in Settings > Sandbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<leeway_sandbox::Network>,
     pub created: f64,
     pub updated: f64,
 }
@@ -171,16 +195,28 @@ impl Project {
         config.project_mcp_servers = self.mcp_servers.clone();
         config.project_plugins = self.plugins.clone();
         config.project = Some(self.id.clone());
+        config.project_network = self.network.clone();
         if let Some(dir) = self.memory_dir() {
             config.memory_dir = Some(dir);
         }
+        // A bot's sessions learn who they work for, and which other bots there are, from the files as they are now.
+        config.bot = self.is_bot().then(|| crate::bot::persona(self, &Projects::load(&default_path()).unwrap_or_default()));
     }
 
     /// The project's own memory folder, `~/.leeway/projects/ID/memory`: its chats read and keep notes there, apart
     /// from other projects'. None for an id that isn't a plain name (never made by Leeway).
     pub fn memory_dir(&self) -> Option<PathBuf> {
+        self.data_dir().map(|d| d.join("memory"))
+    }
+
+    /// Where Leeway keeps the project's own files, `~/.leeway/projects/ID`. None for an id that isn't a plain name.
+    pub fn data_dir(&self) -> Option<PathBuf> {
         let plain = !self.id.is_empty() && self.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        plain.then(|| crate::config::home().join("projects").join(&self.id).join("memory"))
+        plain.then(|| crate::config::home().join("projects").join(&self.id))
+    }
+
+    pub fn is_bot(&self) -> bool {
+        self.kind == Kind::Bot
     }
 
     /// The local source folders, for a session's `source_dirs`.
@@ -193,6 +229,9 @@ impl Project {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Draft {
     pub name: String,
+    /// A project or a bot; left out: a project. Bots are made with [`crate::bot::create`].
+    #[serde(default)]
+    pub kind: Kind,
     #[serde(default)]
     pub description: String,
     pub workdir: Option<Folder>,
@@ -232,6 +271,28 @@ pub struct Edit {
     /// Left out: unchanged; `null` or blank: the settings' model; `provider/model`: that model.
     #[serde(default, deserialize_with = "present")]
     pub model: Option<Option<String>>,
+    /// Left out: unchanged; `null`: the network in Settings; a network: that one.
+    #[serde(default, deserialize_with = "present")]
+    pub network: Option<Option<leeway_sandbox::Network>>,
+}
+
+/// A project's network as kept: each site trimmed, blanks and repeats dropped, at most 500.
+fn checked_network(n: leeway_sandbox::Network) -> anyhow::Result<leeway_sandbox::Network> {
+    let mut allow: Vec<String> = vec![];
+    for s in n.allow {
+        let s = s.trim();
+        if s.is_empty() || s == "!" || allow.iter().any(|a| a.eq_ignore_ascii_case(s)) {
+            continue;
+        }
+        if s.len() > 253 || s.chars().any(char::is_whitespace) {
+            anyhow::bail!("{s:?} isn't a site");
+        }
+        allow.push(s.to_string());
+    }
+    if allow.len() > 500 {
+        anyhow::bail!("a project can list at most 500 sites");
+    }
+    Ok(leeway_sandbox::Network { mode: n.mode, allow })
 }
 
 /// A field that may be `null`: given (even as `null`) is `Some`, left out is `None`.
@@ -365,7 +426,7 @@ impl Projects {
     }
 
     /// A trimmed name no other project has.
-    fn checked_name(&self, name: &str, except: Option<&str>) -> anyhow::Result<String> {
+    pub(crate) fn checked_name(&self, name: &str, except: Option<&str>) -> anyhow::Result<String> {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         if name.is_empty() {
             anyhow::bail!("give the project a name");
@@ -373,8 +434,8 @@ impl Projects {
         if name.chars().count() > 100 {
             anyhow::bail!("the name is longer than 100 characters");
         }
-        if self.projects.iter().any(|p| Some(p.id.as_str()) != except && p.name.eq_ignore_ascii_case(&name)) {
-            anyhow::bail!("there is already a project called {name:?}");
+        if let Some(p) = self.projects.iter().find(|p| Some(p.id.as_str()) != except && p.name.eq_ignore_ascii_case(&name)) {
+            anyhow::bail!("there is already a {} called {name:?}", if p.is_bot() { "bot" } else { "project" });
         }
         Ok(name)
     }
@@ -417,6 +478,7 @@ impl Projects {
         let p = Project {
             id: new_id(),
             name,
+            kind: draft.kind,
             description: draft.description.trim().to_string(),
             workdir,
             sources,
@@ -427,6 +489,7 @@ impl Projects {
             model: None,
             mcp_servers: Map::new(),
             plugins: Vec::new(),
+            network: None,
             created: t,
             updated: t,
         };
@@ -473,7 +536,11 @@ impl Projects {
             Some(_) => Some(None),
             None => None,
         };
+        let network = edit.network.map(|n| n.map(checked_network).transpose()).transpose()?;
         let p = &mut self.projects[i];
+        if let Some(n) = network {
+            p.network = n;
+        }
         if let Some(m) = model {
             p.model = m;
         }
@@ -661,6 +728,7 @@ mod tests {
                 workbench: None,
                 section: None,
                 description: String::new(),
+                kind: Kind::Project,
             })
             .unwrap();
         assert_eq!(p.name, "Billing api");

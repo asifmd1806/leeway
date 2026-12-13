@@ -162,10 +162,14 @@ impl Agent {
             }
         };
         let tool_names: Vec<String> = registry.tools().iter().map(|t| t.spec().name).collect();
-        let prompt = raw_prompt
+        let mut prompt = raw_prompt
             .replace("{transcript_path}", &session.transcript_path().display().to_string())
             .replace("{image_part}", crate::IMAGE_PART)
             .replace("{tool_names}", &tool_names.join(", "));
+        // A bot's sessions are told who they work for; built afresh each time, so a changed purpose or a new bot shows.
+        if let Some(bot) = &config.bot {
+            prompt.push_str(&crate::bot::prompt_block(bot, meta.thread_of.is_some()));
+        }
         let elapsed_base = meta.meter.elapsed_s;
         let mut trace = crate::trace::Tracer::for_session(&session.log_dir(), &meta.session_id, meta.created);
         // A subagent's steps go into the trace of the session whose tool call started it.
@@ -526,6 +530,18 @@ impl Agent {
         self.interactive_turn(text)
     }
 
+    /// Start a bot's chat before the person writes: [`crate::bot::INTRO`] is its first message, and the bot greets
+    /// them. None when the chat has already started.
+    pub fn introduce(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {
+        if !self.items.is_empty() || self.config.bot.is_none() {
+            return Ok(None);
+        }
+        self.cancel.store(false, Ordering::SeqCst);
+        self.hook_stats = HookStats::default();
+        self.begin(crate::bot::INTRO, vec![])?;
+        self.interactive_turn(crate::bot::INTRO).map(Some)
+    }
+
     /// Run a turn for the reports the session's threads sent (see [`crate::thread`]): they become its next message.
     /// None when no report is waiting (a turn already took them in).
     pub fn wake(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {
@@ -789,6 +805,65 @@ impl Agent {
     /// files of the working directory as they were. Returns None when there is nothing to undo.
     pub fn undo(&mut self) -> anyhow::Result<Option<Undone>> {
         let Some(cp) = crate::undo::Checkpoints::new(&self.session.state_dir()).pop()? else { return Ok(None) };
+        self.go_back(cp).map(Some)
+    }
+
+    /// Go back to just before the person's message at `point` in the transcript (an index into its items), to send
+    /// it again changed: the transcript, and the files as they were before it when the undo history has them. The
+    /// message's own checkpoint is used: the one saved for that message's text with the transcript cut there, else
+    /// the newest one for that text (compaction shortens the transcript). With none, the transcript is cut at
+    /// `point` and the files stay as they are (`files_note` says so).
+    pub fn rewind(&mut self, point: usize) -> anyhow::Result<Undone> {
+        let Some(item) = self.items.get(point).filter(|i| i.is_message()) else {
+            anyhow::bail!("there is no message of yours at that place in the conversation");
+        };
+        let text = crate::session::message_text(item);
+        let cps = crate::undo::Checkpoints::new(&self.session.state_dir());
+        let mut exact = None;
+        let mut same_text = None;
+        let mut back = 0;
+        while let Some(cp) = cps.get(back)? {
+            if cp.text.trim() == text.trim() {
+                if cp.items.len() == point {
+                    exact = Some(back);
+                    break;
+                }
+                same_text.get_or_insert(back);
+            }
+            if cp.items.len() < point {
+                break;
+            }
+            back += 1;
+        }
+        if let Some(back) = exact.or(same_text) {
+            for _ in 0..back {
+                cps.pop()?;
+            }
+            let cp = cps.pop()?.expect("the checkpoint was just read");
+            return self.go_back(cp);
+        }
+        // No checkpoint for it (a fork, or a session from before undo): cut the transcript, and drop the
+        // checkpoints of the messages after it.
+        while cps.get(0)?.is_some_and(|cp| cp.items.len() > point) {
+            cps.pop()?;
+        }
+        let tools_ran = self.items[point..].iter().any(|i| matches!(i, Item::ToolCall { .. }));
+        self.items.truncate(point);
+        self.notes.clear();
+        self.edited_pending = false;
+        self.save_transcript(true)?;
+        if self.items.is_empty() {
+            let _ = std::fs::remove_file(self.session.last_good_path());
+        }
+        self.session.journal("rewind", json!({"message": text, "items": self.items.len(), "files": false}));
+        self.save_meta();
+        // Only tools change files: with none run since, there is nothing to put back.
+        let files_note = tools_ran.then(|| "files the agent changed after that message were not put back: the undo history has no copy of them".to_string());
+        Ok(Undone { text, files: None, files_note })
+    }
+
+    /// Put the transcript, the plan and (when a snapshot was taken) the files back as `cp` saved them.
+    fn go_back(&mut self, cp: crate::undo::Checkpoint) -> anyhow::Result<Undone> {
         let mut files = None;
         let mut files_note = self.snapshots_off.clone().map(|why| format!("files were not restored: {why}"));
         if let Some(commit) = &cp.snapshot {
@@ -818,7 +893,7 @@ impl Agent {
         }
         self.session.journal("undo", json!({"message": cp.text, "items": self.items.len()}));
         self.save_meta();
-        Ok(Some(Undone { text: cp.text, files, files_note }))
+        Ok(Undone { text: cp.text, files, files_note })
     }
 
     /// Replace the older part of the transcript with a summary the model writes. Returns (items before, after), or
@@ -1469,7 +1544,7 @@ impl Agent {
     ) -> Result<(Option<crate::sandbox::Confine>, bool), String> {
         use crate::permission::Mode;
         use crate::sandbox::sb;
-        let policy = crate::sandbox::policy(&self.config).effective();
+        let policy = crate::sandbox::effective(&self.config, self.registry.net_limits());
         if !policy.enabled {
             return Ok((None, false));
         }
@@ -1760,7 +1835,7 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
             crate::memory::INDEX
         ));
     }
-    let sandbox = crate::sandbox::policy(config).effective();
+    let sandbox = crate::sandbox::effective(config, registry.net_limits());
     if sandbox.enabled && registry.tools().iter().any(|t| t.runs_commands()) {
         env.push_str(&format!("\nsandbox: {}", sandbox.summary()));
     }

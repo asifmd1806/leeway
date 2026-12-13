@@ -1,63 +1,15 @@
-//! The `run_tests` tool and the Tests panel.
+//! The `run_tests` tool.
 
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
-use leeway_workbench::view::{Action, Item, List, Status};
 use regex::Regex;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-const MAX_RUNS: usize = 10;
-
-/// One run of the tests, as kept in `tests.json`.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Run {
-    pub command: String,
-    pub cwd: String,
-    pub exit: i64,
-    pub ok: bool,
-    pub timed_out: bool,
-    pub started: f64,
-    pub duration: f64,
-    pub passed: Option<u64>,
-    pub failed: Option<u64>,
-    pub failures: Vec<String>,
-    pub tail: String,
-    pub log: Option<String>,
-}
-
-#[derive(Default, Serialize, Deserialize)]
-struct Runs {
-    #[serde(default)]
-    runs: Vec<Run>,
-}
-
 fn state_dir(session: &Path) -> PathBuf {
     leeway_workbench::state_dir(session, crate::NAME)
-}
-
-fn load_runs(session: &Path) -> Vec<Run> {
-    std::fs::read(state_dir(session).join("tests.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Runs>(&b).ok())
-        .map(|r| r.runs)
-        .unwrap_or_default()
-}
-
-fn save_runs(session: &Path, mut runs: Vec<Run>) -> std::io::Result<()> {
-    let d = state_dir(session);
-    std::fs::create_dir_all(&d)?;
-    if runs.len() > MAX_RUNS {
-        runs.drain(..runs.len() - MAX_RUNS);
-    }
-    let p = d.join("tests.json");
-    let tmp = d.join(format!("tests.json.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&Runs { runs }).unwrap_or_default())?;
-    std::fs::rename(tmp, p)
 }
 
 /// The usual test command for the project in `dir`, or None.
@@ -157,8 +109,7 @@ impl Tool for RunTests {
         ToolSpec {
             name: "run_tests".into(),
             description: "Run the project's tests in the working folder and report counts, failing tests and the output. \
-                Without \"command\" it uses the project's usual runner (cargo test, npm test, go test, pytest or make test). \
-                The result shows in the Tests panel beside the chat."
+                Without \"command\" it uses the project's usual runner (cargo test, npm test, go test, pytest or make test)."
                 .into(),
             parameters: json!({
                 "type": "object",
@@ -195,24 +146,6 @@ impl Tool for RunTests {
         let log = std::fs::create_dir_all(&dir).ok().map(|()| dir.join(format!("test-{}.log", started as u64)));
         let log = log.filter(|l| std::fs::write(l, &out).is_ok()).map(|l| l.display().to_string());
         let ok = code == 0 && !timed_out && !cancelled;
-        let lines: Vec<&str> = out.trim_end().lines().collect();
-        let run = Run {
-            command: command.clone(),
-            cwd: ctx.workdir.display().to_string(),
-            exit: code,
-            ok,
-            timed_out,
-            started,
-            duration: (duration * 10.0).round() / 10.0,
-            passed,
-            failed,
-            failures: failures.clone(),
-            tail: lines[lines.len().saturating_sub(60)..].join("\n"),
-            log: log.clone(),
-        };
-        let mut runs = load_runs(ctx.session_dir);
-        runs.push(run);
-        let _ = save_runs(ctx.session_dir, runs);
         let mut head = format!("$ {command}\n");
         head += &if timed_out {
             format!("timed out after {timeout}s")
@@ -290,41 +223,6 @@ fn run(command: &str, timeout_s: u64, ctx: &ToolContext<'_>) -> Result<(i64, Str
     Ok((code, out, timed_out, cancelled))
 }
 
-/// The Tests panel: this session's runs, newest first.
-pub fn tests_panel(session: Option<&Path>) -> List {
-    let runs = session.map(load_runs).unwrap_or_default();
-    let items = runs
-        .iter()
-        .rev()
-        .map(|r| {
-            let counts = match (r.passed, r.failed) {
-                (Some(p), f) => format!("{p} passed, {} failed", f.unwrap_or(0)),
-                _ if r.timed_out => "timed out".into(),
-                _ => format!("exit {}", r.exit),
-            };
-            let mut body = String::new();
-            if !r.failures.is_empty() {
-                body = format!("Failing:\n{}\n\n", r.failures.iter().map(|f| format!("  {f}")).collect::<Vec<_>>().join("\n"));
-            }
-            body += &r.tail;
-            Item {
-                title: r.command.clone(),
-                detail: Some(format!("{counts} · {:.1} s · {}", r.duration, leeway_workbench::ago(r.started))),
-                status: Some(if r.ok { Status::Ok } else { Status::Fail }),
-                body: Some(body),
-                path: r.log.clone(),
-                ..Item::default()
-            }
-        })
-        .collect();
-    List {
-        items,
-        empty: Some("No tests run yet in this session.".into()),
-        actions: vec![Action::prompt("Run the tests", "Run the tests and fix what fails.")],
-        ..List::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,7 +263,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn runs_are_recorded_for_the_panel() {
+    fn runs_report_counts_and_keep_the_output() {
         let tmp = tempfile::tempdir().unwrap();
         let work = tmp.path().join("work");
         let session = tmp.path().join("session");
@@ -392,12 +290,8 @@ mod tests {
         assert!(out.contains("failing: tests/test_x.py::test_b"), "{out}");
         let out = call(json!({"command": "echo 'test result: ok. 4 passed; 0 failed; 0 ignored'", "timeout_s": "30"})).unwrap();
         assert!(out.contains("4 passed, 0 failed"), "{out}");
-        let p = serde_json::to_value(tests_panel(Some(&session))).unwrap();
-        let items = p["items"].as_array().unwrap();
-        assert_eq!(items.iter().map(|i| i["status"].as_str().unwrap()).collect::<Vec<_>>(), ["ok", "fail"]);
-        assert!(items[0]["detail"].as_str().unwrap().starts_with("4 passed, 0 failed"));
-        assert!(items[1]["body"].as_str().unwrap().contains("tests/test_x.py::test_b"));
-        assert!(Path::new(items[1]["path"].as_str().unwrap()).is_file());
-        assert_eq!(tests_panel(None).items.len(), 0);
+        // Each run's whole output is kept beside the session, for a run too long to show in full.
+        let logs = std::fs::read_dir(state_dir(&session)).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with("test-")).count();
+        assert!(logs >= 1, "{logs}");
     }
 }

@@ -11,7 +11,7 @@ import { invoke } from "@/lib/transport";
 import type { Catalog } from "@/lib/types";
 import { openSettings, saveSettings, showPage, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
-import { BackToChat, PageHead, PageWrap, SearchBox } from "./common";
+import { PageHead, PageWrap, SearchBox } from "./common";
 
 type SkillRow = { name: string; description: string; path: string; model_invocation: boolean; kind: string; from: string };
 type Skills = { workdir: string; skills: SkillRow[]; dirs: string[] };
@@ -84,7 +84,6 @@ export function ExtensionsPage() {
 
   return (
     <PageWrap>
-      <BackToChat />
       <PageHead
         title="Plugins and skills"
         sub={<p className="m-0 text-[12.5px] text-text-3">What new sessions get beyond Leeway's own tools.</p>}

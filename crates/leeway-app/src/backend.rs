@@ -15,6 +15,7 @@ use leeway_core::catalog::{self, Fetch, Tier};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
+use leeway_core::bot::{self, BotDraft, Picture};
 use leeway_core::project::{self, Draft, Edit, Folder, Project, Projects, Section};
 use leeway_core::review::{self, Anchor, Author, DiffRef, Place, Reviews, Thread};
 use leeway_core::session::Session;
@@ -319,6 +320,15 @@ pub struct ProjectRow {
     pub last_active: f64,
     /// The project's folder is on an SSH host that isn't connected: its chats can't be listed or opened now.
     pub offline: bool,
+}
+
+/// A bot as the window lists it: its project's row, its picture and its purpose.
+#[derive(Serialize)]
+pub struct BotRow {
+    #[serde(flatten)]
+    pub row: ProjectRow,
+    pub picture: Picture,
+    pub purpose: String,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -1192,11 +1202,55 @@ impl Backend {
         }))
     }
 
-    /// Take a project off the list. Its sessions stay, without a project.
+    /// Take a project off the list. Its sessions stay, without a project. A bot's `bot.json` goes with it.
     pub fn remove_project(&self, id: &str) -> Res<()> {
-        self.with_projects(|s| s.remove(id).map(|_| ()))?;
+        let p = self.with_projects(|s| s.remove(id))?;
+        if p.is_bot() {
+            bot::forget(&p);
+        }
         crate::browsers::forget_project(id);
         Ok(())
+    }
+
+    // ---- bots -------------------------------------------------------------------------------------------------------
+
+    fn bot_rows(&self, store: &Projects, projects: Vec<Project>) -> Vec<BotRow> {
+        self.rows(store, projects)
+            .into_iter()
+            .map(|row| {
+                let b = bot::Bot::load(&row.project).unwrap_or_default();
+                BotRow { row, picture: b.picture, purpose: b.purpose }
+            })
+            .collect()
+    }
+
+    /// Every bot, in the order they were made.
+    pub fn list_bots(&self) -> Res<Vec<BotRow>> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let bots = store.projects.iter().filter(|p| p.is_bot()).cloned().collect();
+        Ok(self.bot_rows(&store, bots))
+    }
+
+    /// One bot, by id or name.
+    pub fn get_bot(&self, id: &str) -> Res<BotRow> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = bot::find(&store, id).map_err(err)?.clone();
+        self.bot_rows(&store, vec![p]).pop().ok_or_else(|| "no bot".to_string())
+    }
+
+    /// Add a bot: its name, purpose and picture, its home folder (made if missing), workbench and model.
+    pub fn create_bot(&self, draft: BotDraft) -> Res<BotRow> {
+        let (p, _) = self.with_projects(|s| bot::create(s, draft))?;
+        self.get_bot(&p.id)
+    }
+
+    /// Take a bot off the list. Its home folder, memory and chats stay.
+    pub fn remove_bot(&self, id: &str) -> Res<()> {
+        let p = {
+            let store = Projects::load(&project::default_path()).map_err(err)?;
+            bot::find(&store, id).map_err(err)?.clone()
+        };
+        self.remove_project(&p.id)
     }
 
     /// Archive every session in a project. Returns how many were archived.
@@ -3735,6 +3789,12 @@ impl Backend {
                 out(self.update_project(&a.id, a.edit)?)
             }
             "remove_project" => out(self.remove_project(&arg::<Id>(&args)?.id)?),
+            "list_bots" => out(self.list_bots()?),
+            // The models a new project or bot can be set to start on, as the project page offers them.
+            "configured_models" => out(self.configured_models(&leeway_host::home_dir())),
+            "get_bot" => out(self.get_bot(&arg::<Id>(&args)?.id)?),
+            "create_bot" => out(self.create_bot(arg(&args)?)?),
+            "remove_bot" => out(self.remove_bot(&arg::<Id>(&args)?.id)?),
             "project_network" => out(self.project_network(&arg::<Id>(&args)?.id)?),
             "browse_folder" => {
                 let a: Browse = arg(&args)?;

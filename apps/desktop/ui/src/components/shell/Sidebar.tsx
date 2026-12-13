@@ -1,6 +1,8 @@
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
-import { ArrowDown, ArrowUp, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, GitFork, Layers, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, GitFork, Layers, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { BotPicture } from "@/components/bots/BotPicture";
+import { openBotDialog } from "@/components/pages/BotsPage";
 import { openProjectDialog, ProjectMenu } from "@/components/pages/ProjectMenu";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -9,11 +11,12 @@ import { Tip } from "@/components/ui/tip";
 import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
-import type { Project, Schedule, Section, SessionRow } from "@/lib/types";
+import type { Bot as BotRowType, Project, Schedule, Section, SessionRow } from "@/lib/types";
 import {
   moveSection,
   newChatIn,
   newChatInFolder,
+  openBot,
   removeSection,
   renameRow,
   renameSection,
@@ -65,11 +68,12 @@ export function nestForks(rows: SessionRow[]): { row: SessionRow; depth: number 
 }
 const has = (text: string | null | undefined, q: string) => (text || "").toLowerCase().includes(q);
 
-// The sidebar: pinned chats, then the person's sections with their projects, the projects in no section, the
+// The sidebar: pinned chats, the bots, then the person's sections with their projects, the projects in no section, the
 // scheduled sessions with their runs, and the chats in no project. Each project lists its chats under it (but not its
 // scheduled runs, which are under their schedule); every row shows only its name, with a ⋯ menu.
 export function Sidebar() {
   const projects = useApp((s) => s.projects);
+  const bots = useApp((s) => s.bots);
   const sections = useApp((s) => s.sections);
   const chats = useApp((s) => s.chats);
   const withArchived = useApp((s) => s.sidebarArchived);
@@ -93,7 +97,9 @@ export function Sidebar() {
     const mine = shown.filter((c) => c.project === p.id && !c.pinned);
     return !q || has(p.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
   };
-  const live = projects.filter((p) => !p.archived && (!q || has(p.name, q) || chatsOf(p).length));
+  // Bots are listed under Bots, and their chats open from there.
+  const live = projects.filter((p) => p.kind !== "bot" && !p.archived && (!q || has(p.name, q) || chatsOf(p).length));
+  const liveBots = bots.filter((b) => !b.archived && (!q || has(b.name, q)));
   const inSection = (id: string | null) => live.filter((p) => (id ? p.section === id : !p.section || !sections.some((s) => s.id === p.section)));
   const loose = shown.filter((c) => !c.pinned && !(c.project && known.has(c.project)) && (!q || has(c.title || c.id, q)));
   // A schedule's runs, newest first; with a search, those that match, or all of them when its name matches.
@@ -147,11 +153,29 @@ export function Sidebar() {
       <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
         <nav aria-label="Chats" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
           {nothing && <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">No chats yet. Start one with the + button, or make a project for a folder you work in.</p>}
-          {q && !pinned.length && !live.length && !loose.length && !nothing && <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Nothing matches.</p>}
+          {q && !pinned.length && !liveBots.length && !live.length && !loose.length && !nothing && <p className="m-0 px-2.5 py-1 text-[12.5px] text-text-3">Nothing matches.</p>}
           {!!pinned.length && (
             <Group id="pinned" title="Pinned" forceOpen={!!q}>
               {nestForks(pinned).map(({ row, depth }) => (
                 <ChatRow key={row.id} row={row} depth={depth} />
+              ))}
+            </Group>
+          )}
+          {!!liveBots.length && (
+            <Group
+              id="bots"
+              title="Bots"
+              forceOpen={!!q}
+              actions={
+                <Tip label="New bot">
+                  <Button variant="ghost" size="icon" aria-label="New bot" className="p-[3px] [&_svg]:size-[14px]" onClick={openBotDialog}>
+                    <Plus />
+                  </Button>
+                </Tip>
+              }
+            >
+              {liveBots.map((b) => (
+                <BotItem key={b.id} b={b} />
               ))}
             </Group>
           )}
@@ -212,7 +236,7 @@ function NewMenu() {
     <Menu>
       <Tip label="New">
         <MenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="New chat, project or section" className="p-[5px]">
+          <Button variant="ghost" size="icon" aria-label="New chat, project, bot or section" className="p-[5px]">
             <Plus />
           </Button>
         </MenuTrigger>
@@ -225,6 +249,10 @@ function NewMenu() {
         <MenuItem onSelect={() => openProjectDialog(null)}>
           <FolderPlus />
           New project
+        </MenuItem>
+        <MenuItem onSelect={openBotDialog}>
+          <Bot />
+          New bot
         </MenuItem>
         <MenuItem onSelect={() => useApp.setState({ sectionDialog: { project: null } })}>
           <Layers />
@@ -461,6 +489,22 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
         )}
       </Reveal>
     </div>
+  );
+}
+
+// A bot: its picture and name; it opens the bot's chat.
+function BotItem({ b }: { b: BotRowType }) {
+  const current = useApp((s) => !s.page && s.projectId === b.id);
+  return (
+    <button
+      type="button"
+      title={b.purpose}
+      onClick={() => void openBot(b.id)}
+      className={cn("flex items-center gap-2 rounded-sm py-[5px] pl-[22px] pr-1 text-left hover:bg-surface-2", current && "bg-surface-2")}
+    >
+      <BotPicture name={b.name} tone={b.picture.tone} size="sm" />
+      <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
+    </button>
   );
 }
 

@@ -3,6 +3,7 @@ import {
   Atom,
   Beaker,
   BookOpen,
+  Bot,
   CalendarClock,
   ClipboardCheck,
   Contrast,
@@ -111,6 +112,9 @@ export function Rail() {
         </RailButton>
         <RailButton label="Projects" active={page === "all" || page === "project"} onClick={() => railPage("all")}>
           <FolderKanban />
+        </RailButton>
+        <RailButton label="Bots" active={page === "bots"} onClick={() => railPage("bots")}>
+          <Bot />
         </RailButton>
         <RailButton label="Scheduled" active={page === "scheduled" || page === "schedule"} onClick={() => railPage("scheduled")}>
           <CalendarClock />

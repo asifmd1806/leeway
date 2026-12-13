@@ -99,11 +99,11 @@ export function ProjectDialog() {
   );
 }
 
-// Which steps are done, which is open, and a way back to a done one.
-function Steps({ step, onStep }: { step: number; onStep: (n: number) => void }) {
+// Which steps are done, which is open, and a way back to a done one. New bot uses it too.
+export function Steps({ step, onStep, labels = STEPS }: { step: number; onStep: (n: number) => void; labels?: readonly string[] }) {
   return (
     <ol className="m-0 flex list-none items-center gap-2 p-0 text-[12.5px]" aria-label="Steps">
-      {STEPS.map((label, i) => (
+      {labels.map((label, i) => (
         <li key={label} className="flex items-center gap-2">
           {i > 0 && <span className="h-px w-5 bg-border-strong" aria-hidden />}
           <button
@@ -275,7 +275,7 @@ function ProjectForm({
 
 // A folder on the project's computer: this computer's own folder picker in the desktop app, else Leeway's folder browser
 // (an SSH host's folders, or this computer's from the web app, which can't show the server's picker).
-async function pickFolder(computer: string, start: string, title: string) {
+export async function pickFolder(computer: string, start: string, title: string) {
   if (!computer && !WEB) return call<string | null>("pick_folder", { start: start.trim() || null, title }).catch(() => null);
   return chooseFolder({ host: computer || null, start, title });
 }

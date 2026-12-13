@@ -58,6 +58,8 @@ export interface Suggest {
   // The caret moved or the text changed.
   onCaret: (caret: number) => void;
   pick: (i: number) => void;
+  // Puts `text` in the box with the caret at `caret`, so a menu opens if the caret is in a `/` or `@` word.
+  put: (text: string, caret: number) => void;
   trigger: Trigger | null;
   loading: boolean;
   roots: string[];
@@ -184,6 +186,18 @@ export function useSuggest(ref: React.RefObject<HTMLTextAreaElement | null>, dra
     return false;
   };
 
+  const put = (text: string, at: number) => {
+    place.current = at;
+    setClosed(null);
+    if (text === draft) {
+      const t = ref.current;
+      t?.focus();
+      t?.setSelectionRange(at, at);
+      setCaret(at);
+      place.current = null;
+    } else replace(text);
+  };
+
   // Typing moves the caret too; select, click and keys that only move it are caught by onSelect.
   const onCaret = (c: number) => setCaret(c);
 
@@ -208,6 +222,7 @@ export function useSuggest(ref: React.RefObject<HTMLTextAreaElement | null>, dra
     onKey,
     onCaret,
     pick,
+    put,
     trigger,
     loading: trigger?.kind === "at" && (loading || files === null),
     roots: files?.roots || [],

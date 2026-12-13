@@ -422,6 +422,9 @@ picked with the project dialog's **Computer** (this computer or an SSH host) and
 there yet (see [Hosts](hosts.md)). In the CLI, `leeway projects` lists them, `leeway sections` makes and
 files sections, and `leeway --project NAME` starts a session in one (see the [CLI reference](cli.md)).
 
+Bots are projects with a purpose. They have their own page, opened from the rail, and their own part of the sidebar,
+and don't show among the projects (see [Bots](bots.md)).
+
 ## Terminals
 
 Every session has terminals, with or without a workbench (see [Terminals](workbenches.md#terminals)): each is a tab in

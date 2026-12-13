@@ -23,6 +23,7 @@ import type {
   Artifact,
   BackendEvent,
   Bookmark,
+  Bot,
   Detail,
   HistoryEntry,
   McpHealth,
@@ -92,6 +93,7 @@ export type Item = TextItem | ReasoningItem | ToolItem | ReportItem;
 export type Page =
   | { kind: "all" }
   | { kind: "project"; id: string }
+  | { kind: "bots" }
   | { kind: "bookmarks" }
   | { kind: "extensions" }
   | { kind: "review" }
@@ -157,6 +159,7 @@ export interface AppState {
   sessions: SessionRow[];
   // projects, the sections the sidebar files them under, and the pages in the main column
   projects: Project[];
+  bots: Bot[]; // the bots, also in projects (kind "bot") so their chats find them
   sections: Section[];
   collapsed: Record<string, boolean>; // sidebar groups folded shut: "pinned", "loose", "s:<section id>", "p:<project id>"
   sidebarArchived: boolean; // the sidebar also lists archived chats
@@ -177,6 +180,7 @@ export interface AppState {
   spend: SpendReport | null; // the open session's cost against the spend limits (shown only while they're on)
   settings: SettingsPane | null;
   projectDialog: { project: Project | null; section?: string | null } | null;
+  botDialog: boolean; // New bot is open
   sectionDialog: { project: string | null } | null; // naming a new section (and filing that project under it)
   palette: boolean;
   confirm: Confirm | null;
@@ -216,6 +220,7 @@ export const useApp = create<AppState>(() => ({
   archivedOnly: false,
   sessions: [],
   projects: [],
+  bots: [],
   sections: [],
   collapsed: readCollapsed(),
   sidebarArchived: false,
@@ -235,6 +240,7 @@ export const useApp = create<AppState>(() => ({
   spend: null,
   settings: null,
   projectDialog: null,
+  botDialog: false,
   sectionDialog: null,
   palette: false,
   confirm: null,
@@ -1040,17 +1046,18 @@ export async function refreshSessions() {
 }
 
 export async function refreshProjects() {
-  const [list, listed, sections] = await Promise.all([
+  const [list, listed, sections, bots] = await Promise.all([
     invoke<Project[]>("list_projects").catch(() => get().projects),
     invoke<SessionRow[]>("list_sessions", { include_archived: true, limit: 5000 }).catch(() => null),
     invoke<Section[]>("list_sections").catch(() => get().sections),
+    invoke<Bot[]>("list_bots").catch(() => get().bots),
   ]);
   if (listed && listed.length < 5000) void keepDraftsOf(listed.map((r) => r.id));
   const chats = listed || get().chats;
   set((s) => {
     // A project page whose project is gone goes back to all projects.
     const page = s.page?.kind === "project" && !list.some((p) => p.id === (s.page as { id: string }).id) ? { kind: "all" as const } : s.page;
-    return { projects: list, chats, sections, page };
+    return { projects: list, bots, chats, sections, page };
   });
 }
 
@@ -1084,6 +1091,26 @@ export async function setProjectArchived(p: Project, archived: boolean) {
 export async function archiveProjectChats(p: Project) {
   const n = await call<number>("archive_project_chats", { id: p.id });
   toast(n ? `Archived ${plural(n, "chat", "chats")} in ${p.name}.` : `${p.name} has no chats to archive.`);
+  void refreshSessions();
+}
+
+// ---- bots ----------------------------------------------------------------------------------------------------------
+
+// Projects as listed for projects: bots have their own page and sidebar section.
+export const plainProjects = (list: Project[]) => list.filter((p) => p.kind !== "bot");
+
+// A bot's chat: its newest one, or a new one in its home folder when it has none.
+export async function openBot(id: string) {
+  const s = get();
+  const newest = s.chats.filter((c) => c.project === id && !c.archived).sort((a, b) => b.updated - a.updated)[0];
+  if (newest) return resume(newest.id);
+  return newChatIn(id);
+}
+
+export async function removeBot(b: Bot) {
+  if (!(await ask(`Remove ${b.name}?`, "The bot leaves the list. Its home folder, memory and chats stay on this computer.", "Remove"))) return;
+  await call("remove_bot", { id: b.id });
+  toast(`Removed ${b.name}.`);
   void refreshSessions();
 }
 
@@ -1236,7 +1263,7 @@ export function showPage(page: Page | null) {
 
 // The rail's Projects and Plugins and skills buttons (and Bookmarks from the bar): the page, or back to the session
 // from it.
-export function railPage(kind: "all" | "bookmarks" | "extensions" | "scheduled") {
+export function railPage(kind: "all" | "bots" | "bookmarks" | "extensions" | "scheduled") {
   const s = get();
   if (s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);

@@ -180,7 +180,8 @@ function ScheduleForm({
   setStep: (s: Step) => void;
   onDone: () => void;
 }) {
-  const projects = useApp((st) => st.projects).filter((p) => !p.archived);
+  // Bots get their own routines later; a schedule runs in a project.
+  const projects = useApp((st) => st.projects).filter((p) => !p.archived && p.kind !== "bot");
   const models = useApp((st) => st.models);
   const info = useApp((st) => st.info);
   const tz = useSched((st) => st.timezone) || undefined;

@@ -1,0 +1,80 @@
+//! Bots through the backend: add one (its home folder is made, its purpose and picture kept in bot.json), list it apart
+//! from projects' own list, start a chat in it, and remove it (its home folder stays).
+
+use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
+use leeway_core::plugin::Registry;
+use leeway_core::provider::Provider;
+use leeway_core::testing::{reply, ScriptedProvider};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+#[test]
+fn bots_are_projects_of_kind_bot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::env::set_var("LEEWAY_HOME", &home);
+    std::env::set_var("HOME", tmp.path());
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false}"#).unwrap();
+
+    let model = ScriptedProvider::new(vec![reply("Hello.")]);
+    let registry: BaseRegistry = Arc::new(move |config, cwd, _| {
+        let mut r = Registry::core(config, cwd);
+        let m = model.clone();
+        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        Ok(r)
+    });
+    let sink: Sink = Arc::new(|_: Value| {});
+    let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
+    let call = |cmd: &str, args: Value| b.call(cmd, args);
+
+    // A purpose is needed; the home folder defaults to ~/leeway-bots/NAME and is made.
+    assert!(call("create_bot", json!({"name": "Scout", "purpose": "  "})).unwrap_err().contains("what the bot is for"));
+    let scout = call(
+        "create_bot",
+        json!({"name": "Scout", "purpose": " Watches pricing pages. ", "picture": {"kind": "letter", "tone": 1}, "model": "scripted/m"}),
+    )
+    .unwrap();
+    let id = scout["id"].as_str().unwrap().to_string();
+    assert_eq!(scout["kind"], "bot");
+    assert_eq!(scout["purpose"], "Watches pricing pages.");
+    assert_eq!(scout["picture"], json!({"kind": "letter", "tone": 1}));
+    assert_eq!(scout["model"], "scripted/m");
+    let folder = tmp.path().join("leeway-bots").join("scout");
+    assert!(folder.is_dir());
+    assert_eq!(scout["workdir"]["path"], folder.canonicalize().unwrap().to_string_lossy().as_ref());
+    assert!(home.join("projects").join(&id).join("bot.json").is_file());
+
+    // Bots only on SSH hosts come later; names are shared with projects.
+    assert!(call("create_bot", json!({"name": "Far", "purpose": "p", "workdir": {"kind": "ssh", "host": "box", "path": "/srv"}}))
+        .unwrap_err()
+        .contains("this computer"));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    call("create_project", json!({"name": "Billing", "workdir": {"kind": "local", "path": work}})).unwrap();
+    assert!(call("create_bot", json!({"name": "billing", "purpose": "p"})).unwrap_err().contains("already a project"));
+    assert!(call("create_project", json!({"name": "SCOUT", "workdir": {"kind": "local", "path": work}})).unwrap_err().contains("already a bot"));
+
+    // list_bots has only bots; list_projects marks the bot so the window can keep it off the projects list.
+    let bots = call("list_bots", json!({})).unwrap();
+    assert_eq!(bots.as_array().unwrap().len(), 1);
+    assert_eq!(bots[0]["name"], "Scout");
+    assert_eq!(bots[0]["chats"], 0);
+    let projects = call("list_projects", json!({})).unwrap();
+    let kinds: Vec<_> = projects.as_array().unwrap().iter().map(|p| p["kind"].as_str().unwrap_or("project").to_string()).collect();
+    assert_eq!(kinds.len(), 2);
+    assert!(kinds.contains(&"bot".to_string()) && kinds.contains(&"project".to_string()));
+    assert_eq!(call("get_bot", json!({"id": "scout"})).unwrap()["id"], id.as_str());
+    assert!(call("get_bot", json!({"id": "Billing"})).unwrap_err().contains("no bot"));
+
+    // A chat in the bot starts in its home folder and counts as the bot's.
+    let opened = call("new_session", json!({"project": id})).unwrap();
+    assert_eq!(opened["workdir"], folder.canonicalize().unwrap().to_string_lossy().as_ref());
+
+    // Remove: bot.json goes, the home folder stays; a project can't be removed as a bot.
+    assert!(call("remove_bot", json!({"id": "Billing"})).is_err());
+    call("remove_bot", json!({"id": id})).unwrap();
+    assert!(!home.join("projects").join(&id).join("bot.json").exists());
+    assert!(folder.is_dir());
+    assert_eq!(call("list_bots", json!({})).unwrap(), json!([]));
+}

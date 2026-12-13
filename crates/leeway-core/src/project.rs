@@ -36,6 +36,9 @@
 //! installed for it (`plugins`, by id `name@marketplace`; see `leeway_market`). The app hands both to each of its
 //! sessions when the session starts or resumes, over the person's own settings.
 //!
+//! A project of kind `bot` (`"kind": "bot"`) is a bot: a standing worker with a purpose, its own chats, memory and
+//! settings (see [`crate::bot`]). Bots are listed apart from projects; everything else about them is a project's.
+//!
 //! A folder is tagged with its kind, so a project can live on another computer: `{"kind": "ssh", "host":
 //! "me@build-box", "path": "/srv/billing"}`. Such a project's terminals run on that computer (see
 //! [`leeway_host`]); its sessions can't run there yet, so starting one says so.
@@ -129,10 +132,28 @@ impl Folder {
     }
 }
 
+/// What a project is: a plain project, or a bot (see [`crate::bot`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Project,
+    Bot,
+}
+
+impl Kind {
+    pub fn is_project(&self) -> bool {
+        *self == Kind::Project
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub id: String,
     pub name: String,
+    /// A plain project, or a bot; left out: a project.
+    #[serde(default, skip_serializing_if = "Kind::is_project")]
+    pub kind: Kind,
     /// A few words on what the project is; empty: none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
@@ -183,8 +204,17 @@ impl Project {
     /// The project's own memory folder, `~/.leeway/projects/ID/memory`: its chats read and keep notes there, apart
     /// from other projects'. None for an id that isn't a plain name (never made by Leeway).
     pub fn memory_dir(&self) -> Option<PathBuf> {
+        self.data_dir().map(|d| d.join("memory"))
+    }
+
+    /// Where Leeway keeps the project's own files, `~/.leeway/projects/ID`. None for an id that isn't a plain name.
+    pub fn data_dir(&self) -> Option<PathBuf> {
         let plain = !self.id.is_empty() && self.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        plain.then(|| crate::config::home().join("projects").join(&self.id).join("memory"))
+        plain.then(|| crate::config::home().join("projects").join(&self.id))
+    }
+
+    pub fn is_bot(&self) -> bool {
+        self.kind == Kind::Bot
     }
 
     /// The local source folders, for a session's `source_dirs`.
@@ -197,6 +227,9 @@ impl Project {
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Draft {
     pub name: String,
+    /// A project or a bot; left out: a project. Bots are made with [`crate::bot::create`].
+    #[serde(default)]
+    pub kind: Kind,
     #[serde(default)]
     pub description: String,
     pub workdir: Option<Folder>,
@@ -391,7 +424,7 @@ impl Projects {
     }
 
     /// A trimmed name no other project has.
-    fn checked_name(&self, name: &str, except: Option<&str>) -> anyhow::Result<String> {
+    pub(crate) fn checked_name(&self, name: &str, except: Option<&str>) -> anyhow::Result<String> {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         if name.is_empty() {
             anyhow::bail!("give the project a name");
@@ -399,8 +432,8 @@ impl Projects {
         if name.chars().count() > 100 {
             anyhow::bail!("the name is longer than 100 characters");
         }
-        if self.projects.iter().any(|p| Some(p.id.as_str()) != except && p.name.eq_ignore_ascii_case(&name)) {
-            anyhow::bail!("there is already a project called {name:?}");
+        if let Some(p) = self.projects.iter().find(|p| Some(p.id.as_str()) != except && p.name.eq_ignore_ascii_case(&name)) {
+            anyhow::bail!("there is already a {} called {name:?}", if p.is_bot() { "bot" } else { "project" });
         }
         Ok(name)
     }
@@ -443,6 +476,7 @@ impl Projects {
         let p = Project {
             id: new_id(),
             name,
+            kind: draft.kind,
             description: draft.description.trim().to_string(),
             workdir,
             sources,
@@ -692,6 +726,7 @@ mod tests {
                 workbench: None,
                 section: None,
                 description: String::new(),
+                kind: Kind::Project,
             })
             .unwrap();
         assert_eq!(p.name, "Billing api");

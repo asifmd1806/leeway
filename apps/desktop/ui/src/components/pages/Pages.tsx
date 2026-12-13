@@ -2,12 +2,13 @@ import { ReviewPage } from "@/components/review/ReviewPage";
 import { useApp } from "@/store/app";
 import { useSched } from "@/store/schedules";
 import { BookmarksPage } from "./BookmarksPage";
+import { BotsPage } from "./BotsPage";
 import { ExtensionsPage } from "./ExtensionsPage";
 import { ProjectPage } from "./ProjectPage";
 import { ProjectsPage } from "./ProjectsPage";
 import { SchedulePage, SchedulesPage } from "./SchedulesPage";
 
-// The page in the main column instead of the chat: all projects, one project, the scheduled sessions or one schedule,
+// The page in the main column instead of the chat: all projects, one project, the bots, the scheduled sessions or one schedule,
 // the bookmarks, plugins and skills, or the review of the session's changes. Each page fades in as it opens.
 export function Pages() {
   const page = useApp((s) => s.page);
@@ -24,6 +25,7 @@ function PageBody() {
   const project = useApp((s) => (s.page?.kind === "project" ? s.projects.find((p) => p.id === (s.page as { id: string }).id) : undefined));
   const schedule = useSched((s) => (page?.kind === "schedule" ? s.list.find((x) => x.id === page.id) : undefined));
   const loaded = useSched((s) => s.loaded);
+  if (page?.kind === "bots") return <BotsPage />;
   if (page?.kind === "scheduled") return <SchedulesPage />;
   if (page?.kind === "schedule") return schedule ? <SchedulePage s={schedule} /> : loaded ? <SchedulesPage /> : null;
   if (page?.kind === "bookmarks") return <BookmarksPage />;

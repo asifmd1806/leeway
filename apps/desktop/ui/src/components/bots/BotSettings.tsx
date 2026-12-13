@@ -12,7 +12,8 @@ import { clearBrowserData } from "@/store/browser";
 import { toast } from "@/store/toast";
 
 // A bot's Settings tab, in sections: the bot itself (name, picture, purpose), where it runs (set when it was made),
-// its one permission setting, its model, and what can be done to it. Labels and controls only.
+// its one permission setting, its model, and what can be done to it. Labels and controls only. On a wide window the
+// sections sit two by two, with Actions across the bottom and its three controls side by side.
 export function BotSettings({ b }: { b: Bot }) {
   const save = async (edit: Record<string, unknown>) => {
     try {
@@ -22,8 +23,8 @@ export function BotSettings({ b }: { b: Bot }) {
     }
   };
   return (
-    <div className="flex max-w-[640px] flex-col">
-      <Section title="Bot" first>
+    <div className="grid grid-cols-1 gap-4 min-[1180px]:grid-cols-2">
+      <Section title="Bot">
         <Row label="Name">
           <NameField b={b} save={save} />
         </Row>
@@ -58,7 +59,7 @@ export function BotSettings({ b }: { b: Bot }) {
               { value: "allow_safe", label: "Allow safe, ask otherwise" },
               { value: "always_allow", label: "Always allow" },
             ]}
-            className="w-[240px]"
+            className="w-full max-w-[280px]"
           />
         </Row>
       </Section>
@@ -67,7 +68,7 @@ export function BotSettings({ b }: { b: Bot }) {
           <ModelField b={b} save={save} />
         </Row>
       </Section>
-      <Section title="Actions">
+      <Section title="Actions" wide>
         <Row label="Browser data">
           <Button
             size="sm"
@@ -97,18 +98,19 @@ export function BotSettings({ b }: { b: Bot }) {
 
 type Save = (edit: Record<string, unknown>) => Promise<void>;
 
-function Section({ title, first, children }: { title: string; first?: boolean; children: ReactNode }) {
+// A section's card. Wide: across both columns, its rows side by side.
+function Section({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn("flex flex-col gap-1 pb-4", !first && "border-t border-border pt-4")}>
+    <section aria-label={title} className={cn("flex flex-col gap-1 rounded-md border border-border px-4 pb-3 pt-3.5", wide && "min-[1180px]:col-span-2")}>
       <h2 className="m-0 mb-1 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">{title}</h2>
-      {children}
+      <div className={cn("flex flex-col gap-1", wide && "min-[1180px]:grid min-[1180px]:grid-cols-3 min-[1180px]:gap-x-6")}>{children}</div>
     </section>
   );
 }
 
 function Row({ label, top, children }: { label: string; top?: boolean; children: ReactNode }) {
   return (
-    <div className={cn("grid grid-cols-[200px_minmax(0,1fr)] gap-3 py-1 max-[700px]:grid-cols-[120px_minmax(0,1fr)]", top ? "items-start" : "items-center")}>
+    <div className={cn("grid grid-cols-[120px_minmax(0,1fr)] gap-3 py-1", top ? "items-start" : "items-center")}>
       <span className={cn("text-text-2", top && "pt-[7px]")}>{label}</span>
       <div className="flex min-w-0 items-center">{children}</div>
     </div>
@@ -140,7 +142,7 @@ function NameField({ b, save }: { b: Bot; save: Save }) {
           e.currentTarget.blur();
         }
       }}
-      className={cn(FIELD, "max-w-[240px]")}
+      className={cn(FIELD, "max-w-[280px]")}
     />
   );
 }
@@ -239,7 +241,7 @@ function ModelField({ b, save }: { b: Bot; save: Save }) {
   const options = [{ value: "", label: "Default" }, ...models.filter((m) => m.value).map((m) => ({ value: m.value, label: m.name || m.value }))];
   const value = b.model || "";
   if (value && !options.some((o) => o.value === value)) options.push({ value, label: value });
-  return <Select label="Model" value={value} onChange={(v) => void save({ model: v || null })} options={options} className="w-[240px]" />;
+  return <Select label="Model" value={value} onChange={(v) => void save({ model: v || null })} options={options} className="w-full max-w-[280px]" />;
 }
 
 // A workbench by its title, as Settings lists it, or None.

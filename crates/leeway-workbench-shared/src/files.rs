@@ -73,6 +73,11 @@ pub trait Host: Send + Sync {
     /// Files under the root, as paths with `/`, skipping [`SKIPPED`] folders; at most `cap`, and whether there were
     /// more.
     fn walk(&self, root: &str, cap: usize) -> Res<(Vec<String>, bool)>;
+    /// The file `root/rel` on this computer, checked like [`Host::read`], for reading a part at a time (a video the
+    /// window seeks in). None: the host is another computer, so the file is read with [`Host::read`].
+    fn local_file(&self, _root: &str, _rel: &[String]) -> Res<Option<PathBuf>> {
+        Ok(None)
+    }
 }
 
 /// A path from the window, `a/b/c.rs`, as its components. Absolute paths, `..`, `.`, empty parts, backslashes and
@@ -173,6 +178,14 @@ impl Host for Local {
             .and_then(|f| f.take(limit as u64).read_to_end(&mut bytes))
             .map_err(|e| format!("could not read {}: {e}", rel.join("/")))?;
         Ok(Blob { bytes, size: meta.len() })
+    }
+
+    fn local_file(&self, root: &str, rel: &[String]) -> Res<Option<PathBuf>> {
+        let (_, file) = Local::resolve(root, rel)?;
+        if !file.is_file() {
+            return Err(format!("{} is not a file", rel.join("/")));
+        }
+        Ok(Some(file))
     }
 
     fn write(&self, root: &str, rel: &[String], bytes: &[u8]) -> Res<()> {
@@ -539,6 +552,65 @@ pub fn pdf(roots: &[Root], id: usize, path: &str) -> Res<Vec<u8>> {
         return Err(format!("{path} isn't a PDF"));
     }
     Ok(blob.bytes)
+}
+
+/// The type a picture, recording or video is served as, by its name's extension; None for anything else, which the
+/// window doesn't preview as media (PDFs have their own viewer, see [`pdf`]).
+pub fn media_type(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" | "jfif" | "pjpeg" | "pjp" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "ico" | "cur" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        "apng" => "image/apng",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" | "oga" => "audio/ogg",
+        "opus" => "audio/opus",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "weba" => "audio/webm",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "ogv" => "video/ogg",
+        "mov" => "video/quicktime",
+        _ => return None,
+    })
+}
+
+/// An absolute path (as the agent writes it in a reply) as one of the roots and the path inside it, when it is in
+/// one: `/home/me/app/docs/a.png` with the root `/home/me/app` is root 0's `docs/a.png`. The deepest root wins.
+pub fn locate(roots: &[Root], abs: &str) -> Option<(usize, String)> {
+    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_string();
+    let want = norm(abs);
+    let canon = std::fs::canonicalize(abs).ok().map(|p| norm(&p.to_string_lossy()));
+    let mut best: Option<(usize, String, usize)> = None;
+    for r in roots {
+        let mut bases = vec![norm(&r.path)];
+        if r.info.host == "local" {
+            if let Ok(c) = std::fs::canonicalize(&r.path) {
+                bases.push(norm(&c.to_string_lossy()));
+            }
+        }
+        for base in &bases {
+            if base.is_empty() {
+                continue;
+            }
+            for p in [Some(&want), canon.as_ref()].into_iter().flatten() {
+                let Some(rest) = p.strip_prefix(base.as_str()).and_then(|r| r.strip_prefix('/')) else { continue };
+                if components(rest).is_ok() && best.as_ref().is_none_or(|b| base.len() > b.2) {
+                    best = Some((r.info.id, rest.to_string(), base.len()));
+                }
+            }
+        }
+    }
+    best.map(|(id, rel, _)| (id, rel))
 }
 
 /// Save `text` to an existing file. `base` is the version it was read at; unless `force`, a file that has changed

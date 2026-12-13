@@ -601,6 +601,8 @@ pub struct Backend {
     /// The last walk of each folder (by its label) for the @ menu, so typing after @ doesn't walk a big repo on
     /// every key: when it was made and the files found.
     walks: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
+    /// Pictures and videos lately read from another computer for a preview (see [`crate::media::serve_file`]).
+    media: crate::media::Cache,
     /// What starts scheduled sessions in this program, once [`Backend::start_scheduler`] ran.
     scheduler: std::sync::OnceLock<Arc<Scheduler>>,
     /// SSH hosts and their relays (see [`crate::remote`]); nothing connects until [`Backend::start_hosts`].
@@ -815,6 +817,7 @@ impl Backend {
             bookmarks: Mutex::new(()),
             terminals: crate::terminals::Terminals::new(sink.clone()),
             walks: Mutex::new(HashMap::new()),
+            media: Default::default(),
             scheduler: std::sync::OnceLock::new(),
             hosts: crate::remote::Hosts::new(sink.clone()),
             on_host: Arc::new(crate::onhost::OnHost::default()),
@@ -2192,6 +2195,15 @@ impl Backend {
                 to(Ok(json!({"roots": infos, "found": found})))
             }
             other => Err(format!("unknown files action {other}")),
+        }
+    }
+
+    /// One of the open session's pictures, recordings or videos for the window (`path` is what follows
+    /// `leeway-media://localhost/file`; see [`crate::media::serve_file`]).
+    pub fn serve_file(&self, path: &str, range: Option<&str>) -> crate::media::Reply {
+        match self.file_roots() {
+            Ok(roots) => crate::media::serve_file(&roots, path, range, &self.media),
+            Err(_) => crate::media::Reply { status: 404, headers: vec![("Content-Type", "text/plain; charset=utf-8".into())], body: b"no session is open".to_vec() },
         }
     }
 

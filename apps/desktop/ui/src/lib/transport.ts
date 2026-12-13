@@ -148,3 +148,18 @@ export function mediaUrl(session: string, id: string): string {
   }
   return IS_WINDOWS ? `http://leeway-media.localhost/${path}` : `leeway-media://localhost/${path}`;
 }
+
+// The address of one of the open session's own pictures, recordings or videos (the Files view's previews, pictures in
+// a reply), served from the session's folders like an artifact (see leeway_app::media::serve_file). `root` is the
+// folder's number, or "abs" for an absolute path inside one of them; `v` changes the address when the file changes.
+export function fileMediaUrl(root: number | "abs", path: string, v?: string): string {
+  const tail = `file/${root}/${encodeURIComponent(path)}${v ? `?v=${encodeURIComponent(v)}` : ""}`;
+  if (WEB) {
+    if (!mediaCookie) {
+      document.cookie = `leeway_media=${webToken()}; path=/media; SameSite=Strict`;
+      mediaCookie = true;
+    }
+    return `/media/${tail}`;
+  }
+  return IS_WINDOWS ? `http://leeway-media.localhost/${tail}` : `leeway-media://localhost/${tail}`;
+}

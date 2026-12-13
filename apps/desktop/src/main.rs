@@ -21,7 +21,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The event every session update arrives on in the window.
 const EVENT: &str = "leeway://event";
@@ -785,11 +785,16 @@ fn main() {
         .manage(backend)
         // Artifact files for the window's images and players (see leeway_app::media): read off the main thread, a
         // range at a time.
-        .register_asynchronous_uri_scheme_protocol("leeway-media", |_ctx, request, responder| {
+        // The open session's own pictures and videos come the same way, under file/ (see leeway_app::media::serve_file).
+        .register_asynchronous_uri_scheme_protocol("leeway-media", |ctx, request, responder| {
             let path = request.uri().path().to_string();
             let range = request.headers().get("range").and_then(|v| v.to_str().ok()).map(str::to_string);
+            let app = ctx.app_handle().clone();
             std::thread::spawn(move || {
-                let r = leeway_app::media::serve(&leeway_core::session::Session::root(), &path, range.as_deref());
+                let r = match path.strip_prefix("/file") {
+                    Some(rest) if rest.starts_with('/') => app.state::<Backend>().serve_file(rest, range.as_deref()),
+                    _ => leeway_app::media::serve(&leeway_core::session::Session::root(), &path, range.as_deref()),
+                };
                 let mut b = tauri::http::Response::builder().status(r.status);
                 for (k, v) in &r.headers {
                     b = b.header(*k, v.as_str());

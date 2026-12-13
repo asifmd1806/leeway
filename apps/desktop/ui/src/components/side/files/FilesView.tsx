@@ -7,12 +7,16 @@ import { PdfView } from "@/components/pdf/PdfView";
 import { PaperBar, PaperBody, saveAndBuild } from "@/components/research/PaperEditor";
 import { isTex, useResearch } from "@/store/paper";
 import {
+  AudioLines,
   ChevronDown,
   ChevronRight,
   Eye,
   EyeOff,
   File,
+  FileAudio,
+  FileImage,
   FileText,
+  FileVideoCamera,
   Folder,
   FolderOpen,
   Link2,
@@ -21,13 +25,18 @@ import {
   RotateCw,
   Search,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { Markdown } from "@/lib/markdown";
+import { bytes } from "@/lib/format";
+import { Markdown, MarkdownFiles, type MdFiles } from "@/lib/markdown";
+import { mediaKind, type MediaKind } from "@/lib/media";
+import { fileMediaUrl } from "@/lib/transport";
 import {
   edit,
   isDirty,
@@ -44,7 +53,7 @@ import {
   type RootInfo,
 } from "@/store/files";
 import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
-import { openFileTab, openPreviewTab } from "@/store/workbench";
+import { openFileTab, openMediaTab, openPreviewTab } from "@/store/workbench";
 import { useUi } from "@/store/ui";
 import { CodeEditor } from "./CodeEditor";
 
@@ -176,6 +185,15 @@ function Row({ depth, onClick, children, active, expanded, title }: {
 
 const isText = (name: string) => /\.(md|markdown|txt|rst|adoc)$/i.test(name);
 
+function FileIcon({ name }: { name: string }) {
+  const cls = "size-3.5 shrink-0 text-text-3";
+  const kind = mediaKind(name);
+  if (kind === "image") return <FileImage className={cls} />;
+  if (kind === "audio") return <FileAudio className={cls} />;
+  if (kind === "video") return <FileVideoCamera className={cls} />;
+  return isText(name) ? <FileText className={cls} /> : <File className={cls} />;
+}
+
 function Dir({ root, path, depth }: { root: number; path: string; depth: number }) {
   const key = keyOf(root, path);
   const listing = useFiles((s) => s.listings[key]);
@@ -209,7 +227,7 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
         return (
           <Row key={e.name} depth={depth} active={active === k} onClick={() => (e.kind === "file" ? void openFileTab(root, p) : undefined)} title={p}>
             <span className="w-3.5 shrink-0" />
-            {isText(e.name) ? <FileText className="size-3.5 shrink-0 text-text-3" /> : <File className="size-3.5 shrink-0 text-text-3" />}
+            <FileIcon name={e.name} />
             <span className={cn("truncate", e.kind === "other" && "text-text-3")}>{e.name}</span>
             {e.link && <Link2 className="size-3 shrink-0 text-text-3" aria-label="link" />}
             {dirty.has(k) && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-text" aria-label="unsaved" />}
@@ -243,7 +261,7 @@ function Found() {
             }}
             title={f.path}
           >
-            <File className="size-3.5 shrink-0 text-text-3" />
+            <FileIcon name={name} />
             <span className="shrink-0">{name}</span>
             <span className="tail-cut min-w-0 text-[11.5px] text-text-3">
               <bdi>{[r, dir].filter(Boolean).join("/")}</bdi>
@@ -264,8 +282,32 @@ const WHY: Record<string, string> = {
   not_utf8: "This file isn't UTF-8 text, so it can't be edited here.",
 };
 
+// A Markdown file's pictures are files beside it; a click opens one in a tab of its own.
+export function docFiles(doc: Doc): MdFiles {
+  const dir = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : "";
+  return { root: doc.root, dir, open: (root, path) => void openMediaTab(root, path) };
+}
+
+// What a preview shows for an open file: its Markdown rendered, or an SVG drawing as it stands in the editor. A
+// drawing shows as a picture, so nothing in it runs.
+export function DocPreview({ doc }: { doc: Doc }) {
+  if (/\.svg$/i.test(doc.path))
+    return (
+      <div className="checker flex min-h-full items-center justify-center p-4">
+        <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(doc.draft)}`} alt={`Preview of ${doc.path}`} className="max-h-full max-w-full" />
+      </div>
+    );
+  return (
+    <MarkdownFiles.Provider value={docFiles(doc)}>
+      <Markdown text={doc.draft} />
+    </MarkdownFiles.Provider>
+  );
+}
+
 // An open file, in its own tab: its name and folder, Save, Revert, a Markdown preview, and the editor. The preview
-// shows beside the editor, or in a tab of its own (Settings > Workbenches > Markdown preview).
+// shows beside the editor, or in a tab of its own (Settings > Workbenches > Markdown preview). Pictures, recordings
+// and videos show in a viewer or a player instead of the editor (an SVG drawing, which is text, opens in the editor
+// and previews like Markdown).
 export function FileView({ doc }: { doc: Doc }) {
   const roots = useFiles((s) => s.roots) || [];
   const inTab = useUi((s) => s.panels.preview === "tab");
@@ -274,14 +316,19 @@ export function FileView({ doc }: { doc: Doc }) {
   const dirty = isDirty(doc);
   const name = doc.path.split("/").pop() || doc.path;
   const md = /\.(md|markdown|mdx)$/i.test(name);
+  const svg = /\.svg$/i.test(name) && doc.text != null;
+  const previewable = (md || svg) && doc.text != null;
   const pdf = /\.pdf$/i.test(name) && doc.text == null;
+  const media = svg ? null : mediaKind(name);
+  const [fit, setFit] = useState(true);
+  const [info, setInfo] = useState<string | null>(null);
   const parent = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : "";
   const local = root?.host === "local";
   // A LaTeX paper in a Research session: Source, Split and Preview, and Build (on this computer's folders).
   const research = useResearch();
   const paper = research && local && isTex(name) && doc.text != null;
   const folder = root ? (parent ? `${root.label.replace(/[\\/]$/, "")}/${parent}` : root.label) : "";
-  const status = doc.saving ? "Saving…" : dirty ? "Unsaved" : null;
+  const status = doc.saving ? "Saving…" : dirty ? "Unsaved" : media ? info : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1">
@@ -307,12 +354,19 @@ export function FileView({ doc }: { doc: Doc }) {
           </Tip>
         )}
         {paper && <PaperBar doc={doc} />}
-        {md && doc.text != null && (
+        {media === "image" && (
+          <Tip label={fit ? "Actual size" : "Fit"}>
+            <Button variant="ghost" size="act" aria-label={fit ? "Show at actual size" : "Fit to the panel"} onClick={() => setFit(!fit)}>
+              {fit ? <ZoomIn /> : <ZoomOut />}
+            </Button>
+          </Tip>
+        )}
+        {previewable && (
           <Tip label={preview ? "Hide the preview" : "Preview"}>
             <Button
               variant="ghost"
               size="act"
-              aria-label={preview ? "Hide the preview" : "Preview the Markdown"}
+              aria-label={preview ? "Hide the preview" : svg ? "Preview the drawing" : "Preview the Markdown"}
               aria-pressed={preview}
               onClick={() => (inTab ? openPreviewTab(doc.key) : togglePreview(doc.key))}
             >
@@ -338,6 +392,8 @@ export function FileView({ doc }: { doc: Doc }) {
       <div className="min-h-0 flex-1">
         {pdf ? (
           <PdfView source={{ kind: "file", root: doc.root, path: doc.path }} title={name} />
+        ) : media ? (
+          <MediaView doc={doc} kind={media} name={name} fit={fit} remote={!local} onInfo={setInfo} />
         ) : doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
         ) : paper ? (
@@ -355,15 +411,80 @@ export function FileView({ doc }: { doc: Doc }) {
                   label={`Editing ${doc.path}`}
                 />
               </div>
-              {md && preview && (
-                <div aria-label={`Preview of ${name}`} className="min-h-0 min-w-0 flex-1 overflow-auto border-t border-border px-4 py-3 font-chat text-chat leading-[var(--leading)] @2xl:border-t-0 @2xl:border-l">
-                  <Markdown text={doc.draft} />
+              {previewable && preview && (
+                <div aria-label={`Preview of ${name}`} className={cn("min-h-0 min-w-0 flex-1 overflow-auto border-t border-border @2xl:border-t-0 @2xl:border-l", !svg && "px-4 py-3 font-chat text-chat leading-[var(--leading)]")}>
+                  <DocPreview doc={doc} />
                 </div>
               )}
             </div>
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+const CANT: Record<MediaKind, string> = {
+  image: "This picture can't be shown here.",
+  audio: "This recording can't be played here.",
+  video: "This video can't be played here.",
+};
+
+const clock = (secs: number) => {
+  const s = Math.round(secs);
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60));
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${mm.padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+};
+
+// A picture, recording or video from the session's folders, in place of the editor. `onInfo` gets a line for the
+// header: a picture's size in pixels, or how long a recording or video runs, and the file's size.
+function MediaView({ doc, kind, name, fit, remote, onInfo }: { doc: Doc; kind: MediaKind; name: string; fit: boolean; remote: boolean; onInfo: (s: string | null) => void }) {
+  const [failed, setFailed] = useState(false);
+  const src = fileMediaUrl(doc.root, doc.path, doc.version);
+  const size = bytes(doc.size);
+  useEffect(() => {
+    setFailed(false);
+    onInfo(size);
+  }, [src]);
+  if (failed)
+    return (
+      <Note className="p-4">
+        {CANT[kind]}
+        {remote && doc.size > 64 * 1024 * 1024 ? " It's over 64 MB, more than is read from the other computer for a preview." : ""}
+      </Note>
+    );
+  if (kind === "image")
+    return (
+      <div className="checker h-full overflow-auto">
+        <div className={cn("flex min-h-full p-4", fit ? "h-full items-center justify-center" : "items-start justify-start")}>
+          <img
+            src={src}
+            alt={name}
+            onLoad={(e) => onInfo(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight} · ${size}`)}
+            onError={() => setFailed(true)}
+            className={cn("block max-w-none", fit && "max-h-full max-w-full object-contain")}
+          />
+        </div>
+      </div>
+    );
+  const loaded = (e: { currentTarget: HTMLMediaElement }) => {
+    const d = e.currentTarget.duration;
+    onInfo(Number.isFinite(d) ? `${clock(d)} · ${size}` : size);
+  };
+  if (kind === "video")
+    return (
+      <div className="flex h-full items-center justify-center bg-surface p-4">
+        <video src={src} controls preload="metadata" onLoadedMetadata={loaded} onError={() => setFailed(true)} className="max-h-full max-w-full rounded-[3px] bg-black" />
+      </div>
+    );
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 bg-surface p-6">
+      <span className="grid size-12 place-items-center rounded-full border border-border bg-bg text-text-3 [&>svg]:size-5">
+        <AudioLines />
+      </span>
+      <audio src={src} controls preload="metadata" onLoadedMetadata={loaded} onError={() => setFailed(true)} className="w-full max-w-[420px]" />
     </div>
   );
 }

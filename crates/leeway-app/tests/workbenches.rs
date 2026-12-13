@@ -108,7 +108,7 @@ fn install_use_narrow_and_uninstall() {
     assert!(list["workbenches"].as_array().unwrap().iter().filter(|r| r["name"] != "security").all(|r| r["installed"] == true && r["update"] == false));
     // Installing writes the skills and instructions the session reads; the code is in Leeway itself.
     assert!(home.join("workbenches/dev/INSTRUCTIONS.md").is_file());
-    assert!(home.join("workbenches/dev/skills/fix-failing-tests/SKILL.md").is_file());
+    assert!(!home.join("workbenches/dev/skills").exists(), "Dev ships no skills");
     assert!(home.join("workbenches/research/skills/find-papers/SKILL.md").is_file());
     assert!(home.join("workbenches/protein/workbench.json").is_file());
 

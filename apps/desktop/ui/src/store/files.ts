@@ -95,6 +95,19 @@ export async function loadRoots() {
   }
 }
 
+// An absolute path (as a reply writes it) as one of the session's folders and the path inside it; the deepest folder
+// that holds it wins. Null when none does, or the folders aren't loaded yet.
+export function locateFile(abs: string): { root: number; path: string } | null {
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const want = norm(abs);
+  let best: { root: number; path: string; len: number } | null = null;
+  for (const r of get().roots || []) {
+    const base = norm(r.host === "local" ? r.label : r.label.replace(/^[^:]*:/, ""));
+    if (base && want.startsWith(`${base}/`) && (!best || base.length > best.len)) best = { root: r.id, path: want.slice(base.length + 1), len: base.length };
+  }
+  return best && { root: best.root, path: best.path };
+}
+
 async function list(root: number, path: string) {
   const key = keyOf(root, path);
   const mine = gen;

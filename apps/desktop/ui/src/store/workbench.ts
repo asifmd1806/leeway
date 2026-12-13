@@ -24,7 +24,7 @@ import { loadAssessments, loadEngagement, loadReports, loadVulnStatus } from "./
 import { loadLibrary, useLib, type Paper } from "./library";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
-import { closeDoc, openFile, useFiles, type Doc } from "./files";
+import { closeDoc, loadRoots, locateFile, openFile, useFiles, type Doc } from "./files";
 import { closeTerminal, openTerminal, useTerm } from "./terminal";
 import { toast } from "./toast";
 
@@ -284,6 +284,16 @@ export async function openFileTab(root: number, path: string) {
   await openFile(root, path);
   const doc = useFiles.getState().docs.find((d) => d.root === root && d.path === path);
   if (doc) showTab(`f:${doc.key}`);
+}
+
+// Opens a picture, recording or video that Markdown showed (a reply's, or a Markdown file's preview) in a tab of its
+// own, as the Files view would: by its folder, or by an absolute path inside one of the session's folders.
+export async function openMediaTab(root: number | "abs", path: string) {
+  if (root !== "abs") return openFileTab(root, path);
+  if (useFiles.getState().roots == null) await loadRoots();
+  const found = locateFile(path);
+  if (found) return openFileTab(found.root, found.path);
+  toast("That file isn't in this session's folders.");
 }
 
 // Opens an open Markdown file's preview in a tab of its own.

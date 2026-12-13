@@ -294,9 +294,15 @@ a project). Paths never leave those folders, links included.
   call, so the agent's edits show.
 - **Editor**: a tab in the panel per open file, line numbers and syntax highlighting in the code palette from Settings >
   Appearance > Code. Tab and Shift+Tab indent, Enter keeps the indent, Ctrl/Cmd+/ comments lines, Ctrl/Cmd+S saves
-  and Esc leaves the editor. Markdown files can be previewed. PDFs (up to 64 MB) open in the
-  [PDF viewer](artifacts.md#pdf-viewer). Other files over 4 MB, binary files and files that aren't UTF-8 don't open.
-  `\r\n` line endings are kept.
+  and Esc leaves the editor. Markdown files can be previewed, with the pictures they show (paths from the Markdown
+  file's folder), and so can SVG drawings. PDFs (up to 64 MB) open in the [PDF viewer](artifacts.md#pdf-viewer).
+  Other files over 4 MB, binary files and files that aren't UTF-8 don't open. `\r\n` line endings are kept.
+- **Pictures, recordings and videos** open in a viewer or a player instead of the editor: PNG, JPEG, GIF, WebP,
+  AVIF, BMP, ICO and SVG pictures (fit to the panel or at actual size, with their size in pixels); MP3, WAV, Ogg,
+  Opus, M4A, AAC, FLAC and WebM recordings; MP4, WebM, Ogg and MOV videos (what plays depends on the system's
+  webview). The window loads them through the same address as artifacts (`leeway-media://localhost/file/...`, or
+  `/media/file/...` from `leeway serve`), which serves only these kinds of file and only from the session's folders.
+  A file on another computer is read whole over `ssh`, up to 64 MB, and kept for a minute so a player can seek.
 - **Saving** writes the file in place. If the file changed on disk since it was opened (say the agent edited it),
   the editor asks before it replaces that version. With unsaved changes, a change on disk is shown, not loaded.
 - **Room**: drag the panel's left edge to make it wider, or press **Widen**.

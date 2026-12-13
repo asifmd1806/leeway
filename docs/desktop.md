@@ -14,11 +14,18 @@ length, and code in its own font.
 
 - **Chat:** one view per session. Replies appear as they stream, with Markdown shown as headings, lists, tables,
   quotes and code blocks (each with a Copy button, and colors you choose for each theme). Links are shown but not
-  followed: clicking one copies its address. Each tool call is a card that opens to show the command and its
+  followed: clicking one copies its address. Pictures in a reply (`![alt](path)`, a path from the working folder
+  or an absolute one inside the session's folders) show in place, and clicking one opens it in the side panel;
+  recordings and videos written the same way get a player. Pictures from the web aren't loaded (an address can carry
+  what the agent read to another server): they show as a link whose address a click copies. Each tool call is a card that opens to show the command and its
   output. How much of the session the chat shows is up to you: see [Transcript view](#transcript-view). The
   Verbose view shows the status line (turn, context, tokens, cost, time) after each model turn, and the activity
   panel shows how the context is spent.
-- **Model picker:** in the message box, just before Send. It shows the model the session's next message goes to;
+- **Message box:** one bar with a plus at its start, the message, and Send (or Stop) at its end. The plus offers
+  **Add a file** (starts an `@`) and **Commands and skills** (starts a `/`). Under the bar, on the left, is the
+  computer the session runs on: **This computer**, or the SSH host its project's folder is on. On the right are the
+  model picker and the permission picker.
+- **Model picker:** under the message box, on the right. It shows the model the session's next message goes to;
   pick another and the session switches from the next model call on, and keeps it. See
   [Picking the model](#picking-the-model).
 - **Reply actions:** under the last reply of each finished turn: copy it, see the turn's hook stats, fork the
@@ -62,7 +69,7 @@ length, and code in its own font.
   reads it from there. Picking a folder keeps the menu open on what's inside it. The folders are walked at most once
   every 15 seconds, skipping `.git`, `node_modules`, `target` and other build folders, so the menu stays quick in a
   big repository.
-- **Permissions:** the picker at the left of the message box sets the open session's mode. **Auto-approve** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. If the check can't judge a call (the model call fails, or its answer is empty or unclear), the call waits too, and says "Auto-approve couldn't check this" and why. **Approve all** runs every tool call without asking. **Ask every time** waits for you on every tool call. A call that
+- **Permissions:** the picker under the message box, at its right end, sets the open session's mode. **Auto-approve** (the default) asks the model, in one small extra call, whether each tool call is safe given what you asked for; safe calls run, and a risky one waits for you, with the model's reason. If the check can't judge a call (the model call fails, or its answer is empty or unclear), the call waits too, and says "Auto-approve couldn't check this" and why. **Approve all** runs every tool call without asking. **Ask every time** waits for you on every tool call. A call that
   waits shows Allow and Decline. The picker changes this session only, from its next tool call; new sessions start
   with the mode in Settings > Session. The menu's "Default for new sessions…" opens that setting.
 - **Prompt suggestions:** if you turn them on, the message box offers a likely next message after each turn. Tab
@@ -624,7 +631,7 @@ startup, so the agent's bash finds Homebrew and other tools the way your termina
 
 ## Picking the model
 
-The model picker sits in the message box, just before Send, and shows the model the open session uses, grouped by
+The model picker sits under the message box, on the right, and shows the model the open session uses, grouped by
 provider. It offers:
 
 - the session's own model, first;

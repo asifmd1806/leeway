@@ -369,6 +369,7 @@ export interface Bot extends Project {
   picture: { kind: "letter"; tone: number };
   purpose: string;
   chat?: string | null; // its one chat's session id, once made
+  dismissed: string[]; // the suggested routines dismissed in its chat, by key (routineKey)
 }
 
 // A sandbox network: off, only the sites listed ("!site" keeps one out), or on.
@@ -478,6 +479,8 @@ export interface Schedule {
   instructions: string;
   /** Its project; without one its runs start in your home folder. */
   project?: string | null;
+  /** A routine: the bot it belongs to (also its project). Its runs are threads of the bot's chat. */
+  bot?: string | null;
   model?: string | null;
   when: Recurrence;
   permissions: SchedulePermissions;

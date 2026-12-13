@@ -2,13 +2,13 @@
 
 A bot is a project with a purpose: one place you talk to for one ongoing job, such as watching competitors or filing
 receipts. Each bot has a name, a picture, a purpose, a home folder on this computer, a workbench or none, and a model.
-Routines, the bot's own page, and bots handing work to each other come in later releases.
+Bots handing work to each other comes in a later release.
 
 ## In the app
 
 The **Bots** button on the left rail opens the Bots page: a card for each bot with its picture, name, purpose, where it
 runs and its workbench, a search box and **New bot**. Bots also show in the sidebar under **Bots**, above the projects,
-and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its chat. The bot's row in the sidebar
+and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its page: its name, purpose, **Open chat**, and its routines. The bot's row in the sidebar
 shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it works, a dot when it said
 something since you last looked.
 
@@ -19,7 +19,8 @@ something since you last looked.
    `~/leeway-bots/<name>`; it is made if it doesn't exist.
 3. **Details:** the workbench (fixed once the bot exists, as for any project) and the model, or the default model.
 
-The card's ⋯ menu has **Open chat** and **Remove**. Removing a bot asks first; its home folder and its chats are kept.
+The card's ⋯ menu has **Open chat** and **Remove**. Removing a bot asks first and also removes its routines; its home
+folder and its chats are kept.
 Bots don't show on the projects page or in the Projects part of the sidebar, and the rail's New chat in a bot's chat
 starts an ordinary chat.
 
@@ -42,11 +43,30 @@ Every session of a bot, its chat and its threads, is told who the bot is, in a f
 - to answer quick things itself and give longer work to a thread;
 - to draft anything that sends, posts, buys, books or deletes outside this computer, and ask first;
 - to keep your rules and preferences in its memory folder, and check current data before acting on a remembered fact;
+- to suggest a routine for work that should repeat, and pass on what matters in routine reports;
 - to keep replies short;
 - the other bots, by name and purpose, so it can tell you when a request fits one of them better.
 
 A thread gets only who it works for and the purpose's limits. The block is built each time a session opens, so a new
 bot shows up in the others' lists.
+
+## Routines
+
+A routine is work a bot does on a schedule, such as "every Monday at 9 AM, sum up what competitors shipped". It is a
+[scheduled session](scheduled.md) that belongs to a bot: a title, instructions and when it repeats (times only).
+
+- **Making one:** the bot page's **New routine** asks for the title and instructions, then when it repeats. The bot can
+  also suggest one in its chat with the `suggest_routine` tool: a **Suggested routine** card shows the title, how often
+  it repeats and the instructions, with **Add** and **Dismiss**. Nothing runs until you press Add. A dismissed card
+  folds to one line and stays dismissed. The bot can't add a routine itself.
+- **Runs:** each run is a thread of the bot's chat, titled with the routine's name and the date. Nobody is watching it,
+  so it does the work and ends with a short report; the report goes to the bot's chat, which tells you what matters.
+  Runs ask before risky steps, as Auto-approve does. Missed times are skipped.
+- **Failures:** after 3 failed runs in a row the routine pauses, and the bot tells you in its chat.
+- **Routines tab:** on the bot page, each routine with how often it repeats and when it last ran and how. A row opens
+  the routine's page, with its runs; **Run now**, **Edit**, **Pause** and **Delete** are on the row.
+- **Scheduled page:** routines are listed under their bot's name, after the other schedules; the sidebar's Scheduled
+  part leaves them out.
 
 ## In the CLI
 
@@ -55,10 +75,12 @@ bot shows up in the others' lists.
 | `leeway bot list` | Every bot: name, id and purpose. |
 | `leeway bot show BOT` | One bot, by name or id: purpose, home folder, workbench, model and number of chats. |
 | `leeway bot add NAME --purpose TEXT [--folder DIR] [--workbench NAME] [--model PROVIDER/MODEL] [--tone 0-2]` | Make a bot. |
-| `leeway bot remove BOT` | Remove a bot. Its home folder and chats are kept. |
+| `leeway bot remove BOT` | Remove a bot and its routines. Its home folder and chats are kept. |
+| `leeway schedule add ... --bot BOT` | Make a routine of a bot (the other `schedule` commands work on it too). |
 
 ## Files
 
 A bot is an entry in `~/.leeway/projects.json` with `"kind": "bot"`, plus `~/.leeway/projects/ID/bot.json`, which holds
-its picture (`{"kind": "letter", "tone": 0}`), purpose and `chat`, the id of its one chat. Keys a newer Leeway adds to `bot.json` are kept when an older
+its picture (`{"kind": "letter", "tone": 0}`), purpose, `chat`, the id of its one chat, and `dismissed`, the suggested
+routines you dismissed. Routines are in `~/.leeway/schedules.json` with `"bot": ID`. Keys a newer Leeway adds to `bot.json` are kept when an older
 one saves it.

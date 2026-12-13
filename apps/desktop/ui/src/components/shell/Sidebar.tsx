@@ -107,7 +107,8 @@ export function Sidebar() {
     const mine = all.filter((c) => c.schedule === s.id && !c.pinned);
     return !q || has(s.name, q) ? mine : mine.filter((c) => has(c.title || c.id, q));
   };
-  const liveSchedules = schedules.filter((s) => !q || has(s.name, q) || runsOf(s).length);
+  // Routines are listed with their bot, not here.
+  const liveSchedules = schedules.filter((s) => !s.bot && (!q || has(s.name, q) || runsOf(s).length));
   const nothing = !projects.length && !chats.length;
 
   const onDragStart = (e: DragStartEvent) => setDragging(projects.find((p) => p.id === e.active.id) || null);

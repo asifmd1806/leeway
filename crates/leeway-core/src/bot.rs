@@ -15,7 +15,8 @@
 //!
 //! **One chat.** A bot has one conversation, its `chat`: the app makes it when the bot is made (or first opened) and
 //! starts it with [`INTRO`], so the bot greets the person before they write. Longer work goes to threads of that chat;
-//! compaction keeps the one conversation going. Every session of the bot's project gets [`prompt_block`] in its system
+//! compaction keeps the one conversation going. A bot's routines (schedules with its id, in the app's schedules
+//! file) run as threads of its chat too, and report there. Every session of the bot's project gets [`prompt_block`] in its system
 //! prompt: who the bot is, its purpose, how to work, and the other bots.
 
 use crate::project::{Draft, Edit, Folder, Kind, Project, Projects};
@@ -53,6 +54,9 @@ pub struct Bot {
     /// The id of the bot's one chat, once made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<String>,
+    /// Suggested routines the person dismissed in the chat, by the key the app gives each suggestion (newest last).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dismissed: Vec<String>,
     /// Keys written by a newer Leeway, kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -135,6 +139,8 @@ pub fn prompt_block(b: &Persona, thread: bool) -> String {
          - Draft anything that sends, posts, buys, books or deletes outside this computer, and ask before doing it.\n\
          - Keep rules and preferences the person gives you in your memory folder, and say so in a few words. Check \
          current data before acting on a remembered fact that may have changed.\n\
+         - For work that should repeat on a schedule, suggest a routine; the person adds it. Routine runs report \
+         here like threads: pass on what matters to the person.\n\
          - Keep replies short: the answer or the result first, no play-by-play.\n",
         name = b.name,
         start = crate::thread::START,
@@ -245,7 +251,7 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
             }
         }
     }
-    let bot = Bot { picture, purpose, chat: None, extra: Map::new() };
+    let bot = Bot { picture, purpose, chat: None, dismissed: vec![], extra: Map::new() };
     if let Err(e) = bot.save(&p) {
         let _ = store.remove(&p.id);
         return Err(e);

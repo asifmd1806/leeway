@@ -83,7 +83,10 @@ pub fn run(action: &BotCmd) -> anyhow::Result<i32> {
         BotCmd::Remove { bot } => {
             let p = bot::remove(&mut store, bot)?;
             store.save(&path)?;
-            println!("Removed {}. Its home folder, memory and chats stay.", p.name);
+            let sched = leeway_app::schedules::default_path();
+            let routines = leeway_app::schedules::Schedules::update(&sched, |all| Ok(all.remove_bot(&p.id)))?;
+            let gone = if routines > 0 { format!(" Its {} went with it.", if routines == 1 { "routine".to_string() } else { format!("{routines} routines") }) } else { String::new() };
+            println!("Removed {}.{gone} Its home folder, memory and chats stay.", p.name);
         }
     }
     Ok(0)

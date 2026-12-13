@@ -16,8 +16,8 @@ interface Sched {
   /** The computer's time zone (the server's, for the web app). */
   timezone: string;
   loaded: boolean;
-  /** The schedule dialog: a new schedule (null) or the one being edited. */
-  dialog: { schedule: Schedule | null; project?: string | null } | null;
+  /** The schedule dialog: a new schedule (null) or the one being edited; `bot` makes a new one a routine of it. */
+  dialog: { schedule: Schedule | null; project?: string | null; bot?: string | null } | null;
 }
 
 export const useSched = create<Sched>(() => ({ list: [], runners: [], timezone: "", loaded: false, dialog: null }));
@@ -45,8 +45,8 @@ export function onSchedulesEvent(ev: { status?: string }) {
 
 export const byScheduleId = (id: string) => get().list.find((s) => s.id === id);
 
-export function openScheduleDialog(schedule: Schedule | null, project?: string | null) {
-  set({ dialog: { schedule, project } });
+export function openScheduleDialog(schedule: Schedule | null, project?: string | null, bot?: string | null) {
+  set({ dialog: { schedule, project, bot: schedule ? schedule.bot : bot } });
 }
 
 async function act<T>(what: string, run: () => Promise<T>): Promise<T | null> {
@@ -113,13 +113,18 @@ export async function setPaused(s: Schedule, paused: boolean) {
 }
 
 export async function removeSchedule(s: Schedule) {
-  const yes = await ask(`Delete ${s.name}?`, "It stops running. The sessions its runs made stay in your list.", "Delete schedule");
+  const routine = !!s.bot;
+  const yes = await ask(
+    `Delete ${s.name}?`,
+    routine ? "It stops running. Its past runs stay in the bot's chat." : "It stops running. The sessions its runs made stay in your list.",
+    routine ? "Delete routine" : "Delete schedule",
+  );
   if (!yes) return;
   const ok = await act(`Couldn't delete ${s.name}`, () => sched("remove", { key: s.id }));
   if (!ok) return;
   toast(`Deleted ${s.name}.`);
   const page = useApp.getState().page;
-  if (page?.kind === "schedule" && page.id === s.id) showPage({ kind: "scheduled" });
+  if (page?.kind === "schedule" && page.id === s.id) showPage(s.bot ? { kind: "bot", id: s.bot } : { kind: "scheduled" });
 }
 
 // A run's status in words.
@@ -133,3 +138,31 @@ export const STATUS_WORDS: Record<string, string> = {
 };
 
 export const statusWord = (r: ScheduleRun) => (r.status === "running" && r.waiting ? "Needs you" : STATUS_WORDS[r.status] || r.status);
+
+// A routine a bot suggested in its chat (its suggest_routine call): the person adds it, or dismisses the card.
+export interface Suggested {
+  name: string;
+  instructions: string;
+  when: Recurrence;
+}
+
+// Which suggestion a dismissal is for: the same name and instructions are the same suggestion.
+export function routineKey(r: Suggested): string {
+  let h = 5381;
+  for (const c of `${r.name}\n${r.instructions}`) h = ((h << 5) + h + c.charCodeAt(0)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export async function addSuggested(bot: string, r: Suggested) {
+  const row = await act(`Couldn't add ${r.name}`, () => sched<Schedule>("create", { draft: { name: r.name, instructions: r.instructions, when: r.when, bot } }));
+  if (row) toast(`Added ${row.name}.`);
+}
+
+export async function dismissSuggested(bot: string, r: Suggested) {
+  try {
+    await invoke("bot_dismiss", { id: bot, key: routineKey(r) });
+    await refreshProjects();
+  } catch (e) {
+    toast(`Couldn't dismiss it: ${String(e)}`, 7000);
+  }
+}

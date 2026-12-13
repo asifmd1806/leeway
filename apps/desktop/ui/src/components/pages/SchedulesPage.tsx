@@ -47,7 +47,11 @@ export function SchedulesPage() {
   const list = useSched((s) => s.list);
   const loaded = useSched((s) => s.loaded);
   useEffect(() => void refreshSchedules(), []);
+  const bots = useApp((s) => s.bots);
   const paused = list.filter((s) => s.paused).length;
+  const plain = list.filter((s) => !s.bot);
+  // Routines, under their bot, in the order the bots are listed.
+  const routines = bots.map((b) => ({ bot: b, list: list.filter((s) => s.bot === b.id) })).filter((g) => g.list.length);
   return (
     <PageWrap>
       <PageHead
@@ -61,11 +65,17 @@ export function SchedulesPage() {
       </PageHead>
       <RunnerNote />
       {list.length ? (
-        <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
-          {list.map((s) => (
-            <ScheduleLine key={s.id} s={s} />
+        <>
+          {plain.length > 0 && <ScheduleList list={plain} />}
+          {routines.map((g) => (
+            <section key={g.bot.id} aria-label={`${g.bot.name}'s routines`} className="flex flex-col gap-2">
+              <button type="button" className="self-start text-left" onClick={() => showPage({ kind: "bot", id: g.bot.id })}>
+                <Caption>{g.bot.name}</Caption>
+              </button>
+              <ScheduleList list={g.list} />
+            </section>
           ))}
-        </ul>
+        </>
       ) : (
         loaded && (
           <div className="flex flex-col items-start gap-2 rounded-md border border-dashed border-border-strong px-5 py-6">
@@ -85,6 +95,14 @@ export function SchedulesPage() {
     </PageWrap>
   );
 }
+
+const ScheduleList = ({ list }: { list: Schedule[] }) => (
+  <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
+    {list.map((s) => (
+      <ScheduleLine key={s.id} s={s} />
+    ))}
+  </ul>
+);
 
 function StatusTag({ r }: { r: ScheduleRun }) {
   return <Tag className={cn(r.status === "running" && "border-text text-text", r.status === "failed" && "border-text-2 text-text")}>{statusWord(r)}</Tag>;
@@ -117,7 +135,7 @@ function ScheduleLine({ s }: { s: Schedule }) {
         {s.description && <span className="truncate text-[12.5px] text-text-2">{s.description}</span>}
         <span className="text-[11.5px] text-text-3">
           {describeWhen(s.when)}
-          {project ? ` · ${project.name}` : ""}
+          {project && !s.bot ? ` · ${project.name}` : ""}
           {next ? ` · next ${next}` : ""}
           {last && last.status !== "running" ? ` · last ${statusWord(last).toLowerCase()} ${ago(last.finished || last.started)}` : ""}
         </span>
@@ -190,10 +208,15 @@ export function SchedulePage({ s }: { s: Schedule }) {
   const next = nextLabel(s);
   const runs = [...s.runs].reverse();
   const done = s.runs.filter((r) => r.status === "done").length;
+  const bot = useApp((st) => (s.bot ? st.bots.find((b) => b.id === s.bot) : undefined));
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
-        <BackButton onClick={() => showPage({ kind: "scheduled" })}>All schedules</BackButton>
+        {bot ? (
+          <BackButton onClick={() => showPage({ kind: "bot", id: bot.id })}>{bot.name}</BackButton>
+        ) : (
+          <BackButton onClick={() => showPage({ kind: "scheduled" })}>All schedules</BackButton>
+        )}
         <PageHead
           title={
             <span className="flex flex-wrap items-center gap-2">
@@ -299,6 +322,7 @@ const Detail = ({ label, children }: { label: string; children: ReactNode }) => 
 
 function ScheduleDetails({ s }: { s: Schedule }) {
   const project = useApp((st) => (s.project ? st.projects.find((p) => p.id === s.project) : undefined));
+  const bot = useApp((st) => (s.bot ? st.bots.find((b) => b.id === s.bot) : undefined));
   return (
     <aside aria-label="Schedule details" className="flex flex-col gap-4 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
       <div className="flex items-center">
@@ -314,16 +338,28 @@ function ScheduleDetails({ s }: { s: Schedule }) {
         {describeWhen(s.when)}
         <div className="text-[12px] text-text-3">On this computer's clock. Times Leeway misses are skipped.</div>
       </Detail>
-      <Detail label="Project">
-        {project ? (
-          <button type="button" className="text-left underline underline-offset-[3px]" onClick={() => showPage({ kind: "project", id: project.id })}>
-            {project.name}
-          </button>
-        ) : (
-          "None: it runs in your home folder"
-        )}
-      </Detail>
-      <Detail label="Model">{s.model ? <span className="font-code text-[12px]">{s.model}</span> : "The one new sessions use"}</Detail>
+      {s.bot ? (
+        <Detail label="Bot">
+          {bot ? (
+            <button type="button" className="text-left underline underline-offset-[3px]" onClick={() => showPage({ kind: "bot", id: bot.id })}>
+              {bot.name}
+            </button>
+          ) : (
+            "Removed"
+          )}
+        </Detail>
+      ) : (
+        <Detail label="Project">
+          {project ? (
+            <button type="button" className="text-left underline underline-offset-[3px]" onClick={() => showPage({ kind: "project", id: project.id })}>
+              {project.name}
+            </button>
+          ) : (
+            "None: it runs in your home folder"
+          )}
+        </Detail>
+      )}
+      {!s.bot && <Detail label="Model">{s.model ? <span className="font-code text-[12px]">{s.model}</span> : "The one new sessions use"}</Detail>}
       <Detail label="Permissions">{s.allows}</Detail>
       <Detail label="Instructions">
         <p className="m-0 max-h-[240px] overflow-y-auto whitespace-pre-wrap rounded-sm border border-border bg-bg px-2.5 py-2 font-code text-[12px]">{s.instructions}</p>

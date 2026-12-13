@@ -113,7 +113,7 @@ export function Rail() {
         <RailButton label="Projects" active={page === "all" || page === "project"} onClick={() => railPage("all")}>
           <FolderKanban />
         </RailButton>
-        <RailButton label="Bots" active={page === "bots"} onClick={() => railPage("bots")}>
+        <RailButton label="Bots" active={page === "bots" || page === "bot"} onClick={() => railPage("bots")}>
           <Bot />
         </RailButton>
         <RailButton label="Scheduled" active={page === "scheduled" || page === "schedule"} onClick={() => railPage("scheduled")}>

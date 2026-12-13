@@ -493,24 +493,36 @@ pub fn create(ctx: &ToolContext<'_>, registry: &Registry, title: &str, tier: Opt
     config.workdir = Some(ctx.workdir.to_path_buf());
     let root = root_of(ctx.session_dir);
     let s = Session::create_with(&root, ctx.workdir, &config, true).map_err(|e| format!("could not make the thread's session: {e:#}"))?;
-    let prompt = std::fs::read_to_string(s.prompt_path()).unwrap_or_default();
-    std::fs::write(s.prompt_path(), format!("{prompt}{THREAD_NOTE}")).map_err(|e| e.to_string())?;
     let title = crate::title::tidy(title).unwrap_or_else(|| "Thread".into());
-    let meta = s.load_meta().map_err(|e| e.to_string())?;
+    adopt(ctx.session_dir, &parent, &s, &title, crate::title::TitleSource::Model).map_err(|e| format!("{e:#}"))?;
+    Ok(s.load_meta().map_err(|e| e.to_string())?.session_id)
+}
+
+/// Make the new session `s` a thread of the session in `parent_dir` (whose meta is `parent`): the thread note in its
+/// prompt, its parent link, project and title in its meta, and a link in the parent's list. Its first turn must not
+/// have started. The scheduler uses this for a bot's routine runs, which are threads of the bot's chat.
+pub fn adopt(parent_dir: &Path, parent: &Meta, s: &Session, title: &str, title_by: crate::title::TitleSource) -> anyhow::Result<()> {
+    if parent.thread_of.is_some() {
+        anyhow::bail!("a thread can't have threads");
+    }
+    let prompt = std::fs::read_to_string(s.prompt_path()).unwrap_or_default();
+    if !prompt.ends_with(THREAD_NOTE) {
+        std::fs::write(s.prompt_path(), format!("{prompt}{THREAD_NOTE}"))?;
+    }
+    let meta = s.load_meta()?;
     let id = meta.session_id.clone();
     s.save_meta(&Meta {
         thread_of: Some(parent.session_id.clone()),
         project: parent.project.clone(),
-        title: Some(title.clone()),
-        title_by: crate::title::TitleSource::Model,
+        title: Some(title.to_string()),
+        title_by,
         ..meta
-    })
-    .map_err(|e| e.to_string())?;
-    let mut links = Links::load(ctx.session_dir);
+    })?;
+    let mut links = Links::load(parent_dir);
     let t = now();
-    links.threads.push(Link { id: id.clone(), title, started: t, read: t });
-    links.save(ctx.session_dir).map_err(|e| format!("could not record the thread: {e:#}"))?;
-    Ok(id)
+    links.threads.push(Link { id, title: title.to_string(), started: t, read: t });
+    links.save(parent_dir).map_err(|e| anyhow::anyhow!("could not record the thread: {e:#}"))?;
+    Ok(())
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> &'a str {

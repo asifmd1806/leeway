@@ -119,11 +119,21 @@ impl Pool {
                     r.add_tool(t);
                 }
             }
+            // A bot's chat suggests routines; the window shows each as a card (see crate::routines).
+            if let Some(t) = crate::routines::tool_for(config) {
+                r.add_tool(t);
+            }
             r.add_hook(Arc::new(AppHook { shared: shared.clone() }));
             r.set_gate(Arc::new(AppGate { shared: shared.clone() }));
             r.set_thread_host(Arc::new(Host { pool: me.clone() }));
             Ok(r)
         })
+    }
+
+    /// What runs threads and wakes their parents in this program: for runs made outside the pool (a bot's routine
+    /// runs), so their reports wake the bot's chat.
+    pub fn thread_host(&self) -> Arc<dyn leeway_core::thread::ThreadHost> {
+        Arc::new(Host { pool: self.me.clone() })
     }
 
     /// Show `new` in the window. The session open before keeps running in the background while a turn runs or a

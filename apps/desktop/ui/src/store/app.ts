@@ -94,6 +94,7 @@ export type Page =
   | { kind: "all" }
   | { kind: "project"; id: string }
   | { kind: "bots" }
+  | { kind: "bot"; id: string }
   | { kind: "bookmarks" }
   | { kind: "extensions" }
   | { kind: "review" }
@@ -1110,8 +1111,10 @@ export async function openBot(id: string) {
 }
 
 export async function removeBot(b: Bot) {
-  if (!(await ask(`Remove ${b.name}?`, "The bot leaves the list. Its home folder, memory and chats stay on this computer.", "Remove"))) return;
+  if (!(await ask(`Remove ${b.name}?`, "The bot and its routines leave the list. Its home folder, memory and chats stay on this computer.", "Remove"))) return;
   await call("remove_bot", { id: b.id });
+  const page = get().page;
+  if (page?.kind === "bot" && page.id === b.id) set({ page: { kind: "bots" } });
   toast(`Removed ${b.name}.`);
   void refreshSessions();
 }

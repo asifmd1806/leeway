@@ -43,7 +43,8 @@ Every session of a bot, its chat and its threads, is told who the bot is, in a f
   such as "don't send", as rules;
 - to answer quick things itself and give longer work to a thread;
 - to draft anything that sends, posts, buys, books or deletes outside this computer, and ask first;
-- to keep your rules and preferences in its memory folder, and check current data before acting on a remembered fact;
+- to keep your rules and preferences in its memory folder, change or remove one when you say to correct or forget it,
+  and check current data before acting on a remembered fact;
 - to suggest a routine for work that should repeat, and pass on what matters in routine reports;
 - to keep replies short;
 - the other bots, by name and purpose, so it can tell you when a request fits one of them better.
@@ -68,6 +69,20 @@ A routine is work a bot does on a schedule, such as "every Monday at 9 AM, sum u
   the routine's page, with its runs; **Run now**, **Edit**, **Pause** and **Delete** are on the row.
 - **Scheduled page:** routines are listed under their bot's name, after the other schedules; the sidebar's Scheduled
   part leaves them out.
+
+## Memory
+
+A bot keeps its own memory in its project's memory folder, `~/.leeway/projects/ID/memory`. Bots share nothing: what a
+bot knows about the others is their names and purposes. `MEMORY.md` there is read at the start of every session of the
+bot, its chat, threads and routine runs. When you give the bot a rule it saves it and says so; tell it to forget or
+correct one and it changes the file.
+
+The bot page's **Memory** tab lists the files, `MEMORY.md` first, beside the open file. **Edit** changes it by hand.
+
+## Library
+
+The bot page's **Library** tab holds the artifacts its chat, threads and routine runs kept, newest first, with a search
+and a kind filter, as on a project's Artifacts tab. Each shows which chat or run made it.
 
 ## In the CLI
 

@@ -90,7 +90,7 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
         <dd className="m-0 truncate">{workbench}</dd>
       </dl>
       <div className="border-t border-border pt-2.5 text-[12px] text-text-3">
-        {plural(b.chats, "chat", "chats")} · active {ago(b.last_active)}
+        Active {ago(b.last_active)}
       </div>
     </div>
   );

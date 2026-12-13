@@ -729,7 +729,8 @@ export async function newChatIn(id: string) {
 export async function railNew() {
   const s = get();
   const id = s.page?.kind === "project" ? s.page.id : s.projectId;
-  if (id && byId(id)) return newChatIn(id);
+  // A bot has its one chat only, so from a bot's chat this starts an ordinary one.
+  if (id && byId(id) && byId(id)?.kind !== "bot") return newChatIn(id);
   if (s.workdirInput.trim()) return newSession();
   return newChatInFolder();
 }
@@ -865,7 +866,7 @@ export async function deleteOpenSession() {
   set({ sessionId: null });
   toast(`Deleted “${title}”.`);
   // Carry on in a new chat in the same place, as after closing a tab.
-  if (project && byId(project)) await newChatIn(project);
+  if (project && byId(project) && byId(project)?.kind !== "bot") await newChatIn(project);
   else if (get().workdirInput.trim()) await newSession();
   else void refreshSessions();
 }
@@ -1100,11 +1101,12 @@ export async function archiveProjectChats(p: Project) {
 export const plainProjects = (list: Project[]) => list.filter((p) => p.kind !== "bot");
 
 // A bot's chat: its newest one, or a new one in its home folder when it has none.
+// A bot has one chat: open it. The backend makes it, and starts the bot's greeting, when the bot has none yet.
 export async function openBot(id: string) {
-  const s = get();
-  const newest = s.chats.filter((c) => c.project === id && !c.archived).sort((a, b) => b.updated - a.updated)[0];
-  if (newest) return resume(newest.id);
-  return newChatIn(id);
+  const chat = await call<string>("bot_chat", { id });
+  if (!chat) return;
+  if (!get().bots.some((b) => b.id === id && b.chat === chat)) void refreshProjects();
+  return resume(chat);
 }
 
 export async function removeBot(b: Bot) {

@@ -97,6 +97,10 @@ pub struct Config {
     /// [`crate::sandbox::effective`]). Never saved with the session.
     #[serde(skip)]
     pub project_network: Option<leeway_sandbox::Network>,
+    /// Who the session works for when its project is a bot (see [`crate::bot::prompt_block`]), set like
+    /// `project_mcp_servers`. Never saved with the session.
+    #[serde(skip)]
+    pub bot: Option<crate::bot::Persona>,
     /// How MCP server tools reach the model: `tools` (each one a tool, the default), `code` (called from bash with
     /// the `mcp` command or over local HTTP, so their schemas stay out of the context), or `both`. A server's own
     /// `"mode"` overrides it.
@@ -187,6 +191,7 @@ impl Default for Config {
             project_plugins: Vec::new(),
             project: None,
             project_network: None,
+            bot: None,
             mcp_mode: "tools".into(),
             tool_search_threshold: 0.4,
             tool_search_model: "minishlab/potion-base-8M".into(),

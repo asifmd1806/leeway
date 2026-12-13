@@ -1,19 +1,18 @@
-import { Laptop, Server, Trash2 } from "lucide-react";
+import { Laptop, Server } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BOT_TONES, BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { invoke } from "@/lib/transport";
 import type { Bot, BotPictureValue, Catalog, ModelChoice } from "@/lib/types";
-import { ask, call, refreshProjects, removeBot } from "@/store/app";
+import { ask, call, refreshProjects } from "@/store/app";
 import { clearBrowserData } from "@/store/browser";
 import { toast } from "@/store/toast";
 
 // A bot's Settings tab, in sections: the bot itself (name, picture, purpose), where it runs (set when it was made),
-// its one permission setting, its model, and what can be done to it. Labels and controls only. On a wide window the
-// sections sit two by two, with Actions across the bottom and its three controls side by side.
+// its one permission setting, its model, and clearing its browser data (Pause and Delete are in the page's header).
+// Labels and controls only. On a wide window the sections sit two by two.
 export function BotSettings({ b }: { b: Bot }) {
   const save = async (edit: Record<string, unknown>) => {
     try {
@@ -68,7 +67,7 @@ export function BotSettings({ b }: { b: Bot }) {
           <ModelField b={b} save={save} />
         </Row>
       </Section>
-      <Section title="Actions" wide>
+      <Section title="Actions">
         <Row label="Browser data">
           <Button
             size="sm"
@@ -82,15 +81,6 @@ export function BotSettings({ b }: { b: Bot }) {
             Clear
           </Button>
         </Row>
-        <Row label="Pause bot">
-          <Switch on={b.paused} label="Pause bot" tip={b.paused ? "On" : "Off"} onChange={() => void save({ paused: !b.paused })} />
-        </Row>
-        <Row label="Delete bot">
-          <Button size="sm" variant="danger" onClick={() => void removeBot(b)}>
-            <Trash2 />
-            Delete
-          </Button>
-        </Row>
       </Section>
     </div>
   );
@@ -98,12 +88,12 @@ export function BotSettings({ b }: { b: Bot }) {
 
 type Save = (edit: Record<string, unknown>) => Promise<void>;
 
-// A section's card. Wide: across both columns, its rows side by side.
-function Section({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
+// A section's card.
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn("flex flex-col gap-1 rounded-md border border-border px-4 pb-3 pt-3.5", wide && "min-[1180px]:col-span-2")}>
+    <section aria-label={title} className="flex flex-col gap-1 rounded-md border border-border px-4 pb-3 pt-3.5">
       <h2 className="m-0 mb-1 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">{title}</h2>
-      <div className={cn("flex flex-col gap-1", wide && "min-[1180px]:grid min-[1180px]:grid-cols-3 min-[1180px]:gap-x-6")}>{children}</div>
+      {children}
     </section>
   );
 }

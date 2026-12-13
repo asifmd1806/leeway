@@ -10,7 +10,7 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { runTime } from "@/lib/format";
 import type { Bot, Schedule } from "@/lib/types";
-import { openBot, showPage } from "@/store/app";
+import { call, openBot, refreshProjects, removeBot, showPage } from "@/store/app";
 import { describeWhen, openScheduleDialog, refreshSchedules, removeSchedule, runNow, setPaused, statusWord, useSched } from "@/store/schedules";
 import { BackButton } from "./common";
 import { ProjectArtifacts } from "./ProjectArtifacts";
@@ -39,6 +39,14 @@ export function BotPage({ b }: { b: Bot }) {
             </div>
             <p className="m-0 line-clamp-2 text-[13px] text-text-2">{b.purpose}</p>
           </div>
+          <Button onClick={() => void call("update_bot", { id: b.id, paused: !b.paused }).finally(() => void refreshProjects())}>
+            {b.paused ? <Play /> : <Pause />}
+            {b.paused ? "Resume" : "Pause"}
+          </Button>
+          <Button variant="danger" onClick={() => void removeBot(b)}>
+            <Trash2 />
+            Delete
+          </Button>
           <Button onClick={() => void openBot(b.id)}>
             <MessageSquare />
             Open chat

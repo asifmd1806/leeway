@@ -96,8 +96,11 @@ The bot page's **Settings** tab, in sections:
   default) works as Auto-approve does: it asks before anything not known to be safe. **Always allow** asks about
   nothing, as Bypass does. A change applies to its open chats and threads at once.
 - **Model:** the model its new chats and threads start on, or the default model.
-- **Actions:** **Clear** the bot's browser data, **Pause bot** (its routines don't run while it is paused; Run now still
-  works, and a paused bot's picture is dimmed), and **Delete**, which removes it as the ⋯ menu's Remove does.
+- **Actions:** **Clear** the bot's browser data.
+
+The page's header has **Pause** (then **Resume**) and **Delete** beside **Open chat**, on every tab. A paused bot's
+routines don't run (Run now still works), and it shows a "paused" tag and a dimmed picture. Delete asks first and
+removes it as the ⋯ menu's Remove does.
 
 ## In the CLI
 

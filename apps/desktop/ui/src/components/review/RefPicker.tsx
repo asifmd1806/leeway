@@ -11,9 +11,10 @@ import { INDEX, readLog, sideLabel, WORKTREE, type Commit, type Refs } from "@/s
 
 const PAGE = 50;
 
-export function RefPicker({ label, value, refs, onChange, local, narrow, history }: {
+export function RefPicker({ label, value, refs, onChange, local, narrow, inline, history }: {
   label: string;
   narrow?: boolean; // for the side panel
+  inline?: boolean; // the label beside the button, not above it, for a row of its own
   value: string;
   refs: Refs | null;
   onChange: (v: string) => void;
@@ -60,15 +61,15 @@ export function RefPicker({ label, value, refs, onChange, local, narrow, history
   const icon = value === WORKTREE ? <HardDrive /> : value === INDEX ? <Layers /> : isBranch ? <GitBranch /> : <GitCommitHorizontal />;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{label}</span>
+      <div className={cn("flex min-w-0", inline ? "items-center gap-2" : "flex-col gap-0.5", narrow && !inline && "max-w-[200px] flex-1")}>
+        <span className={cn("text-[11px] font-semibold uppercase tracking-[.07em] text-text-3", inline && "w-9 shrink-0")}>{label}</span>
         <Popover.Trigger asChild>
           <button
             type="button"
             aria-label={`${label}: ${sideLabel(value)}. Choose another`}
             className={cn(
               "flex h-8 items-center gap-1.5 rounded-sm border border-border-strong bg-bg px-2.5 text-[13px] hover:bg-surface [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-text-3",
-              narrow ? "min-w-[110px] max-w-[200px]" : "min-w-[150px] max-w-[300px]",
+              narrow ? "w-full min-w-0" : "min-w-[150px] max-w-[300px]",
             )}
           >
             {icon}

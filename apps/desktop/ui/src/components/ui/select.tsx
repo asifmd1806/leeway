@@ -11,6 +11,8 @@ import { cn } from "@/lib/cn";
 export type Option<T extends string = string> = {
   value: T;
   label: ReactNode;
+  // A shorter label for the button when this choice is picked; the open list still shows `label`.
+  short?: ReactNode;
   // A second, quieter line under the label in the open list.
   hint?: ReactNode;
   disabled?: boolean;
@@ -79,7 +81,7 @@ export function Select<T extends string>({
         )}
       >
         <span className="min-w-0 flex-1 truncate">
-          <S.Value placeholder={placeholder} />
+          <S.Value placeholder={placeholder}>{options.find((o) => o.value === value)?.short}</S.Value>
         </span>
         <S.Icon asChild>
           <ChevronDown className="size-4 shrink-0 text-text-3 transition-transform group-data-[state=open]:rotate-180" />

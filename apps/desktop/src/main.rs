@@ -400,6 +400,12 @@ async fn security(backend: State<'_, Backend>, action: String, args: Option<Valu
     backend.security(&action, args.unwrap_or(Value::Null))
 }
 
+/// The Research workbench's paper editor: build a LaTeX paper, and the library's papers to cite (see `Backend::paper`).
+#[tauri::command]
+async fn paper(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.paper(&action, args.unwrap_or(Value::Null))
+}
+
 /// Open an artifact in the default app for its kind, or show it in the file manager.
 #[tauri::command(rename_all = "snake_case")]
 fn open_artifact(backend: State<'_, Backend>, session: String, id: String, reveal: Option<bool>) -> Res<()> {
@@ -886,6 +892,7 @@ fn main() {
             library,
             experiments,
             security,
+            paper,
             open_artifact,
             plugin_market,
             project_mcp,

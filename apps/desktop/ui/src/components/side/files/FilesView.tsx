@@ -4,6 +4,8 @@
 // panel's left edge, or press Widen, for more room.
 
 import { PdfView } from "@/components/pdf/PdfView";
+import { PaperBar, PaperBody, saveAndBuild } from "@/components/research/PaperEditor";
+import { isTex, useResearch } from "@/store/paper";
 import {
   AudioLines,
   ChevronDown,
@@ -322,6 +324,9 @@ export function FileView({ doc }: { doc: Doc }) {
   const [info, setInfo] = useState<string | null>(null);
   const parent = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : "";
   const local = root?.host === "local";
+  // A LaTeX paper in a Research session: Source, Split and Preview, and Build (on this computer's folders).
+  const research = useResearch();
+  const paper = research && local && isTex(name) && doc.text != null;
   const folder = root ? (parent ? `${root.label.replace(/[\\/]$/, "")}/${parent}` : root.label) : "";
   const status = doc.saving ? "Saving…" : dirty ? "Unsaved" : media ? info : null;
   return (
@@ -343,7 +348,7 @@ export function FileView({ doc }: { doc: Doc }) {
         )}
         {doc.text != null && (
           <Tip label={`Save (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}S)`}>
-            <Button size="sm" variant={dirty ? "primary" : "outline"} disabled={!dirty || doc.saving} onClick={() => void save(doc.key)}>
+            <Button size="sm" variant={dirty ? "primary" : "outline"} disabled={!dirty || doc.saving} onClick={() => void (paper ? saveAndBuild(doc) : save(doc.key))}>
               Save
             </Button>
           </Tip>
@@ -371,6 +376,12 @@ export function FileView({ doc }: { doc: Doc }) {
         {local && folder && <OpenFolderButton path={folder} label="Open the folder it's in" />}
         <WidenButton />
       </div>
+      {/* A paper's own row, so the file's header keeps its name and buttons in a narrow panel. */}
+      {paper && (
+        <div className="flex min-h-[34px] items-center gap-2 border-b border-border px-2 py-1">
+          <PaperBar doc={doc} />
+        </div>
+      )}
       {doc.changedOnDisk && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-1.5 text-[12px] text-text-2">
           <span className="min-w-0 flex-1">This file changed on disk while you were editing it.</span>
@@ -390,6 +401,8 @@ export function FileView({ doc }: { doc: Doc }) {
           <MediaView doc={doc} kind={media} name={name} fit={fit} remote={!local} onInfo={setInfo} />
         ) : doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
+        ) : paper ? (
+          <PaperBody doc={doc} />
         ) : (
           // Side by side when the panel is wide; in a narrow panel the preview goes under the editor.
           <div className="@container h-full min-h-0">

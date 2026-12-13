@@ -15,6 +15,7 @@
 
 pub mod experiments;
 pub mod library;
+pub mod paper;
 pub mod tools;
 
 use leeway_core::tool::Tool;
@@ -78,7 +79,18 @@ impl Workbench for Research {
                  beside the chat.",
             )
             .version("0.3.0")
-            .network(&["api.alphaxiv.org", "export.arxiv.org", "arxiv.org", "api.crossref.org"])
+            .network(&[
+                "api.alphaxiv.org",
+                "export.arxiv.org",
+                "arxiv.org",
+                "api.crossref.org",
+                // Tectonic: its release download, and the TeX files it fetches as papers need them.
+                "github.com",
+                "objects.githubusercontent.com",
+                "release-assets.githubusercontent.com",
+                "relay.fullyjustified.net",
+                "data1.fullyjustified.net",
+            ])
             .starters(&[
                 "Find the most cited recent papers on ",
                 "Read this paper and tell me how they measured their results: ",
@@ -97,6 +109,7 @@ impl Workbench for Research {
     fn tools(&self) -> Vec<Arc<dyn Tool>> {
         let mut all = tools::all();
         all.extend(experiments::tools());
+        all.extend(paper::tools());
         all
     }
 
@@ -192,14 +205,14 @@ pub fn papers_panel(workdir: &Path) -> List {
         .into_iter()
         .map(|p| {
             let rel = p.strip_prefix(workdir).unwrap_or(&p).display().to_string();
-            let changed = std::fs::metadata(&p)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| format!("changed {}", leeway_workbench::ago(d.as_secs_f64())));
+            let when = |f: &Path| {
+                std::fs::metadata(f).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| leeway_workbench::ago(d.as_secs_f64()))
+            };
+            let changed = when(&p).map(|t| format!("changed {t}"));
+            let built = when(&p.with_extension("pdf")).map(|t| format!("PDF built {t}"));
             Item {
                 title: tex_title(&p).unwrap_or_else(|| rel.clone()),
-                detail: Some([Some(rel), changed].into_iter().flatten().collect::<Vec<_>>().join(" · ")),
+                detail: Some([Some(rel), changed, built].into_iter().flatten().collect::<Vec<_>>().join(" · ")),
                 badge: Some("LaTeX".into()),
                 path: Some(p.display().to_string()),
                 ..Item::default()
@@ -259,6 +272,6 @@ mod tests {
     fn tool_names_are_unique() {
         let names: Vec<String> = Research.tools().iter().map(|t| t.spec().name).collect();
         let set: std::collections::HashSet<&String> = names.iter().collect();
-        assert_eq!((names.len(), set.len()), (10, 10));
+        assert_eq!((names.len(), set.len()), (11, 11));
     }
 }

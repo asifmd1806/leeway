@@ -2020,6 +2020,49 @@ impl Backend {
         }
     }
 
+    /// The Research workbench's paper editor: `build {root, path}` builds the LaTeX paper a file of the session's
+    /// folders is part of (see [`leeway_workbench_research::paper::build`]), and answers whether it built, the PDF's
+    /// path in that folder, the errors and warnings and the end of Tectonic's output; `cites` lists the library's papers
+    /// for `\cite{` completion; `tectonic` says whether Tectonic is downloaded yet. Papers on another computer aren't
+    /// built yet.
+    pub fn paper(&self, action: &str, args: Value) -> Res<Value> {
+        use leeway_workbench_research::paper;
+        match action {
+            "cites" => Ok(json!({"papers": paper::citable(&home())})),
+            "tectonic" => Ok(json!({"ready": paper::tectonic_ready(&home()).is_some(), "version": paper::TECTONIC_VERSION})),
+            "build" => {
+                let roots = self.file_roots()?;
+                let id = args.get("root").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let r = roots.get(id).ok_or_else(|| format!("no folder {id} in this session"))?;
+                if r.info.host != "local" {
+                    return Err("papers on another computer can't be built from here yet".into());
+                }
+                let path = args.get("path").and_then(Value::as_str).unwrap_or("");
+                let rel = crate::files::components(path)?;
+                let top = std::fs::canonicalize(&r.path).map_err(|_| format!("{} doesn't exist", r.path))?;
+                let file = std::fs::canonicalize(rel.iter().fold(top.clone(), |p, c| p.join(c))).map_err(|_| format!("{path} doesn't exist"))?;
+                if !file.starts_with(&top) {
+                    return Err(format!("{path} leads outside the folder"));
+                }
+                let run = paper::Runner { command: &paper::plain, cancel: None };
+                let b = paper::build(&home(), &file, &top, &run)?;
+                let rel_of = |p: &Path| p.strip_prefix(&top).map(|r| r.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/")).ok();
+                Ok(json!({
+                    "ok": b.ok,
+                    "summary": paper::summary(&b),
+                    "root": rel_of(&b.root),
+                    "pdf": b.pdf.as_deref().and_then(rel_of),
+                    "issues": b.issues,
+                    "bib": {"file": b.bib.file.as_deref().and_then(rel_of), "added": b.bib.added, "missing": b.bib.missing},
+                    "log": b.log,
+                    "secs": b.secs,
+                    "at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
+                }))
+            }
+            other => Err(format!("unknown paper action {other:?}")),
+        }
+    }
+
     /// The Security workbench's vulnerability database, shared by every security project (see
     /// `leeway_workbench_security::vulndb`). Actions: `vulns_status` (when each source was read, whether an update is
     /// running, the products with the most entries; it starts the daily update when the copy is a day old),
@@ -4034,6 +4077,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.experiments(&a.action, a.args)
+            }
+            "paper" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.paper(&a.action, a.args)
             }
             "security" => {
                 #[derive(Deserialize)]

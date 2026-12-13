@@ -34,6 +34,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) mod on_host;
+mod host_bots;
 mod project_page;
 
 /// What a registry is built for.
@@ -360,6 +361,8 @@ pub struct BotRow {
     pub permissions: bot::Permissions,
     /// Paused: its routines don't run.
     pub paused: bool,
+    /// On an SSH host: its routines run there while this computer is off.
+    pub keep_running: bool,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -1245,6 +1248,10 @@ impl Backend {
             if Schedules::update(&sched::default_path(), |all| Ok(all.remove_bot(&p.id))).unwrap_or(0) > 0 {
                 (self.sink)(json!({"kind": "schedules"}));
             }
+            // On a host, the copies of its routines this host ran by itself go too.
+            if crate::kept::path().exists() {
+                let _ = Schedules::update(&crate::kept::path(), |all| Ok(all.remove_bot(&p.id)));
+            }
         }
         crate::browsers::forget_project(id);
         Ok(())
@@ -1265,6 +1272,7 @@ impl Backend {
                     dismissed: b.dismissed,
                     permissions: b.permissions,
                     paused: b.paused,
+                    keep_running: b.keep_running,
                 }
             })
             .collect()
@@ -1287,10 +1295,14 @@ impl Backend {
     /// Add a bot: its name, purpose and picture, its home folder (made if missing), workbench and model.
     /// The bot starts at once: its chat is made and it greets the person (see [`Backend::bot_chat`]).
     pub fn create_bot(&self, draft: BotDraft) -> Res<BotRow> {
+        if matches!(draft.workdir, Some(Folder::Ssh { .. })) {
+            return self.create_bot_on_host(draft);
+        }
         let (p, _) = self.with_projects(|s| bot::create(s, draft))?;
         if let Err(e) = self.bot_chat(&p.id) {
             tracing::warn!(bot = %p.id, "could not start the bot's chat: {e}");
         }
+        self.sync_host_bots();
         self.get_bot(&p.id)
     }
 
@@ -1302,6 +1314,8 @@ impl Backend {
         if let Some(perm) = perm {
             self.pool.set_project_mode(&p.id, perm.mode());
         }
+        // The hosts' copies, this one's or others' (their list of the other bots), follow.
+        self.sync_host_bots();
         (self.sink)(json!({"kind": "schedules"}));
         self.get_bot(&p.id)
     }
@@ -1312,10 +1326,13 @@ impl Backend {
         let store = Projects::load(&project::default_path()).map_err(err)?;
         let p = bot::find(&store, id).map_err(err)?.clone();
         let mut b = bot::Bot::load(&p).map_err(err)?;
+        if !p.workdir.is_local() {
+            return self.bot_chat_on_host(&p, b);
+        }
         if let Some(sid) = b.chat.as_deref().filter(|sid| Session::find_exact(&Session::root(), sid).is_some()) {
             return Ok(sid.to_string());
         }
-        let path = p.workdir.local_path().ok_or("bots run on this computer for now")?;
+        let path = p.workdir.local_path().ok_or("the bot is on another computer")?;
         let dir = check_dir(&path.display().to_string()).map_err(|e| format!("{}: {e}", p.name))?;
         let mut config = self.new_config(&DesktopSettings::load(&home()), &dir).map_err(err)?;
         config.source_dirs = p.source_dirs();
@@ -1368,7 +1385,10 @@ impl Backend {
             let store = Projects::load(&project::default_path()).map_err(err)?;
             bot::find(&store, id).map_err(err)?.clone()
         };
-        self.remove_project(&p.id)
+        self.remove_bot_on_host(&p);
+        self.remove_project(&p.id)?;
+        self.sync_host_bots();
+        Ok(())
     }
 
     /// Archive every session in a project. Returns how many were archived.
@@ -1876,6 +1896,14 @@ impl Backend {
         use leeway_core::artifact;
         if action == "project" {
             let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty()).ok_or("project needs a project id")?;
+            // A project on a host (a bot's Library) has its chats there.
+            let p = Projects::load(&project::default_path()).ok().and_then(|s| s.find(project).ok().cloned());
+            if let Some(on) = p.as_ref().and_then(|p| self.on_its_host(p)) {
+                let (key, theirs) = on?;
+                let mut v = self.host_call(&key, "artifacts", json!({"action": "project", "args": {"project": theirs}}))?;
+                v["project"] = json!(project);
+                return Ok(v);
+            }
             return Ok(json!({"project": project, "artifacts": artifact::in_project(&Session::root(), project)}));
         }
         let session = self.artifact_session(&args)?;
@@ -4595,6 +4623,11 @@ impl Backend {
         self.registry.clone()
     }
 
+    /// What wakes a bot's chat when one of its threads or routine runs reports: this backend's sessions.
+    pub(crate) fn thread_host(&self) -> Arc<dyn leeway_core::thread::ThreadHost> {
+        self.pool.thread_host()
+    }
+
     /// Where events for the window go.
     pub(crate) fn event_sink(&self) -> Sink {
         self.sink.clone()
@@ -4841,12 +4874,20 @@ impl Backend {
             "run_now" => changed(Ok(json!({"run": self.scheduler().run_now(&key()?).map_err(e)?}))),
             "stop" => {
                 let run = args.get("run").and_then(Value::as_str).ok_or("stop needs run")?;
+                // A run its host runs by itself (a kept routine's) is stopped there.
+                if let Some((host, schedule, run)) = self.kept_run(&path, &key()?, run) {
+                    self.kept_call(&host, "kept_stop", json!({"schedule": schedule, "run": run}))?;
+                    return changed(Ok(json!({})));
+                }
                 self.scheduler().stop(&key()?, run).map_err(e)?;
                 changed(Ok(json!({})))
             }
             "answer" => {
                 let run = args.get("run").and_then(Value::as_str).ok_or("answer needs run")?;
                 let allow = args.get("allow").and_then(Value::as_bool).ok_or("answer needs allow")?;
+                if let Some((host, schedule, id)) = self.kept_run(&path, &key()?, run) {
+                    self.kept_call(&host, "kept_answer", json!({"schedule": schedule, "run": id, "allow": allow}))?;
+                }
                 crate::scheduler::answer(&path, &key()?, run, allow).map_err(e)?;
                 changed(Ok(json!({})))
             }

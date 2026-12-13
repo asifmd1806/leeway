@@ -57,7 +57,7 @@ const computerOf = (f: FolderSpec | null | undefined) => (f && f.kind === "ssh" 
 const shownIn = (f: FolderSpec, computer: string) => (computerOf(f) === computer ? f.path : folderLabel(f));
 
 // How a host's connection reads in the computer list.
-function hostState(s: HostStatus | undefined) {
+export function hostState(s: HostStatus | undefined) {
   if (!s) return "Not connected";
   if (s.connection === "connected") return s.relay === "running" ? "Connected" : "Connecting";
   if (s.connection === "connecting") return "Connecting";

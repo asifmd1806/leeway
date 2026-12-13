@@ -72,6 +72,8 @@ pub struct HostRuns {
     on_host: Arc<OnHost>,
     /// The connections are this program's own, so a run may start one; the app's connect as the person set them.
     own: bool,
+    /// What each host was last handed of its bots' kept routines: the relay's serial and the routines, as text.
+    kept: std::sync::Mutex<std::collections::HashMap<String, (u64, String)>>,
 }
 
 impl HostRuns {
@@ -82,6 +84,7 @@ impl HostRuns {
             hosts,
             on_host,
             own: false,
+            kept: Default::default(),
         })
     }
 
@@ -93,6 +96,7 @@ impl HostRuns {
             hosts,
             on_host: Arc::new(OnHost::default()),
             own: true,
+            kept: Default::default(),
         })
     }
 
@@ -158,6 +162,10 @@ impl HostRuns {
         }
         let theirs = their_project(&self.on_host, key, relay, r.project)?;
         let mut schedule = r.schedule.clone();
+        // A bot's routine runs as a thread of the host copy's chat.
+        if schedule.bot.is_some() {
+            schedule.bot = Some(theirs.clone());
+        }
         schedule.project = Some(theirs);
         schedule.runs.clear();
         relay.call(
@@ -243,6 +251,86 @@ impl HostRuns {
     }
 }
 
+impl HostRuns {
+    /// Keep the hosts' copies of their bots' kept routines (see [`crate::kept`]) in step with `path`, this computer's
+    /// schedules, and copy the hosts' runs of them back into it. Only the app's own connections, and only the hosts
+    /// connected now, are looked at. Returns whether `path` changed.
+    pub fn sync_kept(&self, path: &Path) -> bool {
+        if self.own {
+            return false;
+        }
+        let store = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
+        let mut by_host: std::collections::BTreeMap<String, Vec<(Project, leeway_core::bot::Bot)>> = Default::default();
+        for p in store.projects.iter().filter(|p| p.is_bot()) {
+            if let Some(key) = p.workdir.machine() {
+                by_host.entry(key).or_default().push((p.clone(), leeway_core::bot::Bot::load(p).unwrap_or_default()));
+            }
+        }
+        let mut changed = false;
+        for (key, bots) in by_host {
+            let Some(relay) = self.hosts.relay(&key) else { continue };
+            match self.sync_kept_on(&key, &relay, &bots, path) {
+                Ok(c) => changed |= c,
+                Err(e) => tracing::warn!(target: "scheduler", "{key}: kept routines: {e}"),
+            }
+        }
+        changed
+    }
+
+    fn sync_kept_on(
+        &self,
+        key: &str,
+        relay: &Relay,
+        bots: &[(Project, leeway_core::bot::Bot)],
+        path: &Path,
+    ) -> Result<bool, String> {
+        let all = Schedules::load(path).map_err(|e| format!("{e:#}"))?;
+        let mut want: Vec<(String, Vec<Schedule>)> = Vec::new();
+        for (p, b) in bots {
+            let theirs = their_project(&self.on_host, key, relay, p)?;
+            let routines = if b.keep_running {
+                all.schedules
+                    .iter()
+                    .filter(|s| s.bot.as_deref() == Some(p.id.as_str()))
+                    .map(|s| Schedule {
+                        project: Some(theirs.clone()),
+                        bot: Some(theirs.clone()),
+                        next_run: None,
+                        runs: vec![],
+                        ..s.clone()
+                    })
+                    .collect()
+            } else {
+                vec![]
+            };
+            want.push((theirs, routines));
+        }
+        let text = serde_json::to_string(&want).unwrap_or_default();
+        let handed = self.kept.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned();
+        if handed != Some((relay.serial, text.clone())) {
+            let keys = KeyStore::load(&leeway_core::config::home());
+            relay.call("use_settings", settings_for_host(keys.keys())?, CALL)?;
+            for (theirs, routines) in &want {
+                relay.call("kept_set", json!({"bot": theirs, "routines": routines}), CALL)?;
+            }
+            self.kept.lock().unwrap_or_else(|e| e.into_inner()).insert(key.to_string(), (relay.serial, text));
+        }
+        if !bots.iter().any(|(_, b)| b.keep_running) {
+            return Ok(false);
+        }
+        let kept = relay.call("kept_runs", json!({}), CALL)?;
+        // The runs' sessions are the host's, so the app opens them there.
+        for k in kept.as_array().into_iter().flatten() {
+            for r in k["runs"].as_array().into_iter().flatten() {
+                if let Some(sid) = r["session"].as_str() {
+                    self.on_host.note_session(sid, key);
+                }
+            }
+        }
+        Schedules::update(path, |all| Ok(crate::kept::merge(all, key, &kept))).map_err(|e| format!("{e:#}"))
+    }
+}
+
 /// Change run `r`'s record here, if it is still there.
 fn record(r: &HostRun, f: impl FnOnce(&mut crate::schedules::Run)) {
     let _ = Schedules::update(r.path, |all| {
@@ -271,12 +359,14 @@ fn take_answer(r: &HostRun) -> Option<bool> {
 fn relay_scheduler(backend: &Backend) -> &'static Arc<Scheduler> {
     static RUNS: OnceLock<Arc<Scheduler>> = OnceLock::new();
     RUNS.get_or_init(|| {
-        Scheduler::at_path(
+        let s = Scheduler::at_path(
             backend.base_registry(),
             backend.event_sink(),
             "relay",
             leeway_core::config::home().join("relay-runs.json"),
-        )
+        );
+        s.wake_through(backend.thread_host());
+        s
     })
 }
 

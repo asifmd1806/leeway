@@ -729,7 +729,9 @@ impl Schedules {
         let mut n = 0;
         for s in &mut self.schedules {
             for r in &mut s.runs {
-                if r.status == "running" && !r.runner.as_ref().is_some_and(|id| live.contains(id)) && at - r.started > RUNNER_STALE_S {
+                // A run copied from a host is the host's to settle (see `crate::kept`).
+                let host = r.runner.as_deref().is_some_and(|id| id.starts_with(crate::kept::HOST_RUNNER));
+                if r.status == "running" && !host && !r.runner.as_ref().is_some_and(|id| live.contains(id)) && at - r.started > RUNNER_STALE_S {
                     r.status = "stopped".into();
                     r.finished = Some(at);
                     r.waiting = None;

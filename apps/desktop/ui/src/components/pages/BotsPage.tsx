@@ -1,4 +1,4 @@
-import { Ellipsis, Laptop, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { Ellipsis, Laptop, MessageSquare, Plus, Server, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
@@ -76,8 +76,9 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
       className="flex min-w-0 cursor-pointer flex-col gap-3 rounded-md border border-border bg-bg px-4 pb-3 pt-4 transition-colors hover:border-border-strong hover:bg-side"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <BotPicture name={b.name} picture={b.picture} dim={b.paused} />
+        <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
         <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{b.name}</span>
+        {b.offline && <Tag>offline</Tag>}
         {b.paused && <Tag>paused</Tag>}
         <BotMenu b={b} />
       </div>
@@ -85,8 +86,8 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
       <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-2 gap-y-1.5 text-[12.5px]">
         <dt className="text-text-3">Runs on</dt>
         <dd className="m-0 flex min-w-0 items-center gap-1.5" title={folderLabel(b.workdir)}>
-          <Laptop className="size-[13px] shrink-0 text-text-3" />
-          <span className="truncate">This computer</span>
+          {b.workdir.kind === "ssh" ? <Server className="size-[13px] shrink-0 text-text-3" /> : <Laptop className="size-[13px] shrink-0 text-text-3" />}
+          <span className="truncate">{b.workdir.kind === "ssh" ? b.workdir.host : "This computer"}</span>
         </dd>
         <dt className="text-text-3">Workbench</dt>
         <dd className="m-0 truncate">{workbench}</dd>

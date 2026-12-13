@@ -82,6 +82,9 @@ pub fn serve(
     serve_with(backend.clone(), input, out);
     detach();
     drain(&backend, Duration::from_millis(250));
+    // A relay running a bot's routines while the app's computer is off keeps going (see `crate::kept`).
+    crate::kept::stay(&backend);
+    drain(&backend, Duration::from_millis(250));
     if let Some(f) = folder {
         f.release();
     }
@@ -291,6 +294,7 @@ pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Ou
                     "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
                         crate::host_runs::serve(&b, &cmd, &args)
                     }
+                    "kept_set" | "kept_runs" | "kept_answer" | "kept_stop" => crate::kept::serve(&b, &cmd, &args),
                     _ => b.call(&cmd, args),
                 };
                 match answer {

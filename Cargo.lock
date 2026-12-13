@@ -2749,6 +2749,7 @@ dependencies = [
  "leeway-workbench",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "ureq",
 ]
@@ -2765,7 +2766,6 @@ dependencies = [
  "leeway-workbench",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "tempfile",
  "ureq",
 ]

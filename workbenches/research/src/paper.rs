@@ -179,7 +179,9 @@ fn args_of(text: &str, names: &[&str]) -> Vec<String> {
         }
         let word = &text[start..j];
         i = j.max(start);
-        if word.is_empty() || !names.iter().any(|n| word.starts_with(n)) {
+        // `\citep`, `\citet` and the like count as `\cite`; any other name has to match whole, so
+        // `\bibliographystyle` isn't `\bibliography` and `\includegraphics` isn't `\include`.
+        if word.is_empty() || !names.iter().any(|n| word == *n || (n.ends_with("cite") && word.starts_with(n))) {
             continue;
         }
         let mut k = j;
@@ -664,7 +666,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let top = d.path();
         std::fs::create_dir_all(top.join("paper/sections")).unwrap();
-        std::fs::write(top.join("paper/main.tex"), "\\documentclass{article}\n\\begin{document}\\input{sections/setup}\\bibliography{references}\\end{document}\n").unwrap();
+        std::fs::write(top.join("paper/main.tex"), "\\documentclass{article}\n\\begin{document}\\input{sections/setup}\\includegraphics{fig}\\bibliographystyle{plain}\\bibliography{references}\\end{document}\n").unwrap();
         std::fs::write(top.join("paper/sections/setup.tex"), "We follow \\cite{vaswani2017attention,known}.\n").unwrap();
         assert_eq!(root_of(&top.join("paper/sections/setup.tex"), top).unwrap(), top.join("paper/main.tex"));
         assert!(root_of(&top.join("paper/sections/setup.tex"), &top.join("paper/sections")).is_err());

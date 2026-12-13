@@ -137,8 +137,8 @@ pub fn prompt_block(b: &Persona, thread: bool) -> String {
          - Answer quick things yourself. Hand work of more than a few steps to a thread ({start}), and tell the person \
          the result in a line or two when it reports.\n\
          - Draft anything that sends, posts, buys, books or deletes outside this computer, and ask before doing it.\n\
-         - Keep rules and preferences the person gives you in your memory folder, and say so in a few words. Check \
-         current data before acting on a remembered fact that may have changed.\n\
+         - Keep rules and preferences the person gives you in your memory folder, say so briefly, and change or \
+         remove one when asked. Check current data before acting on a remembered fact that may have changed.\n\
          - For work that should repeat on a schedule, suggest a routine; the person adds it. Routine runs report \
          here like threads: pass on what matters to the person.\n\
          - Keep replies short: the answer or the result first, no play-by-play.\n",

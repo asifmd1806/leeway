@@ -1,5 +1,6 @@
 import { Ellipsis, MessageSquare, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { BotMemory } from "@/components/bots/BotMemory";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -11,9 +12,15 @@ import type { Bot, Schedule } from "@/lib/types";
 import { openBot, showPage } from "@/store/app";
 import { describeWhen, openScheduleDialog, refreshSchedules, removeSchedule, runNow, setPaused, statusWord, useSched } from "@/store/schedules";
 import { BackButton } from "./common";
+import { ProjectArtifacts } from "./ProjectArtifacts";
 
-// One bot: its picture, name and purpose, and its routines. Memory, Library and Settings join Routines later.
+const TABS = ["Routines", "Memory", "Library"] as const;
+type BotTab = (typeof TABS)[number];
+
+// One bot: its picture, name and purpose, then its routines, its own memory and its library (the artifacts its chat,
+// threads and routine runs kept). Settings joins them later.
 export function BotPage({ b }: { b: Bot }) {
+  const [tab, setTab] = useState<BotTab>("Routines");
   const list = useSched((s) => s.list);
   const routines = useMemo(() => list.filter((x) => x.bot === b.id), [list, b.id]);
   const loaded = useSched((s) => s.loaded);
@@ -34,38 +41,53 @@ export function BotPage({ b }: { b: Bot }) {
           </Button>
         </header>
         <div role="tablist" aria-label={`${b.name}'s pages`} className="flex gap-1 border-b border-border">
-          <button type="button" role="tab" aria-selected className="-mb-px border-b-2 border-text px-3 pb-2 pt-1 font-medium">
-            Routines
-          </button>
-        </div>
-        <div className="flex items-center">
-          <span className="flex-1" />
-          <Button onClick={() => openScheduleDialog(null, b.id, b.id)}>
-            <Plus />
-            New routine
-          </Button>
-        </div>
-        {routines.length ? (
-          <div role="table" aria-label="Routines" className="overflow-hidden rounded-md border border-border">
-            <div
-              role="row"
-              className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.4fr)_64px] gap-3 border-b border-border bg-surface px-3.5 py-2 text-[12px] text-text-3"
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={cn("-mb-px border-b-2 px-3 pb-2 pt-1", tab === t ? "border-text font-medium" : "border-transparent text-text-2 hover:text-text")}
             >
-              <span role="columnheader">Routine</span>
-              <span role="columnheader">Repeats</span>
-              <span role="columnheader">Last run</span>
-              <span />
+              {t}
+            </button>
+          ))}
+        </div>
+        {tab === "Memory" && <BotMemory b={b} />}
+        {tab === "Library" && <ProjectArtifacts p={b} />}
+        {tab === "Routines" && (
+          <>
+            <div className="flex items-center">
+              <span className="flex-1" />
+              <Button onClick={() => openScheduleDialog(null, b.id, b.id)}>
+                <Plus />
+                New routine
+              </Button>
             </div>
-            {routines.map((r) => (
-              <RoutineRow key={r.id} r={r} />
-            ))}
-          </div>
-        ) : (
-          loaded && (
-            <p className="m-0 rounded-md border border-dashed border-border-strong px-4 py-5 text-text-3">
-              No routines yet. Ask {b.name} in its chat, or add one.
-            </p>
-          )
+            {routines.length ? (
+              <div role="table" aria-label="Routines" className="overflow-hidden rounded-md border border-border">
+                <div
+                  role="row"
+                  className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.4fr)_64px] gap-3 border-b border-border bg-surface px-3.5 py-2 text-[12px] text-text-3"
+                >
+                  <span role="columnheader">Routine</span>
+                  <span role="columnheader">Repeats</span>
+                  <span role="columnheader">Last run</span>
+                  <span />
+                </div>
+                {routines.map((r) => (
+                  <RoutineRow key={r.id} r={r} />
+                ))}
+              </div>
+            ) : (
+              loaded && (
+                <p className="m-0 rounded-md border border-dashed border-border-strong px-4 py-5 text-text-3">
+                  No routines yet. Ask {b.name} in its chat, or add one.
+                </p>
+              )
+            )}
+          </>
         )}
       </div>
     </div>

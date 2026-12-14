@@ -34,7 +34,8 @@ the runs as missed; a run up to 10 minutes late still counts as on time. So keep
 scheduler, for runs you rely on.
 
 A schedule in a project on an [SSH host](hosts.md) runs there, started from this computer: both have to be on at
-its time, and a run due while the host isn't connected shows as missed.
+its time, and a run due while the host isn't connected shows as missed. Once started, a run keeps going there if the
+connection drops, and shows its result when the host connects again.
 
 A run that is still going when its next time comes is not started twice: the next time is marked skipped.
 If whatever ran it closes partway, the run is marked as stopped once a scheduler notices, a few minutes later.

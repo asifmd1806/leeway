@@ -592,3 +592,45 @@ fn code_mode_mcp_search() {
     let out = bash_with(te, "mcp search book a flight; echo \"status $?\"").unwrap();
     assert!(out.contains("No tool found."), "{out}");
 }
+
+#[test]
+fn find_skills_ranks_the_sessions_skills_and_sees_new_ones() {
+    let ctx = Ctx::new();
+    let dir = ctx.dir.path().join(".agents/skills");
+    let write = |name: &str, front: &str| {
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        std::fs::write(dir.join(name).join("SKILL.md"), format!("---\nname: {name}\n{front}\n---\nSteps.\n")).unwrap();
+    };
+    let source = || Arc::new(leeway_core::skills::DirSkillSource { dirs: vec![dir.clone()] });
+
+    // No skills: no tool.
+    let mut r = leeway_core::plugin::Registry::default();
+    r.add_skill_source(source());
+    leeway_mcp::search::skills::add_find_skills(&mut r, ctx.dir.path(), &words_only());
+    assert!(r.tools().iter().all(|t| t.spec().name != "find_skills"));
+
+    write("pdf-forms", "description: Fill in PDF forms and read their fields.");
+    write("release-notes", "description: Write release notes from the commits since the last tag.");
+    write("secret-pdf", "description: Sign PDF forms.\ndisable-model-invocation: true");
+    let mut r = leeway_core::plugin::Registry::default();
+    r.add_skill_source(source());
+    leeway_mcp::search::skills::add_find_skills(&mut r, ctx.dir.path(), &words_only());
+    let find = r.tools().iter().find(|t| t.spec().name == "find_skills").expect("find_skills added").clone();
+    assert!(find.reads_only(&json!({})));
+
+    let out = find.call(&json!({"query": "fill a pdf form"}), &ctx.get()).unwrap();
+    assert!(out.contains("\n1. pdf-forms (project), match "), "{out}");
+    assert!(out.contains("Fill in PDF forms and read their fields."), "{out}");
+    assert!(out.contains("pdf-forms/SKILL.md"), "{out}");
+    assert!(!out.contains("release-notes"), "only good matches: {out}");
+    assert!(!out.contains("secret-pdf"), "skills hidden from the model stay hidden: {out}");
+
+    // A skill added during the session is found on the next call.
+    write("pdf-merge", "description: Merge several PDF files into one.");
+    let out = find.call(&json!({"query": "pdf"}), &ctx.get()).unwrap();
+    assert!(out.starts_with("2 skills match \"pdf\""), "{out}");
+    assert!(out.contains("pdf-merge (project)"), "{out}");
+
+    assert!(find.call(&json!({"query": "book a flight to Lisbon"}), &ctx.get()).unwrap().starts_with("No skill found."));
+    assert!(find.call(&json!({"query": " "}), &ctx.get()).is_err());
+}

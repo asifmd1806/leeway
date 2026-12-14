@@ -7,7 +7,8 @@ import { CopyButton, OpenFolderButton } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { parentDir } from "@/lib/format";
 import { Markdown, MarkdownFiles } from "@/lib/markdown";
-import { invoke } from "@/lib/transport";
+import { shortcutLabel } from "@/lib/shortcuts";
+import { invoke, IS_MAC } from "@/lib/transport";
 import { refreshActivity } from "@/store/app";
 import { toast } from "@/store/toast";
 import { useKept } from "@/lib/kept";
@@ -30,7 +31,6 @@ export interface OpenFile {
 // The panel's small copy and open buttons, at the size of the dialog's other buttons.
 const BIG = "p-[7px] opacity-100 [&_svg]:size-4";
 const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
-const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent);
 
 // The whole file in a dialog, as a Markdown preview (other files as plain text), with buttons to edit it, copy its
 // text and open the folder it's in. Editing swaps the preview for the file's text; saving writes the file.
@@ -136,7 +136,7 @@ function Body({ file }: { file: OpenFile }) {
               <Button variant="ghost" size="sm" onClick={() => setDraft(null)} disabled={saving}>
                 Cancel
               </Button>
-              <Tip label={`Save (${mac ? "⌘" : "Ctrl+"}S)`}>
+              <Tip label={`Save (${shortcutLabel("save", IS_MAC)})`}>
                 <Button variant="primary" size="sm" onClick={() => void save()} disabled={saving || !dirty}>
                   {saving ? "Saving…" : "Save"}
                 </Button>

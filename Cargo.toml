@@ -66,6 +66,7 @@ jiff = "1"
 encoding_rs = "0.8"
 url = "2"
 flate2 = "1"
+quick-xml = "0.42"
 leeway-core = { path = "crates/leeway-core" }
 leeway-providers = { path = "crates/leeway-providers" }
 leeway-mcp = { path = "crates/leeway-mcp" }

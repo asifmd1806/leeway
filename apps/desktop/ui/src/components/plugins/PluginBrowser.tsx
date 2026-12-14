@@ -18,8 +18,8 @@ import { ask, refreshProjects, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { idOf, pmCall, type InstalledRow, type Listing, type MarketData, type MarketRow, type Report, type Summary } from "./market";
 
-// A plugin built into Leeway, switched on or off with the settings form (no `toggle`: shown only, in a project).
-export type BuiltIn = { name: string; description: string; on: boolean; toggle?: () => void };
+// A plugin built into Leeway, switched on or off in Settings > Plugins (no `toggle`: shown only, in a project).
+export type BuiltIn = { name: string; description: string; on: boolean; busy?: boolean; toggle?: () => void };
 
 type Item = {
   key: string;
@@ -42,13 +42,23 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
   const [query, setQuery] = useState("");
   const [market, setMarket] = useState<string>(ALL);
   const [which, setWhich] = useState<Which>("all");
+  // The first load opens on Installed when something is installed, so what's here shows first.
+  const first = useRef(true);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState<"marketplace" | "plugin" | null>(null);
 
   const refresh = async () => {
     try {
-      setData(await pmCall<MarketData>("list"));
+      const d = await pmCall<MarketData>("list");
+      setData(d);
+      if (first.current) {
+        first.current = false;
+        const mine = projectId
+          ? d.installed.some((r) => (project?.plugins || []).includes(r.id))
+          : d.installed.some((r) => !r.project_only) || builtIns.some((b) => b.on);
+        if (mine) setWhich("installed");
+      }
     } catch (e) {
       setData({ marketplaces: [], installed: [], available: [], error: String(e) });
     }
@@ -82,7 +92,8 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
     for (const l of data?.available || []) {
       const id = idOf(l.name, l.marketplace);
       seen.add(id);
-      out.push({ key: id, name: l.name, marketplace: l.marketplace, description: l.description, version: l.version, listing: l, installed: installed.get(id) });
+      const r = installed.get(id);
+      out.push({ key: id, name: l.name, marketplace: l.marketplace, description: r?.summary?.description || l.description, version: r?.version || l.version, listing: l, installed: r });
     }
     // Installed from a folder or address, or from a marketplace since removed.
     for (const r of data?.installed || []) {
@@ -209,7 +220,7 @@ function Row({ it, onOpen, children }: { it: Item; onOpen: () => void; children:
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
           <strong className="truncate text-[13.5px]">{it.name}</strong>
-          <span className="shrink-0 text-[11.5px] text-text-3">{it.marketplace || "Leeway"}</span>
+          <span className="min-w-0 truncate text-[11.5px] text-text-3">{meta(it).join(" · ")}</span>
         </span>
         {it.description && <span className="truncate text-[12.5px] text-text-2">{it.description}</span>}
       </span>
@@ -218,6 +229,23 @@ function Row({ it, onOpen, children }: { it: Item; onOpen: () => void; children:
       </span>
     </div>
   );
+}
+
+// The small line beside a plugin's name: where it's from and, once installed, its version and what it holds.
+function meta(it: Item): string[] {
+  const out = [it.marketplace || "Leeway"];
+  const r = it.installed;
+  if (!r) return out;
+  if (r.version) out.push(`v${r.version}`);
+  const s = r.summary || {};
+  const parts = [
+    s.skills?.length ? plural(s.skills.length, "skill", "skills") : "",
+    s.commands?.length ? plural(s.commands.length, "command", "commands") : "",
+    s.agents?.length ? plural(s.agents.length, "agent", "agents") : "",
+    s.mcp_servers?.length ? plural(s.mcp_servers.length, "MCP server", "MCP servers") : "",
+  ].filter(Boolean);
+  if (parts.length) out.push(parts.join(", "));
+  return out;
 }
 
 // What a row offers on its right: a switch for a plugin on everywhere, Install for one that isn't installed here.
@@ -400,7 +428,7 @@ function Details({
 }
 
 function BuiltInState({ b }: { b: BuiltIn }) {
-  if (b.toggle) return <Switch on={b.on} onChange={b.toggle} label={`${b.name} on`} />;
+  if (b.toggle) return <Switch on={b.on} disabled={b.busy} onChange={b.toggle} label={`${b.name} on`} />;
   return b.on ? <Tag>All projects</Tag> : <span className="text-[12px] text-text-3">Off</span>;
 }
 

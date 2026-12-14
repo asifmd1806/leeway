@@ -17,7 +17,6 @@ export const schema = z.object({
   spend_session: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
   spend_warn: z.enum(["50", "75", "80", "90"]),
   key: z.string(),
-  plugins: z.array(z.string()),
   transcript: z.enum(["normal", "thinking", "verbose"]),
   width: z.enum(["narrow", "medium", "wide"]),
   titles: z.boolean(),
@@ -190,7 +189,6 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     spend_session: s.spend?.session_usd != null ? String(s.spend.session_usd) : "",
     spend_warn: warnOf(s.spend?.warn_percent),
     key: "",
-    plugins: s.plugins || [],
     transcript: v.transcript,
     width: v.width,
     titles: p.titles !== false,
@@ -295,7 +293,6 @@ export function toSettings(saved: Settings, f: Form): Settings {
     // The old "Stop at cost" lives on as the session limit.
     max_cost_usd: null,
     spend: spendFrom(f),
-    plugins: f.plugins,
     approve_tools: f.perm === "ask",
     permissions: f.perm,
     session: { ...(saved.session || {}), ...sessionFrom(f) },

@@ -23,6 +23,7 @@ import { ALL_SECTIONS, SECTIONS, paneWorkbench, refreshWorkbenchSections, resetP
 import { SandboxPane } from "./SandboxPane";
 import { BrowserPane } from "./BrowserPane";
 import { SessionPane } from "./SessionPane";
+import { SkillsPane } from "./SkillsPane";
 import { TiersPane } from "./TiersPane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
 import { WorkbenchSettingsPane } from "./WorkbenchSettingsPane";
@@ -158,7 +159,9 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
   const onSubmit = form.handleSubmit(
     async (f) => {
       try {
-        await saveSettings(toSettings(saved.current, f), {});
+        // Leeway's own plugins are switched in Settings > Plugins and saved at once, so the latest saved list stands.
+        const plugins = useApp.getState().info?.settings.plugins ?? saved.current.plugins;
+        await saveSettings(toSettings({ ...saved.current, plugins }, f), {});
         setUi(uiFrom(f));
         useApp.setState({ settings: null });
         resetProviderPage();
@@ -201,6 +204,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "providers" && <ProvidersPane />}
             {pane === "tiers" && <TiersPane />}
             {pane === "plugins" && <PluginsPane />}
+            {pane === "skills" && <SkillsPane />}
             {pane === "workbenches" && <WorkbenchesPane />}
             {pane === "hosts" && <HostsPane />}
             {bench && <WorkbenchSettingsPane key={bench} name={bench} />}

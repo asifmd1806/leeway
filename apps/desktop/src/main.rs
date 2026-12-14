@@ -414,7 +414,7 @@ fn open_artifact(backend: State<'_, Backend>, session: String, id: String, revea
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
 /// provider can take a while).
-/// The skills a new session is told about, with where each comes from (the Plugins and skills page).
+/// The skills a new session is told about, with where each comes from (Settings > Skills).
 #[tauri::command]
 async fn list_skills(backend: State<'_, Backend>) -> Res<Value> {
     backend.list_skills()

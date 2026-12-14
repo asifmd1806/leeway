@@ -14,10 +14,13 @@
 //! * Every connection is checked against the daemon's own user id (`SO_PEERCRED` on Linux, `getpeereid` elsewhere);
 //!   any other user's is closed before the hello.
 //! * Several apps may be connected at once; each gets the backend's events.
-//!
-//! For now the daemon keeps the relay's old lifetime: when the last connection ends, it stops accepting, releases its
-//! lock and socket, and ends once its running turns finish ([`crate::relay::drain`]). A bridge that connects while it
-//! does so starts a new daemon.
+//! * The daemon doesn't depend on any app being connected: when the connection drops, running turns go on, a turn
+//!   waiting for a yes keeps waiting, and the app gets their events when it connects again. Every event carries a
+//!   number (`seq`), and the daemon keeps the most recent ones (about 4 MB). An app's first request is
+//!   `attach {client, last_seq, daemon_id}`: when the daemon is the same one and still has every event after
+//!   `last_seq`, it sends them first (`replayed: true`); otherwise the app reads its open session again.
+//! * It never ends by itself, except a daemon of a version that the install script has since replaced: that one ends
+//!   once no app is connected and nothing runs in it. A bridge that connects while it does so starts a new one.
 
 #![cfg(unix)]
 
@@ -28,15 +31,13 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The longest socket path used under the home folder; past it, `/tmp/leeway-UID/` (a socket's path has a small limit,
 /// 104 bytes on macOS).
 const MAX_SOCKET_PATH: usize = 100;
-
-/// How long a daemon waits for its first connection before it ends (the bridge that started it died first).
-const FIRST_CONNECTION: Duration = Duration::from_secs(60);
 
 /// How long a bridge waits for a daemon it started to accept.
 const STARTING: Duration = Duration::from_secs(20);
@@ -111,18 +112,45 @@ pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
     }
 }
 
-/// The apps connected to a daemon, and whether it has stopped taking new ones.
+/// How much of the recent events a daemon keeps for an app that connects again: an app that missed more reads its
+/// sessions again instead.
+const RING_BYTES: usize = 4 << 20;
+
+/// How often a daemon checks whether it may end: a daemon of a version the install script has since replaced ends
+/// once no app is connected and nothing runs in it.
+const RETIRE_CHECK: Duration = Duration::from_secs(30);
+
+/// The apps connected to a daemon, the events kept for apps that connect again, and whether it has stopped taking new
+/// apps.
 pub struct Hub {
     id: String,
     state: Mutex<HubState>,
 }
 
+struct Client {
+    n: u64,
+    out: Out,
+    /// Gets events: after its `attach`, or its first other request.
+    live: bool,
+}
+
 #[derive(Default)]
 struct HubState {
     next: u64,
-    clients: Vec<(u64, Out)>,
-    had_one: bool,
+    clients: Vec<Client>,
     closing: bool,
+    /// The last event's number.
+    seq: u64,
+    /// Recent events as sent, oldest first, and their size.
+    ring: VecDeque<(u64, String)>,
+    ring_bytes: usize,
+}
+
+fn write_line(out: &Out, line: &str) {
+    if let Ok(mut w) = out.lock() {
+        let _ = writeln!(w, "{line}");
+        let _ = w.flush();
+    }
 }
 
 impl Hub {
@@ -136,15 +164,26 @@ impl Hub {
         &self.id
     }
 
-    /// The backend's events, sent to every connected app.
+    /// The backend's events: each is numbered (`seq`), kept for apps that connect again, and sent to every app that
+    /// gets events. They are written under the hub's lock, so each app gets them in order.
     pub fn sink(self: &Arc<Self>) -> Sink {
         let hub = Arc::downgrade(self);
         Arc::new(move |v: Value| {
             let Some(hub) = hub.upgrade() else { return };
-            let outs: Vec<Out> = hub.state.lock().map(|s| s.clients.iter().map(|(_, o)| o.clone()).collect()).unwrap_or_default();
-            let line = json!({ "event": v });
-            for o in outs {
-                relay::send(&o, &line);
+            let Ok(mut s) = hub.state.lock() else { return };
+            s.seq += 1;
+            let seq = s.seq;
+            let line = json!({ "event": v, "seq": seq }).to_string();
+            for c in s.clients.iter().filter(|c| c.live) {
+                write_line(&c.out, &line);
+            }
+            s.ring_bytes += line.len();
+            s.ring.push_back((seq, line));
+            while s.ring_bytes > RING_BYTES {
+                match s.ring.pop_front() {
+                    Some((_, l)) => s.ring_bytes -= l.len(),
+                    None => break,
+                }
             }
         })
     }
@@ -157,7 +196,7 @@ impl Hub {
     }
 
     /// Say hello on `out` and add it to the connections, unless the daemon is closing. Both happen under the hub's
-    /// lock, so the hello comes before any event and a closing daemon sends no hello.
+    /// lock, so a closing daemon sends no hello.
     fn join(&self, out: Out) -> Option<u64> {
         let mut s = self.state.lock().ok()?;
         if s.closing {
@@ -166,26 +205,52 @@ impl Hub {
         relay::send(&out, &self.hello());
         s.next += 1;
         let n = s.next;
-        s.clients.push((n, out));
-        s.had_one = true;
+        s.clients.push(Client { n, out, live: false });
         Some(n)
     }
 
-    /// Drop a connection. True when it was the last one and the daemon now closes.
-    fn leave(&self, n: u64) -> bool {
-        let Ok(mut s) = self.state.lock() else { return false };
-        s.clients.retain(|(c, _)| *c != n);
-        if s.clients.is_empty() && !s.closing {
-            s.closing = true;
-            return true;
+    /// `attach {client, last_seq, daemon_id}`: an app (connecting again, or for the first time) says which events it
+    /// has. When `daemon_id` is this daemon's and every event after `last_seq` is still kept, those are sent to it
+    /// first, in order, and the answer says `replayed: true`; otherwise it says false, and an app that had sessions
+    /// open reads them again. From then on the app gets events.
+    fn attach(&self, n: u64, args: &Value) -> Value {
+        let Ok(mut s) = self.state.lock() else { return json!({"replayed": false}) };
+        let last = args.get("last_seq").and_then(Value::as_u64).unwrap_or(0);
+        let same = args.get("daemon_id").and_then(Value::as_str) == Some(self.id.as_str());
+        let kept_from = s.ring.front().map_or(s.seq + 1, |(q, _)| *q);
+        let replayed = same && last <= s.seq && kept_from <= last + 1;
+        let HubState { clients, ring, .. } = &mut *s;
+        if let Some(c) = clients.iter_mut().find(|c| c.n == n) {
+            if replayed {
+                for (_, line) in ring.iter().filter(|(q, _)| *q > last) {
+                    write_line(&c.out, line);
+                }
+            }
+            c.live = true;
         }
-        false
+        json!({"replayed": replayed, "daemon_id": self.id, "seq": s.seq})
     }
 
-    /// Close if no app ever connected (the bridge that started the daemon went away first).
-    fn close_if_never_used(&self) -> bool {
+    /// An app that asks for anything gets events from then on, whether or not it attached.
+    fn live(&self, n: u64) {
+        if let Ok(mut s) = self.state.lock() {
+            if let Some(c) = s.clients.iter_mut().find(|c| c.n == n && !c.live) {
+                c.live = true;
+            }
+        }
+    }
+
+    /// Drop a connection. The daemon carries on with whatever runs.
+    fn leave(&self, n: u64) {
+        if let Ok(mut s) = self.state.lock() {
+            s.clients.retain(|c| c.n != n);
+        }
+    }
+
+    /// Stop taking apps when none is connected and `idle` says so. True when the daemon closes now.
+    fn close_if(&self, idle: impl FnOnce() -> bool) -> bool {
         let Ok(mut s) = self.state.lock() else { return false };
-        if s.had_one || s.closing {
+        if s.closing || !s.clients.is_empty() || !idle() {
             return false;
         }
         s.closing = true;
@@ -198,42 +263,36 @@ impl Hub {
     }
 }
 
-/// Serve one app on `stream` until its input ends and its requests are answered.
-fn serve_client(hub: &Hub, backend: &Arc<Backend>, stream: UnixStream) -> Option<bool> {
+/// Serve one app on `stream` until its input ends and its requests are answered. What it started carries on.
+fn serve_client(hub: &Hub, backend: &Arc<Backend>, stream: UnixStream) -> Option<()> {
     let writer = stream.try_clone().ok()?;
     let out = relay::output(Box::new(writer));
     let n = hub.join(out.clone())?;
     let input: Box<dyn BufRead + Send> = Box::new(BufReader::new(stream.try_clone().ok()?));
-    relay::serve_lines(backend.clone(), input, out);
-    let last = hub.leave(n);
+    let hook = |cmd: &str, args: &Value| {
+        if cmd == "attach" {
+            return Some(Ok(hub.attach(n, args)));
+        }
+        hub.live(n);
+        None
+    };
+    relay::serve_lines(backend.clone(), input, out, Some(&hook));
+    hub.leave(n);
     let _ = stream.shutdown(std::net::Shutdown::Both);
-    Some(last)
+    Some(())
 }
 
-/// Accept apps on `listener` until the daemon closes, then call `closed` once (from whichever thread saw it). Only
-/// connections from user `owner` are served.
-pub fn accept(listener: UnixListener, hub: Arc<Hub>, backend: Arc<Backend>, owner: u32, closed: impl Fn() + Send + Sync + 'static) {
-    let closed: Arc<dyn Fn() + Send + Sync> = Arc::new(closed);
-    {
-        let (hub, closed) = (hub.clone(), closed.clone());
-        std::thread::spawn(move || {
-            std::thread::sleep(FIRST_CONNECTION);
-            if hub.close_if_never_used() {
-                closed();
-            }
-        });
-    }
+/// Accept apps on `listener`, for as long as the process runs. Only connections from user `owner` are served.
+pub fn accept(listener: UnixListener, hub: Arc<Hub>, backend: Arc<Backend>, owner: u32) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         if peer_uid(&stream).ok() != Some(owner) {
             let _ = stream.shutdown(std::net::Shutdown::Both);
             continue;
         }
-        let (hub, backend, closed) = (hub.clone(), backend.clone(), closed.clone());
+        let (hub, backend) = (hub.clone(), backend.clone());
         let _ = std::thread::Builder::new().name("leeway-hostd-client".into()).spawn(move || {
-            if serve_client(&hub, &backend, stream) == Some(true) {
-                closed();
-            }
+            serve_client(&hub, &backend, stream);
         });
     }
 }
@@ -252,8 +311,9 @@ impl Lock {
     }
 }
 
-/// Run the daemon (`leeway hostd`): accept apps on the socket until the last one leaves, then let running turns
-/// finish and end. Returns at once when another daemon of this version runs.
+/// Run the daemon (`leeway hostd`): accept apps on the socket and run what they ask, whether or not one is connected.
+/// It doesn't end by itself, except a daemon of a version that the install script has since replaced: that one ends
+/// once no app is connected and nothing runs in it. Returns at once when another daemon of this version runs.
 pub fn run(registry: BaseRegistry, plugins: Vec<PluginInfo>) -> std::io::Result<()> {
     // SAFETY: setting signal dispositions and the file mask at startup, before other threads exist.
     unsafe {
@@ -279,24 +339,20 @@ pub fn run(registry: BaseRegistry, plugins: Vec<PluginInfo>) -> std::io::Result<
     relay::forget_kept_routines();
     let hub = Hub::new();
     let backend = Arc::new(Backend::new(registry, plugins, hub.sink()));
-
-    let (tx, rx) = mpsc::channel::<()>();
-    let tx = Mutex::new(tx);
     {
         let (hub, backend) = (hub.clone(), backend.clone());
-        std::thread::spawn(move || {
-            accept(listener, hub, backend, uid(), move || {
-                if let Ok(t) = tx.lock() {
-                    let _ = t.send(());
-                }
-            })
-        });
+        std::thread::spawn(move || accept(listener, hub, backend, uid()));
     }
-    let _ = rx.recv();
-    // Closing: a new bridge starts a new daemon from here on; this one only finishes what runs.
+    loop {
+        std::thread::sleep(RETIRE_CHECK);
+        let replaced = folder.as_ref().is_some_and(|f| f.superseded());
+        if replaced && hub.close_if(|| backend.turns_running_here() == 0) {
+            break;
+        }
+    }
+    // A bridge of this version that connects from here on starts a new daemon.
     let _ = std::fs::remove_file(&socket);
     drop(lock);
-    relay::drain(&backend, Duration::from_millis(250));
     if let Some(f) = folder {
         f.release();
     }

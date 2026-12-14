@@ -877,6 +877,14 @@ impl Backend {
         {
             let (on_host, sink) = (backend.on_host.clone(), backend.sink.clone());
             backend.hosts.on_event(move |key, mut ev| {
+                // The connection came back to the same daemon, which no longer had every event the window missed: the
+                // window reads the open session again, when it is that host's.
+                if ev.get("kind").and_then(Value::as_str) == Some("reattached") {
+                    if on_host.open().is_some_and(|(k, _)| k == key) {
+                        sink(json!({"kind": "reload_session"}));
+                    }
+                    return;
+                }
                 if ev.get("worker").is_some() || ev.get("kind").and_then(Value::as_str) == Some("threads") {
                     on_host.localize(key, &mut ev);
                     sink(ev);

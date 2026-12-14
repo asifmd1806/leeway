@@ -9,6 +9,14 @@ no browser for now.
 The tab has back, forward, reload and an address bar. Your clicks, scrolling, typing and paste go to the page. Tabs
 belong to their chat and outlive the panel tab that shows them; the page streams only while its tab is shown.
 
+## Turning it off
+
+**Settings > Browser > Use the browser** is on unless you turn it off. Off, the agent has no browser tools, the side
+panel offers no browser tab (and Ctrl+Shift+B says it is off), open tabs and Chrome close, and no Chrome is downloaded;
+the rest of the pane hides. Chats already running lose the tools at their next request, and a call the model still
+makes is refused. The switch, with the site list, JavaScript and profile settings, applies to projects on SSH hosts too
+(the app hands them its settings); only the Chrome pick stays each computer's own.
+
 ## Who has the tab
 
 While the agent works in a tab, a strip under the address bar reads **Leeway is using this tab** with what it is doing,

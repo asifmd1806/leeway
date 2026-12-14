@@ -64,6 +64,7 @@ export const schema = z.object({
   // config.json had a sandbox setting when the dialog opened (if not, and it stays off, none is written).
   sb_was_set: z.boolean(),
   // Settings > Browser.
+  br_on: z.boolean(),
   br_mode: z.enum(["allow_all", "block_all"]),
   br_blocked: z.array(z.string()),
   br_allowed: z.array(z.string()),
@@ -307,9 +308,10 @@ export function toSettings(saved: Settings, f: Form): Settings {
   };
 }
 
-function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js" | "br_chrome"> {
+function browserFields(info: AppInfo): Pick<Form, "br_on" | "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js" | "br_chrome"> {
   const b = info.settings.browser;
   return {
+    br_on: b?.enabled !== false,
     br_mode: b?.sites?.mode === "block_all" ? "block_all" : "allow_all",
     br_blocked: b?.sites?.blocked || [],
     br_allowed: b?.sites?.allowed || [],
@@ -322,6 +324,7 @@ function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br
 
 export function browserFrom(f: Form): BrowserSettings {
   return {
+    enabled: f.br_on,
     sites: { mode: f.br_mode, blocked: f.br_blocked, allowed: f.br_allowed, local_network: f.br_local },
     profiles: f.br_profiles,
     javascript: f.br_js,

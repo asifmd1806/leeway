@@ -161,7 +161,7 @@ impl Agent {
                 crate::DEFAULT_PROMPT.to_string()
             }
         };
-        let tool_names: Vec<String> = registry.tools().iter().map(|t| t.spec().name).collect();
+        let tool_names: Vec<String> = registry.tools().iter().filter(|t| t.offered()).map(|t| t.spec().name).collect();
         let mut prompt = raw_prompt
             .replace("{transcript_path}", &session.transcript_path().display().to_string())
             .replace("{image_part}", crate::IMAGE_PART)
@@ -327,8 +327,9 @@ impl Agent {
         &self.prompt
     }
 
+    /// The tools offered to the model now (see [`crate::tool::Tool::offered`]).
     pub fn tool_specs(&self) -> Vec<ToolSpec> {
-        self.registry.tools().iter().map(|t| t.spec()).collect()
+        self.registry.tools().iter().filter(|t| t.offered()).map(|t| t.spec()).collect()
     }
 
     fn observe(&mut self, ev: Event) {
@@ -1633,6 +1634,10 @@ impl Agent {
             self.trace.fail("bad_request", "unknown tool");
             return format!("unknown tool {name}");
         };
+        if !tool.offered() {
+            self.trace.fail("bad_request", "tool turned off");
+            return format!("{name} is turned off now; nothing was run");
+        }
         if let Some(problem) = invalid_arguments(&tool.spec(), &args) {
             self.trace.fail("bad_request", &problem);
             return problem;

@@ -226,6 +226,12 @@
 .select-list[data-radix-select-viewport]::-webkit-scrollbar { display: block; width: 8px; }
 .select-list[data-radix-select-viewport]::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 
+/* A box that scrolls with the wheel, trackpad and keys but draws no scroll bar (the activity panel). */
+@utility scroll-hidden {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
 /* A path that drops its start, not its end, when it doesn't fit: the box runs right to left and a <bdi> inside keeps
    the path itself left to right. */
 @utility tail-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }

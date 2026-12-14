@@ -12,6 +12,7 @@ import type { BrowserEvent, BrowserInfo, BrowserInstall, BrowserTab, ChromeChoic
 import { toast } from "./toast";
 
 export interface BrowserState {
+  enabled: boolean; // false: turned off in Settings > Browser (no tab is offered)
   owner: string | null; // the open chat's id, or draft:WORKER; null: no project, no browser
   project: string | null;
   list: BrowserTab[];
@@ -23,6 +24,7 @@ export interface BrowserState {
 }
 
 export const useBrowser = create<BrowserState>(() => ({
+  enabled: true,
   owner: null,
   project: null,
   list: [],
@@ -134,7 +136,11 @@ export async function browserAdopt(worker: number, session: string) {
 }
 
 export function setBrowserInfo(info: BrowserInfo | undefined) {
-  if (info) set({ install: info.install, override: !!info.override, choice: info.choice || null, system: info.system || null });
+  if (!info) return;
+  const enabled = info.enabled !== false;
+  // Turned off: its tabs leave the panel (the backend closes them too).
+  if (!enabled) set({ list: [], waiting: false });
+  set({ enabled, install: info.install, override: !!info.override, choice: info.choice || null, system: info.system || null });
 }
 
 // ---- which Chrome --------------------------------------------------------------------------------------------------
@@ -152,6 +158,10 @@ export function chromeInUse(s: Pick<BrowserState, "choice" | "system">): ChromeC
  * yet, a tab waits for it. */
 export async function openBrowser(url?: string): Promise<string | null> {
   const s = get();
+  if (!s.enabled) {
+    toast("The browser is turned off in Settings > Browser.", 6000);
+    return null;
+  }
   if (!s.owner || !s.project) {
     toast("The browser works in project chats. Open a project's chat to use it.", 6000);
     return null;

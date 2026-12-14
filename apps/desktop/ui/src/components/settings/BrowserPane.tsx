@@ -1,4 +1,5 @@
-// Settings > Browser: which sites the browser may open, whether the agent may run scripts, whether each project keeps
+// Settings > Browser: whether there is a browser at all (off, the agent has no browser tools, the side panel offers no
+// browser tab and no Chrome downloads; the rest of the pane hides), which sites the browser may open, whether the agent may run scripts, whether each project keeps
 // its own sign-ins (with one profile for everything, its size and Clear browser data are here, since no project page
 // clears it), and which Chrome runs: the one on this computer, or a download kept up to date.
 
@@ -17,11 +18,33 @@ import { SegmentedField, Setting } from "./parts";
 
 export function BrowserPane() {
   const { watch, control } = useFormContext<Form>();
+  const on = watch("br_on");
+  return (
+    <div>
+      <Setting>
+        <Controller
+          control={control}
+          name="br_on"
+          render={({ field }) => (
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-semibold">Use the browser</span>
+              <Switch on={!!field.value} onChange={() => field.onChange(!field.value)} label="Use the browser" tip={field.value ? "On" : "Off"} />
+            </div>
+          )}
+        />
+      </Setting>
+      {on && <BrowserSettings />}
+    </div>
+  );
+}
+
+function BrowserSettings() {
+  const { watch, control } = useFormContext<Form>();
   const mode = watch("br_mode");
   const inUse = useBrowser((s) => chromeInUse(s));
   const list = mode === "allow_all" ? "br_blocked" : "br_allowed";
   return (
-    <div>
+    <>
       <Setting label="Sites">
         <SegmentedField
           name="br_mode"
@@ -92,7 +115,7 @@ export function BrowserPane() {
           <ChromeStatus choice={watch("br_chrome") || inUse} />
         </div>
       </Setting>
-    </div>
+    </>
   );
 }
 

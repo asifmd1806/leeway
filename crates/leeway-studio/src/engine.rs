@@ -59,6 +59,8 @@ pub enum Ask {
     Frame { time: i64, short_side: u32 },
     /// Its sound from `from` for `length` microseconds.
     Sound { from: i64, length: i64 },
+    /// Its sound from `from` for `length` microseconds as one channel at [`crate::speech::HEARING_RATE`], to hear.
+    Mix { from: i64, length: i64 },
     /// A change the person made, on the edit as it was at `revision`. Answered with the edit's lanes and clips after.
     Change { revision: u64, change: crate::panel::Change },
 }
@@ -72,6 +74,8 @@ pub enum Reply {
     Frame { jpeg: Vec<u8>, width: u32, height: u32, missing: String },
     /// A WAV file: 16-bit stereo.
     Sound(Vec<u8>),
+    /// Mono samples at [`crate::speech::HEARING_RATE`].
+    Mix(Vec<f32>),
 }
 
 /// Answer the Edit panel's `ask` on the edit in `edit`, opening it first when it is not open.
@@ -234,6 +238,34 @@ impl Engine {
                 let frames = (length.max(0) as i128 * i128::from(rate) / 1_000_000) as usize;
                 let pcm = cutlass_playback::mastered_mix(&job, &state.readers, frames);
                 Ok(Reply::Sound(crate::panel::wav(&pcm, rate)))
+            }
+            Ask::Mix { from, length } => {
+                let state = edit.state.borrow();
+                let rate = cutlass_playback::PREVIEW_RATE;
+                let from = from.max(0);
+                let end = from.saturating_add(length.max(0));
+                let mut out = Vec::new();
+                // Thirty seconds at a time, so an hour never sits in memory at the mix's own rate.
+                let mut at = from;
+                while at < end {
+                    let to = (at + 30_000_000).min(end);
+                    let job = cutlass_playback::MixJob {
+                        draft: state.draft.clone(),
+                        revision: edit.tools.draft.session().revision(),
+                        root: Some(state.root.clone()),
+                        start: Micros(at),
+                        end: Micros(to),
+                        mastering: cutlass_playback::PlayMastering::of(&state.draft, 0.0),
+                    };
+                    let frames = ((to - at) as i128 * i128::from(rate) / 1_000_000) as usize;
+                    let stereo = cutlass_playback::mastered_mix(&job, &state.readers, frames);
+                    let mono: Vec<f32> = stereo.chunks_exact(2).map(|p| (p[0] + p[1]) * 0.5).collect();
+                    let pcm = cutlass_transcription::fit(cutlass_transcription::Pcm { sample_rate: rate, samples: mono }, crate::speech::HEARING_RATE)
+                        .map_err(|e| format!("the sound couldn't be prepared: {e:?}"))?;
+                    out.extend(pcm.samples);
+                    at = to;
+                }
+                Ok(Reply::Mix(out))
             }
             Ask::Change { revision, change } => {
                 let session = edit.tools.draft.session();

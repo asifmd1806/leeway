@@ -758,6 +758,8 @@ The agent's tools:
 | `studio_catalog_search` | Searches the effects, transitions and titles that come with the engine. |
 | `studio_audio_normalize`, `studio_mix_loudness` | Sets a clip's loudness, and measures the mix's. |
 | `studio_export` | Writes the edit as an H.264 MP4 or MOV, or one frame as a PNG, to `exports/` unless a path is given. It won't write over a file unless asked to. |
+| `studio_transcribe` | Hears the words in a stretch of the edit's mix, each with its start and end on the timeline, for captions and cuts. |
+| `studio_speak` | Says a text as a WAV file in `media/voice/`, to import and place on an audio track. |
 
 **The Edit panel** shows one of the project's edits (a picker at the top when there are several): its frame, a
 transport to play it with sound or scrub it, and its timeline, with a lane for each track (V1 and up for video, A1
@@ -785,6 +787,20 @@ loudness. An export being written shows how far along it is. The picked file pla
 Effects are drawn with the GPU. **Settings > Studio > Render on** picks **Automatic** (the GPU, or the CPU when there
 is none), **GPU** or **CPU**.
 
+**Speech to text** and **Text to speech** each run on **This computer** or through an **API**:
+
+| | This computer | API |
+|---|---|---|
+| Speech to text | Parakeet 0.6B (English) or Whisper large-v3 turbo | OpenAI, Deepgram, ElevenLabs |
+| Text to speech | Kokoro 82M, with its voices | OpenAI, ElevenLabs |
+
+An API service's key comes from Settings > Providers when OpenAI is added there; otherwise the pane has an API key row
+for the picked service, kept in the key vault (`OPENAI_API_KEY`, `DEEPGRAM_API_KEY` and `ELEVENLABS_API_KEY` work too).
+The models for This computer live in `~/.leeway/models/`, and **Settings > Studio > Models** downloads or removes each
+one; a picked model that isn't there offers its Download beside the pick. Downloads come from each model's authors
+(Hugging Face and GitHub), never from Cutlass's server, and the agent never downloads a model: a transcript or a voice
+that needs a missing model says where to get it. The choices are kept in `~/.leeway/workbench-settings/studio.json`.
+
 ## The command line
 
 ```sh
@@ -803,8 +819,8 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 
 ## Not yet
 
-- Studio: playing footage the webview can't (ProRes, MKV) through the engine, codecs and frame rates in Media, clip pictures and sound waves on the timeline, speech and voice models, and
-  Studio on SSH hosts.
+- Studio: playing footage the webview can't (ProRes, MKV) through the engine, codecs and frame rates in Media, clip pictures and sound waves on the timeline, Cohere Transcribe on this computer,
+  and Studio on SSH hosts.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.

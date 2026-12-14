@@ -80,7 +80,9 @@ const WHISPER_FILES: &[ModelFile] = &[
 /// (`assets.cutlass.sh`, 7 Dec 2026): on Apple's devices it downloads with
 /// Whisper ([`SpeechModel::download`]), and a device that already has
 /// Whisper is offered it once ([`SpeechModel::speedup`]).
-pub const WHISPER_COREML_HOSTED: bool = true;
+///
+/// Leeway: off, since Leeway doesn't download from Cutlass's server.
+pub const WHISPER_COREML_HOSTED: bool = false;
 
 /// The file in Whisper's `coreml` folder that says the user turned the
 /// faster encoder down, so it is not offered again.
@@ -832,7 +834,7 @@ mod tests {
             crate::fast::FOLDER,
             crate::fast::MODEL
         );
-        const { assert!(WHISPER_COREML_HOSTED) };
+        const { assert!(!WHISPER_COREML_HOSTED) };
         for file in WHISPER_COREML_FILES {
             assert!(file.folder.starts_with(&model), "{}", file.folder);
             assert_eq!(file.sha256.len(), 64);

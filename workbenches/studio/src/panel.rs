@@ -55,6 +55,7 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
         Reply::State(state) => state,
         Reply::Frame { jpeg, width, height, missing } => json!({"picture": format!("data:image/jpeg;base64,{}", b64(&jpeg)), "width": width, "height": height, "missing": missing}),
         Reply::Sound(wav) => json!({"sound": format!("data:audio/wav;base64,{}", b64(&wav))}),
+        Reply::Mix(_) => return Err("the panel doesn't take the edit's mix".into()),
     })
 }
 

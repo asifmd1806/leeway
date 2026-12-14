@@ -13,6 +13,7 @@ pub mod fonts;
 pub mod panel;
 mod host;
 pub mod render;
+pub mod speech;
 
 pub use engine::{call, close, panel as panel_ask, Answer, Ask, Options, Reply};
 pub use host::EXPORTS_RECORD;

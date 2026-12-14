@@ -5,6 +5,7 @@
 
 pub mod panel;
 pub mod tools;
+pub mod voices;
 
 use leeway_core::tool::Tool;
 use leeway_workbench::{About, Choice, Panel, ViewKind, Workbench};

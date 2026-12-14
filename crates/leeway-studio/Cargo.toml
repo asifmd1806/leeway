@@ -73,6 +73,8 @@ cutlass-still = { path = "../../vendor/cutlass/crates/containers/still" }
 serde.workspace = true
 image = { version = "0.25.10", default-features = false }
 serde_json.workspace = true
+ureq.workspace = true
+leeway-providers.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

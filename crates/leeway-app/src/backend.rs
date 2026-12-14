@@ -526,18 +526,6 @@ fn patch_entry(entry: &mut serde_json::Map<String, Value>, patch: &serde_json::M
     }
 }
 
-/// A new install (no config.json and no app settings yet) starts with the sandbox on, in the Workspace preset, where it
-/// can start. Existing installs keep running commands as before until the person turns it on in Settings > Sandbox.
-fn sandbox_for_new_installs() {
-    let h = home();
-    if h.join("config.json").exists() || DesktopSettings::path(&h).exists() || leeway_sandbox::backend().is_err() {
-        return;
-    }
-    let mut c = serde_json::Map::new();
-    c.insert("sandbox".into(), serde_json::json!({"enabled": true, "preset": "workspace"}));
-    let _ = write_home_config(&c);
-}
-
 /// `~/.leeway/config.json` as JSON, or an empty object.
 fn read_home_config() -> Res<serde_json::Map<String, Value>> {
     let path = home().join("config.json");
@@ -863,7 +851,6 @@ impl Backend {
         let keys = KeyStore::load(&home());
         keys.apply();
         let settings = DesktopSettings::load(&home()).normalized();
-        sandbox_for_new_installs();
         let approve = Arc::new(std::sync::atomic::AtomicU8::new(settings.permission_mode().as_u8()));
         let suggest = Arc::new(AtomicBool::new(settings.session.suggestions));
         let titles = Arc::new(AtomicBool::new(settings.session.titles));

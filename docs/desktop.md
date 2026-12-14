@@ -107,8 +107,9 @@ the columns under it, so each piece sits over what it belongs to:
 - over the sidebar, when it is open, **Conversations** with its **+** and ⋯ buttons;
 - over the chat, the session's own bar: its **title**, starting where the chat starts, then the **⋯** button with the
   session's menu (below) and the **bookmark** button: this session's bookmarked replies, in the order they came. Pick
-  one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). When the spend limit is on,
-  the bar shows what the session has cost against its limit (see [Spend limit](#spend-limit)). At its right end is the
+  one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). Near its right end is what
+  the session has cost so far, threads and subagents included, once it has cost anything; with the spend limit on, it
+  is shown against the limit (see [Spend limit](#spend-limit)). At its right end is the
   session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the side panel isn't open, the
   **side panel** button. On a page (Projects, Bookmarks, Review) this piece shows the page's
   name instead;
@@ -218,17 +219,20 @@ Settings > Session has the choices about sessions:
 
 ### Spend limit
 
-Tick **Show each session's cost and stop it at a limit** in Settings > Session to set:
+The session's bar shows what the session has cost so far (threads and subagents included), updated as replies come
+in; a session that has cost nothing, such as a new one or one on a ChatGPT sign-in, shows nothing. Click the figure to
+see what it is made of (below).
 
-- **Per session:** stop a session when what it has cost reaches this many US dollars. Leave it empty to only see the
-  cost.
+Tick **Stop each session at a limit** in Settings > Session to set:
+
+- **Per session:** stop a session when what it has cost reaches this many US dollars.
 - **Warn me at:** 50, 75, 80 (the default) or 90% of the limit.
 
 While the limit is on, the session's bar shows its cost against the limit, with a thin bar under it. Near the limit it
 says **Near limit**; at the limit it turns solid and says **Limit reached**, and the turn stops with a message saying
 so. Click it to see what the cost is made of (model turns, subagents, prompt suggestions, the session title,
 Auto-approve checks, compaction), the tokens read from and written to the prompt cache, and whether the cost came
-from the provider or from prices. **Change limit** opens these settings. When the limit is off, nothing is shown.
+from the provider or from prices. **Change limit** (or **Set a limit**, while it is off) opens these settings.
 
 The limit is kept in `~/.leeway/spend/limits.json` and is read before every model call, so a change applies to open
 sessions and scheduled runs straight away. Raising or turning off the limit lets a stopped session go on with your

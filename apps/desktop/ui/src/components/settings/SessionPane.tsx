@@ -127,20 +127,20 @@ export function SessionPane() {
   );
 }
 
-// Spend limit: off, nothing shows; on, the session's bar shows its cost, warns near the limit and the session stops
-// at it. The amount is optional: on with none set only shows the cost.
+// Spend limit: the session's bar always shows its cost; on, it shows it against the limit, warns near it and the
+// session stops at it. The amount is optional: on with none set changes nothing.
 function SpendLimits() {
   const { register, watch } = useFormContext<Form>();
   const on = watch("spend_on");
   return (
     <Setting label="Spend limit">
-      <Check name="spend_on">Show each session's cost and stop it at a limit</Check>
+      <Check name="spend_on">Stop each session at a limit</Check>
       {on && (
         <div className="mt-1.5 grid max-w-[560px] grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5">
           <label htmlFor="s-spend-session" className="text-[13px] font-medium">
             Per session
           </label>
-          <Dollars id="s-spend-session" placeholder="No limit, cost only" {...register("spend_session")} />
+          <Dollars id="s-spend-session" placeholder="No limit" {...register("spend_session")} />
           <label htmlFor="s-spend-warn" className="text-[13px] font-medium">
             Warn me at
           </label>

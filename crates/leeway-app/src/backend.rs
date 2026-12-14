@@ -2952,7 +2952,9 @@ impl Backend {
                 Some(k) => return Err(format!("{k} isn't an API a new provider can speak.")),
                 None => return Err("Pick the API the endpoint speaks.".into()),
             }
-            if edit.original.is_none() && meta(&name).is_some() {
+            // Only adding a provider (the add form names its API) can clash with one already there. A save that
+            // changes one without naming it as `original` (a window built before it did) changes it in place.
+            if edit.original.is_none() && edit.entry.contains_key("type") && meta(&name).is_some() {
                 return Err(format!("There is already a provider named {name}."));
             }
         }

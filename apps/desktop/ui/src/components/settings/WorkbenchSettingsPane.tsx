@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/misc";
 import { invoke, WEB } from "@/lib/transport";
@@ -6,6 +6,7 @@ import type { McpInfo } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { PaneHead } from "./parts";
+import { StudioVoices, type StudioBlock } from "./StudioVoices";
 
 // One MCP server a workbench ships, and whether an API key is kept for it.
 interface ServerRow extends McpInfo {
@@ -28,6 +29,8 @@ interface WorkbenchSettings {
   title: string;
   mcp: ServerRow[];
   choices?: ChoiceRow[];
+  // Studio's speech to text, text to speech and models on this computer.
+  studio?: StudioBlock;
 }
 
 const call = (action: string, args: Record<string, unknown>) => invoke<WorkbenchSettings>("workbench_settings", { action, args });
@@ -128,6 +131,12 @@ export function WorkbenchSettingsPane({ name }: { name: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const refresh = useCallback(() => {
+    call("list", { workbench: name })
+      .then(setData)
+      .catch(() => {});
+  }, [name]);
+
   useEffect(() => {
     let live = true;
     call("list", { workbench: name })
@@ -154,7 +163,7 @@ export function WorkbenchSettingsPane({ name }: { name: string }) {
 
   if (!data) return <p className="m-0 text-[12.5px] text-text-3">{error || "Loading…"}</p>;
   const choices = data.choices ?? [];
-  if (!data.mcp.length && !choices.length) return <p className="m-0 text-[12.5px] text-text-3">Nothing to set.</p>;
+  if (!data.mcp.length && !choices.length && !data.studio) return <p className="m-0 text-[12.5px] text-text-3">Nothing to set.</p>;
   return (
     <div className="flex flex-col gap-2">
       {choices.length > 0 && (
@@ -164,6 +173,7 @@ export function WorkbenchSettingsPane({ name }: { name: string }) {
           ))}
         </section>
       )}
+      {data.studio && <StudioVoices data={data.studio} busy={busy} run={run} refresh={refresh} />}
       {data.mcp.map((m) => (
         <Server key={m.name} wb={name} m={m} busy={busy} run={run} />
       ))}

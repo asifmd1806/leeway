@@ -3536,6 +3536,26 @@ impl Backend {
                 let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
                 leeway_workbench::choose(w.workbench.as_ref(), &s("key")?, &s("value")?).map_err(|e| format!("{e:#}"))?;
             }
+            #[cfg(feature = "studio")]
+            "studio_set" if wb == "studio" => leeway_workbench_studio::voices::Voices::set(&s("key")?, &s("value")?)?,
+            #[cfg(feature = "studio")]
+            "studio_key" if wb == "studio" => {
+                let var = leeway_workbench_studio::voices::key_env(&s("service")?)?;
+                let key = args.get("key").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                let mut ks = self.keys.lock().map_err(err)?;
+                ks.set(var, &key);
+                if !key.is_empty() {
+                    leeway_log::redact::remember(var, &key);
+                }
+                leeway_providers::http::set_api_key(var, (!key.is_empty()).then(|| key.clone()));
+                ks.save(&home()).map_err(err)?;
+            }
+            #[cfg(feature = "studio")]
+            "model_download" if wb == "studio" => leeway_workbench_studio::voices::download(&s("id")?)?,
+            #[cfg(feature = "studio")]
+            "model_cancel" if wb == "studio" => leeway_workbench_studio::voices::cancel(&s("id")?),
+            #[cfg(feature = "studio")]
+            "model_remove" if wb == "studio" => leeway_workbench_studio::voices::remove(&s("id")?)?,
             other => return Err(format!("unknown workbench settings action {other}")),
         }
         let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
@@ -3563,7 +3583,16 @@ impl Backend {
             .into_iter()
             .map(|c| json!({"key": c.key, "label": c.label, "options": c.options, "value": leeway_workbench::chosen(&a.name, &c)}))
             .collect();
-        Ok(json!({"name": a.name, "title": a.title, "mcp": mcp, "choices": choices}))
+        let mut out = json!({"name": a.name, "title": a.title, "mcp": mcp, "choices": choices});
+        #[cfg(feature = "studio")]
+        if a.name == "studio" {
+            // OpenAI's key comes from Settings > Providers once OpenAI is added there.
+            let providers = read_home_config().ok().and_then(|c| c.get("providers").cloned()).unwrap_or(Value::Null);
+            let openai = &providers["openai"];
+            let openai_added = openai.is_object() && openai.get("hidden").and_then(Value::as_bool) != Some(true);
+            out["studio"] = leeway_workbench_studio::voices::view(openai_added);
+        }
+        Ok(out)
     }
 
     fn mcp_login_entry(&self, name: &str, entry: &Value) -> Res<Option<String>> {

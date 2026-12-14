@@ -3830,10 +3830,12 @@ dependencies = [
  "cutlass-vp9",
  "cutlass-webp",
  "image",
+ "leeway-providers",
  "pollster",
  "serde",
  "serde_json",
  "tempfile",
+ "ureq 2.12.1",
  "wgpu",
 ]
 
@@ -3909,6 +3911,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "leeway-core",
+ "leeway-providers",
  "leeway-studio",
  "leeway-workbench",
  "serde_json",

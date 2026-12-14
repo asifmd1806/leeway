@@ -724,3 +724,49 @@ fn the_sandbox_keeps_writes_in_the_session_folders_and_escapes_need_the_person()
     assert_eq!(asked.len(), 1);
     assert!(asked[0].1.as_deref().unwrap().contains("outside the sandbox"), "{asked:?}");
 }
+
+/// A tool that writes over a file: it asks first whenever the file is there.
+struct Overwrite;
+
+impl leeway_core::tool::Tool for Overwrite {
+    fn spec(&self) -> leeway_core::tool::ToolSpec {
+        leeway_core::tool::ToolSpec { name: "overwrite".into(), description: String::new(), parameters: json!({"type": "object"}) }
+    }
+    fn call(&self, _args: &Value, _ctx: &leeway_core::tool::ToolContext<'_>) -> Result<String, String> {
+        Ok("written".into())
+    }
+    fn asks_first(&self, _args: &Value, workdir: &std::path::Path) -> Option<String> {
+        workdir.join("cut.mp4").exists().then(|| "It writes over cut.mp4.".to_string())
+    }
+}
+
+fn with_overwrite(mode: leeway_core::permission::Mode) -> (Fixture, Agent, ScriptedProvider, std::sync::Arc<TestGate>) {
+    let f = fixture();
+    std::fs::write(f.work.join("cut.mp4"), "x").unwrap();
+    let cfg = Config::layered(&[json!({"status_line": false})]).unwrap();
+    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
+    let provider = ScriptedProvider::new(vec![call("c1", "overwrite", json!({})), reply("ok")]);
+    let gate = std::sync::Arc::new(TestGate { mode, asked: Default::default() });
+    let mut reg = Registry::core(&cfg, &f.work);
+    reg.set_gate(gate.clone());
+    reg.add_tool(std::sync::Arc::new(Overwrite));
+    let a = Agent::with_provider(cfg, session, reg, Box::new(provider.clone())).unwrap();
+    (f, a, provider, gate)
+}
+
+#[test]
+fn a_call_that_asks_first_waits_even_in_auto_mode() {
+    use leeway_core::permission::Mode;
+    // Auto: asked with the tool's own reason, and no check is made.
+    let (_f, mut a, p, gate) = with_overwrite(Mode::Auto);
+    a.run("x").unwrap();
+    assert_eq!(results(&p)[0], "overwrite: not run: the person declined");
+    assert_eq!(*gate.asked.lock().unwrap(), vec![("overwrite".to_string(), Some("It writes over cut.mp4.".to_string()))]);
+    assert_eq!(p.requests().len(), 2);
+
+    // Bypass runs it.
+    let (_f, mut a, p, gate) = with_overwrite(Mode::Bypass);
+    a.run("x").unwrap();
+    assert!(results(&p)[0].starts_with("written"));
+    assert!(gate.asked.lock().unwrap().is_empty());
+}

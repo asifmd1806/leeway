@@ -39,6 +39,7 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 | `leeway-workbench` | `crates/leeway-workbench` | The `Workbench` trait every workbench implements, the views its panels fill (`view`), folder workbenches (`folder`) and the `Catalog` that installs, lists and loads workbenches. See [Workbenches](workbenches.md). |
 | `leeway-workbench-shared` | `crates/leeway-workbench-shared` | The backend of the Files view every session's side panel has (`files`). |
 | `leeway-workbench-dev`, `leeway-workbench-research` | `workbenches/dev`, `workbenches/research` | The Dev and Research workbenches. |
+| `leeway-studio`, `leeway-workbench-studio` | `crates/leeway-studio`, `workbenches/studio` | Studio's video engine over Cutlass's code in `vendor/cutlass`, and the Studio workbench. Built into `leeway-app` with its `studio` feature, which the desktop app turns on. |
 | `leeway-app` | `crates/leeway-app` | The backend behind the desktop and web windows (sessions on threads, settings, keys, sign-in) and the local web server. |
 | `leeway-cli` | `crates/leeway-cli` | The `leeway` binary: flags, the full-screen and line-by-line interactive modes, headless and JSON output, `login`, `serve`, `acp`, and the CLI's plugin `catalog()`. |
 | `leeway-plugin-example` | `plugins/leeway-plugin-example` | An example plugin that uses every extension point. |

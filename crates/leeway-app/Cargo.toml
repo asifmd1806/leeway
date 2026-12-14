@@ -24,6 +24,8 @@ leeway-workbench-shared.workspace = true
 leeway-workbench-dev.workspace = true
 leeway-workbench-research.workspace = true
 leeway-workbench-security.workspace = true
+# Studio, the video workbench, compiles Cutlass's video engine: only the desktop app turns it on.
+leeway-workbench-studio = { workspace = true, optional = true }
 leeway-host = { workspace = true, features = ["pty"] }
 base64.workspace = true
 jiff.workspace = true
@@ -36,6 +38,7 @@ libc.workspace = true
 
 [features]
 keyring = ["dep:keyring"]
+studio = ["dep:leeway-workbench-studio"]
 
 [dev-dependencies]
 tempfile.workspace = true

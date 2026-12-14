@@ -3575,6 +3575,7 @@ dependencies = [
  "leeway-workbench-research",
  "leeway-workbench-security",
  "leeway-workbench-shared",
+ "leeway-workbench-studio",
  "libc",
  "ring",
  "serde",
@@ -3781,6 +3782,9 @@ dependencies = [
  "cutlass-avi",
  "cutlass-caf",
  "cutlass-captions",
+ "cutlass-codec",
+ "cutlass-container",
+ "cutlass-decode",
  "cutlass-editor",
  "cutlass-encode",
  "cutlass-eval",
@@ -3813,6 +3817,7 @@ dependencies = [
  "cutlass-render",
  "cutlass-riff",
  "cutlass-session",
+ "cutlass-settings",
  "cutlass-speech",
  "cutlass-still",
  "cutlass-store",
@@ -3823,7 +3828,10 @@ dependencies = [
  "cutlass-vp8",
  "cutlass-vp9",
  "cutlass-webp",
+ "pollster",
+ "serde_json",
  "tempfile",
+ "wgpu",
 ]
 
 [[package]]
@@ -3888,6 +3896,18 @@ dependencies = [
  "leeway-core",
  "leeway-host",
  "serde",
+ "tempfile",
+]
+
+[[package]]
+name = "leeway-workbench-studio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "leeway-core",
+ "leeway-studio",
+ "leeway-workbench",
+ "serde_json",
  "tempfile",
 ]
 

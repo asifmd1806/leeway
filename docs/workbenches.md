@@ -19,7 +19,7 @@ most, and a chat with no project has none. The side panel on the right of every 
 **Files** and **Terminal**, with or without a workbench; a workbench adds its views to them. The side panel button in
 the title bar opens it. The session's activity is a drawer over the chat instead, so both can be open.
 
-Leeway ships three workbenches:
+Leeway ships these workbenches:
 
 - **Dev**: what changed in the repository (the uncommitted changes, all the changes against the base branch, or two
   sides compared), and a `run_tests` tool for the agent. View: Changes. See [The side panel](#the-side-panel) and
@@ -32,6 +32,9 @@ Leeway ships three workbenches:
   Vulnerabilities (a database of known vulnerabilities and public exploits). Leeway stops any tool call that names a
   target outside the scope. See
   [The security workbench](#the-security-workbench).
+- **Studio**: editing video, over [Cutlass](https://github.com/1mrnewton/cutlass)'s engine. The agent makes and
+  changes edits, looks at frames and exports. Only in builds with the `studio` feature, which the desktop app
+  turns on. See [The studio workbench](#the-studio-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
 on disk, and projects that used it open without a workbench (files, previews and the terminal).
@@ -62,6 +65,7 @@ Press it again, or close the panel, to bring the chat back. The choice is kept f
 | [`leeway-workbench-shared`](../crates/leeway-workbench-shared) | The Files view's backend (listing, reading, saving and finding the session's files, here or over SSH). Every session's side panel has Files. |
 | [`workbenches/dev`](../workbenches/dev) (`leeway-workbench-dev`) | The Dev workbench. |
 | [`workbenches/research`](../workbenches/research) (`leeway-workbench-research`) | The Research workbench. |
+| [`workbenches/studio`](../workbenches/studio) (`leeway-workbench-studio`) | The Studio workbench's tools. Its engine is [`leeway-studio`](../crates/leeway-studio). |
 
 The app's list of the workbenches that ship is `crates/leeway-app/src/workbenches.rs`. The git work behind Dev's Git
 view lives in `leeway-core` (`git`) and the app's `review` command, so any workbench can show a `review` panel.
@@ -141,6 +145,7 @@ impl Workbench for Notes {
 | `tools` | Tools the model gets, as `leeway_core::tool::Tool`. A tool gets the working folder and the session's folder; keep what it did under `leeway_workbench::state_dir(session, name)` so a panel can show it. |
 | `files` | Files written into the installed folder: `INSTRUCTIONS.md` for the system prompt and `skills/NAME/SKILL.md` for skills. Bump the version when they change. |
 | `panel` | The data for a panel, as a typed view (`List`, `Markdown`, `Structures`). Called when the panel shows, after each tool call, when a turn ends and every `poll` seconds while a turn runs. Never called for `review`, which the app draws itself. |
+| `choices` | Settings the workbench's pane in **Settings** shows, each a row of options. `leeway_workbench::chosen` reads what was picked. |
 | `register`, `mcp_servers` | For more than tools, skills and instructions: anything a `leeway_core::plugin::Plugin` can add, and MCP servers to start. |
 | `net_limit` | Narrows the sandbox's network for the workbench's projects to the sites it names (`!site` keeps one out). |
 
@@ -715,6 +720,28 @@ can't open the network wider or let an out-of-scope target back in. If the engag
 off. Like any allowed-sites network, this covers HTTP and HTTPS through Leeway's proxy; ssh and raw connections reach
 nothing.
 
+## The studio workbench
+
+For editing video. Its engine is Cutlass's code, taken into `vendor/cutlass` and run by the
+[`leeway-studio`](../crates/leeway-studio) crate inside Leeway, with no separate program. An edit is a folder under
+the project's `edits/` folder, in Cutlass's format, and is saved after every change.
+
+The agent's tools:
+
+| Tool | What it does |
+|---|---|
+| `studio_edit_new`, `studio_edit_list` | Makes an edit, or lists the project's edits. |
+| `studio_draft_query` | Reads an edit: its timelines, tracks, clips, media and effects. |
+| `studio_draft_apply` | Changes an edit with Cutlass's operations, as one step that `studio_draft_undo` takes back (`studio_draft_redo` puts it back). |
+| `studio_look` | Draws the frame at a time and shows it to the model. |
+| `studio_media_probe` | Reads a media file's length, size and streams. |
+| `studio_catalog_search` | Searches the effects, transitions and titles that come with the engine. |
+| `studio_audio_normalize`, `studio_mix_loudness` | Sets a clip's loudness, and measures the mix's. |
+| `studio_export` | Writes the edit as an H.264 MP4 or MOV, or one frame as a PNG, to `exports/` unless a path is given. It won't write over a file unless asked to. |
+
+Effects are drawn with the GPU. **Settings > Studio > Render on** picks **Automatic** (the GPU, or the CPU when there
+is none), **GPU** or **CPU**.
+
 ## The command line
 
 ```sh
@@ -728,10 +755,12 @@ leeway workbench uninstall research
 `leeway --project NAME` sessions get the project's workbench: its tools, skills, instructions and MCP servers.
 Sessions without a project get none. Panels are only in the apps.
 
-The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-research -p leeway-workbench-security`.
+The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p leeway-workbench-research -p leeway-workbench-security`. Studio's are
+`cargo test -p leeway-studio -p leeway-workbench-studio`.
 
 ## Not yet
 
+- Studio's panels (the edit, its media and exports), speech and voice models, and Studio on SSH hosts.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.

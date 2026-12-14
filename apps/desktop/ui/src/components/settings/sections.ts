@@ -57,7 +57,7 @@ export const useProviderPage = create<ProviderPageState>(() => ({ provider: null
 // Back to the list of providers.
 export const resetProviderPage = () => useProviderPage.setState({ provider: null, adding: false, form: null });
 
-// Every installed workbench that has settings of its own (an MCP server to sign in to) gets a section under
+// Every installed workbench that has settings of its own (a choice, or an MCP server to sign in to) gets a section under
 // Extensions, below Workbenches. Settings > Workbenches only installs and uninstalls them.
 export interface WorkbenchSection {
   name: string;
@@ -69,7 +69,7 @@ export const useWorkbenchSections = create<{ items: WorkbenchSection[] }>(() => 
 export async function refreshWorkbenchSections() {
   try {
     const c = await invoke<Catalog>("list_workbenches");
-    const items = c.workbenches.filter((r) => r.installed && !!r.mcp_servers?.length).map((r) => ({ name: r.name, title: r.title || r.name }));
+    const items = c.workbenches.filter((r) => r.installed && (!!r.mcp_servers?.length || !!r.choices?.length)).map((r) => ({ name: r.name, title: r.title || r.name }));
     useWorkbenchSections.setState({ items });
   } catch {
     // keep the sections already listed

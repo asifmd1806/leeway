@@ -1,0 +1,16 @@
+[package]
+name = "leeway-workbench-studio"
+description = "Leeway's Studio workbench: edit video with the agent, on Cutlass's engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+anyhow.workspace = true
+leeway-core.workspace = true
+leeway-workbench.workspace = true
+leeway-studio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

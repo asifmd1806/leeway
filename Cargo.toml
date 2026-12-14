@@ -17,6 +17,7 @@ members = [
     "workbenches/dev",
     "workbenches/research",
     "workbenches/security",
+    "workbenches/studio",
     "plugins/leeway-plugin-example",
     "apps/desktop",
     "crates/leeway-studio",
@@ -25,7 +26,9 @@ members = [
 exclude = ["vendor/cutlass"]
 # The desktop app needs a system webview (WebKitGTK on Linux), so a plain `cargo build` or `cargo test` leaves it
 # out. Build it with `cargo build -p leeway-desktop`. Studio's engine (leeway-studio) compiles Cutlass's video
-# engine, about a million lines, so it is left out too. Build it with `cargo build -p leeway-studio`.
+# engine, about a million lines, so it and the Studio workbench are left out too. Build them with
+# `cargo build -p leeway-workbench-studio`; leeway-app takes Studio in with its `studio` feature, which the desktop app
+# turns on.
 default-members = [
     "crates/leeway-core",
     "crates/leeway-providers",
@@ -88,6 +91,7 @@ leeway-browser = { path = "crates/leeway-browser" }
 leeway-workbench-dev = { path = "workbenches/dev" }
 leeway-workbench-research = { path = "workbenches/research" }
 leeway-workbench-security = { path = "workbenches/security" }
+leeway-workbench-studio = { path = "workbenches/studio" }
 leeway-studio = { path = "crates/leeway-studio" }
 
 # Build profiles for Cutlass's video engine in vendor/cutlass, copied from its own workspace, since Cargo reads

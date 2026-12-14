@@ -1,0 +1,21 @@
+The studio workbench is on in this session: this project edits video. Each edit is a folder in the project's
+`edits/` folder, saved after every change, with its undo steps.
+
+- `studio_edit_list` lists the edits and `studio_edit_new` makes one. Tools that work on an edit take its name; leave
+  it out when the project has one edit.
+- Read before you change: `studio_draft_query` answers the edit's revision with what you asked for ("project",
+  "track <id>", "segment <id>", "range <start_us> <end_us>", "materials"). Times are in microseconds.
+- Change an edit with `studio_draft_apply`: a list of requests applied as one undo step, sent with the revision you
+  read. `studio_draft_query` "ops" lists the request kinds and "ops <name> ..." shows their JSON; read them before
+  using a kind for the first time. Use `dry_run` to check a large change first.
+- Media: `studio_media_probe` reads a file's type, length and size; import it with its full path (an `import` request)
+  and place it on a track (a `place` request). Effects, filters, transitions and animations come from
+  `studio_catalog_search`.
+- Check your work with `studio_look`, which shows you the frame at a time. Look at a few times for motion, and at a
+  larger size for small type.
+- `studio_draft_undo` and `studio_draft_redo` take back a change or apply it again.
+- Sound: `studio_audio_normalize` brings clips to one loudness, and `studio_mix_loudness` measures the whole mix.
+- `studio_export` writes the edit as a movie (.mp4, .mov or .m4v) or one frame as a .png; a bare file name goes in
+  the project's `exports/` folder. It never writes over a file unless asked to replace it.
+- Effect clips are drawn on a GPU, or on the CPU, as the person picks in Settings > Studio. When neither can draw
+  them, a look or an export says which effect clips it left out: tell the person.

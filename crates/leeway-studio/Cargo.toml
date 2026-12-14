@@ -7,9 +7,15 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+# The GPU device Studio draws effects on, opened as Cutlass's renderer opens its own.
+wgpu = "30.0.1"
+pollster = "1.0"
 cutlass-agent = { path = "../../vendor/cutlass/crates/agent", features = ["script"] }
 cutlass-ai = { path = "../../vendor/cutlass/crates/ai" }
 cutlass-captions = { path = "../../vendor/cutlass/crates/captions" }
+cutlass-codec = { path = "../../vendor/cutlass/crates/codec" }
+cutlass-container = { path = "../../vendor/cutlass/crates/container" }
+cutlass-decode = { path = "../../vendor/cutlass/crates/decode" }
 cutlass-editor = { path = "../../vendor/cutlass/crates/editor" }
 cutlass-encode = { path = "../../vendor/cutlass/crates/encode" }
 cutlass-eval = { path = "../../vendor/cutlass/crates/eval" }
@@ -21,6 +27,7 @@ cutlass-playback = { path = "../../vendor/cutlass/crates/playback" }
 cutlass-probe = { path = "../../vendor/cutlass/crates/probe" }
 cutlass-render = { path = "../../vendor/cutlass/crates/render" }
 cutlass-session = { path = "../../vendor/cutlass/crates/session" }
+cutlass-settings = { path = "../../vendor/cutlass/crates/settings" }
 cutlass-speech = { path = "../../vendor/cutlass/crates/speech" }
 cutlass-store = { path = "../../vendor/cutlass/crates/store" }
 cutlass-transcription = { path = "../../vendor/cutlass/crates/transcription" }
@@ -64,4 +71,5 @@ cutlass-riff = { path = "../../vendor/cutlass/crates/containers/riff" }
 cutlass-still = { path = "../../vendor/cutlass/crates/containers/still" }
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true

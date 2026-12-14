@@ -3522,6 +3522,10 @@ impl Backend {
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 leeway_mcp::auth::set_api_key(&url, Some(key).filter(|k| !k.trim().is_empty()), &path)?;
             }
+            "choose" => {
+                let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
+                leeway_workbench::choose(w.workbench.as_ref(), &s("key")?, &s("value")?).map_err(|e| format!("{e:#}"))?;
+            }
             other => return Err(format!("unknown workbench settings action {other}")),
         }
         let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
@@ -3543,7 +3547,13 @@ impl Backend {
             })
             .collect();
         let a = w.about();
-        Ok(json!({"name": a.name, "title": a.title, "mcp": mcp}))
+        let choices: Vec<Value> = w
+            .workbench
+            .choices()
+            .into_iter()
+            .map(|c| json!({"key": c.key, "label": c.label, "options": c.options, "value": leeway_workbench::chosen(&a.name, &c)}))
+            .collect();
+        Ok(json!({"name": a.name, "title": a.title, "mcp": mcp, "choices": choices}))
     }
 
     fn mcp_login_entry(&self, name: &str, entry: &Value) -> Res<Option<String>> {

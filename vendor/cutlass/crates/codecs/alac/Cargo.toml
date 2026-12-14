@@ -1,0 +1,23 @@
+[package]
+name = "cutlass-alac"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The alac codec."
+
+[dependencies]
+cutlass-decode = { path = "../../decode", version = "0.8.0" }
+cutlass-encode = { path = "../../encode", version = "0.8.0" }
+
+[dev-dependencies]
+cutlass-codec = { path = "../../codec", version = "0.8.0" }
+cutlass-container = { path = "../../container", version = "0.8.0" }
+cutlass-isobmff = { path = "../../containers/isobmff", version = "0.8.0" }
+
+[[bench]]
+name = "against_ffmpeg"
+harness = false
+
+[lints]
+workspace = true

@@ -1,0 +1,30 @@
+//! The open cut and its history.
+//!
+//! One apply is a list of requests and one undo step. A failed request
+//! leaves the draft as it was. Magnet is not applied here.
+
+#![forbid(unsafe_code)]
+
+mod edit;
+mod history;
+mod patch;
+mod request;
+mod session;
+
+pub use cutlass_model::{
+    Draft, LinkageSettings, Micros, SegmentId, TrackAttribute, TrackId, linkage_from_biz,
+};
+pub use edit::masks::MAX_MASKS;
+pub use edit::{
+    BOLD_WIDTH, CANVAS_SHAPES, CAPTION_KIND, CanvasShape, ClipAttributes, EditError, GradePart,
+    ITALIC_DEGREE, LOCK_BLUR, MAX_CAPTION_STAGGER_MS, MAX_FIT_ZOOM, MAX_TIMELINE,
+    MAX_TRANSLATED_LINE, NEW_TEXT_SIZE, SPREAD_BLUR, TextPattern, canvas_for, follow_first_picture,
+    grade_parts, lane_fits, new_lane_index, ratio_request, text_range_color, text_range_pattern,
+    unlocked, words_over,
+};
+pub use history::{SAVED_BYTES, SavedHistory, UNDO_BYTES, UNDO_LIMIT};
+pub use request::{
+    Arrange, CanvasFit, HeardBy, ImportedMedium, Request, SubtitleCue, TrackedMask, TranslatedLine,
+    TrimEdge,
+};
+pub use session::{Session, drop_empty_lanes};

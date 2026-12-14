@@ -63,6 +63,8 @@ crates/leeway-market      plugin marketplaces, and Claude Code, Codex and OpenCo
 crates/leeway-workbench   the workbench interface: the trait each workbench implements, its views, installing
 crates/leeway-workbench-shared  views workbenches share, such as the Files view's backend
 workbenches/dev, research the workbenches that ship with Leeway, each a crate
+crates/leeway-studio      the Studio workbench's video engine, over Cutlass's code
+vendor/cutlass            Cutlass's video engine crates (MIT OR Apache-2.0), in a workspace of their own
 crates/leeway-app         the backend of the desktop and web apps, and the local web server
 crates/leeway-cli         the `leeway` binary
 plugins/                  leeway-plugin-example, which uses every extension point

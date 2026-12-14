@@ -14,8 +14,8 @@
 //! is. A bot runs on the computer it was made on, for good: this one, or an SSH host. A bot on a host has its own copy
 //! there, a bot of the host's (made by the app through the host's relay), where its chat, threads, memory and runs
 //! live; this computer keeps the bot's entry and its settings, and hands the host copy its settings and the other
-//! bots' names and purposes (`roster`). With `keep_running`, the host runs the bot's routines by itself, while this
-//! computer is off (see the app's `kept` module).
+//! bots' names and purposes (`roster`). The host never runs the bot's routines by itself: this computer says when
+//! one is due and has the host run it.
 //!
 //! **One chat.** A bot has one conversation, its `chat`: the app makes it when the bot is made (or first opened) and
 //! starts it with [`INTRO`], so the bot greets the person before they write. Longer work goes to threads of that chat;
@@ -99,9 +99,6 @@ pub struct Bot {
     /// Paused: its routines don't run (each due run is recorded as skipped).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
-    /// For a bot on an SSH host: its routines run on the host, by themselves, while this computer is off.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub keep_running: bool,
     /// The primary bot: the one the person talks to for all of them. At most one bot is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
@@ -261,9 +258,6 @@ pub struct BotDraft {
     /// The model its chats start on, as `provider/model`; None or blank: the one in the person's settings.
     #[serde(default)]
     pub model: Option<String>,
-    /// On an SSH host: run its routines there while this computer is off.
-    #[serde(default)]
-    pub keep_running: bool,
 }
 
 /// A bot's name as a folder name: lower case, with dashes.
@@ -342,8 +336,6 @@ pub struct BotEdit {
     /// The model its chats start on, as `provider/model`; Some(None) or blank: the one in the person's settings.
     #[serde(default, deserialize_with = "crate::project::present")]
     pub model: Option<Option<String>>,
-    #[serde(default)]
-    pub keep_running: Option<bool>,
     /// The other bots, for a host copy (see [`Bot::roster`]).
     #[serde(default)]
     pub roster: Option<Vec<Peer>>,
@@ -367,12 +359,6 @@ pub fn edit(store: &mut Projects, id_or_name: &str, e: BotEdit) -> anyhow::Resul
     }
     if let Some(paused) = e.paused {
         bot.paused = paused;
-    }
-    if let Some(keep) = e.keep_running {
-        if keep && p.workdir.is_local() {
-            anyhow::bail!("only a bot on another computer keeps running while this one is off");
-        }
-        bot.keep_running = keep;
     }
     if let Some(roster) = e.roster {
         bot.roster = Some(roster);
@@ -415,7 +401,6 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
         }
         Some(f) => f,
     };
-    let keep_running = draft.keep_running && !workdir.is_local();
     let workdir = match workdir {
         Folder::Local { path } => Folder::Local { path: expand_home(path.to_string_lossy().trim()) },
         f => f,
@@ -437,7 +422,7 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
             }
         }
     }
-    let bot = Bot { picture, purpose, keep_running, ..Bot::default() };
+    let bot = Bot { picture, purpose, ..Bot::default() };
     if let Err(e) = bot.save(&p) {
         let _ = store.remove(&p.id);
         return Err(e);

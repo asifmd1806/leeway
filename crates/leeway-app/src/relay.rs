@@ -82,11 +82,18 @@ pub fn serve(
     serve_with(backend.clone(), input, out);
     detach();
     drain(&backend, Duration::from_millis(250));
-    // A relay running a bot's routines while the app's computer is off keeps going (see `crate::kept`).
-    crate::kept::stay(&backend);
-    drain(&backend, Duration::from_millis(250));
     if let Some(f) = folder {
         f.release();
+    }
+}
+
+/// Remove what older versions kept for "Keep running when this computer is off": copies of bots' routines that the
+/// host ran by itself. The host never starts work by itself now; the app runs those routines as any other host
+/// routine. Removing the runner mark also makes an older relay still running them stop claiming runs and end.
+fn forget_kept_routines() {
+    let home = leeway_core::config::home();
+    for name in ["kept-routines.json", "kept-routines.json.lock", "kept-runner"] {
+        let _ = std::fs::remove_file(home.join(name));
     }
 }
 
@@ -260,6 +267,7 @@ fn alive(_pid: u32) -> bool {
 /// [`serve`] with a backend already made (tests): reads requests until the input ends and returns once each has been
 /// answered. Turns those requests started may still run; [`drain`] waits for them.
 pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out) {
+    forget_kept_routines();
     send(&out, &hello());
     let mut running: Vec<std::thread::JoinHandle<()>> = Vec::new();
     for line in input.lines() {
@@ -294,7 +302,6 @@ pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Ou
                     "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
                         crate::host_runs::serve(&b, &cmd, &args)
                     }
-                    "kept_set" | "kept_runs" | "kept_answer" | "kept_stop" => crate::kept::serve(&b, &cmd, &args),
                     _ => b.call(&cmd, args),
                 };
                 match answer {

@@ -393,7 +393,6 @@ export interface Bot extends Project {
   picture: BotPictureValue;
   permissions: "allow_safe" | "always_allow"; // its one permission setting, for its chat, threads and routines
   paused: boolean; // its routines don't run
-  keep_running?: boolean; // on an SSH host: its routines run there while this computer is off
   primary?: boolean; // the one the person talks to for all the bots
   purpose: string; // what it is for
   chat?: string | null; // its one chat's session id, once made

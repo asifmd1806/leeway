@@ -321,9 +321,9 @@ function Editor({ edit }: { edit: EditState }) {
   );
 }
 
-const Sep = () => <span className="mx-0.5 h-4 w-px bg-border" />;
+export const Sep = () => <span className="mx-0.5 h-4 w-px bg-border" />;
 
-function Tool({ label, keys, children, onClick, disabled, pressed }: { label: string; keys?: string; children: ReactNode; onClick: () => void; disabled?: boolean; pressed?: boolean }) {
+export function Tool({ label, keys, children, onClick, disabled, pressed }: { label: string; keys?: string; children: ReactNode; onClick: () => void; disabled?: boolean; pressed?: boolean }) {
   return (
     <Tip label={keys ? `${label} (${keys})` : label}>
       <Button variant="ghost" size="icon" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick} className={cn("p-[5px]", pressed && "bg-surface-2 text-text")}>
@@ -333,7 +333,7 @@ function Tool({ label, keys, children, onClick, disabled, pressed }: { label: st
   );
 }
 
-function Item({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) {
+export function Item({ children, onSelect, disabled }: { children: ReactNode; onSelect: () => void; disabled?: boolean }) {
   return (
     <ContextMenu.Item
       disabled={disabled}

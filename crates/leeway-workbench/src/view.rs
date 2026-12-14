@@ -35,10 +35,14 @@ pub enum ViewKind {
     /// A Studio edit: its frame, played with sound, and its timeline to arrange (the Studio workbench's), which the
     /// app fills itself.
     Edit,
+    /// A Studio project's footage, sound and pictures, with which the open edit has.
+    Media,
+    /// A Studio project's exports, the newest first, with one being written and a player.
+    Exports,
 }
 
 impl ViewKind {
-    pub const ALL: [ViewKind; 11] = [ViewKind::List, ViewKind::Markdown, ViewKind::Structure, ViewKind::Review, ViewKind::Library, ViewKind::Experiments, ViewKind::Engagement, ViewKind::Assessments, ViewKind::Reports, ViewKind::Vulns, ViewKind::Edit];
+    pub const ALL: [ViewKind; 13] = [ViewKind::List, ViewKind::Markdown, ViewKind::Structure, ViewKind::Review, ViewKind::Library, ViewKind::Experiments, ViewKind::Engagement, ViewKind::Assessments, ViewKind::Reports, ViewKind::Vulns, ViewKind::Edit, ViewKind::Media, ViewKind::Exports];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -53,6 +57,8 @@ impl ViewKind {
             ViewKind::Reports => "reports",
             ViewKind::Vulns => "vulns",
             ViewKind::Edit => "edit",
+            ViewKind::Media => "media",
+            ViewKind::Exports => "exports",
         }
     }
 
@@ -63,7 +69,7 @@ impl ViewKind {
     /// Views the app fills from its own commands, so their panels have no data to give. (Files and terminals are
     /// not views a workbench names: every session's panel has them.)
     pub fn app_drawn(self) -> bool {
-        matches!(self, ViewKind::Review | ViewKind::Library | ViewKind::Experiments | ViewKind::Engagement | ViewKind::Assessments | ViewKind::Reports | ViewKind::Vulns | ViewKind::Edit)
+        matches!(self, ViewKind::Review | ViewKind::Library | ViewKind::Experiments | ViewKind::Engagement | ViewKind::Assessments | ViewKind::Reports | ViewKind::Vulns | ViewKind::Edit | ViewKind::Media | ViewKind::Exports)
     }
 }
 

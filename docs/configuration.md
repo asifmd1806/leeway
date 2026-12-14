@@ -331,8 +331,8 @@ At the start of a session, the first message tells the model about:
   then `AGENTS.md` in the git root of each source folder in `source_dirs` (or the folder itself, outside a
   repository). Each file is included up to 40,000 characters.
 - **Skills:** the skills found in `~/.leeway/skills/`, and in `.agents/skills/` or `.leeway/skills/` in the git root
-  and the working directory. The model is told each skill's name, description and path, and reads the file with
-  bash when its task matches. Nothing else is loaded up front.
+  and the working directory. The model is told only how many there are, and finds and loads one when its task needs
+  it (see [Finding a skill](#finding-a-skill)). Nothing else is loaded up front.
 
 `--no-project-files` (or `"load_project_files": false`) leaves out the project's `AGENTS.md` and skills, and keeps
 your own.
@@ -357,9 +357,14 @@ session here would see. Plugins can add skills from other places with a [skill s
 A session with at least one skill the model may use gets a `find_skills` tool, the skills counterpart of
 [`search_tools`](#finding-a-tool): the model gives the task in a few words and gets every skill that fits, best first
 (up to 10 unless it asks for more), each with where it comes from (your skills, the project, a plugin or the
-workbench), a match score, its description and its `SKILL.md`, or "No skill found". It reads the skills again on each
-call, so a skill added during a session is found. Skills hidden with `disable-model-invocation` are never returned.
-The skills are still listed in the first message as above, as every tool still is when `search_tools` is there.
+workbench), a match score, its description and its `SKILL.md`, or "No skill found". Then `load_skill` with the skill's
+name gives its `SKILL.md` in full and lists the other files in its folder with their sizes, the way `mcp schema`
+follows `mcp search`. An unknown name answers "No skill named X" with the closest names. Both tools read the skills
+again on each call, so a skill added during a session is found. Skills hidden with `disable-model-invocation` are
+never returned or loaded.
+
+The skills aren't listed in the first message: it says how many there are and to use `find_skills`, then
+`load_skill`. Both tools only read, so they run without asking in every permission mode but Ask.
 
 Skills are ranked exactly as tools are: the same model, the same 0.7 meaning plus 0.3 words score, and the same
 `tool_search_threshold` and `tool_search_model` settings. On the set in

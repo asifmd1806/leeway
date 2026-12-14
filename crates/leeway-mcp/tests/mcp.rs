@@ -646,6 +646,15 @@ fn find_skills_ranks_the_sessions_skills_and_sees_new_ones() {
     assert!(out.starts_with("No skill named pdf. Closest: "), "{out}");
     assert!(load.call(&json!({}), &ctx.get()).is_err());
 
+    // With both tools, the first message gives the count, not the list; without them it lists the skills.
+    let block = leeway_core::agent::context_block(&words_only(), ctx.dir.path(), &r);
+    assert!(block.contains("<skills>\n3 skills are available. Use find_skills"), "{block}");
+    assert!(!block.contains("Fill in PDF forms"), "{block}");
+    let mut plain = leeway_core::plugin::Registry::default();
+    plain.add_skill_source(source());
+    let block = leeway_core::agent::context_block(&words_only(), ctx.dir.path(), &plain);
+    assert!(block.contains("- pdf-forms: Fill in PDF forms"), "{block}");
+
     // Adding again doesn't add a second copy of either tool.
     leeway_mcp::search::skills::add_find_skills(&mut r, ctx.dir.path(), &words_only());
     assert_eq!(r.tools().iter().filter(|t| t.spec().name == "load_skill").count(), 1);

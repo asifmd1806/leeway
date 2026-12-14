@@ -3120,7 +3120,7 @@ impl Backend {
     }
 
     /// Every skill a new session in the last working folder is told about, with where each comes from: the
-    /// person's own folder, a project's, a workbench or a plugin. For the window's Plugins and skills page.
+    /// person's own folder, a project's, a workbench or a plugin. For the window's Settings > Skills.
     pub fn list_skills(&self) -> Res<Value> {
         if let Some(r) = self.open_host_call("list_skills", json!({})) {
             return on_host::typed(r);

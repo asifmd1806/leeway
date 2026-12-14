@@ -98,7 +98,6 @@ export type Page =
   | { kind: "bots" }
   | { kind: "bot"; id: string }
   | { kind: "bookmarks" }
-  | { kind: "extensions" }
   | { kind: "review" }
   | { kind: "scheduled" }
   | { kind: "schedule"; id: string };
@@ -116,7 +115,7 @@ const MAXIMIZED: Kept<boolean> = { key: "leeway-panel-maximized", fallback: fals
 const COLLAPSED: Kept<Record<string, boolean>> = { key: "leeway-collapsed", fallback: {}, read: objectOf({}) };
 
 // `wb:NAME` is an installed workbench's own section (its MCP servers' sign-in or API key).
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "workbenches" | "sandbox" | "browser" | "hosts" | `wb:${string}`;
+export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "skills" | "workbenches" | "sandbox" | "browser" | "hosts" | `wb:${string}`;
 
 interface Confirm {
   title: string;
@@ -1274,9 +1273,9 @@ export function showPage(page: Page | null) {
   if (!page) void seenIfViewing();
 }
 
-// The rail's Projects and Plugins and skills buttons (and Bookmarks from the bar): the page, or back to the session
+// The rail's Projects, Bots and Scheduled buttons (and Bookmarks from the bar): the page, or back to the session
 // from it.
-export function railPage(kind: "all" | "bots" | "bookmarks" | "extensions" | "scheduled") {
+export function railPage(kind: "all" | "bots" | "bookmarks" | "scheduled") {
   const s = get();
   if (s.page?.kind === kind && s.worker) return showPage(null);
   showPage({ kind } as Page);

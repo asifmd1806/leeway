@@ -19,7 +19,6 @@ import {
   MessagesSquare,
   Moon,
   Plus,
-  Puzzle,
   ShieldAlert,
   SlidersHorizontal,
   Sun,
@@ -82,7 +81,7 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat) and a new one, Projects, Scheduled, Plugins and skills, what waits on you, then the open session's workbench
+// chat) and a new one, Projects, Bots, Scheduled, what waits on you, then the open session's workbench
 // panels (the app's own Files, Artifacts and Terminal, and Dev's Changes and Tests, are only in the side panel); theme
 // and Settings at the foot.
 export function Rail() {
@@ -118,9 +117,6 @@ export function Rail() {
         </RailButton>
         <RailButton label="Scheduled" active={page === "scheduled" || page === "schedule"} onClick={() => railPage("scheduled")}>
           <CalendarClock />
-        </RailButton>
-        <RailButton label="Plugins and skills" active={page === "extensions"} onClick={() => railPage("extensions")}>
-          <Puzzle />
         </RailButton>
         <WaitingRailButton />
         {!!items.length && <div aria-hidden className="my-1.5 w-[22px] shrink-0 border-t border-border" />}

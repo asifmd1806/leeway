@@ -70,7 +70,8 @@ pub struct Settings {
     pub profiles: Profiles,
     /// Whether the agent may run its own JavaScript in pages (`browser_eval`).
     pub javascript: bool,
-    /// Which Chrome to run; None until the person picks (the first time the browser is needed).
+    /// Which Chrome to run; None until the person picks in Settings (then this computer's Chrome when it can be used,
+    /// else a download).
     pub chrome: Option<ChromeChoice>,
 }
 

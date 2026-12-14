@@ -1031,22 +1031,6 @@ impl Backend {
         })
     }
 
-    /// The person picked which Chrome the browser runs (`system` or `download`): save it in config.json and go on with
-    /// the browser call that asked. Returns the browser's info as Settings > Browser shows it.
-    pub fn browser_chrome(&self, choice: &str) -> Res<Value> {
-        let choice = leeway_browser::sites::ChromeChoice::parse(choice).ok_or_else(|| format!("no Chrome choice {choice:?}"))?;
-        let mut c = read_home_config()?;
-        let mut b = c.get("browser").cloned().unwrap_or_else(|| json!({}));
-        if !b.is_object() {
-            b = json!({});
-        }
-        b["chrome"] = json!(choice.as_str());
-        c.insert("browser".into(), leeway_browser::sites::Settings::from_json(&b).to_json());
-        write_home_config(&c)?;
-        crate::browsers::picked(choice);
-        Ok(crate::browsers::info())
-    }
-
     /// Save the Settings panel. `keys` maps a key's variable name to a new key; an empty value removes the saved key.
     /// Keep the key to saved keys and sign-ins somewhere else: `keychain` or `file` (a passphrase can only be typed
     /// in a terminal, `leeway secrets use passphrase`). Every saved key is written again with the new key.
@@ -4054,10 +4038,6 @@ impl Backend {
             open: bool,
         }
         #[derive(Deserialize)]
-        struct BrowserChrome {
-            choice: String,
-        }
-        #[derive(Deserialize)]
         struct BrowserProject {
             #[serde(default)]
             project: Option<String>,
@@ -4575,7 +4555,6 @@ impl Backend {
                 out(crate::browsers::adopt(&a.key, &a.session)?)
             }
             "browser_download" => out(crate::browsers::download_now()),
-            "browser_chrome" => out(self.browser_chrome(&arg::<BrowserChrome>(&args)?.choice)?),
             "browser_control" => {
                 let a: BrowserControl = arg(&args)?;
                 out(crate::browsers::control(&a.tab, a.take)?)

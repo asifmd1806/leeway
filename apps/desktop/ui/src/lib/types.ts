@@ -194,8 +194,7 @@ export type BrowserEvent =
   | { kind: "browser_closed"; tab: string; session: string }
   | { kind: "browser_frame"; tab: string; data: string; width: number; height: number }
   | { kind: "browser_download"; download: BrowserDownload }
-  | ({ kind: "browser_install" } & BrowserInstall)
-  | { kind: "browser_choose" };
+  | ({ kind: "browser_install" } & BrowserInstall);
 
 export interface Settings {
   provider?: string | null;

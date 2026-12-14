@@ -70,7 +70,8 @@ export const schema = z.object({
   br_local: z.boolean(),
   br_profiles: z.enum(["project", "shared"]),
   br_js: z.boolean(),
-  // Which Chrome runs; "" until the person picks (then nothing is sent, and the saved pick stays).
+  // Which Chrome runs; "" until the person picks in Settings (then nothing is sent, and the browser takes this
+  // computer's Chrome when it can use it, else a download).
   br_chrome: z.enum(["system", "download", ""]),
   // Settings > Session > Artifacts.
   art_auto: z.boolean(),

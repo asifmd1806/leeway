@@ -18,9 +18,8 @@ export interface BrowserState {
   install: BrowserInstall;
   override: boolean; // LEEWAY_CHROME names the Chrome to run
   waiting: boolean; // a new tab waits for Chrome to download
-  choice: ChromeChoice | null; // which Chrome runs; null until the person picks
+  choice: ChromeChoice | null; // which Chrome runs; null until the person picks in Settings
   system: SystemChrome | null; // the Chrome installed on this computer
-  choosing: boolean; // the question which Chrome to use is showing
 }
 
 export const useBrowser = create<BrowserState>(() => ({
@@ -32,7 +31,6 @@ export const useBrowser = create<BrowserState>(() => ({
   waiting: false,
   choice: null,
   system: null,
-  choosing: false,
 }));
 const get = useBrowser.getState;
 const set = useBrowser.setState;
@@ -90,10 +88,6 @@ export function onBrowserEvent(ev: BrowserEvent) {
       last.delete(ev.tab);
       set((s) => ({ list: s.list.filter((t) => t.id !== ev.tab) }));
       break;
-    case "browser_choose":
-      // The agent's browser tool waits for the pick.
-      void askChrome();
-      break;
     case "browser_install": {
       const { kind: _, ...install } = ev;
       set({ install });
@@ -145,51 +139,23 @@ export function setBrowserInfo(info: BrowserInfo | undefined) {
 
 // ---- which Chrome --------------------------------------------------------------------------------------------------
 
-let answer: ((picked: boolean) => void)[] = [];
-
-/** Ask which Chrome the browser runs, once; true when the person picked one. Asked by the first tab, and by the
- * backend when the agent's browser tool is the first to need Chrome. */
-export function askChrome(): Promise<boolean> {
-  if (get().choice || get().override) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    answer.push(resolve);
-    set({ choosing: true });
-  });
-}
-
-function settle(picked: boolean) {
-  const waiting = answer;
-  answer = [];
-  set({ choosing: false });
-  waiting.forEach((r) => r(picked));
-}
-
-/** The person's pick: saved in config.json, where the backend reads it. */
-export async function pickChrome(choice: ChromeChoice) {
-  try {
-    setBrowserInfo(await invoke<BrowserInfo>("browser_chrome", { choice }));
-    settle(true);
-  } catch (e) {
-    toast(String(e), 6000);
-  }
-}
-
-export function dismissChrome() {
-  settle(false);
+/** The Chrome the browser runs: the person's pick in Settings, else this computer's when it can be used, else a
+ * download (as the backend decides). */
+export function chromeInUse(s: Pick<BrowserState, "choice" | "system">): ChromeChoice {
+  if (s.choice) return s.choice;
+  return s.system && !s.system.problem ? "system" : "download";
 }
 
 // ---- tabs ----------------------------------------------------------------------------------------------------------
 
-/** Opens a new tab for the open chat, at `url` if given. The first time, it asks which Chrome to use; until a
- * downloaded Chrome is here, a tab waits for it. */
+/** Opens a new tab for the open chat, at `url` if given. When the browser runs a downloaded Chrome that isn't here
+ * yet, a tab waits for it. */
 export async function openBrowser(url?: string): Promise<string | null> {
-  if (!get().owner || !get().project) {
+  const s = get();
+  if (!s.owner || !s.project) {
     toast("The browser works in project chats. Open a project's chat to use it.", 6000);
     return null;
   }
-  if (!(await askChrome())) return null;
-  const s = get();
-  if (!s.owner || !s.project) return null;
   const args = s.owner.startsWith("draft:") ? { key: s.owner, project: s.project, url } : { session: s.owner, url };
   try {
     const r = await invoke<{ tab: BrowserTab; error?: string }>("browser_open", args);
@@ -198,7 +164,7 @@ export async function openBrowser(url?: string): Promise<string | null> {
     opened?.(r.tab.id, true);
     return r.tab.id;
   } catch (e) {
-    if (get().install.state !== "ready" && !get().override) {
+    if (chromeInUse(get()) === "download" && get().install.state !== "ready" && !get().override) {
       set({ waiting: true });
       opened?.(WAITING_TAB, true);
       return WAITING_TAB;

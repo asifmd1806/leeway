@@ -6,10 +6,11 @@ import { Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { bytes } from "@/lib/format";
 import { ask } from "@/store/app";
-import { browserData, clearBrowserData, downloadChrome, useBrowser, type BrowserData } from "@/store/browser";
+import { browserData, chromeInUse, clearBrowserData, downloadChrome, useBrowser, type BrowserData } from "@/store/browser";
 import { toast } from "@/store/toast";
 import type { Form } from "./form";
 import { SegmentedField, Setting } from "./parts";
@@ -17,6 +18,7 @@ import { SegmentedField, Setting } from "./parts";
 export function BrowserPane() {
   const { watch, control } = useFormContext<Form>();
   const mode = watch("br_mode");
+  const inUse = useBrowser((s) => chromeInUse(s));
   const list = mode === "allow_all" ? "br_blocked" : "br_allowed";
   return (
     <div>
@@ -70,16 +72,24 @@ export function BrowserPane() {
       </Setting>
       <Setting label="Chrome">
         <div className="flex flex-wrap items-center gap-3">
-          <SegmentedField
+          {/* Until the person picks, the switch shows the Chrome the browser runs anyway, and saving sends no pick. */}
+          <Controller
+            control={control}
             name="br_chrome"
-            label="Chrome"
-            options={[
-              { value: "system", label: "This computer" },
-              { value: "download", label: "Download" },
-            ]}
+            render={({ field }) => (
+              <Segmented<"system" | "download">
+                label="Chrome"
+                value={field.value || inUse}
+                onChange={field.onChange}
+                options={[
+                  { value: "system", label: "This computer" },
+                  { value: "download", label: "Download" },
+                ]}
+              />
+            )}
           />
           <span className="flex-1" />
-          <ChromeStatus choice={watch("br_chrome")} />
+          <ChromeStatus choice={watch("br_chrome") || inUse} />
         </div>
       </Setting>
     </div>
@@ -176,7 +186,6 @@ function ChromeStatus({ choice }: { choice: string }) {
   const override = useBrowser((s) => s.override);
   const system = useBrowser((s) => s.system);
   if (override) return <span className="text-[12.5px] text-text-3">Set by LEEWAY_CHROME</span>;
-  if (!choice) return null;
   if (choice === "system") {
     // Missing or too old: a downloaded Chrome that's already here stands in.
     const found = !!system && !system.problem;

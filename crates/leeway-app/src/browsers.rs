@@ -18,8 +18,8 @@ pub fn connect(sink: &Sink) {
     global().set_sink(std::sync::Arc::new(move |v| s(v)));
 }
 
-/// Listen for the Chrome download and the question which Chrome to use, and, where the person picked the download,
-/// fetch it if it isn't here yet and look for a newer one once a day (the app and `leeway serve` call this once at
+/// Listen for the Chrome download and, where the browser runs the downloaded Chrome (see
+/// [`install::wants_download`]), fetch it if it isn't here yet and look for a newer one once a day (the app and `leeway serve` call this once at
 /// start).
 pub fn start(sink: &Sink) {
     let s = sink.clone();
@@ -169,8 +169,7 @@ pub fn forget_project(id: &str) {
     });
 }
 
-/// Where the browser's Chrome stands, for Settings > Browser and the question which Chrome to use: the choice
-/// (null until picked), the download, and the Chrome installed on this computer (null when there's none).
+/// Where the browser's Chrome stands, for Settings > Browser: the choice (null until picked), the download, and the Chrome installed on this computer (null when there's none).
 pub fn info() -> Value {
     json!({
         "choice": sites::current().chrome.map(|c| c.as_str()),
@@ -181,8 +180,8 @@ pub fn info() -> Value {
     })
 }
 
-/// The person picked which Chrome the browser runs (already saved in config.json): a browser call waiting on the
-/// answer goes on, and the download starts when they picked it.
+/// The person picked which Chrome the browser runs in Settings (already saved in config.json): the download starts
+/// when they picked it.
 pub fn picked(choice: sites::ChromeChoice) {
     install::picked(choice);
 }

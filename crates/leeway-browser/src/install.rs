@@ -1,11 +1,9 @@
 //! The browser's Chrome: the one installed on the computer, or Chrome for Testing (Stable channel) downloaded after
 //! Leeway is installed rather than shipped inside it, and kept up to date in the background. The person picks which
-//! the first time the browser is needed, and can change it in Settings > Browser > Chrome (`browser.chrome` in
-//! `~/.leeway/config.json`: `system` or `download`).
+//! in Settings > Browser > Chrome (`browser.chrome` in `~/.leeway/config.json`: `system` or `download`).
 //!
-//! - Until they pick, nothing is downloaded. The first tab or browser tool asks the window (a `browser_choose`
-//!   event) and waits up to two minutes for the answer. Where no window can be asked (the relay on an SSH host),
-//!   the browser takes the installed Chrome when it can, else the downloaded one, else downloads it.
+//! - Until they pick, the browser takes the installed Chrome when it can use it, else the downloaded one, and
+//!   downloads one only when the computer has no Chrome it can use. The relay on an SSH host does the same there.
 //! - With `system`, the installed Chrome is found as [`crate::system`] says. When it's missing or too old, a
 //!   downloaded Chrome that's already here is used instead; otherwise the browser says why and points to Settings.
 //! - The download lives in `~/.leeway/browsers/chrome/<version>/`, with `state.json` naming the current and
@@ -114,9 +112,6 @@ struct Shared {
     cv: Condvar,
     listener: Mutex<Option<crate::Sink>>,
     started: Mutex<bool>,
-    /// Woken when the person picks a Chrome.
-    picked: Mutex<()>,
-    picked_cv: Condvar,
 }
 
 fn shared() -> &'static Shared {
@@ -127,8 +122,6 @@ fn shared() -> &'static Shared {
         cv: Condvar::new(),
         listener: Mutex::new(None),
         started: Mutex::new(false),
-        picked: Mutex::new(()),
-        picked_cv: Condvar::new(),
     })
 }
 
@@ -164,26 +157,20 @@ fn set_status(s: Status) {
     }
 }
 
-/// Send each change of [`status`] to `on_change` as a `browser_install` event, and the question which Chrome to use
-/// as a `browser_choose` event. Only a program with a window to ask listens (the app and `leeway serve`).
+/// Send each change of [`status`] to `on_change` as a `browser_install` event (the app and `leeway serve` listen).
 pub fn listen(on_change: crate::Sink) {
     if let Ok(mut l) = shared().listener.lock() {
         *l = Some(on_change);
     }
 }
 
-/// Whether a window listens, so the person can be asked which Chrome to use.
-fn attended() -> bool {
-    shared().listener.lock().map(|l| l.is_some()).unwrap_or(false)
-}
-
-/// Whether the browser runs the downloaded Chrome: the person picked it, or nobody can be asked and the computer has
+/// Whether the browser runs the downloaded Chrome: the person picked it, or they haven't picked and the computer has
 /// no Chrome of its own that the browser can use.
 pub fn wants_download() -> bool {
     match crate::sites::current().chrome {
         Some(ChromeChoice::Download) => true,
         Some(ChromeChoice::System) => false,
-        None => !attended() && !crate::system::find().is_some_and(|c| c.usable()),
+        None => !crate::system::find().is_some_and(|c| c.usable()),
     }
 }
 
@@ -231,13 +218,9 @@ pub fn start() {
     });
 }
 
-/// The person picked which Chrome to use (and it is saved in config.json): a browser call waiting on the answer goes
-/// on, and picking the download starts it.
+/// The person picked which Chrome to use in Settings (and it is saved in config.json): picking the download starts it.
 pub fn picked(choice: ChromeChoice) {
     let sh = shared();
-    if let Ok(_g) = sh.picked.lock() {
-        sh.picked_cv.notify_all();
-    }
     if choice != ChromeChoice::Download {
         return;
     }
@@ -542,20 +525,16 @@ pub fn leeway_chrome() -> Option<PathBuf> {
     [st.current, st.previous].into_iter().flatten().map(|v| exe_in(&root().join(v), platform)).find(|p| p.exists())
 }
 
-/// The Chrome to start: `LEEWAY_CHROME`, else the one the person picked (asking them first when they haven't).
+/// The Chrome to start: `LEEWAY_CHROME`, else the one picked in Settings (see [`pick_chrome`]).
 pub fn chrome_to_use() -> std::result::Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("LEEWAY_CHROME").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    let mut choice = crate::sites::current().chrome;
-    if choice.is_none() && attended() {
-        choice = Some(ask_which(Duration::from_secs(120))?);
-    }
-    pick_chrome(choice, crate::system::find(), leeway_chrome(), &status())
+    pick_chrome(crate::sites::current().chrome, crate::system::find(), leeway_chrome(), &status())
 }
 
 /// The Chrome to start for `choice`, given the installed Chrome `system` and the downloaded one; None for `choice`
-/// means nobody could be asked. An error says why there's none, in words for the agent and the panel.
+/// means the person hasn't picked. An error says why there's none, in words for the agent and the panel.
 pub fn pick_chrome(choice: Option<ChromeChoice>, system: Option<crate::system::SystemChrome>, downloaded: Option<PathBuf>, status: &Status) -> std::result::Result<PathBuf, String> {
     let usable = system.as_ref().filter(|c| c.usable()).map(|c| c.path.clone());
     match choice {
@@ -577,26 +556,6 @@ fn not_downloaded(status: &Status) -> String {
         Status::Failed { message, .. } => format!("Chrome isn't ready: {message}"),
         Status::Unsupported => "There's no Chrome download for this computer.".into(),
         _ => "Chrome isn't downloaded yet. The person can start it with Download in Settings > Browser.".into(),
-    }
-}
-
-/// Ask the window which Chrome to use and wait up to `limit` for the person's pick.
-fn ask_which(limit: Duration) -> std::result::Result<ChromeChoice, String> {
-    let listener = shared().listener.lock().ok().and_then(|l| l.clone());
-    if let Some(l) = listener {
-        l(json!({"kind": "browser_choose"}));
-    }
-    let sh = shared();
-    let start = std::time::Instant::now();
-    loop {
-        if let Some(c) = crate::sites::current().chrome {
-            return Ok(c);
-        }
-        if start.elapsed() >= limit {
-            return Err("The person hasn't picked which Chrome the browser uses yet (the one on this computer, or a download). Try again once they have.".into());
-        }
-        let Ok(g) = sh.picked.lock() else { return Err("busy".into()) };
-        let _ = sh.picked_cv.wait_timeout(g, Duration::from_millis(500));
     }
 }
 
@@ -706,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn with_nobody_to_ask_the_installed_chrome_comes_first() {
+    fn until_one_is_picked_the_installed_chrome_comes_first() {
         std::env::set_var("LEEWAY_BROWSER_NO_DOWNLOAD", "1");
         assert_eq!(pick_chrome(None, found(None), Some("/l/chrome".into()), &Status::Missing), Ok("/usr/bin/google-chrome".into()));
         assert_eq!(pick_chrome(None, found(Some("old")), Some("/l/chrome".into()), &Status::Missing), Ok("/l/chrome".into()));

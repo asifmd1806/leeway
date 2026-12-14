@@ -1,6 +1,6 @@
-//! Which Chrome the browser runs, through the backend the windows share: nothing is picked on a new install, the
-//! pick is kept in config.json beside the site list, Settings can change it, and a window that never heard the pick
-//! doesn't undo it when it saves.
+//! Which Chrome the browser runs, through the backend the windows share: nothing is picked on a new install, Settings
+//! keeps the pick in config.json beside the site list, and a window that never heard the pick doesn't undo it when
+//! it saves.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
@@ -27,20 +27,19 @@ fn the_chrome_pick_lives_in_config_json() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("config.json"), r#"{"browser": {"sites": {"mode": "block_all", "allowed": ["docs.rs"]}}}"#).unwrap();
 
-    // Nothing picked yet: the window asks the first time the browser is needed.
+    // Nothing picked yet: the window learns what this computer has, to show the default in Settings.
     let b = backend();
     let info = b.call("get_app_info", json!({})).unwrap();
     assert_eq!(info["browser"]["choice"], Value::Null);
     assert!(info["browser"].get("system").is_some(), "{}", info["browser"]);
     assert!(info["settings"]["browser"].get("chrome").is_none());
 
-    // The answer to that question is saved, and the site list stays as it was.
-    let r = b.call("browser_chrome", json!({"choice": "system"})).unwrap();
-    assert_eq!(r["choice"], "system");
+    // Settings > Browser > Chrome saves the pick, and the site list stays as it was.
+    let info = b.call("save_settings", json!({"settings": {"browser": {"chrome": "system", "sites": {"mode": "block_all", "allowed": ["docs.rs"]}}}, "keys": {}})).unwrap();
+    assert_eq!(info["browser"]["choice"], "system");
     let c = config(&home);
     assert_eq!(c["browser"]["chrome"], "system");
     assert_eq!(c["browser"]["sites"]["allowed"], json!(["docs.rs"]));
-    assert!(b.call("browser_chrome", json!({"choice": "edge"})).is_err());
 
     // A Settings window opened before the pick sends no choice: the pick stays.
     b.call("save_settings", json!({"settings": {"browser": {"sites": {"mode": "allow_all"}, "javascript": false}}, "keys": {}})).unwrap();
@@ -48,7 +47,7 @@ fn the_chrome_pick_lives_in_config_json() {
     assert_eq!(c["browser"]["chrome"], "system");
     assert_eq!(c["browser"]["javascript"], false);
 
-    // Settings > Browser > Chrome changes it.
+    // And it can be changed.
     let info = b.call("save_settings", json!({"settings": {"browser": {"chrome": "download"}}, "keys": {}})).unwrap();
     assert_eq!(config(&home)["browser"]["chrome"], "download");
     assert_eq!(info["browser"]["choice"], "download");

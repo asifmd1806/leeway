@@ -1,5 +1,5 @@
-//! The Chrome already installed on this computer, for people who pick it over the download (Settings > Browser >
-//! Chrome, or the question the first time the browser is needed).
+//! The Chrome already installed on this computer: the browser runs it when the person picks it in Settings > Browser >
+//! Chrome, or by default when they haven't picked and it can be used.
 //!
 //! Leeway looks where each system puts Google Chrome and Chromium, takes the first it finds that it can run, and
 //! reads its version without starting a window. A Chrome older than [`MIN_MAJOR`], or Ubuntu's Snap Chromium (which

@@ -174,6 +174,18 @@ mod tests {
     }
 
     #[test]
+    fn every_profile_is_leeways_own_folder() {
+        // The person's own Chrome profile is never used, whichever Chrome runs: each profile lives under
+        // ~/.leeway/browsers/profiles and is passed as --user-data-dir.
+        let base = leeway_core::config::home().join("browsers").join("profiles");
+        for key in ["p-abc", "_shared", "../../.config/google-chrome", "Default"] {
+            let dir = profile_dir(key);
+            assert_eq!(dir.parent(), Some(base.as_path()), "{key}");
+            assert!(args(&dir, true, false).contains(&format!("--user-data-dir={}", dir.display())));
+        }
+    }
+
+    #[test]
     fn profile_folders_have_safe_names() {
         assert!(profile_dir("proj/../x").ends_with("proj____x"));
     }

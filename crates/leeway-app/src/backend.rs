@@ -1084,10 +1084,17 @@ impl Backend {
         // So does the browser's, where the browser reads it before every request a page makes.
         if let Some(b) = s.browser.take() {
             let mut c = read_home_config()?;
-            let v = leeway_browser::sites::Settings::from_json(&b).to_json();
+            let mut new = leeway_browser::sites::Settings::from_json(&b);
+            let before = leeway_browser::sites::Settings::from_json(c.get("browser").unwrap_or(&Value::Null)).chrome;
+            // A window that never heard the person's pick sends none: the pick stays.
+            new.chrome = new.chrome.or(before);
+            let v = new.to_json();
             if c.get("browser") != Some(&v) {
                 c.insert("browser".into(), v);
                 write_home_config(&c)?;
+            }
+            if let Some(choice) = new.chrome.filter(|c| Some(*c) != before) {
+                crate::browsers::picked(choice);
             }
         }
         s.save(&home()).map_err(err)?;
@@ -4648,8 +4655,8 @@ impl ScheduleRow {
 
 impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
-    /// Download the browser's Chrome if it isn't here yet, and keep it up to date (the app and `leeway serve` call this
-    /// once at start; see [`crate::browsers`]).
+    /// Let the browser ask which Chrome to use, and keep a downloaded Chrome up to date (the app and `leeway serve` call
+    /// this once at start; see [`crate::browsers`]).
     pub fn start_browser(&self) {
         crate::browsers::start(&self.sink);
     }

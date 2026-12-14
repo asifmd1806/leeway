@@ -169,6 +169,7 @@ export function WorkbenchPanel() {
   const { tabs, active } = usePanelTabs();
   const terms = useTerm((s) => s.list);
   useBrowser((s) => s.owner); // a project's chat has the browser
+  useBrowser((s) => s.enabled); // unless it is turned off in Settings > Browser
   const kinds = viewKinds(session);
   // A workbench's own panel reads its data again; a file's diff reads the repository again. (Changes has Refresh in
   // its own menu.)

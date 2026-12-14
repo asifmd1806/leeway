@@ -119,6 +119,11 @@ pub trait Tool: Send + Sync {
     fn reads_only(&self, _args: &Value) -> bool {
         false
     }
+    /// Whether the model is offered the tool now. Asked before each request, so a tool the person turned off (the
+    /// browser's, Settings > Browser) leaves running chats at their next request; a call to it is refused.
+    fn offered(&self) -> bool {
+        true
+    }
 }
 
 /// Why a tool call cannot run as given (arguments not an object, a required field missing), or None.

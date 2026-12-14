@@ -127,7 +127,7 @@ const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, wo
 // Browser, then its workbench's views.
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   const inProject = !!useApp.getState().projectId;
-  const browser = !!useBrowser.getState().owner;
+  const browser = !!useBrowser.getState().owner && useBrowser.getState().enabled;
   return [...appKinds.filter((k) => (inProject || k.view !== "schedules") && (browser || k.view !== "browser")), ...benchKinds(session)];
 }
 

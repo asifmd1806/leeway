@@ -164,10 +164,14 @@ pub fn listen(on_change: crate::Sink) {
     }
 }
 
-/// Whether the browser runs the downloaded Chrome: the person picked it, or they haven't picked and the computer has
-/// no Chrome of its own that the browser can use.
+/// Whether the browser runs the downloaded Chrome: it's on, and the person picked the download, or they haven't
+/// picked and the computer has no Chrome of its own that the browser can use.
 pub fn wants_download() -> bool {
-    match crate::sites::current().chrome {
+    let s = crate::sites::current();
+    if !s.enabled {
+        return false;
+    }
+    match s.chrome {
         Some(ChromeChoice::Download) => true,
         Some(ChromeChoice::System) => false,
         None => !crate::system::find().is_some_and(|c| c.usable()),
@@ -218,13 +222,14 @@ pub fn start() {
     });
 }
 
-/// The person picked which Chrome to use in Settings (and it is saved in config.json): picking the download starts it.
-pub fn picked(choice: ChromeChoice) {
+/// Settings > Browser changed (and is saved in config.json): when the browser now runs the download (Download was
+/// picked, or the browser was turned back on with no Chrome of its own here), it starts.
+pub fn settings_changed() {
     let sh = shared();
-    if choice != ChromeChoice::Download {
+    if !wants_download() {
         return;
     }
-    // A thread that slept while the installed Chrome was picked looks again at once; a new one starts looking.
+    // A thread that slept while the download wasn't wanted looks again at once; a new one starts looking.
     let running = sh.started.lock().map(|s| *s).unwrap_or(false);
     start();
     if running {
@@ -525,12 +530,20 @@ pub fn leeway_chrome() -> Option<PathBuf> {
     [st.current, st.previous].into_iter().flatten().map(|v| exe_in(&root().join(v), platform)).find(|p| p.exists())
 }
 
-/// The Chrome to start: `LEEWAY_CHROME`, else the one picked in Settings (see [`pick_chrome`]).
+/// What the browser says while the person has it turned off.
+pub const OFF: &str = "The browser is turned off (Settings > Browser).";
+
+/// The Chrome to start: `LEEWAY_CHROME`, else the one picked in Settings (see [`pick_chrome`]); none while the
+/// browser is turned off.
 pub fn chrome_to_use() -> std::result::Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("LEEWAY_CHROME").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    pick_chrome(crate::sites::current().chrome, crate::system::find(), leeway_chrome(), &status())
+    let s = crate::sites::current();
+    if !s.enabled {
+        return Err(OFF.into());
+    }
+    pick_chrome(s.chrome, crate::system::find(), leeway_chrome(), &status())
 }
 
 /// The Chrome to start for `choice`, given the installed Chrome `system` and the downloaded one; None for `choice`

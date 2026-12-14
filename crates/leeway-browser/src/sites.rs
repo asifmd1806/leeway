@@ -63,6 +63,9 @@ impl ChromeChoice {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    /// Whether the browser is on: off, the agent has no browser tools, the panel offers no browser tab, and no
+    /// Chrome is downloaded.
+    pub enabled: bool,
     pub mode: Mode,
     pub blocked: Vec<String>,
     pub allowed: Vec<String>,
@@ -77,7 +80,16 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mode: Mode::AllowAll, blocked: vec![], allowed: vec![], local_network: false, profiles: Profiles::Project, javascript: true, chrome: None }
+        Settings {
+            enabled: true,
+            mode: Mode::AllowAll,
+            blocked: vec![],
+            allowed: vec![],
+            local_network: false,
+            profiles: Profiles::Project,
+            javascript: true,
+            chrome: None,
+        }
     }
 }
 
@@ -91,6 +103,7 @@ impl Settings {
         let d = Settings::default();
         let sites = &v["sites"];
         Settings {
+            enabled: v["enabled"].as_bool().unwrap_or(d.enabled),
             mode: if sites["mode"] == "block_all" { Mode::BlockAll } else { Mode::AllowAll },
             blocked: strings(&sites["blocked"]),
             allowed: strings(&sites["allowed"]),
@@ -115,12 +128,25 @@ impl Settings {
         if let Some(c) = self.chrome {
             v["chrome"] = json!(c.as_str());
         }
+        if !self.enabled {
+            v["enabled"] = json!(false);
+        }
         v
     }
 }
 
-/// The browser settings as saved now (read again whenever `config.json` changes).
+/// The browser settings now. On an SSH host, Leeway's relay takes them from the app that connected to it (the home
+/// layer it holds in memory), all but which Chrome runs, which belongs to the host's own `config.json`.
 pub fn current() -> Settings {
+    let saved = saved();
+    match leeway_core::config::home_layer() {
+        Some(layer) => Settings { chrome: saved.chrome, ..Settings::from_json(&layer["browser"]) },
+        None => saved,
+    }
+}
+
+/// The browser settings in this computer's `config.json` (read again whenever it changes).
+fn saved() -> Settings {
     static CACHE: Mutex<Option<(Option<SystemTime>, Settings)>> = Mutex::new(None);
     let path = leeway_core::config::home().join("config.json");
     let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -379,7 +405,16 @@ mod tests {
 
     #[test]
     fn settings_round_trip_and_default() {
-        let s = Settings { mode: Mode::BlockAll, blocked: vec!["a.com".into()], allowed: vec!["b.com".into()], local_network: true, profiles: Profiles::Shared, javascript: false, chrome: Some(ChromeChoice::System) };
+        let s = Settings {
+            enabled: false,
+            mode: Mode::BlockAll,
+            blocked: vec!["a.com".into()],
+            allowed: vec!["b.com".into()],
+            local_network: true,
+            profiles: Profiles::Shared,
+            javascript: false,
+            chrome: Some(ChromeChoice::System),
+        };
         assert_eq!(Settings::from_json(&s.to_json()), s);
         assert_eq!(Settings::from_json(&Value::Null), Settings::default());
     }
@@ -392,5 +427,13 @@ mod tests {
         assert_eq!(Settings::from_json(&json!({"chrome": "system"})).chrome, Some(ChromeChoice::System));
         assert_eq!(Settings::from_json(&json!({"chrome": "edge"})).chrome, None);
         assert_eq!(Settings::from_json(&json!({"chrome": null})).chrome, None);
+    }
+
+    #[test]
+    fn the_browser_is_on_unless_turned_off() {
+        assert!(Settings::default().enabled);
+        assert!(Settings::default().to_json().get("enabled").is_none());
+        assert!(!Settings::from_json(&json!({"enabled": false})).enabled);
+        assert!(Settings::from_json(&json!({"enabled": "no"})).enabled);
     }
 }

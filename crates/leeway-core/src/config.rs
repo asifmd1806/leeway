@@ -284,6 +284,11 @@ pub fn set_home_layer(layer: Option<Value>) {
     }
 }
 
+/// The home `config.json` layer this process uses in place of the file, when one is set (see [`set_home_layer`]).
+pub fn home_layer() -> Option<Value> {
+    HOME_LAYER.read().ok().and_then(|l| l.clone())
+}
+
 /// The person's Leeway directory: `$LEEWAY_HOME`, else `~/.leeway`.
 pub fn home() -> PathBuf {
     if let Some(h) = std::env::var_os("LEEWAY_HOME") {

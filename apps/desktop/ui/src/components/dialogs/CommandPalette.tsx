@@ -100,7 +100,7 @@ function Item({ value, icon, onSelect, hint, children, keywords }: { value: stri
 function Palette({ close }: { close: () => void }) {
   const s = useApp();
   const terminals = useWb(hasTerminals);
-  const browser = useBrowser((b) => !!b.owner);
+  const browser = useBrowser((b) => !!b.owner && b.enabled);
   const run = (fn: () => unknown) => () => {
     close();
     void fn();

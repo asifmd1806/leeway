@@ -8,8 +8,37 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The tools for an agent session.
+/// The tools for an agent session. While the person has the browser turned off (Settings > Browser), they aren't
+/// offered to the model, running chats included, and a call to one is refused.
 pub fn tools() -> Vec<Arc<dyn Tool>> {
+    all().into_iter().map(|t| Arc::new(Gated(t)) as Arc<dyn Tool>).collect()
+}
+
+/// A browser tool that is there only while the browser is turned on.
+struct Gated(Arc<dyn Tool>);
+
+impl Tool for Gated {
+    fn spec(&self) -> ToolSpec {
+        self.0.spec()
+    }
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        if !crate::sites::current().enabled {
+            return Err(crate::install::OFF.into());
+        }
+        self.0.call(args, ctx)
+    }
+    fn runs_commands(&self) -> bool {
+        self.0.runs_commands()
+    }
+    fn reads_only(&self, args: &Value) -> bool {
+        self.0.reads_only(args)
+    }
+    fn offered(&self) -> bool {
+        crate::sites::current().enabled
+    }
+}
+
+fn all() -> Vec<Arc<dyn Tool>> {
     vec![
         Arc::new(Navigate),
         Arc::new(History("browser_back")),

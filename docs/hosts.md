@@ -203,8 +203,10 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   `LEEWAY_ASKPASS_HOST`, with `NumberOfPasswordPrompts=1` in place of `BatchMode`. `leeway_app::secrets` keeps the
   password in the keyring (feature `keyring`, on in the desktop app only) and answers `ssh`'s prompt
   (`askpass_if_asked`, first thing in each program's `main`), only when the prompt is that host's own.
-- `leeway relay` (`leeway_app::relay`): a backend spoken to as JSON lines on stdin and stdout. It says
-  `{"hello": {"protocol", "version", "home", "os", "arch"}}` first; then `{"id", "cmd", "args"}` in (any command of
+- `leeway relay` (`leeway_app::relay`): a backend spoken to as JSON lines on stdin and stdout. On Linux and macOS
+  the relay is a bridge to the host daemon below, which runs that backend; elsewhere it runs the backend itself. It
+  says `{"hello": {"protocol", "version", "home", "os", "arch", "daemon_id"}}` first (protocol 2; `daemon_id` is new
+  each time a daemon starts); then `{"id", "cmd", "args"}` in (any command of
   `Backend::call`, each on its own thread, plus `ping`), `{"id", "ok"}` or `{"id", "error"}` out, and the backend's
   events as `{"event": ...}`. When its input ends it answers what it was asked, then waits until no turn runs in
   it (`relay::drain`; a turn waiting for approval is answered no), with SIGHUP ignored and stdio pointed at
@@ -214,6 +216,16 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   process; a relay that starts removes other versions' folders that nothing uses and that haven't changed for ten
   minutes (`relay::Installed`). `tests/relay_drain.rs` covers a turn finishing after the input ends and a waiting
   turn being stopped.
+- `leeway hostd` (`leeway_app::hostd`): the host daemon, one per user and version, on the socket
+  `~/.leeway/run/hostd-VERSION.sock` (folder 0700, socket 0600; `/tmp/leeway-UID/` when that path is too long for a
+  socket), with a `flock` on `hostd-VERSION.lock` beside it so only one runs. `leeway relay` connects to it
+  (`hostd::bridge`), starting it in its own session (`setsid`, output to `~/.leeway/logs/hostd.log`) when none
+  answers, and copies lines both ways. Each connection's user id is checked (`SO_PEERCRED`, `getpeereid`) and any
+  other user's is closed before the hello. Several apps can be connected at once; each gets its own answers and
+  every event. For now it keeps the relay's lifetime: when the last app leaves it removes its socket, releases the
+  lock and ends after `relay::drain`, and a bridge that connects then starts a new one. `tests/hostd.rs` covers two
+  bridges sharing a daemon, another user's connection, a bridge starting the daemon and the folder's mode;
+  `tests/remote_sessions.rs` runs its host through a bridge and daemon.
 - `leeway_app::remote::Hosts`: a slot per host, each with its own thread: `install::check`, `install::download` when
   missing, `install::start(.., ["relay"])`, wait for the hello, then wait for the connection to end and try again
   (2 s doubling to 60 s; a run over a minute resets it). Untrusted keys, refused sign-ins, changed keys and failed

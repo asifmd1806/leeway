@@ -4,12 +4,14 @@
 //! The host is this test program run again as a relay (`serve_as_host`), with its own Leeway folder, so nothing needs
 //! SSH.
 
+#[cfg(not(unix))]
 use leeway_app::relay;
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
 use leeway_core::testing::{call, reply, ScriptedProvider};
 use serde_json::{json, Value};
+#[cfg(not(unix))]
 use std::io::{BufReader, Write};
 use std::path::Path;
 use std::process::Command;
@@ -69,16 +71,32 @@ fn serve_as_host() {
     ]);
     // The test runner has written "test serve_as_host ... " on the line: the relay's own lines start after it.
     println!();
-    let out = relay::output(Box::new(std::io::stdout()));
-    let events = out.clone();
-    let sink: Sink = Arc::new(move |v: Value| {
-        if let Ok(mut w) = events.lock() {
-            let _ = writeln!(w, "{}", json!({ "event": v }));
-            let _ = w.flush();
-        }
-    });
-    let backend = Arc::new(Backend::new(registry(script), plugins(), sink));
-    relay::serve_with(backend, Box::new(BufReader::new(std::io::stdin())), out);
+    // On Unix the app's connection reaches a host daemon through the relay's bridge, as `leeway relay` does.
+    #[cfg(unix)]
+    {
+        let hub = leeway_app::hostd::Hub::new();
+        let backend = Arc::new(Backend::new(registry(script), plugins(), hub.sink()));
+        let socket = std::path::PathBuf::from(std::env::var_os("LEEWAY_HOME").unwrap()).join("hostd.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        std::thread::spawn(move || leeway_app::hostd::accept(listener, hub, backend, me, || {}));
+        let no_start = || Err(std::io::Error::other("the daemon runs already"));
+        leeway_app::hostd::bridge(std::io::stdin(), std::io::stdout(), &socket, &no_start).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let out = relay::output(Box::new(std::io::stdout()));
+        let events = out.clone();
+        let sink: Sink = Arc::new(move |v: Value| {
+            if let Ok(mut w) = events.lock() {
+                let _ = writeln!(w, "{}", json!({ "event": v }));
+                let _ = w.flush();
+            }
+        });
+        let backend = Arc::new(Backend::new(registry(script), plugins(), sink));
+        relay::serve_with(backend, Box::new(BufReader::new(std::io::stdin())), out);
+    }
 }
 
 fn sessions_in(home: &Path) -> usize {

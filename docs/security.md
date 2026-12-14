@@ -100,6 +100,9 @@ versions in plain text are encrypted the first time Leeway starts.
 A key saved in Leeway wins over an environment variable of the same name; a provider or MCP server set up to read a
 variable reads the saved key first, then the environment. The app and CLI hand keys to the providers in memory and
 never put them in the environment, and the sandbox keeps commands away from these files and `vault.key`.
+On an SSH host, the app's connection reaches Leeway's host daemon through a socket in `~/.leeway/run/` that only
+your user can open; the daemon also checks that each connection comes from your user. Nothing listens on the network.
+
 `leeway logout` revokes the ChatGPT sign-in and `leeway mcp logout NAME` an MCP server's; each MCP token is sent only
 to the server it was issued for. The cloud providers keep nothing: they ask the cloud's own tools for short-lived
 credentials.

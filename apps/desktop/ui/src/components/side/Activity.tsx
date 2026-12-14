@@ -67,13 +67,14 @@ export function ActivityDrawer() {
     <>
       <AnimatePresence initial={false}>
         {open && (
+          // As tall as what it shows, up to the chat's height; past that (or past its width) it scrolls inside.
           <motion.aside
             key="activity"
             aria-label="Activity"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            className="absolute inset-y-0 right-0 z-20 flex w-[360px] max-w-full flex-col border-l border-border bg-side shadow-[0_0_24px_var(--backdrop)]"
+            className="absolute right-0 top-0 z-20 flex max-h-full w-[360px] max-w-full flex-col rounded-bl-lg border-b border-l border-border bg-side shadow-[0_0_24px_var(--backdrop)]"
             style={width ? { width } : undefined}
           >
             <ResizeHandle panel="activity" edge="left" label="Resize the activity" />
@@ -87,7 +88,7 @@ export function ActivityDrawer() {
                 </Button>
               </Tip>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto text-[13px]">
+            <div className="min-h-0 shrink overflow-auto text-[13px]">
               <Report open={setFile} />
             </div>
           </motion.aside>

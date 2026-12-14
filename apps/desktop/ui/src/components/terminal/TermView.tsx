@@ -43,6 +43,7 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
     // terminal's character set.
     const charset = new Charset();
     charset.use(charsetFor(t));
+    // A host's terminal fills itself again when its connection came back without all it printed meanwhile.
     let have = -1;
     const queue: Chunk[] = [];
     const write = (c: Chunk) => {
@@ -51,16 +52,22 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
       term.write(charset.read(start < have ? c.data.subarray(have - start) : c.data));
       have = c.end;
     };
-    const detach = attach(t.id, (c) => (have < 0 ? queue.push(c) : write(c)));
-    void invoke<{ data: string; end: number }>("terminal_buffer", { id: t.id })
-      .then((b) => {
-        term.write(charset.read(decode(b.data)));
-        have = b.end;
-      })
-      .catch(() => {
-        have = 0;
-      })
-      .finally(() => queue.splice(0).forEach(write));
+    const fill = (again: boolean) => {
+      const was = have;
+      have = -1;
+      void invoke<{ data: string; end: number }>("terminal_buffer", { id: t.id })
+        .then((b) => {
+          if (again) term.reset();
+          term.write(charset.read(decode(b.data)));
+          have = b.end;
+        })
+        .catch(() => {
+          have = again ? was : 0;
+        })
+        .finally(() => queue.splice(0).forEach(write));
+    };
+    const detach = attach(t.id, (c) => (have < 0 ? queue.push(c) : write(c)), () => fill(true));
+    fill(false);
 
     // The side panel's keys belong to the window (lib/shortcuts.ts: Ctrl+` terminals, Ctrl+Shift+E files,
     // Ctrl+Shift+B browser). Copying is each system's own: Cmd+C on a Mac (the

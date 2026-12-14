@@ -1,5 +1,6 @@
-//! A host's chats keep running when the app's connection drops: a turn goes on with its command, a turn that waits
-//! for a yes keeps waiting, and when the app connects again it gets what it missed and can answer.
+//! A host's chats and terminals keep running when the app's connection drops: a turn goes on with its command, a turn
+//! that waits for a yes keeps waiting, a terminal's shell goes on, and when the app connects again it gets what it
+//! missed and can answer and type. An app that starts later finds the host's terminals.
 //!
 //! The host is this test program run again: once as the host daemon (`daemon_for_test`), with its own Leeway folder,
 //! and once per connection as the relay's bridge to it (`bridge_for_test`), so a dropped connection is a bridge that
@@ -11,11 +12,14 @@ use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
 use leeway_core::testing::{call, reply, ScriptedProvider};
+use base64::Engine as _;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 fn registry(script: ScriptedProvider) -> BaseRegistry {
     Arc::new(move |config, cwd, _| {
@@ -159,4 +163,52 @@ fn a_hosts_chat_runs_on_through_a_dropped_connection() {
     eventually("the command after the yes", || work.join("asked.txt").exists());
     eventually("the second turn's end", || count("turn_end") == 2);
     assert!(said("Ran after the yes."));
+
+    // A terminal in the project runs on the host.
+    let term = backend.terminal_open(Some(project["id"].as_str().unwrap()), 80, 24, None, Some("utf-8")).unwrap();
+    assert!(term.remote && term.project.as_deref() == project["id"].as_str());
+    let printed = |seen: &Arc<Mutex<Vec<Value>>>, id: u64| -> String {
+        let bytes: Vec<u8> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "terminal_output" && e["terminal"] == id)
+            .flat_map(|e| B64.decode(e["data"].as_str().unwrap()).unwrap())
+            .collect();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    backend.terminal_write(term.id, "echo one-$((40+2))\n", None).unwrap();
+    eventually("the terminal's output", || printed(&seen, term.id).contains("one-42"));
+
+    // The connection drops while a command runs in it: the shell goes on, and what it printed comes after.
+    let done = work.join("term.txt");
+    backend.terminal_write(term.id, &format!("sleep 1 && echo two-$((40+3)) && touch {}\n", done.display()), None).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    hosts.relay("testbox").unwrap().stop();
+    eventually("the connection to close", || hosts.relay("testbox").is_none());
+    eventually("the shell to go on with no app", || done.exists());
+    hosts.adopt("testbox", bridge()).unwrap();
+    eventually("what the terminal printed meanwhile", || printed(&seen, term.id).contains("two-43"));
+    let listed = backend.terminal_list().unwrap();
+    assert_eq!(listed.iter().filter(|t| t.id == term.id && t.remote).count(), 1, "{listed:?}");
+    let buf = backend.terminal_buffer(term.id).unwrap();
+    assert!(String::from_utf8_lossy(&B64.decode(buf.data).unwrap()).contains("two-43"));
+    backend.terminal_write(term.id, "echo three-$((40+4))\n", None).unwrap();
+    eventually("typing after the drop", || printed(&seen, term.id).contains("three-44"));
+
+    // Another app (this computer after a restart) finds the terminal and can type in it.
+    let seen2 = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let s2 = seen2.clone();
+    let other = Backend::new(registry(ScriptedProvider::new(vec![])), plugins(), Arc::new(move |v: Value| s2.lock().unwrap().push(v)));
+    other.remote_hosts().adopt("testbox", bridge()).unwrap();
+    let found = other.terminal_list().unwrap();
+    let mine = found.iter().find(|t| t.remote).expect("the host's terminal is listed");
+    assert_eq!(mine.project.as_deref(), project["id"].as_str());
+    other.terminal_write(mine.id, "echo four-$((40+5))\n", None).unwrap();
+    eventually("output in the other app", || printed(&seen2, mine.id).contains("four-45"));
+    other.remote_hosts().stop("testbox");
+
+    // Closing it ends the shell there.
+    backend.terminal_close(term.id).unwrap();
+    assert!(!backend.terminal_list().unwrap().iter().any(|t| t.id == term.id));
 }

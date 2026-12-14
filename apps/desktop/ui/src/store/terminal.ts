@@ -6,6 +6,10 @@
 // Output arrives as `terminal_output` events. A mounted view registers a sink for its terminal; until its buffer has
 // arrived the sink queues events, then drops the bytes the buffer already holds (each event says, in `end`, how many
 // bytes the terminal had printed through it).
+//
+// A project kept on an SSH host runs its terminals on the host, where they keep running while the connection is down.
+// When the host connects again without sending everything missed, `terminals_reload` lists the terminals again and
+// each view refills itself from its buffer.
 
 import { create } from "zustand";
 import { charsetFor } from "../components/terminal/look";
@@ -26,12 +30,15 @@ const set = useTerm.setState;
 
 export type Chunk = { data: Uint8Array; end: number };
 const sinks = new Map<number, (c: Chunk) => void>();
+const refills = new Map<number, () => void>();
 
-/** A view's way in for its terminal's output; returns the way out. */
-export function attach(id: number, sink: (c: Chunk) => void) {
+/** A view's way in for its terminal's output, and its way to fill itself again from the buffer; returns the way out. */
+export function attach(id: number, sink: (c: Chunk) => void, refill: () => void) {
   sinks.set(id, sink);
+  refills.set(id, refill);
   return () => {
     if (sinks.get(id) === sink) sinks.delete(id);
+    if (refills.get(id) === refill) refills.delete(id);
   };
 }
 
@@ -43,6 +50,10 @@ export function decode(b64: string): Uint8Array {
 }
 
 export function onTerminalEvent(ev: TerminalEvent) {
+  if (ev.kind === "terminals_reload") {
+    void loadTerminals().then(() => refills.forEach((refill) => refill()));
+    return;
+  }
   if (ev.kind === "terminal_output") {
     sinks.get(ev.terminal)?.({ data: decode(ev.data), end: ev.end });
   } else {

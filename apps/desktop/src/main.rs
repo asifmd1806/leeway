@@ -622,10 +622,11 @@ async fn mcp_logout(backend: State<'_, Backend>, server: String) -> Res<Vec<McpS
     backend.mcp_logout(&server)
 }
 
-/// Open a terminal: in a project's working folder (over SSH when the project is on another computer), else in the open
-/// session's folder. Its output arrives as `terminal_output` events.
+/// Open a terminal: in a project's working folder (on its host when the project is on another computer), else in the
+/// open session's folder. Its output arrives as `terminal_output` events. The terminal commands run off the main
+/// thread, since a host's terminals are reached over the network.
 #[tauri::command(rename_all = "snake_case")]
-fn terminal_open(
+async fn terminal_open(
     backend: State<'_, Backend>,
     project: Option<String>,
     cols: Option<u16>,
@@ -637,28 +638,28 @@ fn terminal_open(
 }
 
 #[tauri::command]
-fn terminal_write(backend: State<'_, Backend>, id: u64, data: String, charset: Option<String>) -> Res<()> {
+async fn terminal_write(backend: State<'_, Backend>, id: u64, data: String, charset: Option<String>) -> Res<()> {
     backend.terminal_write(id, &data, charset.as_deref())
 }
 
 #[tauri::command]
-fn terminal_resize(backend: State<'_, Backend>, id: u64, cols: u16, rows: u16) -> Res<()> {
+async fn terminal_resize(backend: State<'_, Backend>, id: u64, cols: u16, rows: u16) -> Res<()> {
     backend.terminal_resize(id, cols, rows)
 }
 
 #[tauri::command]
-fn terminal_close(backend: State<'_, Backend>, id: u64) -> Res<()> {
+async fn terminal_close(backend: State<'_, Backend>, id: u64) -> Res<()> {
     backend.terminal_close(id)
 }
 
 #[tauri::command]
-fn terminal_list(backend: State<'_, Backend>) -> Res<Vec<TerminalInfo>> {
+async fn terminal_list(backend: State<'_, Backend>) -> Res<Vec<TerminalInfo>> {
     backend.terminal_list()
 }
 
 /// A terminal's recent output, for a window that shows it again.
 #[tauri::command]
-fn terminal_buffer(backend: State<'_, Backend>, id: u64) -> Res<Buffer> {
+async fn terminal_buffer(backend: State<'_, Backend>, id: u64) -> Res<Buffer> {
     backend.terminal_buffer(id)
 }
 

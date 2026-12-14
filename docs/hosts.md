@@ -30,7 +30,9 @@ keeps any it already has). In `projects.json` and the API a folder on another co
 What works on such a project today:
 
 - **Terminals** run on that computer, in that folder: the project page's **Terminal** button, the terminal button in
-  the title bar while the project's page is open, or **Terminal in NAME** in Ctrl+K.
+  the title bar while the project's page is open, or **Terminal in NAME** in Ctrl+K. They run in Leeway's program
+  there (on Linux and macOS, the host daemon below), so a shell keeps running when the connection drops or you quit
+  the app, and shows again, with what it printed meanwhile, once the host connects.
 - **Sessions** run there. A new chat in the project starts on that computer, through the relay: the agent, its
   commands, the sandbox and the session's transcript are all that computer's, under its `~/.leeway`. Nothing of the
   chat is kept on this computer; the app keeps only the project. The model and its key, the permission mode, the
@@ -92,12 +94,10 @@ later as an optional feature). So everything you have set up for `ssh` applies: 
 aliases, keys, the SSH agent, `ProxyJump`, known hosts. Apart from passwords saved in Settings > SSH hosts (above),
 Leeway never asks for, sees or stores a password:
 
-- A **terminal** is interactive, so if `ssh` needs a password or a key's passphrase, it asks in the terminal, and you
-  type it there, as you would in any terminal.
 - **Commands** that features run in the background (listing a folder, reading a file, `git diff`) use
-  `BatchMode=yes`: they fail rather than wait for a password. Use a key (with the agent) for those, or open a
-  terminal first: on macOS and Linux, Leeway shares connections (`ControlMaster`, sockets in `~/.leeway/ssh`, kept
-  for five minutes after the last use), so commands reuse the terminal's signed-in connection.
+  `BatchMode=yes`: they fail rather than wait for a password. Use a key (with the agent) for those. On macOS and
+  Linux, Leeway shares connections (`ControlMaster`, sockets in `~/.leeway/ssh`, kept for five minutes after the
+  last use), so commands reuse a signed-in connection.
 
 The other computer needs a POSIX shell (`sh`); your login shell there can be bash, zsh or another POSIX-like shell. A
 terminal there starts your login shell (`$SHELL -l`) in the project's folder, or in your home folder, with a line
@@ -127,8 +127,8 @@ half-finished install is never used. The other computer needs `tar` and `sha256s
 computer when you quit the app or the connection drops. A turn goes on with its commands and tool calls, and a turn
 that waits for your yes keeps waiting until you connect again and answer. **Upgrades don't cut running work** either:
 when you update the app, the new version is installed beside the old one and new sessions go to it, while the old one
-finishes every turn it is running and ends once nobody is connected to it. Terminals are different for now: they end
-with the connection, as any `ssh` session does.
+finishes every turn it is running and ends once nobody is connected to it. Terminals there keep running the same
+way, until you close them.
 
 ```text
 leeway remote build-box --check        # what is it, and is this version there?
@@ -198,6 +198,16 @@ commands are `terminal_open {project?, cols, rows}`, `terminal_write {id, data}`
 `terminal_close {id}`, `terminal_list` and `terminal_buffer {id}`, the same in the desktop app (Tauri commands) and
 the web app (`POST /api/<command>`, events on `/api/events`).
 
+A project on an SSH host opens its terminals in the host's backend (`backend/host_terminals.rs`): `terminal_open`
+goes to the relay with the host's copy of the project, and the shell is a local PTY there, owned by the host daemon,
+so it outlives the connection (16 per host). The window knows such a terminal by an id from this computer's count
+(`terminals::HostTerms` keeps which host and which host id it is); the other commands and the host's
+`terminal_output`/`terminal_exit` events are translated both ways. `terminal_list` adds each connected host's
+terminals of this computer's projects, giving an id to any it didn't know (opened before the app started, or by
+another computer). When a host connects and its daemon didn't send everything missed (or is a new daemon, which has
+none of the old terminals), the window gets `{"kind": "terminals_reload"}`: it lists the terminals again and each
+view refills itself from `terminal_buffer`. A daemon of an old version ends only once no shell runs in it.
+
 ### SSH hosts and the relay
 
 - `leeway_host::hosts`: `~/.leeway/hosts.json` (`HostsFile`, `HostEntry`, `HostRow`), and the `~/.leeway/ssh/config`
@@ -232,11 +242,11 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   answer says `replayed: false` and the app reads the open session again (`reload_session`) when the daemon is the
   same one. The app (`remote::Hosts`) keeps the last number it got per host, skips any it has already had, and
   attaches after each connect. The daemon doesn't end when the apps leave: turns go on and approvals wait. It ends
-  only when a newer version has been installed (`~/.leeway/bin/current`), no app is connected and no turn runs,
-  checked every 30 s; then it removes its socket and releases the lock. `tests/hostd.rs` covers two bridges sharing
+  only when a newer version has been installed (`~/.leeway/bin/current`), no app is connected and no turn or
+  terminal shell runs, checked every 30 s; then it removes its socket and releases the lock. `tests/hostd.rs` covers two bridges sharing
   a daemon that stays after both, replay after a gap, a gap too long to replay, another user's connection, a bridge
-  starting the daemon and the folder's mode; `tests/host_reconnect.rs` drops the connection during a running turn
-  and during an approval and connects again; `tests/remote_sessions.rs` runs its host through a bridge and daemon.
+  starting the daemon and the folder's mode; `tests/host_reconnect.rs` drops the connection during a running turn,
+  during an approval and while a terminal's command runs, connects again, and finds the terminal from a second app; `tests/remote_sessions.rs` runs its host through a bridge and daemon.
 - `leeway_app::remote::Hosts`: a slot per host, each with its own thread: `install::check`, `install::download` when
   missing, `install::start(.., ["relay"])`, wait for the hello, then wait for the connection to end and try again
   (2 s doubling to 60 s; a run over a minute resets it). Untrusted keys, refused sign-ins, changed keys and failed

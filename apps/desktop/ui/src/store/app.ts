@@ -457,7 +457,7 @@ const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", 
 // ---- events from the session thread --------------------------------------------------------------------------------
 
 export function onEvent(ev: BackendEvent) {
-  if (ev.kind === "terminal_output" || ev.kind === "terminal_exit") return onTerminalEvent(ev);
+  if (ev.kind === "terminal_output" || ev.kind === "terminal_exit" || ev.kind === "terminals_reload") return onTerminalEvent(ev);
   if (ev.kind === "browser_tab" || ev.kind === "browser_closed" || ev.kind === "browser_frame" || ev.kind === "browser_download" || ev.kind === "browser_install") return onBrowserEvent(ev);
   if (ev.kind === "account") {
     const info = get().info;

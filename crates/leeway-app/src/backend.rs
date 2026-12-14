@@ -34,6 +34,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) mod on_host;
+mod host_terminals;
 mod host_bots;
 mod project_page;
 
@@ -623,6 +624,8 @@ pub struct Backend {
     bookmarks: Mutex<()>,
     /// The window's terminals (see [`crate::terminals`]).
     terminals: crate::terminals::Terminals,
+    /// The window's terminals that run on SSH hosts (see [`crate::terminals::HostTerms`]).
+    host_terms: Arc<crate::terminals::HostTerms>,
     /// The last walk of each folder (by its label) for the @ menu, so typing after @ doesn't walk a big repo on
     /// every key: when it was made and the files found.
     walks: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
@@ -866,6 +869,7 @@ impl Backend {
             projects: Mutex::new(()),
             bookmarks: Mutex::new(()),
             terminals: crate::terminals::Terminals::new(sink.clone()),
+            host_terms: Arc::default(),
             walks: Mutex::new(HashMap::new()),
             media: Default::default(),
             scheduler: std::sync::OnceLock::new(),
@@ -875,13 +879,30 @@ impl Backend {
         };
         // A host's session events reach the window with the host's worker and project ids made the window's.
         {
-            let (on_host, sink) = (backend.on_host.clone(), backend.sink.clone());
+            let (on_host, sink, terms) = (backend.on_host.clone(), backend.sink.clone(), backend.host_terms.clone());
             backend.hosts.on_event(move |key, mut ev| {
-                // The connection came back to the same daemon, which no longer had every event the window missed: the
-                // window reads the open session again, when it is that host's.
-                if ev.get("kind").and_then(Value::as_str) == Some("reattached") {
-                    if on_host.open().is_some_and(|(k, _)| k == key) {
+                let kind = ev.get("kind").and_then(Value::as_str).unwrap_or_default();
+                // The host connected. Unless it is the same daemon and it sent every event the window missed, the
+                // window lists the host's terminals again and refills them; a daemon that started again has none of
+                // the terminals the window knew. When it is the same daemon but events were lost, the window also
+                // reads the open session again, when it is that host's.
+                if kind == "reattached" {
+                    let same = ev["same"].as_bool().unwrap_or(false);
+                    let replayed = ev["replayed"].as_bool().unwrap_or(false);
+                    if !same {
+                        terms.keep_only(key, &[]);
+                    }
+                    if !(same && replayed) {
+                        sink(json!({"kind": "terminals_reload"}));
+                    }
+                    if same && !replayed && on_host.open().is_some_and(|(k, _)| k == key) {
                         sink(json!({"kind": "reload_session"}));
+                    }
+                    return;
+                }
+                if kind == "terminal_output" || kind == "terminal_exit" {
+                    if let Some(ev) = terms.localize(key, ev) {
+                        sink(ev);
                     }
                     return;
                 }
@@ -3877,6 +3898,9 @@ impl Backend {
     /// Settings > Appearance > Terminal say how many lines it keeps (`scrollback`, 10,000 when unset) and its
     /// character set; a terminal in UTF-8 gets a UTF-8 locale when the app has none.
     pub fn terminal_open(&self, project: Option<&str>, cols: u16, rows: u16, scrollback: Option<u32>, charset: Option<&str>) -> Res<TerminalInfo> {
+        if let Some(p) = self.project_on_host(project)? {
+            return self.host_terminal_open(&p, json!({"cols": cols, "rows": rows, "scrollback": scrollback, "charset": charset}));
+        }
         let (place, title, project) = self.terminal_place(project)?;
         let utf8 = charset.is_none_or(|c| c.trim().eq_ignore_ascii_case("utf-8"));
         let shell = Shell { locale: utf8.then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
@@ -3886,23 +3910,47 @@ impl Backend {
 
     /// Type into a terminal; `charset` is the terminal's character set (Settings > Appearance > Terminal).
     pub fn terminal_write(&self, id: u64, data: &str, charset: Option<&str>) -> Res<()> {
+        if let Some(r) = self.host_terminal_call(id, "terminal_write", json!({"data": data, "charset": charset})) {
+            return r.map(drop);
+        }
         self.terminals.write(id, data, charset)
     }
 
     pub fn terminal_resize(&self, id: u64, cols: u16, rows: u16) -> Res<()> {
+        if let Some(r) = self.host_terminal_call(id, "terminal_resize", json!({"cols": cols, "rows": rows})) {
+            return r.map(drop);
+        }
         self.terminals.resize(id, Size { cols, rows })
     }
 
+    /// Close a terminal; one on a host ends there, so it can be closed only while the host is connected.
     pub fn terminal_close(&self, id: u64) -> Res<()> {
+        if let Some(r) = self.host_terminal_call(id, "terminal_close", json!({})) {
+            r?;
+            self.host_terms.remove(id);
+            return Ok(());
+        }
         self.terminals.close(id)
     }
 
+    /// This computer's terminals and those of connected hosts, oldest first.
     pub fn terminal_list(&self) -> Res<Vec<TerminalInfo>> {
-        self.terminals.list()
+        let mut list = self.terminals.list()?;
+        list.extend(self.host_terminals());
+        list.sort_by_key(|t| t.id);
+        Ok(list)
     }
 
     pub fn terminal_buffer(&self, id: u64) -> Res<Buffer> {
+        if let Some(r) = self.host_terminal_call(id, "terminal_buffer", json!({})) {
+            return serde_json::from_value(r?).map_err(err);
+        }
         self.terminals.buffer(id)
+    }
+
+    /// How many shells still run in this backend's terminals.
+    pub fn terminals_running_here(&self) -> usize {
+        self.terminals.running()
     }
 
     /// The SSH hosts' connections, for tests that start a relay without SSH ([`crate::remote::Hosts::adopt`]).

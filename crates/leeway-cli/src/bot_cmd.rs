@@ -75,7 +75,6 @@ pub fn run(action: &BotCmd) -> anyhow::Result<i32> {
                 workdir,
                 workbench: workbench.clone(),
                 model: model.clone(),
-                keep_running: false,
             };
             let (p, _) = bot::create(&mut store, draft)?;
             store.save(&path)?;

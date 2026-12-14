@@ -7,7 +7,6 @@ import { PicturePicker } from "@/components/bots/PicturePicker";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormSelect } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { useKept } from "@/lib/kept";
@@ -19,9 +18,8 @@ import { toast } from "@/store/toast";
 import { hostState, pickFolder, Steps } from "./ProjectDialog";
 
 // New bot, in three steps: the bot (its name, picture and what it's for), where it runs (this computer or an SSH host
-// from Settings > SSH hosts, its home folder there, ~/leeway-bots/NAME unless another is chosen, and, on a host,
-// whether it keeps running while this computer is off), then the one workbench its chats get and the model they start
-// on. The computer and workbench stay as picked.
+// from Settings > SSH hosts, and its home folder there, ~/leeway-bots/NAME unless another is chosen), then the one
+// workbench its chats get and the model they start on. The computer and workbench stay as picked.
 
 const schema = z.object({
   name: z.string().trim().min(1, "Give the bot a name."),
@@ -29,14 +27,13 @@ const schema = z.object({
   purpose: z.string().trim().min(1, "Say what the bot is for."),
   computer: z.string(),
   workdir: z.string(),
-  keep: z.boolean(),
   workbench: z.string(),
   model: z.string(),
 });
 type Form = z.infer<typeof schema>;
 
 const STEPS = ["Bot", "Location", "Details"] as const;
-const STEP_FIELDS: (keyof Form)[][] = [["name", "picture", "purpose"], ["computer", "workdir", "keep"], ["workbench", "model"]];
+const STEP_FIELDS: (keyof Form)[][] = [["name", "picture", "purpose"], ["computer", "workdir"], ["workbench", "model"]];
 const LAST = STEPS.length - 1;
 
 // The home folder a bot gets when none is chosen, as the backend makes it.
@@ -84,7 +81,7 @@ export function BotDialog() {
 function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) => void; onDone: () => void }) {
   const form = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", picture: { kind: "letter", tone: 0 }, purpose: "", computer: "", workdir: "", keep: false, workbench: "", model: "" },
+    defaultValues: { name: "", picture: { kind: "letter", tone: 0 }, purpose: "", computer: "", workdir: "", workbench: "", model: "" },
   });
   const { register, handleSubmit, formState, watch, setValue, getValues } = form;
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +96,6 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
         purpose: f.purpose,
         picture: f.picture,
         workdir: f.computer ? { kind: "ssh", host: f.computer, path: dir } : dir ? { kind: "local", path: dir } : null,
-        keep_running: !!f.computer && f.keep,
         workbench: f.workbench || null,
         model: f.model || null,
       });
@@ -176,12 +172,6 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
               </Tip>
             </div>
           </div>
-          {watch("computer") && (
-            <label className="flex items-center gap-2.5">
-              <Switch on={watch("keep")} onChange={() => setValue("keep", !getValues("keep"))} label="Keep running when this computer is off" tip="" />
-              <span>Keep running when this computer is off</span>
-            </label>
-          )}
         </>
       )}
       {step === 2 && (
@@ -208,7 +198,6 @@ function Computers({ form }: { form: UseFormReturn<Form> }) {
     form.setValue("computer", c);
     // The folder typed was for the other computer.
     form.setValue("workdir", "");
-    if (!c) form.setValue("keep", false);
   };
   const rows = [{ name: "", state: "" }, ...(list?.hosts || []).map((h) => ({ name: h.name, state: hostState(h.status) }))];
   return (

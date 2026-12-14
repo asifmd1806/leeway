@@ -366,8 +366,6 @@ pub struct BotRow {
     pub permissions: bot::Permissions,
     /// Paused: its routines don't run.
     pub paused: bool,
-    /// On an SSH host: its routines run there while this computer is off.
-    pub keep_running: bool,
     /// The primary bot, the one the person talks to for all of them.
     pub primary: bool,
 }
@@ -1274,10 +1272,6 @@ impl Backend {
             if Schedules::update(&sched::default_path(), |all| Ok(all.remove_bot(&p.id))).unwrap_or(0) > 0 {
                 (self.sink)(json!({"kind": "schedules"}));
             }
-            // On a host, the copies of its routines this host ran by itself go too.
-            if crate::kept::path().exists() {
-                let _ = Schedules::update(&crate::kept::path(), |all| Ok(all.remove_bot(&p.id)));
-            }
         }
         crate::browsers::forget_project(id);
         Ok(())
@@ -1298,7 +1292,6 @@ impl Backend {
                     dismissed: b.dismissed,
                     permissions: b.permissions,
                     paused: b.paused,
-                    keep_running: b.keep_running,
                     primary: b.primary,
                 }
             })
@@ -4956,20 +4949,12 @@ impl Backend {
             "run_now" => changed(Ok(json!({"run": self.scheduler().run_now(&key()?).map_err(e)?}))),
             "stop" => {
                 let run = args.get("run").and_then(Value::as_str).ok_or("stop needs run")?;
-                // A run its host runs by itself (a kept routine's) is stopped there.
-                if let Some((host, schedule, run)) = self.kept_run(&path, &key()?, run) {
-                    self.kept_call(&host, "kept_stop", json!({"schedule": schedule, "run": run}))?;
-                    return changed(Ok(json!({})));
-                }
                 self.scheduler().stop(&key()?, run).map_err(e)?;
                 changed(Ok(json!({})))
             }
             "answer" => {
                 let run = args.get("run").and_then(Value::as_str).ok_or("answer needs run")?;
                 let allow = args.get("allow").and_then(Value::as_bool).ok_or("answer needs allow")?;
-                if let Some((host, schedule, id)) = self.kept_run(&path, &key()?, run) {
-                    self.kept_call(&host, "kept_answer", json!({"schedule": schedule, "run": id, "allow": allow}))?;
-                }
                 crate::scheduler::answer(&path, &key()?, run, allow).map_err(e)?;
                 changed(Ok(json!({})))
             }

@@ -44,6 +44,10 @@ use std::time::Duration;
 
 /// How many runs a schedule remembers (the sessions themselves stay until deleted).
 pub const KEEP_RUNS: usize = 100;
+
+/// The runner older versions gave a run copied from a host that ran a bot's routines by itself: `host:KEY`.
+const HOST_RUNNER: &str = "host:";
+
 /// The shortest interval between runs.
 pub const MIN_INTERVAL_MINUTES: u32 = 5;
 /// A routine pauses after this many failed runs in a row.
@@ -729,14 +733,18 @@ impl Schedules {
         let mut n = 0;
         for s in &mut self.schedules {
             for r in &mut s.runs {
-                // A run copied from a host is the host's to settle (see `crate::kept`).
-                let host = r.runner.as_deref().is_some_and(|id| id.starts_with(crate::kept::HOST_RUNNER));
-                if r.status == "running" && !host && !r.runner.as_ref().is_some_and(|id| live.contains(id)) && at - r.started > RUNNER_STALE_S {
+                if r.status == "running" && !r.runner.as_ref().is_some_and(|id| live.contains(id)) && at - r.started > RUNNER_STALE_S {
+                    // A run an older version copied from a host that ran the bot's routines by itself.
+                    let host = r.runner.as_deref().is_some_and(|id| id.starts_with(HOST_RUNNER));
                     r.status = "stopped".into();
                     r.finished = Some(at);
                     r.waiting = None;
                     r.answer = None;
-                    r.summary = Some("The program running it ended before the run finished.".into());
+                    r.summary = Some(if host {
+                        "The host ran this on its own; routines now run from this computer.".into()
+                    } else {
+                        "The program running it ended before the run finished.".into()
+                    });
                     n += 1;
                 }
             }
@@ -948,5 +956,10 @@ mod tests {
         });
         assert_eq!(all.settle_orphans(), 1);
         assert_eq!(all.schedules[0].runs[0].status, "stopped");
+
+        // A run an older version copied from a host that ran the routine by itself is settled too.
+        all.schedules[0].runs.push(Run { status: "running".into(), started: now() - 1000.0, runner: Some("host:gpu".into()), ..Run::default() });
+        assert_eq!(all.settle_orphans(), 1);
+        assert!(all.schedules[0].runs[1].summary.as_deref().is_some_and(|s| s.contains("routines now run from this computer")));
     }
 }

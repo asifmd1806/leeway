@@ -17,8 +17,7 @@ something since you last looked.
 1. **Bot:** the name, a picture (the name's first letter in one of three tones; Settings can set an image) and the purpose.
 2. **Location:** the computer, this computer or one of the hosts in Settings > SSH hosts, each with how its connection
    stands, and the home folder there. Left empty, the home folder is `~/leeway-bots/<name>`; it is made if it doesn't
-   exist. For a host, **Keep running when this computer is off** (off unless you turn it on; see below). A bot is made
-   on a host while the host is connected.
+   exist. A bot is made on a host while the host is connected.
 3. **Details:** the workbench (fixed once the bot exists, as for any project) and the model, or the default model.
 
 The card's ⋯ menu has **Open chat** and **Remove**. Removing a bot asks first and also removes its routines; its home
@@ -114,13 +113,10 @@ and hands it this computer's settings and model keys (kept in memory there, neve
 change you make in the bot's Settings, and the other bots' names and purposes. While the host isn't connected the bot
 shows "offline" with a dimmed picture, and its chat can't be opened.
 
-Its routines are kept on this computer, as any routine. Without **Keep running when this computer is off**, this
-computer starts each run, so both computers must be on; a run due while the host isn't connected is missed. With it,
-the host runs the bot's routines by itself: the Leeway relay there keeps the routines and the settings it was handed,
-keeps running after the app disconnects, and runs each routine when it is due. Its runs come back to the app while it
-is connected, and a run that waits on you shows in Waiting on you once the app connects again; your answer and Stop go
-to the host. A host that restarts has lost the settings, so its routines wait until the app connects again. Run now
-still runs from this computer. The setting can be changed in the bot's Settings.
+Its routines are kept on this computer, as any routine. This computer starts each run and the host carries it out, so
+both computers must be on; a run due while the host isn't connected is missed. The host never starts a routine by
+itself. (Older versions had a **Keep running when this computer is off** setting that let the host run them alone; it
+is gone, and a host clears what it kept for it the next time Leeway connects.)
 
 ## Settings
 
@@ -155,9 +151,7 @@ removes it as the ⋯ menu's Remove does.
 
 A bot is an entry in `~/.leeway/projects.json` with `"kind": "bot"`, plus `~/.leeway/projects/ID/bot.json`, which holds
 its picture (`{"kind": "letter", "tone": 0}`, or `{"kind": "image", "data": "data:image/png;base64,..."}`), purpose,
-`permissions` (`allow_safe` or `always_allow`), `paused` and `primary` (each left out when false), `keep_running` (a bot on a host; left
-out when false), `chat`, the id of its one chat, and `dismissed`, the suggested routines you dismissed. A bot on a host
+`permissions` (`allow_safe` or `always_allow`), `paused` and `primary` (each left out when false), `chat`, the id of its one chat, and `dismissed`, the suggested routines you dismissed. A bot on a host
 has an `ssh` folder in `projects.json`, and its copy on the host also has `roster`, the other bots it knows of.
-Routines are in `~/.leeway/schedules.json` with `"bot": ID`; a host keeps the routines it runs by itself in
-`~/.leeway/kept-routines.json` there, and the relay that runs them notes itself in `~/.leeway/kept-runner`. Keys a newer Leeway adds to `bot.json` are kept when an older
+Routines are in `~/.leeway/schedules.json` with `"bot": ID`, on this computer only. Keys a newer Leeway adds to `bot.json` are kept when an older
 one saves it.

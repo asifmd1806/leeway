@@ -63,8 +63,6 @@ pub struct Scheduler {
     host_runs: std::sync::OnceLock<Arc<HostRuns>>,
     /// What wakes a bot's chat when one of its routine runs reports: the app's sessions.
     threads: std::sync::OnceLock<Arc<dyn ThreadHost>>,
-    /// Claim due runs only while this says so (a relay's kept routines: only the relay that runs them).
-    claim_if: std::sync::OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 /// A run claimed in the file, to start.
@@ -101,7 +99,6 @@ impl Scheduler {
             last_beat: Mutex::new(0.0),
             host_runs: std::sync::OnceLock::new(),
             threads: std::sync::OnceLock::new(),
-            claim_if: std::sync::OnceLock::new(),
         })
     }
 
@@ -116,16 +113,6 @@ impl Scheduler {
         let _ = self.threads.set(host);
     }
 
-    /// Claim due runs only while `f` says so; runs under way go on either way.
-    pub(crate) fn claim_only_if(&self, f: Arc<dyn Fn() -> bool + Send + Sync>) {
-        let _ = self.claim_if.set(f);
-    }
-
-    /// How many of this program's runs are under way.
-    pub(crate) fn active(&self) -> usize {
-        self.cancels().len()
-    }
-
     pub(crate) fn path(&self) -> &std::path::Path {
         &self.path
     }
@@ -137,16 +124,6 @@ impl Scheduler {
         }
         let me = self.clone();
         let _ = std::thread::Builder::new().name("leeway-scheduler".into()).spawn(move || me.run_loop());
-        // Bots' routines that their host runs by itself: hand it every change, and copy its runs here.
-        if let Some(runs) = self.host_runs.get().cloned() {
-            let me = self.clone();
-            let _ = std::thread::Builder::new().name("leeway-kept".into()).spawn(move || loop {
-                if runs.sync_kept(&me.path) {
-                    me.tell(json!({"kind": "schedules"}));
-                }
-                std::thread::sleep(TICK);
-            });
-        }
     }
 
     /// Run the loop on this thread, for good (`leeway scheduler run`).
@@ -195,19 +172,14 @@ impl Scheduler {
                 }
             }
         }
-        let may_claim = self.claim_if.get().is_none_or(|f| f());
-        let elsewhere = kept_elsewhere();
-        let due = may_claim
-            && file.schedules.iter().any(|s| {
-                !s.paused && s.next_run.is_some_and(|n| n <= at) && !s.bot.as_ref().is_some_and(|b| elsewhere.contains(b))
-            });
+        let due = file.schedules.iter().any(|s| !s.paused && s.next_run.is_some_and(|n| n <= at));
         if !(due || beat) {
             return Ok(());
         }
         let (claims, settled) = Schedules::update(&self.path, |all| {
             all.beat(&self.runner);
             let settled = all.settle_orphans();
-            let claims = if may_claim { self.claim_due_with(all, now(), &paused_bots(), &elsewhere) } else { vec![] };
+            let claims = self.claim_due_with(all, now(), &paused_bots());
             Ok((claims, settled))
         })?;
         if settled > 0 || !claims.is_empty() {
@@ -224,23 +196,13 @@ impl Scheduler {
     /// [`schedules::GRACE_S`] late; the others are recorded as missed.
     #[cfg(test)]
     fn claim_due(&self, all: &mut Schedules, at: f64) -> Vec<Claim> {
-        self.claim_due_with(all, at, &paused_bots(), &Default::default())
+        self.claim_due_with(all, at, &paused_bots())
     }
 
-    /// [`Scheduler::claim_due`], with the routines of the bots in `paused` skipped, and those of the bots in
-    /// `elsewhere` (run by their host, see [`crate::kept`]) left alone.
-    fn claim_due_with(
-        &self,
-        all: &mut Schedules,
-        at: f64,
-        paused: &std::collections::HashSet<String>,
-        elsewhere: &std::collections::HashSet<String>,
-    ) -> Vec<Claim> {
+    /// [`Scheduler::claim_due`], with the routines of the bots in `paused` skipped.
+    fn claim_due_with(&self, all: &mut Schedules, at: f64, paused: &std::collections::HashSet<String>) -> Vec<Claim> {
         let mut claims = vec![];
         for s in all.schedules.iter_mut() {
-            if s.bot.as_ref().is_some_and(|b| elsewhere.contains(b)) {
-                continue;
-            }
             let Some(first) = s.next_run.filter(|n| *n <= at && !s.paused) else { continue };
             // The due times that have passed: `first` and those after it up to now, the latest being `due`.
             let mut count = 1u32;
@@ -728,17 +690,6 @@ fn paused_bots() -> std::collections::HashSet<String> {
         .collect()
 }
 
-/// The bots whose routines their SSH host runs by itself (see [`crate::kept`]).
-pub(crate) fn kept_elsewhere() -> std::collections::HashSet<String> {
-    let Ok(store) = Projects::load(&project::default_path()) else { return Default::default() };
-    store
-        .projects
-        .iter()
-        .filter(|p| p.is_bot() && !p.workdir.is_local() && leeway_core::bot::Bot::load(p).is_ok_and(|b| b.keep_running))
-        .map(|p| p.id.clone())
-        .collect()
-}
-
 /// Bot `bot`'s chat, when it has one: its folder and meta.
 fn bot_chat(bot: &str) -> Option<(PathBuf, Meta)> {
     let store = Projects::load(&project::default_path()).ok()?;
@@ -953,7 +904,7 @@ mod tests {
         })
         .unwrap();
         let paused = std::collections::HashSet::from(["b-1".to_string()]);
-        assert!(Schedules::update(&sch.path, |all| Ok(sch.claim_due_with(all, at, &paused, &Default::default()))).unwrap().is_empty());
+        assert!(Schedules::update(&sch.path, |all| Ok(sch.claim_due_with(all, at, &paused))).unwrap().is_empty());
         let s = Schedules::load(&sch.path).unwrap().get(&r.id).unwrap().clone();
         let last = s.runs.last().unwrap();
         assert_eq!((last.status.as_str(), last.summary.as_deref()), ("skipped", Some("The bot is paused.")));

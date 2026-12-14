@@ -67,13 +67,10 @@ When you add a setting, flag or command, update [Configuration](configuration.md
 
 **When it runs**
 
-- On every push to `main` that changes `apps/desktop`, `crates`, `plugins`, `workbenches`, `Cargo.toml`, `Cargo.lock` or the
-  workflow file. Changes to the docs or the README alone don't start it. The list of paths is under `on.push.paths`
-  at the top of the workflow file; edit it there.
-- By hand, from the repository's Actions tab ("Run workflow"). Run on `main`, it builds and releases; run on another
-  branch, it only builds, and the installers are attached to the run as artifacts.
+Only by hand, from the repository's Actions tab ("Run workflow"); pushes don't start it. Run on `main`, it builds and
+releases; run on another branch, it only builds, and the installers are attached to the run as artifacts.
 
-If several pushes land while a run is going, the newest one runs next and the ones in between are skipped.
+If you start several runs on one branch while one is going, the newest runs next and the ones in between are skipped.
 
 **What it does**
 

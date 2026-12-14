@@ -390,8 +390,7 @@ impl Tool for Export {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        let asked = str_arg(args, "path").ok_or("studio_export: give the path")?;
-        let path = if Path::new(asked).components().count() == 1 { ctx.workdir.join("exports").join(asked) } else { full(asked, ctx) };
+        let path = export_path(args, ctx.workdir).ok_or("studio_export: give the path")?;
         let replace = args.get("replace").and_then(Value::as_bool).unwrap_or(false);
         let png = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
         if png {
@@ -413,6 +412,25 @@ impl Tool for Export {
         }
         Ok(text)
     }
+
+    fn asks_first(&self, args: &Value, workdir: &Path) -> Option<String> {
+        let replace = args.get("replace").and_then(Value::as_bool).unwrap_or(false);
+        let path = export_path(args, workdir)?;
+        (replace && path.exists()).then(|| format!("It writes over {}, which is there already.", path.display()))
+    }
+}
+
+/// Where an export goes: a bare file name in the project's exports folder, another path from the project folder.
+fn export_path(args: &Value, workdir: &Path) -> Option<PathBuf> {
+    let asked = str_arg(args, "path")?;
+    let p = Path::new(asked);
+    Some(if p.components().count() == 1 {
+        workdir.join("exports").join(asked)
+    } else if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        workdir.join(p)
+    })
 }
 
 pub struct MixLoudness;
@@ -586,6 +604,11 @@ mod tests {
         let wrote = call("studio_export", json!({"path": "promo.mp4", "size": 480}), &ctx).unwrap();
         assert!(wrote.starts_with("Wrote ") && w.path().join("exports/promo.mp4").is_file(), "{wrote}");
         assert!(call("studio_export", json!({"path": "promo.mp4", "size": 480}), &ctx).unwrap_err().contains("already exists"));
+        // Writing over it asks first, whatever the Auto mode's check says; a new file doesn't.
+        let export = all().into_iter().find(|t| t.spec().name == "studio_export").unwrap();
+        assert!(export.asks_first(&json!({"path": "promo.mp4", "replace": true}), w.path()).unwrap().contains("promo.mp4"));
+        assert!(export.asks_first(&json!({"path": "promo.mp4"}), w.path()).is_none());
+        assert!(export.asks_first(&json!({"path": "new.mp4", "replace": true}), w.path()).is_none());
         call("studio_export", json!({"path": "exports/frame.png", "time_us": 100_000}), &ctx).unwrap();
         assert!(w.path().join("exports/frame.png").is_file());
         let probed = call("studio_media_probe", json!({"path": "exports/promo.mp4"}), &ctx).unwrap();

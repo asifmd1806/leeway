@@ -119,6 +119,11 @@ pub trait Tool: Send + Sync {
     fn reads_only(&self, _args: &Value) -> bool {
         false
     }
+    /// Why this call is put to the person whatever the Auto mode's check would say (writing over a file that is
+    /// there), or None. Only the Bypass mode runs it without asking.
+    fn asks_first(&self, _args: &Value, _workdir: &std::path::Path) -> Option<String> {
+        None
+    }
     /// Whether the model is offered the tool now. Asked before each request, so a tool the person turned off (the
     /// browser's, Settings > Browser) leaves running chats at their next request; a call to it is refused.
     fn offered(&self) -> bool {

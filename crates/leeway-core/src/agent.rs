@@ -1487,11 +1487,17 @@ impl Agent {
 
     /// Follow the registry's permission gate for one tool call (see [`crate::permission`]). Returns why the call
     /// may not run, or None to run it. In the Auto mode a short model call judges it first; its cost is counted.
-    fn permission(&mut self, name: &str, args: &Value, reads_only: bool) -> Option<String> {
+    fn permission(&mut self, name: &str, args: &Value, reads_only: bool, asks_first: Option<String>) -> Option<String> {
         use crate::permission::Mode;
         let gate = self.registry.gate()?;
         match gate.mode() {
             Mode::Bypass => None,
+            _ if asks_first.is_some() => {
+                let t0 = now();
+                let answer = gate.ask(name, args, asks_first.as_deref());
+                self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
+                answer
+            }
             Mode::Ask => {
                 let t0 = now();
                 let answer = gate.ask(name, args, None);
@@ -1680,7 +1686,7 @@ impl Agent {
         } else {
             (None, false)
         };
-        if let Some(reason) = if asked { None } else { self.permission(name, &args, tool.reads_only(&args)) } {
+        if let Some(reason) = if asked { None } else { self.permission(name, &args, tool.reads_only(&args), tool.asks_first(&args, &self.workdir)) } {
             let out = format!("{name}: not run: {reason}");
             self.trace.fail("declined", &reason);
             self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));

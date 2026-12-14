@@ -51,11 +51,6 @@ export function BotSettings({ b }: { b: Bot }) {
         <Row label="Workbench">
           <Workbench name={b.workbench} />
         </Row>
-        {b.workdir.kind === "ssh" && (
-          <Row label="Keep running">
-            <Switch on={!!b.keep_running} onChange={() => void save({ keep_running: !b.keep_running })} label="Keep running when this computer is off" tip="" />
-          </Row>
-        )}
       </Section>
       <Section title="Permissions">
         <Row label="Permissions">

@@ -1,6 +1,5 @@
 //! A bot made on an SSH host: its copy, chat, memory and runs are the host's, and this computer keeps its entry and
-//! settings. With "Keep running when this computer is off", the host runs its routines by itself, and their runs
-//! come back here.
+//! settings. Its routines are started from here and run on the host; the host never starts one by itself.
 //!
 //! The host is this test program run again as a relay (`serve_as_bot_host`), with its own Leeway folder.
 
@@ -92,6 +91,9 @@ fn a_bot_runs_on_its_host() {
     host.args(["serve_as_bot_host", "--exact", "--nocapture", "--test-threads=1"])
         .env("LEEWAY_TEST_BOT_HOST_HOME", &there)
         .env("LEEWAY_HOME", &there);
+    // What an older version kept for "Keep running when this computer is off" goes when the relay starts.
+    std::fs::write(there.join("kept-routines.json"), r#"{"schedules":[]}"#).unwrap();
+    std::fs::write(there.join("kept-runner"), "1").unwrap();
     backend.remote_hosts().adopt("testbox", host).unwrap();
 
     // Made on the host: its folder, its copy (a bot there) and its chat, which greets the person there.
@@ -126,37 +128,27 @@ fn a_bot_runs_on_its_host() {
     let mem = call("project_page", json!({"action": "memory", "args": {"project": bot}})).unwrap();
     assert!(mem["dir"].as_str().unwrap().starts_with(there.to_str().unwrap()), "{mem}");
 
-    // Keep running: the host gets the bot's routines and runs them by itself; their runs come back here.
-    assert!(call("update_bot", json!({"id": "Ledger", "keep_running": true})).is_err(), "only a bot on a host");
-    call("update_bot", json!({"id": bot, "keep_running": true})).unwrap();
-    assert_eq!(call("get_bot", json!({"id": bot})).unwrap()["keep_running"], true);
+    eventually("the old kept routines to go", || !there.join("kept-routines.json").exists() && !there.join("kept-runner").exists());
+
+    // A routine is started from here when it is due, and runs on the host, where its session stays.
     let routine = call("schedules", json!({"action": "create", "args": {"draft": {"name": "Daily check",
         "instructions": "Look over the pricing pages.", "bot": bot, "when": {"every": "daily", "times": ["3:00"]}}}}))
     .unwrap();
     let rid = routine["id"].as_str().unwrap().to_string();
-    backend.start_scheduler("app");
-    let kept = there.join("kept-routines.json");
-    eventually("the host to get the routine", || {
-        Schedules::load(&kept).is_ok_and(|all| all.get(&rid).is_some_and(|s| s.bot.as_deref() == Some(their_id.as_str())))
-    });
-    // It comes due on the host.
-    Schedules::update(&kept, |all| {
+    let local_path = here.join("schedules.json");
+    Schedules::update(&local_path, |all| {
         let s = all.schedules.iter_mut().find(|s| s.id == rid).unwrap();
         s.next_run = Some(leeway_core::util::now() - 1.0);
         Ok(())
     })
     .unwrap();
-    let local_path = here.join("schedules.json");
+    backend.start_scheduler("app");
     let last = || Schedules::load(&local_path).unwrap().get(&rid).and_then(|s| s.runs.last().cloned());
-    eventually("the host's run to come back here", || last().is_some_and(|r| r.status == "done"));
+    eventually("the routine's run on the host", || last().is_some_and(|r| r.status == "done"));
     let run = last().unwrap();
     assert_eq!(run.summary.as_deref(), Some("Routine done on the host."));
-    assert_eq!(run.runner.as_deref(), Some("host:testbox"));
     assert!(there.join("sessions").join(run.session.as_deref().unwrap()).exists(), "the run's session is the host's");
-
-    // Off again: the host lets the routine go.
-    call("update_bot", json!({"id": bot, "keep_running": false})).unwrap();
-    eventually("the host to drop the routine", || Schedules::load(&kept).is_ok_and(|all| all.schedules.is_empty()));
+    assert!(!there.join("kept-routines.json").exists(), "the host keeps no routines of its own");
 
     // Removing the bot here removes the host's copy too.
     call("remove_bot", json!({"id": bot})).unwrap();

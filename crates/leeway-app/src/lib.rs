@@ -23,7 +23,6 @@ pub mod browse;
 pub use leeway_workbench_shared::files;
 pub mod history;
 pub mod bot_messages;
-pub mod kept;
 pub mod host_runs;
 pub mod media;
 pub mod pool;

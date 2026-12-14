@@ -1,11 +1,10 @@
 //! Bots on SSH hosts. A bot made on a host has its own copy there, a bot of the host's, made through the relay: its
 //! chat, threads, memory, library and runs are the host's. This computer keeps the bot's entry (a project of kind
 //! `bot` whose folder is on the host) with its settings, and hands the host copy each change, with the other bots'
-//! names and purposes. Its routines are kept here, as any routine; with `keep_running` the host runs them by itself
-//! (see [`crate::kept`]).
+//! names and purposes. Its routines are kept here, as any routine: this computer says when one is due and has the
+//! host run it (see [`crate::host_runs`]). The host never starts one by itself.
 
 use super::*;
-use crate::remote::Relay;
 
 /// How long a command for a host may take.
 const WAIT: Duration = Duration::from_secs(60);
@@ -110,16 +109,6 @@ impl Backend {
         }
     }
 
-    /// The host that runs schedule `schedule`'s run `run` by itself (a kept routine's run copied here), with the
-    /// schedule's and the run's ids.
-    pub(super) fn kept_run(&self, path: &Path, schedule: &str, run: &str) -> Option<(String, String, String)> {
-        let all = Schedules::load(path).ok()?;
-        let s = all.find(schedule).ok()?;
-        let r = s.runs.iter().rev().find(|r| r.id == run || r.session.as_deref() == Some(run))?;
-        let key = crate::kept::run_host(r.runner.as_deref())?;
-        Some((key.to_string(), s.id.clone(), r.id.clone()))
-    }
-
     /// For project `p` on an SSH host that is connected: the host and the host's own id for the project.
     pub(super) fn on_its_host(&self, p: &Project) -> Option<Res<(String, String)>> {
         let key = p.workdir.machine()?;
@@ -127,13 +116,6 @@ impl Backend {
             let theirs = on_host::their_project(&self.on_host, &key, &relay, p)?;
             Ok((key, theirs))
         }))
-    }
-
-    /// Run `cmd` (`kept_stop` or `kept_answer`) for a kept run on its host.
-    pub(super) fn kept_call(&self, key: &str, cmd: &str, args: Value) -> Res<()> {
-        let relay: Arc<Relay> = self.relay_of(key)?;
-        relay.call(cmd, args, WAIT)?;
-        Ok(())
     }
 }
 

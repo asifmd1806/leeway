@@ -15,6 +15,8 @@ use crate::{
 };
 
 /// Where Cutlass's own copies of model files live.
+// Leeway: kept for the tests; downloads skip it.
+#[allow(dead_code)]
 pub const MIRROR: &str = "https://assets.cutlass.sh/models";
 
 /// One model file and where it comes from.
@@ -63,7 +65,8 @@ pub fn fetch_model(
     cancelled: &dyn Fn() -> bool,
     fraction: &dyn Fn(f32),
 ) -> Result<PathBuf, String> {
-    fetch_model_from(model, Some(MIRROR), models, cancelled, fraction)
+    // Leeway: only the authors' own addresses, never Cutlass's mirror.
+    fetch_model_from(model, None, models, cancelled, fraction)
 }
 
 /// [`fetch_model`] with the mirror at `mirror`, or none.

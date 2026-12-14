@@ -21,7 +21,7 @@ import { useArt } from "./artifacts";
 import { closeBrowser, onBrowserOpened, openBrowser, useBrowser, WAITING_TAB } from "./browser";
 import { loadExperiments, useXp, type Experiment } from "./experiments";
 import { loadAssessments, loadEngagement, loadReports, loadVulnStatus } from "./security";
-import { loadEdits } from "./studio";
+import { loadEdits, loadExports, loadMedia, showEdit } from "./studio";
 import { loadLibrary, useLib, type Paper } from "./library";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
@@ -272,6 +272,19 @@ export async function openView(kind: ViewKind, fresh = false) {
   showTab(kind.id);
 }
 
+// The Edit view of the session's Studio workbench, when it has one.
+export function editKind(): ViewKind | null {
+  return benchKinds(get().session).find((k) => k.view === "edit") || null;
+}
+
+// Opens the Edit view on one of the project's edits (its folder's name under edits/).
+export function openEditView(folder: string) {
+  const k = editKind();
+  if (!k) return;
+  showEdit(folder);
+  showTab(k.id);
+}
+
 // Shows a browser tab: a new one with `fresh`, else the last one shown (or a new one when there is none).
 export async function openBrowserTab(fresh = false) {
   if (!fresh) {
@@ -417,7 +430,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns", "edit"];
+export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns", "edit", "media", "exports"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
@@ -447,6 +460,9 @@ export async function refreshPanels() {
   if (shows("vulns")) void loadVulnStatus();
   // A Studio edit: its view shows (the agent may have changed it).
   if (shows("edit")) void loadEdits();
+  // The project's media and exports: their views show (new files, a finished export).
+  if (shows("media")) void loadMedia();
+  if (shows("exports")) void loadExports();
   const t = activeTab();
   if (t?.kind === "diff") return refreshReview();
   const cur = shownPanels();

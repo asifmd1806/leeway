@@ -54,8 +54,37 @@ export type Change =
   | { kind: "split"; clips: string[]; at: number }
   | { kind: "delete"; clips: string[]; ripple?: boolean }
   | { kind: "enable"; clips: string[]; on: boolean }
+  | { kind: "add"; path: string }
   | { kind: "undo" }
   | { kind: "redo" };
+
+// A file in the Media panel: footage, sound or a picture in the project.
+export interface MediaRow {
+  path: string;
+  name: string;
+  folder: string;
+  kind: "video" | "sound" | "picture";
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  size: number;
+  used: boolean;
+}
+
+// A file in the Exports panel. `running` is how far along a movie being written is, 0 to 1.
+export interface ExportRow {
+  path: string;
+  name: string;
+  kind: "video" | "sound" | "picture" | "other";
+  size: number;
+  modified: number | null;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  edit: string | null;
+  lufs: number | null;
+  running: number | null;
+}
 
 interface Studio {
   project: string;
@@ -64,9 +93,11 @@ interface Studio {
   edit: EditState | null;
   error: string | null;
   busy: boolean; // a change is on its way
+  media: MediaRow[] | null;
+  exports: ExportRow[] | null;
 }
 
-export const useStudio = create<Studio>(() => ({ project: "", edits: null, folder: "", edit: null, error: null, busy: false }));
+export const useStudio = create<Studio>(() => ({ project: "", edits: null, folder: "", edit: null, error: null, busy: false, media: null, exports: null }));
 
 const project = () => useApp.getState().projectId || "";
 const call = <T>(action: string, args: Record<string, unknown> = {}) => invoke<T>("studio", { action, args: { project: project(), ...args } });
@@ -79,7 +110,7 @@ export async function loadEdits() {
   const pr = project();
   const mine = ++gen;
   if (!pr) return useStudio.setState({ project: "", edits: null, folder: "", edit: null, error: null });
-  if (useStudio.getState().project !== pr) useStudio.setState({ project: pr, edits: null, folder: "", edit: null, error: null });
+  if (useStudio.getState().project !== pr) useStudio.setState({ project: pr, edits: null, folder: "", edit: null, error: null, media: null, exports: null });
   try {
     const { edits } = await call<{ edits: Listed[] }>("edits");
     if (mine !== gen) return;
@@ -138,4 +169,41 @@ export const soundAt = (folder: string, from: number, length: number) => call<{ 
 // Names a clip in the message box, for the agent: `@clip:EDIT/CLIP`.
 export function nameInChat(clip: string) {
   addToInput(`@clip:${useStudio.getState().folder}/${clip}`);
+}
+
+// The project's footage, sound and pictures, marked with whether the shown edit has each.
+let mediaGen = 0;
+export async function loadMedia() {
+  const mine = ++mediaGen;
+  if (!project()) return useStudio.setState({ media: null });
+  try {
+    const { media } = await call<{ media: MediaRow[] }>("media", { edit: useStudio.getState().folder || undefined });
+    if (mine === mediaGen) useStudio.setState({ media });
+  } catch (e) {
+    if (mine === mediaGen) useStudio.setState({ media: [], error: String(e) });
+  }
+}
+
+// The files in the project's exports folder, the newest first.
+let exportsGen = 0;
+export async function loadExports() {
+  const mine = ++exportsGen;
+  if (!project()) return useStudio.setState({ exports: null });
+  try {
+    const { exports } = await call<{ exports: ExportRow[] }>("exports");
+    if (mine === exportsGen) useStudio.setState({ exports });
+  } catch (e) {
+    if (mine === exportsGen) useStudio.setState({ exports: [], error: String(e) });
+  }
+}
+
+// Puts a whole file at the end of its lane in the shown edit.
+export async function addToEdit(path: string) {
+  if (!useStudio.getState().edit) await loadEdits();
+  const s = useStudio.getState();
+  if (!s.edit) return toast("There's no edit to add it to. Ask the agent to make one.");
+  if (await change({ kind: "add", path })) {
+    toast(`Added to the end of ${s.edit.name}`);
+    void loadMedia();
+  }
 }

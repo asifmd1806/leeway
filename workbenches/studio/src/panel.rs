@@ -5,7 +5,7 @@
 use base64::Engine as _;
 use leeway_studio::{Ask, Reply};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Answer the panel's `action` with `args` on the edits of the project in `project`.
 ///
@@ -16,7 +16,19 @@ use std::path::Path;
 /// - `sound {edit, from, length}`: its sound over that stretch, as a WAV data address: `{sound}`.
 /// - `change {edit, revision, change}`: the person's change (a [`leeway_studio::panel::Change`]); answers the lanes
 ///   and clips after it.
+/// - `media {edit}`: the footage, sound and pictures in the project, outside `edits/` and `exports/`:
+///   `{media: [{path, name, folder, kind, width, height, duration, size, used}]}`, `used` when the edit has it.
+/// - `exports`: the files in `exports/`, the newest first, with the edit each came from and a movie being written
+///   with how far along it is: `{exports: [{path, name, size, modified, kind, width, height, duration, edit, lufs,
+///   running}]}`.
 pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, String> {
+    if action == "media" {
+        let edit = leeway_studio::edit::find(project, args.get("edit").and_then(Value::as_str)).ok();
+        return Ok(json!({"media": media(project, edit.as_deref())}));
+    }
+    if action == "exports" {
+        return Ok(json!({"exports": exports(project)}));
+    }
     if action == "edits" {
         let edits: Vec<Value> = leeway_studio::edit::list(project)
             .into_iter()
@@ -43,5 +55,153 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
         Reply::State(state) => state,
         Reply::Frame { jpeg, width, height, missing } => json!({"picture": format!("data:image/jpeg;base64,{}", b64(&jpeg)), "width": width, "height": height, "missing": missing}),
         Reply::Sound(wav) => json!({"sound": format!("data:audio/wav;base64,{}", b64(&wav))}),
+        Reply::Mix(_) => return Err("the panel doesn't take the edit's mix".into()),
     })
+}
+
+/// Folders the media list doesn't look in.
+const SKIPPED: [&str; 5] = ["edits", "exports", "node_modules", "target", "models"];
+/// The most files the media list reads, and how deep it looks.
+const MOST: usize = 400;
+const DEEPEST: usize = 4;
+
+/// What a file's name says it is: `video`, `sound` or `picture`.
+fn media_kind(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "mxf" => "video",
+        "wav" | "mp3" | "m4a" | "aac" | "flac" | "ogg" | "opus" | "aif" | "aiff" => "sound",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "bmp" | "tif" | "tiff" => "picture",
+        _ => return None,
+    })
+}
+
+fn media(project: &Path, edit: Option<&Path>) -> Vec<Value> {
+    let used = edit.map(used_media).unwrap_or_default();
+    let mut found = Vec::new();
+    walk(project, 0, &mut found);
+    found.sort();
+    found
+        .into_iter()
+        .map(|path| {
+            let mut row = described(&path, media_kind(&path).unwrap_or("video"));
+            let rel = path.strip_prefix(project).unwrap_or(&path);
+            row["folder"] = json!(rel.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
+            row["used"] = json!(used.iter().any(|u| same(u, &path)));
+            row
+        })
+        .collect()
+}
+
+fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        if found.len() >= MOST {
+            return;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = e.path();
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() {
+            if depth + 1 < DEEPEST && !(depth == 0 && SKIPPED.contains(&name.as_str())) {
+                walk(&path, depth + 1, found);
+            }
+        } else if kind.is_file() && media_kind(&path).is_some() {
+            found.push(path);
+        }
+    }
+}
+
+/// A file's row: its name and size, and what its header says.
+fn described(path: &Path, kind: &str) -> Value {
+    let meta = std::fs::metadata(path).ok();
+    let modified = meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
+    let mut row = json!({
+        "path": path.to_string_lossy(),
+        "name": path.file_name().map(|n| n.to_string_lossy().into_owned()),
+        "kind": kind,
+        "size": meta.map(|m| m.len()).unwrap_or(0),
+        "modified": modified,
+        "width": null, "height": null, "duration": null,
+    });
+    if let Ok(f) = leeway_studio::facts(path) {
+        // A still has the length the engine would give it on the timeline, which isn't its own.
+        let kind = if kind == "picture" || (f.picture && f.duration_us <= 0) { "picture" } else if !f.picture { "sound" } else { "video" };
+        row["kind"] = json!(kind);
+        if f.picture {
+            row["width"] = json!(f.width);
+            row["height"] = json!(f.height);
+        }
+        if f.duration_us > 0 && kind != "picture" {
+            row["duration"] = json!(f.duration_us);
+        }
+    }
+    row
+}
+
+/// The media files an edit has, read from its saved draft (the engine may have the edit open).
+fn used_media(edit: &Path) -> Vec<PathBuf> {
+    let Some(draft) = std::fs::read(edit.join("draft_info.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return Vec::new() };
+    ["videos", "audios"]
+        .iter()
+        .flat_map(|k| draft["materials"][k].as_array().cloned().unwrap_or_default())
+        .filter_map(|m| m["path"].as_str().filter(|p| !p.is_empty()).map(|p| if Path::new(p).is_absolute() { PathBuf::from(p) } else { edit.join(p) }))
+        .collect()
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
+fn exports(project: &Path) -> Vec<Value> {
+    let dir = project.join("exports");
+    // Which edit each file came from, and its loudness.
+    let mut origin: Vec<(PathBuf, String, Option<f64>)> = Vec::new();
+    for e in leeway_studio::edit::list(project) {
+        let Some(list) = std::fs::read(e.path.join(leeway_studio::EXPORTS_RECORD)).ok().and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok()) else { continue };
+        for item in list {
+            if let Some(f) = item["file"].as_str() {
+                origin.push((PathBuf::from(f), e.name.clone(), item["lufs"].as_f64()));
+            }
+        }
+    }
+    let running = leeway_studio::exports_running();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_file() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))).collect()).unwrap_or_default();
+    for (file, _, _) in &running {
+        if file.starts_with(&dir) && !files.contains(file) {
+            files.push(file.clone());
+        }
+    }
+    let mut rows: Vec<Value> = files
+        .iter()
+        .map(|path| {
+            let kind = media_kind(path).unwrap_or("other");
+            let going = running.iter().find(|(f, _, _)| f == path);
+            let mut row = if going.is_some() || kind == "other" {
+                let meta = std::fs::metadata(path).ok();
+                json!({"path": path.to_string_lossy(), "name": path.file_name().map(|n| n.to_string_lossy().into_owned()), "kind": kind,
+                       "size": meta.map(|m| m.len()).unwrap_or(0), "modified": null, "width": null, "height": null, "duration": null})
+            } else {
+                described(path, kind)
+            };
+            let from = origin.iter().rev().find(|(f, _, _)| same(f, path));
+            row["edit"] = json!(from.map(|(_, e, _)| e.clone()));
+            row["lufs"] = json!(from.and_then(|(_, _, l)| *l));
+            row["running"] = json!(going.map(|(_, _, d)| *d));
+            if let Some((_, edit, _)) = going {
+                if row["edit"].is_null() {
+                    row["edit"] = json!(leeway_studio::edit::list(project).into_iter().find(|e| same(&e.path, edit)).map(|e| e.name));
+                }
+            }
+            row
+        })
+        .collect();
+    // Running first, then the newest.
+    rows.sort_by_key(|r| (r["running"].is_null(), std::cmp::Reverse(r["modified"].as_u64().unwrap_or(u64::MAX))));
+    rows
 }

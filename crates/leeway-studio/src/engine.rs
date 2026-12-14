@@ -59,6 +59,8 @@ pub enum Ask {
     Frame { time: i64, short_side: u32 },
     /// Its sound from `from` for `length` microseconds.
     Sound { from: i64, length: i64 },
+    /// Its sound from `from` for `length` microseconds as one channel at [`crate::speech::HEARING_RATE`], to hear.
+    Mix { from: i64, length: i64 },
     /// A change the person made, on the edit as it was at `revision`. Answered with the edit's lanes and clips after.
     Change { revision: u64, change: crate::panel::Change },
 }
@@ -72,6 +74,8 @@ pub enum Reply {
     Frame { jpeg: Vec<u8>, width: u32, height: u32, missing: String },
     /// A WAV file: 16-bit stereo.
     Sound(Vec<u8>),
+    /// Mono samples at [`crate::speech::HEARING_RATE`].
+    Mix(Vec<f32>),
 }
 
 /// Answer the Edit panel's `ask` on the edit in `edit`, opening it first when it is not open.
@@ -234,6 +238,34 @@ impl Engine {
                 let frames = (length.max(0) as i128 * i128::from(rate) / 1_000_000) as usize;
                 let pcm = cutlass_playback::mastered_mix(&job, &state.readers, frames);
                 Ok(Reply::Sound(crate::panel::wav(&pcm, rate)))
+            }
+            Ask::Mix { from, length } => {
+                let state = edit.state.borrow();
+                let rate = cutlass_playback::PREVIEW_RATE;
+                let from = from.max(0);
+                let end = from.saturating_add(length.max(0));
+                let mut out = Vec::new();
+                // Thirty seconds at a time, so an hour never sits in memory at the mix's own rate.
+                let mut at = from;
+                while at < end {
+                    let to = (at + 30_000_000).min(end);
+                    let job = cutlass_playback::MixJob {
+                        draft: state.draft.clone(),
+                        revision: edit.tools.draft.session().revision(),
+                        root: Some(state.root.clone()),
+                        start: Micros(at),
+                        end: Micros(to),
+                        mastering: cutlass_playback::PlayMastering::of(&state.draft, 0.0),
+                    };
+                    let frames = ((to - at) as i128 * i128::from(rate) / 1_000_000) as usize;
+                    let stereo = cutlass_playback::mastered_mix(&job, &state.readers, frames);
+                    let mono: Vec<f32> = stereo.chunks_exact(2).map(|p| (p[0] + p[1]) * 0.5).collect();
+                    let pcm = cutlass_transcription::fit(cutlass_transcription::Pcm { sample_rate: rate, samples: mono }, crate::speech::HEARING_RATE)
+                        .map_err(|e| format!("the sound couldn't be prepared: {e:?}"))?;
+                    out.extend(pcm.samples);
+                    at = to;
+                }
+                Ok(Reply::Mix(out))
             }
             Ask::Change { revision, change } => {
                 let session = edit.tools.draft.session();
@@ -401,5 +433,52 @@ mod tests {
             }
             other => panic!("not sound: {other:?}"),
         }
+    }
+
+    #[test]
+    fn panel_adds_media_and_notes_exports() {
+        use crate::panel::Change;
+        let dir = tempfile::tempdir().unwrap();
+        let options = Options { render: RenderOn::Cpu, replace: None, settings: dir.path().join("settings.json") };
+        // An export from one edit is noted in that edit's folder.
+        let first = crate::edit::create(dir.path(), "First").unwrap();
+        let opened = revision(&call(&first, "draft.query", "project", options.clone()).text);
+        let red = json!({"expected_revision": opened, "requests": [
+            {"op": "add_color", "track_id": "tint", "segment_id": "red", "material_id": "red-colour", "start": 0, "duration": 1_000_000, "color": "#FF0000"}]});
+        assert!(!call(&first, "draft.apply", &red.to_string(), options.clone()).is_error);
+        let movie = dir.path().join("exports/red.mp4");
+        let wrote = call(&first, "export.start", &format!("new {} size=480", movie.display()), options.clone());
+        assert!(!wrote.is_error, "{}", wrote.text);
+        let noted: serde_json::Value = serde_json::from_slice(&std::fs::read(first.join(crate::EXPORTS_RECORD)).unwrap()).unwrap();
+        assert_eq!(noted[0]["file"], movie.display().to_string());
+        assert!(crate::exports_running().is_empty());
+        close(&first);
+        // Saving the edit keeps the note.
+        assert!(first.join(crate::EXPORTS_RECORD).is_file());
+
+        // Another edit takes the movie twice (one material) and a recording on a lane of its own.
+        let second = crate::edit::create(dir.path(), "Second").unwrap();
+        let sound = dir.path().join("tone.wav");
+        std::fs::write(&sound, crate::panel::wav(&vec![0.1; 48_000 * 2], 48_000)).unwrap();
+        let state = |reply: Reply| match reply {
+            Reply::State(v) => v,
+            other => panic!("not a state: {other:?}"),
+        };
+        let ask = |a: Ask| panel(&second, a, options.clone());
+        let add = |now: &serde_json::Value, path: &Path| state(ask(Ask::Change { revision: now["revision"].as_u64().unwrap(), change: Change::Add { path: path.display().to_string() } }).unwrap());
+        let now = state(ask(Ask::State).unwrap());
+        let once = add(&now, &movie);
+        let twice = add(&once, &movie);
+        let main = twice["lanes"].as_array().unwrap().iter().find(|l| l["main"] == true).unwrap();
+        let clips = main["clips"].as_array().unwrap();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[1]["start"], clips[0]["duration"]);
+        let with_sound = add(&twice, &sound);
+        let audio = with_sound["lanes"].as_array().unwrap().iter().find(|l| l["kind"] == "audio").unwrap();
+        assert_eq!(audio["clips"][0]["duration"], 1_000_000);
+        assert!(ask(Ask::Change { revision: with_sound["revision"].as_u64().unwrap(), change: Change::Add { path: dir.path().join("nope.mp4").display().to_string() } }).is_err());
+        close(&second);
+        let draft = cutlass_store::open(&second).unwrap().folder.draft;
+        assert_eq!(draft.materials.videos.len(), 1);
     }
 }

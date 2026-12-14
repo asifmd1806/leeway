@@ -5,6 +5,7 @@
 
 pub mod panel;
 pub mod tools;
+pub mod voices;
 
 use leeway_core::tool::Tool;
 use leeway_workbench::{About, Choice, Panel, ViewKind, Workbench};
@@ -40,7 +41,7 @@ impl Workbench for Studio {
     }
 
     fn panels(&self) -> Vec<Panel> {
-        vec![Panel::new("edit", "Edit", ViewKind::Edit)]
+        vec![Panel::new("edit", "Edit", ViewKind::Edit), Panel::new("media", "Media", ViewKind::Media), Panel::new("exports", "Exports", ViewKind::Exports)]
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {

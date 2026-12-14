@@ -21,6 +21,8 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(AudioNormalize),
         Arc::new(Export),
         Arc::new(MixLoudness),
+        Arc::new(Transcribe),
+        Arc::new(Speak),
     ]
 }
 
@@ -437,6 +439,107 @@ impl Tool for MixLoudness {
     }
 }
 
+pub struct Transcribe;
+
+impl Tool for Transcribe {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_transcribe".into(),
+            description: "Hear the words spoken in an edit's mix, as it plays, and answer them one a line as \"<start_us> <end_us> \
+                          <word>\" on the timeline clock, the times you place captions and cuts on. It hears the whole edit unless \
+                          from_us or length_us say a stretch. What hears is the person's pick in Settings > Studio: a model on this \
+                          computer, or a service's API. A model that isn't downloaded yet is the person's to download there; never \
+                          download one yourself."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "edit": edit_param(),
+                "from_us": {"type": "integer", "description": "Where to start, in microseconds; the start when left out."},
+                "length_us": {"type": "integer", "description": "How long to hear, in microseconds; to the end when left out."},
+                "language": {"type": "string", "description": "The language's code, such as en or fr; left out, it is told from the sound."}
+            }}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let edit = edit_of("studio_transcribe", args, ctx)?;
+        let voices = crate::voices::Voices::load();
+        let hearing = voices.hearing().map_err(|e| format!("studio_transcribe: {e}"))?;
+        let end = edit::list(ctx.workdir).into_iter().find(|e| e.path == edit).map_or(0, |e| e.duration_us);
+        let from = int_arg(args, "from_us").unwrap_or(0).max(0);
+        let length = int_arg(args, "length_us").unwrap_or(end - from).max(0);
+        if length == 0 {
+            return Ok("There's nothing to hear: the edit is empty there.".into());
+        }
+        let words = leeway_studio::speech::hear_edit(&edit, from, length, options(), &hearing, str_arg(args, "language")).map_err(|e| format!("studio_transcribe: {e}"))?;
+        let span = format!("{:.1} s to {:.1} s", from as f64 / 1e6, (from + length) as f64 / 1e6);
+        if words.is_empty() {
+            return Ok(format!("{} heard no words from {span}.", voices.hearing_name()));
+        }
+        Ok(format!("{} heard {} words from {span}:\n{}", voices.hearing_name(), words.len(), leeway_studio::speech::words_text(&words)))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct Speak;
+
+impl Tool for Speak {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_speak".into(),
+            description: "Say words in a voice, into a new WAV file in the project's media/voice folder, and answer its path and \
+                          length. Nothing is placed: import the file and place it on an audio track with studio_draft_apply. What \
+                          speaks, and its voice, is the person's pick in Settings > Studio; voice changes the voice for this call \
+                          (a Kokoro voice id such as af_heart or bm_george on this computer, an OpenAI voice such as alloy or \
+                          marin, or an ElevenLabs voice id). A model that isn't downloaded yet is the person's to download there; \
+                          never download one yourself."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "text": {"type": "string", "description": "The words to say."},
+                "name": {"type": "string", "description": "The file's name, without .wav; made from the words when left out."},
+                "voice": {"type": "string"},
+                "speed": {"type": "number", "description": "The pace, 1 the voice's own (0.5 to 2)."}
+            }, "required": ["text"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let text = str_arg(args, "text").ok_or("studio_speak: give the text")?;
+        let voices = crate::voices::Voices::load();
+        let mut speaking = voices.speaking().map_err(|e| format!("studio_speak: {e}"))?;
+        if let Some(v) = str_arg(args, "voice") {
+            match &mut speaking {
+                leeway_studio::speech::Speaking::Local { voice, .. } | leeway_studio::speech::Speaking::Api { voice, .. } => *voice = v.to_string(),
+            }
+        }
+        let speed = num_arg(args, "speed").unwrap_or(1.0).clamp(0.5, 2.0) as f32;
+        let dir = ctx.workdir.join("media").join("voice");
+        let stem = slug(str_arg(args, "name").unwrap_or(text));
+        let mut path = dir.join(format!("{stem}.wav"));
+        let mut n = 2;
+        while path.exists() {
+            path = dir.join(format!("{stem}-{n}.wav"));
+            n += 1;
+        }
+        let length = leeway_studio::speech::say(text, speed, &speaking, &path).map_err(|e| format!("studio_speak: {e}"))?;
+        Ok(format!("Wrote {} ({:.1} s). Import it with its full path and place it on an audio track.", path.display(), length as f64 / 1e6))
+    }
+}
+
+/// A file name from `text`: its first few words, lower case, joined by dashes.
+fn slug(text: &str) -> String {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(6)
+        .map(str::to_lowercase)
+        .collect();
+    let s = words.join("-");
+    if s.is_empty() { "voice".into() } else { s.chars().take(48).collect() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,5 +598,17 @@ mod tests {
         let now = revision + 1;
         let undone = call("studio_draft_undo", json!({"revision": now}), &ctx).unwrap();
         assert!(undone.contains(&format!("revision={}", now + 1)), "{undone}");
+
+        // Hearing and speaking go by Settings > Studio, and never download a model.
+        let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
+        assert!(heard.contains("Parakeet 0.6B (English) isn't on this computer yet"), "{heard}");
+        assert!(call("studio_speak", json!({"text": "Hello"}), &ctx).unwrap_err().contains("Kokoro 82M isn't on this computer yet"));
+        crate::voices::Voices::set("hear_on", crate::voices::API).unwrap();
+        crate::voices::Voices::set("hear_service", "Deepgram").unwrap();
+        assert!(crate::voices::Voices::set("hear_service", "Nobody").is_err());
+        leeway_providers::http::set_api_key("DEEPGRAM_API_KEY", None);
+        let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
+        assert!(heard.contains("There's no Deepgram API key yet"), "{heard}");
+        assert_eq!(slug("Welcome back, everyone! Today's plan"), "welcome-back-everyone-today-s-plan");
     }
 }

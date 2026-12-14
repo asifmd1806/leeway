@@ -13,8 +13,10 @@ pub mod fonts;
 pub mod panel;
 mod host;
 pub mod render;
+pub mod speech;
 
 pub use engine::{call, close, panel as panel_ask, Answer, Ask, Options, Reply};
+pub use host::EXPORTS_RECORD;
 pub use render::RenderOn;
 
 use std::path::{Path, PathBuf};
@@ -37,6 +39,33 @@ pub fn probe(path: &Path) -> Result<String> {
     use cutlass_agent::Media;
     let info = host::Probe.probe(&path.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(format!("type={} duration={} width={} height={} streams={}", info.kind, info.duration_us, info.width, info.height, info.streams.join(",")))
+}
+
+/// What a media file holds, read from its header without decoding it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Facts {
+    /// `video`, `photo`, `gif`, `music` and the like: Cutlass's kind of material.
+    pub kind: String,
+    pub duration_us: i64,
+    pub width: i32,
+    pub height: i32,
+    /// It carries sound: a recording, or a movie with a sound track.
+    pub sound: bool,
+    /// It carries a picture: a movie or a still.
+    pub picture: bool,
+}
+
+/// What the media file at `path` holds.
+pub fn facts(path: &Path) -> Result<Facts> {
+    use cutlass_agent::Media;
+    let info = host::Probe.probe(&path.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let has = |s: &str| info.streams.iter().any(|x| x == s);
+    Ok(Facts { sound: has("audio"), picture: has("video"), kind: info.kind, duration_us: info.duration_us, width: info.width, height: info.height })
+}
+
+/// Movies being written now: the file, the edit's folder it is written from, and how far along it is (0 to 1).
+pub fn exports_running() -> Vec<(PathBuf, PathBuf, f32)> {
+    host::running().into_iter().collect()
 }
 
 /// The effects, filters, transitions and animations Studio ships that `query` finds, each as `<kind> <id> <name>`.

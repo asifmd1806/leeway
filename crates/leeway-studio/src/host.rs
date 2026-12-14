@@ -211,6 +211,10 @@ impl Export for Host {
         }
         let png = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
         let written = if png { write_png(&state, &path) } else { write_movie(&state, ask, &path) };
+        if written.is_ok() {
+            let (_, loudness) = ask.sound.over(&state.draft.mastering);
+            remember_export(&state.root, &path, if png { None } else { loudness });
+        }
         let id = format!("export-{}", state.next_export);
         state.next_export += 1;
         state.exports.insert(id.clone(), written.clone());
@@ -282,6 +286,56 @@ fn write_png(state: &State, path: &Path) -> Result<String, String> {
     Ok(wrote(state, path, &TimeRange::new(state.playhead.0, 1)))
 }
 
+/// The file in an edit's folder that lists what was exported from it, for the Exports panel.
+pub const EXPORTS_RECORD: &str = "leeway-exports.json";
+
+/// Notes in the edit's folder that `file` was exported from it, with the loudness it was mastered to.
+fn remember_export(edit: &Path, file: &Path, loudness: Option<f32>) {
+    let record = edit.join(EXPORTS_RECORD);
+    let mut list: Vec<serde_json::Value> = std::fs::read(&record).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    list.retain(|e| e.get("file").and_then(|f| f.as_str()) != Some(&*file.to_string_lossy()));
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    list.push(serde_json::json!({"file": file.to_string_lossy(), "at": at, "lufs": loudness}));
+    if let Ok(text) = serde_json::to_vec_pretty(&list) {
+        let _ = std::fs::write(&record, text);
+    }
+}
+
+/// Movies being written: file → (the edit's folder, how far along).
+static RUNNING: std::sync::Mutex<BTreeMap<PathBuf, (PathBuf, f32)>> = std::sync::Mutex::new(BTreeMap::new());
+
+pub(crate) fn running() -> Vec<(PathBuf, PathBuf, f32)> {
+    RUNNING.lock().map(|r| r.iter().map(|(f, (e, d))| (f.clone(), e.clone(), *d)).collect()).unwrap_or_default()
+}
+
+/// Keeps `path` in [`RUNNING`] while it is written.
+struct Writing(PathBuf);
+
+impl Writing {
+    fn start(path: &Path, edit: &Path) -> Writing {
+        if let Ok(mut r) = RUNNING.lock() {
+            r.insert(path.to_path_buf(), (edit.to_path_buf(), 0.0));
+        }
+        Writing(path.to_path_buf())
+    }
+
+    fn at(&self, done: u64, total: u64) {
+        if let Ok(mut r) = RUNNING.lock() {
+            if let Some(entry) = r.get_mut(&self.0) {
+                entry.1 = if total == 0 { 0.0 } else { (done as f64 / total as f64).clamp(0.0, 1.0) as f32 };
+            }
+        }
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        if let Ok(mut r) = RUNNING.lock() {
+            r.remove(&self.0);
+        }
+    }
+}
+
 fn write_movie(state: &State, ask: &ExportAsk, path: &Path) -> Result<String, String> {
     let format = cutlass_export::MovieFormat::of_path(path).ok_or("a movie is written as .mp4, .mov or .m4v")?;
     let canvas = &state.draft.canvas_config;
@@ -309,7 +363,13 @@ fn write_movie(state: &State, ask: &ExportAsk, path: &Path) -> Result<String, St
         return Err("a movie is written as .mp4, .mov or .m4v".into());
     }
     cutlass_export::validate(&request).map_err(|e| e.to_string())?;
-    cutlass_export::write_movie(&state.sources(), &request, path, &mut |_, _| true).map_err(|e| e.to_string())?;
+    let writing = Writing::start(path, &state.root);
+    cutlass_export::write_movie(&state.sources(), &request, path, &mut |done, total| {
+        writing.at(done, total);
+        true
+    })
+    .map_err(|e| e.to_string())?;
+    drop(writing);
     Ok(wrote(state, path, &range))
 }
 

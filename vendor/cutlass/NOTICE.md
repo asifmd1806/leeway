@@ -30,5 +30,7 @@ crates are in Leeway's root `Cargo.toml`.
 ## Code that reaches the network
 
 Some crates name download addresses for on-device models (Hugging Face and others) and Cutlass's own server
-(assets.cutlass.sh). Leeway does not call Cutlass's server. Studio keeps models in Leeway's own model folder and
+(assets.cutlass.sh). Leeway does not call Cutlass's server: model files come only from their authors' addresses
+(`cutlass_download::fetch_model` skips Cutlass's mirror), and Whisper's Core ML encoder, which only Cutlass's
+server has, is off (`WHISPER_COREML_HOSTED`). Studio keeps models in Leeway's own model folder and
 downloads them only from Settings.

@@ -213,8 +213,8 @@ pub const KNOWN: &[Known] = &[
             (Kind::TextToSpeech, &["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]),
             (Kind::TextToImage, &["gpt-image-1", "gpt-image-1-mini"]),
             (Kind::ImageToImage, &["gpt-image-1", "gpt-image-1-mini"]),
-            (Kind::TextToVideo, &[]),
-            (Kind::ImageToVideo, &[]),
+            (Kind::TextToVideo, &["sora-2", "sora-2-pro"]),
+            (Kind::ImageToVideo, &["sora-2", "sora-2-pro"]),
         ],
     },
     Known {
@@ -261,9 +261,9 @@ pub const KNOWN: &[Known] = &[
         models: &[
             (Kind::TextToImage, &["fal-ai/flux/schnell", "fal-ai/flux/dev"]),
             (Kind::ImageToImage, &["fal-ai/flux/dev/image-to-image"]),
-            (Kind::TextToVideo, &[]),
-            (Kind::ImageToVideo, &[]),
-            (Kind::TextToSound, &[]),
+            (Kind::TextToVideo, &["fal-ai/kling-video/v2.5-turbo/pro/text-to-video", "fal-ai/kling-video/v3/standard/text-to-video"]),
+            (Kind::ImageToVideo, &["fal-ai/kling-video/v2.5-turbo/pro/image-to-video", "fal-ai/kling-video/v3/standard/image-to-video"]),
+            (Kind::TextToSound, &["fal-ai/stable-audio-25/text-to-audio"]),
         ],
     },
     Known {
@@ -275,9 +275,9 @@ pub const KNOWN: &[Known] = &[
         models: &[
             (Kind::TextToImage, &["black-forest-labs/flux-schnell", "black-forest-labs/flux-dev"]),
             (Kind::ImageToImage, &["black-forest-labs/flux-kontext-pro"]),
-            (Kind::TextToVideo, &[]),
-            (Kind::ImageToVideo, &[]),
-            (Kind::TextToSound, &[]),
+            (Kind::TextToVideo, &["google/veo-3.1", "kwaivgi/kling-v2.5-turbo-pro"]),
+            (Kind::ImageToVideo, &["google/veo-3.1", "kwaivgi/kling-v2.5-turbo-pro"]),
+            (Kind::TextToSound, &["stability-ai/stable-audio-2.5"]),
         ],
     },
     Known {
@@ -286,7 +286,11 @@ pub const KNOWN: &[Known] = &[
         protocol: Protocol::Runway,
         base: None,
         key_env: "RUNWAYML_API_SECRET",
-        models: &[(Kind::TextToImage, &["gen4_image"]), (Kind::TextToVideo, &[]), (Kind::ImageToVideo, &["gen4_turbo"])],
+        models: &[
+            (Kind::TextToImage, &["gen4_image", "gen4_image_turbo"]),
+            (Kind::TextToVideo, &["kling_4", "gemini_omni_flash_1.1"]),
+            (Kind::ImageToVideo, &["gen4_turbo", "gen4.5"]),
+        ],
     },
 ];
 
@@ -1175,6 +1179,15 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::sync::mpsc::Receiver;
+
+    #[test]
+    fn every_known_service_suggests_a_model_for_each_kind_it_makes() {
+        for k in KNOWN {
+            for kind in k.kinds() {
+                assert!(!k.suggested(kind).is_empty(), "{} suggests no model for {}", k.name, kind.label());
+            }
+        }
+    }
 
     /// A server that answers each request with the next of `replies` (status, content type, body, where `{base}`
     /// becomes its own address) and hands back what it was sent: the request line, its headers and its body.

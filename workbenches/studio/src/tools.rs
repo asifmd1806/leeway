@@ -466,9 +466,8 @@ impl Tool for Transcribe {
             name: "studio_transcribe".into(),
             description: "Hear the words spoken in an edit's mix, as it plays, and answer them one a line as \"<start_us> <end_us> \
                           <word>\" on the timeline clock, the times you place captions and cuts on. It hears the whole edit unless \
-                          from_us or length_us say a stretch. What hears is the person's pick in Settings > Studio: a model on this \
-                          computer, or a service's API. A model that isn't downloaded yet is the person's to download there; never \
-                          download one yourself."
+                          from_us or length_us say a stretch. What hears is the provider and model the person picked in Settings > \
+                          Studio."
                 .into(),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
@@ -511,9 +510,7 @@ impl Tool for Speak {
             description: "Say words in a voice, into a new WAV file in the project's media/voice folder, and answer its path and \
                           length. Nothing is placed: import the file and place it on an audio track with studio_draft_apply. What \
                           speaks, and its voice, is the person's pick in Settings > Studio; voice changes the voice for this call \
-                          (a Kokoro voice id such as af_heart or bm_george on this computer, an OpenAI voice such as alloy or \
-                          marin, or an ElevenLabs voice id). A model that isn't downloaded yet is the person's to download there; \
-                          never download one yourself."
+                          (an OpenAI voice such as alloy or marin, or an ElevenLabs voice id)."
                 .into(),
             parameters: json!({"type": "object", "properties": {
                 "text": {"type": "string", "description": "The words to say."},
@@ -529,9 +526,8 @@ impl Tool for Speak {
         let voices = crate::voices::Voices::load();
         let mut speaking = voices.speaking().map_err(|e| format!("studio_speak: {e}"))?;
         if let Some(v) = str_arg(args, "voice") {
-            match &mut speaking {
-                leeway_studio::speech::Speaking::Local { voice, .. } => *voice = v.to_string(),
-                leeway_studio::speech::Speaking::Api(u) => u.voice = v.to_string(),
+            if let leeway_studio::speech::Speaking::Api(u) = &mut speaking {
+                u.voice = v.to_string();
             }
         }
         let speed = num_arg(args, "speed").unwrap_or(1.0).clamp(0.5, 2.0) as f32;
@@ -705,16 +701,9 @@ mod tests {
         let undone = call("studio_draft_undo", json!({"revision": now}), &ctx).unwrap();
         assert!(undone.contains(&format!("revision={}", now + 1)), "{undone}");
 
-        // Hearing and speaking go by Settings > Studio: the provider picked, or a model on this computer, which the
-        // agent never downloads.
+        // Hearing and speaking go through the provider picked in Settings > Studio.
         assert!(call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err().contains("No provider is picked for speech to text yet"));
-        crate::voices::Voices::set("hear_on", crate::voices::THIS_COMPUTER).unwrap();
-        crate::voices::Voices::set("say_on", crate::voices::THIS_COMPUTER).unwrap();
-        let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
-        assert!(heard.contains("Parakeet 0.6B (English) isn't on this computer yet"), "{heard}");
-        assert!(call("studio_speak", json!({"text": "Hello"}), &ctx).unwrap_err().contains("Kokoro 82M isn't on this computer yet"));
-        crate::voices::Voices::set("hear_on", crate::voices::API).unwrap();
-        assert!(crate::voices::Voices::set("hear_on", "Nowhere").is_err());
+        assert!(call("studio_speak", json!({"text": "Hello"}), &ctx).unwrap_err().contains("No provider is picked for text to speech yet"));
         crate::media::add("deepgram", "", "", "").unwrap();
         leeway_providers::http::set_api_key("DEEPGRAM_API_KEY", None);
         let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();

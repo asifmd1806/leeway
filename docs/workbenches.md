@@ -799,8 +799,8 @@ is none), **GPU** or **CPU**.
 **Media providers.** Studio makes media through providers' APIs. **Settings > Studio > Providers** lists the providers
 you added, each with its API key, and **Add provider** adds one Leeway knows or a **Custom endpoint**: a name, the API
 it speaks and its base URL (an OpenAI-compatible server, a proxy, or a service's own region). Each kind of media then
-has a provider and a model: **Speech to text** and **Text to speech** (under their **API** choice, with a **Voice**
-for text to speech) and, under **Generation**, **Text to image**, **Image to image**, **Text to video**, **Image to
+has a provider and a model: **Speech to text** and **Text to speech** (with a **Voice** once the provider lists its
+voices) and, under **Generation**, **Text to image**, **Image to image**, **Text to video**, **Image to
 video** and **Text to sound**. A model is a name: the box suggests the provider's known models, and those its API
 lists where it lists them (OpenAI, Gemini), and any other can be typed, so a model that shuts down is replaced by
 typing its successor. A provider just added is picked for each kind it makes that has none yet.
@@ -819,11 +819,8 @@ typing its successor. A provider just added is picked for each kind it makes tha
 
 A custom endpoint's key is kept as `LEEWAY_MEDIA_<NAME>_KEY`. A key Settings > Providers holds (OpenAI's, Gemini's
 or Groq's, once added there) shows as **In Providers** and is used as it is; the others are kept in the key vault.
-Speech to text and text to speech can still run on **This computer** (Parakeet 0.6B or Whisper large-v3 turbo, and
-Kokoro 82M's voices). The models for This computer live in `~/.leeway/models/`, and **Settings > Studio > Models** downloads or removes each
-one; a picked model that isn't there offers its Download beside the pick. Downloads come from each model's authors
-(Hugging Face and GitHub), never from Cutlass's server, and the agent never downloads a model: a transcript or a voice
-that needs a missing model says where to get it. The choices are kept in `~/.leeway/workbench-settings/studio.json`.
+Speech always goes through a provider; speech models on this computer are left to skills. The choices are kept in
+`~/.leeway/workbench-settings/studio.json`.
 
 **On an SSH host.** A Studio project whose folder is on an SSH host edits and renders there: the `leeway` program the
 host runs includes the engine, and the host's Leeway gets the Studio workbench the first time a chat there needs it.
@@ -831,9 +828,7 @@ Footage, edits and exports stay on the host. The panels ask the host, and only w
 a stretch of sound, the lanes and clips, and the media and exports lists. A file played in Media or Exports comes a
 range at a time. **Download** (right-click an export) copies it into this computer's Downloads folder; a file of that
 name there is kept, and the copy gets a number. A host without a GPU renders every effect on the CPU. The host uses
-this computer's Studio settings and media API keys, in memory only, as it does the app's other settings. Its models
-are its own, in the host's `~/.leeway/models/`: **Settings > Studio > Models** has a **Computer** picker while a host
-is connected, to download or remove them there.
+this computer's Studio settings and media API keys, in memory only, as it does the app's other settings.
 
 ## The command line
 

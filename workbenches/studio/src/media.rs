@@ -94,17 +94,19 @@ fn save(k: &Map<String, Value>) -> Result<(), String> {
     std::fs::write(&path, serde_json::to_string_pretty(k).map_err(|e| e.to_string())? + "\n").map_err(|e| e.to_string())
 }
 
-/// Studio's speech settings before media providers named one service for hearing and one for speaking; they become
-/// providers and picks. Answers whether anything changed.
+/// Studio's speech settings from before media providers: each of hearing and speaking ran through one named service's
+/// API or on this computer. A service becomes a provider and a pick; the rest is dropped, since speech now always goes
+/// through a provider. Answers whether anything changed.
 fn migrate(k: &mut Map<String, Value>) -> bool {
-    let old = |key: &str| k.get(key).and_then(Value::as_str).map(str::to_owned);
-    let (hear, say, voice) = (old("hear_service"), old("say_service"), old("say_api_voice"));
-    if hear.is_none() && say.is_none() && voice.is_none() {
+    const OLD: [&str; 7] = ["hear_service", "say_service", "say_api_voice", "hear_on", "hear_model", "say_on", "say_voice"];
+    if !OLD.iter().any(|key| k.contains_key(*key)) {
         return false;
     }
+    let old = |key: &str| k.get(key).and_then(Value::as_str).map(str::to_owned);
+    let (hear, say, voice) = (old("hear_service"), old("say_service"), old("say_api_voice"));
     let by_label = |label: &Option<String>| label.as_deref().and_then(|l| m::KNOWN.iter().find(|s| s.name == l));
     if !k.contains_key("media_providers") {
-        let api = |on: &str| k.get(on).and_then(Value::as_str) == Some(crate::voices::API);
+        let api = |on: &str| k.get(on).and_then(Value::as_str) == Some("API");
         let mut providers: Vec<&'static Known> = vec![];
         let mut picks = Map::new();
         for (on, label, kind) in [("hear_on", &hear, Kind::SpeechToText), ("say_on", &say, Kind::TextToSpeech)] {
@@ -118,7 +120,7 @@ fn migrate(k: &mut Map<String, Value>) -> bool {
         k.insert("media_providers".into(), Value::Array(providers.into_iter().map(|p| Provider::from_known(p).kept()).collect()));
         k.insert("media".into(), Value::Object(picks));
     }
-    for key in ["hear_service", "say_service", "say_api_voice"] {
+    for key in OLD {
         k.remove(key);
     }
     true
@@ -451,6 +453,12 @@ pub(crate) mod tests {
         assert_eq!(p[&Kind::SpeechToText].model, "nova-3");
         assert_eq!((p[&Kind::TextToSpeech].provider.as_str(), p[&Kind::TextToSpeech].voice.as_str()), ("elevenlabs", "v-9"));
         let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert!(kept.get("hear_service").is_none() && kept["render_on"] == "GPU");
+        assert!(kept.get("hear_service").is_none() && kept.get("hear_on").is_none() && kept["render_on"] == "GPU");
+
+        // Speech on this computer is no longer a choice: it leaves no pick behind.
+        std::fs::write(&path, json!({"hear_on": "This computer", "hear_model": "parakeet", "say_on": "This computer", "say_voice": "af_heart"}).to_string()).unwrap();
+        assert!(providers().is_empty() && picks().is_empty());
+        let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(kept.get("hear_on"), None);
     }
 }

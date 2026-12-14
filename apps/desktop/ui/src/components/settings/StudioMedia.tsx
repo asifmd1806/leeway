@@ -214,6 +214,8 @@ function AddProvider({ data, busy, run }: { data: MediaBlock; busy: boolean; run
     <>
       <Row label="Add provider" htmlFor="studio-add-provider">
         <Select<string>
+          // A new list after an add starts the picker over, so it shows "Choose…" again rather than the provider just added.
+          key={data.add.map((a) => a.id).join(" ")}
           id="studio-add-provider"
           size="sm"
           className="w-[240px] max-w-full"

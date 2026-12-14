@@ -3518,11 +3518,11 @@ impl Backend {
     /// the workbench gives one, `api_key_url`, the server's own page on getting a key; `key_page {workbench, name}`
     /// opens that page in the browser.
     ///
-    /// With `host`, `list`, `model_download`, `model_cancel` and `model_remove` are about the models on that SSH host
-    /// (Studio's Models list), which keeps its own; the host's Leeway gets the workbench first if it lacks it.
+    /// With `host`, `list` reads the section as that SSH host has it; the host's Leeway gets the workbench first if it
+    /// lacks it.
     pub fn workbench_settings(&self, action: &str, args: Value) -> Res<Value> {
         if let Some(host) = args.get("host").and_then(Value::as_str).map(str::trim).filter(|h| !h.is_empty()) {
-            if !matches!(action, "list" | "model_download" | "model_cancel" | "model_remove") {
+            if action != "list" {
                 return Err(format!("{action} is set on this computer, for every computer"));
             }
             let host = host.to_string();
@@ -3572,11 +3572,6 @@ impl Backend {
                 self.push_settings_everywhere();
             }
             #[cfg(feature = "studio")]
-            "studio_set" if wb == "studio" => {
-                leeway_workbench_studio::voices::Voices::set(&s("key")?, &s("value")?)?;
-                self.push_settings_everywhere();
-            }
-            #[cfg(feature = "studio")]
             "media_add" if wb == "studio" => {
                 let t = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
                 leeway_workbench_studio::media::add(&t("known"), &t("name"), &t("api"), &t("base"))?;
@@ -3612,12 +3607,6 @@ impl Backend {
                 drop(ks);
                 self.push_settings_everywhere();
             }
-            #[cfg(feature = "studio")]
-            "model_download" if wb == "studio" => leeway_workbench_studio::voices::download(&s("id")?)?,
-            #[cfg(feature = "studio")]
-            "model_cancel" if wb == "studio" => leeway_workbench_studio::voices::cancel(&s("id")?),
-            #[cfg(feature = "studio")]
-            "model_remove" if wb == "studio" => leeway_workbench_studio::voices::remove(&s("id")?)?,
             other => return Err(format!("unknown workbench settings action {other}")),
         }
         let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;

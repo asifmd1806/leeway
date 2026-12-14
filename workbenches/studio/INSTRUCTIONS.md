@@ -20,8 +20,8 @@ The studio workbench is on in this session: this project edits video. Each edit 
 - Sound: `studio_audio_normalize` brings clips to one loudness, and `studio_mix_loudness` measures the whole mix.
 - Words: `studio_transcribe` hears a stretch of the edit's mix and gives each word with its start and end on the
   timeline, for captions and for cutting at words. `studio_speak` says a text as a WAV file in `media/voice/`; import it
-  and place it on an audio track. Both use what the person picked in Settings > Studio, a provider's API or this
-  computer. Never download a model or ask for an API key yourself: when one is missing, tell the person where to add it.
+  and place it on an audio track. Both use the provider the person picked in Settings > Studio. Never ask for an API
+  key yourself: when one is missing, tell the person where to add it.
 - Generated media: `studio_generate` makes a picture, a video clip or a sound effect from a prompt (or from a picture,
   for image to image and image to video) with the provider and model the person picked for that kind in Settings >
   Studio, into `media/images/`, `media/video/` or `media/sound/`; import a file to place it. Each call is a paid

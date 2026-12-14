@@ -3771,6 +3771,7 @@ name = "leeway-studio"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "cutlass-aac",
  "cutlass-ac3",
  "cutlass-adts",
@@ -3787,6 +3788,7 @@ dependencies = [
  "cutlass-decode",
  "cutlass-editor",
  "cutlass-encode",
+ "cutlass-engine",
  "cutlass-eval",
  "cutlass-export",
  "cutlass-flac",

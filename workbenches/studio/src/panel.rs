@@ -16,8 +16,12 @@ use std::path::{Path, PathBuf};
 /// - `sound {edit, from, length}`: its sound over that stretch, as a WAV data address: `{sound}`.
 /// - `change {edit, revision, change}`: the person's change (a [`leeway_studio::panel::Change`]); answers the lanes
 ///   and clips after it.
+/// - `looks {edit, clips: [{id, width, from, to}], scale, height, have}`: the pictures and sound waves of the clips
+///   in view, at `scale` pixels a microsecond, tiles `height` pixels tall (see [`leeway_studio::panel`]):
+///   `{clips: [{id, tiles, wave}], pending}`. Ask again while `pending`.
 /// - `media {edit}`: the footage, sound and pictures in the project, outside `edits/` and `exports/`:
-///   `{media: [{path, name, folder, kind, width, height, duration, size, used}]}`, `used` when the edit has it.
+///   `{media: [{path, name, folder, kind, width, height, duration, size, video_codec, audio_codec, fps, used}]}`,
+///   `used` when the edit has it.
 /// - `exports`: the files in `exports/`, the newest first, with the edit each came from and a movie being written
 ///   with how far along it is: `{exports: [{path, name, size, modified, kind, width, height, duration, edit, lufs,
 ///   running}]}`.
@@ -47,6 +51,13 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
             revision: args.get("revision").and_then(Value::as_u64).ok_or("change needs revision")?,
             change: serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not a change: {e}"))?,
         },
+        "looks" => Ask::Looks {
+            clips: serde_json::from_value(args.get("clips").cloned().unwrap_or_else(|| json!([]))).map_err(|e| format!("not a list of clips: {e}"))?,
+            scale: args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0).ok_or("looks needs scale")?,
+            height: args.get("height").and_then(Value::as_u64).unwrap_or(28).clamp(8, 160) as u32,
+            have: args.get("have").and_then(Value::as_array).map(|a| a.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            cache: Some(leeway_core::config::home().join("cache").join("studio-film")),
+        },
         other => return Err(format!("unknown studio action {other:?}")),
     };
     let options = leeway_studio::Options { render: crate::render_on(), replace: None, settings: leeway_workbench::settings_path("studio-cutlass") };
@@ -55,6 +66,7 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
         Reply::State(state) => state,
         Reply::Frame { jpeg, width, height, missing } => json!({"picture": format!("data:image/jpeg;base64,{}", b64(&jpeg)), "width": width, "height": height, "missing": missing}),
         Reply::Sound(wav) => json!({"sound": format!("data:audio/wav;base64,{}", b64(&wav))}),
+        Reply::Looks(looks) => looks,
         Reply::Mix(_) => return Err("the panel doesn't take the edit's mix".into()),
     })
 }
@@ -127,7 +139,7 @@ fn described(path: &Path, kind: &str) -> Value {
         "kind": kind,
         "size": meta.map(|m| m.len()).unwrap_or(0),
         "modified": modified,
-        "width": null, "height": null, "duration": null,
+        "width": null, "height": null, "duration": null, "video_codec": null, "audio_codec": null, "fps": null,
     });
     if let Ok(f) = leeway_studio::facts(path) {
         // A still has the length the engine would give it on the timeline, which isn't its own.
@@ -140,6 +152,10 @@ fn described(path: &Path, kind: &str) -> Value {
         if f.duration_us > 0 && kind != "picture" {
             row["duration"] = json!(f.duration_us);
         }
+        let d = leeway_studio::details::details(path);
+        row["video_codec"] = json!(d.video.filter(|_| f.picture));
+        row["audio_codec"] = json!(d.audio.filter(|_| f.sound));
+        row["fps"] = json!(d.fps.filter(|_| kind == "video").map(|r| (r * 1000.0).round() / 1000.0));
     }
     row
 }

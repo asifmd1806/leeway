@@ -121,6 +121,7 @@ fn the_person_and_the_agent_share_an_edit() {
     assert_eq!(rows.len(), 1, "{m}");
     assert_eq!((rows[0]["name"].as_str(), rows[0]["kind"].as_str(), rows[0]["folder"].as_str()), (Some("tone.wav"), Some("sound"), Some("media")));
     assert_eq!(rows[0]["duration"], 500_000);
+    assert_eq!((rows[0]["audio_codec"].as_str(), &rows[0]["video_codec"], &rows[0]["fps"]), (Some("PCM"), &Value::Null, &Value::Null), "{m}");
     assert_eq!(rows[0]["used"], false);
     let s = studio("state", json!({"edit": folder})).unwrap();
     let s = change(&s, json!({"kind": "add", "path": rows[0]["path"]}));
@@ -128,6 +129,21 @@ fn the_person_and_the_agent_share_an_edit() {
     assert_eq!(sound["clips"][0]["duration"], 500_000, "{s}");
     let m = studio("media", json!({"edit": folder})).unwrap();
     assert_eq!(m["media"][0]["used"], true, "{m}");
+
+    // The timeline's sound wave for the recording, once the engine has read it.
+    let id = sound["clips"][0]["id"].clone();
+    let ask = json!({"edit": folder, "clips": [{"id": id, "width": 50.0, "from": 0.0, "to": 50.0}], "scale": 0.0001, "height": 26, "have": []});
+    let mut l = studio("looks", ask.clone()).unwrap();
+    for _ in 0..200 {
+        if l["pending"] == false {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        l = studio("looks", ask.clone()).unwrap();
+    }
+    assert_eq!(l["pending"], false, "{l}");
+    assert_eq!(l["clips"][0]["id"], id, "{l}");
+    assert_eq!(l["clips"][0]["tiles"], json!([]), "{l}");
 
     // Exports: what the agent exported, with the edit it came from.
     assert_eq!(studio("exports", json!({})).unwrap()["exports"], json!([]));
@@ -138,6 +154,7 @@ fn the_person_and_the_agent_share_an_edit() {
     let row = &e["exports"][0];
     assert_eq!((row["name"].as_str(), row["kind"].as_str(), row["edit"].as_str()), (Some("recap.mp4"), Some("video"), Some("Recap")), "{e}");
     assert!(row["running"].is_null(), "{e}");
+    assert_eq!((row["video_codec"].as_str(), row["fps"].as_f64()), (Some("H.264"), Some(30.0)), "{e}");
 }
 
 // A mono 16-bit WAV of silence.

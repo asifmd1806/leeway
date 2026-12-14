@@ -17,6 +17,7 @@ cutlass-codec = { path = "../../vendor/cutlass/crates/codec" }
 cutlass-container = { path = "../../vendor/cutlass/crates/container" }
 cutlass-decode = { path = "../../vendor/cutlass/crates/decode" }
 cutlass-editor = { path = "../../vendor/cutlass/crates/editor" }
+cutlass-engine = { path = "../../vendor/cutlass/crates/engine" }
 cutlass-encode = { path = "../../vendor/cutlass/crates/encode" }
 cutlass-eval = { path = "../../vendor/cutlass/crates/eval" }
 cutlass-export = { path = "../../vendor/cutlass/crates/export" }
@@ -71,6 +72,7 @@ cutlass-ogg = { path = "../../vendor/cutlass/crates/containers/ogg" }
 cutlass-riff = { path = "../../vendor/cutlass/crates/containers/riff" }
 cutlass-still = { path = "../../vendor/cutlass/crates/containers/still" }
 serde.workspace = true
+base64.workspace = true
 image = { version = "0.25.10", default-features = false }
 serde_json.workspace = true
 ureq.workspace = true

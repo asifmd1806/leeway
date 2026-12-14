@@ -68,6 +68,9 @@ export interface MediaRow {
   height: number | null;
   duration: number | null;
   size: number;
+  video_codec?: string | null;
+  audio_codec?: string | null;
+  fps?: number | null;
   used: boolean;
 }
 
@@ -165,6 +168,19 @@ export const frameAt = (folder: string, time: number, size: number) =>
 
 // The edit's sound from `from` for `length` microseconds, as a WAV data address.
 export const soundAt = (folder: string, from: number, length: number) => call<{ sound: string }>("sound", { edit: folder, from: Math.round(from), length: Math.round(length) }).then((r) => r.sound);
+
+// A clip's pictures and sound wave on the timeline. A tile's picture is left out when its key was in `have`; a
+// tile with no key shows a stand-in until its own picture is read. Wave levels are 0 to 100, a column each from
+// `first`; `under` is a video clip's own sound, drawn under its pictures.
+export interface ClipLook {
+  id: string;
+  tiles: { left: number; width: number; key: string | null; picture: string | null }[];
+  wave: { first: number; levels: number[]; under: boolean; muted: boolean } | null;
+}
+
+// The pictures and sound waves of the clips in view, at `scale` pixels a microsecond; ask again while `pending`.
+export const looksAt = (folder: string, clips: { id: string; width: number; from: number; to: number }[], scale: number, height: number, have: string[]) =>
+  call<{ clips: ClipLook[]; pending: boolean }>("looks", { edit: folder, clips, scale, height, have });
 
 // Names a clip in the message box, for the agent: `@clip:EDIT/CLIP`.
 export function nameInChat(clip: string) {

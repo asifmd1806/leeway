@@ -7,6 +7,7 @@
 //! at a frame and export, drawing on the GPU or the CPU ([`render`]).
 
 pub mod codecs;
+pub mod details;
 pub mod edit;
 pub mod engine;
 pub mod fonts;

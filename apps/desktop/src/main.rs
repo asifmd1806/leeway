@@ -401,6 +401,12 @@ async fn security(backend: State<'_, Backend>, action: String, args: Option<Valu
     backend.security(&action, args.unwrap_or(Value::Null))
 }
 
+/// The Studio workbench's Edit panel on a project's edits (see `Backend::studio`).
+#[tauri::command]
+async fn studio(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
+    backend.studio(&action, args.unwrap_or(Value::Null))
+}
+
 /// The Research workbench's paper editor: build a LaTeX paper, and the library's papers to cite (see `Backend::paper`).
 #[tauri::command]
 async fn paper(backend: State<'_, Backend>, action: String, args: Option<Value>) -> Res<Value> {
@@ -930,6 +936,7 @@ fn main() {
             library,
             experiments,
             security,
+            studio,
             paper,
             open_artifact,
             plugin_market,

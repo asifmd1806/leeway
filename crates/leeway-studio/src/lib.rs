@@ -10,10 +10,11 @@ pub mod codecs;
 pub mod edit;
 pub mod engine;
 pub mod fonts;
+pub mod panel;
 mod host;
 pub mod render;
 
-pub use engine::{call, close, Answer, Options};
+pub use engine::{call, close, panel as panel_ask, Answer, Ask, Options, Reply};
 pub use render::RenderOn;
 
 use std::path::{Path, PathBuf};

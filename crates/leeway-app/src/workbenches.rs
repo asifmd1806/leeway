@@ -44,7 +44,7 @@ mod tests {
             let info = leeway_workbench::info_of(w.as_ref());
             let offers = !info.tools.is_empty() || !w.mcp_servers(std::path::Path::new(".")).is_empty();
             // Studio's Edit panel comes in a later change.
-            assert!((!info.panels.is_empty() || info.name == "studio") && !info.starters.is_empty() && offers, "{}", info.name);
+            assert!(!info.panels.is_empty() && !info.starters.is_empty() && offers, "{}", info.name);
             assert!(!w.files().is_empty(), "{}", info.name);
             assert!(!RETIRED.contains(&info.name.as_str()), "{}", info.name);
         }

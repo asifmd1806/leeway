@@ -63,7 +63,7 @@ impl State {
         }
     }
 
-    fn sources(&self) -> MovieSources<'_> {
+    pub(crate) fn sources(&self) -> MovieSources<'_> {
         MovieSources {
             draft: &self.draft,
             root: Some(&self.root),
@@ -75,7 +75,7 @@ impl State {
     }
 
     /// What a picture of `range` leaves out: the effect clips there, when there is no device to draw them on.
-    fn left_out(&self, range: &TimeRange) -> String {
+    pub(crate) fn left_out(&self, range: &TimeRange) -> String {
         if self.renderer.is_some() {
             return String::new();
         }

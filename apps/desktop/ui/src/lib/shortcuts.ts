@@ -39,7 +39,9 @@ export type Shortcut =
   | "sessions"
   | "activity"
   | "save"
-  | "commentSave";
+  | "commentSave"
+  | "undo"
+  | "redo";
 
 export const SHORTCUTS: Record<Shortcut, string> = {
   palette: "Mod+K",
@@ -52,6 +54,8 @@ export const SHORTCUTS: Record<Shortcut, string> = {
   terminal: "Ctrl+`",
   save: "Mod+S",
   commentSave: "Mod+Enter",
+  undo: "Mod+Z",
+  redo: "Mod+Shift+Z",
 };
 
 const MAC_MODS: [string, string][] = [

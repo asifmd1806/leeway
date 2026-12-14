@@ -235,12 +235,6 @@ impl Registry {
 
     /// Every skill from every source; a later source's skill replaces an earlier one with the same name.
     pub fn skills(&self, cwd: &Path) -> Vec<crate::skills::Skill> {
-        let mut by_name: BTreeMap<String, crate::skills::Skill> = BTreeMap::new();
-        for s in &self.skill_sources {
-            for skill in s.skills(cwd) {
-                by_name.insert(skill.name.clone(), skill);
-            }
-        }
-        by_name.into_values().collect()
+        crate::skills::merge(&self.skill_sources, cwd)
     }
 }

@@ -608,6 +608,7 @@ impl Server {
         for (k, v) in servers {
             all.insert(k, v);
         }
+        leeway_mcp::search::skills::add_find_skills(&mut reg, &workdir, &config);
         let mcp = crate::add_mcp(&mut reg, &all, &workdir, &config, true);
         let catalog = self.catalog(&config, &reg, &workdir);
         let selection = Selection {

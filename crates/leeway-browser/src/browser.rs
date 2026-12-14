@@ -908,6 +908,15 @@ impl Browsers {
         }
     }
 
+    /// Close every tab (each one's panel tab hears it) and every Chrome: the person turned the browser off.
+    pub fn close_all(&self) {
+        let tabs: Vec<String> = self.lock().tabs.keys().cloned().collect();
+        for t in tabs {
+            let _ = self.close(&t);
+        }
+        self.shutdown();
+    }
+
     /// Close every Chrome (when Leeway quits).
     pub fn shutdown(&self) {
         let all: Vec<Arc<Chrome>> = self.lock().chromes.drain().map(|(_, c)| c).collect();

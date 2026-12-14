@@ -1,6 +1,6 @@
 //! Which Chrome the browser runs, through the backend the windows share: nothing is picked on a new install, Settings
-//! keeps the pick in config.json beside the site list, and a window that never heard the pick doesn't undo it when
-//! it saves.
+//! keeps the pick in config.json beside the site list, a window that never heard the pick doesn't undo it when it
+//! saves, and turning the browser off and on keeps it.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
@@ -52,4 +52,14 @@ fn the_chrome_pick_lives_in_config_json() {
     assert_eq!(config(&home)["browser"]["chrome"], "download");
     assert_eq!(info["browser"]["choice"], "download");
     assert_eq!(info["settings"]["browser"]["chrome"], "download");
+
+    // The browser turned off keeps the pick, and on again it is as it was.
+    let info = b.call("save_settings", json!({"settings": {"browser": {"enabled": false}}, "keys": {}})).unwrap();
+    assert_eq!(info["settings"]["browser"]["enabled"], false);
+    assert_eq!(config(&home)["browser"]["chrome"], "download");
+    let e = b.call("browser_open", json!({"key": "draft:1", "project": "p1"})).unwrap_err().to_string();
+    assert!(e.contains("turned off"), "{e}");
+    b.call("save_settings", json!({"settings": {"browser": {"enabled": true}}, "keys": {}})).unwrap();
+    assert!(config(&home)["browser"].get("enabled").is_none());
+    assert_eq!(config(&home)["browser"]["chrome"], "download");
 }

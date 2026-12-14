@@ -115,6 +115,7 @@ export interface ArtifactPrefs {
 
 // Settings > Browser, as config.json's `browser` keeps it (see the leeway-browser crate).
 export interface BrowserSettings {
+  enabled?: boolean; // false: the browser is turned off (absent: on)
   sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
   profiles: "project" | "shared";
   javascript?: boolean;
@@ -133,6 +134,7 @@ export interface SystemChrome {
 
 // Which Chrome the browser runs and where each stands, as the backend reports it.
 export interface BrowserInfo {
+  enabled?: boolean; // false: the browser is turned off (Settings > Browser)
   choice?: ChromeChoice | null;
   install: BrowserInstall;
   system?: SystemChrome | null;

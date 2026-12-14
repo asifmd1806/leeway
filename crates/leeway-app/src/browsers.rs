@@ -54,6 +54,9 @@ pub fn tabs(session: &str) -> Vec<Value> {
 
 /// Open a tab for the chat `session` (or, for a new chat, the draft `key` in `project`), at `url` if given.
 pub fn open(session: Option<&str>, key: Option<&str>, project: Option<&str>, url: Option<&str>) -> Res<Value> {
+    if !sites::current().enabled {
+        return Err(install::OFF.into());
+    }
     let owner = match (session.filter(|s| !s.trim().is_empty()), key, project) {
         (Some(s), _, _) => owner(s)?,
         (None, Some(k), Some(p)) if k.starts_with("draft:") => draft_owner(k, p)?,
@@ -171,8 +174,11 @@ pub fn forget_project(id: &str) {
 
 /// Where the browser's Chrome stands, for Settings > Browser: the choice (null until picked), the download, and the Chrome installed on this computer (null when there's none).
 pub fn info() -> Value {
+    let settings = sites::current();
     json!({
-        "choice": sites::current().chrome.map(|c| c.as_str()),
+        // Off (Settings > Browser): no browser tools, no browser tab, no download.
+        "enabled": settings.enabled,
+        "choice": settings.chrome.map(|c| c.as_str()),
         "install": install::status().to_json(),
         "system": leeway_browser::system::find().map(|c| c.to_json()),
         // LEEWAY_CHROME names the Chrome to run instead of either.
@@ -180,10 +186,18 @@ pub fn info() -> Value {
     })
 }
 
-/// The person picked which Chrome the browser runs in Settings (already saved in config.json): the download starts
-/// when they picked it.
-pub fn picked(choice: sites::ChromeChoice) {
-    install::picked(choice);
+/// Settings > Browser changed (already saved in config.json): turned off, its tabs and Chrome close; the download
+/// starts when the browser now runs it.
+pub fn settings_changed() {
+    close_if_off();
+    install::settings_changed();
+}
+
+/// Close every tab and Chrome when the browser is turned off (here, or on a host when the app hands it new settings).
+pub fn close_if_off() {
+    if !sites::current().enabled {
+        global().close_all();
+    }
 }
 
 /// Download: look for the newest Chrome at once (and fetch it).

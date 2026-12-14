@@ -1092,9 +1092,7 @@ impl Backend {
             if c.get("browser") != Some(&v) {
                 c.insert("browser".into(), v);
                 write_home_config(&c)?;
-            }
-            if let Some(choice) = new.chrome.filter(|c| Some(*c) != before) {
-                crate::browsers::picked(choice);
+                crate::browsers::settings_changed();
             }
         }
         s.save(&home()).map_err(err)?;

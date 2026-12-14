@@ -118,9 +118,28 @@ export interface BrowserSettings {
   sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
   profiles: "project" | "shared";
   javascript?: boolean;
+  // Which Chrome runs: the one on this computer, or a download; absent until the person picks.
+  chrome?: ChromeChoice | null;
 }
 
-// Where Leeway's own Chrome stands: downloaded, coming, or not there.
+export type ChromeChoice = "system" | "download";
+
+// The Chrome installed on this computer: `problem` says why the browser can't use it.
+export interface SystemChrome {
+  path: string;
+  version?: string | null;
+  problem?: string | null;
+}
+
+// Which Chrome the browser runs and where each stands, as the backend reports it.
+export interface BrowserInfo {
+  choice?: ChromeChoice | null;
+  install: BrowserInstall;
+  system?: SystemChrome | null;
+  override?: boolean;
+}
+
+// Where the downloaded Chrome stands: downloaded, coming, or not there.
 export type BrowserInstall =
   | { state: "missing" }
   | { state: "downloading"; version: string; done: number; total: number }
@@ -332,7 +351,7 @@ export interface AppInfo {
   chatgpt?: ChatgptAccount;
   mcp?: McpInfo[];
   sandbox?: SandboxInfo;
-  browser?: { install: BrowserInstall; override?: boolean };
+  browser?: BrowserInfo;
   // The window's own choices an older version kept in desktop.json, for the window to take into its storage once.
   legacy_ui?: { appearance?: Partial<Appearance>; transcript?: string; width?: string; panels?: Partial<PanelPrefs> } | null;
 }

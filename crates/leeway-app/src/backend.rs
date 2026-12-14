@@ -1071,10 +1071,17 @@ impl Backend {
         // So does the browser's, where the browser reads it before every request a page makes.
         if let Some(b) = s.browser.take() {
             let mut c = read_home_config()?;
-            let v = leeway_browser::sites::Settings::from_json(&b).to_json();
+            let mut new = leeway_browser::sites::Settings::from_json(&b);
+            let before = leeway_browser::sites::Settings::from_json(c.get("browser").unwrap_or(&Value::Null)).chrome;
+            // A window that never heard the person's pick sends none: the pick stays.
+            new.chrome = new.chrome.or(before);
+            let v = new.to_json();
             if c.get("browser") != Some(&v) {
                 c.insert("browser".into(), v);
                 write_home_config(&c)?;
+            }
+            if let Some(choice) = new.chrome.filter(|c| Some(*c) != before) {
+                crate::browsers::picked(choice);
             }
         }
         s.save(&home()).map_err(err)?;
@@ -2253,7 +2260,8 @@ impl Backend {
 
     /// The Security workbench's engagement of one project (see `leeway_workbench_security::engagement`). Actions:
     /// `get {project}` (the engagement, empty when it hasn't been filled in, and the kinds of target) and `save
-    /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read).
+    /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read); the
+    /// project's assessments, reports and imported SBOMs are below.
     pub fn security(&self, action: &str, args: Value) -> Res<Value> {
         use leeway_workbench_security::engagement as eng;
         let home = home();
@@ -2326,6 +2334,37 @@ impl Backend {
                         let mut v = shown(&r, true);
                         v["changed"] = json!(changed);
                         Ok(v)
+                    }
+                }
+            }
+            // The project's imported SBOMs (`sboms`: each with how many components it lists and how many have known
+            // vulnerabilities), one checked against the database now (`sbom {id}`: its components, worst first), a
+            // CycloneDX file the person picked (`sbom_import {name, text}`), and removing an import (`sbom_remove
+            // {id}`; the database entries it added stay).
+            "sboms" | "sbom" | "sbom_import" | "sbom_remove" => {
+                use leeway_workbench_security::sbom;
+                let brief = |b: &sbom::Sbom, rows: &[sbom::Row]| {
+                    let (n, bad) = sbom::counts(rows);
+                    json!({"id": b.id, "name": b.name(), "file": b.file, "format": b.format, "imported": b.imported, "by": b.by, "components": n, "vulnerable": bad, "vulnerabilities": b.vulnerabilities.len()})
+                };
+                let id = args.get("id").and_then(Value::as_str).unwrap_or("");
+                match action {
+                    "sboms" => Ok(json!({"sboms": sbom::list(&home, &project).iter().map(|b| brief(b, &sbom::check(&home, b))).collect::<Vec<_>>()})),
+                    "sbom" => {
+                        let b = sbom::get(&home, &project, id)?;
+                        let rows = sbom::check(&home, &b);
+                        Ok(json!({"sbom": brief(&b, &rows), "rows": rows}))
+                    }
+                    "sbom_import" => {
+                        let name = args.get("name").and_then(Value::as_str).unwrap_or("sbom.json");
+                        let text = args.get("text").and_then(Value::as_str).ok_or("pick a file to import")?;
+                        let r = sbom::import(&home, &project, name, text.as_bytes(), leeway_workbench_security::vulndb::YOU)?;
+                        let rows = sbom::check(&home, &r.sbom);
+                        Ok(json!({"sbom": brief(&r.sbom, &rows), "added": r.added, "known": r.known}))
+                    }
+                    _ => {
+                        sbom::remove(&home, &project, id)?;
+                        Ok(json!({}))
                     }
                 }
             }
@@ -4603,8 +4642,8 @@ impl ScheduleRow {
 
 impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
-    /// Download the browser's Chrome if it isn't here yet, and keep it up to date (the app and `leeway serve` call this
-    /// once at start; see [`crate::browsers`]).
+    /// Let the browser ask which Chrome to use, and keep a downloaded Chrome up to date (the app and `leeway serve` call
+    /// this once at start; see [`crate::browsers`]).
     pub fn start_browser(&self) {
         crate::browsers::start(&self.sink);
     }

@@ -1,17 +1,23 @@
-//! The browser's Chrome: Chrome for Testing, Stable channel, downloaded after Leeway is installed rather than shipped
-//! inside it, and kept up to date in the background.
+//! The browser's Chrome: the one installed on the computer, or Chrome for Testing (Stable channel) downloaded after
+//! Leeway is installed rather than shipped inside it, and kept up to date in the background. The person picks which
+//! in Settings > Browser > Chrome (`browser.chrome` in `~/.leeway/config.json`: `system` or `download`).
 //!
-//! - It lives in `~/.leeway/browsers/chrome/<version>/`, with `state.json` naming the current and previous version.
-//!   A running Chrome keeps its version; the next one Leeway starts uses the newest. Two versions are kept, so an
-//!   update never deletes the files of a Chrome that is still open.
+//! - Until they pick, the browser takes the installed Chrome when it can use it, else the downloaded one, and
+//!   downloads one only when the computer has no Chrome it can use. The relay on an SSH host does the same there.
+//! - With `system`, the installed Chrome is found as [`crate::system`] says. When it's missing or too old, a
+//!   downloaded Chrome that's already here is used instead; otherwise the browser says why and points to Settings.
+//! - The download lives in `~/.leeway/browsers/chrome/<version>/`, with `state.json` naming the current and
+//!   previous version. A running Chrome keeps its version; the next one Leeway starts uses the newest. Two versions
+//!   are kept, so an update never deletes the files of a Chrome that is still open.
 //! - The download goes through the system proxy, resumes where it stopped, and is checked against the hash Google's
 //!   storage sends with it before it is unpacked.
 //! - On Linux Leeway starts the new Chrome once to check it runs, and names the missing library (and its package)
 //!   when it doesn't. On macOS it clears the download quarantine flag.
 //! - Leeway looks for a newer version once a day, and at once when the person presses Download.
-//! - It's the only Chrome the browser runs: there is no choice in Settings. `LEEWAY_CHROME` names a Chrome to use
-//!   instead (for tests and screenshots), and `LEEWAY_BROWSER_NO_DOWNLOAD=1` stops the background download.
+//! - `LEEWAY_CHROME` names a Chrome to use instead of either (for tests and screenshots), and
+//!   `LEEWAY_BROWSER_NO_DOWNLOAD=1` stops the background download.
 
+use crate::sites::ChromeChoice;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -151,13 +157,27 @@ fn set_status(s: Status) {
     }
 }
 
-/// Start the background download and the daily update check (once per process). `on_change` hears each change of
-/// [`status`] as a `browser_install` event.
-pub fn start(on_change: crate::Sink) {
-    let sh = shared();
-    if let Ok(mut l) = sh.listener.lock() {
+/// Send each change of [`status`] to `on_change` as a `browser_install` event (the app and `leeway serve` listen).
+pub fn listen(on_change: crate::Sink) {
+    if let Ok(mut l) = shared().listener.lock() {
         *l = Some(on_change);
     }
+}
+
+/// Whether the browser runs the downloaded Chrome: the person picked it, or they haven't picked and the computer has
+/// no Chrome of its own that the browser can use.
+pub fn wants_download() -> bool {
+    match crate::sites::current().chrome {
+        Some(ChromeChoice::Download) => true,
+        Some(ChromeChoice::System) => false,
+        None => !crate::system::find().is_some_and(|c| c.usable()),
+    }
+}
+
+/// Start the background download and the daily update check (once per process; it only downloads while
+/// [`wants_download`]).
+pub fn start() {
+    let sh = shared();
     {
         let Ok(mut started) = sh.started.lock() else { return };
         if *started || platform().is_none() || std::env::var("LEEWAY_BROWSER_NO_DOWNLOAD").is_ok_and(|v| v == "1") {
@@ -167,15 +187,23 @@ pub fn start(on_change: crate::Sink) {
     }
     let _ = std::thread::Builder::new().name("leeway-chrome-update".into()).spawn(|| loop {
         let st = read_state(&root());
+        let wanted = wants_download();
         let due = st.current.is_none() || now().saturating_sub(st.checked) >= DAY || matches!(status(), Status::Failed { .. });
-        if due {
+        if wanted && due {
             if let Err(e) = update(false) {
                 tracing::warn!("Chrome download: {e:#}");
                 set_status(Status::Failed { message: short(&e), version: read_state(&root()).current });
             }
         }
-        // Sleep until the next daily check, an hour after a failure, or until Download is pressed.
-        let wait = if matches!(status(), Status::Failed { .. }) { 3600 } else { DAY.saturating_sub(now().saturating_sub(read_state(&root()).checked)).max(60) };
+        // Sleep until the next daily check, an hour after a failure, or until Download is pressed (or the person
+        // picks the download).
+        let wait = if !wanted {
+            DAY
+        } else if matches!(status(), Status::Failed { .. }) {
+            3600
+        } else {
+            DAY.saturating_sub(now().saturating_sub(read_state(&root()).checked)).max(60)
+        };
         let sh = shared();
         let Ok(woken) = sh.wake.lock() else { return };
         let (mut woken, _) = sh.cv.wait_timeout_while(woken, Duration::from_secs(wait), |w| !*w).unwrap_or_else(|e| e.into_inner());
@@ -190,6 +218,23 @@ pub fn start(on_change: crate::Sink) {
     });
 }
 
+/// The person picked which Chrome to use in Settings (and it is saved in config.json): picking the download starts it.
+pub fn picked(choice: ChromeChoice) {
+    let sh = shared();
+    if choice != ChromeChoice::Download {
+        return;
+    }
+    // A thread that slept while the installed Chrome was picked looks again at once; a new one starts looking.
+    let running = sh.started.lock().map(|s| *s).unwrap_or(false);
+    start();
+    if running {
+        if let Ok(mut w) = sh.wake.lock() {
+            *w = true;
+            sh.cv.notify_all();
+        }
+    }
+}
+
 /// Download: check for a newer Chrome (and fetch it, or finish a stopped download) without waiting for the
 /// daily check. Starts the background thread if nothing has yet.
 pub fn download_now() {
@@ -201,6 +246,7 @@ pub fn download_now() {
             if let Err(e) = update(true) {
                 set_status(Status::Failed { message: short(&e), version: read_state(&root()).current });
             }
+            start();
         });
         return;
     }
@@ -479,20 +525,38 @@ pub fn leeway_chrome() -> Option<PathBuf> {
     [st.current, st.previous].into_iter().flatten().map(|v| exe_in(&root().join(v), platform)).find(|p| p.exists())
 }
 
-/// The Chrome to start: `LEEWAY_CHROME`, else the downloaded one.
+/// The Chrome to start: `LEEWAY_CHROME`, else the one picked in Settings (see [`pick_chrome`]).
 pub fn chrome_to_use() -> std::result::Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("LEEWAY_CHROME").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    if let Some(p) = leeway_chrome() {
-        return Ok(p);
+    pick_chrome(crate::sites::current().chrome, crate::system::find(), leeway_chrome(), &status())
+}
+
+/// The Chrome to start for `choice`, given the installed Chrome `system` and the downloaded one; None for `choice`
+/// means the person hasn't picked. An error says why there's none, in words for the agent and the panel.
+pub fn pick_chrome(choice: Option<ChromeChoice>, system: Option<crate::system::SystemChrome>, downloaded: Option<PathBuf>, status: &Status) -> std::result::Result<PathBuf, String> {
+    let usable = system.as_ref().filter(|c| c.usable()).map(|c| c.path.clone());
+    match choice {
+        Some(ChromeChoice::System) => usable.or(downloaded).ok_or_else(|| match system {
+            Some(c) => format!("Can't use the Chrome on this computer: {}. Pick Download in Settings > Browser > Chrome.", c.problem.unwrap_or_default()),
+            None => "There's no Chrome installed on this computer. Install it, or pick Download in Settings > Browser > Chrome.".into(),
+        }),
+        Some(ChromeChoice::Download) => downloaded.ok_or_else(|| not_downloaded(status)),
+        None => usable.or(downloaded).ok_or_else(|| {
+            start();
+            not_downloaded(status)
+        }),
     }
-    Err(match status() {
+}
+
+fn not_downloaded(status: &Status) -> String {
+    match status {
         Status::Downloading { .. } => "Chrome is still downloading; try again in a minute.".into(),
         Status::Failed { message, .. } => format!("Chrome isn't ready: {message}"),
-        Status::Unsupported => "There's no Chrome for this computer.".into(),
+        Status::Unsupported => "There's no Chrome download for this computer.".into(),
         _ => "Chrome isn't downloaded yet. The person can start it with Download in Settings > Browser.".into(),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -571,6 +635,41 @@ mod tests {
         assert!(dir.path().join("4.0-linux64.zip.part").exists());
         assert!(!dir.path().join("1.0-linux64.zip").exists());
         assert_eq!(read_state(dir.path()), st);
+    }
+
+    fn found(problem: Option<&str>) -> Option<crate::system::SystemChrome> {
+        Some(crate::system::SystemChrome { path: "/usr/bin/google-chrome".into(), version: Some("131.0.6778.85".into()), problem: problem.map(str::to_string) })
+    }
+
+    #[test]
+    fn system_chrome_is_used_when_picked_and_usable() {
+        let dl = Some(PathBuf::from("/l/chrome"));
+        let ready = Status::Ready { version: "131".into() };
+        assert_eq!(pick_chrome(Some(ChromeChoice::System), found(None), dl.clone(), &ready), Ok("/usr/bin/google-chrome".into()));
+        assert_eq!(pick_chrome(Some(ChromeChoice::Download), found(None), dl.clone(), &ready), Ok("/l/chrome".into()));
+    }
+
+    #[test]
+    fn a_missing_or_old_system_chrome_falls_back_or_says_why() {
+        let missing = Status::Missing;
+        // The downloaded Chrome stands in when it's already here.
+        assert_eq!(pick_chrome(Some(ChromeChoice::System), found(Some("Chrome 109 is older than 120")), Some("/l/chrome".into()), &missing), Ok("/l/chrome".into()));
+        assert_eq!(pick_chrome(Some(ChromeChoice::System), None, Some("/l/chrome".into()), &missing), Ok("/l/chrome".into()));
+        // Otherwise the error names the trouble and the way out.
+        let e = pick_chrome(Some(ChromeChoice::System), found(Some("Chrome 109 is older than 120")), None, &missing).unwrap_err();
+        assert!(e.contains("older than 120") && e.contains("Settings > Browser > Chrome"), "{e}");
+        let e = pick_chrome(Some(ChromeChoice::System), None, None, &missing).unwrap_err();
+        assert!(e.contains("no Chrome installed"), "{e}");
+        let e = pick_chrome(Some(ChromeChoice::Download), found(None), None, &Status::Downloading { version: "131".into(), done: 1, total: 2 }).unwrap_err();
+        assert!(e.contains("still downloading"), "{e}");
+    }
+
+    #[test]
+    fn until_one_is_picked_the_installed_chrome_comes_first() {
+        std::env::set_var("LEEWAY_BROWSER_NO_DOWNLOAD", "1");
+        assert_eq!(pick_chrome(None, found(None), Some("/l/chrome".into()), &Status::Missing), Ok("/usr/bin/google-chrome".into()));
+        assert_eq!(pick_chrome(None, found(Some("old")), Some("/l/chrome".into()), &Status::Missing), Ok("/l/chrome".into()));
+        assert!(pick_chrome(None, None, None, &Status::Missing).is_err());
     }
 
     #[test]

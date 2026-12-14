@@ -68,7 +68,7 @@ export function ActivityDrawer() {
     <>
       <AnimatePresence initial={false}>
         {open && (
-          // As tall as what it shows, up to the chat's height; past that (or past its width) it scrolls inside.
+          // As tall as what it shows, up to the chat's height; past that (or past its width) it scrolls inside, with no scroll bar drawn.
           <motion.aside
             key="activity"
             aria-label="Activity"
@@ -89,7 +89,7 @@ export function ActivityDrawer() {
                 </Button>
               </Tip>
             </div>
-            <div className="min-h-0 shrink overflow-auto text-[13px]">
+            <div className="scroll-hidden min-h-0 shrink overflow-auto text-[13px]">
               <Report open={setFile} />
             </div>
           </motion.aside>

@@ -18,6 +18,10 @@ pub struct Config {
     pub api_base: Option<String>,
     /// Environment variable holding the API key; None = the provider's default.
     pub api_key_env: Option<String>,
+    /// Where the provider's model list is asked for, as a whole address; None = `api_base` + `/models`. Set from the
+    /// provider's own `models_url` in `providers`, never saved with the session.
+    #[serde(skip)]
+    pub models_url: Option<String>,
     /// `low | medium | high`, where the provider takes it.
     pub reasoning_effort: Option<String>,
     /// Cap on output tokens per model call.
@@ -161,6 +165,7 @@ impl Default for Config {
             provider: "openai-responses".into(),
             api_base: None,
             api_key_env: None,
+            models_url: None,
             reasoning_effort: Some("high".into()),
             max_output_tokens: None,
             keep_reasoning: true,

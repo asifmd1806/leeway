@@ -29,6 +29,27 @@ fn serve() -> String {
     format!("http://{addr}/v1")
 }
 
+/// An endpoint whose model list lives at its own address, `/catalog/list`, not under the API's `/v1/models`.
+fn serve_catalog() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 8192];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let (status, body) = if req.starts_with("GET /catalog/list ") {
+                ("200 OK", r#"{"object":"list","data":[{"id":"cat-1"},{"id":"cat-2"},{"id":"cat-3"}]}"#)
+            } else {
+                ("404 Not Found", r#"{"error":{"message":"no such path"}}"#)
+            };
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    format!("http://{addr}")
+}
+
 #[test]
 fn add_test_pick_adjust_and_remove_providers() {
     let tmp = tempfile::tempdir().unwrap();
@@ -99,6 +120,44 @@ fn add_test_pick_adjust_and_remove_providers() {
     let big = models.iter().find(|m| m["value"] == "acme/big-2").unwrap_or_else(|| panic!("{models:?}"));
     assert_eq!(big["name"], "Big Two");
     assert!(!models.iter().any(|m| m["value"] == "acme/small-1"));
+
+    // A provider set up with models entered by hand switches to discovery and back on its own page, as the same
+    // provider: an edit names it as the original. Only a new provider is refused a name that's taken.
+    let host = serve_catalog();
+    let manual = json!({"type": "openai-chat", "label": "Local", "api_base": format!("{host}/v1"), "list_models": false, "models": {"m1": {}}});
+    let info = call("save_provider", json!({"name": "local", "entry": manual})).unwrap();
+    assert_eq!(find(&info, "local").unwrap()["discover"], false);
+    let again = call("save_provider", json!({"name": "local", "entry": {"type": "openai-chat", "list_models": null}})).unwrap_err();
+    assert!(again.contains("already a provider named local"), "{again}");
+    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": {"list_models": null}})).unwrap();
+    let local = find(&info, "local").unwrap();
+    assert_eq!(local["discover"], true);
+    assert_eq!(local["own_models"][0]["id"], "m1", "the models entered by hand are kept: {local}");
+    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": {"list_models": false}})).unwrap();
+    assert_eq!(find(&info, "local").unwrap()["discover"], false);
+    // The edit form's Save does the same with every field it shows.
+    let form = json!({"label": "Local", "headers": {}, "list_models": null, "models_url": ""});
+    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": form})).unwrap();
+    assert_eq!(find(&info, "local").unwrap()["discover"], true);
+
+    // Its list lives at its own address: discovery under the base URL fails until the models URL points there.
+    let list = call("provider_models", json!({"provider": "local", "refresh": true})).unwrap();
+    assert!(list["error"].as_str().unwrap_or("").contains("404"), "{list}");
+    let url = format!("{host}/catalog/list");
+    let tried = call("test_provider", json!({"name": "local", "original": "local", "entry": {"models_url": url}})).unwrap();
+    assert_eq!(tried["count"], 3, "{tried}");
+    assert!(call("save_provider", json!({"name": "local", "original": "local", "entry": {"models_url": "catalog/list"}})).unwrap_err().contains("http"));
+    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": {"models_url": url}})).unwrap();
+    assert_eq!(find(&info, "local").unwrap()["models_url"], url);
+    let list = call("provider_models", json!({"provider": "local", "refresh": true})).unwrap();
+    assert!(list["error"].is_null(), "{list}");
+    let ids: Vec<&str> = list["models"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+    assert!(ids.contains(&"cat-1") && ids.contains(&"cat-3") && ids.contains(&"m1"), "{ids:?}");
+    // Emptying the field goes back to the base URL's list.
+    let info = call("save_provider", json!({"name": "local", "original": "local", "entry": {"models_url": ""}})).unwrap();
+    assert!(find(&info, "local").unwrap()["models_url"].is_null());
+    assert!(!std::fs::read_to_string(home.join("config.json")).unwrap().contains("models_url"));
+    call("remove_provider", json!({"provider": "local"})).unwrap();
 
     // A built-in keeps its API; its address can change.
     let info = call("save_provider", json!({"name": "groq", "entry": {"type": "anthropic", "api_base": "https://gw.example.com/v1"}})).unwrap();

@@ -1,6 +1,6 @@
-//! The host daemon: several bridges (one per connected app) share one daemon and its backend; a connection from
-//! another user is closed before the hello; a bridge that finds no daemon starts one; the daemon closes once the last
-//! app has gone.
+//! The host daemon: several bridges (one per connected app) share one daemon and its backend; the daemon stays when
+//! the last app goes; an app that comes back gets the events it missed; a connection from another user is closed
+//! before the hello; a bridge that finds no daemon starts one.
 #![cfg(unix)]
 
 use leeway_app::hostd::{self, Hub};
@@ -69,18 +69,14 @@ fn uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// A daemon on `socket` that serves connections of user `owner`; `closed` counts how often it closed.
-fn daemon(socket: &Path, owner: u32, closed: Arc<AtomicUsize>) -> Arc<Hub> {
+/// A daemon on `socket` that serves connections of user `owner`.
+fn daemon(socket: &Path, owner: u32) -> Arc<Hub> {
     let registry: BaseRegistry = Arc::new(|config, cwd, _| Ok(Registry::core(config, cwd)));
     let hub = Hub::new();
     let backend = Arc::new(Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], hub.sink()));
     let listener = UnixListener::bind(socket).unwrap();
     let h = hub.clone();
-    std::thread::spawn(move || {
-        hostd::accept(listener, h, backend, owner, move || {
-            closed.fetch_add(1, Ordering::SeqCst);
-        })
-    });
+    std::thread::spawn(move || hostd::accept(listener, h, backend, owner));
     hub
 }
 
@@ -106,11 +102,10 @@ fn setup() -> tempfile::TempDir {
 }
 
 #[test]
-fn two_apps_share_one_daemon_which_closes_after_the_last() {
+fn two_apps_share_one_daemon_which_stays_after_the_last() {
     let tmp = setup();
     let socket = tmp.path().join("hostd.sock");
-    let closed = Arc::new(AtomicUsize::new(0));
-    let hub = daemon(&socket, uid(), closed.clone());
+    let hub = daemon(&socket, uid());
 
     let (a_in, a_out, a) = bridge(&socket, no_start);
     let (b_in, b_out, b) = bridge(&socket, no_start);
@@ -128,23 +123,99 @@ fn two_apps_share_one_daemon_which_closes_after_the_last() {
     assert!(!a_out.lines().iter().any(|l| l["id"] == 9), "an answer goes only to the app that asked");
     eventually("two apps connected", || hub.connected() == 2);
 
-    // The first app goes: the daemon stays for the other.
     drop(a_in);
     a.join().unwrap().unwrap();
-    eventually("one app connected", || hub.connected() == 1);
-    assert_eq!(closed.load(Ordering::SeqCst), 0);
-
-    // The last one goes: the daemon closes, once.
     drop(b_in);
     b.join().unwrap().unwrap();
-    eventually("the daemon closing", || closed.load(Ordering::SeqCst) == 1);
+    eventually("no app connected", || hub.connected() == 0);
 
-    // A connection after that gets no hello.
-    let mut late = UnixStream::connect(&socket).unwrap();
-    let mut buf = Vec::new();
-    late.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    let _ = late.read_to_end(&mut buf);
-    assert!(buf.is_empty(), "a closing daemon takes no new app: {}", String::from_utf8_lossy(&buf));
+    // With every app gone, the daemon still takes the next one.
+    let (c_in, c_out, c) = bridge(&socket, no_start);
+    eventually("the hello", || !c_out.lines().is_empty());
+    assert_eq!(c_out.lines()[0]["hello"]["daemon_id"], json!(hub.id()), "the same daemon");
+    drop(c_in);
+    c.join().unwrap().unwrap();
+}
+
+/// The events (not hellos or answers) a bridge wrote, by their number.
+fn events(out: &Out) -> Vec<(u64, Value)> {
+    out.lines().into_iter().filter_map(|l| Some((l["seq"].as_u64()?, l.get("event")?.clone()))).collect()
+}
+
+#[test]
+fn an_app_that_comes_back_gets_what_it_missed() {
+    let tmp = setup();
+    let socket = tmp.path().join("hostd.sock");
+    let hub = daemon(&socket, uid());
+    let sink = hub.sink();
+    let id = hub.id().to_string();
+
+    // A new app gets nothing until it asks for events.
+    let (a_in, a_out, a) = bridge(&socket, no_start);
+    eventually("the hello", || !a_out.lines().is_empty());
+    sink(json!({"n": 0}));
+    a_in.send(json!({"id": 1, "cmd": "attach", "args": {"client": "app", "last_seq": 0, "daemon_id": null}}).to_string()).unwrap();
+    eventually("the answer", || a_out.lines().iter().any(|l| l["id"] == 1));
+    assert!(events(&a_out).is_empty(), "a new app gets no old events: {:?}", events(&a_out));
+    for n in 1..=3 {
+        sink(json!({"n": n}));
+    }
+    eventually("three events", || events(&a_out).len() == 3);
+    let last = events(&a_out).last().unwrap().0;
+    drop(a_in);
+    a.join().unwrap().unwrap();
+    eventually("no app connected", || hub.connected() == 0);
+
+    // Two events while it is away.
+    sink(json!({"n": 4}));
+    sink(json!({"n": 5}));
+
+    // It comes back with the last number it saw: it gets the two, before the answer, and then new ones.
+    let (b_in, b_out, b) = bridge(&socket, no_start);
+    eventually("the hello", || !b_out.lines().is_empty());
+    b_in.send(json!({"id": 2, "cmd": "attach", "args": {"client": "app", "last_seq": last, "daemon_id": id}}).to_string()).unwrap();
+    eventually("the answer", || b_out.lines().iter().any(|l| l["id"] == 2));
+    let lines = b_out.lines();
+    let answer = lines.iter().position(|l| l["id"] == 2).unwrap();
+    assert_eq!(lines[answer]["ok"]["replayed"], true, "{}", lines[answer]);
+    let missed: Vec<Value> = lines[..answer].iter().filter_map(|l| l.get("event").cloned()).collect();
+    assert_eq!(missed, vec![json!({"n": 4}), json!({"n": 5})]);
+    sink(json!({"n": 6}));
+    eventually("the new event", || events(&b_out).last().is_some_and(|(_, e)| e["n"] == 6));
+    drop(b_in);
+    b.join().unwrap().unwrap();
+
+    // An app that saw another daemon gets nothing old, and is told so.
+    let (c_in, c_out, c) = bridge(&socket, no_start);
+    eventually("the hello", || !c_out.lines().is_empty());
+    c_in.send(json!({"id": 3, "cmd": "attach", "args": {"client": "app", "last_seq": 1, "daemon_id": "another"}}).to_string()).unwrap();
+    eventually("the answer", || c_out.lines().iter().any(|l| l["id"] == 3));
+    assert_eq!(c_out.lines().iter().find(|l| l["id"] == 3).unwrap()["ok"]["replayed"], false);
+    assert!(events(&c_out).is_empty());
+    drop(c_in);
+    c.join().unwrap().unwrap();
+}
+
+#[test]
+fn an_app_away_too_long_is_told_to_read_again() {
+    let tmp = setup();
+    let socket = tmp.path().join("hostd.sock");
+    let hub = daemon(&socket, uid());
+    let sink = hub.sink();
+    sink(json!({"n": 0}));
+    // More than the daemon keeps: the first event is gone.
+    let big = "x".repeat(64 * 1024);
+    for n in 1..=80 {
+        sink(json!({"n": n, "text": big}));
+    }
+    let (tx, out, running) = bridge(&socket, no_start);
+    eventually("the hello", || !out.lines().is_empty());
+    tx.send(json!({"id": 1, "cmd": "attach", "args": {"client": "app", "last_seq": 1, "daemon_id": hub.id()}}).to_string()).unwrap();
+    eventually("the answer", || out.lines().iter().any(|l| l["id"] == 1));
+    assert_eq!(out.lines().iter().find(|l| l["id"] == 1).unwrap()["ok"]["replayed"], false);
+    assert!(events(&out).is_empty(), "nothing half replayed");
+    drop(tx);
+    running.join().unwrap().unwrap();
 }
 
 #[test]
@@ -152,7 +223,7 @@ fn another_users_connection_is_refused() {
     let tmp = setup();
     let socket = tmp.path().join("hostd.sock");
     // The daemon serves only a user this test isn't.
-    let _hub = daemon(&socket, uid().wrapping_add(1), Arc::new(AtomicUsize::new(0)));
+    let _hub = daemon(&socket, uid().wrapping_add(1));
     let mut s = UnixStream::connect(&socket).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let mut buf = Vec::new();
@@ -169,7 +240,7 @@ fn a_bridge_starts_the_daemon_when_none_runs() {
     let (st, s) = (started.clone(), socket.clone());
     let (tx, out, running) = bridge(&socket, move || {
         st.fetch_add(1, Ordering::SeqCst);
-        daemon(&s, uid(), Arc::new(AtomicUsize::new(0)));
+        daemon(&s, uid());
         Ok(())
     });
     eventually("the hello", || !out.lines().is_empty());

@@ -104,6 +104,8 @@ pub struct Relay {
     pub hello: Value,
     /// Which relay this is, of all this app has started: a relay that starts again gets a new number.
     pub serial: u64,
+    /// The host daemon's id, from the hello ([`crate::hostd`]); none where the relay runs the backend itself.
+    pub daemon: Option<String>,
 }
 
 static SERIALS: AtomicU64 = AtomicU64::new(1);
@@ -120,9 +122,20 @@ impl Relay {
     /// `on_event` gets the relay's backend events. When it doesn't start, the error has `ssh`'s exit code (255:
     /// the connection failed; none: it took too long) and why.
     pub fn spawn(
+        cmd: Command,
+        on_event: impl Fn(Value) + Send + 'static,
+        timeout: Duration,
+    ) -> Result<Relay, (Option<i32>, String)> {
+        Relay::spawn_with(cmd, on_event, timeout, Arc::new(AtomicU64::new(0)))
+    }
+
+    /// [`Relay::spawn`], where `seen` is the number (`seq`) of the last event already passed on from this host: an
+    /// event the host sends again after a reconnect, with a number at or below it, is passed over.
+    pub fn spawn_with(
         mut cmd: Command,
         on_event: impl Fn(Value) + Send + 'static,
         timeout: Duration,
+        seen: Arc<AtomicU64>,
     ) -> Result<Relay, (Option<i32>, String)> {
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -172,6 +185,12 @@ impl Relay {
                                 let _ = tx.send(h.clone());
                             }
                         } else if let Some(ev) = msg.get("event") {
+                            if let Some(q) = msg.get("seq").and_then(Value::as_u64) {
+                                if q <= seen.load(Ordering::SeqCst) {
+                                    continue;
+                                }
+                                seen.store(q, Ordering::SeqCst);
+                            }
                             on_event(ev.clone());
                         } else if let Some(id) = msg.get("id").and_then(Value::as_u64) {
                             let tx = pending.lock().ok().and_then(|mut p| p.remove(&id));
@@ -234,9 +253,15 @@ impl Relay {
             alive,
             done: Mutex::new(done_rx),
             stderr,
+            daemon: hello.get("daemon_id").and_then(Value::as_str).map(str::to_string),
             hello,
             serial: SERIALS.fetch_add(1, Ordering::Relaxed),
         })
+    }
+
+    /// Which backend on the host this connection reaches: its daemon, which outlives connections, or else this relay.
+    pub fn tag(&self) -> String {
+        self.daemon.clone().unwrap_or_else(|| format!("relay-{}", self.serial))
     }
 
     pub fn is_alive(&self) -> bool {
@@ -390,6 +415,10 @@ struct Slot {
     state: Mutex<SlotState>,
     wake: Condvar,
     relay: Mutex<Option<Arc<Relay>>>,
+    /// The host daemon the last connection reached, and the last event passed on from it: a connection to the same
+    /// daemon asks for the events after it ([`attach`]).
+    daemon: Mutex<Option<String>>,
+    seen: Arc<AtomicU64>,
 }
 
 impl Slot {
@@ -511,6 +540,8 @@ impl Hosts {
             }),
             wake: Condvar::new(),
             relay: Mutex::new(None),
+            daemon: Mutex::new(None),
+            seen: Arc::new(AtomicU64::new(0)),
         });
         slots.insert(k.clone(), slot.clone());
         let weak = Arc::downgrade(&self.inner);
@@ -536,9 +567,10 @@ impl Hosts {
                 hook(&k, ev);
             }
         };
-        let relay = Relay::spawn(cmd, on_event, HELLO_TIMEOUT).map_err(|(_, e)| e)?;
+        let relay = Arc::new(Relay::spawn_with(cmd, on_event, HELLO_TIMEOUT, slot.seen.clone()).map_err(|(_, e)| e)?);
+        attach(&self.inner, &slot, &relay);
         if let Ok(mut r) = slot.relay.lock() {
-            *r = Some(Arc::new(relay));
+            *r = Some(relay);
         }
         update(&self.inner, &slot, |s| {
             s.connection = Connection::Connected;
@@ -876,7 +908,7 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
             }
         }
     };
-    let relay = match Relay::spawn(cmd, on_event, HELLO_TIMEOUT) {
+    let relay = match Relay::spawn_with(cmd, on_event, HELLO_TIMEOUT, slot.seen.clone()) {
         Ok(r) => Arc::new(r),
         Err((Some(255), e)) => return refused(inner, slot, classify(&e)),
         Err((_, e)) => {
@@ -891,6 +923,7 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
         }
     };
     let hello = relay.hello.clone();
+    attach(inner, slot, &relay);
     if let Ok(mut r) = slot.relay.lock() {
         *r = Some(relay.clone());
     }
@@ -953,6 +986,34 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
         });
     }
     Outcome::Retry { ran }
+}
+
+/// Start getting `relay`'s events: tell the host's daemon which of its events this app already has
+/// ([`crate::hostd`]), so it sends the ones missed while the connection was down. When the same daemon can't (it no
+/// longer has them all), the window is told to read its open session again (`{"kind": "reattached", "replayed":
+/// false}` to the event hook). A relay without a daemon has nothing to resend.
+fn attach(inner: &Arc<Inner>, slot: &Slot, relay: &Relay) {
+    let Some(now) = relay.daemon.clone() else {
+        return;
+    };
+    let before = slot.daemon.lock().ok().and_then(|mut d| d.replace(now.clone()));
+    if before.as_deref() != Some(now.as_str()) {
+        // Another daemon numbers its events from 1 again.
+        slot.seen.store(0, Ordering::SeqCst);
+    }
+    let last = slot.seen.load(Ordering::SeqCst);
+    let answer = relay.call(
+        "attach",
+        json!({"client": "app", "last_seq": last, "daemon_id": before}),
+        Duration::from_secs(30),
+    );
+    let replayed = answer.as_ref().ok().and_then(|a| a.get("replayed")).and_then(Value::as_bool).unwrap_or(false);
+    if before.as_deref() == Some(now.as_str()) && !replayed {
+        let hook = inner.on_event.lock().ok().and_then(|h| h.clone());
+        if let Some(hook) = hook {
+            hook(&key(&slot.target()), json!({"kind": "reattached", "replayed": false}));
+        }
+    }
 }
 
 /// Add the host's key to `known_hosts`, as `ssh` would after "yes" to "continue connecting?": only a key it doesn't

@@ -19,9 +19,10 @@ pub const BASE: u64 = 1 << 40;
 
 #[derive(Default)]
 pub struct OnHost {
-    /// The host whose session is open in the window, by key, and which relay it was opened through (a relay that
-    /// started again, with a new serial, has lost the session's worker).
-    open: Mutex<Option<(String, u64)>>,
+    /// The host whose session is open in the window, by key, and which backend there it was opened in
+    /// ([`crate::remote::Relay::tag`]): the host's daemon, which keeps the session's worker through a dropped
+    /// connection, or the relay itself where there is no daemon. Another one has lost the worker.
+    open: Mutex<Option<(String, String)>>,
     /// Sessions seen on a host: session id to host key.
     sessions: Mutex<HashMap<String, String>>,
     /// This computer's project id to (host key, the host's project id).
@@ -55,11 +56,11 @@ impl OnHost {
         Some((key, id % BASE))
     }
 
-    pub fn set_open(&self, open: Option<(String, u64)>) {
+    pub fn set_open(&self, open: Option<(String, String)>) {
         *self.open.lock().unwrap_or_else(|e| e.into_inner()) = open;
     }
 
-    pub fn open(&self) -> Option<(String, u64)> {
+    pub fn open(&self) -> Option<(String, String)> {
         self.open.lock().ok()?.clone()
     }
 

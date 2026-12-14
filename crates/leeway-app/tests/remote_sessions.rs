@@ -80,7 +80,7 @@ fn serve_as_host() {
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         // SAFETY: geteuid has no preconditions.
         let me = unsafe { libc::geteuid() };
-        std::thread::spawn(move || leeway_app::hostd::accept(listener, hub, backend, me, || {}));
+        std::thread::spawn(move || leeway_app::hostd::accept(listener, hub, backend, me));
         let no_start = || Err(std::io::Error::other("the daemon runs already"));
         leeway_app::hostd::bridge(std::io::stdin(), std::io::stdout(), &socket, &no_start).unwrap();
     }

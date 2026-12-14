@@ -472,6 +472,12 @@ export function onEvent(ev: BackendEvent) {
     return;
   }
   if (ev.kind === "threads") return threadsChanged();
+  // The open chat's host came back but couldn't send everything missed while it was away: read the chat again.
+  if (ev.kind === "reload_session") {
+    const id = get().sessionId;
+    if (id) call<Opened>("resume_session", { id }).then(showOpened).catch(() => {});
+    return;
+  }
   // A question came or was answered, or a turn ended, in any session this window runs: the counts change.
   if ("worker" in ev && THREAD_NEWS.has(ev.kind)) threadsChanged();
   if (ev.kind === "mcp_health") return mcpHealth(ev);

@@ -217,6 +217,11 @@ impl Installed {
         }
     }
 
+    /// The install script has started another version since this one.
+    pub fn superseded(&self) -> bool {
+        self.current().is_some_and(|c| c != self.version)
+    }
+
     /// This relay is done: clear its mark, and remove its folder when the install script has started another
     /// version since and no other relay uses this one.
     pub fn release(&self) {
@@ -271,12 +276,17 @@ fn alive(_pid: u32) -> bool {
 pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out) {
     forget_kept_routines();
     send(&out, &hello());
-    serve_lines(backend, input, out);
+    serve_lines(backend, input, out, None);
 }
 
+/// A daemon's own handling of a request, before the backend's: `Some` answers it, `None` leaves it to the backend.
+/// It runs on the thread that reads the requests, so each is handled before the next is read.
+pub type Hook<'a> = &'a (dyn Fn(&str, &Value) -> Option<Result<Value, String>> + Sync);
+
 /// Run each request read from `input` and write its answer to `out`, until `input` ends; returns once each request
-/// has been answered. The host daemon ([`crate::hostd`]) runs this for each app connected to it.
-pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out) {
+/// has been answered. The host daemon ([`crate::hostd`]) runs this for each app connected to it, with `hook` for the
+/// requests it answers itself.
+pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out, hook: Option<Hook>) {
     let mut running: Vec<std::thread::JoinHandle<()>> = Vec::new();
     for line in input.lines() {
         running.retain(|h| !h.is_finished());
@@ -300,6 +310,13 @@ pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: O
             continue;
         };
         let args = req.get("args").cloned().unwrap_or(Value::Null);
+        if let Some(answer) = hook.and_then(|h| h(&cmd, &args)) {
+            match answer {
+                Ok(v) => send(&out, &json!({"id": id, "ok": v})),
+                Err(e) => send(&out, &json!({"id": id, "error": e})),
+            }
+            continue;
+        }
         let (b, o) = (backend.clone(), out.clone());
         let spawned = std::thread::Builder::new()
             .name("leeway-relay".into())

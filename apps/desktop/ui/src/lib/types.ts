@@ -828,6 +828,7 @@ export type BackendEvent =
   | ({ kind: "mcp_health" } & McpHealth)
   | { kind: "schedules"; schedule?: string; session?: string; status?: string }
   | { kind: "hosts"; hosts: import("@/store/hosts").HostStatus[] }
+  | { kind: "reload_session" }
   | { kind: "threads" }
   | ({ worker: number } & (
       | { kind: "model_call"; turn: number | string }

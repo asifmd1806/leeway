@@ -140,6 +140,19 @@ fn add_test_pick_adjust_and_remove_providers() {
     let info = call("save_provider", json!({"name": "local", "original": "local", "entry": form})).unwrap();
     assert_eq!(find(&info, "local").unwrap()["discover"], true);
 
+    // A window built before edits named the original sends the provider page's changes without it: ticking a model,
+    // adding one by hand and switching to discovery still change the provider in place.
+    let info = call("save_provider", json!({"name": "local", "entry": {"list_models": false}})).unwrap();
+    assert_eq!(find(&info, "local").unwrap()["discover"], false);
+    let info = call("save_provider", json!({"name": "local", "entry": {"models": {"m1": {}, "m2": {}}, "picker": ["m1", "m2"]}})).unwrap();
+    assert_eq!(find(&info, "local").unwrap()["picker"], json!(["m1", "m2"]));
+    let info = call("save_provider", json!({"name": "local", "entry": {"picker": ["m2"]}})).unwrap();
+    assert_eq!(find(&info, "local").unwrap()["picker"], json!(["m2"]));
+    let info = call("save_provider", json!({"name": "local", "entry": {"label": "Local", "headers": {}, "list_models": null}})).unwrap();
+    let local = find(&info, "local").unwrap();
+    assert_eq!(local["discover"], true);
+    assert_eq!(local["kind"], "openai-chat", "{local}");
+
     // Its list lives at its own address: discovery under the base URL fails until the models URL points there.
     let list = call("provider_models", json!({"provider": "local", "refresh": true})).unwrap();
     assert!(list["error"].as_str().unwrap_or("").contains("404"), "{list}");

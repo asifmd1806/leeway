@@ -557,6 +557,9 @@ cargo build --release -p leeway-desktop         # binary: target/release/leeway-
 cargo test -p leeway-desktop                    # the app's own tests
 ```
 
+The app's build doesn't rebuild the front end. When `apps/desktop/ui/src` changed after the last `npm run build`
+(after a pull, say), cargo warns that the build carries an older window; run `npm run build` there and build again.
+
 Install what Tauri needs on your system first ([full list](https://tauri.app/start/prerequisites/)):
 
 - **Linux (Debian or Ubuntu):**

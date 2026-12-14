@@ -33,7 +33,7 @@ Leeway ships these workbenches:
   target outside the scope. See
   [The security workbench](#the-security-workbench).
 - **Studio**: editing video, over [Cutlass](https://github.com/1mrnewton/cutlass)'s engine. The agent makes and
-  changes edits, looks at frames and exports. View: Edit (the edit's frame, played with sound, and its timeline). Only in builds with the `studio` feature, which the desktop app
+  changes edits, looks at frames and exports. Views: Edit (the edit's frame, played with sound, and its timeline), Media and Exports. Only in builds with the `studio` feature, which the desktop app
   turns on. See [The studio workbench](#the-studio-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
@@ -301,7 +301,7 @@ a project). Paths never leave those folders, links included.
 - **Editor**: a tab in the panel per open file, line numbers and syntax highlighting in the code palette from Settings >
   Appearance > Code. Tab and Shift+Tab indent, Enter keeps the indent, Ctrl/Cmd+/ comments lines, Ctrl/Cmd+S saves
   and Esc leaves the editor. Markdown files can be previewed, with the pictures they show (paths from the Markdown
-  file's folder), and so can SVG drawings. PDFs (up to 64 MB) open in the [PDF viewer](artifacts.md#pdf-viewer).
+  file's folder), and so can SVG drawings. Subtitles (`.srt`, `.vtt`) open as their timed lines, beside the text. PDFs (up to 64 MB) open in the [PDF viewer](artifacts.md#pdf-viewer).
   Other files over 4 MB, binary files and files that aren't UTF-8 don't open. `\r\n` line endings are kept.
 - **Pictures, recordings and videos** open in a viewer or a player instead of the editor: PNG, JPEG, GIF, WebP,
   AVIF, BMP, ICO and SVG pictures (fit to the panel or at actual size, with their size in pixels); MP3, WAV, Ogg,
@@ -311,6 +311,7 @@ a project). Paths never leave those folders, links included.
   A file on another computer is read whole over `ssh`, up to 64 MB, and kept for a minute so a player can seek.
 - **Saving** writes the file in place. If the file changed on disk since it was opened (say the agent edited it),
   the editor asks before it replaces that version. With unsaved changes, a change on disk is shown, not loaded.
+- **Studio edits**: in a Studio project, a folder under `edits/` opens in the Edit view; its chevron shows the files.
 - **Room**: drag the panel's left edge to make it wider, or press **Widen**.
 - **Other computers**: a project folder on another computer (kind `ssh`) is read and written there, over `ssh`,
   with short POSIX `sh` commands. Projects can't hold such folders yet.
@@ -428,6 +429,15 @@ A Studio edit, which the app draws itself from the `studio` command, so an `edit
 ```
 
 Studio's Edit: see [The studio workbench](#the-studio-workbench).
+
+### `media` and `exports`
+
+Studio's Media and Exports, drawn by the app like `edit`:
+
+```json
+{"id": "media", "title": "Media", "view": "media"}
+{"id": "exports", "title": "Exports", "view": "exports"}
+```
 
 ## Reviewing changes
 
@@ -765,6 +775,13 @@ Each change is one step in the edit's undo history, which the panel and the agen
 back the agent's last change too. The panel reads the edit again after each of the agent's tool calls. Edits of a
 project on an SSH host aren't shown yet.
 
+**The Media panel** lists the footage, sound and pictures in the project's folder (not `edits/` or `exports/`), with
+each one's length, size in pixels and file size, and marks those the shown edit uses. **Add** (or a double-click)
+puts the picked file at the end of its lane in that edit, as one undoable step; a picture gets 5 seconds.
+
+**The Exports panel** lists the files in `exports/`, the newest first, with the edit each came from and the mix's
+loudness. An export being written shows how far along it is. The picked file plays at the top.
+
 Effects are drawn with the GPU. **Settings > Studio > Render on** picks **Automatic** (the GPU, or the CPU when there
 is none), **GPU** or **CPU**.
 
@@ -786,7 +803,7 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 
 ## Not yet
 
-- Studio's Media and Exports panels, clip pictures and sound waves on the timeline, speech and voice models, and
+- Studio: playing footage the webview can't (ProRes, MKV) through the engine, codecs and frame rates in Media, clip pictures and sound waves on the timeline, speech and voice models, and
   Studio on SSH hosts.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.

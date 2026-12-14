@@ -40,7 +40,7 @@ impl Workbench for Studio {
     }
 
     fn panels(&self) -> Vec<Panel> {
-        vec![Panel::new("edit", "Edit", ViewKind::Edit)]
+        vec![Panel::new("edit", "Edit", ViewKind::Edit), Panel::new("media", "Media", ViewKind::Media), Panel::new("exports", "Exports", ViewKind::Exports)]
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {

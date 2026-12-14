@@ -10,6 +10,7 @@ import {
   AudioLines,
   ChevronDown,
   ChevronRight,
+  Clapperboard,
   Eye,
   EyeOff,
   File,
@@ -35,6 +36,8 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { Markdown, MarkdownFiles, type MdFiles } from "@/lib/markdown";
+import { isSubtitles, parseSubtitles } from "@/lib/subtitles";
+import { clock as timeClock } from "@/lib/timeline";
 import { mediaKind, type MediaKind } from "@/lib/media";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { fileMediaUrl, IS_MAC } from "@/lib/transport";
@@ -54,7 +57,7 @@ import {
   type RootInfo,
 } from "@/store/files";
 import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
-import { openFileTab, openMediaTab, openPreviewTab } from "@/store/workbench";
+import { editKind, openEditView, openFileTab, openMediaTab, openPreviewTab, useWb } from "@/store/workbench";
 import { useUi } from "@/store/ui";
 import { CodeEditor } from "./CodeEditor";
 
@@ -160,9 +163,10 @@ function RootRow({ r }: { r: RootInfo }) {
   );
 }
 
-function Row({ depth, onClick, children, active, expanded, title }: {
+function Row({ depth, onClick, onChevron, children, active, expanded, title }: {
   depth: number;
   onClick: () => void;
+  onChevron?: () => void; // the row's chevron does this instead of `onClick`
   children: ReactNode;
   active?: boolean;
   expanded?: boolean;
@@ -175,7 +179,7 @@ function Row({ depth, onClick, children, active, expanded, title }: {
       aria-expanded={expanded}
       aria-selected={active}
       title={title}
-      onClick={onClick}
+      onClick={(e) => (onChevron && (e.target as Element).closest("[data-chevron]") ? onChevron() : onClick())}
       className={cn("flex w-full min-w-0 items-center gap-1.5 py-[3px] pr-2 text-left hover:bg-surface-2", active && "bg-surface-2 font-medium text-text")}
       style={{ paddingLeft: 8 + depth * 12 }}
     >
@@ -203,6 +207,8 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
   const active = useFiles((s) => s.active);
   const docs = useFiles((s) => s.docs);
   const dirty = new Set(docs.filter(isDirty).map((d) => d.key));
+  const studio = useWb((s) => s.session) && !!editKind();
+  const working = useFiles((s) => s.roots?.find((r) => r.role === "working")?.id);
   if (error) return <Note className="py-1">{error}</Note>;
   if (!listing) return <div className="py-[3px] text-text-3" style={{ paddingLeft: 8 + depth * 12 }}>Loading…</div>;
   if (!listing.entries.length) return <div className="py-[3px] text-text-3" style={{ paddingLeft: 26 + depth * 12 }}>Empty</div>;
@@ -213,11 +219,15 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
         const k = keyOf(root, p);
         if (e.kind === "dir") {
           const o = !!open[k];
+          // A Studio edit's folder opens in the Edit view; its chevron still shows the files in it.
+          const edit = studio && root === working && /^edits\/[^/]+$/.test(p) ? e.name : null;
           return (
             <div key={e.name}>
-              <Row depth={depth} onClick={() => void toggleDir(root, p)} expanded={o} title={p}>
-                {o ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
-                {o ? <FolderOpen className="size-3.5 shrink-0 text-text-3" /> : <Folder className="size-3.5 shrink-0 text-text-3" />}
+              <Row depth={depth} onClick={() => (edit ? openEditView(edit) : void toggleDir(root, p))} onChevron={edit ? () => void toggleDir(root, p) : undefined} expanded={o} title={p}>
+                <span data-chevron className="flex shrink-0">
+                  {o ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
+                </span>
+                {edit ? <Clapperboard className="size-3.5 shrink-0 text-text-3" /> : o ? <FolderOpen className="size-3.5 shrink-0 text-text-3" /> : <Folder className="size-3.5 shrink-0 text-text-3" />}
                 <span className="truncate">{e.name}</span>
                 {e.link && <Link2 className="size-3 shrink-0 text-text-3" aria-label="link" />}
               </Row>
@@ -283,6 +293,24 @@ const WHY: Record<string, string> = {
   not_utf8: "This file isn't UTF-8 text, so it can't be edited here.",
 };
 
+// A subtitle file's lines, each with when it shows.
+function Cues({ text }: { text: string }) {
+  const cues = parseSubtitles(text);
+  if (!cues.length) return <Note className="p-4">No timed lines in this file.</Note>;
+  return (
+    <ol className="flex flex-col" aria-label="Timed lines">
+      {cues.map((c, i) => (
+        <li key={i} className="flex gap-3 border-b border-border px-3 py-1.5 text-[13px]">
+          <span className="w-[104px] shrink-0 font-mono text-[11.5px] leading-5 text-text-3 tabular-nums">
+            {timeClock(c.start, true)}–{timeClock(c.end, true)}
+          </span>
+          <span className="min-w-0 flex-1 whitespace-pre-wrap">{c.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 // A Markdown file's pictures are files beside it; a click opens one in a tab of its own.
 export function docFiles(doc: Doc): MdFiles {
   const dir = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : "";
@@ -292,6 +320,7 @@ export function docFiles(doc: Doc): MdFiles {
 // What a preview shows for an open file: its Markdown rendered, or an SVG drawing as it stands in the editor. A
 // drawing shows as a picture, so nothing in it runs.
 export function DocPreview({ doc }: { doc: Doc }) {
+  if (isSubtitles(doc.path)) return <Cues text={doc.draft} />;
   if (/\.svg$/i.test(doc.path))
     return (
       <div className="checker flex min-h-full items-center justify-center p-4">
@@ -312,13 +341,17 @@ export function DocPreview({ doc }: { doc: Doc }) {
 export function FileView({ doc }: { doc: Doc }) {
   const roots = useFiles((s) => s.roots) || [];
   const inTab = useUi((s) => s.panels.preview === "tab");
-  const preview = useFiles((s) => !!s.preview[doc.key]) && !inTab;
+  const name0 = doc.path.split("/").pop() || doc.path;
+  const subs = isSubtitles(name0) && doc.text != null;
+  // Subtitles open as their timed lines; Markdown and drawings as text until the person asks for the preview.
+  const shown = useFiles((s) => s.preview[doc.key] ?? subs);
+  const preview = shown && !inTab;
   const root = roots.find((r) => r.id === doc.root);
   const dirty = isDirty(doc);
-  const name = doc.path.split("/").pop() || doc.path;
+  const name = name0;
   const md = /\.(md|markdown|mdx)$/i.test(name);
   const svg = /\.svg$/i.test(name) && doc.text != null;
-  const previewable = (md || svg) && doc.text != null;
+  const previewable = (md || svg || subs) && doc.text != null;
   const pdf = /\.pdf$/i.test(name) && doc.text == null;
   const media = svg ? null : mediaKind(name);
   const [fit, setFit] = useState(true);
@@ -366,9 +399,9 @@ export function FileView({ doc }: { doc: Doc }) {
             <Button
               variant="ghost"
               size="act"
-              aria-label={preview ? "Hide the preview" : svg ? "Preview the drawing" : "Preview the Markdown"}
+              aria-label={preview ? "Hide the preview" : svg ? "Preview the drawing" : subs ? "Show the timed lines" : "Preview the Markdown"}
               aria-pressed={preview}
-              onClick={() => (inTab ? openPreviewTab(doc.key) : togglePreview(doc.key))}
+              onClick={() => (inTab ? openPreviewTab(doc.key) : togglePreview(doc.key, shown))}
             >
               {preview ? <EyeOff /> : <Eye />}
             </Button>
@@ -418,7 +451,7 @@ export function FileView({ doc }: { doc: Doc }) {
                 />
               </div>
               {previewable && preview && (
-                <div aria-label={`Preview of ${name}`} className={cn("min-h-0 min-w-0 flex-1 overflow-auto border-t border-border @2xl:border-t-0 @2xl:border-l", !svg && "px-4 py-3 font-chat text-chat leading-[var(--leading)]")}>
+                <div aria-label={`Preview of ${name}`} className={cn("min-h-0 min-w-0 flex-1 overflow-auto border-t border-border @2xl:border-t-0 @2xl:border-l", !svg && !subs && "px-4 py-3 font-chat text-chat leading-[var(--leading)]")}>
                   <DocPreview doc={doc} />
                 </div>
               )}

@@ -19,9 +19,13 @@ members = [
     "workbenches/security",
     "plugins/leeway-plugin-example",
     "apps/desktop",
+    "crates/leeway-studio",
 ]
+# Cutlass's video engine keeps its own workspace (see vendor/cutlass/Cargo.toml); Leeway's crates use it by path.
+exclude = ["vendor/cutlass"]
 # The desktop app needs a system webview (WebKitGTK on Linux), so a plain `cargo build` or `cargo test` leaves it
-# out. Build it with `cargo build -p leeway-desktop`.
+# out. Build it with `cargo build -p leeway-desktop`. Studio's engine (leeway-studio) compiles Cutlass's video
+# engine, about a million lines, so it is left out too. Build it with `cargo build -p leeway-studio`.
 default-members = [
     "crates/leeway-core",
     "crates/leeway-providers",
@@ -84,3 +88,94 @@ leeway-browser = { path = "crates/leeway-browser" }
 leeway-workbench-dev = { path = "workbenches/dev" }
 leeway-workbench-research = { path = "workbenches/research" }
 leeway-workbench-security = { path = "workbenches/security" }
+leeway-studio = { path = "crates/leeway-studio" }
+
+# Build profiles for Cutlass's video engine in vendor/cutlass, copied from its own workspace, since Cargo reads
+# profiles only from the root. The notes are Cutlass's.
+
+# Playback mixes sound in real time, even in a debug build. Unoptimised,
+# two AAC clips take longer to decode and resample than they last, and the
+# device plays gaps. The sound decoders and the mixer build optimised.
+[profile.dev.package.cutlass-audio]
+opt-level = 3
+[profile.dev.package.cutlass-aac]
+opt-level = 3
+[profile.dev.package.cutlass-ac3]
+opt-level = 3
+[profile.dev.package.cutlass-alac]
+opt-level = 3
+[profile.dev.package.cutlass-flac]
+opt-level = 3
+[profile.dev.package.cutlass-mp3]
+opt-level = 3
+[profile.dev.package.cutlass-opus]
+opt-level = 3
+[profile.dev.package.cutlass-pcm]
+opt-level = 3
+[profile.dev.package.cutlass-vorbis]
+opt-level = 3
+
+# A debug build still plays and exports VP8 at 1080p, and the export test
+# encodes 960x480 through the desktop shell; unoptimised, that test takes
+# 90 s on an M5 and risks the CI runner's job limit. Overflow checks and
+# debug assertions stay on.
+[profile.dev.package.cutlass-vp8]
+opt-level = 3
+
+# Off Apple, H.264 export runs the Rust encoder. Unoptimised, the desktop
+# export test's 480p encode sometimes passes its 60 s limit on a CI runner.
+# Overflow checks and debug assertions stay on.
+[profile.dev.package.cutlass-h264]
+opt-level = 3
+
+# MPEG-2 plays 1080 lines and exports through the Rust encoder on every
+# host. Unoptimised, its encoder tests take 14 s instead of 0.3 s on an M5.
+# Overflow checks and debug assertions stay on.
+[profile.dev.package.cutlass-mpeg2]
+opt-level = 3
+
+# The WebP and ProRes tests round-trip whole pictures through libwebp,
+# FFmpeg and the platform readers. Unoptimised, the WebP lossless
+# round-trip ran past 28 minutes on an M5 without finishing; optimised it
+# takes about a minute. Overflow checks and debug assertions stay on.
+[profile.dev.package.cutlass-webp]
+opt-level = 3
+[profile.dev.package.cutlass-prores]
+opt-level = 3
+
+# The AV1 and HEVC tests decode whole real files, up to 2160p, and compare
+# every frame with dav1d and FFmpeg. Unoptimised, two AV1 file checks ran
+# past 13 minutes without finishing. Overflow checks and debug assertions
+# stay on.
+[profile.dev.package.cutlass-av1]
+opt-level = 3
+[profile.dev.package.cutlass-hevc]
+opt-level = 3
+
+# MPEG-4 Visual playback runs the Rust decoder on Linux, and on the other
+# platforms when hardware decode is off. Unoptimised, the inverse transform
+# and motion compensation miss a frame budget at 1080p. Overflow checks and
+# debug assertions stay on.
+[profile.dev.package.cutlass-mpeg4]
+opt-level = 3
+
+# The H.264 decoder's hot paths cross many small functions; built as one
+# unit, the compiler inlines across them. A 4K film at 24 frames a second
+# decodes in 2% fewer cycles and a 1080p one in 1%, for a longer build of
+# these two crates only.
+[profile.release.package.cutlass-h264]
+codegen-units = 1
+[profile.release.package.cutlass-h264-kernels]
+codegen-units = 1
+
+# Captions run the speech model in a debug build too. Unoptimised, the
+# matrix multiply and the encoder around it take minutes for half a minute
+# of speech; the engine and its kernels build optimised.
+[profile.dev.package.cutlass-ml]
+opt-level = 3
+[profile.dev.package.cutlass-simd]
+opt-level = 3
+# The voice model's own loops (its LSTMs, convolutions laid out as rows)
+# run its tests and a debug build's speech in seconds, not minutes.
+[profile.dev.package.cutlass-voice]
+opt-level = 3

@@ -350,11 +350,34 @@ export async function openTerminalTab(fresh = false) {
   if (t) showTab(`t:${t.id}`);
 }
 
+// The panel shows the side panel's tabs (no page over it) and `shown` is the tab in front.
+function panelShows(shown: (t: Tab) => boolean): boolean {
+  const app = useApp.getState();
+  const t = activeTab();
+  return !app.page && app.right === "workbench" && !!t && shown(t);
+}
+
 // Ctrl+`: a terminal, or, pressed on one, the panel hidden.
 export function toggleTerminalTab() {
-  const app = useApp.getState();
-  if (!app.page && app.right === "workbench" && activeTab()?.kind === "terminal") return setRightPanel(null);
+  if (panelShows((t) => t.kind === "terminal")) return setRightPanel(null);
   void openTerminalTab();
+}
+
+// Ctrl+Shift+E (Cmd+Shift+E on a Mac): the Files view, or, pressed on it, the panel hidden.
+export function toggleFilesTab() {
+  if (!get().opened) {
+    toast("Open a session to see its files.", 6000);
+    return;
+  }
+  if (panelShows((t) => t.kind === "panel" && t.view.view === "files")) return setRightPanel(null);
+  showTab(appKinds.find((k) => k.view === "files")!.id);
+}
+
+// Ctrl+Shift+B (Cmd+Shift+B on a Mac): the last browser tab (a new one when there is none), or, pressed on one, the
+// panel hidden. Outside a project's chat the browser says it works only there.
+export function toggleBrowserTab() {
+  if (panelShows((t) => t.kind === "browser")) return setRightPanel(null);
+  void openBrowserTab();
 }
 
 export function pickStructure(key: string, name: string) {

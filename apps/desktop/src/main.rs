@@ -152,6 +152,7 @@ fn create_project(
         sources: sources.unwrap_or_default(),
         workbench,
         section,
+        ..Default::default()
     })
 }
 
@@ -411,6 +412,43 @@ async fn paper(backend: State<'_, Backend>, action: String, args: Option<Value>)
 fn open_artifact(backend: State<'_, Backend>, session: String, id: String, reveal: Option<bool>) -> Res<()> {
     backend.open_artifact(&session, &id, reveal.unwrap_or(false))
 }
+
+/// Commands that take their arguments as the web app sends them and go to `Backend::call`, the same dispatch the web
+/// app's server uses, so the window reaches them the same way in both (off the main thread: a bot or a chat on an SSH
+/// host is reached over the network). Every command the window invokes must be in `generate_handler!` below; the
+/// test `desktop_commands` in leeway-app checks that.
+macro_rules! through_call {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[tauri::command]
+            async fn $name(backend: State<'_, Backend>, request: tauri::ipc::Request<'_>) -> Res<Value> {
+                let args = match request.body() {
+                    tauri::ipc::InvokeBody::Json(v) => v.clone(),
+                    _ => Value::Null,
+                };
+                backend.call(stringify!($name), args)
+            }
+        )*
+    };
+}
+
+through_call!(
+    // Bots: the Bots page, New bot, a bot's Settings and its chat.
+    list_bots,
+    get_bot,
+    create_bot,
+    update_bot,
+    remove_bot,
+    bot_chat,
+    bot_dismiss,
+    configured_models,
+    // A chat or thread open in the side panel beside the main one.
+    read_session,
+    send_to_session,
+    edit_session_message,
+    set_session_model,
+    set_session_permission,
+);
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
 /// provider can take a while).
@@ -935,7 +973,20 @@ fn main() {
             browser_choose_files,
             browser_dialog,
             pick_folder,
-            browse_folder
+            browse_folder,
+            list_bots,
+            get_bot,
+            create_bot,
+            update_bot,
+            remove_bot,
+            bot_chat,
+            bot_dismiss,
+            configured_models,
+            read_session,
+            send_to_session,
+            edit_session_message,
+            set_session_model,
+            set_session_permission
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Leeway desktop app")

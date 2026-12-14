@@ -1,6 +1,6 @@
 import { Laptop, Server } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BOT_TONES, BotPicture } from "@/components/bots/BotPicture";
+import { useEffect, useState, type ReactNode } from "react";
+import { PicturePicker } from "@/components/bots/PicturePicker";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -157,76 +157,13 @@ function PurposeField({ b, save }: { b: Bot; save: Save }) {
   return <textarea aria-label="Purpose" value={v} rows={3} onChange={(e) => setV(e.target.value)} onBlur={commit} className={cn(FIELD, "resize-y")} />;
 }
 
-// The letter on each tone, then an image picked from a file, made 128 pixels square.
+// The letter, the built-in icons, or an image of the person's own. An image picked earlier stays in the row.
 function PictureField({ b, save }: { b: Bot; save: Save }) {
-  const file = useRef<HTMLInputElement>(null);
-  const pick = (picture: BotPictureValue) => void save({ picture });
-  const image = b.picture.kind === "image" ? b.picture : null;
-  return (
-    <div role="radiogroup" aria-label="Picture" className="flex flex-wrap items-center gap-1.5">
-      {Array.from({ length: BOT_TONES }, (_, i) => {
-        const on = b.picture.kind === "letter" && b.picture.tone === i;
-        return (
-          <button
-            key={i}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            aria-label={`Tone ${i + 1}`}
-            onClick={() => pick({ kind: "letter", tone: i })}
-            className={cn("rounded-full p-[2px]", on ? "ring-[1.5px] ring-text" : "ring-0")}
-          >
-            <BotPicture name={b.name} tone={i} size="sm" />
-          </button>
-        );
-      })}
-      {image && (
-        <span role="radio" aria-checked aria-label="Image" className="rounded-full p-[2px] ring-[1.5px] ring-text">
-          <BotPicture name={b.name} picture={image} size="sm" />
-        </span>
-      )}
-      <Button size="sm" className="ml-1" onClick={() => file.current?.click()}>
-        Choose image
-      </Button>
-      <input
-        ref={file}
-        type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (f)
-            squareImage(f)
-              .then((data) => pick({ kind: "image", data }))
-              .catch(() => toast("That file isn't an image Leeway can use.", 6000));
-        }}
-      />
-    </div>
-  );
-}
-
-// An image file cut to its middle square and drawn at 128 pixels, as a PNG data URL. (The page may show data: images
-// but not blob: ones, so the file is read as a data URL first.)
-function squareImage(f: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("unreadable"));
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const side = Math.min(img.naturalWidth, img.naturalHeight);
-        if (!side) return reject(new Error("empty"));
-        const c = document.createElement("canvas");
-        c.width = c.height = 128;
-        c.getContext("2d")!.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 128, 128);
-        resolve(c.toDataURL("image/png"));
-      };
-      img.onerror = () => reject(new Error("not an image"));
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(f);
-  });
+  const [own, setOwn] = useState<BotPictureValue | null>(b.picture.kind === "image" ? b.picture : null);
+  useEffect(() => {
+    if (b.picture.kind === "image") setOwn(b.picture);
+  }, [b.picture]);
+  return <PicturePicker name={b.name} value={b.picture} own={own} onChange={(picture) => void save({ picture })} />;
 }
 
 function ModelField({ b, save }: { b: Bot; save: Save }) {

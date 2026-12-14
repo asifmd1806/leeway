@@ -3815,6 +3815,7 @@ dependencies = [
  "cutlass-probe",
  "cutlass-prores",
  "cutlass-render",
+ "cutlass-renderer-software",
  "cutlass-riff",
  "cutlass-session",
  "cutlass-settings",
@@ -3828,7 +3829,9 @@ dependencies = [
  "cutlass-vp8",
  "cutlass-vp9",
  "cutlass-webp",
+ "image",
  "pollster",
+ "serde",
  "serde_json",
  "tempfile",
  "wgpu",
@@ -3904,6 +3907,7 @@ name = "leeway-workbench-studio"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "leeway-core",
  "leeway-studio",
  "leeway-workbench",

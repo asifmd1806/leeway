@@ -32,10 +32,13 @@ pub enum ViewKind {
     /// The Security workbench's vulnerability database: known vulnerabilities and public exploits by product and
     /// version or CVE, shared by every security project.
     Vulns,
+    /// A Studio edit: its frame, played with sound, and its timeline to arrange (the Studio workbench's), which the
+    /// app fills itself.
+    Edit,
 }
 
 impl ViewKind {
-    pub const ALL: [ViewKind; 10] = [ViewKind::List, ViewKind::Markdown, ViewKind::Structure, ViewKind::Review, ViewKind::Library, ViewKind::Experiments, ViewKind::Engagement, ViewKind::Assessments, ViewKind::Reports, ViewKind::Vulns];
+    pub const ALL: [ViewKind; 11] = [ViewKind::List, ViewKind::Markdown, ViewKind::Structure, ViewKind::Review, ViewKind::Library, ViewKind::Experiments, ViewKind::Engagement, ViewKind::Assessments, ViewKind::Reports, ViewKind::Vulns, ViewKind::Edit];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -49,6 +52,7 @@ impl ViewKind {
             ViewKind::Assessments => "assessments",
             ViewKind::Reports => "reports",
             ViewKind::Vulns => "vulns",
+            ViewKind::Edit => "edit",
         }
     }
 
@@ -59,7 +63,7 @@ impl ViewKind {
     /// Views the app fills from its own commands, so their panels have no data to give. (Files and terminals are
     /// not views a workbench names: every session's panel has them.)
     pub fn app_drawn(self) -> bool {
-        matches!(self, ViewKind::Review | ViewKind::Library | ViewKind::Experiments | ViewKind::Engagement | ViewKind::Assessments | ViewKind::Reports | ViewKind::Vulns)
+        matches!(self, ViewKind::Review | ViewKind::Library | ViewKind::Experiments | ViewKind::Engagement | ViewKind::Assessments | ViewKind::Reports | ViewKind::Vulns | ViewKind::Edit)
     }
 }
 

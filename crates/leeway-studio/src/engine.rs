@@ -47,15 +47,44 @@ impl Answer {
 /// Run Cutlass's agent tool `tool` (`draft.query`, `player.look`, `export.start` …) with its argument text on the
 /// edit in `edit`, opening it first when it is not open. Waits for the answer.
 pub fn call(edit: &Path, tool: &str, args: &str, options: Options) -> Answer {
-    ask(|reply| Job::Call { edit: edit.to_path_buf(), tool: tool.to_owned(), args: args.to_owned(), options, reply })
+    ask_engine(|reply| Job::Call { edit: edit.to_path_buf(), tool: tool.to_owned(), args: args.to_owned(), options, reply })
+}
+
+/// What the Edit panel asks of an edit (see [`crate::panel`]).
+#[derive(Clone, Debug)]
+pub enum Ask {
+    /// Its lanes and clips.
+    State,
+    /// The frame at `time`, its short side `short_side` pixels at most.
+    Frame { time: i64, short_side: u32 },
+    /// Its sound from `from` for `length` microseconds.
+    Sound { from: i64, length: i64 },
+    /// A change the person made, on the edit as it was at `revision`. Answered with the edit's lanes and clips after.
+    Change { revision: u64, change: crate::panel::Change },
+}
+
+/// What the panel gets back.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reply {
+    /// The edit's lanes and clips, as JSON.
+    State(serde_json::Value),
+    /// A JPEG, its size, and what it leaves out (effect clips with no device to draw them), or empty.
+    Frame { jpeg: Vec<u8>, width: u32, height: u32, missing: String },
+    /// A WAV file: 16-bit stereo.
+    Sound(Vec<u8>),
+}
+
+/// Answer the Edit panel's `ask` on the edit in `edit`, opening it first when it is not open.
+pub fn panel(edit: &Path, ask: Ask, options: Options) -> Result<Reply, String> {
+    ask_engine(|reply| Job::Panel { edit: edit.to_path_buf(), ask, options, reply })
 }
 
 /// Let go of the edit in `edit`, if it is open, so another program may write it.
 pub fn close(edit: &Path) {
-    ask(|reply| Job::Close { edit: edit.to_path_buf(), reply });
+    ask_engine(|reply| Job::Close { edit: edit.to_path_buf(), reply });
 }
 
-fn ask<T: Send + 'static>(job: impl FnOnce(Sender<T>) -> Job) -> T {
+fn ask_engine<T: Send + 'static>(job: impl FnOnce(Sender<T>) -> Job) -> T {
     let (reply, answer) = channel();
     let sent = jobs().lock().map(|s| s.send(job(reply)).is_ok()).unwrap_or(false);
     assert!(sent, "Studio's engine thread stopped");
@@ -65,6 +94,7 @@ fn ask<T: Send + 'static>(job: impl FnOnce(Sender<T>) -> Job) -> T {
 enum Job {
     Call { edit: PathBuf, tool: String, args: String, options: Options, reply: Sender<Answer> },
     Close { edit: PathBuf, reply: Sender<()> },
+    Panel { edit: PathBuf, ask: Ask, options: Options, reply: Sender<Result<Reply, String>> },
 }
 
 fn jobs() -> &'static Mutex<Sender<Job>> {
@@ -86,6 +116,13 @@ fn jobs() -> &'static Mutex<Sender<Job>> {
                                 });
                             let _ = reply.send(answer);
                         }
+                        Job::Panel { edit, ask, options, reply } => {
+                            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.panel(&edit, ask, &options))).unwrap_or_else(|_| {
+                                engine.edits.remove(&edit);
+                                Err("Studio stopped on an internal error; the edit was read again from disk".into())
+                            });
+                            let _ = reply.send(answer);
+                        }
                         Job::Close { edit, reply } => {
                             engine.edits.remove(&edit);
                             let _ = reply.send(());
@@ -104,6 +141,8 @@ struct Edit {
     open: Open,
     tools: Tools,
     state: Rc<RefCell<State>>,
+    /// The Edit panel's last frames and the movies behind them, kept open so the next frame is a step, not a seek.
+    frames: cutlass_playback::FrameCache,
 }
 
 struct Engine {
@@ -122,24 +161,19 @@ impl Engine {
         Engine { edits: HashMap::new(), readers: crate::codecs::readers(decoders), encoders, face: crate::fonts::installed(), device: None, next_id: 1 }
     }
 
-    fn call(&mut self, path: &Path, tool: &str, args: &str, options: &Options) -> Answer {
+    /// The edit in `path`, opened when it is not open, with its tools' state brought up to date: the draft as it
+    /// stands, what the call may replace and, when it draws, the device.
+    fn ready(&mut self, path: &Path, options: &Options, draws: bool) -> Result<&mut Edit, String> {
         let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         if !self.edits.contains_key(&key) {
-            match self.open(&key, &options.settings) {
-                Ok(edit) => {
-                    self.edits.insert(key.clone(), edit);
-                }
-                Err(e) => return Answer::failed(format!("{e:#}")),
-            }
+            let edit = self.open(&key, &options.settings).map_err(|e| format!("{e:#}"))?;
+            self.edits.insert(key.clone(), edit);
         }
-        let draws = matches!(tool, "player.look" | "export.start");
         if draws && self.device.as_ref().is_none_or(|(on, _)| *on != options.render) {
             self.device = Some((options.render, render::open(options.render)));
         }
         let device = self.device.as_ref().map(|(_, d)| d);
-        let id = format!("studio-{}", self.next_id);
-        self.next_id += 1;
-        let Some(edit) = self.edits.get_mut(&key) else { return Answer::failed("the edit did not open") };
+        let edit = self.edits.get_mut(&key).ok_or("the edit did not open")?;
         {
             let mut state = edit.state.borrow_mut();
             state.draft = edit.tools.draft.session().draft().clone();
@@ -150,12 +184,71 @@ impl Engine {
                 state.render_about = device.about.clone();
             }
         }
+        Ok(edit)
+    }
+
+    fn call(&mut self, path: &Path, tool: &str, args: &str, options: &Options) -> Answer {
+        let id = format!("studio-{}", self.next_id);
+        self.next_id += 1;
+        let edit = match self.ready(path, options, matches!(tool, "player.look" | "export.start")) {
+            Ok(edit) => edit,
+            Err(e) => return Answer::failed(e),
+        };
         let outcome = edit.tools.run_tool(&ToolCall { id, name: tool.to_owned(), arguments: args.to_owned() });
         let picture = edit.state.borrow_mut().looked.take().filter(|_| outcome.picture.is_some());
         if let Err(e) = edit.open.save(edit.tools.draft.session()) {
             return Answer::failed(format!("the change was made but the edit was not saved: {e:#}"));
         }
         Answer { text: outcome.content, is_error: outcome.is_error, picture }
+    }
+
+    fn panel(&mut self, path: &Path, ask: Ask, options: &Options) -> Result<Reply, String> {
+        let draws = matches!(ask, Ask::Frame { .. });
+        let id = format!("studio-{}", self.next_id);
+        self.next_id += 1;
+        let edit = self.ready(path, options, draws)?;
+        let state_now = |edit: &Edit| {
+            let session = edit.tools.draft.session();
+            Reply::State(crate::panel::state(session.draft(), session.revision(), session.can_undo(), session.can_redo()))
+        };
+        match ask {
+            Ask::State => Ok(state_now(edit)),
+            Ask::Frame { time, short_side } => {
+                let state = edit.state.borrow();
+                let time = Micros(time.max(0));
+                let missing = state.left_out(&cutlass_model::TimeRange::new(time.0, 1));
+                let (jpeg, width, height) = crate::panel::frame(&mut edit.frames, edit.tools.draft.session(), &state, time, short_side.max(16))?;
+                Ok(Reply::Frame { jpeg, width, height, missing })
+            }
+            Ask::Sound { from, length } => {
+                let state = edit.state.borrow();
+                let rate = cutlass_playback::PREVIEW_RATE;
+                let job = cutlass_playback::MixJob {
+                    draft: state.draft.clone(),
+                    revision: edit.tools.draft.session().revision(),
+                    root: Some(state.root.clone()),
+                    start: Micros(from.max(0)),
+                    end: Micros(from.max(0).saturating_add(length.max(0))),
+                    mastering: cutlass_playback::PlayMastering::of(&state.draft, 0.0),
+                };
+                let frames = (length.max(0) as i128 * i128::from(rate) / 1_000_000) as usize;
+                let pcm = cutlass_playback::mastered_mix(&job, &state.readers, frames);
+                Ok(Reply::Sound(crate::panel::wav(&pcm, rate)))
+            }
+            Ask::Change { revision, change } => {
+                let session = edit.tools.draft.session();
+                if session.revision() != revision {
+                    return Err("the edit changed since the panel read it; try again".into());
+                }
+                let (tool, args) = crate::panel::tool_call(session.draft(), revision, &change)?;
+                let outcome = edit.tools.run_tool(&ToolCall { id, name: tool.to_owned(), arguments: args });
+                edit.open.save(edit.tools.draft.session()).map_err(|e| format!("the change was made but the edit was not saved: {e:#}"))?;
+                if outcome.is_error {
+                    return Err(outcome.content);
+                }
+                Ok(state_now(edit))
+            }
+        }
     }
 
     fn open(&self, path: &Path, settings: &Path) -> anyhow::Result<Edit> {
@@ -172,7 +265,7 @@ impl Engine {
             Bundled,
             (Bundled, host.clone(), Off, Allow(Rc::clone(&state)), McpClient::new(Off), host),
         );
-        Ok(Edit { open, tools, state })
+        Ok(Edit { open, tools, state, frames: cutlass_playback::FrameCache::new() })
     }
 }
 
@@ -247,5 +340,66 @@ mod tests {
         assert!(!undone.is_error, "{}", undone.text);
         close(&edit);
         assert_eq!(segments(&edit), 0);
+    }
+
+    #[test]
+    fn panel_reads_draws_sounds_and_changes() {
+        use crate::panel::{Change, Edge, Moved};
+        let dir = tempfile::tempdir().unwrap();
+        let edit = crate::edit::create(dir.path(), "Panel").unwrap();
+        let options = Options { render: RenderOn::Cpu, replace: None, settings: dir.path().join("settings.json") };
+        let opened = revision(&call(&edit, "draft.query", "project", options.clone()).text);
+        let clips = json!({"expected_revision": opened, "requests": [
+            {"op": "add_color", "track_id": "tint", "segment_id": "red", "material_id": "red-colour", "start": 0, "duration": 1_000_000, "color": "#FF0000"},
+            {"op": "add_color", "track_id": "tint", "segment_id": "blue", "material_id": "blue-colour", "start": 1_000_000, "duration": 1_000_000, "color": "#0000FF"}]});
+        assert!(!call(&edit, "draft.apply", &clips.to_string(), options.clone()).is_error);
+
+        let state = |reply: Reply| match reply {
+            Reply::State(v) => v,
+            other => panic!("not a state: {other:?}"),
+        };
+        let ask = |a: Ask| panel(&edit, a, options.clone());
+        let now = state(ask(Ask::State).unwrap());
+        assert_eq!(now["duration"], 2_000_000);
+        assert_eq!(now["can_undo"], true);
+        let lane = &now["lanes"][0];
+        assert_eq!(lane["id"], "tint");
+        assert_eq!(lane["clips"].as_array().unwrap().len(), 2);
+        let change = |now: &serde_json::Value, change: Change| state(ask(Ask::Change { revision: now["revision"].as_u64().unwrap(), change }).unwrap());
+
+        // Move: the blue clip leaves a one-second gap.
+        let moved = change(&now, Change::Move { moves: vec![Moved { clip: "blue".into(), lane: "tint".into(), start: 2_000_000 }] });
+        assert_eq!(moved["duration"], 3_000_000);
+        // A change on an old revision is refused.
+        assert!(ask(Ask::Change { revision: now["revision"].as_u64().unwrap(), change: Change::Undo }).is_err());
+        // Trim, split, turn off, ripple delete.
+        let trimmed = change(&moved, Change::Trim { clip: "red".into(), edge: Edge::End, time: 500_000 });
+        assert_eq!(trimmed["lanes"][0]["clips"][0]["duration"], 500_000);
+        let split = change(&trimmed, Change::Split { clips: vec!["blue".into(), "red".into()], at: 2_500_000 });
+        assert_eq!(split["lanes"][0]["clips"].as_array().unwrap().len(), 3);
+        let off = change(&split, Change::Enable { clips: vec!["red".into()], on: false });
+        assert_eq!(off["lanes"][0]["clips"][0]["on"], false);
+        let gone = change(&off, Change::Delete { clips: vec!["red".into()], ripple: true });
+        assert_eq!(gone["lanes"][0]["clips"].as_array().unwrap().len(), 2);
+        assert_eq!(gone["lanes"][0]["clips"][0]["start"], 1_500_000);
+        // Undo is shared with the agent's tools.
+        let back = change(&gone, Change::Undo);
+        assert_eq!(back["lanes"][0]["clips"].as_array().unwrap().len(), 3);
+        assert_eq!(back["can_redo"], true);
+
+        match ask(Ask::Frame { time: 100_000, short_side: 90 }).unwrap() {
+            Reply::Frame { jpeg, height, .. } => {
+                assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
+                assert!(height > 0 && height <= 90, "{height}");
+            }
+            other => panic!("not a frame: {other:?}"),
+        }
+        match ask(Ask::Sound { from: 0, length: 500_000 }).unwrap() {
+            Reply::Sound(wav) => {
+                assert_eq!(&wav[..4], b"RIFF");
+                assert_eq!(wav.len(), 44 + 24_000 * 4);
+            }
+            other => panic!("not sound: {other:?}"),
+        }
     }
 }

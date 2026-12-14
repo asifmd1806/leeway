@@ -825,6 +825,15 @@ export function fillInput(text: string) {
   set({ draft: text, suggestion: null, focusInput: s.focusInput + 1 });
 }
 
+// Adds `text` to the end of what is in the message box, with a space before it when needed (a workbench naming
+// something for the agent, such as a Studio clip).
+export function addToInput(text: string) {
+  const s = get();
+  if (!s.worker) return;
+  const d = s.draft;
+  set({ draft: d && !/\s$/.test(d) ? `${d} ${text} ` : `${d}${text} `, suggestion: null, focusInput: s.focusInput + 1 });
+}
+
 // ---- the session header's actions ------------------------------------------------------------------------------------
 
 export async function rename(text: string) {

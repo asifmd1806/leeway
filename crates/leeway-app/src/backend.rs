@@ -2257,6 +2257,25 @@ impl Backend {
         }
     }
 
+    /// The Studio workbench's Edit panel on a project's edits (see `leeway_workbench_studio::panel::answer`):
+    /// `edits`, `state`, `frame`, `sound` and `change`, each with `project` and, but for `edits`, `edit`.
+    pub fn studio(&self, action: &str, args: Value) -> Res<Value> {
+        let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+        let Some(dir) = p.workdir.local_path() else {
+            return Err("edits of a project on another computer can't be shown here yet".into());
+        };
+        #[cfg(feature = "studio")]
+        {
+            leeway_workbench_studio::panel::answer(dir, action, &args)
+        }
+        #[cfg(not(feature = "studio"))]
+        {
+            let _ = (dir, action);
+            Err("this build of Leeway has no Studio".into())
+        }
+    }
+
     /// The Security workbench's engagement of one project (see `leeway_workbench_security::engagement`). Actions:
     /// `get {project}` (the engagement, empty when it hasn't been filled in, and the kinds of target) and `save
     /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read); the
@@ -4431,6 +4450,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.paper(&a.action, a.args)
+            }
+            "studio" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.studio(&a.action, a.args)
             }
             "security" => {
                 #[derive(Deserialize)]

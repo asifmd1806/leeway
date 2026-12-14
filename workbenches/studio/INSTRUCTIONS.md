@@ -13,7 +13,10 @@ The studio workbench is on in this session: this project edits video. Each edit 
   `studio_catalog_search`.
 - Check your work with `studio_look`, which shows you the frame at a time. Look at a few times for motion, and at a
   larger size for small type.
-- `studio_draft_undo` and `studio_draft_redo` take back a change or apply it again.
+- `studio_draft_undo` and `studio_draft_redo` take back a change or apply it again. The person edits the same edit in
+  the Edit panel, and their changes share the undo history, so read the edit again before changing it after they
+  have been at it.
+- `@clip:EDIT/CLIP` in a message names a clip: CLIP is its segment id in the edit whose folder is EDIT.
 - Sound: `studio_audio_normalize` brings clips to one loudness, and `studio_mix_loudness` measures the whole mix.
 - `studio_export` writes the edit as a movie (.mp4, .mov or .m4v) or one frame as a .png; a bare file name goes in
   the project's `exports/` folder. It never writes over a file unless asked to replace it.

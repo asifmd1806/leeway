@@ -33,7 +33,7 @@ Leeway ships these workbenches:
   target outside the scope. See
   [The security workbench](#the-security-workbench).
 - **Studio**: editing video, over [Cutlass](https://github.com/1mrnewton/cutlass)'s engine. The agent makes and
-  changes edits, looks at frames and exports. Only in builds with the `studio` feature, which the desktop app
+  changes edits, looks at frames and exports. View: Edit (the edit's frame, played with sound, and its timeline). Only in builds with the `studio` feature, which the desktop app
   turns on. See [The studio workbench](#the-studio-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
@@ -419,6 +419,16 @@ no `command`:
 
 Security's Vulnerabilities: see [The security workbench](#the-security-workbench).
 
+### `edit`
+
+A Studio edit, which the app draws itself from the `studio` command, so an `edit` panel has no `command`:
+
+```json
+{"id": "edit", "title": "Edit", "view": "edit"}
+```
+
+Studio's Edit: see [The studio workbench](#the-studio-workbench).
+
 ## Reviewing changes
 
 **All changes** (over a file's diff) opens a page that compares two sides of a repository and shows the diff file by
@@ -739,6 +749,22 @@ The agent's tools:
 | `studio_audio_normalize`, `studio_mix_loudness` | Sets a clip's loudness, and measures the mix's. |
 | `studio_export` | Writes the edit as an H.264 MP4 or MOV, or one frame as a PNG, to `exports/` unless a path is given. It won't write over a file unless asked to. |
 
+**The Edit panel** shows one of the project's edits (a picker at the top when there are several): its frame, a
+transport to play it with sound or scrub it, and its timeline, with a lane for each track (V1 and up for video, A1
+and down for sound, T for titles). On the timeline:
+
+- Click a clip to pick it; Shift or Cmd/Ctrl adds to the pick. Click the ruler or an empty lane to move the playhead.
+- Drag picked clips to move them, up or down to another lane of the same kind. Drag a clip's edge to trim it, and
+  Alt+drag to slip its media under it. Clips snap to each other's edges and to the playhead while the magnet is on.
+- **S** splits the picked clips (or every clip under the playhead) at the playhead, **Delete** takes the picked
+  clips off, **Shift+Delete** also closes the gap, and **E** turns them off or on. Space plays, and the arrow keys
+  step a frame. Cmd/Ctrl+wheel zooms. Right-click has the same, and **Name in the chat**, which puts
+  `@clip:EDIT/CLIP` in the message box for the agent.
+
+Each change is one step in the edit's undo history, which the panel and the agent share: Undo in the panel takes
+back the agent's last change too. The panel reads the edit again after each of the agent's tool calls. Edits of a
+project on an SSH host aren't shown yet.
+
 Effects are drawn with the GPU. **Settings > Studio > Render on** picks **Automatic** (the GPU, or the CPU when there
 is none), **GPU** or **CPU**.
 
@@ -760,7 +786,8 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 
 ## Not yet
 
-- Studio's panels (the edit, its media and exports), speech and voice models, and Studio on SSH hosts.
+- Studio's Media and Exports panels, clip pictures and sound waves on the timeline, speech and voice models, and
+  Studio on SSH hosts.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.

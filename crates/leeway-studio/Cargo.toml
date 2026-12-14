@@ -26,6 +26,7 @@ cutlass-model = { path = "../../vendor/cutlass/crates/model" }
 cutlass-playback = { path = "../../vendor/cutlass/crates/playback" }
 cutlass-probe = { path = "../../vendor/cutlass/crates/probe" }
 cutlass-render = { path = "../../vendor/cutlass/crates/render" }
+cutlass-renderer-software = { path = "../../vendor/cutlass/crates/renderer-software" }
 cutlass-session = { path = "../../vendor/cutlass/crates/session" }
 cutlass-settings = { path = "../../vendor/cutlass/crates/settings" }
 cutlass-speech = { path = "../../vendor/cutlass/crates/speech" }
@@ -69,7 +70,9 @@ cutlass-mpegts = { path = "../../vendor/cutlass/crates/containers/mpegts" }
 cutlass-ogg = { path = "../../vendor/cutlass/crates/containers/ogg" }
 cutlass-riff = { path = "../../vendor/cutlass/crates/containers/riff" }
 cutlass-still = { path = "../../vendor/cutlass/crates/containers/still" }
+serde.workspace = true
+image = { version = "0.25.10", default-features = false }
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true

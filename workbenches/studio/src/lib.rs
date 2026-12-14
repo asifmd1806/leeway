@@ -3,10 +3,11 @@
 //! timeline, undoes, looks at frames and exports movies and stills, drawing on the GPU or the CPU as the person picks
 //! in Settings > Studio.
 
+pub mod panel;
 pub mod tools;
 
 use leeway_core::tool::Tool;
-use leeway_workbench::{About, Choice, Workbench};
+use leeway_workbench::{About, Choice, Panel, ViewKind, Workbench};
 use std::sync::Arc;
 
 pub const NAME: &str = "studio";
@@ -36,6 +37,10 @@ impl Workbench for Studio {
             )
             .version("0.1.0")
             .starters(&["Make a new edit from the clips in this folder", "Cut the pauses out of this interview", "Export the edit for YouTube"])
+    }
+
+    fn panels(&self) -> Vec<Panel> {
+        vec![Panel::new("edit", "Edit", ViewKind::Edit)]
     }
 
     fn tools(&self) -> Vec<Arc<dyn Tool>> {

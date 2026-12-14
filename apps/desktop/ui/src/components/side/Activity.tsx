@@ -23,8 +23,9 @@ import { FileDialog, type OpenFile } from "./FileDialog";
 // (leeway_core::activity) when a session opens and after every turn, undo and compaction. The window shows the drawer
 // only once the session exists (after its first message).
 
-// Sections shown expanded; kept while the window is open.
-const openParts = new Set(["context", "session", "sources", "instructions", "memory"]);
+// Sections shown expanded; kept while the window is open. The panel opens with every section folded, so it shows only
+// their headers until one is opened.
+const openParts = new Set<string>();
 
 // The categories, darkest first, as the bar draws them.
 const SHADES: Record<string, number> = {
@@ -104,7 +105,7 @@ function Report({ open }: { open: (f: OpenFile) => void }) {
   const worker = useApp((s) => s.worker);
   if (!a) return <div className="px-4 py-3"><Empty>{worker ? "Loading…" : "Open a session to see its folders, instructions, memory and context."}</Empty></div>;
   return (
-    <div className="pb-[18px] pt-1">
+    <div className="pt-1">
       {a.note && <Note>{a.note}</Note>}
       {/* What changes turn by turn first (how full the context is), then what the session is and where it works, then
           what it was told at the start, and last the notes it keeps for later sessions. */}
@@ -134,7 +135,7 @@ const Note = ({ children }: { children: ReactNode }) => (
 function Section({ id, title, count, children }: { id: string; title: string; count?: number | null; children: ReactNode }) {
   const [open, setOpen] = useState(openParts.has(id));
   return (
-    <section className="border-b border-border">
+    <section className="border-b border-border last:border-b-0">
       <button
         type="button"
         aria-expanded={open}

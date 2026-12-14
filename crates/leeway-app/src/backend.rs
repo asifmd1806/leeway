@@ -3577,16 +3577,40 @@ impl Backend {
                 self.push_settings_everywhere();
             }
             #[cfg(feature = "studio")]
-            "studio_key" if wb == "studio" => {
-                let var = leeway_workbench_studio::voices::key_env(&s("service")?)?;
+            "media_add" if wb == "studio" => {
+                let t = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                leeway_workbench_studio::media::add(&t("known"), &t("name"), &t("api"), &t("base"))?;
+                self.push_settings_everywhere();
+            }
+            #[cfg(feature = "studio")]
+            "media_remove" if wb == "studio" => {
+                leeway_workbench_studio::media::remove(&s("id")?)?;
+                self.push_settings_everywhere();
+            }
+            #[cfg(feature = "studio")]
+            "media_base" if wb == "studio" => {
+                leeway_workbench_studio::media::set_base(&s("id")?, &s("base")?)?;
+                self.push_settings_everywhere();
+            }
+            #[cfg(feature = "studio")]
+            "media_pick" if wb == "studio" => {
+                let t = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                leeway_workbench_studio::media::pick(&s("kind")?, &t("provider"), &t("model"), &t("voice"))?;
+                self.push_settings_everywhere();
+            }
+            #[cfg(feature = "studio")]
+            "media_key" if wb == "studio" => {
+                let var = leeway_workbench_studio::media::key_env(&s("id")?)?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 let mut ks = self.keys.lock().map_err(err)?;
-                ks.set(var, &key);
+                ks.set(&var, &key);
                 if !key.is_empty() {
-                    leeway_log::redact::remember(var, &key);
+                    leeway_log::redact::remember(&var, &key);
                 }
-                leeway_providers::http::set_api_key(var, (!key.is_empty()).then(|| key.clone()));
+                leeway_providers::http::set_api_key(&var, (!key.is_empty()).then(|| key.clone()));
                 ks.save(&home()).map_err(err)?;
+                drop(ks);
+                self.push_settings_everywhere();
             }
             #[cfg(feature = "studio")]
             "model_download" if wb == "studio" => leeway_workbench_studio::voices::download(&s("id")?)?,
@@ -3624,11 +3648,14 @@ impl Backend {
         let mut out = json!({"name": a.name, "title": a.title, "mcp": mcp, "choices": choices});
         #[cfg(feature = "studio")]
         if a.name == "studio" {
-            // OpenAI's key comes from Settings > Providers once OpenAI is added there.
+            // A key Settings > Providers holds (OpenAI's, Gemini's or Groq's, once added there) is the one Studio uses.
             let providers = read_home_config().ok().and_then(|c| c.get("providers").cloned()).unwrap_or(Value::Null);
-            let openai = &providers["openai"];
-            let openai_added = openai.is_object() && openai.get("hidden").and_then(Value::as_bool) != Some(true);
-            out["studio"] = leeway_workbench_studio::voices::view(openai_added);
+            let held: Vec<String> = [("openai", "OPENAI_API_KEY"), ("gemini", "GEMINI_API_KEY"), ("groq", "GROQ_API_KEY")]
+                .into_iter()
+                .filter(|(name, _)| providers[*name].is_object() && providers[*name].get("hidden").and_then(Value::as_bool) != Some(true))
+                .map(|(_, var)| var.to_string())
+                .collect();
+            out["studio"] = leeway_workbench_studio::voices::view(&held);
         }
         Ok(out)
     }

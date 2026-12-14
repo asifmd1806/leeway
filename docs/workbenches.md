@@ -760,6 +760,7 @@ The agent's tools:
 | `studio_export` | Writes the edit as an H.264 MP4 or MOV, or one frame as a PNG, to `exports/` unless a path is given. It won't write over a file unless asked to. |
 | `studio_transcribe` | Hears the words in a stretch of the edit's mix, each with its start and end on the timeline, for captions and cuts. |
 | `studio_speak` | Says a text as a WAV file in `media/voice/`, to import and place on an audio track. |
+| `studio_generate` | Makes a picture, video clip or sound effect with the provider picked for that kind, into `media/images/`, `media/video/` or `media/sound/`. |
 
 Tools that only read (listing and reading edits, looking at a frame, probing media, searching the catalog, measuring
 loudness, hearing words, and a dry run of a change) run without asking under Auto-approve. Changes to an edit are
@@ -795,16 +796,31 @@ loudness. An export being written shows how far along it is. The picked file pla
 Effects are drawn with the GPU. **Settings > Studio > Render on** picks **Automatic** (the GPU, or the CPU when there
 is none), **GPU** or **CPU**.
 
-**Speech to text** and **Text to speech** each run on **This computer** or through an **API**:
+**Media providers.** Studio makes media through providers' APIs. **Settings > Studio > Providers** lists the providers
+you added, each with its API key, and **Add provider** adds one Leeway knows or a **Custom endpoint**: a name, the API
+it speaks and its base URL (an OpenAI-compatible server, a proxy, or a service's own region). Each kind of media then
+has a provider and a model: **Speech to text** and **Text to speech** (under their **API** choice, with a **Voice**
+for text to speech) and, under **Generation**, **Text to image**, **Image to image**, **Text to video**, **Image to
+video** and **Text to sound**. A model is a name: the box suggests the provider's known models, and those its API
+lists where it lists them (OpenAI, Gemini), and any other can be typed, so a model that shuts down is replaced by
+typing its successor. A provider just added is picked for each kind it makes that has none yet.
 
-| | This computer | API |
+| Provider | API key | Makes |
 |---|---|---|
-| Speech to text | Parakeet 0.6B (English) or Whisper large-v3 turbo | OpenAI, Deepgram, ElevenLabs |
-| Text to speech | Kokoro 82M, with its voices | OpenAI, ElevenLabs |
+| OpenAI | `OPENAI_API_KEY` | speech to text, text to speech, images, video |
+| Google Gemini | `GEMINI_API_KEY` | images, video (Veo) |
+| ElevenLabs | `ELEVENLABS_API_KEY` | speech to text, text to speech, sound effects |
+| Deepgram | `DEEPGRAM_API_KEY` | speech to text |
+| Cohere | `COHERE_API_KEY` | speech to text (Cohere Transcribe; the text comes as one line, without word times) |
+| Groq | `GROQ_API_KEY` | speech to text (Whisper) |
+| fal | `FAL_KEY` | images, video, sound (any model on fal, by its id) |
+| Replicate | `REPLICATE_API_TOKEN` | images, video, sound (`owner/name`, or `owner/name:version`) |
+| Runway | `RUNWAYML_API_SECRET` | text to image, text to video, image to video |
 
-An API service's key comes from Settings > Providers when OpenAI is added there; otherwise the pane has an API key row
-for the picked service, kept in the key vault (`OPENAI_API_KEY`, `DEEPGRAM_API_KEY` and `ELEVENLABS_API_KEY` work too).
-The models for This computer live in `~/.leeway/models/`, and **Settings > Studio > Models** downloads or removes each
+A custom endpoint's key is kept as `LEEWAY_MEDIA_<NAME>_KEY`. A key Settings > Providers holds (OpenAI's, Gemini's
+or Groq's, once added there) shows as **In Providers** and is used as it is; the others are kept in the key vault.
+Speech to text and text to speech can still run on **This computer** (Parakeet 0.6B or Whisper large-v3 turbo, and
+Kokoro 82M's voices). The models for This computer live in `~/.leeway/models/`, and **Settings > Studio > Models** downloads or removes each
 one; a picked model that isn't there offers its Download beside the pick. Downloads come from each model's authors
 (Hugging Face and GitHub), never from Cutlass's server, and the agent never downloads a model: a transcript or a voice
 that needs a missing model says where to get it. The choices are kept in `~/.leeway/workbench-settings/studio.json`.
@@ -815,7 +831,7 @@ Footage, edits and exports stay on the host. The panels ask the host, and only w
 a stretch of sound, the lanes and clips, and the media and exports lists. A file played in Media or Exports comes a
 range at a time. **Download** (right-click an export) copies it into this computer's Downloads folder; a file of that
 name there is kept, and the copy gets a number. A host without a GPU renders every effect on the CPU. The host uses
-this computer's Studio settings and speech API keys, in memory only, as it does the app's other settings. Its models
+this computer's Studio settings and media API keys, in memory only, as it does the app's other settings. Its models
 are its own, in the host's `~/.leeway/models/`: **Settings > Studio > Models** has a **Computer** picker while a host
 is connected, to download or remove them there.
 
@@ -838,7 +854,7 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 ## Not yet
 
 - Studio: playing footage the webview can't (ProRes, MKV) through the engine, codecs and frame rates in Media, clip
-  pictures and sound waves on the timeline, and Cohere Transcribe on this computer.
+  pictures and sound waves on the timeline.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.

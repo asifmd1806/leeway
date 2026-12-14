@@ -42,9 +42,14 @@ What works on such a project today:
   same marketplace (added there first if it's missing), so a plugin from a marketplace that is only a folder on this
   computer isn't added. Hooks are off there until you allow them on that computer. Sign-ins to MCP servers are that
   computer's own.
+- **Your own skills** (`~/.leeway/skills` here) are copied to the host's `~/.leeway/skills` when a chat, a bot or a
+  scheduled run starts or opens there, so its chats find them as chats here do. Only skills that changed are sent,
+  and one you delete here is deleted there. A skill the host has of its own under the same name is kept. Hidden files
+  and folders aren't copied, nor a skill with a file over 5 MB or over 20 MB in all.
 - While the host isn't connected, the project stays in the sidebar, greyed out and marked **offline**, with none of
-  its chats: they show again once the host connects. A chat that was open when the connection dropped asks to be
-  opened again (its turn goes on there).
+  its chats: they show again once the host connects. A chat keeps running there while the connection is down, and
+  one waiting for your yes keeps waiting. When the host connects again, the open chat picks up where it was, with
+  what happened meanwhile; if the host restarted in between, it asks to be opened again.
 - Not yet: the file tree, the editor, the review of changes and the files panel of a chat on another computer, and
   forking or bookmarking such a chat. A ChatGPT sign-in isn't handed to the host yet either.
 - A **schedule** can use a project on a host. This computer keeps the schedule and starts each run at its time, and
@@ -118,13 +123,12 @@ time a remote project needs it.
 Each version gets its own folder, so the program on the other computer always matches the Leeway that uses it, and a
 half-finished install is never used. The other computer needs `tar` and `sha256sum` or `shasum`, which most have.
 
-**Upgrades don't cut running work.** When you update the app, the new relay version is installed beside the old one
-and new sessions go to it. The old relay stops taking work but doesn't stop what it is doing: every turn it is
-running finishes, with its commands and tool calls, and only then does the old relay end and remove its folder. The
-same happens when you quit the app or the connection drops: the relay on the other computer finishes its turns
-first. While a turn finishes that way, its session shows as running, and it can be opened once it ends. A turn that
-waits for your yes on a tool call is stopped instead, since nobody is left to answer it. Terminals are different:
-they end with the connection, as any `ssh` session does.
+**Chats keep running when you go.** On Linux and macOS hosts, chats run in a Leeway program that stays on the other
+computer when you quit the app or the connection drops. A turn goes on with its commands and tool calls, and a turn
+that waits for your yes keeps waiting until you connect again and answer. **Upgrades don't cut running work** either:
+when you update the app, the new version is installed beside the old one and new sessions go to it, while the old one
+finishes every turn it is running and ends once nobody is connected to it. Terminals are different for now: they end
+with the connection, as any `ssh` session does.
 
 ```text
 leeway remote build-box --check        # what is it, and is this version there?
@@ -203,10 +207,12 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   `LEEWAY_ASKPASS_HOST`, with `NumberOfPasswordPrompts=1` in place of `BatchMode`. `leeway_app::secrets` keeps the
   password in the keyring (feature `keyring`, on in the desktop app only) and answers `ssh`'s prompt
   (`askpass_if_asked`, first thing in each program's `main`), only when the prompt is that host's own.
-- `leeway relay` (`leeway_app::relay`): a backend spoken to as JSON lines on stdin and stdout. It says
-  `{"hello": {"protocol", "version", "home", "os", "arch"}}` first; then `{"id", "cmd", "args"}` in (any command of
+- `leeway relay` (`leeway_app::relay`): a backend spoken to as JSON lines on stdin and stdout. On Linux and macOS
+  the relay is a bridge to the host daemon below, which runs that backend; elsewhere it runs the backend itself. It
+  says `{"hello": {"protocol", "version", "home", "os", "arch", "daemon_id"}}` first (protocol 2; `daemon_id` is new
+  each time a daemon starts); then `{"id", "cmd", "args"}` in (any command of
   `Backend::call`, each on its own thread, plus `ping`), `{"id", "ok"}` or `{"id", "error"}` out, and the backend's
-  events as `{"event": ...}`. When its input ends it answers what it was asked, then waits until no turn runs in
+  events as `{"event": ...}`. A relay that runs the backend itself, when its input ends, answers what it was asked, then waits until no turn runs in
   it (`relay::drain`; a turn waiting for approval is answered no), with SIGHUP ignored and stdio pointed at
   `/dev/null`, and only then ends. A relay installed in `~/.leeway/bin/VERSION/` marks that folder with
   `.relay-PID` while it runs; the install script's `run` writes the version it starts to `~/.leeway/bin/current`.
@@ -214,6 +220,23 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   process; a relay that starts removes other versions' folders that nothing uses and that haven't changed for ten
   minutes (`relay::Installed`). `tests/relay_drain.rs` covers a turn finishing after the input ends and a waiting
   turn being stopped.
+- `leeway hostd` (`leeway_app::hostd`): the host daemon, one per user and version, on the socket
+  `~/.leeway/run/hostd-VERSION.sock` (folder 0700, socket 0600; `/tmp/leeway-UID/` when that path is too long for a
+  socket), with a `flock` on `hostd-VERSION.lock` beside it so only one runs. `leeway relay` connects to it
+  (`hostd::bridge`), starting it in its own session (`setsid`, output to `~/.leeway/logs/hostd.log`) when none
+  answers, and copies lines both ways. Each connection's user id is checked (`SO_PEERCRED`, `getpeereid`) and any
+  other user's is closed before the hello. Several apps can be connected at once; each gets its own answers. Every
+  event is numbered (`{"event", "seq"}`) and the daemon keeps the last 4 MB of them. A connection gets events once it
+  sends `attach {"client", "last_seq", "daemon_id"}` (or any other command): when `daemon_id` is this daemon's and
+  every event after `last_seq` is still kept, those come first and the answer says `replayed: true`; otherwise the
+  answer says `replayed: false` and the app reads the open session again (`reload_session`) when the daemon is the
+  same one. The app (`remote::Hosts`) keeps the last number it got per host, skips any it has already had, and
+  attaches after each connect. The daemon doesn't end when the apps leave: turns go on and approvals wait. It ends
+  only when a newer version has been installed (`~/.leeway/bin/current`), no app is connected and no turn runs,
+  checked every 30 s; then it removes its socket and releases the lock. `tests/hostd.rs` covers two bridges sharing
+  a daemon that stays after both, replay after a gap, a gap too long to replay, another user's connection, a bridge
+  starting the daemon and the folder's mode; `tests/host_reconnect.rs` drops the connection during a running turn
+  and during an approval and connects again; `tests/remote_sessions.rs` runs its host through a bridge and daemon.
 - `leeway_app::remote::Hosts`: a slot per host, each with its own thread: `install::check`, `install::download` when
   missing, `install::start(.., ["relay"])`, wait for the hello, then wait for the connection to end and try again
   (2 s doubling to 60 s; a run over a minute resets it). Untrusted keys, refused sign-ins, changed keys and failed
@@ -239,7 +262,10 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   `mcp_servers` there (`project_mcp add/remove`) and its plugins (`plugin_market install/remove_from_project`,
   `add_marketplace` first when the host lacks the marketplace); it runs before `new_session` and `resume_session`
   there, and in the background after `project_mcp add/remove` and `plugin_market install/remove_from_project/
-  uninstall` here. `OnHost::localize` turns the host's answers and events into the window's: a host's
+  uninstall` here. With `use_settings`, `skill_copy::sync` brings the host's copies of your own skills in step:
+  `use_skills {action: state}` answers the ones it holds from the app (name and hash, kept in
+  `~/.leeway/skills/.copied-from-app.json` there), and `use_skills {action: put, skills, keep}` writes the changed
+  ones (through `~/.leeway/skills-incoming`) and deletes those not in `keep`. `OnHost::localize` turns the host's answers and events into the window's: a host's
   worker number becomes `2^40 * (slot + 1) + n`, the host's project ids become this computer's, and each session
   id seen is noted with its host. `list_sessions` adds the connected hosts' sessions (each host asked at once, 5 s at
   most), `running_sessions` the hosts' running ones, and `list_projects` gives each row `offline` (its host isn't

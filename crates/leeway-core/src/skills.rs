@@ -1,5 +1,6 @@
 //! Skills in the Agent Skills format: a directory with a `SKILL.md` that opens with a `name:` and a `description:`.
-//! The model is told where each skill is and reads the file when its task matches; nothing is injected otherwise.
+//! When the session has `find_skills` and `load_skill`, the model is told only how many skills there are and finds and
+//! loads one when its task needs it; otherwise it is told where each skill is. Nothing is injected otherwise.
 //!
 //! Skills distilled by other tools (from experience, from tutorials, or trained for a frozen agent) drop in as
 //! directories, or come from a custom [`SkillSource`].
@@ -203,6 +204,19 @@ pub fn skills_block(skills: &[Skill]) -> Option<String> {
     ))
 }
 
+/// The `<skills>` block sent in place of the list when the session has `find_skills` and `load_skill`: how many
+/// skills there are and how to reach them, or None when there are none to offer.
+pub fn skills_note(skills: &[Skill]) -> Option<String> {
+    let n = skills.iter().filter(|s| s.model_invocation).count();
+    if n == 0 {
+        return None;
+    }
+    Some(format!(
+        "<skills>\n{n} skill{} available. Use find_skills to find one that fits your task, then load_skill to read it.\n</skills>",
+        if n == 1 { " is" } else { "s are" }
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,5 +258,10 @@ mod tests {
         let block = skills_block(&found).unwrap();
         assert!(block.contains("- lint: project's"));
         assert!(!block.contains("secret"));
+        let n = found.iter().filter(|s| s.model_invocation).count();
+        let note = skills_note(&found).unwrap();
+        assert!(note.starts_with(&format!("<skills>\n{n} skill")), "{note}");
+        assert!(note.contains("find_skills") && note.contains("load_skill") && !note.contains("lint"), "{note}");
+        assert!(skills_note(&[]).is_none());
     }
 }

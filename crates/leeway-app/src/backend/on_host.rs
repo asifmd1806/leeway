@@ -30,12 +30,13 @@ impl Backend {
         Ok(v)
     }
 
-    /// The host the open session runs on, when it runs on one, with its relay. The relay must be the one the session
-    /// was opened through: a relay that started again has lost the session's worker.
+    /// The host the open session runs on, when it runs on one, with its relay. The relay must reach the backend the
+    /// session was opened in: the host's daemon keeps the session's worker when the connection drops and comes back,
+    /// but a daemon that started again has lost it.
     pub(super) fn open_on_host(&self) -> Option<Res<(String, Arc<Relay>)>> {
         let (key, tag) = self.on_host.open()?;
         Some(match self.hosts.relay(&key) {
-            Some(r) if r.serial == tag => Ok((key, r)),
+            Some(r) if r.tag() == tag => Ok((key, r)),
             Some(_) => Err(format!(
                 "The connection to {key} started again; open the session again to go on."
             )),
@@ -62,9 +63,13 @@ impl Backend {
         settings_for_host(self.keys.lock().map_err(err)?.keys())
     }
 
-    /// Hand the host's relay this computer's settings (see [`Self::settings_for_host`]).
+    /// Hand the host's relay this computer's settings (see [`Self::settings_for_host`]), and bring its copies of the
+    /// person's own skills in step (see [`crate::skill_copy`]).
     pub(super) fn push_settings(&self, relay: &Relay) -> Res<()> {
         relay.call("use_settings", self.settings_for_host()?, WAIT)?;
+        for problem in crate::skill_copy::sync(relay) {
+            tracing::warn!(target: "hosts", "{problem}");
+        }
         Ok(())
     }
 
@@ -137,7 +142,7 @@ impl Backend {
     /// or runs on in the background, as when another session opens.
     fn show_on_host(&self, key: &str, relay: &Arc<Relay>) {
         self.pool.hide();
-        self.on_host.set_open(Some((key.to_string(), relay.serial)));
+        self.on_host.set_open(Some((key.to_string(), relay.tag())));
     }
 
     /// A new session in project `p`, whose working folder is on an SSH host: it starts on the host.

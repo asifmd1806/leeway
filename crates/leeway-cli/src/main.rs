@@ -312,6 +312,10 @@ enum Cmd {
     /// the app starts on an SSH host to run that host's projects there (see docs/hosts.md).
     #[command(hide = true)]
     Relay,
+    /// The host daemon that `leeway relay` connects to: one per user and version, holding the sessions it runs while
+    /// the app's connection comes and goes (see docs/hosts.md).
+    #[command(hide = true)]
+    Hostd,
     /// Put this version of Leeway on another computer over SSH (for projects whose folder lives there): a script there
     /// downloads the matching build, or with --copy this program is sent over when the download fails.
     Remote {
@@ -748,8 +752,36 @@ fn serve(port: Option<u16>, no_browser: bool, extra: Vec<String>) -> anyhow::Res
     Ok(0)
 }
 
-/// `leeway relay` (see `leeway_app::relay`).
+/// `leeway relay` (see `leeway_app::relay`): on Unix a bridge to this user's host daemon (`leeway_app::hostd`),
+/// elsewhere the backend itself.
 fn relay(extra: Vec<String>) -> anyhow::Result<i32> {
+    #[cfg(unix)]
+    {
+        leeway_app::hostd::relay_stdio(extra)?;
+        Ok(0)
+    }
+    #[cfg(not(unix))]
+    relay_here(extra)
+}
+
+/// `leeway hostd` (see `leeway_app::hostd`).
+#[cfg(unix)]
+fn hostd(extra: Vec<String>) -> anyhow::Result<i32> {
+    let registry = base_registry(extra);
+    let plugins =
+        catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
+    leeway_app::hostd::run(registry, plugins)?;
+    Ok(0)
+}
+
+#[cfg(not(unix))]
+fn hostd(_extra: Vec<String>) -> anyhow::Result<i32> {
+    anyhow::bail!("the host daemon runs on Linux and macOS")
+}
+
+/// The relay's backend in this process, where there is no host daemon.
+#[cfg(not(unix))]
+fn relay_here(extra: Vec<String>) -> anyhow::Result<i32> {
     let registry = base_registry(extra);
     let plugins =
         catalog().iter().map(|p| leeway_app::PluginInfo { name: p.name().into(), description: p.description().into() }).collect();
@@ -810,6 +842,7 @@ fn main() {
     let app = match &cli.command {
         Some(Cmd::Serve { .. }) => "serve",
         Some(Cmd::Relay) => "relay",
+        Some(Cmd::Hostd) => "hostd",
         Some(Cmd::Scheduler { .. }) => "scheduler",
         Some(Cmd::Acp { .. }) => "acp",
         _ => "cli",
@@ -841,6 +874,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 | Cmd::Trace { .. }
                 | Cmd::Serve { .. }
                 | Cmd::Relay
+                | Cmd::Hostd
                 | Cmd::Sessions { .. }
                 | Cmd::Projects { .. }
                 | Cmd::Bot { .. }
@@ -1059,6 +1093,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
         Some(Cmd::Logout { service }) => return Ok(login::logout(service)),
         Some(Cmd::Serve { port, no_browser }) => return serve(*port, *no_browser, cli.plugins.clone()),
         Some(Cmd::Relay) => return relay(cli.plugins.clone()),
+        Some(Cmd::Hostd) => return hostd(cli.plugins.clone()),
         Some(Cmd::Remote { target, version, url, copy, check, args }) => {
             return remote(target, version.as_deref(), url.as_deref(), *copy, *check, args)
         }

@@ -7,8 +7,9 @@
 //!
 //! The protocol is JSON, one message per line, on the relay's standard input and output:
 //!
-//! * First the relay says who it is: `{"hello": {"protocol": 1, "version": "0.1.20", "home": "/home/me", "os":
-//!   "linux", "arch": "x86_64"}}`.
+//! * First the relay says who it is: `{"hello": {"protocol": 2, "version": "0.1.20", "home": "/home/me", "os":
+//!   "linux", "arch": "x86_64", "daemon_id": "..."}}`. `daemon_id` comes from the host daemon ([`crate::hostd`]),
+//!   which on Linux and macOS runs the backend while `leeway relay` is only a bridge to it.
 //! * A request: `{"id": 7, "cmd": "list_sessions", "args": {...}}`. Each runs on its own thread, so a slow one never
 //!   holds up the others.
 //! * Its answer: `{"id": 7, "ok": ...}` or `{"id": 7, "error": "..."}`, in whatever order they finish.
@@ -35,7 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The protocol's version, in the hello. A change that an older app can't follow bumps it.
-pub const PROTOCOL: u64 = 1;
+pub const PROTOCOL: u64 = 2;
 
 /// What the relay says first.
 pub fn hello() -> Value {
@@ -48,9 +49,10 @@ pub fn hello() -> Value {
     }})
 }
 
-type Out = Arc<Mutex<Box<dyn Write + Send>>>;
+/// Where answers and events are written.
+pub type Out = Arc<Mutex<Box<dyn Write + Send>>>;
 
-fn send(out: &Out, v: &Value) {
+pub(crate) fn send(out: &Out, v: &Value) {
     if let Ok(mut w) = out.lock() {
         let _ = writeln!(w, "{v}");
         let _ = w.flush();
@@ -90,7 +92,7 @@ pub fn serve(
 /// Remove what older versions kept for "Keep running when this computer is off": copies of bots' routines that the
 /// host ran by itself. The host never starts work by itself now; the app runs those routines as any other host
 /// routine. Removing the runner mark also makes an older relay still running them stop claiming runs and end.
-fn forget_kept_routines() {
+pub(crate) fn forget_kept_routines() {
     let home = leeway_core::config::home();
     for name in ["kept-routines.json", "kept-routines.json.lock", "kept-runner"] {
         let _ = std::fs::remove_file(home.join(name));
@@ -215,6 +217,11 @@ impl Installed {
         }
     }
 
+    /// The install script has started another version since this one.
+    pub fn superseded(&self) -> bool {
+        self.current().is_some_and(|c| c != self.version)
+    }
+
     /// This relay is done: clear its mark, and remove its folder when the install script has started another
     /// version since and no other relay uses this one.
     pub fn release(&self) {
@@ -269,6 +276,17 @@ fn alive(_pid: u32) -> bool {
 pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out) {
     forget_kept_routines();
     send(&out, &hello());
+    serve_lines(backend, input, out, None);
+}
+
+/// A daemon's own handling of a request, before the backend's: `Some` answers it, `None` leaves it to the backend.
+/// It runs on the thread that reads the requests, so each is handled before the next is read.
+pub type Hook<'a> = &'a (dyn Fn(&str, &Value) -> Option<Result<Value, String>> + Sync);
+
+/// Run each request read from `input` and write its answer to `out`, until `input` ends; returns once each request
+/// has been answered. The host daemon ([`crate::hostd`]) runs this for each app connected to it, with `hook` for the
+/// requests it answers itself.
+pub fn serve_lines(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Out, hook: Option<Hook>) {
     let mut running: Vec<std::thread::JoinHandle<()>> = Vec::new();
     for line in input.lines() {
         running.retain(|h| !h.is_finished());
@@ -292,6 +310,13 @@ pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Ou
             continue;
         };
         let args = req.get("args").cloned().unwrap_or(Value::Null);
+        if let Some(answer) = hook.and_then(|h| h(&cmd, &args)) {
+            match answer {
+                Ok(v) => send(&out, &json!({"id": id, "ok": v})),
+                Err(e) => send(&out, &json!({"id": id, "error": e})),
+            }
+            continue;
+        }
         let (b, o) = (backend.clone(), out.clone());
         let spawned = std::thread::Builder::new()
             .name("leeway-relay".into())
@@ -299,6 +324,7 @@ pub fn serve_with(backend: Arc<Backend>, input: Box<dyn BufRead + Send>, out: Ou
                 let answer = match cmd.as_str() {
                     "ping" => Ok(json!("pong")),
                     "use_settings" => crate::backend::on_host::use_settings(&b, &args),
+                    crate::skill_copy::CMD => crate::skill_copy::serve(&args),
                     "scheduled_start" | "scheduled_status" | "scheduled_answer" | "scheduled_stop" => {
                         crate::host_runs::serve(&b, &cmd, &args)
                     }

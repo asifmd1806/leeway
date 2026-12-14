@@ -59,8 +59,9 @@ environments and evaluators. It is built in three steps:
 2. `registry.install(&leeway_providers::BuiltinProviders, &config)` adds the built-in providers.
 3. Each enabled plugin's `register` adds what it provides: compiled-in plugins first, then plugin folders. A plugin
    reads its own settings from `config`.
-4. For a session with skills the model may use, `find_skills` is added, which searches them the way `search_tools`
-   searches tools (see [Finding a skill](configuration.md#finding-a-skill)). Then the tools of the MCP servers in `mcp_servers` and in enabled plugin folders are added, as tools,
+4. For a session with skills the model may use, `find_skills` and `load_skill` are added: the first searches them the
+   way `search_tools` searches tools, the second gives one by name (see
+   [Finding a skill](configuration.md#finding-a-skill)), and the first message names only how many skills there are. Then the tools of the MCP servers in `mcp_servers` and in enabled plugin folders are added, as tools,
    through code mode (an environment that serves the `mcp` command), or both, by `mcp_mode` and each server's `mode`.
    Each server sits behind a `Link` that reconnects it when it goes away and reports its health to the app. Then
    `search_tools` is added, which searches the session's tools (see

@@ -36,7 +36,8 @@ import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { Markdown, MarkdownFiles, type MdFiles } from "@/lib/markdown";
 import { mediaKind, type MediaKind } from "@/lib/media";
-import { fileMediaUrl } from "@/lib/transport";
+import { shortcutLabel } from "@/lib/shortcuts";
+import { fileMediaUrl, IS_MAC } from "@/lib/transport";
 import {
   edit,
   isDirty,
@@ -347,7 +348,7 @@ export function FileView({ doc }: { doc: Doc }) {
           </Button>
         )}
         {doc.text != null && (
-          <Tip label={`Save (${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl+"}S)`}>
+          <Tip label={`Save (${shortcutLabel("save", IS_MAC)})`}>
             <Button size="sm" variant={dirty ? "primary" : "outline"} disabled={!dirty || doc.saving} onClick={() => void (paper ? saveAndBuild(doc) : save(doc.key))}>
               Save
             </Button>

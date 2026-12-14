@@ -29,6 +29,8 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { shortcutLabel } from "@/lib/shortcuts";
+import { IS_MAC } from "@/lib/transport";
 import { useUi } from "@/store/ui";
 import type { PanelInfo } from "@/lib/types";
 import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, useApp } from "@/store/app";
@@ -37,7 +39,6 @@ import { Mark } from "./Mark";
 import { WaitingRailButton } from "./Threads";
 import { useMacLights } from "./WindowButtons";
 
-const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 function RailButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: ReactNode }) {
   return (
@@ -103,7 +104,7 @@ export function Rail() {
         {lights ? null : <Mark />}
       </div>
       <nav aria-label="Leeway" className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5">
-        <RailButton label={onChat ? `${sidebarOpen ? "Hide" : "Show"} conversations (${mod}B)` : "Conversations"} active={onChat} onClick={railConversations}>
+        <RailButton label={onChat ? `${sidebarOpen ? "Hide" : "Show"} conversations (${shortcutLabel("sessions", IS_MAC)})` : "Conversations"} active={onChat} onClick={railConversations}>
           <MessagesSquare />
         </RailButton>
         <RailButton label="New conversation" onClick={() => void railNew()}>
@@ -133,7 +134,7 @@ export function Rail() {
         <RailButton label={`Theme: ${themeWord} (click to change)`} onClick={cycleTheme}>
           {theme === "light" ? <Sun /> : theme === "dark" ? <Moon /> : <Contrast />}
         </RailButton>
-        <RailButton label={`Settings (${mod},)`} onClick={() => void openSettings()}>
+        <RailButton label={`Settings (${shortcutLabel("settings", IS_MAC)})`} onClick={() => void openSettings()}>
           <SlidersHorizontal />
         </RailButton>
       </nav>

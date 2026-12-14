@@ -428,6 +428,25 @@ impl Agent {
         }
     }
 
+    /// Tell the model when the sandbox setting changed since it was last told (in Settings, on the project page, or
+    /// by a workbench), so a chat that saw commands blocked knows it may try them again, and one that just got a
+    /// sandbox knows its limits. The setting itself is read before each command (see [`crate::sandbox::policy`]);
+    /// this only keeps what the model believes in step with it.
+    fn sandbox_note(&mut self) {
+        let Some(told) = sandbox_told(&self.items) else { return };
+        let now = sandbox_line(&self.config, &self.registry).unwrap_or_else(|| SANDBOX_OFF.to_string());
+        if told == now {
+            return;
+        }
+        let text = if now == SANDBOX_OFF {
+            format!("{SANDBOX_CHANGED}: commands no longer run in a sandbox, so what it blocked before can be tried again.\nsandbox: {now}")
+        } else {
+            format!("{SANDBOX_CHANGED}; from now on commands run under this, whatever was blocked or allowed before:\nsandbox: {now}")
+        };
+        self.session.journal("sandbox_changed", json!({"sandbox": now}));
+        self.notes.push(text);
+    }
+
     fn flush_notes(&mut self) {
         if !self.notes.is_empty() {
             let text = self.notes.join("\n");
@@ -1132,6 +1151,7 @@ impl Agent {
             if std::mem::take(&mut self.plan_unseen) {
                 self.plan_note(", shown again because the conversation before it changed");
             }
+            self.sandbox_note();
             self.flush_notes();
             self.maybe_compact();
             self.meta.meter.turn += 1;
@@ -1816,6 +1836,40 @@ fn install_subagent(registry: &mut Registry, config: &Config, workdir: &Path) {
     }
 }
 
+/// What the model is told about the sandbox commands run in now: its summary, or None when commands run without one
+/// (it is off, or the session has no tool that runs commands).
+fn sandbox_line(config: &Config, registry: &Registry) -> Option<String> {
+    let sandbox = crate::sandbox::effective(config, registry.net_limits());
+    (sandbox.enabled && registry.tools().iter().any(|t| t.runs_commands())).then(|| sandbox.summary())
+}
+
+/// How [`sandbox_line`] reads when commands run without a sandbox, in the note that says the setting changed.
+const SANDBOX_OFF: &str = "off. Commands run without a sandbox, with no limits on files or network.";
+
+/// The start of the note the model gets when the sandbox setting changes during a session (see
+/// [`Agent::sandbox_note`]).
+pub const SANDBOX_CHANGED: &str = "[harness] The sandbox settings changed";
+
+/// What the model was last told about the sandbox, read back from `items`: the `sandbox: ` line of the newest note
+/// that said it changed, else of the first message's environment (no such line there: off). None when neither is in
+/// the transcript any more (it was compacted away).
+fn sandbox_told(items: &[Item]) -> Option<String> {
+    fn line(text: &str) -> Option<String> {
+        text.lines().find_map(|l| l.strip_prefix("sandbox: ")).map(str::to_string)
+    }
+    for it in items.iter().rev() {
+        if let Item::Note { text } = it {
+            if text.starts_with(SANDBOX_CHANGED) {
+                return line(text);
+            }
+        }
+    }
+    let first = items.iter().find(|i| matches!(i, Item::User { .. }))?.text();
+    let env = first.strip_prefix("<context>\n<environment>\n")?;
+    let env = &env[..env.find("</environment>")?];
+    Some(line(env).unwrap_or_else(|| SANDBOX_OFF.to_string()))
+}
+
 /// The context sent once, as the start of a new session's first message: the environment, the person's and the
 /// project's AGENTS.md, MEMORY.md and where the skills are.
 pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> String {
@@ -1840,9 +1894,8 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
             crate::memory::INDEX
         ));
     }
-    let sandbox = crate::sandbox::effective(config, registry.net_limits());
-    if sandbox.enabled && registry.tools().iter().any(|t| t.runs_commands()) {
-        env.push_str(&format!("\nsandbox: {}", sandbox.summary()));
+    if let Some(line) = sandbox_line(config, registry) {
+        env.push_str(&format!("\nsandbox: {line}"));
     }
     for e in registry.environments() {
         if let Some(text) = e.describe() {

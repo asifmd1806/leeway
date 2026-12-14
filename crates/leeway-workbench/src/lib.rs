@@ -102,6 +102,56 @@ pub trait Workbench: Send + Sync {
     fn mcp_servers(&self, _dir: &Path) -> Map<String, Value> {
         Map::new()
     }
+
+    /// Settings of its own, each a pick of one of a few words, shown in its section of Settings. Read them with
+    /// [`chosen`].
+    fn choices(&self) -> Vec<Choice> {
+        vec![]
+    }
+}
+
+/// A workbench setting that is one of a few words ("Render on": Automatic, GPU or CPU).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Choice {
+    pub key: String,
+    pub label: String,
+    pub options: Vec<String>,
+    pub default: String,
+}
+
+impl Choice {
+    pub fn new(key: &str, label: &str, options: &[&str]) -> Choice {
+        Choice { key: key.into(), label: label.into(), options: options.iter().map(|o| o.to_string()).collect(), default: options.first().map(|o| o.to_string()).unwrap_or_default() }
+    }
+}
+
+/// Where workbench `name`'s settings are kept: outside its install folder, which an update writes again.
+pub fn settings_path(name: &str) -> PathBuf {
+    leeway_core::config::home().join("workbench-settings").join(format!("{name}.json"))
+}
+
+/// The person's pick for `choice` of workbench `name`, or its default when none (or no longer one of its words) is
+/// kept.
+pub fn chosen(name: &str, choice: &Choice) -> String {
+    let kept = std::fs::read(settings_path(name)).ok().and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok()).unwrap_or_default();
+    kept.get(&choice.key).and_then(Value::as_str).filter(|v| choice.options.iter().any(|o| o == v)).map(str::to_string).unwrap_or_else(|| choice.default.clone())
+}
+
+/// Keep `value` as the pick for setting `key` of workbench `w`.
+pub fn choose(w: &dyn Workbench, key: &str, value: &str) -> anyhow::Result<()> {
+    let name = w.about().name;
+    let choice = w.choices().into_iter().find(|c| c.key == key).ok_or_else(|| anyhow::anyhow!("{name} has no setting {key}"))?;
+    if !choice.options.iter().any(|o| o == value) {
+        anyhow::bail!("{} is one of {}", choice.label, choice.options.join(", "));
+    }
+    let path = settings_path(&name);
+    let mut kept = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok()).unwrap_or_default();
+    kept.insert(key.into(), Value::String(value.into()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&kept)? + "\n")?;
+    Ok(())
 }
 
 /// Add the skills in `dir/skills` and the instructions in `dir/INSTRUCTIONS.md`, when they are there.
@@ -242,6 +292,8 @@ pub struct Info {
     pub tools: Vec<String>,
     pub skills: Vec<String>,
     pub mcp_servers: Vec<String>,
+    /// Its settings of its own ([`Workbench::choices`]).
+    pub choices: Vec<Choice>,
     pub instructions: Option<String>,
     pub starters: Vec<String>,
     pub panels: Vec<Panel>,
@@ -281,6 +333,7 @@ fn info(w: &dyn Workbench, dir: String, tools: Vec<String>, skills: Vec<String>,
         tools,
         skills,
         mcp_servers: mcp,
+        choices: w.choices(),
         instructions,
         starters: a.starters,
         panels: w.panels(),

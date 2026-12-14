@@ -2,9 +2,19 @@
 //!
 //! Studio edits video with Cutlass's code, taken into `vendor/cutlass` from
 //! <https://github.com/1mrnewton/cutlass> under MIT OR Apache-2.0. This crate
-//! is Leeway's own layer over it. For now it makes, opens and saves edits and
-//! draws the frame at a time on the CPU; the agent's tools, playback, export
-//! and the panels build on it.
+//! is Leeway's own layer over it: it makes, opens and saves edits ([`edit`]),
+//! and runs Cutlass's agent tools on them ([`engine`]), which edit, undo, look
+//! at a frame and export, drawing on the GPU or the CPU ([`render`]).
+
+pub mod codecs;
+pub mod edit;
+pub mod engine;
+pub mod fonts;
+mod host;
+pub mod render;
+
+pub use engine::{call, close, Answer, Options};
+pub use render::RenderOn;
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +29,19 @@ pub const CUTLASS_COMMIT: &str = "c11b163";
 
 /// Cutlass's version at that commit.
 pub const CUTLASS_VERSION: &str = "0.8.0";
+
+/// A media file's header, as the import needs it: `type=video duration=<us> width=<px> height=<px>
+/// streams=video,audio`.
+pub fn probe(path: &Path) -> Result<String> {
+    use cutlass_agent::Media;
+    let info = host::Probe.probe(&path.to_string_lossy()).map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(format!("type={} duration={} width={} height={} streams={}", info.kind, info.duration_us, info.width, info.height, info.streams.join(",")))
+}
+
+/// The effects, filters, transitions and animations Studio ships that `query` finds, each as `<kind> <id> <name>`.
+pub fn catalog_search(query: &str) -> Vec<String> {
+    cutlass_editor::catalog_search(query)
+}
 
 /// Make a new, empty edit in a folder of its own under `root`, and answer
 /// that folder. The edit is 1920×1080 at 30 frames a second, with one empty

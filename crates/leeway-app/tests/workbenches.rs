@@ -78,11 +78,13 @@ fn install_use_narrow_and_uninstall() {
     let b = Backend::new(registry, vec![PluginInfo { name: "none".into(), description: String::new() }], sink);
     let call = |cmd: &str, args: Value| b.call(cmd, args);
 
-    // Settings lists the three that ship, none installed; Protein isn't offered, and its old folder is no error.
+    // Settings lists the ones that ship (Studio only with the `studio` feature), none installed; Protein isn't
+    // offered, and its old folder is no error.
     let list = call("list_workbenches", json!({})).unwrap();
     let rows = list["workbenches"].as_array().unwrap();
     let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["dev", "research", "security"]);
+    let shipped: &[&str] = if cfg!(feature = "studio") { &["dev", "research", "security", "studio"] } else { &["dev", "research", "security"] };
+    assert_eq!(names, shipped);
     assert!(rows.iter().all(|r| r["installed"] == false && r["bundled"] == true));
     assert_eq!(list["errors"], json!([]));
     let research = rows.iter().find(|r| r["name"] == "research").unwrap();
@@ -105,7 +107,7 @@ fn install_use_narrow_and_uninstall() {
     assert!(call("install_workbench", json!({"name": "chemistry"})).unwrap_err().contains("no workbench named"));
     assert!(call("install_workbench", json!({})).is_err());
     let list = call("list_workbenches", json!({})).unwrap();
-    assert!(list["workbenches"].as_array().unwrap().iter().filter(|r| r["name"] != "security").all(|r| r["installed"] == true && r["update"] == false));
+    assert!(list["workbenches"].as_array().unwrap().iter().filter(|r| r["name"] == "dev" || r["name"] == "research").all(|r| r["installed"] == true && r["update"] == false));
     // Installing writes the skills and instructions the session reads; the code is in Leeway itself.
     assert!(home.join("workbenches/dev/INSTRUCTIONS.md").is_file());
     assert!(!home.join("workbenches/dev/skills").exists(), "Dev ships no skills");

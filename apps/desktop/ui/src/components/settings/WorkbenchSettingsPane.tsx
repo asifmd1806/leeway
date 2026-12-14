@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/misc";
 import { invoke, WEB } from "@/lib/transport";
 import type { McpInfo } from "@/lib/types";
 import { useApp } from "@/store/app";
@@ -14,10 +15,19 @@ interface ServerRow extends McpInfo {
   api_key_url?: string;
 }
 
+// A setting of the workbench's own: one of a few words.
+interface ChoiceRow {
+  key: string;
+  label: string;
+  options: string[];
+  value: string;
+}
+
 interface WorkbenchSettings {
   name: string;
   title: string;
   mcp: ServerRow[];
+  choices?: ChoiceRow[];
 }
 
 const call = (action: string, args: Record<string, unknown>) => invoke<WorkbenchSettings>("workbench_settings", { action, args });
@@ -91,8 +101,27 @@ function Server({ wb, m, busy, run }: { wb: string; m: ServerRow; busy: boolean;
   );
 }
 
-// An installed workbench's own section of Settings: an API key for each MCP server it ships, kept once for every
-// project, with a link to the server's page on getting one. It takes effect at once, without Save.
+function Pick({ c, busy, run }: { c: ChoiceRow; busy: boolean; run: (action: string, args: Record<string, unknown>) => Promise<boolean> }) {
+  return (
+    <div className="flex min-h-[48px] items-center gap-3 border-b border-border py-2">
+      <span className="w-[140px] shrink-0 font-semibold">{c.label}</span>
+      <div className="flex min-w-0 flex-1 items-center justify-end">
+        <Segmented<string>
+          label={c.label}
+          value={c.value}
+          onChange={(v) => {
+            if (!busy && v !== c.value) void run("choose", { key: c.key, value: v });
+          }}
+          options={c.options.map((o) => ({ value: o, label: o }))}
+        />
+      </div>
+    </div>
+  );
+}
+
+// An installed workbench's own section of Settings: its own settings, then an API key for each MCP server it ships,
+// kept once for every project, with a link to the server's page on getting one. It takes effect at once, without
+// Save.
 export function WorkbenchSettingsPane({ name }: { name: string }) {
   const info = useApp((s) => s.info);
   const [data, setData] = useState<WorkbenchSettings | null>(null);
@@ -124,9 +153,17 @@ export function WorkbenchSettingsPane({ name }: { name: string }) {
   };
 
   if (!data) return <p className="m-0 text-[12.5px] text-text-3">{error || "Loading…"}</p>;
-  if (!data.mcp.length) return <p className="m-0 text-[12.5px] text-text-3">Nothing to set.</p>;
+  const choices = data.choices ?? [];
+  if (!data.mcp.length && !choices.length) return <p className="m-0 text-[12.5px] text-text-3">Nothing to set.</p>;
   return (
     <div className="flex flex-col gap-2">
+      {choices.length > 0 && (
+        <section className="flex flex-col">
+          {choices.map((c) => (
+            <Pick key={c.key} c={c} busy={busy} run={run} />
+          ))}
+        </section>
+      )}
       {data.mcp.map((m) => (
         <Server key={m.name} wb={name} m={m} busy={busy} run={run} />
       ))}

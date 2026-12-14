@@ -62,7 +62,7 @@ crates/leeway-mcp         the MCP client
 crates/leeway-market      plugin marketplaces, and Claude Code, Codex and OpenCode plugins
 crates/leeway-workbench   the workbench interface: the trait each workbench implements, its views, installing
 crates/leeway-workbench-shared  views workbenches share, such as the Files view's backend
-workbenches/dev, research the workbenches that ship with Leeway, each a crate
+workbenches/dev, research, studio  the workbenches that ship with Leeway, each a crate
 crates/leeway-studio      the Studio workbench's video engine, over Cutlass's code
 vendor/cutlass            Cutlass's video engine crates (MIT OR Apache-2.0), in a workspace of their own
 crates/leeway-app         the backend of the desktop and web apps, and the local web server

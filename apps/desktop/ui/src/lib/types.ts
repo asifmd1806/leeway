@@ -789,6 +789,7 @@ export interface CatalogRow {
   skills?: string[];
   panels?: { title: string }[];
   mcp_servers?: string[];
+  choices?: { key: string; label: string }[];
   requires?: { program: string; found: boolean }[];
   network?: string[];
 }

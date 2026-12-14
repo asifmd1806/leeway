@@ -198,7 +198,7 @@ impl Network {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Policy {
-    /// Run the model's commands in the sandbox. Off unless turned on (new installs of the app turn it on).
+    /// Run the model's commands in the sandbox. Off unless turned on in Settings > Sandbox.
     pub enabled: bool,
     pub preset: Preset,
     pub filesystem: Files,

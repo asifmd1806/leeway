@@ -25,6 +25,9 @@ pub enum Change {
     Delete { clips: Vec<String>, #[serde(default)] ripple: bool },
     /// Turn clips off (not drawn or heard) or on again.
     Enable { clips: Vec<String>, on: bool },
+    /// Put a whole media file at the end of its lane: footage and pictures after the main lane's last clip, sound
+    /// after the last clip of the first sound lane (a new one when there is none).
+    Add { path: String },
     Undo,
     Redo,
 }
@@ -84,6 +87,7 @@ pub(crate) fn tool_call(draft: &Draft, revision: u64, change: &Change) -> Result
             }
         }
         Change::Enable { clips, on } => clips.iter().map(|c| Request::SetActive { segment_id: SegmentId::from(c.as_str()), active: *on }).collect(),
+        Change::Add { path } => return add(draft, revision, Path::new(path)),
     };
     if requests.is_empty() {
         return Err(match change {
@@ -92,6 +96,59 @@ pub(crate) fn tool_call(draft: &Draft, revision: u64, change: &Change) -> Result
         });
     }
     let requests = serde_json::to_value(&requests).map_err(|e| e.to_string())?;
+    Ok(("draft.apply", json!({"expected_revision": revision, "requests": requests}).to_string()))
+}
+
+/// How long a still lasts when it is added.
+const STILL: i64 = 5_000_000;
+
+/// The requests that bring `path` into the edit, unless it is in already, and put it at the end of its lane.
+fn add(draft: &Draft, revision: u64, path: &Path) -> Result<(&'static str, String), String> {
+    let facts = crate::facts(path).map_err(|e| format!("{e:#}"))?;
+    let at = path.to_string_lossy().to_string();
+    let sound_only = !facts.picture;
+    let known = if sound_only {
+        draft.materials.audios.iter().find(|m| m.path == at).map(|m| m.id.as_str().to_owned())
+    } else {
+        draft.materials.videos.iter().find(|m| m.path == at).map(|m| m.id.as_str().to_owned())
+    };
+    let still = facts.picture && facts.duration_us <= 0;
+    let length = if still { STILL } else { facts.duration_us };
+    if length <= 0 {
+        return Err(format!("{} has no length to add", path.display()));
+    }
+    let mut requests: Vec<Value> = Vec::new();
+    let material = match known {
+        Some(id) => id,
+        None => {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "media".into());
+            let taken = |id: &str| draft.materials.videos.iter().any(|m| m.id.as_str() == id) || draft.materials.audios.iter().any(|m| m.id.as_str() == id);
+            let base = format!("m-{}", stem.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>());
+            let id = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(|id| !taken(id)).unwrap_or(base);
+            let medium = if sound_only {
+                json!({"audio": {"id": id, "type": "music", "path": at}})
+            } else {
+                json!({"video": {"id": id, "type": if still { "photo" } else { facts.kind.as_str() }, "path": at}})
+            };
+            requests.push(json!({"op": "import", "medium": medium}));
+            id
+        }
+    };
+    let kind = if sound_only { TrackType::Audio } else { TrackType::Video };
+    let place = cutlass_editor::append_placement(draft, kind.clone());
+    let (lane, new_lane) = match place.lane {
+        cutlass_editor::AppendLane::Track(id) => (id, None),
+        cutlass_editor::AppendLane::New(k) => {
+            let base = if sound_only { "sound" } else { "video" };
+            let id = (1..).map(|n| format!("{base}-{n}")).find(|id| !draft.tracks.iter().any(|t| t.id.as_str() == id)).unwrap_or_else(|| base.into());
+            (id.as_str().into(), Some(k))
+        }
+    };
+    let mut ids = cutlass_editor::FreshIds::new(draft, 0);
+    let segment = SegmentId::from(ids.make(&material).as_str());
+    let place = cutlass_editor::MediaPlace { track_id: lane, segment_id: segment, material_id: material, start: place.start, duration: Micros(length), new_lane };
+    let placed = serde_json::to_value(cutlass_editor::media_requests(draft, &place, false)).map_err(|e| e.to_string())?;
+    requests.extend(placed.as_array().cloned().unwrap_or_default());
     Ok(("draft.apply", json!({"expected_revision": revision, "requests": requests}).to_string()))
 }
 

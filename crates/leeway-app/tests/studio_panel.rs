@@ -1,5 +1,6 @@
 //! Studio's Edit panel: the agent makes an edit and puts clips on it, the person moves, trims and splits them on the
-//! panel, and the agent's undo and the panel's undo take back each other's changes.
+//! panel, and the agent's undo and the panel's undo take back each other's changes. The Media panel lists the
+//! project's recordings and adds one to the edit; the Exports panel lists what the edit was exported to.
 #![cfg(feature = "studio")]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
@@ -111,4 +112,50 @@ fn the_person_and_the_agent_share_an_edit() {
     assert_eq!(f["height"], 90);
     let w = studio("sound", json!({"edit": folder, "from": 0, "length": 100_000})).unwrap();
     assert!(w["sound"].as_str().unwrap().starts_with("data:audio/wav;base64,"));
+
+    // Media: a recording in the project, not in the edit until the person adds it.
+    std::fs::create_dir_all(work.join("media")).unwrap();
+    std::fs::write(work.join("media/tone.wav"), wav(48_000, 24_000)).unwrap();
+    let m = studio("media", json!({"edit": folder})).unwrap();
+    let rows = m["media"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{m}");
+    assert_eq!((rows[0]["name"].as_str(), rows[0]["kind"].as_str(), rows[0]["folder"].as_str()), (Some("tone.wav"), Some("sound"), Some("media")));
+    assert_eq!(rows[0]["duration"], 500_000);
+    assert_eq!(rows[0]["used"], false);
+    let s = studio("state", json!({"edit": folder})).unwrap();
+    let s = change(&s, json!({"kind": "add", "path": rows[0]["path"]}));
+    let sound = s["lanes"].as_array().unwrap().iter().find(|l| l["kind"] == "audio").expect("a sound lane");
+    assert_eq!(sound["clips"][0]["duration"], 500_000, "{s}");
+    let m = studio("media", json!({"edit": folder})).unwrap();
+    assert_eq!(m["media"][0]["used"], true, "{m}");
+
+    // Exports: what the agent exported, with the edit it came from.
+    assert_eq!(studio("exports", json!({})).unwrap()["exports"], json!([]));
+    model.push(vec![tool_call("c4", "studio_export", json!({"path": "recap.mp4", "size": 480})), reply("Exported.")]);
+    call("send_message", json!({"text": "Export it."})).unwrap();
+    until(&rx, "turn_end");
+    let e = studio("exports", json!({})).unwrap();
+    let row = &e["exports"][0];
+    assert_eq!((row["name"].as_str(), row["kind"].as_str(), row["edit"].as_str()), (Some("recap.mp4"), Some("video"), Some("Recap")), "{e}");
+    assert!(row["running"].is_null(), "{e}");
+}
+
+// A mono 16-bit WAV of silence.
+fn wav(rate: u32, samples: u32) -> Vec<u8> {
+    let data = samples * 2;
+    let mut b = Vec::new();
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&rate.to_le_bytes());
+    b.extend_from_slice(&(rate * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data.to_le_bytes());
+    b.resize(b.len() + data as usize, 0);
+    b
 }

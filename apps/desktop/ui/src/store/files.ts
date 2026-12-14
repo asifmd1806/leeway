@@ -245,8 +245,9 @@ export async function reload(key: string, discard = false) {
   }
 }
 
-export function togglePreview(key: string) {
-  set((s) => ({ preview: { ...s.preview, [key]: !s.preview[key] } }));
+// `shown` is whether the preview shows now, for a file whose preview shows before it is first toggled (subtitles).
+export function togglePreview(key: string, shown?: boolean) {
+  set((s) => ({ preview: { ...s.preview, [key]: !(shown ?? s.preview[key]) } }));
 }
 
 let findTimer = 0;

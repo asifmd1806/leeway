@@ -15,6 +15,9 @@ Looking things up:
 - An entry is what its sources say, not proof the target is vulnerable. A version match is a lead to check within
   the rules of engagement; say how it was confirmed, or why it wasn't.
 - No entry means nothing is known to the database, not that the version is safe.
+- For a dependency list, import the CycloneDX SBOM (`sbom_import`) and read it with `sbom_get` rather than searching
+  each package. A match is on product name and version, so check the package URL before you rely on it. The file's
+  own word on a vulnerability (such as not affected) is the vendor's claim; say so where it matters.
 
 An entry (`vuln_add`, `vuln_update`) needs to include:
 

@@ -1,4 +1,4 @@
-// Browser tabs: pages in Leeway's own Chrome, shown live in the side panel of a project's chat (see the leeway-browser
+// Browser tabs: pages in the browser's Chrome, shown live in the side panel of a project's chat (see the leeway-browser
 // crate). The backend keeps the tabs, so they outlive the panel tab that shows them and a page reload (the web app):
 // the list comes back from `browser_tabs`. The agent's browser tools open tabs too, and those show here as well.
 //
@@ -8,7 +8,7 @@
 
 import { create } from "zustand";
 import { invoke, WEB } from "../lib/transport";
-import type { BrowserEvent, BrowserInstall, BrowserTab } from "../lib/types";
+import type { BrowserEvent, BrowserInfo, BrowserInstall, BrowserTab, ChromeChoice, SystemChrome } from "../lib/types";
 import { toast } from "./toast";
 
 export interface BrowserState {
@@ -18,9 +18,20 @@ export interface BrowserState {
   install: BrowserInstall;
   override: boolean; // LEEWAY_CHROME names the Chrome to run
   waiting: boolean; // a new tab waits for Chrome to download
+  choice: ChromeChoice | null; // which Chrome runs; null until the person picks in Settings
+  system: SystemChrome | null; // the Chrome installed on this computer
 }
 
-export const useBrowser = create<BrowserState>(() => ({ owner: null, project: null, list: [], install: { state: "missing" }, override: false, waiting: false }));
+export const useBrowser = create<BrowserState>(() => ({
+  owner: null,
+  project: null,
+  list: [],
+  install: { state: "missing" },
+  override: false,
+  waiting: false,
+  choice: null,
+  system: null,
+}));
 const get = useBrowser.getState;
 const set = useBrowser.setState;
 
@@ -122,13 +133,23 @@ export async function browserAdopt(worker: number, session: string) {
   }
 }
 
-export function setBrowserInstall(info: { install: BrowserInstall; override?: boolean } | undefined) {
-  if (info) set({ install: info.install, override: !!info.override });
+export function setBrowserInfo(info: BrowserInfo | undefined) {
+  if (info) set({ install: info.install, override: !!info.override, choice: info.choice || null, system: info.system || null });
+}
+
+// ---- which Chrome --------------------------------------------------------------------------------------------------
+
+/** The Chrome the browser runs: the person's pick in Settings, else this computer's when it can be used, else a
+ * download (as the backend decides). */
+export function chromeInUse(s: Pick<BrowserState, "choice" | "system">): ChromeChoice {
+  if (s.choice) return s.choice;
+  return s.system && !s.system.problem ? "system" : "download";
 }
 
 // ---- tabs ----------------------------------------------------------------------------------------------------------
 
-/** Opens a new tab for the open chat, at `url` if given. Until Chrome is downloaded, a tab waits for it. */
+/** Opens a new tab for the open chat, at `url` if given. When the browser runs a downloaded Chrome that isn't here
+ * yet, a tab waits for it. */
 export async function openBrowser(url?: string): Promise<string | null> {
   const s = get();
   if (!s.owner || !s.project) {
@@ -143,7 +164,7 @@ export async function openBrowser(url?: string): Promise<string | null> {
     opened?.(r.tab.id, true);
     return r.tab.id;
   } catch (e) {
-    if (get().install.state !== "ready" && !get().override) {
+    if (chromeInUse(get()) === "download" && get().install.state !== "ready" && !get().override) {
       set({ waiting: true });
       opened?.(WAITING_TAB, true);
       return WAITING_TAB;

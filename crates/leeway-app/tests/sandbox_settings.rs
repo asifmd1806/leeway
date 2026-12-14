@@ -1,5 +1,5 @@
-//! Settings > Sandbox through the backend the windows share: a new install starts with the sandbox on, an existing one
-//! keeps it off until it is turned on, and the policy is kept in config.json, where every session reads it.
+//! Settings > Sandbox through the backend the windows share: the sandbox is off until it is turned on, on a new install
+//! as on an existing one, and the policy is kept in config.json, where every session reads it.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
@@ -24,15 +24,13 @@ fn sandbox_settings_live_in_config_json() {
     std::fs::create_dir_all(&home).unwrap();
     let available = leeway_sandbox::backend().is_ok();
 
-    // A new install: nothing in Leeway's folder yet.
+    // A new install: nothing in Leeway's folder yet, and the sandbox stays off.
     let b = backend();
     let info = b.call("get_app_info", json!({})).unwrap();
     assert_eq!(info["sandbox"]["status"]["available"], available);
-    if available {
-        assert_eq!(config(&home)["sandbox"], json!({"enabled": true, "preset": "workspace"}));
-        assert_eq!(info["sandbox"]["set"], true);
-        assert_eq!(info["settings"]["sandbox"]["enabled"], true);
-    }
+    assert!(config(&home).get("sandbox").is_none());
+    assert_eq!(info["sandbox"]["set"], false);
+    assert!(info["settings"].get("sandbox").is_none());
 
     // An existing install keeps running commands as before, and the window shows the policy as not set.
     std::fs::write(home.join("config.json"), r#"{"bash_timeout_s": 60}"#).unwrap();

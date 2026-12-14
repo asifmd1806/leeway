@@ -1,5 +1,6 @@
 //! The window's side of the browser (see the `leeway-browser` crate): a chat's browser tabs in the side panel, the
-//! live page in them, Settings > Browser, and Leeway's own Chrome being downloaded and kept up to date.
+//! live page in them, Settings > Browser, and which Chrome runs: the one on this computer, or a download kept up to
+//! date.
 
 use crate::backend::{Res, Sink};
 use leeway_browser::{global, install, sites, Owner};
@@ -17,11 +18,15 @@ pub fn connect(sink: &Sink) {
     global().set_sink(std::sync::Arc::new(move |v| s(v)));
 }
 
-/// Start downloading Chrome if it isn't here yet, and look for a newer one once a day (the app and
-/// `leeway serve` call this once at start).
+/// Listen for the Chrome download and, where the browser runs the downloaded Chrome (see
+/// [`install::wants_download`]), fetch it if it isn't here yet and look for a newer one once a day (the app and `leeway serve` call this once at
+/// start).
 pub fn start(sink: &Sink) {
     let s = sink.clone();
-    install::start(std::sync::Arc::new(move |v| s(v)));
+    install::listen(std::sync::Arc::new(move |v| s(v)));
+    if install::wants_download() {
+        install::start();
+    }
 }
 
 /// The chat `session` as the owner of browser tabs: its project and its folder.
@@ -164,13 +169,21 @@ pub fn forget_project(id: &str) {
     });
 }
 
-/// Where the browser's Chrome stands, for Settings > Browser.
+/// Where the browser's Chrome stands, for Settings > Browser: the choice (null until picked), the download, and the Chrome installed on this computer (null when there's none).
 pub fn info() -> Value {
     json!({
+        "choice": sites::current().chrome.map(|c| c.as_str()),
         "install": install::status().to_json(),
-        // LEEWAY_CHROME names the Chrome to run instead of the downloaded one.
+        "system": leeway_browser::system::find().map(|c| c.to_json()),
+        // LEEWAY_CHROME names the Chrome to run instead of either.
         "override": std::env::var_os("LEEWAY_CHROME").is_some_and(|p| !p.is_empty()),
     })
+}
+
+/// The person picked which Chrome the browser runs in Settings (already saved in config.json): the download starts
+/// when they picked it.
+pub fn picked(choice: sites::ChromeChoice) {
+    install::picked(choice);
 }
 
 /// Download: look for the newest Chrome at once (and fetch it).

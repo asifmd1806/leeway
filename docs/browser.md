@@ -1,7 +1,7 @@
 # Browser
 
-In a project's chat, the agent and you can use a web browser. Pages open in Leeway's own Chrome, run without a window,
-and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
+In a project's chat, the agent and you can use a web browser. Pages open in Chrome (the one on your computer, or one
+Leeway downloads), run without a window, and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
 panel's right edge. Ctrl+Shift+B (Cmd+Shift+B on a Mac) shows the last browser tab, or opens one when there is none, and
 pressed on a browser tab hides the panel. The agent's browser tools open tabs too, and those join the panel's bar. Chats with no project have
 no browser for now.
@@ -42,15 +42,42 @@ folder and the chat's downloads.
 
 ## Chrome
 
-Leeway runs [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/), Google's build of Chrome
-for automation. It isn't bundled: Leeway downloads it in the background on first start (about 150 MB), into
-`~/.leeway/browsers/chrome/`, and checks once a day for a newer Stable build. A new version is used from the next tab;
-the last two versions are kept. Downloads come only from `storage.googleapis.com` and are checked against the CRC32C
-checksum Google's storage sends with them. A tab opened before the download is done shows its progress.
+**Settings > Browser > Chrome** picks which Chrome the browser runs:
 
-This is the only Chrome the browser runs; there is nothing to pick. **Settings > Browser > Chrome** shows its version, or
-the download's progress, or a **Download** button while it isn't downloaded. `LEEWAY_CHROME=/path/to/chrome` runs
-another Chrome instead (for tests); `LEEWAY_BROWSER_NO_DOWNLOAD=1` turns the background download off.
+- **This computer**: the Google Chrome or Chromium already installed. Nothing is downloaded.
+- **Download**: [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/), Google's build of
+  Chrome for automation, downloaded in the background (about 150 MB) into `~/.leeway/browsers/chrome/`. Leeway checks
+  once a day for a newer Stable build. A new version is used from the next tab; the last two versions are kept.
+  Downloads come only from `storage.googleapis.com` and are checked against the CRC32C checksum Google's storage sends
+  with them. A tab opened before the download is done shows its progress.
+
+Beside the switch is the Chrome in use: its version, the download's progress, or a **Download** button while it isn't
+downloaded. The pick is saved as `"chrome": "system"` or `"download"` under `browser` in `~/.leeway/config.json`. Until
+you pick, the switch shows what the browser runs anyway: the Chrome on this computer when it can use it, else a
+download.
+
+Leeway looks for an installed Chrome here, and takes the first it can use:
+
+| System | Where |
+| --- | --- |
+| macOS | `Google Chrome.app`, then `Chromium.app`, in `/Applications` or `~/Applications` |
+| Windows | the path Windows registers for `chrome.exe`, then `Google\Chrome\Application\chrome.exe` under Program Files, Program Files (x86) and your local app data, then Chromium there |
+| Linux | `/opt/google/chrome/chrome`, `google-chrome-stable`, `google-chrome`, `chromium` and `chromium-browser` in `/usr/bin` and on your `PATH` |
+
+It reads the version without opening a window (the app's `Info.plist` on macOS, the version folder beside `chrome.exe`
+on Windows, `--version` on Linux). A Chrome older than 120, or Ubuntu's Snap Chromium (which can't open a folder under
+`~/.leeway`), is shown in Settings with the reason and not used. When the Chrome on this computer can't be used, a
+Chrome Leeway downloaded earlier stands in; with none, the browser says why and points to Settings.
+
+Your own Chrome profile is never used. Whichever Chrome runs, each Leeway profile is a folder of its own in
+`~/.leeway/browsers/profiles/`, passed to Chrome as `--user-data-dir`, so your Chrome's sign-ins, history and open
+windows are left alone, and a Chrome you have open keeps running beside it.
+
+A project on an SSH host runs the agent's browser on the host, with the same default: the host's own Chrome when it can,
+else one Leeway downloaded there, else it downloads one there, unless the host's own `config.json` names a pick.
+
+`LEEWAY_CHROME=/path/to/chrome` runs another Chrome instead of either (for tests); `LEEWAY_BROWSER_NO_DOWNLOAD=1` turns
+the background download off.
 
 On Linux, Leeway runs a downloaded Chrome once to check it starts, and if a library is missing, the error names the
 package to install (for example `libnss3`).

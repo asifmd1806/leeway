@@ -1,0 +1,132 @@
+# Cutlass's video engine, taken from https://github.com/1mrnewton/cutlass at
+# commit c11b163 (v0.8.0, 9 Dec 2026). MIT OR Apache-2.0; see LICENSE-MIT,
+# LICENSE-APACHE and NOTICE.md.
+#
+# This is its own workspace, kept apart from Leeway's so the code stays as
+# Cutlass wrote it (edition 2024, its own lint rules). Leeway's crates use
+# these crates by path. The build profiles for them are in Leeway's root
+# Cargo.toml, since Cargo reads profiles only from the root.
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/agent",
+    "crates/ai",
+    "crates/audio",
+    "crates/captions",
+    "crates/codec",
+    "crates/codecs/aac",
+    "crates/codecs/ac3",
+    "crates/codecs/alac",
+    "crates/codecs/av1",
+    "crates/codecs/flac",
+    "crates/codecs/gif",
+    "crates/codecs/h264",
+    "crates/codecs/h264-kernels",
+    "crates/codecs/hevc",
+    "crates/codecs/jpeg",
+    "crates/codecs/mjpeg",
+    "crates/codecs/mp3",
+    "crates/codecs/mpeg2",
+    "crates/codecs/mpeg4",
+    "crates/codecs/opus",
+    "crates/codecs/pcm",
+    "crates/codecs/png",
+    "crates/codecs/prores",
+    "crates/codecs/vorbis",
+    "crates/codecs/vp8",
+    "crates/codecs/vp9",
+    "crates/codecs/webp",
+    "crates/audio-stream",
+    "crates/color",
+    "crates/compositor",
+    "crates/container",
+    "crates/containers/adts",
+    "crates/containers/aiff",
+    "crates/containers/avi",
+    "crates/containers/caf",
+    "crates/containers/flac",
+    "crates/containers/isobmff",
+    "crates/containers/matroska",
+    "crates/containers/mp3",
+    "crates/containers/mpegts",
+    "crates/containers/ogg",
+    "crates/containers/riff",
+    "crates/containers/still",
+    "crates/decode",
+    "crates/download",
+    "crates/editor",
+    "crates/effects",
+    "crates/encode",
+    "crates/engine",
+    "crates/eval",
+    "crates/export",
+    "crates/font",
+    "crates/fonts",
+    "crates/generated",
+    "crates/gpu",
+    "crates/licenses",
+    "crates/logger",
+    "crates/lottie",
+    "crates/ml",
+    "crates/ml-gpu",
+    "crates/model",
+    "crates/picks",
+    "crates/picture",
+    "crates/platform-android",
+    "crates/platform-apple",
+    "crates/platform-linux",
+    "crates/platform-windows",
+    "crates/playback",
+    "crates/pool",
+    "crates/probe",
+    "crates/render",
+    "crates/renderer-software",
+    "crates/session",
+    "crates/settings",
+    "crates/simd",
+    "crates/stickers",
+    "crates/storage",
+    "crates/store",
+    "crates/text",
+    "crates/transcription",
+    "crates/speech",
+    "crates/vision",
+    "crates/voice",
+    "crates/motion",
+]
+
+[workspace.package]
+version = "0.8.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Every member opts in with `[lints] workspace = true`.
+# Cargo cannot mix that with one overridden lint. `forbid` cannot be allowed
+# later in a crate. A platform crate that calls an OS framework copies these
+# tables and sets `unsafe_code` to `deny`, then allows it on that module.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+future_incompatible = { level = "deny", priority = -1 }
+nonstandard_style = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+unused_lifetimes = "deny"
+unused_qualifications = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+wildcard_imports = "deny"
+exit = "deny"
+mem_forget = "deny"
+get_unwrap = "deny"

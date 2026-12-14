@@ -1,0 +1,116 @@
+//! A clip's in and out animations, as the Animation panels show them.
+
+use cutlass_model::{
+    ANIMATION_PRESETS, AnimType, AnimationPreset, Draft, Motion, TrackType, animation_preset,
+    segment_animations,
+};
+use cutlass_session::{Micros, SegmentId};
+
+use crate::stage::{TextSizes, stage_box};
+
+/// One side of a clip's animations: the preset's resource id and length.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipAnimation {
+    pub resource_id: String,
+    pub duration: Micros,
+}
+
+/// A clip's in and out animations and its length, which they share, and
+/// the loop that plays the whole clip, a round each `duration`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipAnimations {
+    pub enter: Option<ClipAnimation>,
+    pub leave: Option<ClipAnimation>,
+    pub looped: Option<ClipAnimation>,
+    pub length: Micros,
+    /// A title: it takes a loop and the animations that move its letters.
+    pub title: bool,
+}
+
+/// What one side of the Animation panel offers a clip, in order after
+/// None: the presets of `kind`, those that move a title's letters only on
+/// a `title`, and a loop only on a title, as the panel shows Combo for a
+/// picture instead.
+#[must_use]
+pub fn animation_choices(kind: AnimType, title: bool) -> Vec<&'static AnimationPreset> {
+    if !matches!(kind, AnimType::In | AnimType::Out | AnimType::Loop)
+        || (kind == AnimType::Loop && !title)
+    {
+        return Vec::new();
+    }
+    ANIMATION_PRESETS
+        .iter()
+        .filter(|preset| preset.kind == kind)
+        .filter(|preset| title || !matches!(preset.motion, Motion::Letters(_)))
+        .collect()
+}
+
+/// The animations the panel can show for `segment_id`, or `None` when the
+/// clip is not a picture or title on the canvas. One the panel does not
+/// offer, such as a package from the reference editor, reads as none.
+#[must_use]
+pub fn clip_animations(
+    draft: &Draft,
+    segment_id: &SegmentId,
+    sizes: &dyn TextSizes,
+) -> Option<ClipAnimations> {
+    let (segment, title) = draft.tracks.iter().find_map(|track| {
+        track
+            .segments
+            .iter()
+            .find(|segment| &segment.id == segment_id)
+            .map(|segment| (segment, track.kind == TrackType::Text))
+    })?;
+    stage_box(draft, segment_id, segment.target.start, sizes)?;
+    let side = |kind: AnimType| {
+        segment_animations(draft, segment)?
+            .animations
+            .iter()
+            .filter(|animation| animation_preset(animation).is_some_and(|p| p.kind == kind))
+            .find_map(|animation| {
+                Some(ClipAnimation {
+                    resource_id: animation.resource_id.clone(),
+                    duration: animation.duration?,
+                })
+            })
+    };
+    Some(ClipAnimations {
+        enter: side(AnimType::In),
+        leave: side(AnimType::Out),
+        looped: side(AnimType::Loop),
+        length: segment.target.duration,
+        title,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_alone_gets_loops_and_letters() {
+        let letters = |presets: &[&AnimationPreset]| {
+            presets
+                .iter()
+                .any(|preset| matches!(preset.motion, Motion::Letters(_)))
+        };
+        let picture_in = animation_choices(AnimType::In, false);
+        let title_in = animation_choices(AnimType::In, true);
+        assert!(!picture_in.is_empty() && !letters(&picture_in));
+        assert!(letters(&title_in) && title_in.len() > picture_in.len());
+        assert!(animation_choices(AnimType::Loop, false).is_empty());
+        let loops = animation_choices(AnimType::Loop, true);
+        assert!(!loops.is_empty());
+        assert!(loops.iter().all(|preset| preset.kind == AnimType::Loop));
+        assert!(animation_choices(AnimType::Caption, true).is_empty());
+        // A title can be written on and off; a picture has no letters to.
+        let named = |kind, title, name| {
+            animation_choices(kind, title)
+                .iter()
+                .any(|preset| preset.name == name)
+        };
+        assert!(named(AnimType::In, true, "Write On"));
+        assert!(named(AnimType::Out, true, "Write Off"));
+        assert!(!named(AnimType::In, false, "Write On"));
+    }
+}

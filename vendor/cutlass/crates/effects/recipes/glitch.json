@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "glitch",
+  "name": "Glitch",
+  "category": "Glitch",
+  "preview": "city",
+  "controls": [
+    {"id": "speed", "name": "Speed", "default": 1, "min": 0.25, "max": 3, "unit": "times", "speed": true},
+    {"id": "intensity", "name": "Intensity", "default": 1, "min": 0, "max": 2, "unit": "percent", "scale": [[0, "amount"], [1, "x"]]},
+    {"id": "hue", "name": "Hue", "default": 0, "min": -180, "max": 180, "unit": "degrees", "set": [[2, "degrees"]]}
+  ],
+  "passes": [
+    {
+      "block": "slices",
+      "params": {
+        "count": { "jitter": { "rate": 6, "from": 6, "to": 24, "seed": 11 } },
+        "amount": { "jitter": { "rate": 6, "from": 0.0, "to": 0.12, "seed": 12 } },
+        "seed": { "jitter": { "rate": 12, "from": 0, "to": 1000, "seed": 13 } }
+      }
+    },
+    {
+      "block": "rgb_split",
+      "params": {
+        "x": { "jitter": { "rate": 12, "from": -0.02, "to": 0.02, "seed": 14 } }
+      }
+    },
+    { "block": "hue" }
+  ]
+}

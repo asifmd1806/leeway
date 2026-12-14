@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { Composer } from "@/components/chat/Composer";
 import { EmptyChat, Transcript, useEmptyChat } from "@/components/chat/Transcript";
 import { CommandPalette } from "@/components/dialogs/CommandPalette";
+import { ChromeDialog } from "@/components/dialogs/ChromeDialog";
 import { ConfirmDialog } from "@/components/dialogs/ConfirmDialog";
 import { FolderBrowser } from "@/components/dialogs/FolderBrowser";
 import { BotDialog } from "@/components/dialogs/BotDialog";
@@ -105,6 +106,7 @@ export function App() {
         <ScheduleDialog />
         <SectionDialog />
         <ConfirmDialog />
+        <ChromeDialog />
         <CommandPalette />
         <Toast />
       </MotionConfig>

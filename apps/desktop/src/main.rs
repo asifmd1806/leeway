@@ -703,6 +703,12 @@ fn browser_download() -> Value {
     leeway_app::browsers::download_now()
 }
 
+/// The person picked which Chrome the browser runs: `system` or `download`.
+#[tauri::command]
+fn browser_chrome(backend: State<'_, Backend>, choice: String) -> Res<Value> {
+    backend.browser_chrome(&choice)
+}
+
 #[tauri::command]
 fn browser_control(tab: String, take: bool) -> Res<()> {
     leeway_app::browsers::control(&tab, take)
@@ -966,6 +972,7 @@ fn main() {
             browser_hide,
             browser_input,
             browser_download,
+            browser_chrome,
             browser_control,
             browser_window,
             browser_data,

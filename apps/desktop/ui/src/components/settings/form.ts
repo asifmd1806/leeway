@@ -70,6 +70,8 @@ export const schema = z.object({
   br_local: z.boolean(),
   br_profiles: z.enum(["project", "shared"]),
   br_js: z.boolean(),
+  // Which Chrome runs; "" until the person picks (then nothing is sent, and the saved pick stays).
+  br_chrome: z.enum(["system", "download", ""]),
   // Settings > Session > Artifacts.
   art_auto: z.boolean(),
   art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
@@ -304,7 +306,7 @@ export function toSettings(saved: Settings, f: Form): Settings {
   };
 }
 
-function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js"> {
+function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br_allowed" | "br_local" | "br_profiles" | "br_js" | "br_chrome"> {
   const b = info.settings.browser;
   return {
     br_mode: b?.sites?.mode === "block_all" ? "block_all" : "allow_all",
@@ -313,6 +315,7 @@ function browserFields(info: AppInfo): Pick<Form, "br_mode" | "br_blocked" | "br
     br_local: !!b?.sites?.local_network,
     br_profiles: b?.profiles === "shared" ? "shared" : "project",
     br_js: b?.javascript !== false,
+    br_chrome: b?.chrome === "system" || b?.chrome === "download" ? b.chrome : "",
   };
 }
 
@@ -321,6 +324,7 @@ export function browserFrom(f: Form): BrowserSettings {
     sites: { mode: f.br_mode, blocked: f.br_blocked, allowed: f.br_allowed, local_network: f.br_local },
     profiles: f.br_profiles,
     javascript: f.br_js,
+    chrome: f.br_chrome || null,
   };
 }
 

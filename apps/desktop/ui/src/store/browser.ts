@@ -1,4 +1,4 @@
-// Browser tabs: pages in Leeway's own Chrome, shown live in the side panel of a project's chat (see the leeway-browser
+// Browser tabs: pages in the browser's Chrome, shown live in the side panel of a project's chat (see the leeway-browser
 // crate). The backend keeps the tabs, so they outlive the panel tab that shows them and a page reload (the web app):
 // the list comes back from `browser_tabs`. The agent's browser tools open tabs too, and those show here as well.
 //
@@ -8,7 +8,7 @@
 
 import { create } from "zustand";
 import { invoke, WEB } from "../lib/transport";
-import type { BrowserEvent, BrowserInstall, BrowserTab } from "../lib/types";
+import type { BrowserEvent, BrowserInfo, BrowserInstall, BrowserTab, ChromeChoice, SystemChrome } from "../lib/types";
 import { toast } from "./toast";
 
 export interface BrowserState {
@@ -18,9 +18,22 @@ export interface BrowserState {
   install: BrowserInstall;
   override: boolean; // LEEWAY_CHROME names the Chrome to run
   waiting: boolean; // a new tab waits for Chrome to download
+  choice: ChromeChoice | null; // which Chrome runs; null until the person picks
+  system: SystemChrome | null; // the Chrome installed on this computer
+  choosing: boolean; // the question which Chrome to use is showing
 }
 
-export const useBrowser = create<BrowserState>(() => ({ owner: null, project: null, list: [], install: { state: "missing" }, override: false, waiting: false }));
+export const useBrowser = create<BrowserState>(() => ({
+  owner: null,
+  project: null,
+  list: [],
+  install: { state: "missing" },
+  override: false,
+  waiting: false,
+  choice: null,
+  system: null,
+  choosing: false,
+}));
 const get = useBrowser.getState;
 const set = useBrowser.setState;
 
@@ -77,6 +90,10 @@ export function onBrowserEvent(ev: BrowserEvent) {
       last.delete(ev.tab);
       set((s) => ({ list: s.list.filter((t) => t.id !== ev.tab) }));
       break;
+    case "browser_choose":
+      // The agent's browser tool waits for the pick.
+      void askChrome();
+      break;
     case "browser_install": {
       const { kind: _, ...install } = ev;
       set({ install });
@@ -122,19 +139,57 @@ export async function browserAdopt(worker: number, session: string) {
   }
 }
 
-export function setBrowserInstall(info: { install: BrowserInstall; override?: boolean } | undefined) {
-  if (info) set({ install: info.install, override: !!info.override });
+export function setBrowserInfo(info: BrowserInfo | undefined) {
+  if (info) set({ install: info.install, override: !!info.override, choice: info.choice || null, system: info.system || null });
+}
+
+// ---- which Chrome --------------------------------------------------------------------------------------------------
+
+let answer: ((picked: boolean) => void)[] = [];
+
+/** Ask which Chrome the browser runs, once; true when the person picked one. Asked by the first tab, and by the
+ * backend when the agent's browser tool is the first to need Chrome. */
+export function askChrome(): Promise<boolean> {
+  if (get().choice || get().override) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    answer.push(resolve);
+    set({ choosing: true });
+  });
+}
+
+function settle(picked: boolean) {
+  const waiting = answer;
+  answer = [];
+  set({ choosing: false });
+  waiting.forEach((r) => r(picked));
+}
+
+/** The person's pick: saved in config.json, where the backend reads it. */
+export async function pickChrome(choice: ChromeChoice) {
+  try {
+    setBrowserInfo(await invoke<BrowserInfo>("browser_chrome", { choice }));
+    settle(true);
+  } catch (e) {
+    toast(String(e), 6000);
+  }
+}
+
+export function dismissChrome() {
+  settle(false);
 }
 
 // ---- tabs ----------------------------------------------------------------------------------------------------------
 
-/** Opens a new tab for the open chat, at `url` if given. Until Chrome is downloaded, a tab waits for it. */
+/** Opens a new tab for the open chat, at `url` if given. The first time, it asks which Chrome to use; until a
+ * downloaded Chrome is here, a tab waits for it. */
 export async function openBrowser(url?: string): Promise<string | null> {
-  const s = get();
-  if (!s.owner || !s.project) {
+  if (!get().owner || !get().project) {
     toast("The browser works in project chats. Open a project's chat to use it.", 6000);
     return null;
   }
+  if (!(await askChrome())) return null;
+  const s = get();
+  if (!s.owner || !s.project) return null;
   const args = s.owner.startsWith("draft:") ? { key: s.owner, project: s.project, url } : { session: s.owner, url };
   try {
     const r = await invoke<{ tab: BrowserTab; error?: string }>("browser_open", args);

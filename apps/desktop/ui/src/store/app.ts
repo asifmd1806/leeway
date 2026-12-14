@@ -9,7 +9,7 @@ import { load, objectOf, save, type Kept } from "@/lib/persisted";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
-import { browserAdopt, browserChat, onBrowserEvent, setBrowserInstall } from "./browser";
+import { browserAdopt, browserChat, onBrowserEvent, setBrowserInfo } from "./browser";
 import { onHostsEvent } from "./hosts";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import { notify, threadsChanged, watchWaiting } from "./threads";
@@ -458,7 +458,7 @@ const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", 
 
 export function onEvent(ev: BackendEvent) {
   if (ev.kind === "terminal_output" || ev.kind === "terminal_exit") return onTerminalEvent(ev);
-  if (ev.kind === "browser_tab" || ev.kind === "browser_closed" || ev.kind === "browser_frame" || ev.kind === "browser_download" || ev.kind === "browser_install") return onBrowserEvent(ev);
+  if (ev.kind === "browser_tab" || ev.kind === "browser_closed" || ev.kind === "browser_frame" || ev.kind === "browser_download" || ev.kind === "browser_install" || ev.kind === "browser_choose") return onBrowserEvent(ev);
   if (ev.kind === "account") {
     const info = get().info;
     if (info) set({ info: { ...info, chatgpt: ev.account } });
@@ -1439,9 +1439,9 @@ export async function start() {
   const info = await call<AppInfo>("get_app_info");
   set({ info, workdirInput: info.settings.last_workdir || "" });
   // Where the browser's Chrome download stands comes with the app's info, and as events after that.
-  setBrowserInstall(info.browser);
+  setBrowserInfo(info.browser);
   useApp.subscribe((st, prev) => {
-    if (st.info !== prev.info) setBrowserInstall(st.info?.browser);
+    if (st.info !== prev.info) setBrowserInfo(st.info?.browser);
   });
   // The look and view an older version kept in desktop.json become the window's own, once.
   takeOldChoices(info);

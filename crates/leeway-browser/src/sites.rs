@@ -35,6 +35,32 @@ pub enum Profiles {
     Shared,
 }
 
+/// Which Chrome the browser runs, as the person picked it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChromeChoice {
+    /// The Chrome (or Chromium) installed on this computer, with a profile folder of Leeway's own.
+    System,
+    /// Chrome for Testing, downloaded into `~/.leeway/browsers/chrome` and kept up to date.
+    Download,
+}
+
+impl ChromeChoice {
+    pub fn parse(s: &str) -> Option<ChromeChoice> {
+        match s {
+            "system" => Some(ChromeChoice::System),
+            "download" => Some(ChromeChoice::Download),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChromeChoice::System => "system",
+            ChromeChoice::Download => "download",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub mode: Mode,
@@ -44,11 +70,13 @@ pub struct Settings {
     pub profiles: Profiles,
     /// Whether the agent may run its own JavaScript in pages (`browser_eval`).
     pub javascript: bool,
+    /// Which Chrome to run; None until the person picks (the first time the browser is needed).
+    pub chrome: Option<ChromeChoice>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mode: Mode::AllowAll, blocked: vec![], allowed: vec![], local_network: false, profiles: Profiles::Project, javascript: true }
+        Settings { mode: Mode::AllowAll, blocked: vec![], allowed: vec![], local_network: false, profiles: Profiles::Project, javascript: true, chrome: None }
     }
 }
 
@@ -68,11 +96,12 @@ impl Settings {
             local_network: sites["local_network"].as_bool().unwrap_or(d.local_network),
             profiles: if v["profiles"] == "shared" { Profiles::Shared } else { Profiles::Project },
             javascript: v["javascript"].as_bool().unwrap_or(d.javascript),
+            chrome: v["chrome"].as_str().and_then(ChromeChoice::parse),
         }
     }
 
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "sites": {
                 "mode": if self.mode == Mode::BlockAll { "block_all" } else { "allow_all" },
                 "blocked": self.blocked,
@@ -81,7 +110,11 @@ impl Settings {
             },
             "profiles": if self.profiles == Profiles::Shared { "shared" } else { "project" },
             "javascript": self.javascript,
-        })
+        });
+        if let Some(c) = self.chrome {
+            v["chrome"] = json!(c.as_str());
+        }
+        v
     }
 }
 
@@ -345,8 +378,18 @@ mod tests {
 
     #[test]
     fn settings_round_trip_and_default() {
-        let s = Settings { mode: Mode::BlockAll, blocked: vec!["a.com".into()], allowed: vec!["b.com".into()], local_network: true, profiles: Profiles::Shared, javascript: false };
+        let s = Settings { mode: Mode::BlockAll, blocked: vec!["a.com".into()], allowed: vec!["b.com".into()], local_network: true, profiles: Profiles::Shared, javascript: false, chrome: Some(ChromeChoice::System) };
         assert_eq!(Settings::from_json(&s.to_json()), s);
         assert_eq!(Settings::from_json(&Value::Null), Settings::default());
+    }
+
+    #[test]
+    fn the_chrome_choice_is_unset_until_picked() {
+        assert_eq!(Settings::default().chrome, None);
+        assert!(Settings::default().to_json().get("chrome").is_none());
+        assert_eq!(Settings::from_json(&json!({"chrome": "download"})).chrome, Some(ChromeChoice::Download));
+        assert_eq!(Settings::from_json(&json!({"chrome": "system"})).chrome, Some(ChromeChoice::System));
+        assert_eq!(Settings::from_json(&json!({"chrome": "edge"})).chrome, None);
+        assert_eq!(Settings::from_json(&json!({"chrome": null})).chrome, None);
     }
 }

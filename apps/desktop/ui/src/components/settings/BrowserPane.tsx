@@ -1,6 +1,6 @@
 // Settings > Browser: which sites the browser may open, whether the agent may run scripts, whether each project keeps
 // its own sign-ins (with one profile for everything, its size and Clear browser data are here, since no project page
-// clears it), and the Chrome download (Leeway always downloads its Chrome and keeps it up to date).
+// clears it), and which Chrome runs: the one on this computer, or a download kept up to date.
 
 import { Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -69,7 +69,18 @@ export function BrowserPane() {
         </div>
       </Setting>
       <Setting label="Chrome">
-        <ChromeStatus />
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedField
+            name="br_chrome"
+            label="Chrome"
+            options={[
+              { value: "system", label: "This computer" },
+              { value: "download", label: "Download" },
+            ]}
+          />
+          <span className="flex-1" />
+          <ChromeStatus choice={watch("br_chrome")} />
+        </div>
       </Setting>
     </div>
   );
@@ -160,10 +171,23 @@ function SiteList({ value, onChange, label }: { value: string[]; onChange: (v: s
 
 const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
 
-function ChromeStatus() {
+function ChromeStatus({ choice }: { choice: string }) {
   const install = useBrowser((s) => s.install);
   const override = useBrowser((s) => s.override);
+  const system = useBrowser((s) => s.system);
   if (override) return <span className="text-[12.5px] text-text-3">Set by LEEWAY_CHROME</span>;
+  if (!choice) return null;
+  if (choice === "system") {
+    // Missing or too old: a downloaded Chrome that's already here stands in.
+    const found = !!system && !system.problem;
+    const line = found ? (system.version ? `Chrome ${system.version}` : "Found") : system?.problem || "Not found";
+    const stand = !found && install.state === "ready" ? `, using Chrome ${install.version}` : "";
+    return (
+      <span className="text-[12.5px] text-text-3" title={system?.path}>
+        {line + stand}
+      </span>
+    );
+  }
   if (install.state === "missing" || install.state === "failed") {
     return (
       <div className="flex items-center gap-3">

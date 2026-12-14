@@ -1031,6 +1031,22 @@ impl Backend {
         })
     }
 
+    /// The person picked which Chrome the browser runs (`system` or `download`): save it in config.json and go on with
+    /// the browser call that asked. Returns the browser's info as Settings > Browser shows it.
+    pub fn browser_chrome(&self, choice: &str) -> Res<Value> {
+        let choice = leeway_browser::sites::ChromeChoice::parse(choice).ok_or_else(|| format!("no Chrome choice {choice:?}"))?;
+        let mut c = read_home_config()?;
+        let mut b = c.get("browser").cloned().unwrap_or_else(|| json!({}));
+        if !b.is_object() {
+            b = json!({});
+        }
+        b["chrome"] = json!(choice.as_str());
+        c.insert("browser".into(), leeway_browser::sites::Settings::from_json(&b).to_json());
+        write_home_config(&c)?;
+        crate::browsers::picked(choice);
+        Ok(crate::browsers::info())
+    }
+
     /// Save the Settings panel. `keys` maps a key's variable name to a new key; an empty value removes the saved key.
     /// Keep the key to saved keys and sign-ins somewhere else: `keychain` or `file` (a passphrase can only be typed
     /// in a terminal, `leeway secrets use passphrase`). Every saved key is written again with the new key.
@@ -1081,10 +1097,17 @@ impl Backend {
         // So does the browser's, where the browser reads it before every request a page makes.
         if let Some(b) = s.browser.take() {
             let mut c = read_home_config()?;
-            let v = leeway_browser::sites::Settings::from_json(&b).to_json();
+            let mut new = leeway_browser::sites::Settings::from_json(&b);
+            let before = leeway_browser::sites::Settings::from_json(c.get("browser").unwrap_or(&Value::Null)).chrome;
+            // A window that never heard the person's pick sends none: the pick stays.
+            new.chrome = new.chrome.or(before);
+            let v = new.to_json();
             if c.get("browser") != Some(&v) {
                 c.insert("browser".into(), v);
                 write_home_config(&c)?;
+            }
+            if let Some(choice) = new.chrome.filter(|c| Some(*c) != before) {
+                crate::browsers::picked(choice);
             }
         }
         s.save(&home()).map_err(err)?;
@@ -4031,6 +4054,10 @@ impl Backend {
             open: bool,
         }
         #[derive(Deserialize)]
+        struct BrowserChrome {
+            choice: String,
+        }
+        #[derive(Deserialize)]
         struct BrowserProject {
             #[serde(default)]
             project: Option<String>,
@@ -4548,6 +4575,7 @@ impl Backend {
                 out(crate::browsers::adopt(&a.key, &a.session)?)
             }
             "browser_download" => out(crate::browsers::download_now()),
+            "browser_chrome" => out(self.browser_chrome(&arg::<BrowserChrome>(&args)?.choice)?),
             "browser_control" => {
                 let a: BrowserControl = arg(&args)?;
                 out(crate::browsers::control(&a.tab, a.take)?)
@@ -4635,8 +4663,8 @@ impl ScheduleRow {
 
 impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
-    /// Download the browser's Chrome if it isn't here yet, and keep it up to date (the app and `leeway serve` call this
-    /// once at start; see [`crate::browsers`]).
+    /// Let the browser ask which Chrome to use, and keep a downloaded Chrome up to date (the app and `leeway serve` call
+    /// this once at start; see [`crate::browsers`]).
     pub fn start_browser(&self) {
         crate::browsers::start(&self.sink);
     }

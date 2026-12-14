@@ -34,14 +34,20 @@ pub const TONES: u8 = 3;
 /// The most an image picture may take, as a data URL (the window makes it a small square first).
 pub const IMAGE_MAX: usize = 300_000;
 
-/// A bot's picture: the first letter of its name on one of the app's tones, or an image you picked, kept as a
-/// `data:image/...;base64,` URL.
+/// The built-in icons a bot's picture can be, by name (the window draws each).
+pub const ICONS: &[&str] = &["bot", "search", "book", "code", "chart", "shield", "mail", "calendar"];
+
+/// A bot's picture: the first letter of its name on one of the app's tones, one of the built-in icons, or an image
+/// you picked, kept as a `data:image/...;base64,` URL.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Picture {
     Letter {
         #[serde(default)]
         tone: u8,
+    },
+    Icon {
+        name: String,
     },
     Image {
         data: String,
@@ -305,6 +311,7 @@ pub fn checked_purpose(purpose: &str) -> anyhow::Result<String> {
 fn checked_picture(p: Option<Picture>) -> anyhow::Result<Picture> {
     match p.unwrap_or_default() {
         Picture::Letter { tone } if tone >= TONES => anyhow::bail!("a picture's tone is 0 to {}", TONES - 1),
+        Picture::Icon { name } if !ICONS.contains(&name.as_str()) => anyhow::bail!("there's no icon called {name:?}"),
         Picture::Image { data } => {
             let kind = ["png", "jpeg", "webp", "gif"].iter().any(|k| data.starts_with(&format!("data:image/{k};base64,")));
             if !kind {
@@ -490,6 +497,11 @@ mod tests {
         assert!(checked_picture(Some(Picture::Image { data: "data:text/html;base64,PGI+".into() })).is_err());
         let big = format!("data:image/png;base64,{}", "A".repeat(IMAGE_MAX));
         assert!(checked_picture(Some(Picture::Image { data: big })).is_err());
+        let icon = Picture::Icon { name: "search".into() };
+        assert_eq!(checked_picture(Some(icon.clone())).unwrap(), icon);
+        assert!(checked_picture(Some(Picture::Icon { name: "nope".into() })).is_err());
+        let back: Picture = serde_json::from_value(serde_json::json!({"kind": "icon", "name": "mail"})).unwrap();
+        assert_eq!(back, Picture::Icon { name: "mail".into() });
     }
 
     #[test]

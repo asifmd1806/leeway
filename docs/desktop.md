@@ -110,7 +110,7 @@ the columns under it, so each piece sits over what it belongs to:
   one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). When the spend limit is on,
   the bar shows what the session has cost against its limit (see [Spend limit](#spend-limit)). At its right end is the
   session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the side panel isn't open, the
-  **side panel** button. On a page (Projects, Plugins and skills, Bookmarks, Review) this piece shows the page's
+  **side panel** button. On a page (Projects, Bookmarks, Review) this piece shows the page's
   name instead;
 - over the panel on the right, when it is open, the tabs of the views open in it (see [Workbenches](#workbenches)),
   then **+**, which opens another view, the panel's own buttons and a close button. When the tabs don't fit, the
@@ -330,7 +330,9 @@ window itself) is kept there.
 
 **Settings > Plugins** holds the plugins every session gets; a project's settings hold the ones only its sessions get
 (see [What it does](#what-it-does)). Both show one list of every plugin the added marketplaces offer, with a search
-box, All or Installed, and a marketplace filter. **Add marketplace** adds one (GitHub `owner/repo`, a git address, a
+box, All or Installed (it opens on Installed when something is installed), and a marketplace filter. Each installed
+plugin shows its version and what it holds beside its name, and its switch turns it on or off for new sessions at
+once, Leeway's own plugins too. **Add marketplace** adds one (GitHub `owner/repo`, a git address, a
 folder or a `marketplace.json` address) and lists the added ones with Update and Remove; **Add plugin** installs from a
 folder, `owner/repo`, a git address or `npm:package`. Anthropic's official directory,
 `anthropics/claude-plugins-official`, is added the first time the list opens; remove it like any other. Plugins made
@@ -338,6 +340,10 @@ for Claude Code, Codex, OpenCode, the Agent Plugins format or Leeway install. Cl
 commands, agents, tools, MCP servers and hooks, and what Leeway leaves out, with Install, on or off, Update and
 Uninstall. A plugin with hooks lists the commands they would run, and they stay off until you press **Allow hooks**.
 Changes apply to new sessions. See [Plugins from other harnesses](plugins.md).
+
+**Settings > Skills** lists the skills every new session is told about: your own (in `~/.leeway/skills`, which the
+folder button opens) and those the plugins bring, with a search box. A project's own skills and its workbench's are on
+the project's page, under **Skills**. Type `/name` in the message box to use one.
 
 ## The sidebar
 
@@ -348,9 +354,6 @@ A thin rail of icons runs down the left edge. From the top:
 - **+** starts a new conversation in the project on screen or of the open session, or else asks for a folder to work
   in.
 - **Projects** opens the projects page in the main column.
-- **Plugins and skills** opens a page listing every skill new sessions get (yours, the project's, a workbench's or a
-  plugin's, each with **Use** to start a message with it), the plugins installed from marketplaces and Leeway's own,
-  each with a switch, and the installed workbenches.
 - **Side panel views:** with a session open, one button for each view of its workbench (such as Research's Library)
   opens that view on the right; pressing it again closes it. Dev's Changes, and the app's Files and Terminal, are
   only in the side panel.

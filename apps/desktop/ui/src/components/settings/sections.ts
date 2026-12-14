@@ -1,6 +1,6 @@
 // The sections of Settings, in the order the list on its left shows them, and which provider the Providers section
 // has open (so Default model can send you to a provider's page).
-import { Cpu, Globe, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, type LucideIcon } from "lucide-react";
+import { Cpu, Globe, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, Sparkles, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { Catalog } from "@/lib/types";
@@ -36,6 +36,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
     group: "Extensions",
     items: [
       { id: "plugins", title: "Plugins", icon: Puzzle },
+      { id: "skills", title: "Skills", icon: Sparkles },
       { id: "workbenches", title: "Workbenches", help: "Tools, skills and side panels for one kind of work.", icon: LayoutPanelLeft },
     ],
   },

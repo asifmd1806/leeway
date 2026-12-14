@@ -28,7 +28,6 @@ import {
   Sun,
   Type,
   Undo2,
-  Puzzle,
 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { openProjectDialog } from "@/components/pages/ProjectMenu";
@@ -194,9 +193,6 @@ function Palette({ close }: { close: () => void }) {
           </Item>
           <Item value="New scheduled session" keywords={["schedule", "recurring"]} icon={<CalendarClock />} onSelect={run(() => openScheduleDialog(null))}>
             New scheduled session
-          </Item>
-          <Item value="Plugins and skills" keywords={["extensions"]} icon={<Puzzle />} onSelect={run(() => showPage({ kind: "extensions" }))}>
-            Plugins and skills
           </Item>
           <Item value="Bookmarks" icon={<Bookmark />} onSelect={run(() => showPage({ kind: "bookmarks" }))}>
             Bookmarks

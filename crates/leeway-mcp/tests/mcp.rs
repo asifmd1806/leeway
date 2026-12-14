@@ -633,4 +633,21 @@ fn find_skills_ranks_the_sessions_skills_and_sees_new_ones() {
 
     assert!(find.call(&json!({"query": "book a flight to Lisbon"}), &ctx.get()).unwrap().starts_with("No skill found."));
     assert!(find.call(&json!({"query": " "}), &ctx.get()).is_err());
+
+    // load_skill comes with it and gives a skill by name, including one added during the session.
+    let load = r.tools().iter().find(|t| t.spec().name == "load_skill").expect("load_skill added").clone();
+    assert!(load.reads_only(&json!({})));
+    let out = load.call(&json!({"name": "pdf-merge"}), &ctx.get()).unwrap();
+    assert!(out.starts_with("Skill pdf-merge (project), file "), "{out}");
+    assert!(out.contains("Steps."), "{out}");
+    let out = load.call(&json!({"name": "secret-pdf"}), &ctx.get()).unwrap();
+    assert!(out.contains("can't be loaded") && !out.contains("Steps."), "{out}");
+    let out = load.call(&json!({"name": "pdf"}), &ctx.get()).unwrap();
+    assert!(out.starts_with("No skill named pdf. Closest: "), "{out}");
+    assert!(load.call(&json!({}), &ctx.get()).is_err());
+
+    // Adding again doesn't add a second copy of either tool.
+    leeway_mcp::search::skills::add_find_skills(&mut r, ctx.dir.path(), &words_only());
+    assert_eq!(r.tools().iter().filter(|t| t.spec().name == "load_skill").count(), 1);
+    assert_eq!(r.tools().iter().filter(|t| t.spec().name == "find_skills").count(), 1);
 }

@@ -3,9 +3,10 @@
 //! the same model, the same `tool_search_threshold`).
 //!
 //! In a session the model calls `find_skills` with a few words; it answers each skill that matches well enough with
-//! where it comes from, its description and the SKILL.md to read, or "No skill found". `leeway skills search WORDS`
-//! does the same from the command line. The skills are read again on every call, so one added during a session is
-//! found.
+//! where it comes from and its description, or "No skill found". Then `load_skill NAME` gives that skill's SKILL.md
+//! and the other files in its folder, the way `mcp schema` follows `mcp search` for MCP tools. The skills are not
+//! listed in the first message: the model finds them this way. `leeway skills search WORDS` searches from the
+//! command line. The skills are read again on every call, so one added during a session is found.
 
 use super::{model, model_note, score_texts, ModelState, Settings};
 use leeway_core::config::Config;
@@ -21,6 +22,13 @@ use std::sync::Arc;
 pub const NAME: &str = "find_skills";
 /// The most skills returned unless the call asks for another number.
 pub const DEFAULT_LIMIT: usize = 10;
+/// The load tool's name.
+pub const LOAD_NAME: &str = "load_skill";
+/// The most of a SKILL.md that `load_skill` returns, in characters.
+const LOAD_MAX_CHARS: usize = 60_000;
+/// The most other files of a skill's folder that `load_skill` lists, and how deep it looks.
+const LOAD_MAX_FILES: usize = 50;
+const LOAD_MAX_DEPTH: usize = 3;
 
 /// A skill that matched.
 #[derive(Clone, Debug, Serialize)]
@@ -120,8 +128,8 @@ pub fn render(r: &SkillResults) -> String {
         out.push_str("No skill found.");
     } else {
         out.push_str(&format!(
-            "{} skill{} match \"{}\" (matched by {}; showing a match of {} or more). Read a skill's file before you \
-             follow it:\n",
+            "{} skill{} match \"{}\" (matched by {}; showing a match of {} or more). Load a skill with load_skill before \
+             you follow it:\n",
             r.hits.len(),
             if r.hits.len() == 1 { "" } else { "s" },
             r.query,
@@ -157,9 +165,9 @@ impl Tool for FindSkillsTool {
             name: NAME.into(),
             description: "Find the skills that fit a task among this session's skills (the person's own, the \
                           project's, plugins' and the workbench's), by meaning and by words. Returns every skill \
-                          that matches well enough, best first, with where it comes from, a match score, its \
-                          description and the file to read, or \"No skill found\". Use it before a task when you \
-                          don't know whether a skill covers it."
+                          that matches well enough, best first, with where it comes from, a match score and its \
+                          description, or \"No skill found\". Skills aren't listed anywhere else, so use it before a \
+                          task that a skill might cover, then load_skill with the skill's name to read it."
                 .into(),
             parameters: json!({
                 "type": "object",
@@ -191,15 +199,167 @@ impl Tool for FindSkillsTool {
     }
 }
 
-/// Add `find_skills` to a session's registry, once its plugins and workbench are installed. Sessions with no skill
-/// the model may use get none.
+/// The other files of a skill's folder: paths relative to the folder, with sizes, at most [`LOAD_MAX_FILES`].
+/// Hidden files and folders are left out. The second value is how many more there were.
+fn folder_files(dir: &Path, skill_md: &Path) -> (Vec<(String, u64)>, usize) {
+    fn walk(base: &Path, dir: &Path, depth: usize, skip: &Path, out: &mut Vec<(String, u64)>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                if depth < LOAD_MAX_DEPTH {
+                    walk(base, &path, depth + 1, skip, out);
+                }
+            } else if path != skip {
+                let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                let rel = path.strip_prefix(base).unwrap_or(&path).display().to_string();
+                out.push((rel, size));
+            }
+        }
+    }
+    let mut out = vec![];
+    walk(dir, dir, 1, skill_md, &mut out);
+    let more = out.len().saturating_sub(LOAD_MAX_FILES);
+    out.truncate(LOAD_MAX_FILES);
+    (out, more)
+}
+
+fn size_text(n: u64) -> String {
+    if n < 1024 {
+        format!("{n} B")
+    } else if n < 1024 * 1024 {
+        format!("{:.1} KB", n as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
+    }
+}
+
+/// The names most like `name` among `skills`, at most three: names that contain it or that it contains, then the
+/// best word matches of name and description.
+fn closest(skills: &[Skill], name: &str, home: &Path, cwd: &Path) -> Vec<String> {
+    let want = name.to_lowercase();
+    let mut out: Vec<String> = skills
+        .iter()
+        .filter(|s| {
+            let n = s.name.to_lowercase();
+            n.contains(&want) || want.contains(&n)
+        })
+        .map(|s| s.name.clone())
+        .collect();
+    let query = name.replace([':', '_', '-', '/'], " ");
+    for h in rank_all(skills, &query, &ModelState::Off, home, cwd).hits {
+        if h.score > 0.0 && !out.contains(&h.name) {
+            out.push(h.name);
+        }
+    }
+    out.truncate(3);
+    out
+}
+
+/// `load_skill NAME` as text: the skill's SKILL.md in full, then the other files of its folder. `skills` are the
+/// ones the model may use; `hidden` are the ones kept for the person, named so the answer can say why.
+pub fn load(skills: &[Skill], hidden: &[Skill], name: &str, home: &Path, cwd: &Path) -> String {
+    let name = name.trim().trim_start_matches('/');
+    let found = skills
+        .iter()
+        .find(|s| s.name == name)
+        .or_else(|| skills.iter().find(|s| s.name.eq_ignore_ascii_case(name)));
+    let Some(skill) = found else {
+        if hidden.iter().any(|s| s.name.eq_ignore_ascii_case(name)) {
+            return format!("The skill {name} is kept for the person to start themselves (/{name}); it can't be loaded.");
+        }
+        let near = closest(skills, name, home, cwd);
+        return if near.is_empty() {
+            format!("No skill named {name}. Use find_skills to search by task.")
+        } else {
+            format!("No skill named {name}. Closest: {}. Use find_skills to search by task.", near.join(", "))
+        };
+    };
+    let text = match std::fs::read_to_string(&skill.path) {
+        Ok(t) => t,
+        Err(e) => return format!("The skill {} couldn't be read ({}): {e}", skill.name, skill.path.display()),
+    };
+    let mut out = format!("Skill {} ({}), file {}\n\n", skill.name, source_of(skill, home, cwd), skill.path.display());
+    if text.chars().count() > LOAD_MAX_CHARS {
+        out.extend(text.chars().take(LOAD_MAX_CHARS));
+        out.push_str(&format!("\n\n[Cut at {LOAD_MAX_CHARS} characters; read the file for the rest.]"));
+    } else {
+        out.push_str(text.trim_end());
+    }
+    if let Some(dir) = skill.path.parent() {
+        let (files, more) = folder_files(dir, &skill.path);
+        if !files.is_empty() {
+            out.push_str(&format!("\n\nOther files in the skill's folder {} (read one when the skill calls for it):\n", dir.display()));
+            for (path, size) in &files {
+                out.push_str(&format!("- {path} ({})\n", size_text(*size)));
+            }
+            if more > 0 {
+                out.push_str(&format!("- and {more} more\n"));
+            }
+        }
+    }
+    out.trim_end().to_string()
+}
+
+/// `load_skill`: gives a skill of the session it was added to, found by name.
+pub struct LoadSkillTool {
+    sources: Vec<Arc<dyn SkillSource>>,
+}
+
+impl Tool for LoadSkillTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: LOAD_NAME.into(),
+            description: "Load a skill by its name, as find_skills gives it. Returns the skill's instructions \
+                          (its SKILL.md) in full and a list of the other files in its folder. Follow the \
+                          instructions for the task; read another of its files only when they call for it."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "The skill's name."}
+                },
+                "required": ["name"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let name = args.get("name").and_then(Value::as_str).unwrap_or("").trim();
+        if name.is_empty() {
+            return Err("load_skill: give the skill's name in name".into());
+        }
+        let (skills, hidden): (Vec<Skill>, Vec<Skill>) =
+            leeway_core::skills::merge(&self.sources, ctx.workdir).into_iter().partition(|s| s.model_invocation);
+        Ok(load(&skills, &hidden, name, &leeway_core::config::home(), ctx.workdir))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+/// Add `find_skills` and `load_skill` to a session's registry, once its plugins and workbench are installed. Sessions with no skill
+/// the model may use get neither.
 pub fn add_find_skills(r: &mut Registry, cwd: &Path, config: &Config) {
-    if r.tools().iter().any(|t| t.spec().name == NAME) || !r.skills(cwd).iter().any(|s| s.model_invocation) {
+    if !r.skills(cwd).iter().any(|s| s.model_invocation) {
         return;
     }
-    let mut settings = Settings::from_config(config);
-    settings.limit = DEFAULT_LIMIT;
-    r.add_tool(Arc::new(FindSkillsTool { sources: r.skill_sources().to_vec(), settings }));
+    let names: Vec<String> = r.tools().iter().map(|t| t.spec().name).collect();
+    if !names.iter().any(|n| n == NAME) {
+        let mut settings = Settings::from_config(config);
+        settings.limit = DEFAULT_LIMIT;
+        r.add_tool(Arc::new(FindSkillsTool { sources: r.skill_sources().to_vec(), settings }));
+    }
+    if !names.iter().any(|n| n == LOAD_NAME) {
+        r.add_tool(Arc::new(LoadSkillTool { sources: r.skill_sources().to_vec() }));
+    }
 }
 
 #[cfg(test)]
@@ -287,5 +447,35 @@ mod tests {
         let names: Vec<&str> = all.hits.iter().map(|h| h.name.as_str()).collect();
         assert_eq!(names.len(), 3, "{names:?}");
         assert!(all.hits.iter().any(|h| h.source == "workbench dev"));
+    }
+
+    #[test]
+    fn load_gives_the_skill_file_and_its_other_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join(".agents/skills/pdf-forms");
+        std::fs::create_dir_all(dir.join("scripts")).unwrap();
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join("SKILL.md"), "---\nname: pdf-forms\ndescription: Fill PDF forms.\n---\nRun scripts/fill.py.\n").unwrap();
+        std::fs::write(dir.join("scripts/fill.py"), "print(1)\n").unwrap();
+        std::fs::write(dir.join("reference.md"), "x".repeat(2048)).unwrap();
+        std::fs::write(dir.join(".git/HEAD"), "x").unwrap();
+        let k = Skill { name: "pdf-forms".into(), description: "Fill PDF forms.".into(), path: dir.join("SKILL.md"), model_invocation: true };
+        let hidden = Skill { name: "sign-pdf".into(), description: "Sign.".into(), path: dir.join("SKILL.md"), model_invocation: false };
+        let skills = vec![k, skill("release-notes", "Write release notes.")];
+        let out = load(&skills, &[hidden.clone()], "pdf-forms", Path::new("/h"), tmp.path());
+        assert!(out.starts_with("Skill pdf-forms (project), file "), "{out}");
+        assert!(out.contains("Run scripts/fill.py."), "{out}");
+        assert!(out.contains("- reference.md (2.0 KB)"), "{out}");
+        assert!(out.contains("- scripts/fill.py (9 B)"), "{out}");
+        assert!(!out.contains(".git"), "{out}");
+        assert!(!out.contains("- SKILL.md"), "{out}");
+        assert!(load(&skills, &[], "PDF-Forms", Path::new("/h"), tmp.path()).starts_with("Skill pdf-forms"));
+
+        let miss = load(&skills, &[], "pdf", Path::new("/h"), tmp.path());
+        assert!(miss.starts_with("No skill named pdf. Closest: pdf-forms."), "{miss}");
+        let none = load(&skills, &[], "flights", Path::new("/h"), tmp.path());
+        assert!(none.starts_with("No skill named flights. Use find_skills"), "{none}");
+        let kept = load(&skills, &[hidden], "sign-pdf", Path::new("/h"), tmp.path());
+        assert!(kept.contains("can't be loaded"), "{kept}");
     }
 }

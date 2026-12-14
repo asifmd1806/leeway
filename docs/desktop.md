@@ -461,11 +461,18 @@ anywhere in the session, with a first shell when there is none, and pressed on a
   Ctrl+Shift+B) stay the window's. On
   Windows and Linux, Ctrl+Shift+C copies the selection, and on Windows Ctrl+C does too while text is selected (as in
   Windows Terminal; with nothing selected it stops the program); pasting is the usual Ctrl+V (Cmd+V on a Mac).
-- **Looks:** like the computer's own terminal app, on the window's light or dark background. See
+- **Looks:** like the computer's own terminal app, on the window's light or dark background. The colors your shell
+  and its programs pick are drawn as picked; only Increase contrast adjusts the ones that would be hard to read. See
   [Appearance](#appearance) for the Terminal settings.
 
-The shell is your own: `$SHELL` on macOS and Linux (a login shell on a Mac), PowerShell on Windows, and your login
-shell on another computer. In the web app, anyone with the address `leeway serve` printed can use the terminals, as
+The shell is your own: `$SHELL` on macOS and Linux (or the account's shell when the app has no `$SHELL`; a login
+shell on a Mac), PowerShell on Windows, and your login shell on another computer. It starts the way it does in your
+own terminal app, so your startup files set `PATH`, the prompt and the rest. It is told it runs in a 256-color,
+true-color xterm (`TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=Leeway`), and what the app itself was
+started with stays out: another terminal's variables (iTerm's, tmux's, VS Code's), an activated virtualenv, conda or
+direnv, `npm run` and `cargo run` variables, and an AppImage's own folders. On a Mac a terminal starts from the `PATH`
+a Mac's Terminal starts from, not the one the app read at startup, so macOS's `path_helper` doesn't move Homebrew's
+folders behind the system's. In the web app, anyone with the address `leeway serve` printed can use the terminals, as
 they can the agent's own commands.
 
 ## Appearance

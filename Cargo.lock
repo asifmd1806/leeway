@@ -2613,6 +2613,7 @@ dependencies = [
 name = "leeway-host"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "portable-pty",
  "ring",
  "serde",

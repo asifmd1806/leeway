@@ -11,6 +11,8 @@ import { Tip } from "@/components/ui/tip";
 import { DETAILS } from "@/lib/appearance";
 import { useUi } from "@/store/ui";
 import { cn } from "@/lib/cn";
+import { shortcutLabel } from "@/lib/shortcuts";
+import { IS_MAC } from "@/lib/transport";
 import { ago, cap, markdownToText } from "@/lib/format";
 import {
   chooseSessionView,
@@ -28,7 +30,6 @@ import {
   useDetail,
 } from "@/store/app";
 
-const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 // The bar over the main column, part of the window's own title bar (each column has its piece: the rail its mark, the
 // sidebar "Conversations", the right-hand panel its tabs). It is the session's own bar: the title, starting where the
@@ -176,7 +177,7 @@ function PanelButtons() {
   const benchLabel = !worker ? "Open a session to see its files and terminals" : `${bench ? "Hide" : "Show"} the side panel`;
   return (
     <div className="flex items-center gap-0.5">
-      <Tip label={session ? `${activity ? "Hide" : "Show"} the activity panel (${mod}Alt+B)` : "The activity panel opens once the session starts, with its first message"}>
+      <Tip label={session ? `${activity ? "Hide" : "Show"} the activity panel (${shortcutLabel("activity", IS_MAC)})` : "The activity panel opens once the session starts, with its first message"}>
         {/* A disabled button gets no hover, so the tip sits on a wrapper. */}
         <span className="inline-flex">
           <Button

@@ -9,6 +9,8 @@ import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
 import { ago, plural } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
+import { shortcutLabel } from "@/lib/shortcuts";
+import { IS_MAC } from "@/lib/transport";
 import { deleteComment, editComment, hasUnsent, replyTo, resolveThread, type Placed, type ReviewComment } from "@/store/review";
 
 // A text box for a comment: Ctrl/Cmd+Enter saves, Escape cancels. It grows with its text.
@@ -68,7 +70,7 @@ export function CommentBox({
         className="field min-h-[52px] resize-none py-1.5 font-ui text-[12.5px] leading-normal"
       />
       <div className="flex items-center justify-end gap-1.5">
-        <span className="mr-auto text-[11px] text-text-3">Markdown. Ctrl+Enter to save.</span>
+        <span className="mr-auto text-[11px] text-text-3">Markdown. {shortcutLabel("commentSave", IS_MAC)} to save.</span>
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>

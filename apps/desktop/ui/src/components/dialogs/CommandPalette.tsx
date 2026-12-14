@@ -141,16 +141,16 @@ function Palette({ close }: { close: () => void }) {
             </Item>
           )}
           {DETAILS.map((d) => (
-            <Item key={d} value={`Transcript view: ${cap(d)}`} icon={<Gauge />} onSelect={run(() => chooseDetail(d))} hint={d === "normal" ? "Ctrl+O" : undefined}>
+            <Item key={d} value={`Transcript view: ${cap(d)}`} icon={<Gauge />} onSelect={run(() => chooseDetail(d))} hint={d === "normal" ? shortcutLabel("transcript", IS_MAC) : undefined}>
               Transcript view: {cap(d)}
             </Item>
           ))}
         </Command.Group>
         <Command.Group heading="Window">
-          <Item value="Show or hide the sessions" icon={<PanelLeft />} onSelect={run(toggleSidebar)} hint="Ctrl+B">
+          <Item value="Show or hide the sessions" icon={<PanelLeft />} onSelect={run(toggleSidebar)} hint={shortcutLabel("sessions", IS_MAC)}>
             Show or hide the sessions
           </Item>
-          <Item value="Show or hide the activity panel" icon={<Activity />} onSelect={run(toggleActivity)} hint="Ctrl+Alt+B">
+          <Item value="Show or hide the activity panel" icon={<Activity />} onSelect={run(toggleActivity)} hint={shortcutLabel("activity", IS_MAC)}>
             Show or hide the activity panel
           </Item>
           {s.worker && (
@@ -209,7 +209,7 @@ function Palette({ close }: { close: () => void }) {
         </Command.Group>
         <Command.Group heading="Settings">
           {PANES.map(([id, title]) => (
-            <Item key={id} value={`Settings: ${title}`} icon={id === "appearance" ? <Type /> : <SlidersHorizontal />} onSelect={run(() => openSettings(id))} hint={id === "model" ? "Ctrl+," : undefined}>
+            <Item key={id} value={`Settings: ${title}`} icon={id === "appearance" ? <Type /> : <SlidersHorizontal />} onSelect={run(() => openSettings(id))} hint={id === "model" ? shortcutLabel("settings", IS_MAC) : undefined}>
               Settings: {title}
             </Item>
           ))}

@@ -24,7 +24,7 @@ leeway-workbench-shared.workspace = true
 leeway-workbench-dev.workspace = true
 leeway-workbench-research.workspace = true
 leeway-workbench-security.workspace = true
-# Studio, the video workbench, compiles Cutlass's video engine: only the desktop app turns it on.
+# Studio, the video workbench, compiles Cutlass's video engine: the desktop app and leeway-cli turn it on.
 leeway-workbench-studio = { workspace = true, optional = true }
 leeway-host = { workspace = true, features = ["pty"] }
 base64.workspace = true

@@ -37,6 +37,9 @@ What works on such a project today:
   spend limits and your settings are this computer's: the app hands them to the relay, which keeps them in memory
   only. When you change them here, every connected host gets them at once, so chats already running there use them
   as chats here do; a host that wasn't connected gets them when a chat starts or opens there.
+- **Workbenches**: the host's Leeway gets the project's workbench (one that ships with Leeway) when a chat starts or
+  opens there, and uses this computer's workbench settings. A **Studio** project edits and renders on the host, and
+  its panels show what the host's engine draws (see [workbenches](workbenches.md#the-studio-workbench)).
 - The project's **MCP servers** and **plugins** are kept in step on the host's copy of the project: when a chat
   starts or opens there, and when you change them while the host is connected. A plugin is installed there from the
   same marketplace (added there first if it's missing), so a plugin from a marketplace that is only a folder on this
@@ -254,13 +257,15 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   calls `new_session` there; commands that name a session (`resume_session`, `rename_session`, `archive_session`,
   ...) go to the host the session was seen on, and commands for the open session (`send_message`,
   `set_permission`, `interrupt`, ...) to the host it was opened on, as long as the relay is the same one
-  (`Relay::serial`). Before each, `use_settings {settings, config, keys, limits}` hands the relay this computer's
-  settings, `config.json` (without `memory_dir`), model keys and spend limits, which the relay keeps in memory
-  (`settings::hold`, `config::set_home_layer`, `spend::hold_limits`). `save_settings`, `use_key_store`,
+  (`Relay::serial`). Before each, `use_settings {settings, config, keys, limits, workbenches}` hands the relay this
+  computer's settings, `config.json` (without `memory_dir`), model keys, spend limits and workbench settings, which
+  the relay keeps in memory (`settings::hold`, `config::set_home_layer`, `spend::hold_limits`,
+  `leeway_workbench::hold_settings`). `save_settings`, `use_key_store`,
   `save_provider` and `remove_provider` hand them to every running relay again (`Hosts::relays`), each in a thread
   of its own. `sync_projects` keeps the host's copy of each project in step: it adds and removes the project's
   `mcp_servers` there (`project_mcp add/remove`) and its plugins (`plugin_market install/remove_from_project`,
-  `add_marketplace` first when the host lacks the marketplace); it runs before `new_session` and `resume_session`
+  `add_marketplace` first when the host lacks the marketplace) and installs the project's workbench there
+  (`install_workbench`) when the host lacks it; it runs before `new_session` and `resume_session`
   there, and in the background after `project_mcp add/remove` and `plugin_market install/remove_from_project/
   uninstall` here. With `use_settings`, `skill_copy::sync` brings the host's copies of your own skills in step:
   `use_skills {action: state}` answers the ones it holds from the app (name and hash, kept in

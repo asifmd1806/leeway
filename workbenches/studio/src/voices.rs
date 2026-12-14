@@ -63,7 +63,7 @@ impl Default for Voices {
 const KEYS: [&str; 7] = ["hear_on", "hear_model", "hear_service", "say_on", "say_voice", "say_service", "say_api_voice"];
 
 fn kept() -> Map<String, Value> {
-    std::fs::read(leeway_workbench::settings_path(crate::NAME)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    leeway_workbench::kept_settings(crate::NAME)
 }
 
 fn hear_models() -> Vec<speech::LocalModel> {

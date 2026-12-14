@@ -761,6 +761,15 @@ The agent's tools:
 | `studio_transcribe` | Hears the words in a stretch of the edit's mix, each with its start and end on the timeline, for captions and cuts. |
 | `studio_speak` | Says a text as a WAV file in `media/voice/`, to import and place on an audio track. |
 
+Tools that only read (listing and reading edits, looking at a frame, probing media, searching the catalog, measuring
+loudness, hearing words, and a dry run of a change) run without asking under Auto-approve. Changes to an edit are
+checked like file edits. An export that writes over a file that is there waits for you under Auto-approve and Ask
+every time; only Approve all runs it without asking.
+
+Skills: **captions**, **remove-pauses**, **motion-graphics**, **product-demo** and **project-setup** (rewritten from
+Cutlass's own), **rough-cut** (footage and a brief in, a first cut out) and **vertical-short** (a 9:16 short with
+captions, the subject kept in frame).
+
 **The Edit panel** shows one of the project's edits (a picker at the top when there are several): its frame, a
 transport to play it with sound or scrub it, and its timeline, with a lane for each track (V1 and up for video, A1
 and down for sound, T for titles). On the timeline:

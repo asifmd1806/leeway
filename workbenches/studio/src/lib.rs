@@ -49,10 +49,38 @@ impl Workbench for Studio {
     }
 
     fn files(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("INSTRUCTIONS.md", include_str!("../INSTRUCTIONS.md"))]
+        vec![
+            ("INSTRUCTIONS.md", include_str!("../INSTRUCTIONS.md")),
+            ("skills/captions/SKILL.md", include_str!("../skills/captions/SKILL.md")),
+            ("skills/remove-pauses/SKILL.md", include_str!("../skills/remove-pauses/SKILL.md")),
+            ("skills/motion-graphics/SKILL.md", include_str!("../skills/motion-graphics/SKILL.md")),
+            ("skills/product-demo/SKILL.md", include_str!("../skills/product-demo/SKILL.md")),
+            ("skills/project-setup/SKILL.md", include_str!("../skills/project-setup/SKILL.md")),
+            ("skills/rough-cut/SKILL.md", include_str!("../skills/rough-cut/SKILL.md")),
+            ("skills/vertical-short/SKILL.md", include_str!("../skills/vertical-short/SKILL.md")),
+        ]
     }
 
     fn choices(&self) -> Vec<Choice> {
         vec![render_choice()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use leeway_workbench::Workbench;
+
+    /// Each skill names its own folder and says what it is for, and only Studio's tools are named in it.
+    #[test]
+    fn the_skills_are_named_for_their_folders() {
+        let skills: Vec<_> = super::Studio.files().into_iter().filter(|(path, _)| path.starts_with("skills/")).collect();
+        assert_eq!(skills.len(), 7);
+        for (path, text) in skills {
+            let folder = path.split('/').nth(1).unwrap();
+            assert!(text.starts_with(&format!("---\nname: {folder}\ndescription: ")), "{path}");
+            for word in text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')) {
+                assert!(!word.starts_with("draft.") && !word.starts_with("speech.") && !word.starts_with("player."), "{path}: {word}");
+            }
+        }
     }
 }

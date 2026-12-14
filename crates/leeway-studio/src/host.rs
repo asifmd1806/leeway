@@ -31,9 +31,10 @@ pub struct State {
     pub readers: ReaderFactory,
     pub encoders: EncodeFactory,
     pub face: Arc<FaceTable>,
-    /// The device effect clips are drawn on, and what it is or why there is none.
-    pub renderer: Option<Arc<Renderer>>,
-    pub render_about: String,
+    /// The GPU that draws every frame, or None to draw on the CPU (see [`crate::render`]).
+    pub gpu: Option<Arc<Renderer>>,
+    /// Said with each picture and export: the GPU was chosen and there is none. Empty otherwise.
+    pub render_note: String,
     /// The one file the running call may replace (the person's tool call said so).
     pub may_replace: Option<PathBuf>,
     /// The picture the last look drew, as JPEG, until it is taken.
@@ -54,8 +55,8 @@ impl State {
             readers,
             encoders,
             face,
-            renderer: None,
-            render_about: String::new(),
+            gpu: None,
+            render_note: String::new(),
             may_replace: None,
             looked: None,
             exports: BTreeMap::new(),
@@ -63,29 +64,48 @@ impl State {
         }
     }
 
-    pub(crate) fn sources(&self) -> MovieSources<'_> {
+    /// What draws `range`: the GPU when it draws; on the CPU, a software GPU when `range` has effect clips and one
+    /// is installed; else nothing, and Cutlass's software renderer draws.
+    pub(crate) fn renderer_for(&self, range: &TimeRange) -> Option<Arc<Renderer>> {
+        if let Some(gpu) = &self.gpu {
+            return Some(Arc::clone(gpu));
+        }
+        if cutlass_eval::recipe_effect_clips(&self.draft, range).is_empty() {
+            return None;
+        }
+        crate::render::software().ok()
+    }
+
+    pub(crate) fn sources<'a>(&'a self, renderer: Option<&'a Renderer>) -> MovieSources<'a> {
         MovieSources {
             draft: &self.draft,
             root: Some(&self.root),
             readers: &self.readers,
             fonts: &*self.face,
-            renderer: self.renderer.as_deref(),
+            renderer,
             encoders: &self.encoders,
         }
     }
 
-    /// What a picture of `range` leaves out: the effect clips there, when there is no device to draw them on.
+    /// What a picture of `range` leaves out: the effect clips there, when nothing can draw them.
     pub(crate) fn left_out(&self, range: &TimeRange) -> String {
-        if self.renderer.is_some() {
+        if self.gpu.is_some() {
             return String::new();
         }
         let clips = cutlass_eval::recipe_effect_clips(&self.draft, range);
         if clips.is_empty() {
             return String::new();
         }
+        let Err(why) = crate::render::software() else { return String::new() };
         let names: Vec<&str> = clips.iter().map(SegmentId::as_str).collect();
         let n = if clips.len() == 1 { "1 effect clip is".to_string() } else { format!("{} effect clips are", clips.len()) };
-        format!("{n} not in the picture ({}): effects are drawn on a GPU, and {}", names.join(", "), self.render_about)
+        format!("{n} not in the picture ({}): effects need a GPU, and {why}", names.join(", "))
+    }
+
+    /// Everything to say with a picture of `range`: where it was drawn when that isn't where the person chose, and
+    /// what it leaves out.
+    pub(crate) fn picture_note(&self, range: &TimeRange) -> String {
+        [self.render_note.clone(), self.left_out(range)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ")
     }
 
     /// Where the cut ends: the stored length can lag the clips.
@@ -126,8 +146,10 @@ impl Player for Host {
     fn look(&mut self, time_us: Option<i64>, short_side: Option<u32>) -> Result<Frame, String> {
         let mut state = self.0.borrow_mut();
         let time = time_us.map_or(state.playhead, Micros);
-        let missing = state.left_out(&TimeRange::new(time.0, 1));
-        let (width, height, jpeg) = cutlass_export::look_picture(&state.sources(), time, short_side).map_err(|e| e.to_string())?;
+        let range = TimeRange::new(time.0, 1);
+        let missing = state.picture_note(&range);
+        let renderer = state.renderer_for(&range);
+        let (width, height, jpeg) = cutlass_export::look_picture(&state.sources(renderer.as_deref()), time, short_side).map_err(|e| e.to_string())?;
         let picture = Picture::jpeg(&jpeg);
         state.looked = Some(jpeg);
         Ok(Frame { time_us: time.0, width, height, picture, missing })
@@ -275,14 +297,20 @@ fn audio(ceiling: Option<f32>, loudness: Option<f32>) -> AudioExport {
 }
 
 fn wrote(state: &State, path: &Path, range: &TimeRange) -> String {
-    match state.left_out(range) {
+    let mut text = match state.left_out(range) {
         missing if missing.is_empty() => format!("wrote {}", path.display()),
         missing => format!("wrote {}, but {missing}", path.display()),
+    };
+    if !state.render_note.is_empty() {
+        text = format!("{text}. {}", state.render_note);
     }
+    text
 }
 
 fn write_png(state: &State, path: &Path) -> Result<String, String> {
-    cutlass_export::write_still(&state.sources(), state.playhead, cutlass_export::StillFormat::Png, path).map_err(|e| e.to_string())?;
+    let range = TimeRange::new(state.playhead.0, 1);
+    let renderer = state.renderer_for(&range);
+    cutlass_export::write_still(&state.sources(renderer.as_deref()), state.playhead, cutlass_export::StillFormat::Png, path).map_err(|e| e.to_string())?;
     Ok(wrote(state, path, &TimeRange::new(state.playhead.0, 1)))
 }
 
@@ -364,7 +392,8 @@ fn write_movie(state: &State, ask: &ExportAsk, path: &Path) -> Result<String, St
     }
     cutlass_export::validate(&request).map_err(|e| e.to_string())?;
     let writing = Writing::start(path, &state.root);
-    cutlass_export::write_movie(&state.sources(), &request, path, &mut |done, total| {
+    let renderer = state.renderer_for(&range);
+    cutlass_export::write_movie(&state.sources(renderer.as_deref()), &request, path, &mut |done, total| {
         writing.at(done, total);
         true
     })

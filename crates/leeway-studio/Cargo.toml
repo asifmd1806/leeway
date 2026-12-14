@@ -76,5 +76,12 @@ serde_json.workspace = true
 ureq.workspace = true
 leeway-providers.workspace = true
 
+# The platform's own codecs, used when Studio draws on the GPU.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+cutlass-platform-apple = { path = "../../vendor/cutlass/crates/platform-apple" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+cutlass-platform-windows = { path = "../../vendor/cutlass/crates/platform-windows" }
+
 [dev-dependencies]
 tempfile.workspace = true

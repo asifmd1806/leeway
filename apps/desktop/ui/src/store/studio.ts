@@ -159,12 +159,19 @@ export async function change(c: Change): Promise<boolean> {
   }
 }
 
-// The frame at `time` as a JPEG data address, its short side `size` pixels at most.
-export const frameAt = (folder: string, time: number, size: number) =>
-  call<{ picture: string; width: number; height: number; missing: string }>("frame", { edit: folder, time: Math.round(time), size: Math.round(size) });
+// What the engine plays: one of the project's edits (its folder's name under edits/), or a media file in the project
+// (absolute or under its folder) the web view can't play.
+export type Source = { edit: string } | { file: string };
 
-// The edit's sound from `from` for `length` microseconds, as a WAV data address.
-export const soundAt = (folder: string, from: number, length: number) => call<{ sound: string }>("sound", { edit: folder, from: Math.round(from), length: Math.round(length) }).then((r) => r.sound);
+// The frame at `time` as a JPEG data address, its short side `size` pixels at most.
+export const frameOf = (src: Source, time: number, size: number) =>
+  call<{ picture: string; width: number; height: number; missing: string }>("frame", { ...src, time: Math.round(time), size: Math.round(size) });
+
+// The sound from `from` for `length` microseconds, as a WAV data address.
+export const soundOf = (src: Source, from: number, length: number) => call<{ sound: string }>("sound", { ...src, from: Math.round(from), length: Math.round(length) }).then((r) => r.sound);
+
+// A media file's size and length, as the engine plays it.
+export const fileState = (file: string) => call<EditState>("state", { file });
 
 // Names a clip in the message box, for the agent: `@clip:EDIT/CLIP`.
 export function nameInChat(clip: string) {

@@ -11,6 +11,7 @@ serde_json.workspace = true
 anyhow.workspace = true
 ureq.workspace = true
 flate2.workspace = true
+quick-xml.workspace = true
 jiff.workspace = true
 leeway-providers.workspace = true
 leeway-core.workspace = true

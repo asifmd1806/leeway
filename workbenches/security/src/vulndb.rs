@@ -1600,6 +1600,161 @@ pub fn write(home: &Path, c: Change, by: &str, add: bool) -> Result<Vuln, String
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Imports from other tools' files
+
+/// Adds entries read from another tool's file (an SBOM's vulnerabilities). `source` says where they came from
+/// ("cyclonedx:bom.json"). An entry the database already has from NVD, CISA or ExploitDB is left as it is; one
+/// already imported or added by hand gets the new affected versions and links added to it. Returns how many were
+/// added or changed, and how many the feeds already had.
+pub fn import(home: &Path, entries: Vec<Vuln>, source: &str) -> Result<(usize, usize), String> {
+    let (mut added, mut known) = (0, 0);
+    for mut v in entries {
+        v.id = v.id.trim().to_string();
+        if v.id.to_ascii_uppercase().starts_with("CVE-") {
+            v.id = v.id.to_ascii_uppercase();
+        }
+        if valid_id(&v.id).is_err() || v.id.to_ascii_uppercase().starts_with("EDB-") || v.id.starts_with("V-") {
+            continue;
+        }
+        v.summary = clip(&v.summary, MAX_SUMMARY);
+        if check_text("the summary", &v.summary, MAX_SUMMARY).is_err() {
+            v.summary.clear();
+        }
+        if !SEVERITIES.contains(&v.severity.as_str()) {
+            v.severity.clear();
+        }
+        v.cvss = v.cvss.filter(|c| (0.0..=10.0).contains(c));
+        v.affected.retain(|a| !a.product.trim().is_empty());
+        for a in &mut v.affected {
+            for f in [&mut a.vendor, &mut a.product, &mut a.version, &mut a.start, &mut a.end, &mut a.text, &mut a.fixed] {
+                *f = clip(f.trim(), 120);
+            }
+        }
+        v.affected.truncate(MAX_RANGES);
+        v.references.retain(|l| (l.url.starts_with("https://") || l.url.starts_with("http://")) && l.url.len() <= 500 && !l.url.contains(char::is_whitespace));
+        v.references.truncate(MAX_REFS);
+        if v.affected.is_empty() {
+            continue;
+        }
+        let existing = mine_one(home, &v.id);
+        let mut entry = match existing {
+            Some(m) if own(&m) => {
+                let mut m = m;
+                for a in v.affected {
+                    if m.affected.len() < MAX_RANGES && !m.affected.contains(&a) {
+                        m.affected.push(a);
+                    }
+                }
+                for l in v.references {
+                    if m.references.len() < MAX_REFS && !m.references.iter().any(|x| x.url == l.url) {
+                        m.references.push(l);
+                    }
+                }
+                let fill = |f: &mut String, x: String| {
+                    if f.is_empty() {
+                        *f = x;
+                    }
+                };
+                fill(&mut m.summary, v.summary);
+                fill(&mut m.severity, v.severity);
+                fill(&mut m.vector, v.vector);
+                if m.cvss.is_none() {
+                    m.cvss = v.cvss;
+                }
+                m
+            }
+            _ => {
+                if get(home, &v.id).is_ok() {
+                    known += 1;
+                    continue;
+                }
+                Vuln { source: source.to_string(), checked: 0.0, by: String::new(), chats: vec![], known_exploited: None, exploits: vec![], ..v }
+            }
+        };
+        entry.known_exploited = None;
+        write_json(&mine_dir(home).join(format!("{}.json", entry.id)), &entry)?;
+        added += 1;
+    }
+    Ok((added, known))
+}
+
+/// Whether an entry was read from another tool's file.
+pub fn imported(v: &Vuln) -> bool {
+    v.source.starts_with("cyclonedx:")
+}
+
+fn norm(s: &str) -> String {
+    s.trim().trim_start_matches('@').to_lowercase().replace(['-', '.', ' '], "_")
+}
+
+/// The entries that affect each of these components (`(group, name, version)`, as an SBOM lists them). A component
+/// matches a product of the same name; when several vendors have a product of that name, only one whose vendor
+/// the group names. A component with no version matches nothing, since no range can be checked.
+pub fn for_components(home: &Path, asks: &[(String, String, String)]) -> Vec<Vec<Vuln>> {
+    let ix = index(home);
+    let mut by_product: HashMap<String, Vec<&String>> = HashMap::new();
+    for k in ix.products.keys() {
+        if let Some((_, p)) = k.split_once(':') {
+            by_product.entry(norm(p)).or_default().push(k);
+        }
+    }
+    let keys: Vec<Vec<&String>> = asks
+        .iter()
+        .map(|(group, name, version)| {
+            if version.trim().is_empty() {
+                return vec![];
+            }
+            let n = norm(name);
+            let all = by_product.get(&n).cloned().unwrap_or_default();
+            if all.len() <= 1 {
+                return all;
+            }
+            let g: Vec<String> = group.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
+            all.into_iter()
+                .filter(|k| {
+                    let vendor = norm(k.split(':').next().unwrap_or(""));
+                    vendor == n || g.iter().any(|w| norm(w) == vendor)
+                })
+                .collect()
+        })
+        .collect();
+    let mut ids: Vec<String> = keys.iter().flatten().flat_map(|k| ix.products.get(*k).cloned().unwrap_or_default()).collect();
+    ids.sort();
+    ids.dedup();
+    let loaded: HashMap<String, Vuln> = load(home, &ids).into_iter().map(|v| (v.id.clone(), v)).collect();
+    let mut own_entries: Vec<Vuln> = mine(home).into_iter().filter(own).collect();
+    complete(home, &mut own_entries);
+    asks.iter()
+        .zip(keys)
+        .map(|((group, name, version), keys)| {
+            let version = version.trim();
+            if version.is_empty() {
+                return vec![];
+            }
+            let mut out: Vec<Vuln> = vec![];
+            let mut seen = HashSet::new();
+            for k in &keys {
+                for id in ix.products.get(*k).map(Vec::as_slice).unwrap_or(&[]) {
+                    if let Some(v) = loaded.get(id) {
+                        if v.affected.iter().any(|a| a.key() == **k && a.covers(version)) && seen.insert(v.id.clone()) {
+                            out.push(v.clone());
+                        }
+                    }
+                }
+            }
+            let (n, g) = (norm(name), norm(group));
+            for v in &own_entries {
+                if v.affected.iter().any(|a| norm(&a.product) == n && (a.vendor.is_empty() || g.is_empty() || norm(&a.vendor) == g || norm(&a.vendor) == n) && a.covers(version)) && seen.insert(v.id.clone()) {
+                    out.push(v.clone());
+                }
+            }
+            out.sort_by(|a, b| b.rank().cmp(&a.rank()).then_with(|| b.id.cmp(&a.id)));
+            out
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Updating from the public feeds
 
 /// Where the feeds are read from. Tests point these at their own files.

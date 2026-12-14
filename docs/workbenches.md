@@ -561,8 +561,10 @@ Its views:
   severity, known exploited, public exploit); in a narrow one each entry is a short block. An entry opens to its
   summary, affected versions, fixed version, CISA's word on it, and links to NVD, the advisories, CISA's catalogue,
   ExploitDB and Metasploit. **Add entry** and **Edit** add or change one by hand. With no search it lists the
-  products with the most entries. The line above the results says when each source was last read; **Update now**
-  reads them again.
+  products with the most entries, under the SBOMs imported into the project. The line above the results says when
+  each source was last read; **Update now** reads them again. **Import SBOM** reads a CycloneDX file (JSON or XML);
+  an import opens to its components with their versions, known vulnerabilities (vulnerable ones first), package URL,
+  what each depends on and what uses it.
 
 The engagement is kept in `~/.leeway/projects/<project>/security/engagement.json`, outside the project folder, with a
 version that goes up on each save; a save made from an older version is refused. The agent reaches it with four
@@ -674,6 +676,23 @@ an assessment.
 
 The two that write are approved like any other change.
 
+**SBOM imports.** A CycloneDX file (JSON or XML) is read for its components (name, group, version,
+package URL, scope; nested components flattened), the dependency graph, and its vulnerabilities (id, severity and
+CVSS, affected components and versions, advisory links, and the analysis state, such as not affected). The import is
+kept per project in `~/.leeway/projects/<project>/security/sboms/<id>.json`, named after the file; importing a file
+of the same name again replaces it. The file's vulnerabilities join the database as entries that say which file they
+came from; a CVE NVD already has is left as it is, and ones the file marks not affected, false positive or resolved
+aren't added. Each component is checked against the whole database again whenever the import is read, so an update
+of the feeds shows up without importing again. A component matches entries for its product name (its group has to
+name the vendor when more than one vendor has that product), and only when the file gives its version. Removing an
+import leaves its entries in the database. SPDX files aren't read yet.
+
+| Tool | Does |
+|---|---|
+| `sbom_import` | Imports a CycloneDX file from the project folder. Approved like any other change. |
+| `sbom_list` | The project's imports, with how many components have known vulnerabilities. |
+| `sbom_get` | One import checked against the database: a line a component, vulnerable first. |
+
 **The scope check.** Before a shell command, a browser tool, an MCP tool or a web fetch runs, Leeway reads the host
 names, URLs, IPv4 addresses and ranges in its arguments and checks them against the engagement. The call is stopped,
 before it runs and with no Allow card, in every permission mode including Approve all, when it names:
@@ -718,4 +737,4 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 - Creating, renaming and deleting files from the Files view.
 - A catalogue to install workbenches from, beyond the bundled ones and local folders.
 - More sources for the vulnerability database (such as GitHub's advisory database and vendor advisories), and
-  importing another tool's export into it.
+  importing other tools' exports into it: SPDX files, and scanners' reports.

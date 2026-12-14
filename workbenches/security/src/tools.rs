@@ -1,10 +1,12 @@
 //! The tools the agent gets in a security project. They read the engagement (none of them changes it) and keep the
 //! project's assessments and findings ([`crate::assessments`]) and its reports ([`crate::reports`]), and search and
-//! add to the vulnerability database every security project shares ([`crate::vulndb`]).
+//! add to the vulnerability database every security project shares ([`crate::vulndb`]), and import and read SBOMs
+//! ([`crate::sbom`]).
 
 use crate::assessments::{self as asm, AssessmentInput, FindingInput};
 use crate::engagement::{self, Engagement};
 use crate::reports::{self, Change, Sources};
+use crate::sbom;
 use crate::scope::{Scope, Verdict};
 use crate::vulndb::{self, Query};
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
@@ -32,6 +34,9 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(VulnGet),
         Arc::new(VulnWrite { add: true }),
         Arc::new(VulnWrite { add: false }),
+        Arc::new(SbomImport),
+        Arc::new(SbomList),
+        Arc::new(SbomGet),
     ]
 }
 
@@ -796,6 +801,121 @@ impl Tool for VulnWrite {
     }
 }
 
+pub struct SbomImport;
+
+impl Tool for SbomImport {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "sbom_import".into(),
+            description: "Import a CycloneDX SBOM (JSON or XML) from a file into this project: its components, versions, \
+                          package URLs and dependencies, and its vulnerabilities, which are added to the vulnerability \
+                          database. Importing a file of the same name again replaces the earlier import. Says how many \
+                          components have known vulnerabilities."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "The file, relative to the project folder or absolute."}},
+                "required": ["path"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let project = project_of(ctx.session_dir).map_err(|e| format!("sbom_import: {e}"))?;
+        let path = opt(args, "path").ok_or("sbom_import: say which file")?;
+        let p = ctx.workdir.join(&path);
+        let size = std::fs::metadata(&p).map_err(|e| format!("sbom_import: can't read {path}: {e}"))?.len();
+        if size as usize > sbom::MAX_BYTES {
+            return Err(format!("sbom_import: {path} is larger than {} MB", sbom::MAX_BYTES / 1024 / 1024));
+        }
+        let bytes = std::fs::read(&p).map_err(|e| format!("sbom_import: can't read {path}: {e}"))?;
+        let home = vulndb_home();
+        let r = sbom::import(&home, &project, &path, &bytes, &by(ctx)).map_err(|e| format!("sbom_import: {e}"))?;
+        let rows = sbom::check(&home, &r.sbom);
+        let (n, bad) = sbom::counts(&rows);
+        let mut out = format!(
+            "Imported {} as {:?}: {n} component{}, {bad} with known vulnerabilities. {} vulnerabilit{} in the file added to the database",
+            r.sbom.name(),
+            r.sbom.id,
+            if n == 1 { "" } else { "s" },
+            r.added,
+            if r.added == 1 { "y" } else { "ies" }
+        );
+        if r.known > 0 {
+            out.push_str(&format!(", {} already there from NVD", r.known));
+        }
+        out.push_str(&format!(". Read it with sbom_get {{\"id\": \"{}\"}}.", r.sbom.id));
+        Ok(out)
+    }
+}
+
+pub struct SbomList;
+
+impl Tool for SbomList {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "sbom_list".into(),
+            description: "List the SBOMs imported into this project: id · what it describes · file · components · how many have known vulnerabilities.".into(),
+            parameters: json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    fn call(&self, _args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let project = project_of(ctx.session_dir).map_err(|e| format!("sbom_list: {e}"))?;
+        let home = vulndb_home();
+        let all = sbom::list(&home, &project);
+        if all.is_empty() {
+            return Ok("No SBOM has been imported into this project. Import a CycloneDX file with sbom_import, or the person can on the Vulnerabilities panel.".into());
+        }
+        let mut out = String::new();
+        for b in &all {
+            let (n, bad) = sbom::counts(&sbom::check(&home, b));
+            out.push_str(&format!("{} · {} · {} · {n} components · {bad} with known vulnerabilities · imported {}\n", b.id, b.name(), b.file, vulndb::date(b.imported)));
+        }
+        Ok(out)
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct SbomGet;
+
+impl Tool for SbomGet {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "sbom_get".into(),
+            description: "Read an imported SBOM, checked against the vulnerability database now: one line a component, \
+                          worst first: name and version · package URL · known vulnerabilities (id, severity, known \
+                          exploited, fixed in, and the file's own word on it) · dependencies · what uses it."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The import's id, from sbom_list."},
+                    "only_vulnerable": {"type": "boolean", "description": "Only components with known vulnerabilities."},
+                    "query": {"type": "string", "description": "Only components whose name, group or package URL contains this."}
+                },
+                "required": ["id"]
+            }),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let project = project_of(ctx.session_dir).map_err(|e| format!("sbom_get: {e}"))?;
+        let id = opt(args, "id").unwrap_or_default();
+        let home = vulndb_home();
+        let b = sbom::get(&home, &project, &id).map_err(|e| format!("sbom_get: {e}"))?;
+        let rows = sbom::check(&home, &b);
+        Ok(sbom::text(&b, &rows, args.get("only_vulnerable").and_then(Value::as_bool).unwrap_or(false), &opt(args, "query").unwrap_or_default()))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -807,12 +927,12 @@ mod tests {
         let mut names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 18);
+        assert_eq!(names.len(), 21);
         assert!(specs.iter().all(|s| s.parameters["type"] == "object"));
-        // Only the assessment, finding, report and vulnerability database writers change anything, and none of them
+        // Only the assessment, finding, report, vulnerability database and SBOM import writers change anything, and none of them
         // the engagement.
         let writes: Vec<String> = all().iter().filter(|t| !t.reads_only(&json!({}))).map(|t| t.spec().name).collect();
-        assert_eq!(writes, ["assessment_write", "finding_add", "finding_update", "report_write", "report_refresh", "vuln_add", "vuln_update"]);
+        assert_eq!(writes, ["assessment_write", "finding_add", "finding_update", "report_write", "report_refresh", "vuln_add", "vuln_update", "sbom_import"]);
     }
 
     #[test]

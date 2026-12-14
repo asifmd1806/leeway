@@ -4,7 +4,8 @@
 //! every approval mode ([`guard`]). Assessments and findings are Markdown files in the project folder
 //! ([`assessments`]), listed in the Assessments panel; reports ([`reports`]) pull them in. The vulnerability database
 //! ([`vulndb`]) lists known vulnerabilities and pointers to public exploits by product and version, shared by every
-//! security project.
+//! security project. CycloneDX SBOMs are imported into a project ([`sbom`]): their vulnerabilities join the database,
+//! and their components are checked against it.
 //!
 //! It adds no testing, recon, scanning or exploitation tools.
 
@@ -12,6 +13,7 @@ pub mod assessments;
 pub mod engagement;
 pub mod guard;
 pub mod reports;
+pub mod sbom;
 pub mod scope;
 pub mod tools;
 pub mod vulndb;
@@ -87,7 +89,7 @@ mod tests {
         assert_eq!(s.about().name, NAME);
         assert_eq!(s.panels().len(), 4);
         assert!(s.panels().iter().all(|p| p.view.app_drawn()));
-        assert_eq!(s.tools().len(), 18);
+        assert_eq!(s.tools().len(), 21);
         assert!(s.files().iter().any(|(p, _)| *p == "skills/engagement/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/assessment/SKILL.md"));
         assert!(s.files().iter().any(|(p, _)| *p == "skills/report/SKILL.md"));

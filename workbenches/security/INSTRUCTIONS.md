@@ -26,3 +26,5 @@ vulnerabilities and public exploits).
   and read an entry with `vuln_get`, as the vulnerabilities skill says. The database lists known vulnerabilities and
   pointers to public exploits; it holds no exploit code and runs nothing. Add what you learn with `vuln_add` or
   `vuln_update`, and note what you looked up in the assessment.
+- For a CycloneDX SBOM in the project folder, `sbom_import` brings it in and adds its vulnerabilities to the
+  database; `sbom_list` and `sbom_get` read imports back, each component checked against the database.

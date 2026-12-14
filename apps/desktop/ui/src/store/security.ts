@@ -357,3 +357,52 @@ export async function updateVulns() {
   const r = await sec<{ status: VulnStatus }>("vulns_update");
   useVul.setState({ status: r.status });
 }
+
+// ---- imported SBOMs --------------------------------------------------------------------------------------------------
+// CycloneDX files imported into the project (the backend's `sbom*` actions): their components, versions, package URLs
+// and dependencies, each checked against the database when read. Importing one also adds its vulnerabilities to the
+// database.
+
+export interface SbomBrief {
+  id: string;
+  name: string;
+  file: string;
+  format: string;
+  imported: number;
+  by: string;
+  components: number;
+  vulnerable: number;
+  vulnerabilities: number;
+}
+
+export interface SbomKnown {
+  id: string;
+  severity: string;
+  cvss?: number;
+  known_exploited: boolean;
+  exploit: boolean;
+  fixed: string[];
+  in_file: boolean;
+  state?: string;
+}
+
+export interface SbomRow {
+  ref: string;
+  kind?: string;
+  group?: string;
+  name: string;
+  version?: string;
+  purl?: string;
+  scope?: string;
+  depends_on: string[];
+  used_by: string[];
+  known: SbomKnown[];
+}
+
+// The file's word that a vulnerability doesn't apply.
+export const dismissed = (k: SbomKnown) => ["not_affected", "false_positive", "resolved", "resolved_with_pedigree"].includes(k.state || "");
+
+export const loadSboms = () => sec<{ sboms: SbomBrief[] }>("sboms").then((r) => r.sboms);
+export const loadSbom = (id: string) => sec<{ sbom: SbomBrief; rows: SbomRow[] }>("sbom", { id });
+export const importSbom = (name: string, text: string) => sec<{ sbom: SbomBrief; added: number; known: number }>("sbom_import", { name, text });
+export const removeSbom = (id: string) => sec<object>("sbom_remove", { id });

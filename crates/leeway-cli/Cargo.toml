@@ -29,5 +29,11 @@ leeway-log.workspace = true
 leeway-host.workspace = true
 ureq.workspace = true
 
+[features]
+# Studio, the video workbench: the command-line program is what SSH hosts run, so their Studio projects edit and
+# render there.
+default = ["studio"]
+studio = ["leeway-app/studio"]
+
 [dev-dependencies]
 tempfile.workspace = true

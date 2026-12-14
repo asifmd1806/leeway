@@ -207,3 +207,22 @@ export async function addToEdit(path: string) {
     void loadMedia();
   }
 }
+
+// The SSH host the open session's project is on, or "" when it is on this computer.
+export function useProjectHost() {
+  return useApp((s) => {
+    const p = s.projects.find((p) => p.id === s.projectId);
+    return p?.workdir.kind === "ssh" ? p.workdir.host || "" : "";
+  });
+}
+
+// Copies an export from the project's host into this computer's Downloads folder.
+export async function download(path: string, name: string) {
+  toast(`Downloading ${name}…`);
+  try {
+    const { saved } = await call<{ saved: string }>("download", { path });
+    toast(`Saved ${saved.split(/[\\/]/).pop() || name} to Downloads.`);
+  } catch (e) {
+    toast(String(e), 8000);
+  }
+}

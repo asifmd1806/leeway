@@ -1,12 +1,15 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { bytes } from "@/lib/format";
+import { invoke } from "@/lib/transport";
+import { refreshHosts, useHosts } from "@/store/hosts";
+import { toast } from "@/store/toast";
 import { PaneHead } from "./parts";
 
-// Settings > Studio's speech to text and text to speech, the API keys they need and the models on this computer,
-// as the backend's `studio` block gives them (see `leeway_workbench_studio::voices::view`).
+// Settings > Studio's speech to text and text to speech, the API keys they need and the models on this computer or a
+// connected SSH host, as the backend's `studio` block gives them (see `leeway_workbench_studio::voices::view`).
 
 interface Named {
   id: string;
@@ -204,20 +207,73 @@ export function StudioVoices({ data, busy, run, refresh }: { data: StudioBlock; 
           </Row>
         )}
       </section>
-      <section className="flex flex-col">
-        <PaneHead>Models</PaneHead>
-        {models.map((m) => (
-          <div key={m.id} className="flex min-h-[48px] items-center gap-3 border-b border-border py-2">
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="font-semibold">{m.name}</span>
-              <span className="text-[12.5px] text-text-2">
-                {m.error ? m.error : `${m.does[0].toUpperCase()}${m.does.slice(1)} · ${bytes(m.bytes)}`}
-              </span>
-            </div>
-            <ModelButton m={m} busy={busy} run={run} removable />
-          </div>
-        ))}
-      </section>
+      <Models here={models} busy={busy} run={run} />
     </>
+  );
+}
+
+const HERE = "This computer";
+
+// The models on this computer or, picked above them, on a connected SSH host, which keeps its own.
+function Models({ here, busy, run }: { here: Model[]; busy: boolean; run: Run }) {
+  const known = useHosts((s) => s.list);
+  const hosts = useMemo(() => known?.hosts.filter((h) => h.status.relay === "running").map((h) => h.name) ?? [], [known]);
+  const [on, setOn] = useState(HERE);
+  const [theirs, setTheirs] = useState<Model[] | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const host = on !== HERE && hosts.includes(on) ? on : "";
+
+  useEffect(() => void refreshHosts(), []);
+  const ask = useCallback(
+    (action: string, args: Record<string, unknown> = {}) =>
+      invoke<{ studio?: { models: Model[] } }>("workbench_settings", { action, args: { workbench: "studio", host, ...args } }).then((d) => setTheirs(d.studio?.models ?? [])),
+    [host],
+  );
+  useEffect(() => {
+    setTheirs(null);
+    if (host) ask("list").catch((e) => toast(String(e), 8000));
+  }, [host, ask]);
+  const running = !!theirs?.some((m) => m.running);
+  useEffect(() => {
+    if (!host || !running) return;
+    const t = window.setInterval(() => void ask("list").catch(() => {}), 1000);
+    return () => window.clearInterval(t);
+  }, [host, running, ask]);
+
+  const runThere: Run = async (action, args, done) => {
+    setWaiting(true);
+    try {
+      await ask(action, args);
+      if (done) toast(done);
+      return true;
+    } catch (e) {
+      toast(String(e), 8000);
+      return false;
+    } finally {
+      setWaiting(false);
+    }
+  };
+  const list = host ? theirs : here;
+  return (
+    <section className="flex flex-col">
+      <PaneHead>Models</PaneHead>
+      {hosts.length > 0 && (
+        <Row label="Computer" htmlFor="studio-models-on">
+          <Pick id="studio-models-on" value={host || HERE} options={[HERE, ...hosts].map((h) => ({ id: h, name: h }))} busy={false} onPick={setOn} />
+        </Row>
+      )}
+      {!list && <p className="m-0 py-3 text-[12.5px] text-text-3">Loading…</p>}
+      {list?.map((m) => (
+        <div key={m.id} className="flex min-h-[48px] items-center gap-3 border-b border-border py-2">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="font-semibold">{m.name}</span>
+            <span className="text-[12.5px] text-text-2">
+              {m.error ? m.error : `${m.does[0].toUpperCase()}${m.does.slice(1)} · ${bytes(m.bytes)}`}
+            </span>
+          </div>
+          <ModelButton m={m} busy={host ? waiting : busy} run={host ? runThere : run} removable />
+        </div>
+      ))}
+    </section>
   );
 }

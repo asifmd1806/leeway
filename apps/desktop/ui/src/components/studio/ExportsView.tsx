@@ -2,15 +2,15 @@
 // newest first, with the edit each came from. A movie being written shows how far along it is; a picked file plays
 // above the list.
 import { ContextMenu } from "radix-ui";
-import { FolderOpen } from "lucide-react";
+import { Download, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Empty } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { clock } from "@/lib/timeline";
-import { fileMediaUrl } from "@/lib/transport";
+import { projectMediaUrl } from "@/lib/transport";
 import { useApp } from "@/store/app";
-import { loadExports, useStudio, type ExportRow } from "@/store/studio";
+import { download, loadExports, useProjectHost, useStudio, type ExportRow } from "@/store/studio";
 import { openMediaTab } from "@/store/workbench";
 import { Item } from "./EditView";
 import { Thumb } from "./MediaView";
@@ -22,6 +22,7 @@ export function ExportsView() {
   const projectId = useApp((s) => s.projectId);
   const exports = useStudio((s) => s.exports);
   const [picked, setPicked] = useState<string | null>(null);
+  const host = useProjectHost();
 
   useEffect(() => {
     void loadExports();
@@ -63,9 +64,15 @@ export function ExportsView() {
             </ContextMenu.Trigger>
             <ContextMenu.Portal>
               <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[160px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop">
-                <Item disabled={e.running != null} onSelect={() => void openMediaTab("abs", e.path)}>
-                  <FolderOpen /> Open in a tab
-                </Item>
+                {host ? (
+                  <Item disabled={e.running != null} onSelect={() => void download(e.path, e.name)}>
+                    <Download /> Download
+                  </Item>
+                ) : (
+                  <Item disabled={e.running != null} onSelect={() => void openMediaTab("abs", e.path)}>
+                    <FolderOpen /> Open in a tab
+                  </Item>
+                )}
               </ContextMenu.Content>
             </ContextMenu.Portal>
           </ContextMenu.Root>
@@ -91,7 +98,8 @@ function details(e: ExportRow) {
 }
 
 function Player({ row }: { row: ExportRow }) {
-  const src = fileMediaUrl("abs", row.path, String(row.modified ?? ""));
+  const project = useApp((s) => s.projectId) || "";
+  const src = projectMediaUrl(project, row.path, String(row.modified ?? ""));
   return (
     <div className="flex shrink-0 justify-center border-b border-border bg-black">
       {row.kind === "picture" ? (

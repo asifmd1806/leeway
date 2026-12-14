@@ -34,7 +34,7 @@ Leeway ships these workbenches:
   [The security workbench](#the-security-workbench).
 - **Studio**: editing video, over [Cutlass](https://github.com/1mrnewton/cutlass)'s engine. The agent makes and
   changes edits, looks at frames and exports. Views: Edit (the edit's frame, played with sound, and its timeline), Media and Exports. Only in builds with the `studio` feature, which the desktop app
-  turns on. See [The studio workbench](#the-studio-workbench).
+  and the `leeway` program turn on. See [The studio workbench](#the-studio-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
 on disk, and projects that used it open without a workbench (files, previews and the terminal).
@@ -783,8 +783,7 @@ and down for sound, T for titles). On the timeline:
   `@clip:EDIT/CLIP` in the message box for the agent.
 
 Each change is one step in the edit's undo history, which the panel and the agent share: Undo in the panel takes
-back the agent's last change too. The panel reads the edit again after each of the agent's tool calls. Edits of a
-project on an SSH host aren't shown yet.
+back the agent's last change too. The panel reads the edit again after each of the agent's tool calls.
 
 **The Media panel** lists the footage, sound and pictures in the project's folder (not `edits/` or `exports/`), with
 each one's length, size in pixels and file size, and marks those the shown edit uses. **Add** (or a double-click)
@@ -810,6 +809,16 @@ one; a picked model that isn't there offers its Download beside the pick. Downlo
 (Hugging Face and GitHub), never from Cutlass's server, and the agent never downloads a model: a transcript or a voice
 that needs a missing model says where to get it. The choices are kept in `~/.leeway/workbench-settings/studio.json`.
 
+**On an SSH host.** A Studio project whose folder is on an SSH host edits and renders there: the `leeway` program the
+host runs includes the engine, and the host's Leeway gets the Studio workbench the first time a chat there needs it.
+Footage, edits and exports stay on the host. The panels ask the host, and only what they show comes back: frames,
+a stretch of sound, the lanes and clips, and the media and exports lists. A file played in Media or Exports comes a
+range at a time. **Download** (right-click an export) copies it into this computer's Downloads folder; a file of that
+name there is kept, and the copy gets a number. A host without a GPU renders every effect on the CPU. The host uses
+this computer's Studio settings and speech API keys, in memory only, as it does the app's other settings. Its models
+are its own, in the host's `~/.leeway/models/`: **Settings > Studio > Models** has a **Computer** picker while a host
+is connected, to download or remove them there.
+
 ## The command line
 
 ```sh
@@ -828,8 +837,8 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 
 ## Not yet
 
-- Studio: playing footage the webview can't (ProRes, MKV) through the engine, codecs and frame rates in Media, clip pictures and sound waves on the timeline, Cohere Transcribe on this computer,
-  and Studio on SSH hosts.
+- Studio: playing footage the webview can't (ProRes, MKV) through the engine, codecs and frame rates in Media, clip
+  pictures and sound waves on the timeline, and Cohere Transcribe on this computer.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.

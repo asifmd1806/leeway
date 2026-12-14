@@ -14,6 +14,7 @@
 //! * [`schedules`]: scheduled sessions: the schedules file, recurrences and permission sets.
 //! * [`scheduler`]: the loop that starts scheduled runs on time, in the app, `leeway serve` or `leeway scheduler run`.
 //! * [`review`]: the Dev workbench's review panel: branches and diffs of the session's repositories.
+//! * [`skill_copy`]: the person's own skills copied to the SSH hosts that run their chats.
 //! * [`reveal`]: open one of the session's folders in the file manager (desktop app only).
 
 pub mod backend;
@@ -37,6 +38,7 @@ pub mod scheduler;
 pub mod schedules;
 pub mod secrets;
 pub mod settings;
+pub mod skill_copy;
 pub mod terminals;
 pub mod web;
 pub mod workbenches;

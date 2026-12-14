@@ -1,7 +1,9 @@
 // Run with `npm test` (Node 22 strips the TypeScript types itself).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { panelShortcut, shortcutLabel } from "../src/lib/shortcuts.ts";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { keyLabel, panelShortcut, shortcutLabel, SHORTCUTS } from "../src/lib/shortcuts.ts";
 
 const press = (key, code, mods = {}) => ({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
 
@@ -36,4 +38,49 @@ test("labels follow each system", () => {
   assert.equal(shortcutLabel("files", true), "⇧⌘E");
   assert.equal(shortcutLabel("browser", true), "⇧⌘B");
   assert.equal(shortcutLabel("terminal", true), "⌃`");
+});
+
+test("a Mac writes every key with Mac symbols, in Apple's order", () => {
+  assert.equal(shortcutLabel("palette", true), "⌘K");
+  assert.equal(shortcutLabel("settings", true), "⌘,");
+  assert.equal(shortcutLabel("transcript", true), "⌘O");
+  assert.equal(shortcutLabel("sessions", true), "⌘B");
+  assert.equal(shortcutLabel("activity", true), "⌥⌘B");
+  assert.equal(shortcutLabel("save", true), "⌘S");
+  assert.equal(shortcutLabel("commentSave", true), "⌘↩");
+  assert.equal(keyLabel("Ctrl+Alt+Shift+Mod+X", true), "⌃⌥⇧⌘X");
+  for (const k of Object.keys(SHORTCUTS)) assert.doesNotMatch(shortcutLabel(k, true), /Ctrl|Alt|Shift|Cmd|\+/, k);
+});
+
+test("Windows and Linux write Ctrl, Alt and Shift in order", () => {
+  assert.equal(shortcutLabel("palette", false), "Ctrl+K");
+  assert.equal(shortcutLabel("settings", false), "Ctrl+,");
+  assert.equal(shortcutLabel("sessions", false), "Ctrl+B");
+  assert.equal(shortcutLabel("activity", false), "Ctrl+Alt+B");
+  assert.equal(shortcutLabel("commentSave", false), "Ctrl+Enter");
+  assert.equal(keyLabel("Mod+Shift+Alt+X", false), "Ctrl+Alt+Shift+X");
+  for (const k of Object.keys(SHORTCUTS)) assert.doesNotMatch(shortcutLabel(k, false), /[⌃⌥⇧⌘]/, k);
+});
+
+test("no screen writes a key by hand: every shown key comes from lib/shortcuts.ts", () => {
+  const src = new URL("../src/", import.meta.url).pathname;
+  const files = [];
+  const walk = (d) => {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(n) && !p.endsWith(join("lib", "shortcuts.ts"))) files.push(p);
+    }
+  };
+  walk(src);
+  const bad = [];
+  for (const f of files) {
+    readFileSync(f, "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        const code = line.replace(/\/\/.*$/, "").replace(/^\s*\*.*$/, "");
+        if (/Ctrl\+|Cmd\+|⌘|⌥|⌃|⇧/.test(code)) bad.push(`${f.slice(src.length)}:${i + 1}: ${line.trim()}`);
+      });
+  }
+  assert.deepEqual(bad, []);
 });

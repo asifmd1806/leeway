@@ -1,0 +1,283 @@
+{
+ "_about": "Skill search tuning set: skills like those people keep, queries with the skill that should answer them, and queries no skill fits. Used by tests/skill_search_tuning.rs.",
+ "skills": [
+  {
+   "name": "pdf",
+   "description": "Extract text and tables from PDF files, fill PDF forms, merge and split PDFs."
+  },
+  {
+   "name": "docx",
+   "description": "Create, read and edit Word documents (.docx), including tracked changes and comments."
+  },
+  {
+   "name": "xlsx",
+   "description": "Open, clean, chart and build Excel spreadsheets with formulas."
+  },
+  {
+   "name": "pptx",
+   "description": "Create and edit PowerPoint slide decks (.pptx)."
+  },
+  {
+   "name": "frontend-design",
+   "description": "Build polished web pages and React components with a distinctive visual style."
+  },
+  {
+   "name": "webapp-testing",
+   "description": "Test a local web app in a headless browser: click through pages, take screenshots, read console errors."
+  },
+  {
+   "name": "mcp-builder",
+   "description": "Build an MCP server that exposes a service's API as tools for an agent."
+  },
+  {
+   "name": "skill-creator",
+   "description": "Create a new skill or improve an existing one, and measure how well it works."
+  },
+  {
+   "name": "brand-guidelines",
+   "description": "Apply the company's colours, fonts and logo rules to documents and pages."
+  },
+  {
+   "name": "internal-comms",
+   "description": "Write internal communications: status updates, newsletters, incident summaries for leadership."
+  },
+  {
+   "name": "release-notes",
+   "description": "Write release notes from the commits and merged pull requests since the last tag."
+  },
+  {
+   "name": "commit-message",
+   "description": "Write a clear commit message for the staged changes in the team's format."
+  },
+  {
+   "name": "code-review",
+   "description": "Review a pull request for bugs, missing tests and style problems, and leave comments."
+  },
+  {
+   "name": "write-tests",
+   "description": "Write unit tests for a function or module and run them until they pass."
+  },
+  {
+   "name": "db-migration",
+   "description": "Write and check a database schema migration, with a rollback."
+  },
+  {
+   "name": "terraform-plan",
+   "description": "Plan and apply Terraform changes to cloud infrastructure safely."
+  },
+  {
+   "name": "k8s-debug",
+   "description": "Find why a Kubernetes pod is crashing or not ready: events, logs, resource limits."
+  },
+  {
+   "name": "incident-postmortem",
+   "description": "Write a blameless postmortem after a production incident: timeline, cause, actions."
+  },
+  {
+   "name": "api-docs",
+   "description": "Document a REST API's endpoints, parameters and responses in OpenAPI."
+  },
+  {
+   "name": "sql-analysis",
+   "description": "Answer a business question by writing and running SQL against the warehouse."
+  },
+  {
+   "name": "dependency-upgrade",
+   "description": "Upgrade a project's dependencies, read the changelogs and fix what breaks."
+  },
+  {
+   "name": "accessibility-audit",
+   "description": "Check a web page for accessibility problems: contrast, labels, keyboard use."
+  },
+  {
+   "name": "find-papers",
+   "description": "Find the papers that matter for a question with alphaXiv, read the best few, and report what each says with its arXiv id."
+  },
+  {
+   "name": "assessment",
+   "description": "What an assessment and its findings need to include in a security engagement; read it before writing either."
+  },
+  {
+   "name": "engagement",
+   "description": "Work within a security engagement's targets, scope and rules of engagement; read them before touching any target."
+  },
+  {
+   "name": "report",
+   "description": "What a security report needs to include; read it before writing or changing one."
+  },
+  {
+   "name": "vulnerabilities",
+   "description": "What a vulnerability database entry needs to include, and how to use the database during an assessment; read it before looking up or adding entries."
+  },
+  {
+   "name": "protein-fold",
+   "description": "Predict a protein's structure from its sequence and compare it with known structures."
+  },
+  {
+   "name": "translate-ui",
+   "description": "Translate the app's interface strings into another language and keep placeholders intact."
+  },
+  {
+   "name": "meeting-notes",
+   "description": "Turn a meeting transcript into notes with decisions and action items."
+  }
+ ],
+ "queries": [
+  {
+   "query": "merge two pdf files",
+   "skill": "pdf"
+  },
+  {
+   "query": "fill in a pdf form",
+   "skill": "pdf"
+  },
+  {
+   "query": "edit a word document",
+   "skill": "docx"
+  },
+  {
+   "query": "make a chart from spreadsheet data",
+   "skill": "xlsx"
+  },
+  {
+   "query": "build a slide deck for the board",
+   "skill": "pptx"
+  },
+  {
+   "query": "design a landing page",
+   "skill": "frontend-design"
+  },
+  {
+   "query": "take screenshots of my web app in a browser",
+   "skill": "webapp-testing"
+  },
+  {
+   "query": "write an mcp server for our api",
+   "skill": "mcp-builder"
+  },
+  {
+   "query": "make a new skill",
+   "skill": "skill-creator"
+  },
+  {
+   "query": "use our brand colours",
+   "skill": "brand-guidelines"
+  },
+  {
+   "query": "write a status update for leadership",
+   "skill": "internal-comms"
+  },
+  {
+   "query": "draft the changelog for the new version",
+   "skill": "release-notes"
+  },
+  {
+   "query": "write a commit message",
+   "skill": "commit-message"
+  },
+  {
+   "query": "review this pull request",
+   "skill": "code-review"
+  },
+  {
+   "query": "add unit tests",
+   "skill": "write-tests"
+  },
+  {
+   "query": "change the database schema",
+   "skill": "db-migration"
+  },
+  {
+   "query": "apply terraform changes",
+   "skill": "terraform-plan"
+  },
+  {
+   "query": "pod keeps crashing",
+   "skill": "k8s-debug"
+  },
+  {
+   "query": "write up what went wrong in the outage",
+   "skill": "incident-postmortem"
+  },
+  {
+   "query": "document the rest endpoints",
+   "skill": "api-docs"
+  },
+  {
+   "query": "query the warehouse for monthly revenue",
+   "skill": "sql-analysis"
+  },
+  {
+   "query": "upgrade dependencies",
+   "skill": "dependency-upgrade"
+  },
+  {
+   "query": "check the page for screen reader problems",
+   "skill": "accessibility-audit"
+  },
+  {
+   "query": "find research papers on diffusion models",
+   "skill": "find-papers"
+  },
+  {
+   "query": "write findings for the security assessment",
+   "skill": "assessment"
+  },
+  {
+   "query": "what is in scope for this pentest",
+   "skill": "engagement"
+  },
+  {
+   "query": "write the security report",
+   "skill": "report"
+  },
+  {
+   "query": "look up a CVE",
+   "skill": "vulnerabilities"
+  },
+  {
+   "query": "predict the structure of this protein sequence",
+   "skill": "protein-fold"
+  },
+  {
+   "query": "translate the app into french",
+   "skill": "translate-ui"
+  },
+  {
+   "query": "summarise the meeting transcript into action items",
+   "skill": "meeting-notes"
+  },
+  {
+   "query": "bump npm packages to latest",
+   "skill": "dependency-upgrade"
+  },
+  {
+   "query": "fix flaky kubernetes deployment",
+   "skill": "k8s-debug"
+  },
+  {
+   "query": "book a flight to Lisbon"
+  },
+  {
+   "query": "order a pizza"
+  },
+  {
+   "query": "what's the weather tomorrow"
+  },
+  {
+   "query": "play some jazz"
+  },
+  {
+   "query": "call my mom"
+  },
+  {
+   "query": "buy a birthday present"
+  },
+  {
+   "query": "set an alarm for 7"
+  },
+  {
+   "query": "recipe for banana bread"
+  }
+ ]
+}

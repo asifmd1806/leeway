@@ -351,3 +351,18 @@ description: How to write release notes for this repository. Use when asked for 
 When two directories have a skill with the same name, the later one in the list above wins. A skill whose front
 matter has `disable-model-invocation: true` is kept but not offered to the model. `leeway skills` shows what a
 session here would see. Plugins can add skills from other places with a [skill source](extending.md#skill-source).
+
+### Finding a skill
+
+A session with at least one skill the model may use gets a `find_skills` tool, the skills counterpart of
+[`search_tools`](#finding-a-tool): the model gives the task in a few words and gets every skill that fits, best first
+(up to 10 unless it asks for more), each with where it comes from (your skills, the project, a plugin or the
+workbench), a match score, its description and its `SKILL.md`, or "No skill found". It reads the skills again on each
+call, so a skill added during a session is found. Skills hidden with `disable-model-invocation` are never returned.
+The skills are still listed in the first message as above, as every tool still is when `search_tools` is there.
+
+Skills are ranked exactly as tools are: the same model, the same 0.7 meaning plus 0.3 words score, and the same
+`tool_search_threshold` and `tool_search_model` settings. On the set in
+`crates/leeway-mcp/tests/skill_search_tuning.rs` (30 skills), 27 of 33 everyday requests found their skill at the
+default 0.4 (26 of them ranked first), and none of 8 requests that no skill fits returned one.
+`leeway skills search WORDS` searches from the command line (see [CLI](cli.md)).

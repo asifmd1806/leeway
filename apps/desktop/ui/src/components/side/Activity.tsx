@@ -6,6 +6,8 @@ import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Reveal } from "@/components/ui/reveal";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { shortcutLabel } from "@/lib/shortcuts";
+import { IS_MAC } from "@/lib/transport";
 import { ago, baseName, parentDir, pct, tokens, when } from "@/lib/format";
 import type { Activity as Report, Piece } from "@/lib/types";
 import { closeActivity, useApp } from "@/store/app";
@@ -13,7 +15,6 @@ import { usePanelWidth } from "@/store/panelWidth";
 import { Button } from "@/components/ui/button";
 import { FileDialog, type OpenFile } from "./FileDialog";
 
-const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 // The activity drawer, which slides over the chat from the session's Activity button: how the context is spent, the
 // session's id and folders, its source folders, the instruction files sent (AGENTS.md), and the memory files with
@@ -80,7 +81,7 @@ export function ActivityDrawer() {
               <ActivityIcon className="size-3.5 text-text-2" />
               <h2 className="m-0 text-[13px] font-semibold">Activity</h2>
               <span className="flex-1" />
-              <Tip label={`Hide the activity (${mod}Alt+B or Esc)`}>
+              <Tip label={`Hide the activity (${shortcutLabel("activity", IS_MAC)} or Esc)`}>
                 <Button variant="ghost" size="icon" aria-label="Hide the activity" onClick={closeActivity}>
                   <X />
                 </Button>

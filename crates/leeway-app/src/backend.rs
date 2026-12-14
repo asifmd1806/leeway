@@ -140,6 +140,8 @@ pub struct ProviderInfo {
     pub key: &'static str,
     /// The address it sends requests to, when it has a fixed one.
     pub api_base: Option<String>,
+    /// Where its model list is asked for, when the person set an address of its own (config.json's `models_url`).
+    pub models_url: Option<String>,
     /// Whether its API can list its models (Settings > Providers fetches them).
     pub lists_models: bool,
     /// Added in config.json's `providers`.
@@ -782,15 +784,41 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
     plugins.sort();
     plugins.dedup();
     cfg.plugins = plugins;
-    if s.provider.is_some() && s.model.is_none() {
+    let picked = s.provider.is_some() || home_layer.get("provider").is_some();
+    if !picked {
+        // Nobody picked a provider: Leeway's own default stands only when it can be used. Otherwise new sessions
+        // start with a provider the person added, so Settings never offers one they don't have.
         let probe = registry(&cfg, workdir, Use::Probe)?;
-        if let Some(m) = probe.provider_factory(&cfg.provider).and_then(|f| f.default_model().map(str::to_string)) {
+        let entries = catalog::provider_entries(&cfg);
+        let added = |n: &str| {
+            entries.iter().any(|e| e.name == n) && cfg.providers.get(n).and_then(|v| v.get("hidden")).and_then(Value::as_bool) != Some(true)
+        };
+        let key_env = probe.provider_meta(&cfg.provider).and_then(|m| m.key_env);
+        let ready = added(&cfg.provider) || key_env.is_some_and(|k| leeway_providers::http::api_key(&k).is_some());
+        if !ready {
+            let mut names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).filter(|n| added(n) && probe.provider_factory(n).is_some()).collect();
+            names.sort();
+            if let Some(n) = names.first() {
+                cfg.provider = n.to_string();
+                cfg.model = first_model(&probe, &entries, n).unwrap_or_default();
+            }
+        }
+    } else if s.provider.is_some() && s.model.is_none() {
+        let probe = registry(&cfg, workdir, Use::Probe)?;
+        if let Some(m) = first_model(&probe, &catalog::provider_entries(&cfg), &cfg.provider) {
             if home_layer.get("provider") != Some(&Value::String(cfg.provider.clone())) || home_layer.get("model").is_none() {
                 cfg.model = m;
             }
         }
     }
     Ok(cfg)
+}
+
+/// The model a provider starts with when none is named: its own default, else the first one ticked for the picker.
+fn first_model(probe: &Registry, entries: &[catalog::ProviderEntry], provider: &str) -> Option<String> {
+    probe.provider_factory(provider).and_then(|f| f.default_model().map(str::to_string)).or_else(|| {
+        entries.iter().find(|e| e.name == provider).and_then(|e| e.picker.as_ref()).and_then(|p| p.first().cloned())
+    })
 }
 
 /// Bytes as base64, for the window (a PDF for its viewer).
@@ -920,6 +948,7 @@ impl Backend {
                     listed,
                     discover,
                     headers: entry.map(|e| e.headers.clone()).unwrap_or_default(),
+                    models_url: entry.and_then(|e| e.models_url.clone()),
                     picker: entry.and_then(|e| e.picker.clone()),
                     own_models: entry
                         .map(|e| {
@@ -2907,6 +2936,11 @@ impl Backend {
             }
         }
         let mut entry = edit.entry.clone();
+        if let Some(u) = entry.get("models_url").and_then(Value::as_str).map(str::trim).filter(|u| !u.is_empty()) {
+            if !(u.starts_with("http://") || u.starts_with("https://")) || u.contains(char::is_whitespace) {
+                return Err("The models URL must be a whole address, starting with http:// or https://.".into());
+            }
+        }
         if builtin(&name) {
             // A built-in keeps its own API.
             entry.remove("type");

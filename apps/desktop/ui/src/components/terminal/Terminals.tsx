@@ -1,8 +1,9 @@
+import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import type { TerminalInfo } from "@/lib/types";
 import { TermView } from "./TermView";
 
-export const TERMINAL_KEY = IS_MAC ? "⌃`" : "Ctrl+`";
+export const TERMINAL_KEY = shortcutLabel("terminal", IS_MAC);
 
 // The terminals in the side panel, each in a tab of its own (every session's Terminal view opens them). All
 // of them stay mounted while the panel shows, the ones in other tabs hidden, so each keeps its screen and scrollback;

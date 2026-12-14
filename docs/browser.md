@@ -2,7 +2,8 @@
 
 In a project's chat, the agent and you can use a web browser. Pages open in Leeway's own Chrome, run without a window,
 and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
-panel's right edge. The agent's browser tools open tabs too, and those join the panel's bar. Chats with no project have
+panel's right edge. Ctrl+Shift+B (Cmd+Shift+B on a Mac) shows the last browser tab, or opens one when there is none, and
+pressed on a browser tab hides the panel. The agent's browser tools open tabs too, and those join the panel's bar. Chats with no project have
 no browser for now.
 
 The tab has back, forward, reload and an address bar. Your clicks, scrolling, typing and paste go to the page. Tabs

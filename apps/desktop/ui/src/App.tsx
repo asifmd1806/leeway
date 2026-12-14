@@ -22,7 +22,9 @@ import { TipProvider } from "@/components/ui/tip";
 import { useMotionReduced } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { cycleDetail, openSettings, toggleActivity, toggleSidebar, useApp } from "@/store/app";
-import { toggleTerminalTab } from "@/store/workbench";
+import { panelShortcut } from "@/lib/shortcuts";
+import { IS_MAC } from "@/lib/transport";
+import { toggleBrowserTab, toggleFilesTab, toggleTerminalTab } from "@/store/workbench";
 
 // Panels and drawers slide in this long, easing out (the same curve as the CSS animations in index.css). With Reduce
 // motion they move in no time at all.
@@ -111,21 +113,25 @@ export function App() {
 }
 
 // The window's keys: Ctrl+K commands, Ctrl+, settings, Ctrl+O transcript view, Ctrl+B sessions, Ctrl+Alt+B the
-// activity panel (Cmd on a Mac), Ctrl+` the session's terminals. In a terminal only Ctrl+` is the window's: the rest go to the
-// shell.
+// activity panel (Cmd on a Mac), and the side panel's views as editors have them (lib/shortcuts.ts): Ctrl+` the
+// session's terminals, Ctrl+Shift+E its files, Ctrl+Shift+B its browser. In a terminal only the side panel's keys are
+// the window's: the rest go to the shell.
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const s = useApp.getState();
-      if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "Backquote") {
+      const dialog = !!(s.settings || s.projectDialog || s.sectionDialog || s.confirm || useProjectSettings.getState().id);
+      const view = panelShortcut(e, IS_MAC);
+      if (view === "terminal" || (view && !dialog)) {
         e.preventDefault();
-        toggleTerminalTab();
+        if (view === "terminal") toggleTerminalTab();
+        else if (view === "files") toggleFilesTab();
+        else toggleBrowserTab();
         return;
       }
       if (e.target instanceof Element && e.target.closest(".xterm")) return;
-      const dialog = !!(s.settings || s.projectDialog || s.sectionDialog || s.confirm || useProjectSettings.getState().id);
       const key = e.key.toLowerCase();
       if (!e.shiftKey && !e.altKey && key === "k") {
         e.preventDefault();

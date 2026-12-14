@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
 import { onAppearance } from "@/lib/appearance";
+import { panelShortcut } from "@/lib/shortcuts";
 import { invoke, IS_MAC, IS_WINDOWS } from "@/lib/transport";
 import type { TerminalInfo } from "@/lib/types";
 import { attach, decode, resize, sendKeys, type Chunk } from "@/store/terminal";
@@ -61,12 +62,13 @@ export function TermView({ t, visible }: { t: TerminalInfo; visible: boolean }) 
       })
       .finally(() => queue.splice(0).forEach(write));
 
-    // Ctrl+` belongs to the window (show or hide the drawer). Copying is each system's own: Cmd+C on a Mac (the
+    // The side panel's keys belong to the window (lib/shortcuts.ts: Ctrl+` terminals, Ctrl+Shift+E files,
+    // Ctrl+Shift+B browser). Copying is each system's own: Cmd+C on a Mac (the
     // browser's), Ctrl+Shift+C on Windows and Linux, and on Windows also Ctrl+C while text is selected, as in Windows
     // Terminal (without a selection it stops the running program).
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
-      if ((e.ctrlKey || e.metaKey) && e.code === "Backquote") return false;
+      if (((e.ctrlKey || e.metaKey) && e.code === "Backquote") || panelShortcut(e, IS_MAC)) return false;
       const copy = !IS_MAC && e.ctrlKey && e.code === "KeyC" && (e.shiftKey || (IS_WINDOWS && term.hasSelection()));
       if (copy) {
         const sel = term.getSelection();

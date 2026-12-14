@@ -9,6 +9,8 @@ import { CopyButton, OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { Reveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/cn";
+import { shortcutLabel } from "@/lib/shortcuts";
+import { IS_MAC } from "@/lib/transport";
 import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { mediaKind } from "@/lib/media";
@@ -329,6 +331,11 @@ function NewViewMenu({ kinds }: { kinds: ViewKind[] }) {
   );
 }
 
+// A view's tip with its key, for the views that have one: "Files (Ctrl+Shift+E)".
+function keyed(tip: string, view: string): string {
+  return view === "files" || view === "browser" || view === "terminal" ? `${tip} (${shortcutLabel(view, IS_MAC)})` : tip;
+}
+
 // The strip of icons down the panel's right edge: one per view, each opening its tab (or showing it when it is
 // open). The terminal icon shows the last terminal, or opens one.
 function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null }) {
@@ -342,7 +349,7 @@ function ViewStrip({ kinds, active }: { kinds: ViewKind[]; active: Tab | null })
         return (
           <div key={k.id} className="contents">
             {newBench && <div aria-hidden className="my-1 w-5 shrink-0 border-t border-border" />}
-            <Tip label={viewTip(k, label)} side="left">
+            <Tip label={keyed(viewTip(k, label), k.view)} side="left">
               <Button
                 variant="ghost"
                 size="icon"

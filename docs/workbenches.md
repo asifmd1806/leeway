@@ -286,7 +286,8 @@ double-click resets it. When there are several structures, a menu picks one.
 
 Not a view a workbench names: every session's side panel has it, with or without a workbench. The session's folders
 as a tree, the file browser. Each file it opens gets a tab of its own with an editor, and as many files as you like
-can be open. The app reads and saves the files itself. The folders are the session's working folder and source folders (a project's folders, when the session has
+can be open. Ctrl+Shift+E (Cmd+Shift+E on a Mac) shows Files from anywhere in the session, and pressed on Files hides
+the panel. The app reads and saves the files itself. The folders are the session's working folder and source folders (a project's folders, when the session has
 a project). Paths never leave those folders, links included.
 
 - **Tree**: folders open as you click them; **Go to file** finds files by name across the folders (it skips big

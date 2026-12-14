@@ -199,7 +199,12 @@ that name in place: its models, and any of `label`, `api_base`, `api_key_env`, `
 (for example, to send OpenRouter's requests through a company proxy). `models` is an object keyed by model id (or a list of ids) with any of `name`, `description`,
 `context_window`, `max_output_tokens`, `reasoning`, `tools`, `vision`, and the price as `pricing_per_million`
 (US dollars per million tokens: `input`, `output`, `cached_input`, `cache_write`) or `pricing_per_token`.
-`"list_models": false` stops Leeway asking the provider's API for its list.
+`"list_models": false` stops Leeway asking the provider's API for its list. `models_url` is the whole address the
+list is asked for when it isn't `api_base` + `/models` (for an OpenAI- or Anthropic-style API; Settings > Providers
+calls it Models URL).
+
+When neither the app's settings nor `config.json` pick a provider, and Leeway's own default (OpenAI) has no key, new
+sessions start with the first provider added here, on its default model or the first one in its `picker`.
 
 `headers` are sent with every request to the provider, the model list included. A value of `$NAME`, or `${NAME}`
 inside a value, is read from the key saved in the app under NAME, else the environment variable NAME; a header whose

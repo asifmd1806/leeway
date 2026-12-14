@@ -1767,7 +1767,7 @@ impl Backend {
 
     /// What the open session has spent and where it stands against the spend limits in force now (see
     /// [`leeway_core::spend`]), for the header after the limits change. During a turn the window hears each update as
-    /// a `spend` event; this reads the meter saved with the session, so it can lag a turn's last calls.
+    /// a `spend` event; this reads the meter saved with the session, so it can lag a turn's last calls. Threads count, as they do against the limit.
     pub fn session_spend(&self) -> Res<leeway_core::spend::SpendReport> {
         if let Some(r) = self.open_host_call("session_spend", json!({})) {
             return on_host::typed(r);
@@ -1778,8 +1778,7 @@ impl Backend {
         };
         let meter = id
             .and_then(|id| Session::find_exact(&Session::root(), &id))
-            .and_then(|s| s.load_meta().ok())
-            .map(|m| m.meter)
+            .and_then(|s| s.load_meta().ok().map(|m| leeway_core::agent::family_meter(&s.dir, &m)))
             .unwrap_or_default();
         Ok(SpendBook::default_book().report(&meter))
     }

@@ -5,13 +5,15 @@ import { cn } from "@/lib/cn";
 import type { ModelSpend, SpendReport } from "@/lib/types";
 import { openSettings, useApp } from "@/store/app";
 
-// What the open session has cost, in the session's bar, while the spend limit is on (Settings › Session). With a
-// limit it reads "$0.42 / $5.00" over a thin bar; near the limit it says so, and at it it turns solid. A click opens
-// what the money went on, by model, and where the figures come from.
+// What the open session has cost (its threads and subagents included), in the session's bar. It reads "$0.42", and
+// with the spend limit on (Settings › Session) "$0.42 / $5.00" over a thin bar; near the limit it says so, and at it
+// it turns solid. Nothing shows while the session has cost nothing and no limit is on (a new session, or a sign-in
+// such as ChatGPT's that costs nothing). A click opens what the money went on, by model, and where the figures come
+// from.
 export function SpendMeter() {
   const spend = useApp((s) => s.spend);
-  if (!spend?.enabled) return null;
-  const cap = spend.session_cap ?? null;
+  if (!spend || (!spend.enabled && !(spend.session_usd > 0))) return null;
+  const cap = spend.enabled ? (spend.session_cap ?? null) : null;
   const reached = spend.reached;
   const share = cap ? Math.min(1, spend.session_usd / cap) : null;
   const label = cap ? `${usd(spend.session_usd)} / ${usd(cap)}` : usd(spend.session_usd);
@@ -59,7 +61,7 @@ const PARTS: [string, string][] = [
 ];
 
 function Details({ spend }: { spend: SpendReport }) {
-  const cap = spend.session_cap ?? null;
+  const cap = spend.enabled ? (spend.session_cap ?? null) : null;
   const models = spend.models || [];
   const estimated = Math.max(0, spend.session_usd - spend.reported_usd);
   return (
@@ -84,7 +86,7 @@ function Details({ spend }: { spend: SpendReport }) {
           ` ${spend.unpriced_calls} ${spend.unpriced_calls === 1 ? "call" : "calls"} went to a model with no known price and ${spend.unpriced_calls === 1 ? "isn't" : "aren't"} counted.`}
       </p>
       <Button size="sm" className="self-start" onClick={() => void openSettings("session")}>
-        Change limit
+        {spend.enabled ? "Change limit" : "Set a limit"}
       </Button>
     </div>
   );

@@ -23,7 +23,7 @@ pub const DEFAULT_WARN_PERCENT: u8 = 80;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Limits {
-    /// Off: no cap applies and displays show no cost.
+    /// Off: no cap applies (the session bar still shows what the session has cost).
     pub enabled: bool,
     /// Most one session may spend, in USD, subagents and suggestions included.
     pub session_usd: Option<f64>,

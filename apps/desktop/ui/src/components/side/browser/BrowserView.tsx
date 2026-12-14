@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { panelShortcut } from "@/lib/shortcuts";
+import { IS_MAC } from "@/lib/transport";
 import type { BrowserTab } from "@/lib/types";
 import { openSettings } from "@/store/app";
 import { answerDialog, attachFrames, browserControl, browserGo, browserInput, browserWindow, downloadChrome, hideBrowser, showBrowser, useBrowser, type Frame } from "@/store/browser";
@@ -254,6 +256,8 @@ function Page({ tab }: { tab: BrowserTab }) {
     const k = e.key.toLowerCase();
     // Paste comes as the paste event, with the clipboard's text.
     if ((e.ctrlKey || e.metaKey) && k === "v") return;
+    // The side panel's keys are the window's, not the page's.
+    if (panelShortcut(e, IS_MAC)) return;
     e.preventDefault();
     const base = { modifiers: mods(e), key: e.key, code: e.code, windowsVirtualKeyCode: e.keyCode, nativeVirtualKeyCode: e.keyCode, autoRepeat: e.repeat };
     const command = (e.ctrlKey || e.metaKey) && !e.altKey ? COMMANDS[k] : undefined;
@@ -283,7 +287,7 @@ function Page({ tab }: { tab: BrowserTab }) {
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={onKeyDown}
       onKeyUp={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") return;
+        if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") || panelShortcut(e, IS_MAC)) return;
         e.preventDefault();
         browserInput(id, "key", { type: "keyUp", modifiers: mods(e), key: e.key, code: e.code, windowsVirtualKeyCode: e.keyCode, nativeVirtualKeyCode: e.keyCode });
       }}

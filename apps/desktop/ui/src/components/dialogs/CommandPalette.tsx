@@ -14,6 +14,8 @@ import {
   GitFork,
   Folder,
   FolderKanban,
+  FolderTree,
+  Globe,
   Gauge,
   MessageSquare,
   Moon,
@@ -53,7 +55,10 @@ import {
   useApp,
   type SettingsPane,
 } from "@/store/app";
-import { hasTerminals, openTerminalTab, toggleTerminalTab, useWb } from "@/store/workbench";
+import { shortcutLabel } from "@/lib/shortcuts";
+import { IS_MAC } from "@/lib/transport";
+import { useBrowser } from "@/store/browser";
+import { hasTerminals, openTerminalTab, toggleBrowserTab, toggleFilesTab, toggleTerminalTab, useWb } from "@/store/workbench";
 
 // Ctrl/Cmd+K: everything the window can do, and every recent session, project and bookmark, by typing.
 
@@ -96,6 +101,7 @@ function Item({ value, icon, onSelect, hint, children, keywords }: { value: stri
 function Palette({ close }: { close: () => void }) {
   const s = useApp();
   const terminals = useWb(hasTerminals);
+  const browser = useBrowser((b) => !!b.owner);
   const run = (fn: () => unknown) => () => {
     close();
     void fn();
@@ -155,7 +161,15 @@ function Palette({ close }: { close: () => void }) {
           )}
           {s.worker && terminals && (
             <>
-              <Item value="Show or hide the terminals" icon={<SquareTerminal />} onSelect={run(toggleTerminalTab)} hint="Ctrl+`">
+              <Item value="Show or hide the files" icon={<FolderTree />} onSelect={run(toggleFilesTab)} hint={shortcutLabel("files", IS_MAC)}>
+                Show or hide the files
+              </Item>
+              {browser && (
+                <Item value="Show or hide the browser" icon={<Globe />} onSelect={run(toggleBrowserTab)} hint={shortcutLabel("browser", IS_MAC)}>
+                  Show or hide the browser
+                </Item>
+              )}
+              <Item value="Show or hide the terminals" icon={<SquareTerminal />} onSelect={run(toggleTerminalTab)} hint={shortcutLabel("terminal", IS_MAC)}>
                 Show or hide the terminals
               </Item>
               <Item value="New terminal" icon={<SquareTerminal />} onSelect={run(() => openTerminalTab(true))}>

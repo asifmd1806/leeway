@@ -305,7 +305,10 @@ The side panel button at the right of the title bar shows or hides the side pane
 session has one. The panel shows views as tabs in its bar. Open one with **+** in the bar or the strip of icons down
 the panel's right edge: first the app's **Files** (the session's folders, with a preview or an editor for each file)
 and **Terminal**, then after a line the views of the session's workbench, such as Dev's Changes or Research's
-Library, Experiments and Papers. The maximise button in the panel's bar hides the chat so the panel fills the window. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
+Library, Experiments and Papers. The keys editors use open the app's views from anywhere in the session, and pressed
+again on the view hide the panel: Ctrl+Shift+E **Files**, Ctrl+Shift+B **Browser** (in a project's chat), and Ctrl+\`
+**Terminal** (Cmd+Shift+E and Cmd+Shift+B on a Mac; the terminal key is ⌃\` there too). The strip's tips and Ctrl+K show
+them. The maximise button in the panel's bar hides the chat so the panel fills the window. Each file opened from Files, each file diff opened from Git and each terminal gets a tab of its
 own (see [The side panel](workbenches.md#the-side-panel)). Panels refresh when the panel opens, after each tool call
 and when a turn ends. Installing a workbench while a new, empty session in a project that picks it is open restarts
 that session so the workbench shows at once; sessions with messages keep what they started with.
@@ -447,7 +450,8 @@ anywhere in the session, with a first shell when there is none, and pressed on a
 - **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
   is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
   recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB).
-- **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only Ctrl+\` stays the window's. On
+- **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only the side panel's keys (Ctrl+\`, Ctrl+Shift+E,
+  Ctrl+Shift+B) stay the window's. On
   Windows and Linux, Ctrl+Shift+C copies the selection, and on Windows Ctrl+C does too while text is selected (as in
   Windows Terminal; with nothing selected it stops the program); pasting is the usual Ctrl+V (Cmd+V on a Mac).
 - **Looks:** like the computer's own terminal app, on the window's light or dark background. See

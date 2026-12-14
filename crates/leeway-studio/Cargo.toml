@@ -1,0 +1,78 @@
+[package]
+name = "leeway-studio"
+description = "The video engine of Leeway's Studio workbench, built on Cutlass's code in vendor/cutlass"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+# The GPU device Studio draws effects on, opened as Cutlass's renderer opens its own.
+wgpu = "30.0.1"
+pollster = "1.0"
+cutlass-agent = { path = "../../vendor/cutlass/crates/agent", features = ["script"] }
+cutlass-ai = { path = "../../vendor/cutlass/crates/ai" }
+cutlass-captions = { path = "../../vendor/cutlass/crates/captions" }
+cutlass-codec = { path = "../../vendor/cutlass/crates/codec" }
+cutlass-container = { path = "../../vendor/cutlass/crates/container" }
+cutlass-decode = { path = "../../vendor/cutlass/crates/decode" }
+cutlass-editor = { path = "../../vendor/cutlass/crates/editor" }
+cutlass-encode = { path = "../../vendor/cutlass/crates/encode" }
+cutlass-eval = { path = "../../vendor/cutlass/crates/eval" }
+cutlass-export = { path = "../../vendor/cutlass/crates/export" }
+cutlass-fonts = { path = "../../vendor/cutlass/crates/fonts" }
+cutlass-licenses = { path = "../../vendor/cutlass/crates/licenses" }
+cutlass-model = { path = "../../vendor/cutlass/crates/model" }
+cutlass-playback = { path = "../../vendor/cutlass/crates/playback" }
+cutlass-probe = { path = "../../vendor/cutlass/crates/probe" }
+cutlass-render = { path = "../../vendor/cutlass/crates/render" }
+cutlass-renderer-software = { path = "../../vendor/cutlass/crates/renderer-software" }
+cutlass-session = { path = "../../vendor/cutlass/crates/session" }
+cutlass-settings = { path = "../../vendor/cutlass/crates/settings" }
+cutlass-speech = { path = "../../vendor/cutlass/crates/speech" }
+cutlass-store = { path = "../../vendor/cutlass/crates/store" }
+cutlass-transcription = { path = "../../vendor/cutlass/crates/transcription" }
+cutlass-vision = { path = "../../vendor/cutlass/crates/vision" }
+cutlass-voice = { path = "../../vendor/cutlass/crates/voice" }
+
+# Every codec and container, so Studio reads and writes every format Cutlass does.
+cutlass-aac = { path = "../../vendor/cutlass/crates/codecs/aac" }
+cutlass-ac3 = { path = "../../vendor/cutlass/crates/codecs/ac3" }
+cutlass-alac = { path = "../../vendor/cutlass/crates/codecs/alac" }
+cutlass-av1 = { path = "../../vendor/cutlass/crates/codecs/av1" }
+cutlass-flac = { path = "../../vendor/cutlass/crates/codecs/flac" }
+cutlass-gif = { path = "../../vendor/cutlass/crates/codecs/gif" }
+cutlass-h264-kernels = { path = "../../vendor/cutlass/crates/codecs/h264-kernels" }
+cutlass-h264 = { path = "../../vendor/cutlass/crates/codecs/h264" }
+cutlass-hevc = { path = "../../vendor/cutlass/crates/codecs/hevc" }
+cutlass-jpeg = { path = "../../vendor/cutlass/crates/codecs/jpeg" }
+cutlass-mjpeg = { path = "../../vendor/cutlass/crates/codecs/mjpeg" }
+cutlass-mp3 = { path = "../../vendor/cutlass/crates/codecs/mp3" }
+cutlass-mpeg2 = { path = "../../vendor/cutlass/crates/codecs/mpeg2" }
+cutlass-mpeg4 = { path = "../../vendor/cutlass/crates/codecs/mpeg4" }
+cutlass-opus = { path = "../../vendor/cutlass/crates/codecs/opus" }
+cutlass-pcm = { path = "../../vendor/cutlass/crates/codecs/pcm" }
+cutlass-png = { path = "../../vendor/cutlass/crates/codecs/png" }
+cutlass-prores = { path = "../../vendor/cutlass/crates/codecs/prores" }
+cutlass-vorbis = { path = "../../vendor/cutlass/crates/codecs/vorbis" }
+cutlass-vp8 = { path = "../../vendor/cutlass/crates/codecs/vp8" }
+cutlass-vp9 = { path = "../../vendor/cutlass/crates/codecs/vp9" }
+cutlass-webp = { path = "../../vendor/cutlass/crates/codecs/webp" }
+cutlass-adts = { path = "../../vendor/cutlass/crates/containers/adts" }
+cutlass-aiff = { path = "../../vendor/cutlass/crates/containers/aiff" }
+cutlass-avi = { path = "../../vendor/cutlass/crates/containers/avi" }
+cutlass-caf = { path = "../../vendor/cutlass/crates/containers/caf" }
+cutlass-flac-container = { path = "../../vendor/cutlass/crates/containers/flac" }
+cutlass-isobmff = { path = "../../vendor/cutlass/crates/containers/isobmff" }
+cutlass-matroska = { path = "../../vendor/cutlass/crates/containers/matroska" }
+cutlass-mp3-container = { path = "../../vendor/cutlass/crates/containers/mp3" }
+cutlass-mpegts = { path = "../../vendor/cutlass/crates/containers/mpegts" }
+cutlass-ogg = { path = "../../vendor/cutlass/crates/containers/ogg" }
+cutlass-riff = { path = "../../vendor/cutlass/crates/containers/riff" }
+cutlass-still = { path = "../../vendor/cutlass/crates/containers/still" }
+serde.workspace = true
+image = { version = "0.25.10", default-features = false }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

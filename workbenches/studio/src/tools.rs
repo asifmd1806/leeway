@@ -1,0 +1,499 @@
+//! The tools the agent gets in a Studio project. Each runs one of Cutlass's agent tools on an edit in the project's
+//! `edits/` folder through [`leeway_studio`], which saves the edit after every change.
+
+use leeway_core::tool::{Tool, ToolContext, ToolSpec};
+use leeway_studio::{edit, Answer, Options};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub fn all() -> Vec<Arc<dyn Tool>> {
+    vec![
+        Arc::new(EditNew),
+        Arc::new(EditList),
+        Arc::new(DraftQuery),
+        Arc::new(DraftApply),
+        Arc::new(History { redo: false }),
+        Arc::new(History { redo: true }),
+        Arc::new(Look),
+        Arc::new(MediaProbe),
+        Arc::new(CatalogSearch),
+        Arc::new(AudioNormalize),
+        Arc::new(Export),
+        Arc::new(MixLoudness),
+    ]
+}
+
+fn edit_param() -> Value {
+    json!({"type": "string", "description": "The edit's name, from studio_edit_list. Leave it out when the project has one edit."})
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn int_arg(args: &Value, key: &str) -> Option<i64> {
+    args.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+}
+
+fn num_arg(args: &Value, key: &str) -> Option<f64> {
+    args.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+}
+
+/// The edit a call names, or the project's only one.
+fn edit_of(tool: &str, args: &Value, ctx: &ToolContext<'_>) -> Result<PathBuf, String> {
+    edit::find(ctx.workdir, str_arg(args, "edit")).map_err(|e| format!("{tool}: {e:#}"))
+}
+
+fn options() -> Options {
+    Options { render: crate::render_on(), replace: None, settings: leeway_workbench::settings_path("studio-cutlass") }
+}
+
+/// Run Cutlass's `tool` on the edit `args` names, with `input` as its argument text.
+fn run(name: &str, tool: &str, input: &str, args: &Value, ctx: &ToolContext<'_>, options: Options) -> Result<Answer, String> {
+    let edit = edit_of(name, args, ctx)?;
+    let answer = leeway_studio::call(&edit, tool, input, options);
+    if answer.is_error {
+        Err(format!("{name}: {}", answer.text))
+    } else {
+        Ok(answer)
+    }
+}
+
+/// `path` from the project folder when it isn't a full path.
+fn full(path: &str, ctx: &ToolContext<'_>) -> PathBuf {
+    let p = Path::new(path);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        ctx.workdir.join(p)
+    }
+}
+
+pub struct EditNew;
+
+impl Tool for EditNew {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_edit_new".into(),
+            description: "Make a new, empty edit in the project's edits folder: 1920×1080 at 30 frames a second, with one empty main \
+                          track. Change its canvas and frame rate with studio_draft_apply."
+                .into(),
+            parameters: json!({"type": "object", "properties": {"name": {"type": "string", "description": "What to call it."}}, "required": ["name"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let name = str_arg(args, "name").ok_or("studio_edit_new: name the edit")?;
+        let path = edit::create(ctx.workdir, name).map_err(|e| format!("studio_edit_new: {e:#}"))?;
+        let rel = path.strip_prefix(ctx.workdir).unwrap_or(&path);
+        Ok(format!("Made the edit \"{name}\" in {}.", rel.display()))
+    }
+}
+
+pub struct EditList;
+
+impl Tool for EditList {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_edit_list".into(),
+            description: "List the project's edits, the most recently saved first: each one's name, folder and length.".into(),
+            parameters: json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    fn call(&self, _args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let edits = edit::list(ctx.workdir);
+        if edits.is_empty() {
+            return Ok("This project has no edits yet; studio_edit_new makes one.".into());
+        }
+        Ok(edits
+            .iter()
+            .map(|e| {
+                let rel = e.path.strip_prefix(ctx.workdir).unwrap_or(&e.path);
+                format!("{} ({}, {:.1} s)", e.name, rel.display(), e.duration_us as f64 / 1e6)
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct DraftQuery;
+
+impl Tool for DraftQuery {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_draft_query".into(),
+            description: "Read an edit, with its revision. \"project\" lists the tracks; \"track <id>\" its clips as id@start+length; \
+                          \"segment <id>\" one clip: its track, what it stores beyond a plain clip (position, scale, volume, speed, keys) \
+                          and the records of its materials, such as a title's words, size and colour; \"range <start_us> <end_us>\" the \
+                          clips playing then; \"materials\" the library (media files, texts, effects) and \"material <id>\" one record. \
+                          \"ops\" lists every request kind studio_draft_apply takes; \"ops add_text set_position\" shows their JSON. \
+                          Times are in microseconds."
+                .into(),
+            parameters: json!({"type": "object", "properties": {"edit": edit_param(), "query": {"type": "string", "description": "What to read, as above."}}, "required": ["query"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let query = str_arg(args, "query").unwrap_or("project");
+        run("studio_draft_query", "draft.query", query, args, ctx, options()).map(|a| a.text)
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct DraftApply;
+
+impl Tool for DraftApply {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_draft_apply".into(),
+            description: "Change an edit: requests applied together as one undo step, or tried with dry_run. Each request is an \
+                          object with its \"op\" (studio_draft_query \"ops\" lists them, \"ops <name>\" shows their JSON). It is \
+                          refused when the edit moved past expected_revision since you read it. Media is imported with full paths. \
+                          Answers the revision after."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "edit": edit_param(),
+                "expected_revision": {"type": "integer", "description": "The revision studio_draft_query (or the last change) answered."},
+                "requests": {"type": "array", "items": {"type": "object"}, "description": "The requests, such as {\"op\":\"move\",...}."},
+                "dry_run": {"type": "boolean", "description": "Check the requests without changing the edit."},
+                "request_id": {"type": "string", "description": "An id of your own: the same id sent twice is applied once."}
+            }, "required": ["expected_revision", "requests"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let mut body = json!({
+            "expected_revision": int_arg(args, "expected_revision").ok_or("studio_draft_apply: give expected_revision")?,
+            "requests": args.get("requests").cloned().filter(Value::is_array).ok_or("studio_draft_apply: give requests, a list")?,
+            "dry_run": args.get("dry_run").and_then(Value::as_bool).unwrap_or(false),
+        });
+        if let Some(id) = str_arg(args, "request_id") {
+            body["request_id"] = json!(id);
+        }
+        run("studio_draft_apply", "draft.apply", &body.to_string(), args, ctx, options()).map(|a| a.text)
+    }
+
+    fn reads_only(&self, args: &Value) -> bool {
+        args.get("dry_run").and_then(Value::as_bool).unwrap_or(false)
+    }
+}
+
+pub struct History {
+    redo: bool,
+}
+
+impl Tool for History {
+    fn spec(&self) -> ToolSpec {
+        let (name, description) = if self.redo {
+            ("studio_draft_redo", "Apply again the change undo took back.")
+        } else {
+            ("studio_draft_undo", "Take back an edit's last change. Undo reaches back past closing and opening the edit: its steps are saved with it.")
+        };
+        ToolSpec {
+            name: name.into(),
+            description: format!("{description} Give the revision the edit is at, so a change made since, by anyone, isn't taken back unseen."),
+            parameters: json!({"type": "object", "properties": {"edit": edit_param(), "revision": {"type": "integer", "description": "The revision studio_draft_query or the last change answered."}}, "required": ["revision"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let name = if self.redo { "studio_draft_redo" } else { "studio_draft_undo" };
+        let revision = int_arg(args, "revision").ok_or_else(|| format!("{name}: give the revision"))?;
+        run(name, if self.redo { "draft.redo" } else { "draft.undo" }, &revision.to_string(), args, ctx, options()).map(|a| a.text)
+    }
+}
+
+pub struct Look;
+
+impl Tool for Look {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_look".into(),
+            description: "Look at an edit: the frame at a time comes with the next message as a picture, 480 pixels on its short \
+                          side unless size asks for more (up to the canvas's own size). Use it to check what a change looks like, \
+                          such as where a title sits or whether an effect shows; one look is one moment, so look at a few times for \
+                          motion."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "edit": edit_param(),
+                "time_us": {"type": "integer", "description": "The time, in microseconds; the start when left out."},
+                "size": {"type": "integer", "description": "The picture's short side in pixels (16 to 4320), for thin type or fine edges."}
+            }}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let mut input = int_arg(args, "time_us").unwrap_or(0).max(0).to_string();
+        if let Some(size) = int_arg(args, "size") {
+            input.push_str(&format!(" size={size}"));
+        }
+        let answer = run("studio_look", "player.look", &input, args, ctx, options())?;
+        let jpeg = answer.picture.ok_or("studio_look: no picture was drawn")?;
+        let dir = ctx.session_dir.join(".state").join("studio");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("studio_look: couldn't keep the picture: {e}"))?;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let path = dir.join(format!("look-{stamp}.jpg"));
+        std::fs::write(&path, &jpeg).map_err(|e| format!("studio_look: couldn't keep the picture: {e}"))?;
+        leeway_core::artifact::attach(ctx.session_dir, &[path.display().to_string()]).map_err(|e| format!("studio_look: couldn't show the picture: {e}"))?;
+        let said = answer.text.trim().replacen(": the picture is with this result", "", 1);
+        Ok(format!("{said}; the picture comes with the next message."))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct MediaProbe;
+
+impl Tool for MediaProbe {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_media_probe".into(),
+            description: "Read a media file's header: the type to import it as, its length in microseconds, its size and its \
+                          streams (video, audio). A path that isn't full is from the project folder; the answer gives the full \
+                          path to import."
+                .into(),
+            parameters: json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let path = full(str_arg(args, "path").ok_or("studio_media_probe: give the path")?, ctx);
+        let info = leeway_studio::probe(&path).map_err(|e| format!("studio_media_probe: {e:#}"))?;
+        Ok(format!("path={} {info}", path.display()))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct CatalogSearch;
+
+impl Tool for CatalogSearch {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_catalog_search".into(),
+            description: "Search the effects, filters, transitions and animations Studio ships by a word or two; an empty search \
+                          lists them all. Each answer is \"<kind> <id> <name>\": the id is what add_effect, add_filter, set_transition \
+                          and set_animation take. An animation's kind is its side: animation-in goes with set_animation kind in, \
+                          animation-out with out, animation-loop with loop or caption."
+                .into(),
+            parameters: json!({"type": "object", "properties": {"query": {"type": "string"}}}),
+        }
+    }
+
+    fn call(&self, args: &Value, _ctx: &ToolContext<'_>) -> Result<String, String> {
+        let found = leeway_studio::catalog_search(str_arg(args, "query").unwrap_or(""));
+        if found.is_empty() {
+            Ok("Nothing matches.".into())
+        } else {
+            Ok(found.join("\n"))
+        }
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+pub struct AudioNormalize;
+
+impl Tool for AudioNormalize {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_audio_normalize".into(),
+            description: "Bring clips to one loudness, as one undo step. Each clip is measured alone (with its voice and speed, at \
+                          volume 1, without fades) and keeps the gain that brings it to the target, -14 LUFS unless lufs names one \
+                          from -40 to -5 (-16 for podcasts, -23 for broadcast). The gain plays under the clip's volume; set_normalize \
+                          with null takes it off. Answers the revision after and each clip's loudness and gain."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "edit": edit_param(),
+                "clips": {"type": "array", "items": {"type": "string"}, "description": "The clips' ids."},
+                "lufs": {"type": "number", "description": "The target loudness."}
+            }, "required": ["clips"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let clips: Vec<&str> = args.get("clips").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        if clips.is_empty() {
+            return Err("studio_audio_normalize: name the clips".into());
+        }
+        let mut input = clips.join(" ");
+        if let Some(lufs) = num_arg(args, "lufs") {
+            input.push_str(&format!(" lufs={lufs}"));
+        }
+        run("studio_audio_normalize", "audio.normalize", &input, args, ctx, options()).map(|a| a.text)
+    }
+}
+
+/// The mastering words export.start takes after the path.
+fn mastering(args: &Value) -> String {
+    let mut out = String::new();
+    for key in ["lufs", "ceiling"] {
+        match args.get(key) {
+            Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("off") => out.push_str(&format!(" {key}=off")),
+            Some(_) => {
+                if let Some(n) = num_arg(args, key) {
+                    out.push_str(&format!(" {key}={n}"));
+                }
+            }
+            None => {}
+        }
+    }
+    out
+}
+
+fn mastering_params() -> (Value, Value) {
+    (
+        json!({"description": "Bring the whole mix to this integrated loudness in LUFS (-40 to -5; online video plays near -14), or \"off\". Left out, the edit's own mastering."}),
+        json!({"description": "Hold the true peak under this many dBTP (-24 to 0), or \"off\". Left out, the edit's own mastering (unless set, -1)."}),
+    )
+}
+
+pub struct Export;
+
+impl Tool for Export {
+    fn spec(&self) -> ToolSpec {
+        let (lufs, ceiling) = mastering_params();
+        ToolSpec {
+            name: "studio_export".into(),
+            description: "Export an edit and wait for the file. A path ending in .mp4, .mov or .m4v writes the whole edit as H.264 \
+                          video with AAC sound; one ending in .png writes the one frame at time_us. A bare file name goes in the \
+                          project's exports folder; another path that isn't full is from the project folder. An existing file is \
+                          kept unless replace is set. Answers the file written, and any effect clips it had to leave out."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "edit": edit_param(),
+                "path": {"type": "string"},
+                "replace": {"type": "boolean", "description": "Write over the file if it exists."},
+                "size": {"type": "integer", "enum": [480, 720, 1080, 1440, 2160, 4320], "description": "The picture's short side. Left out, the canvas's own short side when it is one of these, else the next one up."},
+                "time_us": {"type": "integer", "description": "For a .png, the frame's time in microseconds; the start when left out."},
+                "lufs": lufs,
+                "ceiling": ceiling
+            }, "required": ["path"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let asked = str_arg(args, "path").ok_or("studio_export: give the path")?;
+        let path = if Path::new(asked).components().count() == 1 { ctx.workdir.join("exports").join(asked) } else { full(asked, ctx) };
+        let replace = args.get("replace").and_then(Value::as_bool).unwrap_or(false);
+        let png = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
+        if png {
+            let time = int_arg(args, "time_us").unwrap_or(0).max(0);
+            run("studio_export", "player.seek", &time.to_string(), args, ctx, options())?;
+        }
+        let mut input = format!("{} {}", if replace { "replace" } else { "new" }, path.display());
+        if let Some(size) = int_arg(args, "size") {
+            input.push_str(&format!(" size={size}"));
+        }
+        input.push_str(&mastering(args));
+        let options = Options { replace: replace.then(|| path.clone()), ..options() };
+        let answer = run("studio_export", "export.start", &input, args, ctx, options)?;
+        // "job=export-1 finished: wrote …"
+        let text = answer.text.split_once("finished: ").map(|(_, w)| w.to_string()).unwrap_or(answer.text);
+        let mut text = text.trim().to_string();
+        if let Some(rest) = text.strip_prefix("wrote ") {
+            text = format!("Wrote {rest}");
+        }
+        Ok(text)
+    }
+}
+
+pub struct MixLoudness;
+
+impl Tool for MixLoudness {
+    fn spec(&self) -> ToolSpec {
+        let (lufs, ceiling) = mastering_params();
+        ToolSpec {
+            name: "studio_mix_loudness".into(),
+            description: "Measure an edit's whole mix, writing nothing: its integrated loudness (LUFS), true and sample peaks as it \
+                          sums, and again as an export with these lufs and ceiling would master it, with the gain the target takes."
+                .into(),
+            parameters: json!({"type": "object", "properties": {"edit": edit_param(), "lufs": lufs, "ceiling": ceiling}}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let input = format!("loudness{}", mastering(args));
+        run("studio_mix_loudness", "export.start", &input, args, ctx, options()).map(|a| a.text)
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    fn call(tool: &str, args: Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let t = all().into_iter().find(|t| t.spec().name == tool).unwrap_or_else(|| panic!("no tool {tool}"));
+        t.call(&args, ctx)
+    }
+
+    #[test]
+    fn an_edit_is_made_changed_looked_at_and_exported() {
+        let w = tempfile::tempdir().unwrap();
+        std::env::set_var("LEEWAY_HOME", w.path().join("home"));
+        let config = leeway_core::Config::default();
+        let session = w.path().join("session");
+        let ctx = ToolContext {
+            workdir: w.path(),
+            session_dir: &session,
+            output_path: w.path().join("out.txt"),
+            config: &config,
+            cancel: Arc::new(AtomicBool::new(false)),
+            env: Default::default(),
+            budget: Default::default(),
+            sandbox: None,
+        };
+        assert!(call("studio_draft_query", json!({"query": "project"}), &ctx).unwrap_err().contains("no edit yet"));
+        call("studio_edit_new", json!({"name": "Promo"}), &ctx).unwrap();
+        assert!(call("studio_edit_list", json!({}), &ctx).unwrap().starts_with("Promo (edits/promo"));
+
+        let read = call("studio_draft_query", json!({"query": "project"}), &ctx).unwrap();
+        let revision: i64 = read.strip_prefix("revision=").and_then(|r| r.split_whitespace().next()).unwrap().parse().unwrap();
+        let red = json!({"op": "add_color", "track_id": "tint", "segment_id": "red", "material_id": "red-colour", "start": 0, "duration": 1_000_000, "color": "#FF0000"});
+        let tried = call("studio_draft_apply", json!({"expected_revision": revision, "requests": [red], "dry_run": true}), &ctx).unwrap();
+        assert!(!tried.contains("committed=true"), "{tried}");
+        let applied = call("studio_draft_apply", json!({"edit": "promo", "expected_revision": revision, "requests": [red]}), &ctx).unwrap();
+        assert!(applied.contains("committed=true"), "{applied}");
+
+        let looked = call("studio_look", json!({"time_us": 500_000, "size": 64}), &ctx).unwrap();
+        assert!(looked.ends_with("the picture comes with the next message."), "{looked}");
+        let pictures = std::fs::read_dir(session.join(".state/studio")).unwrap().count();
+        assert_eq!(pictures, 1);
+
+        let wrote = call("studio_export", json!({"path": "promo.mp4", "size": 480}), &ctx).unwrap();
+        assert!(wrote.starts_with("Wrote ") && w.path().join("exports/promo.mp4").is_file(), "{wrote}");
+        assert!(call("studio_export", json!({"path": "promo.mp4", "size": 480}), &ctx).unwrap_err().contains("already exists"));
+        call("studio_export", json!({"path": "exports/frame.png", "time_us": 100_000}), &ctx).unwrap();
+        assert!(w.path().join("exports/frame.png").is_file());
+        let probed = call("studio_media_probe", json!({"path": "exports/promo.mp4"}), &ctx).unwrap();
+        assert!(probed.contains("height=480") && probed.contains("streams=video,audio"), "{probed}");
+
+        let loud = call("studio_mix_loudness", json!({"lufs": -14}), &ctx).unwrap();
+        assert!(loud.starts_with("loudness of the whole mix"), "{loud}");
+        assert!(call("studio_catalog_search", json!({"query": "shake"}), &ctx).unwrap().contains("recipe/shake"));
+
+        let now = revision + 1;
+        let undone = call("studio_draft_undo", json!({"revision": now}), &ctx).unwrap();
+        assert!(undone.contains(&format!("revision={}", now + 1)), "{undone}");
+    }
+}

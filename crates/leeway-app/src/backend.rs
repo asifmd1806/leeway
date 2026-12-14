@@ -1765,7 +1765,7 @@ impl Backend {
 
     /// What the open session has spent and where it stands against the spend limits in force now (see
     /// [`leeway_core::spend`]), for the header after the limits change. During a turn the window hears each update as
-    /// a `spend` event; this reads the meter saved with the session, so it can lag a turn's last calls.
+    /// a `spend` event; this reads the meter saved with the session, so it can lag a turn's last calls. Threads count, as they do against the limit.
     pub fn session_spend(&self) -> Res<leeway_core::spend::SpendReport> {
         if let Some(r) = self.open_host_call("session_spend", json!({})) {
             return on_host::typed(r);
@@ -1776,8 +1776,7 @@ impl Backend {
         };
         let meter = id
             .and_then(|id| Session::find_exact(&Session::root(), &id))
-            .and_then(|s| s.load_meta().ok())
-            .map(|m| m.meter)
+            .and_then(|s| s.load_meta().ok().map(|m| leeway_core::agent::family_meter(&s.dir, &m)))
             .unwrap_or_default();
         Ok(SpendBook::default_book().report(&meter))
     }
@@ -2253,6 +2252,25 @@ impl Backend {
                 Ok(json!({"status": st}))
             }
             other => Err(format!("unknown security action {other:?}")),
+        }
+    }
+
+    /// The Studio workbench's Edit panel on a project's edits (see `leeway_workbench_studio::panel::answer`):
+    /// `edits`, `state`, `frame`, `sound` and `change`, each with `project` and, but for `edits`, `edit`.
+    pub fn studio(&self, action: &str, args: Value) -> Res<Value> {
+        let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
+        let Some(dir) = p.workdir.local_path() else {
+            return Err("edits of a project on another computer can't be shown here yet".into());
+        };
+        #[cfg(feature = "studio")]
+        {
+            leeway_workbench_studio::panel::answer(dir, action, &args)
+        }
+        #[cfg(not(feature = "studio"))]
+        {
+            let _ = (dir, action);
+            Err("this build of Leeway has no Studio".into())
         }
     }
 
@@ -3521,6 +3539,10 @@ impl Backend {
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 leeway_mcp::auth::set_api_key(&url, Some(key).filter(|k| !k.trim().is_empty()), &path)?;
             }
+            "choose" => {
+                let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
+                leeway_workbench::choose(w.workbench.as_ref(), &s("key")?, &s("value")?).map_err(|e| format!("{e:#}"))?;
+            }
             other => return Err(format!("unknown workbench settings action {other}")),
         }
         let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
@@ -3542,7 +3564,13 @@ impl Backend {
             })
             .collect();
         let a = w.about();
-        Ok(json!({"name": a.name, "title": a.title, "mcp": mcp}))
+        let choices: Vec<Value> = w
+            .workbench
+            .choices()
+            .into_iter()
+            .map(|c| json!({"key": c.key, "label": c.label, "options": c.options, "value": leeway_workbench::chosen(&a.name, &c)}))
+            .collect();
+        Ok(json!({"name": a.name, "title": a.title, "mcp": mcp, "choices": choices}))
     }
 
     fn mcp_login_entry(&self, name: &str, entry: &Value) -> Res<Option<String>> {
@@ -4420,6 +4448,16 @@ impl Backend {
                 }
                 let a: A = arg(&args)?;
                 self.paper(&a.action, a.args)
+            }
+            "studio" => {
+                #[derive(Deserialize)]
+                struct A {
+                    action: String,
+                    #[serde(default)]
+                    args: Value,
+                }
+                let a: A = arg(&args)?;
+                self.studio(&a.action, a.args)
             }
             "security" => {
                 #[derive(Deserialize)]

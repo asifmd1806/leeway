@@ -107,8 +107,9 @@ the columns under it, so each piece sits over what it belongs to:
 - over the sidebar, when it is open, **Conversations** with its **+** and ⋯ buttons;
 - over the chat, the session's own bar: its **title**, starting where the chat starts, then the **⋯** button with the
   session's menu (below) and the **bookmark** button: this session's bookmarked replies, in the order they came. Pick
-  one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). When the spend limit is on,
-  the bar shows what the session has cost against its limit (see [Spend limit](#spend-limit)). At its right end is the
+  one and the chat scrolls to that reply and highlights it. See [Bookmarks](#bookmarks). Near its right end is what
+  the session has cost so far, threads and subagents included, once it has cost anything; with the spend limit on, it
+  is shown against the limit (see [Spend limit](#spend-limit)). At its right end is the
   session's **Activity** button, which slides the activity drawer over the chat (see [Activity](#activity)) and, while the side panel isn't open, the
   **side panel** button. On a page (Projects, Bookmarks, Review) this piece shows the page's
   name instead;
@@ -218,17 +219,20 @@ Settings > Session has the choices about sessions:
 
 ### Spend limit
 
-Tick **Show each session's cost and stop it at a limit** in Settings > Session to set:
+The session's bar shows what the session has cost so far (threads and subagents included), updated as replies come
+in; a session that has cost nothing, such as a new one or one on a ChatGPT sign-in, shows nothing. Click the figure to
+see what it is made of (below).
 
-- **Per session:** stop a session when what it has cost reaches this many US dollars. Leave it empty to only see the
-  cost.
+Tick **Stop each session at a limit** in Settings > Session to set:
+
+- **Per session:** stop a session when what it has cost reaches this many US dollars.
 - **Warn me at:** 50, 75, 80 (the default) or 90% of the limit.
 
 While the limit is on, the session's bar shows its cost against the limit, with a thin bar under it. Near the limit it
 says **Near limit**; at the limit it turns solid and says **Limit reached**, and the turn stops with a message saying
 so. Click it to see what the cost is made of (model turns, subagents, prompt suggestions, the session title,
 Auto-approve checks, compaction), the tokens read from and written to the prompt cache, and whether the cost came
-from the provider or from prices. **Change limit** opens these settings. When the limit is off, nothing is shown.
+from the provider or from prices. **Change limit** (or **Set a limit**, while it is off) opens these settings.
 
 The limit is kept in `~/.leeway/spend/limits.json` and is read before every model call, so a change applies to open
 sessions and scheduled runs straight away. Raising or turning off the limit lets a stopped session go on with your
@@ -457,11 +461,18 @@ anywhere in the session, with a first shell when there is none, and pressed on a
   Ctrl+Shift+B) stay the window's. On
   Windows and Linux, Ctrl+Shift+C copies the selection, and on Windows Ctrl+C does too while text is selected (as in
   Windows Terminal; with nothing selected it stops the program); pasting is the usual Ctrl+V (Cmd+V on a Mac).
-- **Looks:** like the computer's own terminal app, on the window's light or dark background. See
+- **Looks:** like the computer's own terminal app, on the window's light or dark background. The colors your shell
+  and its programs pick are drawn as picked; only Increase contrast adjusts the ones that would be hard to read. See
   [Appearance](#appearance) for the Terminal settings.
 
-The shell is your own: `$SHELL` on macOS and Linux (a login shell on a Mac), PowerShell on Windows, and your login
-shell on another computer. In the web app, anyone with the address `leeway serve` printed can use the terminals, as
+The shell is your own: `$SHELL` on macOS and Linux (or the account's shell when the app has no `$SHELL`; a login
+shell on a Mac), PowerShell on Windows, and your login shell on another computer. It starts the way it does in your
+own terminal app, so your startup files set `PATH`, the prompt and the rest. It is told it runs in a 256-color,
+true-color xterm (`TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=Leeway`), and what the app itself was
+started with stays out: another terminal's variables (iTerm's, tmux's, VS Code's), an activated virtualenv, conda or
+direnv, `npm run` and `cargo run` variables, and an AppImage's own folders. On a Mac a terminal starts from the `PATH`
+a Mac's Terminal starts from, not the one the app read at startup, so macOS's `path_helper` doesn't move Homebrew's
+folders behind the system's. In the web app, anyone with the address `leeway serve` printed can use the terminals, as
 they can the agent's own commands.
 
 ## Appearance

@@ -11,7 +11,12 @@ pub use leeway_workbench::{Info, Installed};
 
 /// Every workbench that ships with Leeway.
 pub fn builtins() -> Vec<Arc<dyn Workbench>> {
-    vec![Arc::new(leeway_workbench_dev::Dev), Arc::new(leeway_workbench_research::Research), Arc::new(leeway_workbench_security::Security)]
+    #[allow(unused_mut)]
+    let mut all: Vec<Arc<dyn Workbench>> = vec![Arc::new(leeway_workbench_dev::Dev), Arc::new(leeway_workbench_research::Research), Arc::new(leeway_workbench_security::Security)];
+    // Studio comes with the desktop app, whose build turns on the `studio` feature.
+    #[cfg(feature = "studio")]
+    all.push(Arc::new(leeway_workbench_studio::Studio));
+    all
 }
 
 /// Workbenches that were removed from Leeway. An installed copy is left on disk but not used, and projects that used
@@ -38,6 +43,7 @@ mod tests {
         for w in builtins() {
             let info = leeway_workbench::info_of(w.as_ref());
             let offers = !info.tools.is_empty() || !w.mcp_servers(std::path::Path::new(".")).is_empty();
+            // Studio's Edit panel comes in a later change.
             assert!(!info.panels.is_empty() && !info.starters.is_empty() && offers, "{}", info.name);
             assert!(!w.files().is_empty(), "{}", info.name);
             assert!(!RETIRED.contains(&info.name.as_str()), "{}", info.name);

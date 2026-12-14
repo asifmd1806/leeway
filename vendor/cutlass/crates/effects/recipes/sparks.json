@@ -1,0 +1,89 @@
+{
+  "version": 4,
+  "id": "sparks",
+  "name": "Sparks",
+  "category": "Atmosphere",
+  "preview": "concert",
+  "poster": 0.25,
+  "controls": [
+    {
+      "id": "speed",
+      "name": "Speed",
+      "default": 1,
+      "min": 0.25,
+      "max": 3,
+      "unit": "times",
+      "speed": true
+    },
+    {
+      "id": "hue",
+      "name": "Colour",
+      "default": 0,
+      "min": -180,
+      "max": 180,
+      "unit": "degrees",
+      "set": [
+        [
+          0,
+          "hue"
+        ]
+      ]
+    },
+    {
+      "id": "x",
+      "name": "Across",
+      "default": 0.5,
+      "min": -0.5,
+      "max": 1.5,
+      "unit": "percent",
+      "set": [
+        [
+          0,
+          "x"
+        ]
+      ]
+    },
+    {
+      "id": "y",
+      "name": "Down",
+      "default": 0.6,
+      "min": -0.5,
+      "max": 1.5,
+      "unit": "percent",
+      "set": [
+        [
+          0,
+          "y"
+        ]
+      ]
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "unit": "percent",
+      "scale": [
+        [
+          0,
+          "amount"
+        ]
+      ]
+    }
+  ],
+  "passes": [
+    {
+      "block": "sparks",
+      "params": {
+        "amount": 1,
+        "time": {
+          "clock": {
+            "rate": 1
+          }
+        },
+        "every": 1.4
+      }
+    }
+  ]
+}

@@ -21,6 +21,7 @@ import { useArt } from "./artifacts";
 import { closeBrowser, onBrowserOpened, openBrowser, useBrowser, WAITING_TAB } from "./browser";
 import { loadExperiments, useXp, type Experiment } from "./experiments";
 import { loadAssessments, loadEngagement, loadReports, loadVulnStatus } from "./security";
+import { loadEdits } from "./studio";
 import { loadLibrary, useLib, type Paper } from "./library";
 import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
 import { refreshReview } from "./compare";
@@ -416,7 +417,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns"];
+export const APP_VIEWS = ["files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns", "edit"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
@@ -444,6 +445,8 @@ export async function refreshPanels() {
   if (shows("reports")) void loadReports();
   // The vulnerability database: its view shows (its state; a search runs as the person types).
   if (shows("vulns")) void loadVulnStatus();
+  // A Studio edit: its view shows (the agent may have changed it).
+  if (shows("edit")) void loadEdits();
   const t = activeTab();
   if (t?.kind === "diff") return refreshReview();
   const cur = shownPanels();

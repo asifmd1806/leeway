@@ -9,13 +9,16 @@ license.workspace = true
 default = ["pty"]
 # Terminals (pseudo-terminals) on this computer, or over `ssh -tt`. Without it the crate needs only serde and ring
 # (for install checksums), so leeway-core can use the host types without pulling in a PTY library.
-pty = ["dep:portable-pty"]
+pty = ["dep:portable-pty", "dep:libc"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 ring.workspace = true
 portable-pty = { version = "0.9", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

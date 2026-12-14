@@ -285,23 +285,7 @@ impl Agent {
     /// What counts against the session's spend limit: its own meter, with its threads' spending added; for a thread,
     /// the session that started it and all of its threads (one limit covers them all).
     pub fn family_meter(&self) -> Meter {
-        let mut m = self.meta.meter.clone();
-        let (parent_dir, skip) = match &self.meta.thread_of {
-            Some(p) => match self.session.dir.parent() {
-                Some(root) => (root.join(p), Some(self.meta.session_id.as_str())),
-                None => return m,
-            },
-            None => (self.session.dir.clone(), None),
-        };
-        if skip.is_some() {
-            if let Ok(parent) = Session::open(&parent_dir).and_then(|s| s.load_meta()) {
-                m.add_child(crate::meter::kind::THREADS, &parent.meter);
-            }
-        }
-        for other in crate::thread::thread_meters(&parent_dir, skip) {
-            m.add_child(crate::meter::kind::THREADS, &other);
-        }
-        m
+        family_meter(&self.session.dir, &self.meta)
     }
 
     /// Why no more model calls may be made, if a limit is reached: the spend book's limits, or the config's
@@ -1966,4 +1950,26 @@ pub fn parse_transcript(raw: &[u8]) -> Result<Vec<Item>, String> {
         _ => return Err("expected {\"items\": [ {...}, ... ]}".into()),
     };
     serde_json::from_value(list).map_err(|e| e.to_string())
+}
+
+/// [`Agent::family_meter`] for a session read from disk (`dir` is its folder): its own meter, with its threads'
+/// spending added; for a thread, the session that started it and all of its threads.
+pub fn family_meter(dir: &Path, meta: &Meta) -> Meter {
+    let mut m = meta.meter.clone();
+    let (parent_dir, skip) = match &meta.thread_of {
+        Some(p) => match dir.parent() {
+            Some(root) => (root.join(p), Some(meta.session_id.as_str())),
+            None => return m,
+        },
+        None => (dir.to_path_buf(), None),
+    };
+    if skip.is_some() {
+        if let Ok(parent) = Session::open(&parent_dir).and_then(|s| s.load_meta()) {
+            m.add_child(crate::meter::kind::THREADS, &parent.meter);
+        }
+    }
+    for other in crate::thread::thread_meters(&parent_dir, skip) {
+        m.add_child(crate::meter::kind::THREADS, &other);
+    }
+    m
 }

@@ -144,9 +144,9 @@ export function terminalLook(): ITerminalOptions & { theme: ITheme } {
     theme,
     fontFamily: terminalFont(look.terminal_font),
     fontSize: look.terminal_size || 13,
-    // The system's terminal colors, made darker or lighter where they would be hard to read on the window's
-    // background (black on dark, light yellow on white), more so with Increase contrast.
-    minimumContrastRatio: look.high_contrast ? 7 : 4.5,
+    // The colors the shell and its programs pick (a prompt theme's, ls's) are drawn as picked, as in the system's
+    // terminal. Only with Increase contrast are they made darker or lighter where they'd be hard to read.
+    minimumContrastRatio: look.high_contrast ? 4.5 : 1,
     // Windows Terminal draws a blinking bar; macOS Terminal and Linux terminals a block, which blinks on Linux.
     cursorStyle: IS_WINDOWS ? "bar" : "block",
     cursorBlink: !reduce && !IS_MAC,

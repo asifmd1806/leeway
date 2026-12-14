@@ -1,0 +1,246 @@
+//! What Studio's Edit panel reads and changes: an edit's lanes and clips to draw, a frame at a time, its sound over a
+//! stretch, and the person's timeline changes. Changes go through the same `draft.apply`, `draft.undo` and
+//! `draft.redo` the agent calls, so the panel and the chat share one undo history.
+
+use std::path::Path;
+
+use cutlass_model::{Draft, MaterialRef, Micros, Segment, SegmentId, TrackAttribute, TrackType};
+use cutlass_session::{Request, TrimEdge};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// A change the person made in the panel. Each is one undo step, refused when the edit moved past `revision`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Change {
+    /// Move clips, each keeping its length, to a lane (its own or another of the same kind) and a start.
+    Move { moves: Vec<Moved> },
+    /// Move one edge of a clip to `time`.
+    Trim { clip: String, edge: Edge, time: i64 },
+    /// Slide a clip's media under it by `by` microseconds of the timeline: the clip keeps its place and length.
+    Slip { clip: String, by: i64 },
+    /// Cut clips in two at `at`; a clip the time isn't on is left alone.
+    Split { clips: Vec<String>, at: i64 },
+    /// Take clips off the timeline; with `ripple`, the clips after them on their lanes move up to close the gap.
+    Delete { clips: Vec<String>, #[serde(default)] ripple: bool },
+    /// Turn clips off (not drawn or heard) or on again.
+    Enable { clips: Vec<String>, on: bool },
+    Undo,
+    Redo,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Moved {
+    pub clip: String,
+    pub lane: String,
+    pub start: i64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Edge {
+    Start,
+    End,
+}
+
+/// The tool and argument text a change runs as, on the draft it was made on.
+pub(crate) fn tool_call(draft: &Draft, revision: u64, change: &Change) -> Result<(&'static str, String), String> {
+    let requests: Vec<Request> = match change {
+        Change::Undo => return Ok(("draft.undo", revision.to_string())),
+        Change::Redo => return Ok(("draft.redo", revision.to_string())),
+        Change::Move { moves } => moves
+            .iter()
+            .map(|m| Request::Move { segment_id: SegmentId::from(m.clip.as_str()), track_id: m.lane.as_str().into(), start: Micros(m.start.max(0)) })
+            .collect(),
+        Change::Trim { clip, edge, time } => vec![Request::Trim {
+            segment_id: SegmentId::from(clip.as_str()),
+            edge: match edge {
+                Edge::Start => TrimEdge::Start,
+                Edge::End => TrimEdge::End,
+            },
+            time: Micros(*time),
+        }],
+        Change::Slip { clip, by } => {
+            let id = SegmentId::from(clip.as_str());
+            let window = cutlass_editor::slip_window(draft, &id).ok_or("only a clip of video or sound can slip")?;
+            let source_start = window.start_after(*by as f64).ok_or("the clip can't slip that far")?;
+            vec![Request::Slip { segment_id: id, source_start }]
+        }
+        Change::Split { clips, at } => {
+            let mut ids = cutlass_editor::FreshIds::new(draft, 0);
+            clips
+                .iter()
+                .filter_map(|c| find(draft, c))
+                .filter(|s| s.target.start.0 < *at && *at < s.target.end().0)
+                .map(|s| Request::Split { segment_id: s.id.clone(), at: Micros(*at), right_id: SegmentId::from(ids.make(s.id.as_str()).as_str()) })
+                .collect()
+        }
+        Change::Delete { clips, ripple } => {
+            let ids: Vec<SegmentId> = clips.iter().map(|c| SegmentId::from(c.as_str())).collect();
+            if *ripple {
+                cutlass_editor::ripple_delete(draft, &ids)
+            } else {
+                ids.into_iter().filter(|id| find(draft, id.as_str()).is_some()).map(|segment_id| Request::Remove { segment_id }).collect()
+            }
+        }
+        Change::Enable { clips, on } => clips.iter().map(|c| Request::SetActive { segment_id: SegmentId::from(c.as_str()), active: *on }).collect(),
+    };
+    if requests.is_empty() {
+        return Err(match change {
+            Change::Split { .. } => "the playhead isn't on a selected clip".into(),
+            _ => "nothing to change".into(),
+        });
+    }
+    let requests = serde_json::to_value(&requests).map_err(|e| e.to_string())?;
+    Ok(("draft.apply", json!({"expected_revision": revision, "requests": requests}).to_string()))
+}
+
+fn find<'a>(draft: &'a Draft, id: &str) -> Option<&'a Segment> {
+    draft.tracks.iter().flat_map(|t| &t.segments).find(|s| s.id.as_str() == id)
+}
+
+/// The edit as the panel draws it: its size and length, and its lanes top to bottom with their clips.
+pub(crate) fn state(draft: &Draft, revision: u64, can_undo: bool, can_redo: bool) -> Value {
+    let mut riding = cutlass_editor::effects_by_clip(draft);
+    let lanes: Vec<Value> = cutlass_editor::lanes_for(draft, false)
+        .into_iter()
+        .filter_map(|lane| {
+            let track = draft.tracks.get(lane.track_index)?;
+            let clips: Vec<Value> = track
+                .segments
+                .iter()
+                .filter(|s| !cutlass_editor::rides_on_clip(draft, s))
+                .map(|s| {
+                    let effects: Vec<String> = riding.remove(&s.id).unwrap_or_default().into_iter().map(|e| e.name).collect();
+                    json!({
+                        "id": s.id.as_str(),
+                        "name": clip_name(draft, s),
+                        "start": s.target.start.0,
+                        "duration": s.target.duration.0,
+                        "on": s.visible,
+                        "slips": cutlass_editor::slip_window(draft, &s.id).is_some(),
+                        "effects": effects,
+                    })
+                })
+                .collect();
+            let bit = |b| track.attribute.contains(b);
+            Some(json!({
+                "id": track.id.as_str(),
+                "kind": kind_name(&lane.kind),
+                "main": lane.main,
+                "name": if track.is_default_name || track.name.is_empty() { Value::Null } else { track.name.clone().into() },
+                "muted": bit(TrackAttribute::MUTE) || bit(TrackAttribute::MUTE_BY_SOLO),
+                "hidden": bit(TrackAttribute::HIDE),
+                "locked": bit(TrackAttribute::LOCK),
+                "clips": clips,
+            }))
+        })
+        .collect();
+    let transitions: Vec<Value> = cutlass_editor::transition_bars(draft)
+        .into_iter()
+        .map(|b| json!({"clip": b.segment_id.as_str(), "lane": b.track_id.as_str(), "name": b.name, "start": b.start.0, "end": b.end.0}))
+        .collect();
+    let mut end = draft.duration.0;
+    for s in draft.tracks.iter().flat_map(|t| &t.segments) {
+        end = end.max(s.target.end().0);
+    }
+    let canvas = &draft.canvas_config;
+    json!({
+        "revision": revision,
+        "name": draft.name,
+        "duration": end.max(0),
+        "fps": draft.fps,
+        "width": canvas.width,
+        "height": canvas.height,
+        "can_undo": can_undo,
+        "can_redo": can_redo,
+        "lanes": lanes,
+        "transitions": transitions,
+    })
+}
+
+/// A lane's kind as the panel names it.
+fn kind_name(kind: &TrackType) -> &'static str {
+    match kind {
+        TrackType::Video | TrackType::Mixed | TrackType::Composition => "video",
+        TrackType::Audio | TrackType::TextToVideoTextAudio => "audio",
+        TrackType::Text | TrackType::TextToVideoText => "text",
+        TrackType::Sticker => "sticker",
+        TrackType::Effect | TrackType::Filter | TrackType::Adjust | TrackType::PluginEffect | TrackType::Adcube => "effect",
+        TrackType::Camera => "camera",
+        TrackType::None | TrackType::Other(_) => "other",
+    }
+}
+
+/// A clip's name: its file, its words, or what it is.
+fn clip_name(draft: &Draft, segment: &Segment) -> String {
+    let file = |path: &str| Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
+    match draft.materials.get(segment.material_id.as_str()) {
+        Some(MaterialRef::Video(video)) if video.freeze.is_some() => "Freeze".to_owned(),
+        Some(MaterialRef::Video(video)) if !video.path.is_empty() => file(&video.path),
+        Some(MaterialRef::Audio(audio)) if let Some(name) = audio.name() => name.to_owned(),
+        Some(MaterialRef::Audio(audio)) if !audio.path.is_empty() => file(&audio.path),
+        Some(MaterialRef::Text(text)) if !text.content.is_empty() => text.content.clone(),
+        Some(MaterialRef::Draft(compound)) if !compound.name.is_empty() => compound.name.clone(),
+        Some(MaterialRef::Shape(shape)) if !shape.name.is_empty() => shape.name.clone(),
+        Some(MaterialRef::Camera(camera)) => cutlass_model::camera_preset(&camera.preset).map_or("Camera", |p| p.name).to_owned(),
+        Some(MaterialRef::Color(color)) => format!("Colour {}", color.solid_color),
+        Some(MaterialRef::VideoEffect(_) | MaterialRef::Effect(_)) => cutlass_editor::effect_title(draft, segment),
+        _ => segment.id.as_str().to_owned(),
+    }
+}
+
+/// `pcm` (interleaved stereo `f32` at `rate`) as a 16-bit WAV file.
+pub(crate) fn wav(pcm: &[f32], rate: u32) -> Vec<u8> {
+    let data = (pcm.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&2u16.to_le_bytes()); // stereo
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 4).to_le_bytes());
+    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for s in pcm {
+        let v = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+/// The frame at `time` as the Edit panel shows it: a JPEG whose short side is `short_side` pixels at most, and its
+/// size. The movies stay open in `frames`, so playing on asks each for its next picture instead of seeking again.
+pub(crate) fn frame(frames: &mut cutlass_playback::FrameCache, session: &cutlass_session::Session, state: &crate::host::State, time: Micros, short_side: u32) -> Result<(Vec<u8>, u32, u32), String> {
+    let canvas = &session.draft().canvas_config;
+    let (cw, ch) = (canvas.width.max(1) as u32, canvas.height.max(1) as u32);
+    let scale = (f64::from(short_side) / f64::from(cw.min(ch))).min(1.0);
+    let (w, h) = (((f64::from(cw) * scale).round() as u32).max(1), ((f64::from(ch) * scale).round() as u32).max(1));
+    let mut device = cutlass_renderer_software::SoftwareDevice::new();
+    frames.set_patient(true);
+    let root = Some(state.root.as_path());
+    let rgba = match &state.renderer {
+        // Effect clips need the GPU (or the CPU device standing in for it): draw the layers there, already small.
+        Some(renderer) => {
+            let layers = frames.layers(session, &mut device, time, &state.readers, root, &*state.face).map_err(|e| e.to_string())?;
+            let small = renderer.canvas(w, h).map_err(|e| e.to_string())?;
+            renderer.draw_frame_scaled(&small, &layers).map_err(|e| e.to_string())?;
+            renderer.read(&small).map_err(|e| e.to_string())?
+        }
+        None => {
+            let full = frames.frame(session, &mut device, time, &state.readers, root, &*state.face).map_err(|e| e.to_string())?;
+            if (full.width, full.height) == (w, h) {
+                full.rgba
+            } else {
+                let picture = image::RgbaImage::from_raw(full.width, full.height, full.rgba).ok_or("the frame is not its size")?;
+                image::imageops::resize(&picture, w, h, image::imageops::FilterType::Triangle).into_raw()
+            }
+        }
+    };
+    let jpeg = cutlass_export::picture_jpeg(&cutlass_playback::Thumb { width: w, height: h, rgba }).map_err(|e| e.to_string())?;
+    Ok((jpeg, w, h))
+}

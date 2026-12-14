@@ -13,3 +13,8 @@ Fonts bundled with the desktop and web apps (apps/desktop/ui/fonts) are released
 License 1.1; each font's license is next to it:
   Inter (The Inter Project Authors), IBM Plex Sans and IBM Plex Mono (IBM Corp.),
   Source Serif 4 (Adobe), JetBrains Mono (The JetBrains Mono Project Authors).
+
+Studio's video engine (vendor/cutlass) is taken from Cutlass, https://github.com/1mrnewton/cutlass, at commit
+c11b163 (version 0.8.0), released under MIT OR Apache-2.0. Its license texts are vendor/cutlass/LICENSE-MIT and
+vendor/cutlass/LICENSE-APACHE, and vendor/cutlass/NOTICE.md lists what it holds and the third-party notices it
+carries.

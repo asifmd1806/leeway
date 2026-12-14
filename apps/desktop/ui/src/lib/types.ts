@@ -818,7 +818,8 @@ export interface TerminalInfo {
 
 export type TerminalEvent =
   | { kind: "terminal_output"; terminal: number; data: string; end: number }
-  | { kind: "terminal_exit"; terminal: number; code: number };
+  | { kind: "terminal_exit"; terminal: number; code: number }
+  | { kind: "terminals_reload" };
 
 export type BackendEvent =
   | TerminalEvent

@@ -346,7 +346,7 @@ pub fn run(registry: BaseRegistry, plugins: Vec<PluginInfo>) -> std::io::Result<
     loop {
         std::thread::sleep(RETIRE_CHECK);
         let replaced = folder.as_ref().is_some_and(|f| f.superseded());
-        if replaced && hub.close_if(|| backend.turns_running_here() == 0) {
+        if replaced && hub.close_if(|| backend.turns_running_here() == 0 && backend.terminals_running_here() == 0) {
             break;
         }
     }

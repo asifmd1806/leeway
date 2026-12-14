@@ -989,9 +989,9 @@ fn attempt(inner: &Arc<Inner>, slot: &Arc<Slot>) -> Outcome {
 }
 
 /// Start getting `relay`'s events: tell the host's daemon which of its events this app already has
-/// ([`crate::hostd`]), so it sends the ones missed while the connection was down. When the same daemon can't (it no
-/// longer has them all), the window is told to read its open session again (`{"kind": "reattached", "replayed":
-/// false}` to the event hook). A relay without a daemon has nothing to resend.
+/// ([`crate::hostd`]), so it sends the ones missed while the connection was down. The event hook then hears
+/// `{"kind": "reattached", "same", "replayed"}`: whether it is the daemon of the last connection, and whether it sent
+/// everything missed, so the window knows what to read again. A relay without a daemon has nothing to resend.
 fn attach(inner: &Arc<Inner>, slot: &Slot, relay: &Relay) {
     let Some(now) = relay.daemon.clone() else {
         return;
@@ -1008,11 +1008,10 @@ fn attach(inner: &Arc<Inner>, slot: &Slot, relay: &Relay) {
         Duration::from_secs(30),
     );
     let replayed = answer.as_ref().ok().and_then(|a| a.get("replayed")).and_then(Value::as_bool).unwrap_or(false);
-    if before.as_deref() == Some(now.as_str()) && !replayed {
-        let hook = inner.on_event.lock().ok().and_then(|h| h.clone());
-        if let Some(hook) = hook {
-            hook(&key(&slot.target()), json!({"kind": "reattached", "replayed": false}));
-        }
+    let same = before.as_deref() == Some(now.as_str());
+    let hook = inner.on_event.lock().ok().and_then(|h| h.clone());
+    if let Some(hook) = hook {
+        hook(&key(&slot.target()), json!({"kind": "reattached", "same": same, "replayed": replayed}));
     }
 }
 

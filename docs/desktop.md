@@ -451,10 +451,11 @@ with **+ > New terminal** or the terminal icon on the panel's right edge. Ctrl+\
 anywhere in the session, with a first shell when there is none, and pressed on a terminal hides the panel; Ctrl+K has **Show or hide the terminals** and **New terminal**.
 
 - **Where:** in the project's working folder when the session belongs to a project, else in the session's working
-  folder (for a chat with no project, the folder it was started in). For a project on another computer, the shell runs there, over `ssh` (see [Hosts](hosts.md)); its tab shows
-  the host.
+  folder (for a chat with no project, the folder it was started in). For a project on another computer, the shell runs there, in Leeway's program on that computer, and keeps
+  running when the connection drops or you quit the app (see [Hosts](hosts.md)); its tab shows the host.
 - **Tabs:** one tab per terminal in the panel's bar. Close a tab with its ×, or a middle click; that stops its
-  shell. Up to 16 terminals can run at once.
+  shell (a terminal on another computer only while that computer is connected). Up to 16 terminals can run at once
+  on this computer, and 16 more on each SSH host.
 - **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
   is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
   recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB).

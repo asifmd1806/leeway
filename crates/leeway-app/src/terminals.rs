@@ -10,13 +10,19 @@
 //!   split between events); `end` counts every byte the terminal has printed so far, through this chunk, so a window
 //!   that also asked for the buffer can drop what it already has.
 //! * `{"kind": "terminal_exit", "terminal": 3, "code": 0}`: the shell ended (the terminal stays listed until closed).
+//! * `{"kind": "terminals_reload"}`: a host's terminals may have changed while its connection was down (see
+//!   [`HostTerms`]): the window lists them again and refills each from its buffer.
+//!
+//! A project kept on an SSH host opens its terminals in Leeway's daemon there, not over `ssh` from here, so they keep
+//! running when this computer goes away. The window knows them by ids from the same count as this computer's;
+//! [`HostTerms`] keeps which host terminal each one is.
 
 use crate::backend::{Res, Sink};
 use base64::Engine as _;
 use encoding_rs::{EncoderResult, Encoding, UTF_8};
 use leeway_host::pty::{self, Killer, Resizer, Shell, Size};
 use leeway_host::Place;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
@@ -36,7 +42,7 @@ pub fn kept_bytes(lines: u32) -> usize {
 const MAX_TERMINALS: usize = 16;
 
 /// A terminal as the window lists it.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TerminalInfo {
     pub id: u64,
     /// A short name for its tab: the project's name, or the folder's.
@@ -57,7 +63,7 @@ pub struct TerminalInfo {
 }
 
 /// A terminal's recent output, for a window that opens it again.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Buffer {
     /// Base64 of up to the last megabyte it printed.
     pub data: String,
@@ -124,19 +130,23 @@ impl Terminals {
         Terminals { next: AtomicU64::new(0), list: Mutex::new(BTreeMap::new()), sink }
     }
 
+    /// A new id from the same count as this computer's terminals, for a host's terminal (see [`HostTerms`]).
+    pub fn new_id(&self) -> u64 {
+        self.next.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
     fn get(&self, id: u64) -> Res<Arc<Term>> {
         self.list.lock().map_err(err)?.get(&id).cloned().ok_or_else(|| format!("no terminal {id}"))
     }
 
     /// Start a shell in `place`, sized `cols`×`rows`, keeping the last `keep` bytes it prints (see [`kept_bytes`]).
     pub fn open(&self, place: &Place, title: &str, project: Option<String>, size: Size, shell: &Shell, keep: usize) -> Res<TerminalInfo> {
-        let live = self.list.lock().map_err(err)?.values().filter(|t| t.info.lock().is_ok_and(|i| i.exited.is_none())).count();
-        if live >= MAX_TERMINALS {
+        if self.running() >= MAX_TERMINALS {
             return Err(format!("{MAX_TERMINALS} terminals are open already; close one first"));
         }
         let size = size.clamped();
         let started = pty::spawn(place, size, shell).map_err(|e| format!("couldn't open a terminal in {}: {e}", place.label()))?;
-        let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+        let id = self.new_id();
         let info = TerminalInfo {
             id,
             title: if title.trim().is_empty() { place.name() } else { title.trim().to_string() },
@@ -231,6 +241,11 @@ impl Terminals {
         Ok(())
     }
 
+    /// How many shells are still running.
+    pub fn running(&self) -> usize {
+        self.list.lock().map(|l| l.values().filter(|t| t.info.lock().is_ok_and(|i| i.exited.is_none())).count()).unwrap_or(0)
+    }
+
     /// The open terminals, oldest first.
     pub fn list(&self) -> Res<Vec<TerminalInfo>> {
         let list = self.list.lock().map_err(err)?;
@@ -246,6 +261,55 @@ impl Terminals {
         all.extend_from_slice(a);
         all.extend_from_slice(b);
         Ok(Buffer { data: b64(&all), end: s.end })
+    }
+}
+
+/// The window's terminals that run on SSH hosts: the window's id for each, and which host and which of the host's
+/// terminals it is. Kept while the app runs, through dropped connections; a host whose daemon started again has lost
+/// its terminals, and they are forgotten.
+#[derive(Default)]
+pub struct HostTerms {
+    list: Mutex<BTreeMap<u64, (String, u64)>>,
+}
+
+impl HostTerms {
+    pub fn add(&self, id: u64, key: &str, theirs: u64) {
+        if let Ok(mut l) = self.list.lock() {
+            l.insert(id, (key.to_string(), theirs));
+        }
+    }
+
+    /// The host and the host's own id of the window's terminal `id`, when it runs on a host.
+    pub fn find(&self, id: u64) -> Option<(String, u64)> {
+        self.list.lock().ok()?.get(&id).cloned()
+    }
+
+    /// The window's id for host `key`'s terminal `theirs`, when the window knows it.
+    pub fn ours(&self, key: &str, theirs: u64) -> Option<u64> {
+        let l = self.list.lock().ok()?;
+        l.iter().find(|(_, (k, t))| k == key && *t == theirs).map(|(id, _)| *id)
+    }
+
+    pub fn remove(&self, id: u64) {
+        if let Ok(mut l) = self.list.lock() {
+            l.remove(&id);
+        }
+    }
+
+    /// Forget host `key`'s terminals but those in `keep` (the host's own ids).
+    pub fn keep_only(&self, key: &str, keep: &[u64]) {
+        if let Ok(mut l) = self.list.lock() {
+            l.retain(|_, (k, t)| k != key || keep.contains(t));
+        }
+    }
+
+    /// A host terminal's event made the window's: its terminal id is the window's, or None when the window doesn't
+    /// know that terminal (one this computer didn't open, until the window lists the host's terminals).
+    pub fn localize(&self, key: &str, mut ev: serde_json::Value) -> Option<serde_json::Value> {
+        let theirs = ev.get("terminal")?.as_u64()?;
+        let ours = self.ours(key, theirs)?;
+        ev["terminal"] = ours.into();
+        Some(ev)
     }
 }
 

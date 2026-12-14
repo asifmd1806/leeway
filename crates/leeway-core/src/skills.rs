@@ -118,6 +118,46 @@ impl SkillSource for DirSkillSource {
     }
 }
 
+/// Every skill from `sources`, by name; a later source's skill replaces an earlier one with the same name.
+pub fn merge(sources: &[std::sync::Arc<dyn SkillSource>], cwd: &Path) -> Vec<Skill> {
+    let mut by_name: BTreeMap<String, Skill> = BTreeMap::new();
+    for s in sources {
+        for skill in s.skills(cwd) {
+            by_name.insert(skill.name.clone(), skill);
+        }
+    }
+    by_name.into_values().collect()
+}
+
+/// Where a skill comes from, by its file: `("yours", "")` (`HOME/skills`), `("workbench", NAME)`, `("plugin", NAME)`
+/// (`NAME@MARKETPLACE` for one from a marketplace), `("project", "")` (under `cwd` or its repository), or
+/// `("other", "")`. `home` is Leeway's home folder (`~/.leeway`).
+pub fn origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
+    let first = |base: PathBuf| path.strip_prefix(&base).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().to_string());
+    if path.starts_with(home.join("skills")) {
+        return ("yours", String::new());
+    }
+    if let Some(w) = first(home.join("workbenches")) {
+        return ("workbench", w);
+    }
+    // A plugin from a marketplace sits in .../installed-plugins/MARKETPLACE/NAME/.
+    let comps: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+    if let Some(i) = comps.iter().position(|c| c == "installed-plugins") {
+        if comps.len() > i + 2 {
+            return ("plugin", format!("{}@{}", comps[i + 2], comps[i + 1]));
+        }
+    }
+    if let Some(p) = first(home.join("plugins")) {
+        return ("plugin", p);
+    }
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if real.starts_with(&cwd) || git_root(&cwd).is_some_and(|r| real.starts_with(r)) {
+        return ("project", String::new());
+    }
+    ("other", String::new())
+}
+
 /// The nearest directory at or above `start` that holds `.git`.
 pub fn git_root(start: &Path) -> Option<PathBuf> {
     let mut cur = Some(start);

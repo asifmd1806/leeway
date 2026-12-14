@@ -12,11 +12,14 @@
 //! downloaded. Only tools whose score reaches the threshold (`tool_search_threshold`, 0.4 unless set) are returned;
 //! with none, the answer is "No tool found".
 //!
+//! Skills are ranked the same way by `find_skills` ([`skills`]).
+//!
 //! In a session the model calls `search_tools`, which searches that session's own tools. `leeway tools search WORDS`
 //! searches every configured server, and uses the saved list ([`index`]) of a server it can't reach.
 
 pub mod embed;
 pub mod index;
+pub mod skills;
 
 use crate::link::Link;
 use embed::Embedder;
@@ -267,8 +270,8 @@ struct WordIndex {
 }
 
 impl WordIndex {
-    fn new(entries: &[Entry]) -> WordIndex {
-        let docs: Vec<HashSet<String>> = entries.iter().map(|e| words(&text_of(e)).into_iter().collect()).collect();
+    fn new(texts: &[String]) -> WordIndex {
+        let docs: Vec<HashSet<String>> = texts.iter().map(|t| words(t).into_iter().collect()).collect();
         let mut df = HashMap::new();
         for d in &docs {
             for w in d {
@@ -408,42 +411,68 @@ fn vector(e: &Embedder, text: &str) -> Arc<Vec<f32>> {
 // ---------------------------------------------------------------------------------------------------------------
 // Searching
 
-/// Score every entry against `query` and keep those at or above the threshold, best first.
-pub fn search(entries: &[Entry], query: &str, settings: &Settings, model: &ModelState) -> Results {
+/// How well one text matched a query.
+#[derive(Clone, Copy, Debug)]
+pub struct Score {
+    /// The match score, 0 to 1.
+    pub score: f32,
+    /// The meaning score, when the model was used.
+    pub meaning: Option<f32>,
+    pub words: f32,
+}
+
+/// Score each of `texts` against `query`: `0.7 × meaning + 0.3 × words`, or words alone without the model. Also
+/// says whether the model was used. Tool search and skill search ([`skills`]) both rank this way.
+pub fn score_texts(texts: &[String], query: &str, model: &ModelState) -> (Vec<Score>, bool) {
     let q = words(query);
-    let index = WordIndex::new(entries);
+    let index = WordIndex::new(texts);
     let embedder = match model {
         ModelState::Ready(e) => Some(e.clone()),
         _ => None,
     };
     let qv = embedder.as_ref().map(|e| e.embed(query)).filter(|v| v.iter().any(|x| *x != 0.0));
-    let mut hits: Vec<Hit> = entries
+    let scores = texts
         .iter()
         .enumerate()
-        .map(|(i, e)| {
+        .map(|(i, t)| {
             let w = index.score(i, &q);
             let meaning = match (&embedder, &qv) {
-                (Some(m), Some(qv)) => Some(embed::cosine(qv, &vector(m, &text_of(e))).max(0.0)),
+                (Some(m), Some(qv)) => Some(embed::cosine(qv, &vector(m, t)).max(0.0)),
                 _ => None,
             };
             let score = match meaning {
                 Some(m) => MEANING_WEIGHT * m + (1.0 - MEANING_WEIGHT) * w,
                 None => w,
             };
-            Hit { entry: e.clone(), score, meaning, words: w }
+            Score { score, meaning, words: w }
         })
         .collect();
-    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.entry.name.cmp(&b.entry.name)));
-    hits.retain(|h| h.score >= settings.threshold && h.score > 0.0);
-    hits.truncate(settings.limit.max(1));
-    let used = qv.is_some();
-    let note = match model {
+    (scores, qv.is_some())
+}
+
+/// Why only words were matched, when they were.
+pub fn model_note(model: &ModelState, used: bool) -> Option<String> {
+    match model {
         ModelState::Ready(_) if !used => Some("the query has no word the model knows, so only words were matched".into()),
         ModelState::Ready(_) => None,
         ModelState::Off => Some("meaning match is off (tool_search_model is \"off\")".into()),
         ModelState::Downloading => Some("the meaning model is still downloading (about 30 MB), so only words were matched".into()),
         ModelState::Failed(why) => Some(format!("only words were matched: {why}")),
-    };
+    }
+}
+
+/// Score every entry against `query` and keep those at or above the threshold, best first.
+pub fn search(entries: &[Entry], query: &str, settings: &Settings, model: &ModelState) -> Results {
+    let texts: Vec<String> = entries.iter().map(text_of).collect();
+    let (scores, used) = score_texts(&texts, query, model);
+    let mut hits: Vec<Hit> = entries
+        .iter()
+        .zip(scores)
+        .map(|(e, s)| Hit { entry: e.clone(), score: s.score, meaning: s.meaning, words: s.words })
+        .collect();
+    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.entry.name.cmp(&b.entry.name)));
+    hits.retain(|h| h.score >= settings.threshold && h.score > 0.0);
+    hits.truncate(settings.limit.max(1));
     Results {
         query: query.to_string(),
         hits,
@@ -451,7 +480,7 @@ pub fn search(entries: &[Entry], query: &str, settings: &Settings, model: &Model
         threshold: settings.threshold,
         searched: entries.len(),
         unreachable: vec![],
-        note,
+        note: model_note(model, used),
     }
 }
 

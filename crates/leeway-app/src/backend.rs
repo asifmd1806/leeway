@@ -87,6 +87,9 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
                 servers.entry(k).or_insert(v);
             }
         }
+        if purpose == Use::Session {
+            leeway_mcp::search::skills::add_find_skills(&mut r, cwd, config);
+        }
         if purpose == Use::Session && !servers.is_empty() {
             let c = leeway_mcp::connect(&servers, cwd);
             if let Err(e) = c.register(&mut r, &config.mcp_mode) {
@@ -4587,29 +4590,7 @@ fn check_dir(workdir: &str) -> Res<PathBuf> {
 /// Where a skill's SKILL.md lives, as (kind, name): `yours` (~/.leeway/skills), `workbench`, `plugin` (installed
 /// from a marketplace, or a plugin folder) or `project` (the working folder's `.agents` or `.leeway`).
 fn skill_origin(path: &Path, home: &Path, cwd: &Path) -> (&'static str, String) {
-    let first = |base: PathBuf| path.strip_prefix(&base).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().to_string());
-    if path.starts_with(home.join("skills")) {
-        return ("yours", String::new());
-    }
-    if let Some(w) = first(home.join("workbenches")) {
-        return ("workbench", w);
-    }
-    // A plugin from a marketplace sits in .../installed-plugins/MARKETPLACE/NAME/.
-    let comps: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
-    if let Some(i) = comps.iter().position(|c| c == "installed-plugins") {
-        if comps.len() > i + 2 {
-            return ("plugin", format!("{}@{}", comps[i + 2], comps[i + 1]));
-        }
-    }
-    if let Some(p) = first(home.join("plugins")) {
-        return ("plugin", p);
-    }
-    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
-    let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    if real.starts_with(&cwd) || leeway_core::skills::git_root(&cwd).is_some_and(|r| real.starts_with(r)) {
-        return ("project", String::new());
-    }
-    ("other", String::new())
+    leeway_core::skills::origin(path, home, cwd)
 }
 
 /// A schedule as the window shows it: the schedule, with when it runs and its permission mode in words.

@@ -7,6 +7,7 @@ mod models_cmd;
 mod plugin_cmd;
 mod schedule_cmd;
 mod secrets_cmd;
+mod skills_cmd;
 mod tools_cmd;
 mod trace_cmd;
 mod tui;
@@ -168,8 +169,11 @@ enum Cmd {
     },
     /// The sandbox commands run in: whether it can start here, the policy in force, and a quick check that it holds.
     Sandbox,
-    /// The skills a session started here is told about.
-    Skills,
+    /// The skills a session started here is told about; `leeway skills search WORDS` finds those that fit a job.
+    Skills {
+        #[command(subcommand)]
+        action: Option<skills_cmd::SkillsCmd>,
+    },
     /// Plugins: compiled in, plugin folders, and those installed from marketplaces.
     Plugins,
     /// Marketplaces and the plugins installed from them: Claude Code, Codex, OpenCode and Leeway plugins.
@@ -710,6 +714,7 @@ fn base_registry(extra: Vec<String>) -> leeway_app::BaseRegistry {
     Arc::new(move |config: &Config, cwd: &Path, purpose: leeway_app::Use| {
         let mut r = registry(config, cwd, &extra)?;
         if purpose == leeway_app::Use::Session {
+            leeway_mcp::search::skills::add_find_skills(&mut r, cwd, config);
             add_mcp(&mut r, &mcp_servers(config, cwd, &extra), cwd, config, false);
         }
         Ok(r)
@@ -842,7 +847,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 | Cmd::Sections { .. }
                 | Cmd::Workbench { .. }
                 | Cmd::Plugins
-                | Cmd::Skills
+                | Cmd::Skills { .. }
                 | Cmd::Sandbox
         )
     );
@@ -917,10 +922,13 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let cfg = new_config(&cli)?;
             return sandbox_cmd(&cfg);
         }
-        Some(Cmd::Skills) => {
+        Some(Cmd::Skills { action }) => {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
             let skills = r.skills(&cwd);
+            if let Some(a) = action {
+                return skills_cmd::run(a, &skills, &cfg, &cwd);
+            }
             if skills.is_empty() {
                 println!("No skills. A skill is a directory with a SKILL.md that opens with `name:` and `description:`, in:");
                 for d in leeway_core::skills::DirSkillSource::standard(&cwd, cfg.load_project_files).dirs {
@@ -1123,6 +1131,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
     loop {
         let workdir = config.workdir.clone().unwrap_or_else(|| session.load_meta().map(|m| m.cwd).unwrap_or(cwd.clone()));
         let mut reg = registry(&config, &workdir, &cli.plugins)?;
+        leeway_mcp::search::skills::add_find_skills(&mut reg, &workdir, &config);
         let _mcp = add_mcp(&mut reg, &mcp_servers(&config, &workdir, &cli.plugins), &workdir, &config, cli.json);
         let mut agent = Agent::new(config, session, reg)?;
         // The spend limits set in the app (Settings › Session) apply here too.

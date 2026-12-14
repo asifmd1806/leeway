@@ -1860,7 +1860,7 @@ fn sandbox_told(items: &[Item]) -> Option<String> {
 }
 
 /// The context sent once, as the start of a new session's first message: the environment, the person's and the
-/// project's AGENTS.md, MEMORY.md and where the skills are.
+/// project's AGENTS.md, MEMORY.md and the skills (how many, or where each is when the session can't search them).
 pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> String {
     let (y, mo, d, ..) = crate::util::civil(now() as u64);
     let mut env = format!(
@@ -1935,7 +1935,11 @@ pub fn context_block(config: &Config, workdir: &Path, registry: &Registry) -> St
             parts.push(format!("<{tag} path=\"{}\">\n{}\n</{tag}>", f.display(), text.trim()));
         }
     }
-    if let Some(block) = crate::skills::skills_block(&registry.skills(workdir)) {
+    // With skill search, only the count goes in; the model finds and loads a skill when its task needs one.
+    let searchable = ["find_skills", "load_skill"].iter().all(|n| registry.tools().iter().any(|t| t.spec().name == *n));
+    let skills = registry.skills(workdir);
+    let block = if searchable { crate::skills::skills_note(&skills) } else { crate::skills::skills_block(&skills) };
+    if let Some(block) = block {
         parts.push(block);
     }
     format!("<context>\n{}\n</context>\n\n", parts.join("\n"))

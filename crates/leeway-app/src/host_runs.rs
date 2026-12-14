@@ -147,6 +147,9 @@ impl HostRuns {
     fn start(&self, r: &HostRun, key: &str, relay: &Relay) -> Result<(), String> {
         let keys = KeyStore::load(&leeway_core::config::home());
         relay.call("use_settings", settings_for_host(keys.keys())?, CALL)?;
+        for problem in crate::skill_copy::sync(relay) {
+            tracing::warn!(target: "scheduler", "{key}: {problem}");
+        }
         for problem in sync_projects(
             &self.on_host,
             key,

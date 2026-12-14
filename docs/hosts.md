@@ -42,6 +42,10 @@ What works on such a project today:
   same marketplace (added there first if it's missing), so a plugin from a marketplace that is only a folder on this
   computer isn't added. Hooks are off there until you allow them on that computer. Sign-ins to MCP servers are that
   computer's own.
+- **Your own skills** (`~/.leeway/skills` here) are copied to the host's `~/.leeway/skills` when a chat, a bot or a
+  scheduled run starts or opens there, so its chats find them as chats here do. Only skills that changed are sent,
+  and one you delete here is deleted there. A skill the host has of its own under the same name is kept. Hidden files
+  and folders aren't copied, nor a skill with a file over 5 MB or over 20 MB in all.
 - While the host isn't connected, the project stays in the sidebar, greyed out and marked **offline**, with none of
   its chats: they show again once the host connects. A chat that was open when the connection dropped asks to be
   opened again (its turn goes on there).
@@ -251,7 +255,10 @@ the web app (`POST /api/<command>`, events on `/api/events`).
   `mcp_servers` there (`project_mcp add/remove`) and its plugins (`plugin_market install/remove_from_project`,
   `add_marketplace` first when the host lacks the marketplace); it runs before `new_session` and `resume_session`
   there, and in the background after `project_mcp add/remove` and `plugin_market install/remove_from_project/
-  uninstall` here. `OnHost::localize` turns the host's answers and events into the window's: a host's
+  uninstall` here. With `use_settings`, `skill_copy::sync` brings the host's copies of your own skills in step:
+  `use_skills {action: state}` answers the ones it holds from the app (name and hash, kept in
+  `~/.leeway/skills/.copied-from-app.json` there), and `use_skills {action: put, skills, keep}` writes the changed
+  ones (through `~/.leeway/skills-incoming`) and deletes those not in `keep`. `OnHost::localize` turns the host's answers and events into the window's: a host's
   worker number becomes `2^40 * (slot + 1) + n`, the host's project ids become this computer's, and each session
   id seen is noted with its host. `list_sessions` adds the connected hosts' sessions (each host asked at once, 5 s at
   most), `running_sessions` the hosts' running ones, and `list_projects` gives each row `offline` (its host isn't

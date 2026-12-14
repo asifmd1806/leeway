@@ -62,9 +62,13 @@ impl Backend {
         settings_for_host(self.keys.lock().map_err(err)?.keys())
     }
 
-    /// Hand the host's relay this computer's settings (see [`Self::settings_for_host`]).
+    /// Hand the host's relay this computer's settings (see [`Self::settings_for_host`]), and bring its copies of the
+    /// person's own skills in step (see [`crate::skill_copy`]).
     pub(super) fn push_settings(&self, relay: &Relay) -> Res<()> {
         relay.call("use_settings", self.settings_for_host()?, WAIT)?;
+        for problem in crate::skill_copy::sync(relay) {
+            tracing::warn!(target: "hosts", "{problem}");
+        }
         Ok(())
     }
 

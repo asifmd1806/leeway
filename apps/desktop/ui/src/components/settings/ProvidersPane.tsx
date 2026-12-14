@@ -362,6 +362,7 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
     Object.entries(p?.headers || {}).map(([n, v]) => ({ name: n, value: v, secret: v.startsWith("$LEEWAY_"), saved: v.startsWith("$LEEWAY_") })),
   );
   const [discover, setDiscover] = useState(p ? p.discover !== false : true);
+  const [modelsUrl, setModelsUrl] = useState(p?.models_url || "");
   const [test, setTest] = useState<{ busy?: boolean; ok?: boolean; text?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -369,6 +370,8 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
   const account = p?.auth === "account";
   const canList = custom || !!p?.lists_models;
   const kindInfo = KINDS.find((k) => k.value === kind);
+  // Endpoints that speak one of these APIs may list their models at an address of their own.
+  const ownListUrl = canList && discover && !!kindInfo && !account;
 
   const edit = (): Edit => {
     const entry: Record<string, unknown> = {};
@@ -388,7 +391,9 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
     }
     entry.headers = h;
     if (canList) entry.list_models = discover ? null : false;
-    return { name: id, entry, key: useEnv ? undefined : key.trim() || undefined, secret_headers: secrets };
+    if (ownListUrl) entry.models_url = modelsUrl.trim() || null;
+    // Editing names the provider it changes, so it isn't taken for a new one with a name already in use.
+    return { name: id, original: p?.name, entry, key: useEnv ? undefined : key.trim() || undefined, secret_headers: secrets };
   };
 
   const runTest = async () => {
@@ -451,7 +456,8 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
           />
           {kindInfo && (
             <span className="text-[12px] text-text-3">
-              Leeway calls <code className="font-code text-[11.5px]">…{kindInfo.calls}</code> for replies and <code className="font-code text-[11.5px]">…/models</code> for the model list.
+              Leeway calls <code className="font-code text-[11.5px]">…{kindInfo.calls}</code> for replies
+              {ownListUrl && modelsUrl.trim() ? "." : <> and <code className="font-code text-[11.5px]">…/models</code> for the model list.</>}
             </span>
           )}
         </Row>
@@ -533,6 +539,18 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
                 ? "Discover asks the API once a day. You tick which models show in the picker after it's added."
                 : "Leeway won't ask for the model list. You add the models on the next page."}
             </span>
+          </Row>
+        )}
+        {ownListUrl && (
+          <Row label="Models URL" htmlFor="pf-models-url">
+            <input
+              id="pf-models-url"
+              className="field w-full font-code text-[12.5px] text-text [font-variant-ligatures:none]"
+              placeholder={`${(base.trim() || p?.api_base || "https://llm.example.com/v1").replace(/\/+$/, "")}/models`}
+              value={modelsUrl}
+              onChange={(e) => setModelsUrl(e.target.value)}
+              spellCheck={false}
+            />
           </Row>
         )}
       </div>
@@ -630,7 +648,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
 
   const update = async (entry: Record<string, unknown>) => {
     try {
-      await saveProvider({ name: p.name, entry });
+      await saveProvider({ name: p.name, original: p.name, entry });
     } catch (e) {
       toast(String(e), 8000);
     }

@@ -68,7 +68,9 @@ export function ModelPane() {
   if (!info) return null;
   const p = info.providers.find((x) => x.name === provider);
   const status = p ? providerStatus(p, info) : null;
-  const shown = model.trim() || p?.default_model || "";
+  // With the model left empty a session starts with the provider's default, else the first model ticked for its picker.
+  const fallback = (provider === info.effective?.provider && info.effective?.model) || p?.default_model || p?.picker?.[0] || "";
+  const shown = model.trim() || fallback;
   // Only the providers added under Providers are offered (and the one in use, if it isn't one of them).
   const sorted = info.providers.filter((x) => x.listed || x.name === provider).sort((a, b) => providerName(a).localeCompare(providerName(b)));
   const none = !info.providers.some((x) => x.listed);
@@ -115,7 +117,7 @@ export function ModelPane() {
             className="field font-code text-[12.5px] text-text"
             spellCheck={false}
             autoComplete="off"
-            placeholder={p?.default_model ? `${p.default_model} (the provider's default)` : "model name"}
+            placeholder={fallback ? `${fallback} (the provider's default)` : "model name"}
             {...register("model")}
           />
           <datalist id="m-models">

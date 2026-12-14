@@ -264,6 +264,14 @@ pub fn refresh_models_dev(force: bool) -> Result<(), String> {
     got
 }
 
+/// The address a provider's model list is asked for: its own `models_url` when it has one, else `base` + `/models`.
+fn list_url(config: &Config, base: &str) -> String {
+    match config.models_url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+        Some(u) => u.trim_end_matches('/').to_string(),
+        None => format!("{base}/models"),
+    }
+}
+
 /// An OpenAI-compatible API's models. `default_base` and `default_key_env` are the provider's own.
 pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -> Result<Vec<ModelInfo>, String> {
     let base = http::base_url(config.api_base.as_ref(), default_base);
@@ -272,7 +280,8 @@ pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -
     let headers = http::with_extra(bearer(key), &extra);
     let openai = base.contains("api.openai.com");
     let mut list: Vec<ModelInfo> = vec![];
-    let mut url = format!("{base}/models");
+    let first = list_url(config, &base);
+    let mut url = first.clone();
     // OpenRouter's list comes in pages (`links.next`); other APIs answer with one.
     for _ in 0..20 {
         let v = get(&url, &headers)?;
@@ -282,7 +291,7 @@ pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -
                 list.push(m);
             }
         }
-        match v.pointer("/links/next").and_then(Value::as_str).and_then(|n| next_page(&base, n)) {
+        match v.pointer("/links/next").and_then(Value::as_str).and_then(|n| next_page(&first, n)) {
             Some(n) if list.len() > before && n != url => url = n,
             _ => break,
         }
@@ -293,16 +302,17 @@ pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -
     Ok(list)
 }
 
-/// The address of a list's next page, from `links.next`: a path on the API's own host, a query for the same list,
-/// or a whole address on that host. None for anything that points elsewhere.
-fn next_page(base: &str, next: &str) -> Option<String> {
+/// The address of a list's next page, from `links.next`: a path on the list's own host, a query for the same list,
+/// or a whole address on that host. None for anything that points elsewhere. `list` is the first page's address.
+fn next_page(list: &str, next: &str) -> Option<String> {
     let next = next.trim();
-    let origin_end = base.find("://").map(|i| i + 3).and_then(|i| base[i..].find('/').map(|j| i + j)).unwrap_or(base.len());
-    let origin = &base[..origin_end];
+    let list = list.split('?').next().unwrap_or(list);
+    let origin_end = list.find("://").map(|i| i + 3).and_then(|i| list[i..].find('/').map(|j| i + j)).unwrap_or(list.len());
+    let origin = &list[..origin_end];
     if next.is_empty() {
         None
     } else if let Some(q) = next.strip_prefix('?') {
-        Some(format!("{base}/models?{q}"))
+        Some(format!("{list}?{q}"))
     } else if next.starts_with('/') && !next.starts_with("//") {
         Some(format!("{origin}{next}"))
     } else if next.starts_with(&format!("{origin}/")) {
@@ -324,12 +334,14 @@ pub fn list_anthropic(config: &Config) -> Result<Vec<ModelInfo>, String> {
         None => {}
     }
     let headers = http::with_extra(headers, &extra);
+    let list = list_url(config, &base);
+    let sep = if list.contains('?') { '&' } else { '?' };
     let mut out = vec![];
     let mut after: Option<String> = None;
     for _ in 0..20 {
         let url = match &after {
-            Some(a) => format!("{base}/models?limit=1000&after_id={}", sigv4::uri_encode(a)),
-            None => format!("{base}/models?limit=1000"),
+            Some(a) => format!("{list}{sep}limit=1000&after_id={}", sigv4::uri_encode(a)),
+            None => format!("{list}{sep}limit=1000"),
         };
         let v = get(&url, &headers)?;
         out.extend(parse_anthropic_models(&v));
@@ -386,13 +398,28 @@ mod tests {
 
     #[test]
     fn next_pages_stay_on_the_api_host() {
-        let base = "https://openrouter.ai/api/v1";
+        let base = "https://openrouter.ai/api/v1/models";
         assert_eq!(next_page(base, "/api/v1/models?offset=500").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=500"));
         assert_eq!(next_page(base, "?offset=500").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=500"));
         assert_eq!(next_page(base, "https://openrouter.ai/api/v1/models?offset=2").as_deref(), Some("https://openrouter.ai/api/v1/models?offset=2"));
         assert_eq!(next_page(base, "https://example.com/models"), None);
         assert_eq!(next_page(base, "//example.com/models"), None);
         assert_eq!(next_page(base, ""), None);
+        // A list at its own address pages from there, on its own host.
+        let own = "https://catalog.example.com/llm/list?kind=chat";
+        assert_eq!(next_page(own, "?page=2").as_deref(), Some("https://catalog.example.com/llm/list?page=2"));
+        assert_eq!(next_page(own, "/llm/list?page=3").as_deref(), Some("https://catalog.example.com/llm/list?page=3"));
+        assert_eq!(next_page(own, "https://openrouter.ai/api/v1/models"), None);
+    }
+
+    #[test]
+    fn the_list_address_can_be_its_own() {
+        let mut c = Config::default();
+        assert_eq!(list_url(&c, "https://llm.example.com/v1"), "https://llm.example.com/v1/models");
+        c.models_url = Some(" https://catalog.example.com/v2/models/ ".into());
+        assert_eq!(list_url(&c, "https://llm.example.com/v1"), "https://catalog.example.com/v2/models");
+        c.models_url = Some("  ".into());
+        assert_eq!(list_url(&c, "https://llm.example.com/v1"), "https://llm.example.com/v1/models");
     }
 
     #[test]

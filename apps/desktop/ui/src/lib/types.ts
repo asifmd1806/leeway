@@ -219,6 +219,8 @@ export interface ProviderInfo {
   auth?: "key" | "optional-key" | "account" | "cloud" | string;
   key?: string;
   api_base?: string | null;
+  // Where its model list is asked for, when the person set an address of its own.
+  models_url?: string | null;
   lists_models?: boolean;
   custom?: boolean;
   note?: string | null;

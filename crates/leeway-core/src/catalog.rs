@@ -424,6 +424,8 @@ pub struct ProviderEntry {
     pub label: Option<String>,
     pub api_base: Option<String>,
     pub api_key_env: Option<String>,
+    /// Where its model list is asked for, when that isn't `api_base` + `/models`.
+    pub models_url: Option<String>,
     pub default_model: Option<String>,
     /// Whether to ask the API for its models (default: yes, where the API can list them).
     pub list_models: Option<bool>,
@@ -508,6 +510,7 @@ pub fn provider_entries(config: &Config) -> Vec<ProviderEntry> {
                 label: str_of(&v, "label"),
                 api_base: str_of(&v, "api_base"),
                 api_key_env: str_of(&v, "api_key_env"),
+                models_url: str_of(&v, "models_url"),
                 default_model: str_of(&v, "default_model"),
                 list_models: v.get("list_models").and_then(Value::as_bool),
                 models,
@@ -839,6 +842,7 @@ pub fn config_for(config: &Config, provider: &str) -> Config {
     if c.provider != provider {
         c.api_base = None;
         c.api_key_env = None;
+        c.models_url = None;
         c.headers.clear();
         c.provider = provider.to_string();
     }

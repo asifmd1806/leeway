@@ -47,6 +47,8 @@ struct Factory {
     list: Option<List>,
     api_base: Option<String>,
     key_env: Option<String>,
+    /// Where its model list is asked for, when that isn't the address + `/models`.
+    models_url: Option<String>,
     headers: std::collections::BTreeMap<String, String>,
     meta: ProviderMeta,
 }
@@ -59,6 +61,9 @@ impl Factory {
         }
         if c.api_key_env.is_none() {
             c.api_key_env = self.key_env.clone();
+        }
+        if c.models_url.is_none() {
+            c.models_url = self.models_url.clone();
         }
         if c.headers.is_empty() {
             c.headers = self.headers.clone();
@@ -108,7 +113,7 @@ fn builtin(kind: &str, label: &str, make: Make, list: Option<List>, base: Option
         note: (!note.is_empty()).then(|| note.to_string()),
         custom: false,
     };
-    (kind.to_string(), Factory { make, list, api_base: None, key_env: None, headers: Default::default(), meta })
+    (kind.to_string(), Factory { make, list, api_base: None, key_env: None, models_url: None, headers: Default::default(), meta })
 }
 
 fn list_responses(c: &Config) -> Result<Vec<ModelInfo>, String> {
@@ -177,7 +182,7 @@ fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_
         note: None,
         custom,
     };
-    Factory { make: base.make, list: base.list, api_base, key_env, headers: base.headers.clone(), meta }
+    Factory { make: base.make, list: base.list, api_base, key_env, models_url: None, headers: base.headers.clone(), meta }
 }
 
 /// Every provider this plugin registers for `config`: the built-ins, the presets, then those under `providers` in
@@ -209,6 +214,9 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
                 if !e.headers.is_empty() {
                     f.headers = e.headers.clone();
                 }
+                if e.models_url.is_some() {
+                    f.models_url = e.models_url.clone();
+                }
                 if let Some(d) = &e.default_model {
                     f.meta.default_model = Some(d.clone());
                 }
@@ -222,6 +230,7 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
                           e.api_key_env.clone().or(base.key_env.clone()), None, default, featured, true);
         f.meta.note = Some(format!("Defined in config.json; speaks {}.", base.meta.kind));
         f.headers = e.headers.clone();
+        f.models_url = e.models_url.clone();
         out.retain(|(n, _)| n != &e.name);
         out.push((e.name.clone(), f));
     }

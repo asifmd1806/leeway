@@ -3,7 +3,7 @@ import { Folder, Laptop, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
-import { BOT_TONES, BotPicture } from "@/components/bots/BotPicture";
+import { PicturePicker } from "@/components/bots/PicturePicker";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormSelect } from "@/components/ui/select";
@@ -12,7 +12,7 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { useKept } from "@/lib/kept";
 import { invoke } from "@/lib/transport";
-import type { Bot, Catalog, ModelChoice } from "@/lib/types";
+import type { Bot, BotPictureValue, Catalog, ModelChoice } from "@/lib/types";
 import { openBot, refreshProjects, useApp } from "@/store/app";
 import { refreshHosts, useHosts } from "@/store/hosts";
 import { toast } from "@/store/toast";
@@ -25,7 +25,7 @@ import { hostState, pickFolder, Steps } from "./ProjectDialog";
 
 const schema = z.object({
   name: z.string().trim().min(1, "Give the bot a name."),
-  tone: z.number(),
+  picture: z.custom<BotPictureValue>(),
   purpose: z.string().trim().min(1, "Say what the bot is for."),
   computer: z.string(),
   workdir: z.string(),
@@ -36,7 +36,7 @@ const schema = z.object({
 type Form = z.infer<typeof schema>;
 
 const STEPS = ["Bot", "Location", "Details"] as const;
-const STEP_FIELDS: (keyof Form)[][] = [["name", "tone", "purpose"], ["computer", "workdir", "keep"], ["workbench", "model"]];
+const STEP_FIELDS: (keyof Form)[][] = [["name", "picture", "purpose"], ["computer", "workdir", "keep"], ["workbench", "model"]];
 const LAST = STEPS.length - 1;
 
 // The home folder a bot gets when none is chosen, as the backend makes it.
@@ -84,7 +84,7 @@ export function BotDialog() {
 function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) => void; onDone: () => void }) {
   const form = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", tone: 0, purpose: "", computer: "", workdir: "", keep: false, workbench: "", model: "" },
+    defaultValues: { name: "", picture: { kind: "letter", tone: 0 }, purpose: "", computer: "", workdir: "", keep: false, workbench: "", model: "" },
   });
   const { register, handleSubmit, formState, watch, setValue, getValues } = form;
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +97,7 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
       const bot = await invoke<Bot>("create_bot", {
         name: f.name,
         purpose: f.purpose,
-        picture: { kind: "letter", tone: f.tone },
+        picture: f.picture,
         workdir: f.computer ? { kind: "ssh", host: f.computer, path: dir } : dir ? { kind: "local", path: dir } : null,
         keep_running: !!f.computer && f.keep,
         workbench: f.workbench || null,
@@ -149,7 +149,7 @@ function BotForm({ step, onStep, onDone }: { step: number; onStep: (n: number) =
             <span className="font-semibold">Name</span>
             <input className="field" maxLength={100} placeholder="Scout" spellCheck={false} autoComplete="off" autoFocus {...register("name")} />
           </label>
-          <Tones form={form} name={name} />
+          <PictureChoice form={form} name={name} />
           <label className="flex flex-col gap-1.5">
             <span className="font-semibold">Purpose</span>
             <textarea
@@ -250,27 +250,13 @@ function Computers({ form }: { form: UseFormReturn<Form> }) {
   );
 }
 
-// The picture: the bot's first letter on one of the tones.
-function Tones({ form, name }: { form: UseFormReturn<Form>; name: string }) {
-  const tone = form.watch("tone");
+// The picture: the bot's first letter, a built-in icon, or an image of the person's own.
+function PictureChoice({ form, name }: { form: UseFormReturn<Form>; name: string }) {
+  const picture = form.watch("picture");
   return (
     <div className="flex flex-col gap-1.5">
       <span className="font-semibold">Picture</span>
-      <div role="radiogroup" aria-label="Picture" className="flex gap-2">
-        {Array.from({ length: BOT_TONES }, (_, i) => (
-          <button
-            key={i}
-            type="button"
-            role="radio"
-            aria-checked={tone === i}
-            aria-label={`Tone ${i + 1}`}
-            onClick={() => form.setValue("tone", i)}
-            className={cn("rounded-full p-[3px] outline-offset-2", tone === i ? "ring-[1.5px] ring-text" : "ring-0")}
-          >
-            <BotPicture name={name || "?"} tone={i} />
-          </button>
-        ))}
-      </div>
+      <PicturePicker name={name} value={picture} onChange={(p) => form.setValue("picture", p)} />
     </div>
   );
 }

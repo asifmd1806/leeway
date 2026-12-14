@@ -363,7 +363,7 @@ export interface Project {
 }
 
 // A bot's picture: its first letter on one of the tones, or an image (a data URL).
-export type BotPictureValue = { kind: "letter"; tone: number } | { kind: "image"; data: string };
+export type BotPictureValue = { kind: "letter"; tone: number } | { kind: "icon"; name: string } | { kind: "image"; data: string };
 
 export interface Bot extends Project {
   kind: "bot";

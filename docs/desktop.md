@@ -483,8 +483,7 @@ they can the agent's own commands.
 ## Appearance
 
 Settings (Ctrl+, or Cmd+,) lists its sections down the left side and shows the chosen one on the right:
-General (Default model, Session (see [Session settings](#session-settings)), Appearance), Models (Providers,
-Subagent models) and Extensions (Plugins (see [Plugins](#plugins)), Workbenches
+General (Default model, Session (see [Session settings](#session-settings)), Appearance), Models (Providers) and Extensions (Plugins (see [Plugins](#plugins)), Workbenches
 (see [Workbenches](#workbenches))). On a narrow window the list shrinks to icons.
 Appearance shows its choices on the left and, on the right, a preview of a session (a message, a folded tool row,
 a reply with a heading, a list and code, a terminal and the message box) drawn in the look being picked; its own
@@ -681,7 +680,7 @@ it in Settings > Providers.
 
 Settings > Providers lists the providers you have added in Leeway: those with settings of their own, a key saved in
 the app, or a sign-in. A key in the environment or cloud credentials alone don't add one; until something is added,
-Providers, Default model and Subagent models show **No providers yet** with **Add provider**. **Add provider** offers a custom endpoint, for any address that
+Providers and Default model show **No providers yet** with **Add provider**. **Add provider** offers a custom endpoint, for any address that
 speaks the OpenAI Chat Completions, OpenAI Responses or Anthropic Messages API (a company gateway, LiteLLM, vLLM, a
 model you host), and the services Leeway knows. Both open one form:
 
@@ -710,10 +709,10 @@ about it (cached and long-prompt prices, whether it reasons, calls tools and rea
 came from). See [Model lists](providers.md#model-lists) for where each detail comes from. Providers, keys and ticks
 are saved as you make them.
 
-Settings > Default model picks the model new sessions start with, from the added providers. Settings > Subagent
-models shows the three [subagent tiers](subagents.md), each with its model, picked from the models the added providers
-offer in the picker, and its reasoning effort. These picks are saved with the dialog's Save; a key is saved straight
-away.
+Settings > Default model picks the one model new chats and threads start with, from the models in the picker across
+the added providers, and its reasoning effort when the model has levels. Each chat can still switch with the picker
+beside Send. There are no fast, standard or deep subagent models in the app: subagents run on the session's model.
+These picks are saved with the dialog's Save; a key is saved straight away.
 
 ## Settings and keys
 

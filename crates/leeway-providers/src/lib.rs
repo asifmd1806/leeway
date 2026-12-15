@@ -74,7 +74,13 @@ impl Factory {
 
 impl ProviderFactory for Factory {
     fn create(&self, config: &Config) -> anyhow::Result<Box<dyn Provider>> {
-        (self.make)(&self.config(config))
+        let mut c = self.config(config);
+        // A level picked for one model is fitted to this one: its nearest level, or none if it takes none.
+        if c.reasoning_effort.is_some() {
+            let info = catalog::lookup(&c, &c.provider, &c.model);
+            c.reasoning_effort = catalog::fit_effort(&info, c.reasoning_effort.as_deref());
+        }
+        (self.make)(&c)
     }
     fn default_model(&self) -> Option<&str> {
         self.meta.default_model.as_deref()

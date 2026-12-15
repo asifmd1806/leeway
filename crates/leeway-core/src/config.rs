@@ -22,7 +22,8 @@ pub struct Config {
     /// provider's own `models_url` in `providers`, never saved with the session.
     #[serde(skip)]
     pub models_url: Option<String>,
-    /// `low | medium | high`, where the provider takes it.
+    /// How hard the model thinks: one of [`crate::catalog::EFFORT_LEVELS`] the model takes; None = the model's own
+    /// default. A level the model doesn't take is fitted to its nearest one when the provider is made.
     pub reasoning_effort: Option<String>,
     /// Cap on output tokens per model call.
     pub max_output_tokens: Option<u64>,
@@ -166,7 +167,7 @@ impl Default for Config {
             api_base: None,
             api_key_env: None,
             models_url: None,
-            reasoning_effort: Some("high".into()),
+            reasoning_effort: None,
             max_output_tokens: None,
             keep_reasoning: true,
             request_extra: None,

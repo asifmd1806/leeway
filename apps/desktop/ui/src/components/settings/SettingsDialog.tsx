@@ -25,7 +25,6 @@ import { BrowserPane } from "./BrowserPane";
 import { NotificationsPane } from "./NotificationsPane";
 import { SessionPane } from "./SessionPane";
 import { SkillsPane } from "./SkillsPane";
-import { TiersPane } from "./TiersPane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
 import { WorkbenchSettingsPane } from "./WorkbenchSettingsPane";
 
@@ -204,7 +203,6 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "browser" && <BrowserPane />}
             {pane === "appearance" && <AppearancePane />}
             {pane === "providers" && <ProvidersPane />}
-            {pane === "tiers" && <TiersPane />}
             {pane === "plugins" && <PluginsPane />}
             {pane === "skills" && <SkillsPane />}
             {pane === "workbenches" && <WorkbenchesPane />}

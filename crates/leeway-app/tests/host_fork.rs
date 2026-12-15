@@ -1,7 +1,8 @@
 //! The actions on a reply in a chat that runs on an SSH host. Forking it: the fork is made on the host from the host's
 //! transcript, opens there, and lists and opens again as the host's chat; nothing of it is kept on this computer.
 //! Bookmarking it: the bookmark is kept here, lists with the chat's title from the host, opens the chat on the host,
-//! and waits for the host while it isn't connected. Its artifacts: listed, shown and downloaded from the host.
+//! and waits for the host while it isn't connected. Its artifacts: listed, shown and downloaded from the host. Its
+//! activity panel's memory and instruction files and its replies' hook stats: read and saved on the host.
 //!
 //! The host is this test program run again as a relay (`serve_as_fork_host`), with its own Leeway folder, so nothing
 //! needs SSH.
@@ -79,6 +80,8 @@ fn a_host_chat_forks_on_the_host() {
     }
     std::env::set_var("LEEWAY_HOME", &here);
     std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    // The project's instruction file, which the activity panel shows and edits.
+    std::fs::write(work.join("AGENTS.md"), "Be brief.\n").unwrap();
     let (tx, rx) = mpsc::channel::<Value>();
     let tx = Mutex::new(tx);
     let sink: Sink = Arc::new(move |v| {
@@ -157,6 +160,30 @@ fn a_host_chat_forks_on_the_host() {
     assert_eq!(std::fs::read(&to).unwrap(), std::fs::read(&md_src).unwrap());
     assert!(backend.open_artifact(&sid, &md.id, false).unwrap_err().contains("testbox"));
     assert!(!here.join("sessions").exists(), "nothing kept on this computer");
+
+    // The activity panel's files and a reply's hook stats are the host's too.
+    // The project's memory folder is on the host.
+    let report = call("session_activity", json!({})).unwrap();
+    let mem = std::path::PathBuf::from(report["memory"]["dir"].as_str().expect("memory is on"));
+    assert!(mem.starts_with(&there), "{}", mem.display());
+    std::fs::create_dir_all(&mem).unwrap();
+    std::fs::write(mem.join("MEMORY.md"), "- old note\n").unwrap();
+    let memory = call("memory_file", json!({"path": "MEMORY.md"})).unwrap();
+    assert_eq!(memory, "- old note\n");
+    call("save_activity_file", json!({"memory": "MEMORY.md", "text": "- a longer note, saved on the host\n"})).unwrap();
+    assert_eq!(std::fs::read_to_string(mem.join("MEMORY.md")).unwrap(), "- a longer note, saved on the host\n");
+    let report = call("session_activity", json!({})).unwrap();
+    assert_eq!(report["memory"]["files"][0]["text"], "- a longer note, saved on the host\n", "the host's report has the new text");
+    let agents = report["instructions"].as_array().unwrap().iter().find_map(|f| f["path"].as_str().filter(|p| p.ends_with("AGENTS.md"))).expect("AGENTS.md was sent").to_string();
+    call("save_activity_file", json!({"path": agents, "text": "Be very brief.\n"})).unwrap();
+    assert_eq!(std::fs::read_to_string(work.join("AGENTS.md")).unwrap(), "Be very brief.\n");
+    assert!(call("save_activity_file", json!({"memory": "new.md", "text": "x"})).is_err());
+    let on_host = leeway_core::session::Session::find_exact(&there.join("sessions"), &sid).unwrap().hook_stats(&reply_key("Second."));
+    let stats = call("hook_stats", json!({"session_id": sid, "reply_key": reply_key("Second.")})).unwrap();
+    assert_eq!(stats["found"].as_bool(), Some(on_host.is_some()), "{stats}");
+    let none = call("hook_stats", json!({"session_id": sid, "reply_key": reply_key("never said")})).unwrap();
+    assert_eq!(none["found"], false);
+    assert!(!here.join("sessions").exists() && !here.join("projects").exists(), "nothing kept on this computer");
 
     // A bookmark of a reply in the host's chat is kept here, and lists with the chat's title and project from the host.
     call("add_bookmark", json!({"session_id": sid, "turn": 1, "text": "Second.", "message": "two"})).unwrap();

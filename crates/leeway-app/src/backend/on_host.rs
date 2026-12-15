@@ -191,6 +191,51 @@ impl Backend {
 
     /// The Files view's `action` for a chat open on host `key` (see [`Backend::files`]): the host reads and writes its
     /// own folders. Its folders are named as the host's, so the view tags them with the host.
+    /// A workbench command for a chat on a host, run there; None when it runs here. The open chat's workbenches, its
+    /// panels and the Changes view with its review comments go to the host the open chat runs on (Git runs there, and
+    /// the comments are kept in the host's repository). A Research or Security view of a project on a host reads the
+    /// host's copy of the project; the paper library and the vulnerability database, one per computer, are the host's
+    /// while the open chat runs there, as they are what the agent there reads and writes.
+    pub(super) fn workbench_on_host(&self, cmd: &str, args: &Value) -> Option<Res<Value>> {
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("");
+        match cmd {
+            "session_workbenches" | "workbench_panel" | "review" | "review_threads" | "review_add" | "review_reply"
+            | "review_edit" | "review_delete" | "review_resolve" | "review_send" => self.open_host_call(cmd, args.clone()),
+            "experiments" | "security" if !(cmd == "security" && action.starts_with("vuln")) => {
+                let id = args.get("args")?.get("project")?.as_str()?.trim();
+                let p = Projects::load(&project::default_path()).ok()?.get(id).cloned()?;
+                let key = p.workdir.machine()?;
+                Some(self.relay_of(&key).and_then(|relay| self.host_call_in(&key, &relay, &p, cmd, args)))
+            }
+            "library" | "security" => {
+                let on = self.open_on_host()?;
+                Some(on.and_then(|(key, relay)| {
+                    let mine = args.get("args").and_then(|a| a.get("project")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+                    match mine {
+                        Some(id) => {
+                            let p = Projects::load(&project::default_path()).map_err(err)?.get(id).cloned().ok_or("there's no such project")?;
+                            if p.workdir.machine().as_deref() != Some(key.as_str()) {
+                                return Err(format!("{} isn't on {key}", p.name));
+                            }
+                            self.host_call_in(&key, &relay, &p, cmd, args)
+                        }
+                        None => self.host_call(&key, cmd, args.clone()),
+                    }
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    /// `cmd` with `args` (`{action, args}`) on host `key`, for project `p`: its `args.project` becomes the host's own
+    /// id for the project.
+    fn host_call_in(&self, key: &str, relay: &Relay, p: &Project, cmd: &str, args: &Value) -> Res<Value> {
+        let theirs = self.their_project(key, relay, p)?;
+        let mut args = args.clone();
+        args["args"]["project"] = json!(theirs);
+        self.host_call(key, cmd, args)
+    }
+
     pub(super) fn files_on_host(&self, (key, relay): (String, Arc<Relay>), action: &str, args: Value) -> Res<Value> {
         let mut v = relay.call("files", json!({"action": action, "args": args}), WAIT)?;
         self.on_host.localize(&key, &mut v);

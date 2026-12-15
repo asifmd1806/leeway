@@ -4260,6 +4260,9 @@ impl Backend {
             cols: u16,
             rows: u16,
         }
+        if let Some(r) = self.workbench_on_host(cmd, &args) {
+            return r;
+        }
         match cmd {
             "get_app_info" => out(self.app_info()?),
             "save_settings" => {

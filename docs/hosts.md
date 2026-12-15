@@ -60,7 +60,9 @@ What works on such a project today:
 - A **schedule** can use a project on a host. This computer keeps the schedule and starts each run at its time, and
   the run itself happens on the host, so both have to be on: when the host isn't connected at the run's time, the
   run is marked missed, and when this computer is off, nothing runs. A run that waits for your yes waits on this
-  computer's schedule page, and Stop reaches the host. Nothing about the schedule is left on the host.
+  computer's schedule page, and Stop reaches the host. Nothing about the schedule is left on the host. A run that
+  has started keeps going when the connection drops, and this computer picks it up again once the host connects; a
+  run the host loses because it restarted is marked failed.
 
 ### Settings > SSH hosts
 
@@ -296,8 +298,12 @@ view refills itself from `terminal_buffer`. A daemon of an old version ends only
   was given), runs it, and answers `scheduled_status {run}` (status, session, summary, cost, waiting),
   `scheduled_answer {run, allow}` and `scheduled_stop {run}`. This computer polls the status, copies the session and
   any waiting call into its own run, and passes on its answer and Stop. No host connected at the run's time makes a
-  scheduled run missed and a run-now failed; a connection lost partway fails the run. `tests/remote_sessions.rs`
-  runs a schedule on the test host and then with the host gone.
+  scheduled run missed and a run-now failed. When the connection drops partway, the run waits for the host to
+  connect again and polls on; if the daemon there is another one (`Relay::daemon`, the host restarted) the run fails
+  with "HOST restarted during the run.", and a Stop pressed while the host is away ends the run here only. A relay
+  without a daemon stops its runs with the connection, so there a lost connection fails the run.
+  `tests/remote_sessions.rs` runs a schedule on the test host and then with the host gone; `tests/host_reconnect.rs`
+  drops the connection during a run and restarts the host's daemon during another.
 - `browse_folder {host, path, hidden, name}` (`leeway_app::browse`): one folder's subfolders (`path`, `parent`,
   `home`, `dirs`, `truncated`); an empty path is the home folder, `~/` is expanded, and `name` makes that folder first.
   With `host` it runs on that host's relay (`Relay::call`), so the listing is that computer's; a host that isn't

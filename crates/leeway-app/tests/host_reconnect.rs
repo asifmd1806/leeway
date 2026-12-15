@@ -1,6 +1,7 @@
 //! A host's chats and terminals keep running when the app's connection drops: a turn goes on with its command, a turn
 //! that waits for a yes keeps waiting, a terminal's shell goes on, and when the app connects again it gets what it
-//! missed and can answer and type. An app that starts later finds the host's terminals.
+//! missed and can answer and type. An app that starts later finds the host's terminals. A scheduled run goes on
+//! through a drop and ends well; one the host loses when it restarts fails, saying so.
 //!
 //! The host is this test program run again: once as the host daemon (`daemon_for_test`), with its own Leeway folder,
 //! and once per connection as the relay's bridge to it (`bridge_for_test`), so a dropped connection is a bridge that
@@ -54,6 +55,12 @@ fn daemon_for_test() {
         reply("The long job finished."),
         call("c2", "bash", json!({"command": format!("echo ran > {}", work.join("asked.txt").display())})),
         reply("Ran after the yes."),
+        // A scheduled run that goes on through a dropped connection.
+        call("c3", "bash", json!({"command": format!("sleep 2 && echo done > {}", work.join("scheduled.txt").display())})),
+        reply("The scheduled job finished."),
+        // A scheduled run the host loses when it restarts.
+        call("c4", "bash", json!({"command": "sleep 60"})),
+        reply("Never seen."),
     ]);
     let hub = Hub::new();
     let backend = Arc::new(Backend::new(registry(script), plugins(), hub.sink()));
@@ -90,7 +97,7 @@ impl Drop for Daemon {
 }
 
 #[test]
-fn a_hosts_chat_runs_on_through_a_dropped_connection() {
+fn a_hosts_work_runs_on_through_a_dropped_connection() {
     let tmp = tempfile::tempdir().unwrap();
     let (here, there, work) = (tmp.path().join("here"), tmp.path().join("there"), tmp.path().join("work"));
     for d in [&here, &there, &work] {
@@ -100,16 +107,21 @@ fn a_hosts_chat_runs_on_through_a_dropped_connection() {
     std::env::set_var("LEEWAY_HOME", &here);
     std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
 
-    let _daemon = Daemon(
-        test_program("daemon_for_test")
-            .env("LEEWAY_HOME", &there)
-            .env("LEEWAY_TEST_DAEMON_SOCKET", &socket)
-            .env("LEEWAY_TEST_WORK", &work)
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
-    eventually("the daemon's socket", || socket.exists());
+    let start_daemon = || {
+        let _ = std::fs::remove_file(&socket);
+        let d = Daemon(
+            test_program("daemon_for_test")
+                .env("LEEWAY_HOME", &there)
+                .env("LEEWAY_TEST_DAEMON_SOCKET", &socket)
+                .env("LEEWAY_TEST_WORK", &work)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        eventually("the daemon's socket", || socket.exists());
+        d
+    };
+    let mut daemon = start_daemon();
     let bridge = || {
         let mut c = test_program("bridge_for_test");
         c.env("LEEWAY_HOME", &there).env("LEEWAY_TEST_BRIDGE_SOCKET", &socket);
@@ -211,4 +223,40 @@ fn a_hosts_chat_runs_on_through_a_dropped_connection() {
     // Closing it ends the shell there.
     backend.terminal_close(term.id).unwrap();
     assert!(!backend.terminal_list().unwrap().iter().any(|t| t.id == term.id));
+
+    // A scheduled run in the project goes on while the connection is down, and ends well once it is back.
+    let sched = |action: &str, args: Value| backend.call("schedules", json!({"action": action, "args": args}));
+    let draft = json!({"name": "Nightly", "instructions": "Run it there.", "project": project["id"],
+        "when": {"every": "daily", "times": ["3:00"]}, "permissions": {"mode": "bypass"}});
+    let sid = sched("create", json!({"draft": draft})).unwrap()["id"].as_str().unwrap().to_string();
+    let last_run = || {
+        let list = sched("list", json!({})).unwrap();
+        let s = list["schedules"].as_array().unwrap().iter().find(|x| x["id"] == sid.as_str()).unwrap().clone();
+        s["runs"].as_array().unwrap().last().cloned().unwrap_or(Value::Null)
+    };
+    sched("run_now", json!({"key": sid})).unwrap();
+    eventually("the run's session on the host", || last_run()["session"].is_string());
+    hosts.relay("testbox").unwrap().stop();
+    eventually("the connection to close", || hosts.relay("testbox").is_none());
+    eventually("the scheduled command to finish with no app", || work.join("scheduled.txt").exists());
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(last_run()["status"], "running", "a dropped connection doesn't fail the run: {}", last_run());
+    hosts.adopt("testbox", bridge()).unwrap();
+    eventually("the run to end", || last_run()["status"] != "running");
+    let run = last_run();
+    assert_eq!((run["status"].as_str(), run["summary"].as_str()), (Some("done"), Some("The scheduled job finished.")), "{run}");
+
+    // A run the host loses when it restarts fails, saying so.
+    sched("run_now", json!({"key": sid})).unwrap();
+    eventually("the second run's session", || last_run()["session"].is_string() && last_run()["status"] == "running");
+    std::thread::sleep(Duration::from_millis(500));
+    hosts.relay("testbox").unwrap().stop();
+    eventually("the connection to close", || hosts.relay("testbox").is_none());
+    drop(daemon);
+    daemon = start_daemon();
+    hosts.adopt("testbox", bridge()).unwrap();
+    eventually("the lost run to end", || last_run()["status"] != "running");
+    let run = last_run();
+    assert_eq!((run["status"].as_str(), run["summary"].as_str()), (Some("failed"), Some("testbox restarted during the run.")), "{run}");
+    drop(daemon);
 }

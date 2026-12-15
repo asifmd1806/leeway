@@ -387,7 +387,9 @@ pub fn build(inp: Inputs<'_>) -> Activity {
         }
     }
 
-    let skills: Vec<Piece> = parts
+    // Skills listed in the first message (sessions without skill search), then the ones `load_skill` brought in. A
+    // loaded skill's text is counted as a skill, not as a message.
+    let mut skills: Vec<Piece> = parts
         .skills
         .lines()
         .filter_map(|l| l.strip_prefix("- "))
@@ -397,7 +399,10 @@ pub fn build(inp: Inputs<'_>) -> Activity {
             Piece { name, detail: path, tokens: estimate_tokens(row) + 1 }
         })
         .collect();
-    let skills_total = estimate_tokens(&parts.skills);
+    let loaded = loaded_skills(inp.items);
+    let loaded_tokens: u64 = loaded.iter().map(|p| p.tokens).sum();
+    skills.extend(loaded);
+    let skills_total = estimate_tokens(&parts.skills) + loaded_tokens;
 
     // The MCP part of the environment is counted as MCP server instructions.
     let mut env_tokens = estimate_tokens(&parts.environment);
@@ -413,7 +418,8 @@ pub fn build(inp: Inputs<'_>) -> Activity {
         env_tokens += estimate_tokens("<context>\n<environment>\n\n</environment>\n</context>\n\n");
     }
 
-    let messages: u64 = inp.items.iter().enumerate().map(|(k, it)| item_tokens(it, k == 0)).sum();
+    let messages: u64 =
+        inp.items.iter().enumerate().map(|(k, it)| item_tokens(it, k == 0)).sum::<u64>().saturating_sub(loaded_tokens);
 
     let sum = |v: &[Piece]| v.iter().map(|s| s.tokens).sum::<u64>();
     let categories = vec![
@@ -493,6 +499,35 @@ pub fn build(inp: Inputs<'_>) -> Activity {
         },
         note: None,
     }
+}
+
+/// The skills `load_skill` brought into the transcript, in the order first loaded, each with the size of what it
+/// returned (summed when a skill was loaded more than once). Calls that found no skill are left out.
+fn loaded_skills(items: &[Item]) -> Vec<Piece> {
+    let calls: std::collections::HashSet<&str> = items
+        .iter()
+        .filter_map(|i| match i {
+            Item::ToolCall { call_id, name, .. } if name == "load_skill" => Some(call_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut out: Vec<Piece> = vec![];
+    for item in items {
+        let Item::ToolResult { call_id, output } = item else { continue };
+        if !calls.contains(call_id.as_str()) {
+            continue;
+        }
+        // "Skill NAME (SOURCE), file PATH" opens a loaded skill.
+        let Some(head) = output.lines().next().and_then(|l| l.strip_prefix("Skill ")) else { continue };
+        let Some((name, rest)) = head.split_once(" (") else { continue };
+        let path = rest.rsplit_once("), file ").map(|(_, p)| p);
+        let tokens = item_tokens(item, false);
+        match out.iter_mut().find(|p| p.name == name) {
+            Some(p) => p.tokens += tokens,
+            None => out.push(Piece { name: name.to_string(), detail: path.map(str::to_string), tokens }),
+        }
+    }
+    out
 }
 
 fn file_name(path: &str) -> String {
@@ -582,6 +617,43 @@ mod tests {
         assert_eq!(c.autocompact_buffer, Some(2_000));
         assert_eq!(c.free, Some(10_000 - c.used - 2_000));
         assert_eq!(c.last_request, Some(900));
+    }
+
+    #[test]
+    fn loaded_skills_are_listed() {
+        let cfg = Config::default();
+        let block = "<context>\n<skills>\n2 skills are available. Use find_skills to find one that fits your task, then load_skill to read it.\n</skills>\n</context>";
+        let loaded = format!("Skill pdf (your skills), file /h/skills/pdf/SKILL.md\n\n{}", "x".repeat(400));
+        let items = vec![
+            Item::user_text(format!("{block}\n\nFill the form")),
+            Item::ToolCall { call_id: "a".into(), name: "load_skill".into(), arguments: "{\"name\":\"pdf\"}".into() },
+            Item::ToolResult { call_id: "a".into(), output: loaded.clone() },
+            Item::ToolCall { call_id: "b".into(), name: "load_skill".into(), arguments: "{\"name\":\"nope\"}".into() },
+            Item::ToolResult { call_id: "b".into(), output: "No skill named nope. Use find_skills to search by task.".into() },
+            Item::ToolCall { call_id: "c".into(), name: "bash".into(), arguments: "{}".into() },
+            Item::ToolResult { call_id: "c".into(), output: "Skill pdf (x), file /not/a/skill".into() },
+        ];
+        let a = build(Inputs {
+            session_id: None,
+            config: &cfg,
+            workdir: Path::new("/w"),
+            prompt: "p",
+            tools: vec![],
+            mcp_texts: vec![],
+            context_block: block.into(),
+            items: &items,
+            meter: &Meter::default(),
+            memory: &[],
+        });
+        let c = &a.context;
+        assert_eq!(c.skills.len(), 1, "{:?}", c.skills);
+        assert_eq!(c.skills[0].name, "pdf");
+        assert_eq!(c.skills[0].detail.as_deref(), Some("/h/skills/pdf/SKILL.md"));
+        assert_eq!(c.skills[0].tokens, estimate_tokens(&loaded));
+        let cat = |k: &str| c.categories.iter().find(|x| x.key == k).unwrap().tokens;
+        let note = "<skills>\n2 skills are available. Use find_skills to find one that fits your task, then load_skill to read it.\n</skills>";
+        assert_eq!(cat("skills"), estimate_tokens(note) + estimate_tokens(&loaded));
+        assert_eq!(c.used, c.categories.iter().map(|x| x.tokens).sum::<u64>());
     }
 
     #[test]

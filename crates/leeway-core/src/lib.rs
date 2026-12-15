@@ -30,6 +30,7 @@ pub mod item;
 pub mod manifest;
 pub mod memory;
 pub mod meter;
+pub mod models_file;
 pub mod permission;
 pub mod plan;
 pub mod plugin;

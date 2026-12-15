@@ -1430,6 +1430,8 @@ impl Agent {
                         json!({"turn": self.meta.meter.turn, "duration_s": dur, "input_tokens": r.usage.input_tokens,
                                "cached_tokens": r.usage.cached_tokens, "output_tokens": r.usage.output_tokens}),
                     );
+                    // How fast this model answers, for the models file's speed column.
+                    crate::models_file::record_speed(&self.config.provider, &self.config.model, r.usage.output_tokens, dur);
                     return Ok(r);
                 }
                 Err(e) if e.retryable() && attempt < limit && !self.cancel.load(Ordering::SeqCst) => {

@@ -1,9 +1,14 @@
 [package]
 name = "leeway-voice"
-description = "Voice input for Leeway: the local speech models, their download, and (later) the engine that runs them"
+description = "Voice input for Leeway: the local speech models, their download, and the engine that runs them"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[features]
+# The engine: the microphone (cpal) and the models run on ONNX Runtime (ort, loaded from the downloaded library).
+# The desktop app turns it on; the command-line program leaves it off, so its static build needs no sound library.
+engine = ["dep:ort", "dep:cpal"]
 
 [dependencies]
 serde.workspace = true
@@ -12,6 +17,13 @@ serde_json.workspace = true
 cutlass-download = { path = "../../vendor/cutlass/crates/download", features = ["http"] }
 # Free disk space before a download.
 fs4 = "0.13"
+# Unpacking ONNX Runtime's library from its release archive (.tgz on Linux and Mac, .zip on Windows).
+flate2.workspace = true
+tar = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# ONNX Runtime 1.23, loaded at run time from the library the download unpacked (1.23 is the last with Intel Macs).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "coreml", "api-23"], optional = true }
+cpal = { version = "0.18", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

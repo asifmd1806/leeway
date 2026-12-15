@@ -41,6 +41,8 @@ libc.workspace = true
 [features]
 keyring = ["dep:keyring"]
 studio = ["dep:leeway-workbench-studio"]
+# The microphone and the speech models (needs the system sound library, so the desktop app only).
+voice = ["leeway-voice/engine"]
 
 [dev-dependencies]
 tempfile.workspace = true

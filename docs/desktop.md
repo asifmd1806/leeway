@@ -581,7 +581,7 @@ Install what Tauri needs on your system first ([full list](https://tauri.app/sta
 
   ```sh
   sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
-                   libayatana-appindicator3-dev librsvg2-dev
+                   libayatana-appindicator3-dev librsvg2-dev libasound2-dev
   ```
 
 - **macOS:** the Xcode command line tools (`xcode-select --install`).

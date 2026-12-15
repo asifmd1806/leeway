@@ -23,6 +23,7 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(MixLoudness),
         Arc::new(Transcribe),
         Arc::new(Speak),
+        Arc::new(Generate),
     ]
 }
 
@@ -465,9 +466,8 @@ impl Tool for Transcribe {
             name: "studio_transcribe".into(),
             description: "Hear the words spoken in an edit's mix, as it plays, and answer them one a line as \"<start_us> <end_us> \
                           <word>\" on the timeline clock, the times you place captions and cuts on. It hears the whole edit unless \
-                          from_us or length_us say a stretch. What hears is the person's pick in Settings > Studio: a model on this \
-                          computer, or a service's API. A model that isn't downloaded yet is the person's to download there; never \
-                          download one yourself."
+                          from_us or length_us say a stretch. What hears is the provider and model the person picked in Settings > \
+                          Studio."
                 .into(),
             parameters: json!({"type": "object", "properties": {
                 "edit": edit_param(),
@@ -510,9 +510,7 @@ impl Tool for Speak {
             description: "Say words in a voice, into a new WAV file in the project's media/voice folder, and answer its path and \
                           length. Nothing is placed: import the file and place it on an audio track with studio_draft_apply. What \
                           speaks, and its voice, is the person's pick in Settings > Studio; voice changes the voice for this call \
-                          (a Kokoro voice id such as af_heart or bm_george on this computer, an OpenAI voice such as alloy or \
-                          marin, or an ElevenLabs voice id). A model that isn't downloaded yet is the person's to download there; \
-                          never download one yourself."
+                          (an OpenAI voice such as alloy or marin, or an ElevenLabs voice id)."
                 .into(),
             parameters: json!({"type": "object", "properties": {
                 "text": {"type": "string", "description": "The words to say."},
@@ -528,8 +526,8 @@ impl Tool for Speak {
         let voices = crate::voices::Voices::load();
         let mut speaking = voices.speaking().map_err(|e| format!("studio_speak: {e}"))?;
         if let Some(v) = str_arg(args, "voice") {
-            match &mut speaking {
-                leeway_studio::speech::Speaking::Local { voice, .. } | leeway_studio::speech::Speaking::Api { voice, .. } => *voice = v.to_string(),
+            if let leeway_studio::speech::Speaking::Api(u) = &mut speaking {
+                u.voice = v.to_string();
             }
         }
         let speed = num_arg(args, "speed").unwrap_or(1.0).clamp(0.5, 2.0) as f32;
@@ -543,6 +541,86 @@ impl Tool for Speak {
         }
         let length = leeway_studio::speech::say(text, speed, &speaking, &path).map_err(|e| format!("studio_speak: {e}"))?;
         Ok(format!("Wrote {} ({:.1} s). Import it with its full path and place it on an audio track.", path.display(), length as f64 / 1e6))
+    }
+}
+
+pub struct Generate;
+
+/// The kinds of media studio_generate makes.
+const MADE: [leeway_studio::media::Kind; 5] = {
+    use leeway_studio::media::Kind::*;
+    [TextToImage, ImageToImage, TextToVideo, ImageToVideo, TextToSound]
+};
+
+impl Tool for Generate {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_generate".into(),
+            description: "Make a picture, a video clip or a sound effect with the provider and model the person picked for that \
+                          kind in Settings > Studio, into the project's media/images, media/video or media/sound folder, and \
+                          answer the files' paths. Nothing is placed: import a file and place it with studio_draft_apply. Each \
+                          call is a paid request to the provider, and video can take minutes. Leave the model out to use the \
+                          person's pick."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "kind": {"type": "string", "enum": MADE.iter().map(|k| k.id()).collect::<Vec<_>>()},
+                "prompt": {"type": "string", "description": "What to make."},
+                "image": {"type": "string", "description": "The picture to start from (PNG, JPEG or WebP), from the project folder; for image_to_image and image_to_video."},
+                "seconds": {"type": "number", "description": "How long, for video and sound; the model's own length when left out."},
+                "aspect_ratio": {"type": "string", "description": "Its shape, such as 16:9, 9:16 or 1:1."},
+                "name": {"type": "string", "description": "The file's name, without its extension; made from the prompt when left out."},
+                "model": {"type": "string", "description": "Another model of the same provider, for this call."},
+                "image_field": {"type": "string", "description": "For fal and Replicate models that name their picture input differently, such as image_url or start_image."},
+                "options": {"type": "object", "description": "More of the model's own inputs, sent as they are."}
+            }, "required": ["kind", "prompt"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        use leeway_studio::media::{generate, Ask, Kind};
+        let kind = str_arg(args, "kind").and_then(Kind::from_id).filter(|k| MADE.contains(k)).ok_or("studio_generate: kind is one of text_to_image, image_to_image, text_to_video, image_to_video, text_to_sound")?;
+        let prompt = str_arg(args, "prompt").unwrap_or("").to_string();
+        let mut u = crate::media::use_for(kind).map_err(|e| format!("studio_generate: {e}"))?;
+        if let Some(m) = str_arg(args, "model") {
+            u.model = m.to_string();
+        }
+        let image = str_arg(args, "image").map(|p| full(p, ctx));
+        if let Some(p) = &image {
+            if !p.is_file() {
+                return Err(format!("studio_generate: there is no file {}", p.display()));
+            }
+        }
+        let ask = Ask {
+            prompt: prompt.clone(),
+            image,
+            seconds: num_arg(args, "seconds"),
+            aspect: str_arg(args, "aspect_ratio").map(str::to_owned),
+            image_field: str_arg(args, "image_field").map(str::to_owned),
+            options: args.get("options").and_then(Value::as_object).cloned().unwrap_or_default(),
+        };
+        let made = generate(&u, kind, &ask, &ctx.cancel).map_err(|e| format!("studio_generate: {e}"))?;
+        let dir = ctx.workdir.join("media").join(kind.folder());
+        std::fs::create_dir_all(&dir).map_err(|e| format!("studio_generate: {e}"))?;
+        let stem = slug(str_arg(args, "name").unwrap_or(&prompt));
+        let stem = if stem == "voice" { kind.folder().trim_end_matches('s').to_string() } else { stem };
+        let mut wrote = vec![];
+        for file in made {
+            let mut path = dir.join(format!("{stem}.{}", file.ext));
+            let mut n = 2;
+            while path.exists() {
+                path = dir.join(format!("{stem}-{n}.{}", file.ext));
+                n += 1;
+            }
+            std::fs::write(&path, &file.bytes).map_err(|e| format!("studio_generate: writing {}: {e}", path.display()))?;
+            wrote.push(path.display().to_string());
+        }
+        Ok(format!(
+            "{} ({}) made {}:\n{}\nImport with the full path to place it.",
+            u.endpoint.name,
+            u.model,
+            if wrote.len() == 1 { "1 file".to_string() } else { format!("{} files", wrote.len()) },
+            wrote.join("\n")
+        ))
     }
 }
 
@@ -570,6 +648,7 @@ mod tests {
 
     #[test]
     fn an_edit_is_made_changed_looked_at_and_exported() {
+        let (_one, _home) = crate::media::tests::home();
         let w = tempfile::tempdir().unwrap();
         std::env::set_var("LEEWAY_HOME", w.path().join("home"));
         let config = leeway_core::Config::default();
@@ -622,16 +701,32 @@ mod tests {
         let undone = call("studio_draft_undo", json!({"revision": now}), &ctx).unwrap();
         assert!(undone.contains(&format!("revision={}", now + 1)), "{undone}");
 
-        // Hearing and speaking go by Settings > Studio, and never download a model.
-        let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
-        assert!(heard.contains("Parakeet 0.6B (English) isn't on this computer yet"), "{heard}");
-        assert!(call("studio_speak", json!({"text": "Hello"}), &ctx).unwrap_err().contains("Kokoro 82M isn't on this computer yet"));
-        crate::voices::Voices::set("hear_on", crate::voices::API).unwrap();
-        crate::voices::Voices::set("hear_service", "Deepgram").unwrap();
-        assert!(crate::voices::Voices::set("hear_service", "Nobody").is_err());
+        // Hearing and speaking go through the provider picked in Settings > Studio.
+        assert!(call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err().contains("No provider is picked for speech to text yet"));
+        assert!(call("studio_speak", json!({"text": "Hello"}), &ctx).unwrap_err().contains("No provider is picked for text to speech yet"));
+        crate::media::add("deepgram", "", "", "").unwrap();
         leeway_providers::http::set_api_key("DEEPGRAM_API_KEY", None);
         let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
         assert!(heard.contains("There's no Deepgram API key yet"), "{heard}");
+        assert!(call("studio_generate", json!({"kind": "text_to_image", "prompt": "A kite"}), &ctx).unwrap_err().contains("No provider is picked for text to image"));
+        assert!(call("studio_generate", json!({"kind": "speech_to_text", "prompt": "x"}), &ctx).unwrap_err().contains("kind is one of"));
+        // A picture made through an endpoint that speaks OpenAI's API lands in media/images.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut s, _) = listener.accept().unwrap();
+            let mut got = vec![0u8; 65536];
+            let _ = s.read(&mut got);
+            let body = json!({"data": [{"b64_json": "UE5H"}]}).to_string();
+            write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let id = crate::media::add("", "Mine", "openai", &base).unwrap();
+        crate::media::pick("text_to_image", &id, "my-image-model", "").unwrap();
+        leeway_providers::http::set_api_key(&crate::media::key_env(&id).unwrap(), Some("k".into()));
+        let made = call("studio_generate", json!({"kind": "text_to_image", "prompt": "A red kite over hills"}), &ctx).unwrap();
+        assert!(made.starts_with("Mine (my-image-model) made 1 file"), "{made}");
+        assert_eq!(std::fs::read(w.path().join("media/images/a-red-kite-over-hills.png")).unwrap(), b"PNG");
         assert_eq!(slug("Welcome back, everyone! Today's plan"), "welcome-back-everyone-today-s-plan");
     }
 }

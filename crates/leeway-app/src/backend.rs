@@ -388,7 +388,7 @@ pub struct Deleted {
 }
 
 /// A turn's hook stats, for the window.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct HookStatsReply {
     /// Whether stats were kept for the reply (sessions from before they were kept have none).
     pub found: bool,
@@ -1827,6 +1827,9 @@ impl Backend {
     /// The whole text of one file in the open session's memory folder, by its path inside the folder, for the
     /// activity panel's file view (the report itself carries only short files' text).
     pub fn memory_file(&self, path: &str) -> Res<String> {
+        if let Some(r) = self.open_host_call("memory_file", json!({"path": path})) {
+            return on_host::typed(r);
+        }
         let activity = self.session_activity()?;
         let dir = activity["memory"]["dir"].as_str().filter(|d| !d.is_empty()).ok_or_else(|| "memory is off for this session".to_string())?;
         leeway_core::activity::read_memory_file(Path::new(dir), path)
@@ -1838,6 +1841,9 @@ impl Backend {
     /// into the report straight away; an instruction file's entry stays as the session was sent it, since the new
     /// text only reaches sessions that start after the edit.
     pub fn save_activity_file(&self, memory: Option<&str>, path: Option<&str>, text: &str) -> Res<()> {
+        if let Some(r) = self.open_host_call("save_activity_file", json!({"memory": memory, "path": path, "text": text})) {
+            return r.map(|_| ());
+        }
         let activity = self.session_activity()?;
         if let Some(rel) = memory.filter(|m| !m.is_empty()) {
             let dir = activity["memory"]["dir"].as_str().filter(|d| !d.is_empty()).ok_or_else(|| "memory is off for this session".to_string())?;
@@ -3952,6 +3958,10 @@ impl Backend {
     /// The hooks that ran in the turn that ended with the reply whose key is `reply_key` (see
     /// [`leeway_core::hooks::reply_key`]). `found` is false for a reply from before hook stats were kept.
     pub fn hook_stats(&self, session_id: &str, reply_key: &str) -> Res<HookStatsReply> {
+        if let Some(key) = self.session_on_host(session_id) {
+            let args = json!({"session_id": session_id, "reply_key": reply_key});
+            return on_host::typed(self.host_call(&key, "hook_stats", args));
+        }
         let session = Session::find(&Session::root(), session_id.trim()).map_err(err)?;
         Ok(match session.hook_stats(reply_key.trim()) {
             Some((stats, at)) => HookStatsReply { found: true, recorded: Some(at), rows: stats.rows },

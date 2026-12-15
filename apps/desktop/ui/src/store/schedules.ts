@@ -16,11 +16,23 @@ interface Sched {
   /** The computer's time zone (the server's, for the web app). */
   timezone: string;
   loaded: boolean;
-  /** The schedule dialog: a new schedule (null) or the one being edited; `bot` makes a new one a routine of it. */
-  dialog: { schedule: Schedule | null; project?: string | null; bot?: string | null } | null;
+  /** The schedule dialog: a new schedule (null) or the one being edited; `bot` makes a new one a routine of it;
+   * `draft` fills a new one in (a recommended schedule). */
+  dialog: { schedule: Schedule | null; project?: string | null; bot?: string | null; draft?: ScheduleDraft } | null;
+  /** A recommendation is being asked for. */
+  recommending: boolean;
 }
 
-export const useSched = create<Sched>(() => ({ list: [], runners: [], timezone: "", loaded: false, dialog: null }));
+/** A schedule suggested from recent chats, for the new-schedule dialog to open with. */
+export interface ScheduleDraft {
+  name: string;
+  description: string;
+  instructions: string;
+  project: string | null;
+  when: Recurrence;
+}
+
+export const useSched = create<Sched>(() => ({ list: [], runners: [], timezone: "", loaded: false, dialog: null, recommending: false }));
 const set = useSched.setState;
 const get = useSched.getState;
 
@@ -47,6 +59,22 @@ export const byScheduleId = (id: string) => get().list.find((s) => s.id === id);
 
 export function openScheduleDialog(schedule: Schedule | null, project?: string | null, bot?: string | null) {
   set({ dialog: { schedule, project, bot: schedule ? schedule.bot : bot } });
+}
+
+// Ask for a schedule suggested from recent chats (in `project`, or all of them), and open it in the new-schedule
+// dialog. Nothing is made until the dialog's Create.
+export async function recommendSchedule(project?: string | null) {
+  if (get().recommending) return;
+  set({ recommending: true });
+  try {
+    const r = await sched<{ suggestion: ScheduleDraft | null }>("recommend", { project: project || "" });
+    if (r.suggestion) set({ dialog: { schedule: null, project: r.suggestion.project, draft: r.suggestion } });
+    else toast("Nothing in your recent chats looks worth scheduling.");
+  } catch (e) {
+    toast(String(e).replace(/^Error: /, ""), 7000);
+  } finally {
+    set({ recommending: false });
+  }
 }
 
 async function act<T>(what: string, run: () => Promise<T>): Promise<T | null> {

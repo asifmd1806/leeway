@@ -152,7 +152,7 @@ export async function removeSchedule(s: Schedule) {
   if (!ok) return;
   toast(`Deleted ${s.name}.`);
   const page = useApp.getState().page;
-  if (page?.kind === "schedule" && page.id === s.id) showPage(s.bot ? { kind: "bot", id: s.bot } : { kind: "scheduled" });
+  if (page?.kind === "schedule" && page.id === s.id) showPage(s.bot ? { kind: "botTasks", id: s.bot, view: "scheduled" } : { kind: "scheduled" });
 }
 
 // A run's status in words.

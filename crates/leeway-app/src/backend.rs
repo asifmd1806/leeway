@@ -36,6 +36,7 @@ use std::time::Duration;
 pub(crate) mod on_host;
 mod host_terminals;
 mod host_bots;
+mod bot_tasks;
 mod project_page;
 mod studio;
 
@@ -4019,6 +4020,15 @@ impl Backend {
             id: String,
         }
         #[derive(Deserialize)]
+        struct AddTask {
+            chat: String,
+            text: String,
+        }
+        #[derive(Deserialize)]
+        struct Chat {
+            chat: String,
+        }
+        #[derive(Deserialize)]
         struct BotDismiss {
             id: String,
             key: String,
@@ -4354,6 +4364,11 @@ impl Backend {
             }
             "remove_bot" => out(self.remove_bot(&arg::<Id>(&args)?.id)?),
             "bot_chat" => out(self.bot_chat(&arg::<Id>(&args)?.id)?),
+            "add_task" => {
+                let a: AddTask = arg(&args)?;
+                out(self.add_task(&a.chat, &a.text)?)
+            }
+            "chat_suggestions" => out(self.chat_suggestions(&arg::<Chat>(&args)?.chat)?),
             "bot_dismiss" => {
                 let a: BotDismiss = arg(&args)?;
                 out(self.dismiss_suggestion(&a.id, &a.key)?)

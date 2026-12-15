@@ -60,7 +60,7 @@ thread and scheduled run.
 
 ## In the app
 
-- **Threads button** (session header): how many threads the session started, with each one's state, last report and
+- **Threads button** (session header; **Tasks** in a bot's chat, see [bots](bots.md#tasks)): how many threads the session started, with each one's state, last report and
   time. Pick one to open it in a tab of the side panel, beside the chat; the square stops its turn.
 - **A conversation in the side panel**: the same chat view as the main one, narrower: its goal card, messages, steps,
   cards and the actions under them, read again every few seconds while it works, and the same message box (plus menu,

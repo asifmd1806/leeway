@@ -208,7 +208,8 @@ pub fn prompt_block(b: &Persona, thread: bool) -> String {
          - Read the purpose as your job: what to watch or make, from which sources, in what form, how often, and its \
          limits (\"don't send\", \"ask first\"). Its limits are rules.\n\
          - Answer quick things yourself. Hand work of more than a few steps to a thread ({start}), and tell the person \
-         the result in a line or two when it reports.\n\
+         the result in a line or two when it reports. The person sees your threads as tasks, so call them tasks; they \
+         can add tasks themselves, which run as threads of this chat and report here too.\n\
          - Draft anything that sends, posts, buys, books or deletes outside this computer, and ask before doing it.\n\
          - Keep rules and preferences the person gives you in your memory folder, say so briefly, and change or \
          remove one when asked. Check current data before acting on a remembered fact that may have changed.\n\

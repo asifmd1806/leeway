@@ -10,6 +10,7 @@ import type { ThreadInfo, WaitingItem } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
 import { openWaiting, stopThread, useThreads, whereOf } from "@/store/threads";
 import { openChatTab } from "@/store/workbench";
+import { threadWord, useInBot } from "@/components/bots/words";
 
 // The open session's threads, the session a thread was started by, and what waits on the person: the header's
 // threads button and back link, and the "waiting on you" count in the header and on the rail.
@@ -40,7 +41,7 @@ function Badge({ n, strong }: { n: number; strong?: boolean }) {
   );
 }
 
-function StateDot({ state }: { state: string }) {
+export function StateDot({ state }: { state: string }) {
   return (
     <span
       className={cn(
@@ -55,10 +56,11 @@ function StateDot({ state }: { state: string }) {
 // the list of them, each with its state and last report, to open in the side panel or stop.
 export function ThreadsButton() {
   const threads = useThreads((s) => s.threads);
+  const bot = useInBot();
   if (!threads.length) return null;
   const waiting = threads.filter((t) => t.state === "waiting").length;
   const working = threads.filter((t) => t.state === "working" || t.state === "starting").length;
-  const label = `Threads (${threads.length}${working ? `, ${working} working` : ""}${waiting ? `, ${waiting} waiting on you` : ""})`;
+  const label = `${bot ? "Tasks" : "Threads"} (${threads.length}${working ? `, ${working} working` : ""}${waiting ? `, ${waiting} waiting on you` : ""})`;
   return (
     <Menu>
       <Tip label={label}>
@@ -70,16 +72,16 @@ export function ThreadsButton() {
         </MenuTrigger>
       </Tip>
       <MenuContent align="start" className="w-[min(400px,calc(100vw-24px))]">
-        <MenuHeading>Threads</MenuHeading>
+        <MenuHeading>{bot ? "Tasks" : "Threads"}</MenuHeading>
         {threads.map((t) => (
-          <ThreadRow key={t.id} t={t} />
+          <ThreadRow key={t.id} t={t} word={threadWord(bot)} />
         ))}
       </MenuContent>
     </Menu>
   );
 }
 
-function ThreadRow({ t }: { t: ThreadInfo }) {
+function ThreadRow({ t, word }: { t: ThreadInfo; word: string }) {
   const live = t.state === "working" || t.state === "starting" || t.state === "waiting";
   const working = t.state === "working" || t.state === "starting";
   const line = t.waiting
@@ -112,7 +114,7 @@ function ThreadRow({ t }: { t: ThreadInfo }) {
         </span>
       </span>
       {live && (
-        <Tip label="Stop this thread's turn">
+        <Tip label={`Stop this ${word}'s turn`}>
           <button
             type="button"
             aria-label={`Stop ${t.title || t.id}`}
@@ -136,24 +138,25 @@ export function ThreadOf() {
   const opened = useApp((s) => s.threadOf);
   const read = useThreads((s) => s.of);
   const parent = read || opened;
+  const word = threadWord(useInBot());
   if (!parent) return null;
   const name = parent.title || parent.id;
   if (!parent.exists)
     return (
       <span className="ml-1 flex min-w-0 shrink items-center gap-1 text-[12px] text-text-3">
         <CornerUpLeft className="size-[13px] shrink-0" />
-        <span className="truncate">Thread of a deleted chat</span>
+        <span className="truncate">{word === "task" ? "Task" : "Thread"} of a deleted chat</span>
       </span>
     );
   return (
-    <Tip label={`Open the chat that started this thread: ${name}`}>
+    <Tip label={`Open the chat that started this ${word}: ${name}`}>
       <button
         type="button"
         onClick={() => void resume(parent.id).catch(() => {})}
         className="ml-1 flex min-w-0 max-w-[260px] shrink items-center gap-1 rounded-sm px-1.5 py-[3px] text-[12px] text-text-3 hover:bg-surface-2 hover:text-text"
       >
         <CornerUpLeft className="size-[13px] shrink-0" />
-        <span className="shrink-0">Thread of</span>
+        <span className="shrink-0">{word === "task" ? "Task" : "Thread"} of</span>
         <span className="truncate font-medium text-text-2">{name}</span>
       </button>
     </Tip>

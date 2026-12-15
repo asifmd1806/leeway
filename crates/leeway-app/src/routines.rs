@@ -4,6 +4,7 @@
 //! `bot.json` so the card stays dismissed.
 
 use crate::schedules::{self, Recurrence, Schedules};
+use leeway_core::item::Item;
 use leeway_core::session::Session;
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
 use serde_json::{json, Value};
@@ -37,6 +38,37 @@ pub fn checked(args: &Value) -> Result<(String, String, Recurrence), String> {
     let when = when.normalized().map_err(|e| format!("{e:#}"))?;
     Ok((name, instructions, when))
 }
+
+/// The routines `items` (a bot chat's transcript) suggested and showed to the person, newest first, each once: the
+/// name and instructions as the call gave them (the window's key for a dismissal is made from them) and the cadence.
+pub fn suggested(items: &[Item]) -> Vec<Value> {
+    let shown: std::collections::HashSet<&str> = items
+        .iter()
+        .filter_map(|it| match it {
+            Item::ToolResult { call_id, output } if leeway_core::util::strip_output_header(output).starts_with(SHOWN) => Some(call_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut out: Vec<Value> = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for it in items.iter().rev() {
+        let Item::ToolCall { call_id, name, arguments } = it else { continue };
+        if name != SUGGEST || !shown.contains(call_id.as_str()) {
+            continue;
+        }
+        let Ok(args) = serde_json::from_str::<Value>(arguments) else { continue };
+        let Ok((_, _, when)) = checked(&args) else { continue };
+        let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let (name, instructions) = (text("name"), text("instructions"));
+        if seen.insert(format!("{name}\n{instructions}")) {
+            out.push(json!({"name": name, "instructions": instructions, "when": when}));
+        }
+    }
+    out
+}
+
+/// How a suggestion that was shown to the person starts its result.
+const SHOWN: &str = "Shown to the person as a suggested routine";
 
 impl Tool for Suggest {
     fn spec(&self) -> ToolSpec {
@@ -82,10 +114,10 @@ impl Tool for Suggest {
         let (name, _, when) = checked(args)?;
         let all = Schedules::load(&schedules::default_path()).map_err(|e| format!("{e:#}"))?;
         if all.schedules.iter().any(|s| s.bot.as_deref() == Some(self.bot.as_str()) && s.name.eq_ignore_ascii_case(&name)) {
-            return Err(format!("there is already a routine named {name:?}; the person can change it on your Routines tab"));
+            return Err(format!("there is already a routine named {name:?}; the person can change it under your Scheduled"));
         }
         Ok(format!(
-            "Shown to the person as a suggested routine, \"{name}\", {}. It runs once they press Add.",
+            "{SHOWN}, \"{name}\", {}. It runs once they press Add.",
             when.describe()
         ))
     }

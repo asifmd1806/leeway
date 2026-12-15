@@ -1,6 +1,6 @@
 // The sections of Settings, in the order the list on its left shows them, and which provider the Providers section
 // has open (so Default model can send you to a provider's page).
-import { Bell, Cpu, Globe, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, Sparkles, type LucideIcon } from "lucide-react";
+import { AudioLines, Bell, Cpu, Globe, Layers, LayoutPanelLeft, MessageSquare, Network, Palette, Puzzle, Server, Shield, Sparkles, type LucideIcon } from "lucide-react";
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
 import type { Catalog } from "@/lib/types";
@@ -31,6 +31,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
     items: [
       { id: "providers", title: "Providers", help: "The services Leeway can call, how each signs in, and its models.", icon: Server },
       { id: "tiers", title: "Subagent models", help: "The models subagents run on, by how hard the job is.", icon: Layers },
+      { id: "voice", title: "Voice models", icon: AudioLines },
     ],
   },
   {

@@ -26,6 +26,7 @@ import { NotificationsPane } from "./NotificationsPane";
 import { SessionPane } from "./SessionPane";
 import { SkillsPane } from "./SkillsPane";
 import { TiersPane } from "./TiersPane";
+import { VoicePane } from "./VoicePane";
 import { WorkbenchesPane } from "./WorkbenchesPane";
 import { WorkbenchSettingsPane } from "./WorkbenchSettingsPane";
 
@@ -160,9 +161,12 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
   const onSubmit = form.handleSubmit(
     async (f) => {
       try {
-        // Leeway's own plugins are switched in Settings > Plugins and saved at once, so the latest saved list stands.
-        const plugins = useApp.getState().info?.settings.plugins ?? saved.current.plugins;
-        await saveSettings(toSettings({ ...saved.current, plugins }, f), {});
+        // Leeway's own plugins (Settings > Plugins) and voice (Settings > Voice models) are saved at once, so the latest
+        // saved choices stand.
+        const latest = useApp.getState().info?.settings;
+        const plugins = latest?.plugins ?? saved.current.plugins;
+        const voice = latest?.voice ?? saved.current.voice;
+        await saveSettings(toSettings({ ...saved.current, plugins, voice }, f), {});
         setUi(uiFrom(f));
         useApp.setState({ settings: null });
         resetProviderPage();
@@ -205,6 +209,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
             {pane === "appearance" && <AppearancePane />}
             {pane === "providers" && <ProvidersPane />}
             {pane === "tiers" && <TiersPane />}
+            {pane === "voice" && <VoicePane />}
             {pane === "plugins" && <PluginsPane />}
             {pane === "skills" && <SkillsPane />}
             {pane === "workbenches" && <WorkbenchesPane />}

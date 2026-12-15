@@ -14,6 +14,8 @@ leeway-core.workspace = true
 leeway-sandbox.workspace = true
 leeway-providers.workspace = true
 leeway-browser.workspace = true
+# Voice input: its local models and their download.
+leeway-voice.workspace = true
 leeway-secrets.workspace = true
 leeway-log.workspace = true
 tracing.workspace = true

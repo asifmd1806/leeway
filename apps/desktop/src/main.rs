@@ -462,6 +462,10 @@ through_call!(
     notifications,
     notifications_read,
     notifications_due,
+    // Settings > Voice models: how the models' download goes, download again, delete them.
+    voice_status,
+    voice_download,
+    voice_delete,
 );
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
@@ -1008,7 +1012,10 @@ fn main() {
             set_session_permission,
             notifications,
             notifications_read,
-            notifications_due
+            notifications_due,
+            voice_status,
+            voice_download,
+            voice_delete
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Leeway desktop app")

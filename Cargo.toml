@@ -20,6 +20,7 @@ members = [
     "workbenches/studio",
     "apps/desktop",
     "crates/leeway-studio",
+    "crates/leeway-voice",
 ]
 # Cutlass's video engine keeps its own workspace (see vendor/cutlass/Cargo.toml); Leeway's crates use it by path.
 exclude = ["vendor/cutlass"]
@@ -45,6 +46,7 @@ default-members = [
     "workbenches/dev",
     "workbenches/research",
     "workbenches/security",
+    "crates/leeway-voice",
 ]
 
 [workspace.package]
@@ -90,6 +92,7 @@ leeway-workbench-research = { path = "workbenches/research" }
 leeway-workbench-security = { path = "workbenches/security" }
 leeway-workbench-studio = { path = "workbenches/studio" }
 leeway-studio = { path = "crates/leeway-studio" }
+leeway-voice = { path = "crates/leeway-voice" }
 
 # Build profiles for Cutlass's video engine in vendor/cutlass, copied from its own workspace, since Cargo reads
 # profiles only from the root. The notes are Cutlass's.

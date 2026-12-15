@@ -217,7 +217,28 @@ export interface Settings {
   logs?: LogPrefs;
   browser?: BrowserSettings | null;
   notifications?: NotifyPrefs;
+  voice?: VoicePrefs;
   [k: string]: unknown;
+}
+
+// Settings > Voice models.
+export type VoiceJob = "voice_activity" | "transcription" | "end_of_turn";
+
+export interface VoicePrefs {
+  enabled: boolean;
+  run_on: "cpu" | "gpu";
+  voice_activity: string;
+  transcription: string;
+  end_of_turn: string;
+}
+
+// What voice_status reports: each job's choices, whether the picked models are all in, and the download.
+export interface VoiceStatus {
+  ready: boolean;
+  download_bytes: number;
+  on_disk_bytes: number;
+  jobs: { job: VoiceJob; picked: string; choices: { id: string; name: string; licence: string }[] }[];
+  download: { running: boolean; fraction: number; error: string | null };
 }
 
 // Settings > Notifications: how bots' notifications are grouped and limited, and each bot's own setting.

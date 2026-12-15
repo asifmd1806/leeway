@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { LIGHTS_PAD, ownWindowButtons, useMacLights, WindowButtons } from "@/components/shell/WindowButtons";
+import { LIGHTS_PAD, ownWindowButtons, useLightsBesideRail, WindowButtons } from "@/components/shell/WindowButtons";
 import { setRightPanel, togglePanelMaximized, useApp } from "@/store/app";
 import { usePanelWidth } from "@/store/panelWidth";
 import { WorkbenchPanel } from "./Workbench";
@@ -42,7 +42,7 @@ export function PanelFrame({ label, bar, tools, closeLabel, children }: {
   const maxLabel = maximized ? "Show the chat" : "Maximise";
   // Maximised with the conversations list closed, the panel sits beside the rail, so on a Mac its bar starts past the
   // traffic lights' corner.
-  const lights = useMacLights() && maximized && !sidebarOpen;
+  const lights = useLightsBesideRail() && maximized && !sidebarOpen;
   return (
     <aside
       aria-label={label}

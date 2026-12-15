@@ -18,7 +18,8 @@ import {
   ListChecks,
   MessagesSquare,
   Moon,
-  Plus,
+  PanelLeftClose,
+  PanelLeftOpen,
   ShieldAlert,
   SlidersHorizontal,
   Sun,
@@ -33,25 +34,38 @@ import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import { useUi } from "@/store/ui";
 import type { PanelInfo } from "@/lib/types";
-import { cycleTheme, openSettings, railConversations, railNew, railPage, setRightPanel, useApp } from "@/store/app";
+import { cycleTheme, openSettings, railConversations, railPage, setRightPanel, useApp } from "@/store/app";
 import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
+import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip, useRailExpanded } from "./railParts";
 import { WaitingRailButton } from "./Threads";
 import { LightsPlate, useMacLights } from "./WindowButtons";
 
 
-function RailButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: ReactNode }) {
+function RailButton({
+  name,
+  tip,
+  extra,
+  expanded,
+  active,
+  onClick,
+  children,
+}: {
+  name: string;
+  /** The tooltip while the rail is narrow; the name unless said. */
+  tip?: ReactNode;
+  /** Shown at the row's end while the rail is expanded. */
+  extra?: ReactNode;
+  expanded: boolean;
+  active?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
-    <Tip label={label} side="right">
-      <Button
-        variant="ghost"
-        size="rail"
-        aria-label={label}
-        aria-pressed={active}
-        onClick={onClick}
-        className={cn("rounded-sm", active && "bg-surface-2 text-text")}
-      >
+    <Tip label={expanded ? null : tip ?? name} side="right" delay={RAIL_TIP_DELAY}>
+      <Button variant="ghost" size="rail" aria-label={name} aria-pressed={active} onClick={onClick} className={railButtonClass(expanded, active)}>
         {children}
+        {expanded && <RailName name={name} extra={extra} />}
       </Button>
     </Tip>
   );
@@ -82,10 +96,11 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat) and a new one, Projects, Bots, Scheduled, what waits on you, then the open session's workbench
-// panels (the app's own Files, Artifacts and Terminal, and Dev's Changes and Tests, are only in the side panel); theme
-// and Settings at the foot.
+// chat), Projects, Bots, Scheduled, what waits on you, then the open session's workbench panels (the app's own Files,
+// Artifacts and Terminal, and Dev's Changes and Tests, are only in the side panel); expand, theme and Settings at the
+// foot. Narrow, each icon names itself on hover; expanded, each shows its name beside it.
 export function Rail() {
+  const [expanded, setExpanded] = useRailExpanded();
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const lights = useMacLights();
   const page = useApp((s) => s.page?.kind);
@@ -94,47 +109,56 @@ export function Rail() {
   const benches = useWb((s) => s.session);
   const { active: tab } = usePanelTabs();
   const theme = useUi((s) => s.look.theme);
-  const themeWord = theme === "system" ? "follow the system" : theme;
+  const themeWord = theme === "system" ? "System" : theme === "light" ? "Light" : "Dark";
   const onChat = !page;
   const items: ViewKind[] = worker ? viewKinds(benches).filter((k) => k.workbench.name && k.workbench.name !== "dev") : [];
   return (
-    <div className="flex w-[52px] shrink-0 flex-col border-r border-border bg-side">
-      {/* The rail's piece of the title bar: the mark, or on a Mac the traffic lights' corner. */}
-      <div data-tauri-drag-region="deep" className="flex h-11 shrink-0 items-center justify-center border-b border-border">
-        {lights ? <LightsPlate /> : <Mark />}
+    <div className={cn("flex shrink-0 flex-col border-r border-border bg-side transition-[width] duration-150", expanded ? "w-[184px]" : "w-[52px]")}>
+      {/* The rail's piece of the title bar: the mark, or on a Mac the traffic lights. Narrow, the rail is too slim for
+          them, so they get their own corner of the bar; expanded, they fit in it. */}
+      <div data-tauri-drag-region="deep" className={cn("flex h-11 shrink-0 items-center border-b border-border", expanded ? "px-[17px]" : "justify-center")}>
+        {lights ? expanded ? null : <LightsPlate /> : <Mark />}
       </div>
-      <nav aria-label="Leeway" className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5">
-        <RailButton label={onChat ? `${sidebarOpen ? "Hide" : "Show"} conversations (${shortcutLabel("sessions", IS_MAC)})` : "Conversations"} active={onChat} onClick={railConversations}>
+      <nav aria-label="Leeway" className={cn("flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden py-2.5", expanded ? "items-stretch px-2" : "items-center")}>
+        {/* Like the other icons, it is lit while what it shows is on screen: the chat with its list of conversations. */}
+        <RailButton
+          name="Conversations"
+          tip={railTip("Conversations", shortcutLabel("sessions", IS_MAC))}
+          expanded={expanded}
+          active={onChat && sidebarOpen}
+          onClick={railConversations}
+        >
           <MessagesSquare />
         </RailButton>
-        <RailButton label="New conversation" onClick={() => void railNew()}>
-          <Plus />
-        </RailButton>
-        <RailButton label="Projects" active={page === "all" || page === "project"} onClick={() => railPage("all")}>
+        <RailButton name="Projects" expanded={expanded} active={page === "all" || page === "project"} onClick={() => railPage("all")}>
           <FolderKanban />
         </RailButton>
-        <RailButton label="Bots" active={page === "bots" || page === "bot" || page === "botTasks"} onClick={() => railPage("bots")}>
+        <RailButton name="Bots" expanded={expanded} active={page === "bots" || page === "bot" || page === "botTasks"} onClick={() => railPage("bots")}>
           <Bot />
         </RailButton>
-        <RailButton label="Scheduled" active={page === "scheduled" || page === "schedule"} onClick={() => railPage("scheduled")}>
+        <RailButton name="Scheduled" expanded={expanded} active={page === "scheduled" || page === "schedule"} onClick={() => railPage("scheduled")}>
           <CalendarClock />
         </RailButton>
-        <WaitingRailButton />
-        {!!items.length && <div aria-hidden className="my-1.5 w-[22px] shrink-0 border-t border-border" />}
+        <WaitingRailButton expanded={expanded} />
+        {!!items.length && <div aria-hidden className={cn("my-1.5 shrink-0 border-t border-border", expanded ? "mx-[9px]" : "w-[22px]")} />}
         {items.map((k) => {
           const Icon = k.panel ? panelIcon(k.panel) : LayoutPanelLeft;
           const active = onChat && right === "workbench" && !!tab && (tab.id === k.id || (tab.kind === "terminal" && k.view === "terminal"));
+          const title = k.view === "terminal" ? "Terminal" : k.title;
           return (
-            <RailButton key={k.id} label={viewTip(k, k.view === "terminal" ? "Terminal" : k.title)} active={active} onClick={() => (active ? setRightPanel(null) : void openView(k))}>
+            <RailButton key={k.id} name={title} tip={viewTip(k, title)} expanded={expanded} active={active} onClick={() => (active ? setRightPanel(null) : void openView(k))}>
               <Icon />
             </RailButton>
           );
         })}
         <div className="flex-1" />
-        <RailButton label={`Theme: ${themeWord} (click to change)`} onClick={cycleTheme}>
+        <RailButton name={expanded ? "Collapse" : "Expand"} expanded={expanded} onClick={() => setExpanded((e) => !e)}>
+          {expanded ? <PanelLeftClose /> : <PanelLeftOpen />}
+        </RailButton>
+        <RailButton name="Theme" tip={`Theme: ${themeWord}`} extra={themeWord} expanded={expanded} onClick={cycleTheme}>
           {theme === "light" ? <Sun /> : theme === "dark" ? <Moon /> : <Contrast />}
         </RailButton>
-        <RailButton label={`Settings (${shortcutLabel("settings", IS_MAC)})`} onClick={() => void openSettings()}>
+        <RailButton name="Settings" tip={railTip("Settings", shortcutLabel("settings", IS_MAC))} expanded={expanded} onClick={() => void openSettings()}>
           <SlidersHorizontal />
         </RailButton>
       </nav>

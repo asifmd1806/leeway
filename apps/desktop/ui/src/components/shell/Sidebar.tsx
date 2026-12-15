@@ -29,7 +29,7 @@ import {
 } from "@/store/app";
 import { describeWhen, nextLabel, openScheduleDialog, runNow, setPaused, useSched, waitingRun } from "@/store/schedules";
 import { usePanelWidth } from "@/store/panelWidth";
-import { LIGHTS_PAD, useMacLights } from "./WindowButtons";
+import { LIGHTS_PAD, useLightsBesideRail } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
 
 // How many of a project's chats show before "Show more".
@@ -79,7 +79,7 @@ export function Sidebar() {
   const chats = useApp((s) => s.chats);
   const withArchived = useApp((s) => s.sidebarArchived);
   const [query, setQuery] = useState("");
-  const lights = useMacLights();
+  const lights = useLightsBesideRail();
   const width = usePanelWidth((s) => s.widths.sessions);
   const [dragging, setDragging] = useState<Project | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));

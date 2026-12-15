@@ -2,6 +2,7 @@ import { Copy, Minus, Square, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
 import { IS_MAC, appWindow, type AppWindow } from "@/lib/transport";
+import { useRailExpanded } from "./railParts";
 
 // Whether this window draws its own minimise, maximise and close buttons: the desktop app on Windows and Linux. (A Mac
 // has the system's traffic lights over the rail; the web app has no window.)
@@ -11,7 +12,8 @@ export const ownWindowButtons = () => !!appWindow() && !IS_MAC;
 // the rail: about 54px on older macOS and a few pixels more from macOS 26, so they reach 70 to 78px in. The top-left
 // corner, up to LIGHTS_END, is theirs: a plate the colour of the title bar covers the column edges there, so no line
 // runs between the buttons, and the bar of whatever column sits beside the rail starts its content past the plate
-// (LIGHTS_PAD). In full screen the system hides them with the menu bar, so the room goes too.
+// (LIGHTS_PAD). An expanded rail is wide enough to hold them itself, so then there is no plate and no room to leave. In
+// full screen the system hides them with the menu bar, so the room goes too.
 const LIGHTS_END = 96;
 export const LIGHTS_PAD = "pl-[44px]"; // LIGHTS_END less the rail's 52px
 
@@ -57,6 +59,13 @@ export function useMacLights() {
     () => fullscreen,
   );
   return mac && !full;
+}
+
+// Whether the bar beside the rail leaves room for the traffic lights: they show and the rail is narrow.
+export function useLightsBesideRail() {
+  const lights = useMacLights();
+  const [wide] = useRailExpanded();
+  return lights && !wide;
 }
 
 // The minimise, maximise (or restore) and close buttons of Windows and Linux.

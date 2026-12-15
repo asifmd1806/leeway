@@ -2,10 +2,21 @@ import { Tooltip } from "radix-ui";
 import type { ReactNode } from "react";
 
 // A short label that shows on hover and keyboard focus. The trigger keeps its own aria-label; this is for sighted users.
-export function Tip({ label, children, side = "bottom" }: { label: ReactNode; children: ReactNode; side?: "top" | "bottom" | "left" | "right" }) {
+export function Tip({
+  label,
+  children,
+  side = "bottom",
+  delay,
+}: {
+  label: ReactNode;
+  children: ReactNode;
+  side?: "top" | "bottom" | "left" | "right";
+  /** ms before it shows; the provider's 450 unless said. */
+  delay?: number;
+}) {
   if (!label) return <>{children}</>;
   return (
-    <Tooltip.Root>
+    <Tooltip.Root delayDuration={delay}>
       <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Content

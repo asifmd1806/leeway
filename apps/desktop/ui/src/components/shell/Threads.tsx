@@ -11,6 +11,7 @@ import { resume, useApp } from "@/store/app";
 import { openWaiting, stopThread, useThreads, whereOf } from "@/store/threads";
 import { openChatTab } from "@/store/workbench";
 import { threadWord, useInBot } from "@/components/bots/words";
+import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip } from "./railParts";
 
 // The open session's threads, the session a thread was started by, and what waits on the person: the header's
 // threads button and back link, and the "waiting on you" count in the header and on the rail.
@@ -27,12 +28,13 @@ const STATES: Record<string, string> = {
 export const threadState = (s: string) => STATES[s] || s;
 
 // A small count over an icon.
-function Badge({ n, strong }: { n: number; strong?: boolean }) {
+function Badge({ n, strong, inline }: { n: number; strong?: boolean; inline?: boolean }) {
   if (!n) return null;
   return (
     <span
       className={cn(
-        "enter-fade absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-1 font-ui text-[10px] font-semibold leading-none",
+        inline ? "ml-auto" : "absolute -right-0.5 -top-0.5",
+        "enter-fade flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-1 font-ui text-[10px] font-semibold leading-none",
         strong ? "bg-invert text-invert-text" : "border border-border-strong bg-bg text-text-2",
       )}
     >
@@ -214,16 +216,17 @@ export function WaitingPill() {
 }
 
 // The rail's button: the same count as a badge, always there.
-export function WaitingRailButton() {
+export function WaitingRailButton({ expanded }: { expanded: boolean }) {
   const list = useThreads((s) => s.waiting);
   const label = countLabel(list.length);
   return (
     <Menu>
-      <Tip label={label} side="right">
+      <Tip label={expanded ? null : railTip("Waiting on you", list.length ? String(list.length) : undefined)} side="right" delay={RAIL_TIP_DELAY}>
         <MenuTrigger asChild>
-          <Button variant="ghost" size="rail" aria-label={label} className="relative rounded-sm">
+          <Button variant="ghost" size="rail" aria-label={label} className={cn("relative", railButtonClass(expanded))}>
             <Hand />
-            <Badge n={list.length} strong />
+            {expanded && <RailName name="Waiting on you" />}
+            <Badge n={list.length} strong inline={expanded} />
           </Button>
         </MenuTrigger>
       </Tip>

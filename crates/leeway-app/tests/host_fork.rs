@@ -1,13 +1,14 @@
 //! The actions on a reply in a chat that runs on an SSH host. Forking it: the fork is made on the host from the host's
 //! transcript, opens there, and lists and opens again as the host's chat; nothing of it is kept on this computer.
 //! Bookmarking it: the bookmark is kept here, lists with the chat's title from the host, opens the chat on the host,
-//! and waits for the host while it isn't connected.
+//! and waits for the host while it isn't connected. Its artifacts: listed, shown and downloaded from the host.
 //!
 //! The host is this test program run again as a relay (`serve_as_fork_host`), with its own Leeway folder, so nothing
 //! needs SSH.
 #![cfg(unix)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
+use leeway_core::artifact::{self, How, MadeBy};
 use leeway_core::hooks::reply_key;
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
@@ -129,6 +130,32 @@ fn a_host_chat_forks_on_the_host() {
     let copy = call("fork_copy", json!({"session_id": sid})).unwrap();
     assert!(said(&copy).contains(&"Second.".into()));
     assert_eq!(copy["forked_from"]["id"], sid.as_str());
+    assert!(!here.join("sessions").exists(), "nothing kept on this computer");
+
+    // The chat's artifacts are the host's: listed, shown and downloaded from there.
+    let sdir = leeway_core::session::Session::find_exact(&there.join("sessions"), &sid).expect("the host's session").dir;
+    let (svg_src, md_src) = (work.join("chart.svg"), work.join("notes.md"));
+    std::fs::write(&svg_src, "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+    std::fs::write(&md_src, "# Notes\nOrders come a page at a time.").unwrap();
+    let keep = |src: &std::path::Path| {
+        let opts = artifact::Add { title: None, kind: None, how: How::Saved, made_by: MadeBy { session: sid.clone(), thread_of: None }, turn: 0, copy_max: 1 << 20 };
+        artifact::add(&sdir, src, &opts).unwrap().0
+    };
+    let (svg, md) = (keep(&svg_src), keep(&md_src));
+    call("resume_session", json!({"id": sid})).unwrap();
+    let list = call("artifacts", json!({"action": "list", "args": {"session": sid}})).unwrap();
+    assert_eq!(list["artifacts"].as_array().map(Vec::len), Some(2), "{list}");
+    let text = call("artifacts", json!({"action": "text", "args": {"session": sid, "id": md.id}})).unwrap();
+    assert!(text["text"].as_str().unwrap().contains("a page at a time"), "{text}");
+    let shown = backend.serve_artifact(&format!("/{sid}/{}", svg.id), None);
+    assert_eq!((shown.status, shown.body.as_slice()), (200, std::fs::read(&svg_src).unwrap().as_slice()));
+    assert!(shown.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-security-policy") && v.contains("sandbox")), "{:?}", shown.headers);
+    std::env::set_var("HOME", tmp.path().join("me"));
+    let saved = call("artifacts", json!({"action": "download", "args": {"session": sid, "id": md.id}})).unwrap();
+    let to = tmp.path().join("me/Downloads/notes.md");
+    assert_eq!(saved["saved"], to.to_string_lossy().as_ref());
+    assert_eq!(std::fs::read(&to).unwrap(), std::fs::read(&md_src).unwrap());
+    assert!(backend.open_artifact(&sid, &md.id, false).unwrap_err().contains("testbox"));
     assert!(!here.join("sessions").exists(), "nothing kept on this computer");
 
     // A bookmark of a reply in the host's chat is kept here, and lists with the chat's title and project from the host.

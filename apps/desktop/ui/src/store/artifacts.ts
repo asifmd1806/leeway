@@ -100,6 +100,26 @@ export async function openArtifactOutside(id: string, reveal = false, session = 
   }
 }
 
+// The SSH host the open chat's project is on, or "" when it is on this computer: a chat there keeps its artifacts there.
+export function useChatHost() {
+  return useApp((s) => {
+    const p = s.projects.find((p) => p.id === s.projectId);
+    return p?.workdir.kind === "ssh" ? p.workdir.host || "" : "";
+  });
+}
+
+// Copies an artifact of a chat on an SSH host into this computer's Downloads folder.
+export async function downloadArtifact(id: string, title: string, session = get().session) {
+  if (!session) return;
+  toast(`Downloading ${title}…`);
+  try {
+    const { saved } = await invoke<{ saved: string }>("artifacts", { action: "download", args: { session, id } });
+    toast(`Saved ${saved.split(/[\\/]/).pop() || title} to Downloads.`);
+  } catch (e) {
+    toast(String(e), 8000);
+  }
+}
+
 export const artifactById = (id: string): Artifact | undefined => get().list.find((a) => a.id === id) || get().others.find((a) => a.id === id);
 
 let started = false;

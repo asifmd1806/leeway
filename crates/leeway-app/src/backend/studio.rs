@@ -42,33 +42,13 @@ impl Backend {
     }
 
     /// Copy `path`, a file of project `p` on host `key`, into this computer's Downloads folder, a stretch at a time.
-    /// A file of that name there already is kept: the copy gets a number.
     fn studio_download(&self, key: &str, p: &Project, args: &Value) -> Res<Value> {
         let path = args.get("path").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).ok_or("download needs path")?;
         let name = Path::new(path).file_name().and_then(|n| n.to_str()).filter(|n| !n.starts_with('.')).ok_or("that is not a file's name")?;
-        let dir = downloads();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
-        let dest = free_name(&dir, name);
-        let part = dir.join(format!(".{}.part", dest.file_name().and_then(|n| n.to_str()).unwrap_or(name)));
-        let copied = (|| -> Res<()> {
-            let mut out = std::fs::File::create(&part).map_err(|e| format!("could not write {}: {e}", part.display()))?;
-            let mut from = 0u64;
-            loop {
-                let got = self.studio_on_host(key, p, "read", json!({"path": path, "from": from, "length": READ_MOST}))?;
-                let (size, bytes) = unpack(&got)?;
-                std::io::Write::write_all(&mut out, &bytes).map_err(|e| format!("could not write {}: {e}", part.display()))?;
-                from += bytes.len() as u64;
-                if from >= size || bytes.is_empty() {
-                    return Ok(());
-                }
-            }
-        })();
-        if let Err(e) = copied {
-            let _ = std::fs::remove_file(&part);
-            return Err(e);
-        }
-        std::fs::rename(&part, &dest).map_err(|e| format!("could not finish {}: {e}", dest.display()))?;
-        Ok(json!({"saved": dest.to_string_lossy()}))
+        save_to_downloads(name, |from| {
+            let got = self.studio_on_host(key, p, "read", json!({"path": path, "from": from, "length": READ_MOST}))?;
+            unpack(&got)
+        })
     }
 
     /// A picture, recording or video of project `project`'s folder for the Studio panels (`path` absolute or under
@@ -144,6 +124,34 @@ fn read(dir: &Path, args: &Value) -> Res<Value> {
         f.take(length).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     }
     Ok(json!({"size": size, "data": b64(&bytes)}))
+}
+
+/// Copy a file on another computer named `name`, read with `read(from)` (its size and the next stretch from
+/// `from`), into this computer's Downloads folder, and answer `{saved}`, where it went. A file of that name there
+/// already is kept: the copy gets a number.
+pub(super) fn save_to_downloads(name: &str, read: impl Fn(u64) -> Res<(u64, Vec<u8>)>) -> Res<Value> {
+    let dir = downloads();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+    let dest = free_name(&dir, name);
+    let part = dir.join(format!(".{}.part", dest.file_name().and_then(|n| n.to_str()).unwrap_or(name)));
+    let copied = (|| -> Res<()> {
+        let mut out = std::fs::File::create(&part).map_err(|e| format!("could not write {}: {e}", part.display()))?;
+        let mut from = 0u64;
+        loop {
+            let (size, bytes) = read(from)?;
+            std::io::Write::write_all(&mut out, &bytes).map_err(|e| format!("could not write {}: {e}", part.display()))?;
+            from += bytes.len() as u64;
+            if from >= size || bytes.is_empty() {
+                return Ok(());
+            }
+        }
+    })();
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    std::fs::rename(&part, &dest).map_err(|e| format!("could not finish {}: {e}", dest.display()))?;
+    Ok(json!({"saved": dest.to_string_lossy()}))
 }
 
 /// This computer's Downloads folder.

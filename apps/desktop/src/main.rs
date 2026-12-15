@@ -847,7 +847,7 @@ fn main() {
             std::thread::spawn(move || {
                 let r = match path.strip_prefix("/file") {
                     Some(rest) if rest.starts_with('/') => app.state::<Backend>().serve_file(rest, range.as_deref()),
-                    _ => leeway_app::media::serve(&leeway_core::session::Session::root(), &path, range.as_deref()),
+                    _ => app.state::<Backend>().serve_artifact(&path, range.as_deref()),
                 };
                 let mut b = tauri::http::Response::builder().status(r.status);
                 for (k, v) in &r.headers {

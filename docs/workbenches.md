@@ -581,11 +581,11 @@ Its views:
   the agent to write. A report shows its blocks as a page; the bar above it says how many live parts are out of date,
   and **Update** writes them again from the files.
 - **Vulnerabilities**: the vulnerability database (a `vulns` view, which the app draws itself). Search by product,
-  service or server and version, or by CVE or ExploitDB id, and filter by severity and by whether it's known to be
+  service or server and version, or by CVE, GHSA or ExploitDB id, and filter by severity and by whether it's known to be
   exploited or has a public exploit. In a wide panel the results are a table (product, affected versions, id,
   severity, known exploited, public exploit); in a narrow one each entry is a short block. An entry opens to its
-  summary, affected versions, fixed version, CISA's word on it, and links to NVD, the advisories, CISA's catalogue,
-  ExploitDB and Metasploit. **Add entry** and **Edit** add or change one by hand. With no search it lists the
+  summary, affected versions, fixed version, CISA's word on it, and links to NVD, GitHub's advisory, the other advisories,
+  CISA's catalogue, ExploitDB and Metasploit. **Add entry** and **Edit** add or change one by hand. With no search it lists the
   products with the most entries, under the SBOMs imported into the project. The line above the results says when
   each source was last read; **Update now** reads them again. **Import SBOM** reads a CycloneDX file (JSON or XML);
   an import opens to its components with their versions, known vulnerabilities (vulnerable ones first), package URL,
@@ -670,18 +670,32 @@ ExploitDB's or Metasploit's index does. It is shared by every security project a
 ```
 ~/.leeway/security/vulndb/
   nvd/2024.jsonl      NVD's CVEs, a compact entry a line, by the year in the CVE id
-  index.json          product (vendor:product) to CVE ids
+  github/2024.jsonl   GitHub's reviewed advisories that have a CVE, by the year in the CVE id
+  github/other.jsonl  GitHub's advisories with no CVE, under their GHSA id
+  github/ids.json     GHSA id to the entry it belongs to
+  github/state.json   how far the last read of GitHub's advisories got
+  index.json          product (vendor:product, or a package's namespace:name) to ids
   kev.json            CISA's Known Exploited Vulnerabilities list
   exploitdb.json      ExploitDB's index: exploit ids, titles and the CVEs they name
   mine/<id>.json      entries added by hand, and changes to NVD's
   status.json         when each source was last read
 ```
 
-It is filled from three public feeds: NVD's JSON feeds for CVEs (every year the first time and after a week away,
-otherwise only the last eight days' changes), CISA's known exploited list, and ExploitDB's index. **Update now** reads
-them in the background; opening the panel reads them again when the last update was more than a day ago. One source
-failing leaves the others as they were. Reading the feeds touches no target. The addresses can be changed with
-`LEEWAY_NVD_FEEDS_URL`, `LEEWAY_KEV_URL` and `LEEWAY_EXPLOITDB_URL`.
+It is filled from four public sources: NVD's JSON feeds for CVEs (every year the first time and after a week away,
+otherwise only the last eight days' changes), GitHub's reviewed advisories (all of them the first time, then only
+the ones changed since), CISA's known exploited list, and ExploitDB's index. **Update now** reads them in the
+background; opening the panel reads them again when the last update was more than a day ago. One source failing
+leaves the others as they were. Reading the sources touches no target. The addresses can be changed with
+`LEEWAY_NVD_FEEDS_URL`, `LEEWAY_GITHUB_ADVISORIES_URL`, `LEEWAY_KEV_URL` and `LEEWAY_EXPLOITDB_URL`.
+
+GitHub's advisories come from its REST API (`GET /advisories`, reviewed only), 100 a page. Without a sign-in GitHub
+allows 60 pages an hour, so the first read stops part way, and an update an hour or more later carries on where it
+stopped; the panel says so. With a GitHub token it reads them all at once. Leeway signs in with `GITHUB_TOKEN`, then `GH_TOKEN`, then
+the GitHub CLI's own sign-in (`gh auth token`), and sends the token to `api.github.com` only; a token GitHub refuses
+is dropped and the read goes on without it. An advisory with a CVE joins that CVE's entry: its GHSA id, its package
+ranges (named with the registry, such as `lodash (npm)`), its link, and its summary or severity where NVD has none.
+One without a CVE is an entry of its own under its GHSA id. A withdrawn advisory is taken out. A GHSA id finds its
+entry in a search or `vuln_get`.
 
 An entry holds the products and affected version ranges with the fixed version, the CVE (or an `EDB-` id for an
 exploit with no CVE, or a `V-` id for an entry added by hand with neither), severity and CVSS, a summary, whether it's
@@ -694,7 +708,7 @@ an assessment.
 
 | Tool | Does |
 |---|---|
-| `vuln_search` | Entries by product and version, CVE or ExploitDB id, severity, known exploited, public exploit. |
+| `vuln_search` | Entries by product and version, CVE, GHSA or ExploitDB id, severity, known exploited, public exploit. |
 | `vuln_get` | One entry in full. |
 | `vuln_add` | Adds an entry. |
 | `vuln_update` | Changes an entry: versions, severity, references, exploit pointers, notes. Marks it checked. |
@@ -709,7 +723,9 @@ of the same name again replaces it. The file's vulnerabilities join the database
 came from; a CVE NVD already has is left as it is, and ones the file marks not affected, false positive or resolved
 aren't added. Each component is checked against the whole database again whenever the import is read, so an update
 of the feeds shows up without importing again. A component matches entries for its product name (its group has to
-name the vendor when more than one vendor has that product), and only when the file gives its version. Removing an
+name the vendor when more than one vendor has that product), and only when the file gives its version. A range from
+GitHub counts only when the component's package URL is for the same registry. The file's GHSA ids join the CVE that
+GitHub lists them under. Removing an
 import leaves its entries in the database. SPDX files aren't read yet.
 
 | Tool | Does |
@@ -866,5 +882,5 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.
 - A catalogue to install workbenches from, beyond the bundled ones and local folders.
-- More sources for the vulnerability database (such as GitHub's advisory database and vendor advisories), and
+- More sources for the vulnerability database (such as vendor advisories), and
   importing other tools' exports into it: SPDX files, and scanners' reports.

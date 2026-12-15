@@ -1,5 +1,5 @@
-//! The Security workbench's vulnerability database: the panel's Update now reads NVD's feeds, CISA's known exploited
-//! list and ExploitDB's index (served here by a local stand-in), the agent looks a version up and adds a Metasploit
+//! The Security workbench's vulnerability database: the panel's Update now reads NVD's feeds, GitHub's advisories,
+//! CISA's known exploited list and ExploitDB's index (served here by a local stand-in), the agent looks a version up and adds a Metasploit
 //! module name to an entry, and the panel shows the entry with the change.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
@@ -21,6 +21,10 @@ const NVD: &str = r#"{"vulnerabilities":[
     "references":[{"url":"https://blog.jquery.com/2020/04/10/jquery-3-5-0-released/","tags":["Vendor Advisory"]}]}}
 ]}"#;
 const KEV: &str = r#"{"vulnerabilities":[{"cveID":"CVE-2020-11023","vendorProject":"JQuery","product":"JQuery","vulnerabilityName":"JQuery Cross-Site Scripting (XSS) Vulnerability","dateAdded":"2025-01-23","knownRansomwareCampaignUse":"Unknown"}]}"#;
+const GITHUB: &str = r#"[{"ghsa_id":"GHSA-jpcq-cgw6-v4j6","cve_id":"CVE-2020-11023","html_url":"https://github.com/advisories/GHSA-jpcq-cgw6-v4j6",
+  "summary":"Potential XSS vulnerability in jQuery","description":"Passing HTML containing option elements to jQuery's DOM manipulation methods may execute untrusted code.",
+  "severity":"medium","published_at":"2020-04-29T22:18:55Z","updated_at":"2023-11-01T00:00:00Z","withdrawn_at":null,"references":[],
+  "vulnerabilities":[{"package":{"ecosystem":"npm","name":"jquery"},"vulnerable_version_range":">= 1.0.3, < 3.5.0","first_patched_version":"3.5.0"}]}]"#;
 const EDB: &str = "id,file,description,date_published,author,type,platform,port,date_added,date_updated,verified,codes\n49766,exploits/javascript/webapps/49766.txt,\"jQuery 1.0.3 - Cross-Site Scripting (XSS)\",2021-04-13,x,webapps,javascript,,2021-04-13,2021-04-13,0,CVE-2020-11023\n";
 
 fn gz(text: &str) -> Vec<u8> {
@@ -52,6 +56,8 @@ fn feeds() -> (String, Arc<Mutex<Vec<String>>>) {
                 gz(NVD)
             } else if path.ends_with(".json.gz") {
                 gz(r#"{"vulnerabilities":[]}"#)
+            } else if path.starts_with("/advisories") {
+                GITHUB.as_bytes().to_vec()
             } else if path.ends_with("kev.json") {
                 KEV.as_bytes().to_vec()
             } else {
@@ -86,6 +92,7 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     std::env::set_var("LEEWAY_VAULT_KEY", "11".repeat(32));
     let (base, seen) = feeds();
     std::env::set_var("LEEWAY_NVD_FEEDS_URL", format!("{base}/nvd"));
+    std::env::set_var("LEEWAY_GITHUB_ADVISORIES_URL", format!("{base}/advisories"));
     std::env::set_var("LEEWAY_KEV_URL", format!("{base}/kev.json"));
     std::env::set_var("LEEWAY_EXPLOITDB_URL", format!("{base}/files_exploits.csv"));
     std::fs::create_dir_all(&home).unwrap();
@@ -137,7 +144,7 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     };
     assert_eq!(s["empty"], false);
     let sources: Vec<(String, u64, String)> = s["status"]["sources"].as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap().to_string(), x["count"].as_u64().unwrap(), x["error"].as_str().unwrap_or("").to_string())).collect();
-    assert_eq!(sources, [("nvd".into(), 1, String::new()), ("kev".into(), 1, String::new()), ("exploitdb".into(), 1, String::new())]);
+    assert_eq!(sources, [("nvd".into(), 1, String::new()), ("kev".into(), 1, String::new()), ("exploitdb".into(), 1, String::new()), ("github".into(), 1, String::new())]);
     assert_eq!(s["products"], json!([{"key": "jquery:jquery", "count": 1}]));
     assert!(seen.lock().unwrap().iter().any(|p| p == "/nvd/nvdcve-2.0-2002.json.gz"));
 
@@ -151,7 +158,7 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     call("send_message", json!({"text": "What's known about jQuery 3.4.1?"})).unwrap();
     until(&rx, "turn_end");
     let results = model.requests().last().unwrap().iter().map(|i| i.text()).collect::<Vec<_>>().join("\n");
-    assert!(results.contains("CVE-2020-11023 · Medium 6.9 · known exploited · public exploit (EDB-49766) · jquery 1.0.3 to before 3.5.0 · fixed in 3.5.0"), "{results}");
+    assert!(results.contains("CVE-2020-11023 · Medium 6.9 · known exploited · public exploit (EDB-49766) · jquery 1.0.3 to before 3.5.0; jquery (npm) 1.0.3 to before 3.5.0 · fixed in 3.5.0"), "{results}");
     assert!(results.contains("CVE-2020-11023 changed"), "{results}");
     assert!(results.contains("never exploit code"), "{results}");
 
@@ -166,6 +173,10 @@ fn update_now_fills_the_database_and_the_agent_looks_up_and_adds_to_it() {
     assert_eq!(v["exploits"][1]["label"], "auxiliary/scanner/http/jquery_placeholder");
     assert_eq!(v["notes"], "On the marketing pages.");
     assert_eq!(v["nvd"], "https://nvd.nist.gov/vuln/detail/CVE-2020-11023");
+    assert_eq!(v["ghsa"], json!(["GHSA-jpcq-cgw6-v4j6"]));
+    assert_eq!(v["references"][0]["url"], "https://github.com/advisories/GHSA-jpcq-cgw6-v4j6");
+    assert_eq!(v["affected"][1]["name"], "jquery (npm)");
+    assert_eq!(sec("vuln_get", json!({"id": "ghsa-jpcq-cgw6-v4j6"})).unwrap()["id"], "CVE-2020-11023");
     let mine = sec("vuln_write", json!({"add": true, "change": {"title": "Default admin password", "severity": "high", "affected": [{"product": "Acme router", "end": "4.2", "end_excl": true}]}})).unwrap();
     assert_eq!(mine["id"], "V-0001");
     assert_eq!(mine["by"], "you");

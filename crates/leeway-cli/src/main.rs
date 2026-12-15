@@ -341,7 +341,7 @@ enum Cmd {
 
 /// Plugins compiled into this binary. Add yours here (and as a Cargo dependency) to ship it.
 fn catalog() -> Vec<Box<dyn Plugin>> {
-    vec![Box::new(leeway_plugin_example::ExamplePlugin)]
+    Vec::new()
 }
 
 fn flag_layer(cli: &Cli) -> Value {
@@ -980,7 +980,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let on = enabled_plugins(&cfg, &cli.plugins);
             let mark = |n: &str| if on.iter().any(|x| x == n) { "on " } else { "   " };
             println!("Compiled in:");
-            for p in catalog() {
+            let cat = catalog();
+            if cat.is_empty() {
+                println!("  none");
+            }
+            for p in cat {
                 println!("  {}{:<16} {}", mark(p.name()), p.name(), p.description());
             }
             println!("Folders ({}):", leeway_core::manifest::plugin_roots(&cwd, cfg.load_project_files).iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(", "));
@@ -1561,14 +1565,13 @@ mod tests {
     }
 
     #[test]
-    fn registry_has_providers_and_plugins() {
+    fn registry_has_providers() {
         let cfg = Config::default();
-        let r = registry(&cfg, Path::new("."), &["example".into()]).unwrap();
+        let r = registry(&cfg, Path::new("."), &[]).unwrap();
         assert_eq!(r.provider_names(), vec![
             "anthropic", "azure-openai", "bedrock", "chatgpt", "deepseek", "fireworks", "gemini", "groq", "lmstudio",
             "mistral", "ollama", "openai-chat", "openai-responses", "openrouter", "together", "vertex", "xai",
         ]);
-        assert!(r.tools().iter().any(|t| t.spec().name == "clock"));
         assert!(registry(&cfg, Path::new("."), &["nope".into()]).is_err());
     }
 

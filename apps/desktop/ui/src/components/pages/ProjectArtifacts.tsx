@@ -93,7 +93,7 @@ export function ProjectArtifacts({ p }: { p: Project }) {
       ) : (
         <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 p-0">
           {shown.map((a) => (
-            <Card key={key(a)} a={a} onOpen={() => setOpen(key(a))} />
+            <Card bot={p.kind === "bot"} key={key(a)} a={a} onOpen={() => setOpen(key(a))} />
           ))}
         </ul>
       )}
@@ -101,7 +101,7 @@ export function ProjectArtifacts({ p }: { p: Project }) {
   );
 }
 
-function Card({ a, onOpen }: { a: ProjectArtifact; onOpen: () => void }) {
+function Card({ a, onOpen, bot }: { a: ProjectArtifact; onOpen: () => void; bot?: boolean }) {
   const [broken, setBroken] = useState(false);
   const picture = a.kind === "image" && !a.gone && !broken;
   const dims = a.width && a.height ? ` · ${a.width}×${a.height}` : "";
@@ -136,7 +136,7 @@ function Card({ a, onOpen }: { a: ProjectArtifact; onOpen: () => void }) {
             <span className="truncate">
               {a.chat} · {timeText(a.created)}
             </span>
-            {a.made_by.thread_of && <Tag className="shrink-0">thread</Tag>}
+            {a.made_by.thread_of && <Tag className="shrink-0">{bot ? "task" : "thread"}</Tag>}
           </span>
         </span>
       </button>

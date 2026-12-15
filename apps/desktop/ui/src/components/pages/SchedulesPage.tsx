@@ -1,4 +1,4 @@
-import { CalendarClock, Ellipsis, Pause, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
+import { CalendarClock, Ellipsis, LoaderCircle, Pause, Pencil, Play, Plus, Sparkles, Square, Trash2 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
@@ -13,6 +13,7 @@ import {
   describeWhen,
   nextLabel,
   openScheduleDialog,
+  recommendSchedule,
   refreshSchedules,
   removeSchedule,
   runNow,
@@ -58,6 +59,7 @@ export function SchedulesPage() {
         title="Scheduled"
         sub={<p className="m-0 text-[12.5px] text-text-3">{`${plural(list.length, "schedule", "schedules")}${paused ? `, ${paused} paused` : ""}`}</p>}
       >
+        <RecommendButton />
         <Button variant="primary" onClick={() => openScheduleDialog(null)}>
           <Plus />
           New schedule
@@ -69,7 +71,7 @@ export function SchedulesPage() {
           {plain.length > 0 && <ScheduleList list={plain} />}
           {routines.map((g) => (
             <section key={g.bot.id} aria-label={`${g.bot.name}'s routines`} className="flex flex-col gap-2">
-              <button type="button" className="self-start text-left" onClick={() => showPage({ kind: "bot", id: g.bot.id })}>
+              <button type="button" className="self-start text-left" onClick={() => showPage({ kind: "botTasks", id: g.bot.id, view: "scheduled" })}>
                 <Caption>{g.bot.name}</Caption>
               </button>
               <ScheduleList list={g.list} />
@@ -85,14 +87,28 @@ export function SchedulesPage() {
               A scheduled session starts on its own, on the days and at the times you choose, with the instructions you write. Each run is a session you can
               open afterwards.
             </p>
-            <Button className="mt-1" onClick={() => openScheduleDialog(null)}>
-              <Plus />
-              New schedule
-            </Button>
+            <span className="mt-1 flex gap-2">
+              <Button onClick={() => openScheduleDialog(null)}>
+                <Plus />
+                New schedule
+              </Button>
+              <RecommendButton />
+            </span>
           </div>
         )
       )}
     </PageWrap>
+  );
+}
+
+// Suggests a schedule from the recent chats and opens it in the new-schedule dialog; it makes nothing itself.
+function RecommendButton() {
+  const busy = useSched((s) => s.recommending);
+  return (
+    <Button disabled={busy} onClick={() => void recommendSchedule()}>
+      {busy ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
+      {busy ? "Recommending…" : "Recommend schedule"}
+    </Button>
   );
 }
 
@@ -213,7 +229,7 @@ export function SchedulePage({ s }: { s: Schedule }) {
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
         {bot ? (
-          <BackButton onClick={() => showPage({ kind: "bot", id: bot.id })}>{bot.name}</BackButton>
+          <BackButton onClick={() => showPage({ kind: "botTasks", id: bot.id, view: "scheduled" })}>{bot.name}</BackButton>
         ) : (
           <BackButton onClick={() => showPage({ kind: "scheduled" })}>All schedules</BackButton>
         )}

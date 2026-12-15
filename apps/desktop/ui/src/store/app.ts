@@ -92,11 +92,16 @@ export interface ReportItem {
 }
 export type Item = TextItem | ReasoningItem | ToolItem | ReportItem;
 
+// A bot's tasks as the sidebar lists them under the bot: all of them by status, the routines it suggested, and its
+// routines.
+export type BotView = "all" | "suggested" | "scheduled";
+
 export type Page =
   | { kind: "all" }
   | { kind: "project"; id: string }
   | { kind: "bots" }
   | { kind: "bot"; id: string }
+  | { kind: "botTasks"; id: string; view: BotView }
   | { kind: "bookmarks" }
   | { kind: "review" }
   | { kind: "scheduled" }
@@ -1136,7 +1141,7 @@ export async function removeBot(b: Bot) {
   if (!(await ask(`Remove ${b.name}?`, "The bot and its routines leave the list. Its home folder, memory and chats stay on this computer.", "Remove"))) return;
   await call("remove_bot", { id: b.id });
   const page = get().page;
-  if (page?.kind === "bot" && page.id === b.id) set({ page: { kind: "bots" } });
+  if ((page?.kind === "bot" || page?.kind === "botTasks") && page.id === b.id) set({ page: { kind: "bots" } });
   toast(`Removed ${b.name}.`);
   void refreshSessions();
 }

@@ -46,7 +46,6 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 | `leeway-studio`, `leeway-workbench-studio` | `crates/leeway-studio`, `workbenches/studio` | Studio's video engine over Cutlass's code in `vendor/cutlass`, and the Studio workbench. Built into `leeway-app` with its `studio` feature, which the desktop app and `leeway-cli` turn on. |
 | `leeway-app` | `crates/leeway-app` | The backend behind the desktop and web windows (sessions on threads, settings, keys, sign-in) and the local web server. |
 | `leeway-cli` | `crates/leeway-cli` | The `leeway` binary: flags, the full-screen and line-by-line interactive modes, headless and JSON output, `login`, `serve`, `acp`, and the CLI's plugin `catalog()`. |
-| `leeway-plugin-example` | `plugins/leeway-plugin-example` | An example plugin that uses every extension point. |
 | `leeway-desktop` | `apps/desktop` | The Tauri app. Not in the workspace's default members, because it needs a system webview. |
 
 The front ends are thin: each builds a `Registry`, creates or opens a `Session`, makes an `Agent`, and shows its
@@ -71,7 +70,6 @@ crates/leeway-studio      the Studio workbench's video engine, over Cutlass's co
 vendor/cutlass            Cutlass's video engine crates (MIT OR Apache-2.0), in a workspace of their own
 crates/leeway-app         the backend of the desktop and web apps, the local web server and the host daemon
 crates/leeway-cli         the `leeway` binary
-plugins/                  leeway-plugin-example, which uses every extension point
 apps/desktop              the Tauri desktop app (leeway-desktop) and its window in apps/desktop/ui
 docs/                     the documentation
 ```

@@ -66,26 +66,10 @@ pub fn serve(root: &Path, path: &str, range: Option<&str>) -> Reply {
 /// another computer is read whole (up to [`REMOTE_LIMIT`]) and kept a little while in `cache`, so a player's ranges
 /// don't each read it again.
 pub fn serve_file(roots: &[files::Root], path: &str, range: Option<&str>, cache: &Cache) -> Reply {
-    let path = path.split(['?', '#']).next().unwrap_or("");
-    let Some((root, enc)) = path.trim_start_matches('/').split_once('/') else { return Reply::text(404, "not found") };
-    let Some(want) = decode(enc) else { return Reply::text(400, "bad path") };
-    let (id, rel) = if root == "abs" {
-        match files::locate(roots, &want) {
-            Some(found) => found,
-            None => return Reply::text(404, "not in this session's folders"),
-        }
-    } else {
-        match root.parse::<usize>() {
-            Ok(id) => (id, want),
-            Err(_) => return Reply::text(404, "not found"),
-        }
+    let (r, parts, mime) = match place(roots, path) {
+        Ok(p) => p,
+        Err(reply) => return reply,
     };
-    let Some(mime) = files::media_type(&rel) else { return Reply::text(415, "not a picture, recording or video") };
-    let Some(r) = roots.get(id) else { return Reply::text(404, "no such folder") };
-    let Ok(parts) = files::components(&rel) else { return Reply::text(404, "not found") };
-    if parts.is_empty() {
-        return Reply::text(404, "not found");
-    }
     let sandbox = mime.starts_with("image/svg");
     match r.host.local_file(&r.path, &parts) {
         Ok(Some(file)) => {
@@ -93,23 +77,91 @@ pub fn serve_file(roots: &[files::Root], path: &str, range: Option<&str>, cache:
             let size = f.metadata().map(|m| m.len()).unwrap_or(0);
             answer(f, size, mime, sandbox, range)
         }
-        Ok(None) => {
-            let key = format!("{}\n{}", r.info.label, parts.join("/"));
-            let bytes = match cache.get(&key) {
-                Some(b) => b,
-                None => match r.host.read(&r.path, &parts, REMOTE_LIMIT + 1) {
-                    Ok(b) if b.size as usize > REMOTE_LIMIT || b.bytes.len() > REMOTE_LIMIT => {
-                        return Reply::text(413, "too big to show from the other computer");
-                    }
-                    Ok(b) => cache.put(key, b.bytes),
-                    Err(e) => return Reply::text(404, &e),
-                },
-            };
-            let size = bytes.len() as u64;
-            answer(std::io::Cursor::new(bytes.as_slice()), size, mime, sandbox, range)
-        }
+        Ok(None) => match remote_bytes(r, &parts, cache) {
+            Ok(bytes) => {
+                let size = bytes.len() as u64;
+                answer(std::io::Cursor::new(bytes.as_slice()), size, mime, sandbox, range)
+            }
+            Err(reply) => reply,
+        },
         Err(e) => Reply::text(404, &e),
     }
+}
+
+/// The type of the file a [`serve_file`] path names, from its name alone: what this computer needs to answer for a
+/// file that the session's host reads (see [`file_part`]).
+pub fn file_type(path: &str) -> Option<&'static str> {
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let (_, enc) = path.trim_start_matches('/').split_once('/')?;
+    files::media_type(&decode(enc)?)
+}
+
+/// Up to `length` bytes (at most [`CHUNK`]) from `from` of the file a [`serve_file`] path names, with the file's
+/// size: how the computer a session runs on answers the window's previews when the window is on another computer,
+/// which plays them with [`serve_read`].
+pub fn file_part(roots: &[files::Root], path: &str, from: u64, length: u64, cache: &Cache) -> Result<(u64, Vec<u8>), String> {
+    let why = |r: Reply| String::from_utf8_lossy(&r.body).to_string();
+    let (r, parts, _) = place(roots, path).map_err(why)?;
+    let length = length.min(CHUNK);
+    match r.host.local_file(&r.path, &parts)? {
+        Some(file) => {
+            let mut f = std::fs::File::open(&file).map_err(|_| "the file is no longer there".to_string())?;
+            let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+            let mut bytes = vec![];
+            if from < size && length > 0 {
+                f.seek(SeekFrom::Start(from)).map_err(|e| e.to_string())?;
+                f.take(length).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            }
+            Ok((size, bytes))
+        }
+        None => {
+            let bytes = remote_bytes(r, &parts, cache).map_err(why)?;
+            let size = bytes.len() as u64;
+            let start = from.min(size) as usize;
+            let end = (from.saturating_add(length)).min(size) as usize;
+            Ok((size, bytes[start..end].to_vec()))
+        }
+    }
+}
+
+/// The root, path and type of the file a [`serve_file`] path names, or the answer that says why there is none.
+fn place<'a>(roots: &'a [files::Root], path: &str) -> Result<(&'a files::Root, Vec<String>, &'static str), Reply> {
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let Some((root, enc)) = path.trim_start_matches('/').split_once('/') else { return Err(Reply::text(404, "not found")) };
+    let Some(want) = decode(enc) else { return Err(Reply::text(400, "bad path")) };
+    let (id, rel) = if root == "abs" {
+        match files::locate(roots, &want) {
+            Some(found) => found,
+            None => return Err(Reply::text(404, "not in this session's folders")),
+        }
+    } else {
+        match root.parse::<usize>() {
+            Ok(id) => (id, want),
+            Err(_) => return Err(Reply::text(404, "not found")),
+        }
+    };
+    let Some(mime) = files::media_type(&rel) else { return Err(Reply::text(415, "not a picture, recording or video")) };
+    let Some(r) = roots.get(id) else { return Err(Reply::text(404, "no such folder")) };
+    let Ok(parts) = files::components(&rel) else { return Err(Reply::text(404, "not found")) };
+    if parts.is_empty() {
+        return Err(Reply::text(404, "not found"));
+    }
+    Ok((r, parts, mime))
+}
+
+/// A file on another computer, read whole (up to [`REMOTE_LIMIT`]) or taken from `cache`.
+fn remote_bytes(r: &files::Root, parts: &[String], cache: &Cache) -> Result<Arc<Vec<u8>>, Reply> {
+    let key = format!("{}\n{}", r.info.label, parts.join("/"));
+    Ok(match cache.get(&key) {
+        Some(b) => b,
+        None => match r.host.read(&r.path, parts, REMOTE_LIMIT + 1) {
+            Ok(b) if b.size as usize > REMOTE_LIMIT || b.bytes.len() > REMOTE_LIMIT => {
+                return Err(Reply::text(413, "too big to show from the other computer"));
+            }
+            Ok(b) => cache.put(key, b.bytes),
+            Err(e) => return Err(Reply::text(404, &e)),
+        },
+    })
 }
 
 /// A picture, recording or video at `file` on this computer, of type `mime`.

@@ -716,7 +716,7 @@ pub fn check(home: &Path, sbom: &Sbom) -> Vec<Row> {
             }
         }
     }
-    let asks: Vec<(String, String, String)> = sbom.components.iter().map(|c| (c.group.clone(), c.name.clone(), c.version.clone())).collect();
+    let asks: Vec<(String, String, String, String)> = sbom.components.iter().map(|c| (c.group.clone(), c.name.clone(), c.version.clone(), c.purl.clone())).collect();
     let found = vulndb::for_components(home, &asks);
     let mut rows: Vec<Row> = sbom
         .components
@@ -729,6 +729,8 @@ pub fn check(home: &Path, sbom: &Sbom) -> Vec<Row> {
                 .collect();
             for f in sbom.vulnerabilities.iter().filter(|f| f.affects.contains(&c.bom_ref)) {
                 let id = if f.id.to_ascii_uppercase().starts_with("CVE-") { f.id.to_ascii_uppercase() } else { f.id.clone() };
+                // A GitHub advisory the database keeps under its CVE is that CVE's entry.
+                let id = if vulndb::github::is_ghsa(&id) { vulndb::github::alias(home, &id).unwrap_or(id) } else { id };
                 match known.iter_mut().find(|k| k.id == id) {
                     Some(k) => {
                         k.in_file = true;

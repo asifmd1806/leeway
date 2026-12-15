@@ -271,16 +271,18 @@ export interface Vuln {
   checked?: number;
   source?: string;
   by?: string;
+  ghsa?: string[];
   nvd: string;
   headline: string;
   fixed: string[];
 }
 
 export interface VulnSource {
-  name: "nvd" | "kev" | "exploitdb";
+  name: "nvd" | "kev" | "exploitdb" | "github";
   updated: number;
   count: number;
   error?: string;
+  partial?: boolean;
 }
 
 export interface VulnStatus {

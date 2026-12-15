@@ -28,7 +28,7 @@ const STATES: Record<string, string> = {
 export const threadState = (s: string) => STATES[s] || s;
 
 // A small count over an icon.
-function Badge({ n, strong, inline }: { n: number; strong?: boolean; inline?: boolean }) {
+export function Badge({ n, strong, inline }: { n: number; strong?: boolean; inline?: boolean }) {
   if (!n) return null;
   return (
     <span

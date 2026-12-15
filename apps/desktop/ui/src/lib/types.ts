@@ -216,7 +216,38 @@ export interface Settings {
   artifacts?: ArtifactPrefs | null;
   logs?: LogPrefs;
   browser?: BrowserSettings | null;
+  notifications?: NotifyPrefs;
   [k: string]: unknown;
+}
+
+// Settings > Notifications: how bots' notifications are grouped and limited, and each bot's own setting.
+export type BotNotify = "all" | "urgent" | "off";
+export interface NotifyPrefs {
+  digest_min: number; // 15, 30 or 60
+  per_hour: number; // 3, 6 or 12
+  bots: Record<string, BotNotify>; // by bot id; a bot not here is "all"
+}
+
+// What a bot told the person with its notify tool (the rail's bell).
+export interface NotificationItem {
+  id: string;
+  at: number;
+  bot: string;
+  bot_name: string;
+  session: string; // the chat, task or routine run it came from
+  title: string;
+  body?: string;
+  priority: "urgent" | "normal" | "low";
+  state: "pending" | "shown" | "listed";
+  read: boolean;
+}
+
+// A system notification due now: one item, or a bot's digest.
+export interface NotificationOut {
+  title: string;
+  body: string;
+  session: string;
+  ids: string[];
 }
 
 // Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces.

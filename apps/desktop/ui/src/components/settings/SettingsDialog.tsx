@@ -22,6 +22,7 @@ import { ProvidersPane } from "./ProvidersPane";
 import { ALL_SECTIONS, SECTIONS, paneWorkbench, refreshWorkbenchSections, resetProviderPage, useProviderPage, useWorkbenchSections, workbenchPane, type SectionInfo } from "./sections";
 import { SandboxPane } from "./SandboxPane";
 import { BrowserPane } from "./BrowserPane";
+import { NotificationsPane } from "./NotificationsPane";
 import { SessionPane } from "./SessionPane";
 import { SkillsPane } from "./SkillsPane";
 import { TiersPane } from "./TiersPane";
@@ -198,6 +199,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
           <div key={pane} className={cn("enter-fade mx-auto", pane === "appearance" ? "max-w-[1000px]" : "max-w-[760px]")}>
             {pane === "model" && <ModelPane />}
             {pane === "session" && <SessionPane />}
+            {pane === "notifications" && <NotificationsPane />}
             {pane === "sandbox" && <SandboxPane />}
             {pane === "browser" && <BrowserPane />}
             {pane === "appearance" && <AppearancePane />}

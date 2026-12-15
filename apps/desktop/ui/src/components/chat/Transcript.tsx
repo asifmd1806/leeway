@@ -239,7 +239,7 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
   );
 }
 
-// One of your messages. Its edit button turns it into a box to change it in, with the two ways to send it again: in
+// One of your messages, shown as the Markdown it was typed in. Its edit button turns it into a box to change it in, with the two ways to send it again: in
 // a fork (a new session; this one stays as it is) or in place (this session goes back to before the message).
 function UserMessage({ item, number }: { item: TextItem; number?: number }) {
   const [editing, setEditing] = useState(false);
@@ -247,8 +247,8 @@ function UserMessage({ item, number }: { item: TextItem; number?: number }) {
   if (editing && editable) return <MessageEditor item={item} number={number} done={() => setEditing(false)} />;
   return (
     <div className="group/m flex flex-col items-end">
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-[14px_14px_4px_14px] border border-border bg-surface px-4 py-2.5 [overflow-wrap:anywhere] [&_.code]:my-2 [&_.code]:whitespace-normal">
-        <PlainText text={item.text} />
+      <div className="max-w-[85%] rounded-[14px_14px_4px_14px] border border-border bg-surface px-4 py-2.5 [overflow-wrap:anywhere] [&_.code]:my-2">
+        <Markdown text={item.text} keep />
       </div>
       {editable && <MessageActions text={item.text} onEdit={() => setEditing(true)} />}
     </div>

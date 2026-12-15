@@ -2394,6 +2394,10 @@ impl Backend {
 
     pub fn files(&self, action: &str, args: Value) -> Res<Value> {
         use crate::files;
+        // A chat on an SSH host reads its own folders there.
+        if let Some(on) = self.open_on_host() {
+            return self.files_on_host(on?, action, args);
+        }
         let roots = self.file_roots()?;
         let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let b = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
@@ -2411,6 +2415,14 @@ impl Backend {
             "find" => {
                 let (found, more) = files::find(&roots, &s("query"))?;
                 to(Ok(json!({"found": found, "more": more})))
+            }
+            "part" => {
+                // A part of a picture, recording or video, for a window on another computer (see
+                // [`crate::media::file_part`]).
+                let from = args.get("from").and_then(Value::as_u64).unwrap_or(0);
+                let length = args.get("length").and_then(Value::as_u64).unwrap_or(0);
+                let (size, bytes) = crate::media::file_part(&roots, &s("path"), from, length, &self.media)?;
+                Ok(json!({"size": size, "data": b64(&bytes)}))
             }
             "mention" => {
                 let mut lists = vec![];
@@ -2432,6 +2444,9 @@ impl Backend {
         // A project's own files for the Studio panels, on this computer or its host: `/p/<project>/<path>`.
         if let Some((project, enc)) = path.strip_prefix("/p/").and_then(|r| r.split_once('/')) {
             return self.serve_project_file(project, enc.split(['?', '#']).next().unwrap_or(""), range);
+        }
+        if let Some(on) = self.open_on_host() {
+            return self.serve_file_on_host(on, path, range);
         }
         match self.file_roots() {
             Ok(roots) => crate::media::serve_file(&roots, path, range, &self.media),

@@ -165,7 +165,8 @@ export type Tab =
 export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[], pages: BrowserTab[] = [], waiting = false, papers: Paper[] = [], exps: Experiment[] = []): Tab[] {
   const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal" && k.view !== "browser").map((k) => [k.id, k]));
   const pageMap = new Map(pages.map((t) => [`b:${t.id}`, t]));
-  const docMap = new Map(docs.map((d) => [`f:${d.key}`, d]));
+  const docMap = new Map(docs.filter((d) => d.tab).map((d) => [`f:${d.key}`, d]));
+  const allDocs = new Map(docs.map((d) => [d.key, d]));
   const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
   const artMap = new Map(arts.map((a) => [`a:${a.id}`, a]));
   const paperMap = new Map(papers.map((p) => [`l:${p.id}`, p]));
@@ -177,7 +178,7 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     if (seen.has(id)) return;
     const view = kinds.get(id);
     const doc = docMap.get(id);
-    const shown = id.startsWith("v:") ? docMap.get(`f:${id.slice(2)}`) : undefined;
+    const shown = id.startsWith("v:") ? allDocs.get(id.slice(2)) : undefined;
     const term = termMap.get(id);
     const art = artMap.get(id);
     const paper = paperMap.get(id);
@@ -252,7 +253,7 @@ export async function closeTab(id: string) {
   else if (id.startsWith("t:")) await closeTerminal(Number(id.slice(2)));
   else if (id.startsWith("b:")) await closeBrowser(id.slice(2) === "new" ? WAITING_TAB : id.slice(2));
   // A file with unsaved changes asks first; it stays open when the person says no.
-  if (id.startsWith("f:") && useFiles.getState().docs.some((d) => `f:${d.key}` === id)) return;
+  if (id.startsWith("f:") && useFiles.getState().docs.some((d) => d.tab && `f:${d.key}` === id)) return;
   set((s) => {
     const order = s.order.filter((t) => t !== id);
     if (s.active !== id) return { order };

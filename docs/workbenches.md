@@ -46,7 +46,7 @@ in the bar, or with the strip of icons down the panel's right edge, one per view
 **Files** (see [Files](#files)) and **Terminal** (see [Terminals](#terminals)), which every session has, then after
 a line the views of the session's workbench, if it has one. A chat with no project, or a session in a project that
 picks no workbench, has Files and Terminal only. A view such as Files, Changes or Library opens once; pressing
-it again shows its tab. Some views open more tabs of their own: each file opened from **Files** gets a
+it again shows its tab. Some views open more tabs of their own: a file **Files** opens in a new tab gets a
 tab with an editor, and each terminal is a tab (**+ > New
 terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open
 views are kept for the next session.
@@ -290,8 +290,9 @@ double-click resets it. When there are several structures, a menu picks one.
 ### Files
 
 Not a view a workbench names: every session's side panel has it, with or without a workbench. The session's folders
-as a tree, the file browser. Each file it opens gets a tab of its own with an editor, and as many files as you like
-can be open. Ctrl+Shift+E (Cmd+Shift+E on a Mac) shows Files from anywhere in the session, and pressed on Files hides
+as a tree, the file browser. A click on a file previews it beside the tree, with the editor; with nothing previewed
+the tree fills the view, and × on the preview closes it. A narrow panel widens when a preview opens. **Open in a new
+tab** gives a file a tab of its own, and as many files as you like can be open. Ctrl+Shift+E (Cmd+Shift+E on a Mac) shows Files from anywhere in the session, and pressed on Files hides
 the panel. The app reads and saves the files itself. The folders are the session's working folder and source folders (a project's folders, when the session has
 a project). Paths never leave those folders, links included.
 
@@ -311,6 +312,11 @@ a project). Paths never leave those folders, links included.
   A file on another computer is read whole over `ssh`, up to 64 MB, and kept for a minute so a player can seek.
 - **Saving** writes the file in place. If the file changed on disk since it was opened (say the agent edited it),
   the editor asks before it replaces that version. With unsaved changes, a change on disk is shown, not loaded.
+- **Menu**: right-click a file or folder for **Open in a new tab** (files), **Copy**, **Paste**, **Copy path**,
+  **Copy relative path** and, on this computer, opening the folder in the file manager. Paste copies what Copy took
+  into the folder (beside a file), adding " copy" to a name that is there already; a folder is copied with all it
+  holds, links as links. Ctrl+C and Ctrl+V (Cmd on a Mac) do the same on a row. Files can't be pasted from one
+  computer to another.
 - **Studio edits**: in a Studio project, a folder under `edits/` opens in the Edit view; its chevron shows the files.
 - **Room**: drag the panel's left edge to make it wider, or press **Widen**.
 - **Other computers**: a project folder on another computer (kind `ssh`) is read and written there, over `ssh`,
@@ -880,7 +886,7 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
   pictures and sound waves on the timeline.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.
-- Creating, renaming and deleting files from the Files view.
+- Creating, renaming, moving and deleting files from the Files view.
 - A catalogue to install workbenches from, beyond the bundled ones and local folders.
 - More sources for the vulnerability database (such as vendor advisories), and
   importing other tools' exports into it: SPDX files, and scanners' reports.

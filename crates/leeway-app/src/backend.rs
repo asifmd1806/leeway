@@ -92,6 +92,10 @@ pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry 
         }
         if purpose == Use::Session {
             leeway_mcp::search::skills::add_find_skills(&mut r, cwd, config);
+            // Every session of a bot can notify the person (see crate::notifications).
+            if let Some(t) = crate::notifications::tool_for(config) {
+                r.add_tool(t);
+            }
         }
         if purpose == Use::Session && !servers.is_empty() {
             let c = leeway_mcp::connect(&servers, cwd);

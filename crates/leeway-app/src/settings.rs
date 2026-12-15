@@ -68,6 +68,8 @@ pub struct DesktopSettings {
     /// Settings > Session > Logs and telemetry: how many days of app log files are kept, and whether sessions keep traces. The
     /// CLI, the scheduler and `leeway serve` read it too.
     pub logs: LogPrefs,
+    /// Settings > Notifications: how bots' notifications are grouped and limited, and each bot's setting.
+    pub notifications: crate::notifications::Prefs,
     /// The window's own choices that older versions kept here (`appearance`, the session's `transcript` and `width`,
     /// `panels`), handed to a window once so it can take them into its own storage. The first save moves them aside
     /// to `old_window_choices`, where nothing else reads them, so the desktop app and the web app can each take them.
@@ -271,6 +273,7 @@ impl DesktopSettings {
         self.plugins.dedup();
         self.session = self.session.normalized();
         self.logs = self.logs.normalized();
+        self.notifications = self.notifications.normalized();
         if let Some(a) = &mut self.artifacts {
             a.copy_max_mb = a.copy_max_mb.min(10_000);
         }

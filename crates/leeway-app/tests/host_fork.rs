@@ -1,0 +1,131 @@
+//! Forking a chat that runs on an SSH host: the fork is made on the host from the host's transcript, opens there, and
+//! lists and opens again as the host's chat. Nothing of it is kept on this computer.
+//!
+//! The host is this test program run again as a relay (`serve_as_fork_host`), with its own Leeway folder, so nothing
+//! needs SSH.
+#![cfg(unix)]
+
+use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
+use leeway_core::hooks::reply_key;
+use leeway_core::plugin::Registry;
+use leeway_core::provider::Provider;
+use leeway_core::testing::{reply, ScriptedProvider};
+use serde_json::{json, Value};
+use std::process::Command;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
+
+fn registry() -> BaseRegistry {
+    let m = ScriptedProvider::new(vec![reply("First."), reply("Second."), reply("Third, in the fork.")]);
+    Arc::new(move |config, cwd, _| {
+        let mut r = Registry::core(config, cwd);
+        let m = m.clone();
+        r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
+        Ok(r)
+    })
+}
+
+fn plugins() -> Vec<PluginInfo> {
+    vec![PluginInfo { name: "none".into(), description: String::new() }]
+}
+
+/// The host's side: a relay on standard input and output. Does nothing unless `a_host_chat_forks_on_the_host`
+/// started it.
+#[test]
+fn serve_as_fork_host() {
+    let Ok(home) = std::env::var("LEEWAY_TEST_HOST_HOME") else {
+        return;
+    };
+    std::env::set_var("LEEWAY_HOME", &home);
+    println!();
+    let hub = leeway_app::hostd::Hub::new();
+    let backend = Arc::new(Backend::new(registry(), plugins(), hub.sink()));
+    let socket = std::path::PathBuf::from(&home).join("hostd.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    std::thread::spawn(move || leeway_app::hostd::accept(listener, hub, backend, me));
+    let no_start = || Err(std::io::Error::other("the daemon runs already"));
+    leeway_app::hostd::bridge(std::io::stdin(), std::io::stdout(), &socket, &no_start).unwrap();
+}
+
+/// Wait for the turn to end; the id of the session it ran in.
+fn wait_turn(rx: &mpsc::Receiver<Value>) -> Option<String> {
+    let mut id = None;
+    loop {
+        let ev = rx.recv_timeout(Duration::from_secs(30)).expect("events");
+        if ev["kind"] == "session" {
+            id = ev["id"].as_str().map(str::to_string);
+        }
+        if ev["kind"] == "turn_end" {
+            return id;
+        }
+    }
+}
+
+fn said(opened: &Value) -> Vec<String> {
+    opened["history"].as_array().unwrap().iter().filter_map(|e| e["text"].as_str().map(str::to_string)).collect()
+}
+
+#[test]
+fn a_host_chat_forks_on_the_host() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (here, there, work) = (tmp.path().join("here"), tmp.path().join("there"), tmp.path().join("work"));
+    for d in [&here, &there, &work] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::env::set_var("LEEWAY_HOME", &here);
+    std::fs::write(here.join("config.json"), r#"{"provider":"scripted","model":"m","undo_files":false,"sandbox":{"enabled":false}}"#).unwrap();
+    let (tx, rx) = mpsc::channel::<Value>();
+    let tx = Mutex::new(tx);
+    let sink: Sink = Arc::new(move |v| {
+        let _ = tx.lock().unwrap().send(v);
+    });
+    let backend = Backend::new(registry(), plugins(), sink);
+    let call = |cmd: &str, args: Value| backend.call(cmd, args);
+    // No model-written titles, so the scripted replies all go to the turns.
+    call("save_settings", json!({"settings": {"session": {"titles": false}}, "keys": {}})).unwrap();
+
+    let mut host = Command::new(std::env::current_exe().unwrap());
+    host.args(["serve_as_fork_host", "--exact", "--nocapture", "--test-threads=1"])
+        .env("LEEWAY_TEST_HOST_HOME", &there)
+        .env("LEEWAY_HOME", &there);
+    backend.remote_hosts().adopt("testbox", host).unwrap();
+    let shop = call("create_project", json!({"name": "Shop", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": []})).unwrap();
+    call("new_session", json!({"workdir": "", "project": shop["id"]})).unwrap();
+    call("send_message", json!({"text": "one"})).unwrap();
+    let sid = wait_turn(&rx).expect("the session's id");
+    call("send_message", json!({"text": "two"})).unwrap();
+    wait_turn(&rx);
+
+    // Fork at the first reply: made on the host, holding the first turn only, and opened.
+    let opened = call("fork_session", json!({"session_id": sid, "turn": 0, "reply_key": reply_key("First.")})).unwrap();
+    let fork = opened["session_id"].as_str().unwrap().to_string();
+    assert_ne!(fork, sid);
+    let s = said(&opened);
+    assert!(s.contains(&"First.".into()) && !s.contains(&"Second.".into()) && !s.contains(&"two".into()), "{s:?}");
+    assert!(!here.join("sessions").exists(), "nothing kept on this computer");
+
+    // The fork goes on on the host.
+    call("send_message", json!({"text": "three"})).unwrap();
+    wait_turn(&rx);
+    let again = call("resume_session", json!({"id": fork})).unwrap();
+    assert!(said(&again).contains(&"Third, in the fork.".into()), "{:?}", said(&again));
+    assert_eq!(again["forked_from"]["id"], sid.as_str());
+
+    // The original is as it was, and the sidebar lists the fork as the project's.
+    let back = call("resume_session", json!({"id": sid})).unwrap();
+    assert!(said(&back).contains(&"Second.".into()) && !said(&back).contains(&"three".into()));
+    let rows = call("list_sessions", json!({})).unwrap();
+    let row = rows.as_array().unwrap().iter().find(|r| r["id"] == fork.as_str()).cloned().unwrap_or_else(|| panic!("{rows}"));
+    assert_eq!(row["project"], shop["id"]);
+
+    // Fork before the second message, and /fork, on the host too.
+    let before = call("fork_before_message", json!({"session_id": sid, "message": 1, "text": "two"})).unwrap();
+    let s = said(&before);
+    assert!(s.starts_with(&["one".into(), "First.".into()]) && !s.contains(&"two".into()), "{s:?}");
+    let copy = call("fork_copy", json!({"session_id": sid})).unwrap();
+    assert!(said(&copy).contains(&"Second.".into()));
+    assert_eq!(copy["forked_from"]["id"], sid.as_str());
+    assert!(!here.join("sessions").exists(), "nothing kept on this computer");
+}

@@ -227,6 +227,26 @@ impl Backend {
         }
     }
 
+    /// A fork of a chat that runs on a host, made there from the host's transcript and opened there, as a fork here
+    /// opens in place of the chat it came from; None when the chat runs here. The new chat is noted as the host's, so
+    /// it lists and opens again like any other chat there. The host refuses it while a turn runs, as here.
+    pub(super) fn fork_on_host(&self, cmd: &str, args: &Value) -> Option<Res<Opened>> {
+        if !matches!(cmd, "fork_session" | "fork_copy" | "fork_before_message") {
+            return None;
+        }
+        let id = args.get("session_id").and_then(Value::as_str)?;
+        let key = self.session_on_host(id)?;
+        Some((|| {
+            let relay = self.relay_of(&key)?;
+            self.push_settings(&relay)?;
+            let mut v = relay.call(cmd, args.clone(), WAIT)?;
+            self.on_host.localize(&key, &mut v);
+            let opened: Opened = serde_json::from_value(v).map_err(err)?;
+            self.show_on_host(&key, &relay);
+            Ok(opened)
+        })())
+    }
+
     /// `cmd` with `args` (`{action, args}`) on host `key`, for project `p`: its `args.project` becomes the host's own
     /// id for the project.
     fn host_call_in(&self, key: &str, relay: &Relay, p: &Project, cmd: &str, args: &Value) -> Res<Value> {

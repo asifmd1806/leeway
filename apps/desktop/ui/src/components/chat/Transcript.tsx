@@ -12,6 +12,7 @@ import type { Detail } from "@/lib/types";
 import { answerApproval, editInFork, editInPlace, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
 import { addSuggested, describeWhen, dismissSuggested, routineKey, useSched, type Suggested } from "@/store/schedules";
 import { useThreads } from "@/store/threads";
+import { threadWord, useInBot } from "@/components/bots/words";
 import { openChatTab, openMediaTab } from "@/store/workbench";
 import { toast } from "@/store/toast";
 import { useFollow } from "./follow";
@@ -388,11 +389,12 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
 // In a thread, a message from the session that started it: the task, or more work.
 function FromParent({ text, from }: { text: string; from?: string }) {
   const parent = useScoped((c) => c.threadOf, (s) => s.threadOf);
+  const word = threadWord(useInBot());
   return (
     <div className="flex flex-col items-start gap-1">
       <span className="flex items-center gap-1 font-ui text-[11.5px] font-medium text-text-3">
         <CornerDownRight className="size-3" />
-        From {from || parent?.title || "the chat that started this thread"}
+        From {from || parent?.title || `the chat that started this ${word}`}
       </span>
       <div className="max-w-[85%] whitespace-pre-wrap rounded-[14px_14px_14px_4px] border border-dashed border-border-strong bg-surface px-4 py-2.5 [overflow-wrap:anywhere]">
         <PlainText text={text} />
@@ -425,6 +427,7 @@ function Report({ item }: { item: ReportItem }) {
 function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
   const id = /Started thread (\S+?)\./.exec(tool.output || "")?.[1];
   const info = useThreads((s) => s.threads.find((t) => t.id === id));
+  const word = threadWord(useInBot());
   if (!id || !tool.ok) return <ToolCard tool={tool} detail={detail} />;
   const title = info?.title || (tool.args as { title?: string } | null)?.title || id;
   const live = info && (info.state === "working" || info.state === "starting" || info.state === "waiting");
@@ -433,7 +436,7 @@ function ThreadStarted({ tool, detail }: { tool: ToolItem; detail: Detail }) {
     <div className="rounded-md border border-border px-3 py-2 font-ui text-[13px]">
       <div className="flex items-center gap-2.5">
         <Split className="size-3.5 shrink-0 text-text-3" />
-        <span className="shrink-0 text-text-3">Started a thread</span>
+        <span className="shrink-0 text-text-3">Started a {word}</span>
         <span className="min-w-0 truncate font-semibold">{title}</span>
         <span className="ml-auto flex shrink-0 items-center gap-2.5">
           {info?.plan && <PlanMeter p={info.plan} />}

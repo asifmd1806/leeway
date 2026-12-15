@@ -101,7 +101,7 @@ export type Page =
   | { kind: "all" }
   | { kind: "project"; id: string }
   | { kind: "bots" }
-  | { kind: "bot"; id: string }
+  | { kind: "bot"; id: string; tab?: "Settings" }
   | { kind: "botTasks"; id: string; view: BotView }
   | { kind: "bookmarks" }
   | { kind: "review" }

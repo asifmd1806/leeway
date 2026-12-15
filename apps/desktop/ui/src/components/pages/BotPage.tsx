@@ -16,8 +16,8 @@ type BotTab = (typeof TABS)[number];
 
 // One bot: its picture, name and purpose, then its own memory, its library (the artifacts its chat, tasks and routine
 // runs kept) and its settings. Its tasks and routines are under it in the sidebar (see BotTasksPage).
-export function BotPage({ b }: { b: Bot }) {
-  const [tab, setTab] = useState<BotTab>("Memory");
+export function BotPage({ b, tab: start }: { b: Bot; tab?: BotTab }) {
+  const [tab, setTab] = useState<BotTab>(start ?? "Memory");
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">

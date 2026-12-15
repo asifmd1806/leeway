@@ -28,7 +28,7 @@ function PageBody() {
   const schedule = useSched((s) => (page?.kind === "schedule" ? s.list.find((x) => x.id === page.id) : undefined));
   const loaded = useSched((s) => s.loaded);
   if (page?.kind === "bots") return <BotsPage />;
-  if (page?.kind === "bot") return bot ? <BotPage b={bot} /> : <BotsPage />;
+  if (page?.kind === "bot") return bot ? <BotPage key={`${bot.id}:${page.tab ?? ""}`} b={bot} tab={page.tab} /> : <BotsPage />;
   if (page?.kind === "botTasks") return bot ? <BotTasksPage b={bot} view={page.view} /> : <BotsPage />;
   if (page?.kind === "scheduled") return <SchedulesPage />;
   if (page?.kind === "schedule") return schedule ? <SchedulePage s={schedule} /> : loaded ? <SchedulesPage /> : null;

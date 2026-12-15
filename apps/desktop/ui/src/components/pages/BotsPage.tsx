@@ -1,4 +1,4 @@
-import { Ellipsis, Laptop, MessageSquare, Plus, Server, Trash2 } from "lucide-react";
+import { Ellipsis, Laptop, Plus, Server, Settings, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,8 @@ function useWorkbenchTitles() {
   return titles;
 }
 
-// Every bot, as cards: what it's for, where it runs and its workbench. A card opens the bot's page.
+// Every bot, as cards: what it's for, where it runs and its workbench. A card opens the bot's chat; its ⋯ menu opens
+// its settings.
 export function BotsPage() {
   const bots = useApp((s) => s.bots);
   const titles = useWorkbenchTitles();
@@ -67,7 +68,7 @@ export function BotsPage() {
 }
 
 function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
-  const open = () => showPage({ kind: "bot", id: b.id });
+  const open = () => void openBot(b.id);
   return (
     <div
       role="link"
@@ -103,28 +104,31 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
   );
 }
 
-// A bot's ⋯ menu on its card.
+// A bot's ⋯ menu on its card. Clicks in it stop here, so they don't also open the bot's chat (React passes a menu
+// item's click up through its portal to the card).
 function BotMenu({ b }: { b: Bot }) {
   return (
-    <Menu>
-      <Tip label="More">
-        <MenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={`More for ${b.name}`} className="-my-1 -mr-1.5 p-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-            <Ellipsis />
-          </Button>
-        </MenuTrigger>
-      </Tip>
-      <MenuContent>
-        <MenuItem onSelect={() => void openBot(b.id)}>
-          <MessageSquare />
-          Open chat
-        </MenuItem>
-        <MenuSep />
-        <MenuItem onSelect={() => void removeBot(b)}>
-          <Trash2 />
-          Remove
-        </MenuItem>
-      </MenuContent>
-    </Menu>
+    <span className="contents" onClick={(e) => e.stopPropagation()}>
+      <Menu>
+        <Tip label="More">
+          <MenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label={`More for ${b.name}`} className="-my-1 -mr-1.5 p-1" onKeyDown={(e) => e.stopPropagation()}>
+              <Ellipsis />
+            </Button>
+          </MenuTrigger>
+        </Tip>
+        <MenuContent>
+          <MenuItem onSelect={() => showPage({ kind: "bot", id: b.id, tab: "Settings" })}>
+            <Settings />
+            Settings
+          </MenuItem>
+          <MenuSep />
+          <MenuItem onSelect={() => void removeBot(b)}>
+            <Trash2 />
+            Remove
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+    </span>
   );
 }

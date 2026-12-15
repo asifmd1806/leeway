@@ -84,11 +84,9 @@ export function ProjectArtifacts({ p }: { p: Project }) {
         <div className="rounded-md border border-border px-3.5 py-6 text-center text-text-3">
           {failed
             ? "The artifacts could not be listed."
-            : p.workdir.kind === "ssh"
-              ? `Artifacts of chats on ${p.workdir.host} aren't listed here yet.`
-              : all.length
-                ? "No artifacts match."
-                : "Images, videos, recordings and other files this project's chats make show here."}
+            : all.length
+              ? "No artifacts match."
+              : "Images, videos, recordings and other files this project's chats make show here."}
         </div>
       ) : (
         <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 p-0">

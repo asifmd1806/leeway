@@ -32,7 +32,7 @@ pub struct Reply {
 }
 
 impl Reply {
-    fn text(status: u16, body: &str) -> Reply {
+    pub fn text(status: u16, body: &str) -> Reply {
         Reply { status, headers: vec![("Content-Type", "text/plain; charset=utf-8".into())], body: body.as_bytes().to_vec() }
     }
 
@@ -175,7 +175,12 @@ pub fn serve_path(file: &Path, mime: &str, range: Option<&str>) -> Reply {
 /// the file's size and up to `length` bytes from `from`: only the range asked for is read, and a request without a
 /// range gets the whole file up to [`REMOTE_LIMIT`].
 pub fn serve_read(mime: &str, range: Option<&str>, read: impl Fn(u64, u64) -> Result<(u64, Vec<u8>), String>) -> Reply {
-    let sandbox = mime.starts_with("image/svg");
+    serve_read_as(mime, mime.starts_with("image/svg"), range, read)
+}
+
+/// [`serve_read`] for any file the window shows, `sandbox` when it could run scripts as the window (a page or a
+/// drawing): an artifact of a chat on another computer.
+pub fn serve_read_as(mime: &str, sandbox: bool, range: Option<&str>, read: impl Fn(u64, u64) -> Result<(u64, Vec<u8>), String>) -> Reply {
     let (size, first) = match read(0, if range.is_some() { 0 } else { CHUNK }) {
         Ok(r) => r,
         Err(e) => return Reply::text(404, &e),

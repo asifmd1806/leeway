@@ -127,6 +127,9 @@ fn home() -> PathBuf {
 }
 
 /// The person's home folder, for plugin sources given as a relative path.
+/// The most one `artifacts part` gives: a player asks for a range at a time.
+const ARTIFACT_PART: u64 = 4 << 20;
+
 fn dirs_home() -> PathBuf {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
@@ -1958,6 +1961,10 @@ impl Backend {
     /// `canvas {session?, id}` (a canvas page with its media, tables and plan filled in, see
     /// [`leeway_core::canvas::shown`]), `remove {session?, id}` and `project {project}` (every artifact of the
     /// project's chats and threads, newest first, each with `chat` and `gone`). Without `session`, the open session's.
+    /// `part {session?, id, from, length}` gives a stretch of an artifact's file (`{size, data, mime, sandbox, name}`,
+    /// at most 4 MB) for a window on another computer, and `download {session?, id}` copies an artifact of a chat on
+    /// a host into this computer's Downloads folder (`{saved}`). A chat on a host has its artifacts there: every
+    /// action but `project` and `download` is the host's.
     pub fn artifacts(&self, action: &str, args: Value) -> Res<Value> {
         use leeway_core::artifact;
         if action == "project" {
@@ -1971,6 +1978,12 @@ impl Backend {
                 return Ok(v);
             }
             return Ok(json!({"project": project, "artifacts": artifact::in_project(&Session::root(), project)}));
+        }
+        if let Some(key) = self.artifact_host(&args) {
+            if action == "download" {
+                return self.artifact_download(&key, &args);
+            }
+            return self.host_call(&key, "artifacts", json!({"action": action, "args": args}));
         }
         let session = self.artifact_session(&args)?;
         match action {
@@ -2024,13 +2037,83 @@ impl Backend {
                 let id = args.get("id").and_then(Value::as_str).ok_or("remove needs an id")?;
                 Ok(json!(artifact::remove(&s.dir, id)?))
             }
+            "part" => {
+                use std::io::{Read, Seek, SeekFrom};
+                let s = session.ok_or("the session has no artifacts")?;
+                let id = args.get("id").and_then(Value::as_str).ok_or("part needs an id")?;
+                let index = artifact::Index::load(&s.dir);
+                let a = index.get(id).ok_or_else(|| format!("no artifact {id}"))?;
+                let path = a.path(&s.dir);
+                let mut f = std::fs::File::open(&path).map_err(|_| format!("{} is no longer there", a.title))?;
+                let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+                let from = args.get("from").and_then(Value::as_u64).unwrap_or(0);
+                let length = args.get("length").and_then(Value::as_u64).unwrap_or(ARTIFACT_PART).min(ARTIFACT_PART);
+                let mut bytes = Vec::new();
+                if from < size && length > 0 {
+                    f.seek(SeekFrom::Start(from)).map_err(err)?;
+                    f.take(length).read_to_end(&mut bytes).map_err(err)?;
+                }
+                // The name the file had where it was made; the copy here is named by its content.
+                let name = Path::new(&a.source).file_name().or_else(|| path.file_name()).and_then(|n| n.to_str()).unwrap_or("artifact");
+                let sandbox = a.kind == artifact::Kind::Html || a.mime.starts_with("image/svg");
+                Ok(json!({"size": size, "data": b64(&bytes), "mime": a.mime, "sandbox": sandbox, "name": name}))
+            }
+            "download" => Err("the file is on this computer already".into()),
             other => Err(format!("unknown artifacts action {other}")),
         }
     }
 
+    /// The host whose chat an artifact request is about: the session it names is one of the host's, or the open
+    /// chat runs on a host and the session it names isn't here (another chat of the host's project). None: here.
+    fn artifact_host(&self, args: &Value) -> Option<String> {
+        let open = || self.on_host.open().map(|(key, _)| key);
+        match args.get("session").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            Some(id) => self.session_on_host(id).or_else(|| Session::find_exact(&Session::root(), id).is_none().then(open).flatten()),
+            None => open(),
+        }
+    }
+
+    /// Copy an artifact of a chat on host `key` into this computer's Downloads folder, a stretch at a time.
+    fn artifact_download(&self, key: &str, args: &Value) -> Res<Value> {
+        let part = |from: u64, length: u64| {
+            let mut ask = args.clone();
+            ask["from"] = json!(from);
+            ask["length"] = json!(length);
+            self.host_call(key, "artifacts", json!({"action": "part", "args": ask}))
+        };
+        let first = part(0, 0)?;
+        let name = first["name"].as_str().map(|n| Path::new(n).file_name().and_then(|n| n.to_str()).unwrap_or("").to_string()).filter(|n| !n.is_empty() && !n.starts_with('.')).unwrap_or_else(|| "artifact".into());
+        studio::save_to_downloads(&name, |from| studio::unpack(&part(from, ARTIFACT_PART)?))
+    }
+
+    /// An artifact's file for the window's images, players and viewers (`path` is `/<session>/<artifact>`; see
+    /// [`crate::media::serve`]): from the session's folder here, or a range at a time from the host a chat runs on.
+    pub fn serve_artifact(&self, path: &str, range: Option<&str>) -> crate::media::Reply {
+        use crate::media::Reply;
+        let clean = path.split(['?', '#']).next().unwrap_or("");
+        let mut parts = clean.trim_start_matches('/').split('/');
+        if let (Some(session), Some(id), None) = (parts.next(), parts.next(), parts.next()) {
+            if let Some(key) = self.artifact_host(&json!({"session": session})) {
+                let part = |from: u64, length: u64| self.host_call(&key, "artifacts", json!({"action": "part", "args": {"session": session, "id": id, "from": from, "length": length}}));
+                let first = match part(0, 0) {
+                    Ok(v) => v,
+                    Err(e) => return Reply::text(404, &e),
+                };
+                let mime = first["mime"].as_str().unwrap_or("application/octet-stream").to_string();
+                let sandbox = first["sandbox"].as_bool().unwrap_or(true);
+                return crate::media::serve_read_as(&mime, sandbox, range, |from, length| studio::unpack(&part(from, length)?));
+            }
+        }
+        crate::media::serve(&Session::root(), path, range)
+    }
+
     /// Open an artifact in the computer's default app for its kind, or, with `reveal`, show it in the file manager.
-    /// Desktop only, like [`Backend::open_folder`]: only files on the session's artifact list can be opened.
+    /// Desktop only, like [`Backend::open_folder`]: only files on the session's artifact list can be opened. An
+    /// artifact of a chat on a host is downloaded instead (`artifacts download`).
     pub fn open_artifact(&self, session: &str, id: &str, reveal: bool) -> Res<()> {
+        if let Some(key) = self.artifact_host(&json!({"session": session})) {
+            return Err(format!("The file is on {key}; download it to open it here."));
+        }
         let s = self.artifact_session(&json!({"session": session}))?.ok_or("no session is open")?;
         let index = leeway_core::artifact::Index::load(&s.dir);
         let a = index.get(id).ok_or_else(|| format!("no artifact {id}"))?;

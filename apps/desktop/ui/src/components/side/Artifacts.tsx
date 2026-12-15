@@ -4,7 +4,7 @@
 // project page's Artifacts tab uses too. The window plays what its engine can; when a file won't play, the viewer offers
 // the computer's own app for it.
 
-import { AppWindow, AudioLines, File, FileText, Film, FolderOpen, ImageIcon, LayoutTemplate, Maximize2, MessageSquare, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
+import { AppWindow, AudioLines, Download, File, FileText, Film, FolderOpen, ImageIcon, LayoutTemplate, Maximize2, MessageSquare, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
 import { CAN_OPEN_FOLDERS, mediaUrl } from "@/lib/transport";
 import type { Artifact, ArtifactKind, ProjectArtifact } from "@/lib/types";
 import { resume, useApp } from "@/store/app";
-import { artifactLine, artifactText, isTextArtifact, openArtifactOutside, refreshOthers, removeArtifact, useArt } from "@/store/artifacts";
+import { artifactLine, artifactText, downloadArtifact, isTextArtifact, openArtifactOutside, refreshOthers, removeArtifact, useArt, useChatHost } from "@/store/artifacts";
 import { Markdown, MarkdownFiles } from "@/lib/markdown";
 import { parentDir } from "@/lib/format";
 import { openArtifactTab, openMediaTab } from "@/store/workbench";
@@ -197,6 +197,7 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
   const text = a.kind === "file" && isTextArtifact(a);
   const canvas = a.kind === "canvas";
   const outside = (a.kind === "file" && !text) || failed || gone;
+  const host = useChatHost();
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
@@ -218,7 +219,14 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
             </Button>
           </Tip>
         )}
-        {CAN_OPEN_FOLDERS && !canvas && (
+        {CAN_OPEN_FOLDERS && !canvas && host && !gone && (
+          <Tip label="Download">
+            <Button variant="ghost" size="act" aria-label="Download to this computer" onClick={() => void downloadArtifact(a.id, a.title, session)}>
+              <Download />
+            </Button>
+          </Tip>
+        )}
+        {CAN_OPEN_FOLDERS && !canvas && !host && (
           <>
             <Tip label="Open in default app">
               <Button variant="ghost" size="act" aria-label="Open in default app" onClick={() => void openArtifactOutside(a.id, false, session)}>
@@ -360,6 +368,7 @@ export function parseTable(text: string, sep: string): string[][] {
 
 // A file the window can't show: what it is, and the computer's own app for it.
 function Outside({ a, session, gone, failed }: { a: Artifact; session: string; gone: boolean; failed: boolean }) {
+  const host = useChatHost();
   const why = gone
     ? "The file is gone from where it was."
     : failed
@@ -375,7 +384,13 @@ function Outside({ a, session, gone, failed }: { a: Artifact; session: string; g
         <span className="text-[12px] text-text-3 [overflow-wrap:anywhere]">{a.source}</span>
         {why && <span className="mt-1 text-[12px] text-text-2">{why}</span>}
       </div>
-      {CAN_OPEN_FOLDERS && !gone && a.kind !== "canvas" && (
+      {CAN_OPEN_FOLDERS && host && !gone && a.kind !== "canvas" && (
+        <Button size="sm" variant="outline" onClick={() => void downloadArtifact(a.id, a.title, session)}>
+          <Download />
+          Download
+        </Button>
+      )}
+      {CAN_OPEN_FOLDERS && !host && !gone && a.kind !== "canvas" && (
         <div className="flex gap-1.5">
           <Button size="sm" variant="outline" onClick={() => void openArtifactOutside(a.id, false, session)}>
             <SquareArrowOutUpRight />

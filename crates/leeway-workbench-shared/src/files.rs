@@ -78,6 +78,9 @@ pub trait Host: Send + Sync {
     fn local_file(&self, _root: &str, _rel: &[String]) -> Res<Option<PathBuf>> {
         Ok(None)
     }
+    /// Copy `root/from` (a file, or a folder with all it holds) into the folder `to_root/to` on the same host, under
+    /// the first of `names` that is free there; the name it took. Links inside a copied folder are copied as links.
+    fn copy(&self, root: &str, from: &[String], to_root: &str, to: &[String], names: &[String]) -> Res<String>;
 }
 
 /// A path from the window, `a/b/c.rs`, as its components. Absolute paths, `..`, `.`, empty parts, backslashes and
@@ -197,6 +200,23 @@ impl Host for Local {
         std::fs::write(&file, bytes).map_err(|e| format!("could not save {}: {e}", rel.join("/")))
     }
 
+    fn copy(&self, root: &str, from: &[String], to_root: &str, to: &[String], names: &[String]) -> Res<String> {
+        let (_, src) = Local::resolve(root, from)?;
+        let (_, dir) = Local::resolve(to_root, to)?;
+        if !dir.is_dir() {
+            return Err(format!("{} is not a folder", to.join("/")));
+        }
+        if src.is_dir() && dir.starts_with(&src) {
+            return Err("a folder can't be pasted inside itself".into());
+        }
+        let name = names
+            .iter()
+            .find(|n| std::fs::symlink_metadata(dir.join(n)).is_err())
+            .ok_or("there are too many copies there already")?;
+        copy_tree(&src, &dir.join(name)).map_err(|e| format!("could not paste {name}: {e}"))?;
+        Ok(name.clone())
+    }
+
     fn walk(&self, root: &str, cap: usize) -> Res<(Vec<String>, bool)> {
         let (base, _) = Local::resolve(root, &[])?;
         let mut out = vec![];
@@ -224,6 +244,41 @@ impl Host for Local {
         }
         Ok((out, false))
     }
+}
+
+/// `src` copied to `dst`, which doesn't exist yet: a file, or a folder and all it holds. Links inside a folder are
+/// copied as links (left out where the system can't make one), so a copy never reaches outside what was copied.
+fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if !src.is_dir() {
+        return std::fs::copy(src, dst).map(|_| ());
+    }
+    std::fs::create_dir(dst)?;
+    for e in std::fs::read_dir(src)? {
+        let e = e?;
+        let t = e.file_type()?;
+        let to = dst.join(e.file_name());
+        if t.is_symlink() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(std::fs::read_link(e.path())?, &to)?;
+        } else if t.is_dir() {
+            copy_tree(&e.path(), &to)?;
+        } else {
+            std::fs::copy(e.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// The names a pasted `name` may take, in order: its own, then `stem copy.ext`, `stem copy 2.ext` and so on (a folder,
+/// or a name like `.env`, keeps no extension apart).
+pub fn copy_names(name: &str, dir: bool) -> Vec<String> {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !dir && !stem.is_empty() => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    let mut out = vec![name.to_string(), format!("{stem} copy{ext}")];
+    out.extend((2..100).map(|n| format!("{stem} copy {n}{ext}")));
+    out
 }
 
 // ---- another computer -----------------------------------------------------------------------------------------------
@@ -337,6 +392,27 @@ const WRITE: &str = r#"
 cat > "$t"
 "#;
 
+/// After [`RESOLVE`] found the source (`$1`, `$2`): resolves the folder to paste into (`$3`, `$4`) the same way, and
+/// copies the source into it under the first name of the rest that is free there, printing it.
+const COPY: &str = r#"
+src=$t
+shift 2
+"#;
+const COPY_INTO: &str = r#"
+[ -d "$t" ] || { echo "$rel is not a folder" >&2; exit 4; }
+if [ -d "$src" ]; then case "$t/" in "$src"/*) echo "a folder can't be pasted inside itself" >&2; exit 5 ;; esac; fi
+shift 2
+for n in "$@"; do
+  if [ ! -e "$t/$n" ] && [ ! -L "$t/$n" ]; then
+    cp -RP -- "$src" "$t/$n" || exit 4
+    printf '%s' "$n"
+    exit 0
+  fi
+done
+echo "there are too many copies there already" >&2
+exit 4
+"#;
+
 fn walk_script() -> String {
     let prune = SKIPPED.iter().map(|n| format!("-name {}", sh_quote(n))).collect::<Vec<_>>().join(" -o ");
     format!(
@@ -395,6 +471,15 @@ impl<E: Exec> Host for Remote<E> {
 
     fn write(&self, root: &str, rel: &[String], bytes: &[u8]) -> Res<()> {
         self.run(WRITE, root, rel, &[], bytes).map(|_| ())
+    }
+
+    fn copy(&self, root: &str, from: &[String], to_root: &str, to: &[String], names: &[String]) -> Res<String> {
+        let script = format!("{RESOLVE}{COPY}{RESOLVE}{COPY_INTO}");
+        let (from, to) = (from.join("/"), to.join("/"));
+        let mut args = vec![root, from.as_str(), to_root, to.as_str()];
+        args.extend(names.iter().map(String::as_str));
+        let out = self.exec.run(&script, &args, &[])?;
+        Ok(String::from_utf8_lossy(&out).to_string())
     }
 
     fn walk(&self, root: &str, cap: usize) -> Res<(Vec<String>, bool)> {
@@ -629,6 +714,19 @@ pub fn save(roots: &[Root], id: usize, path: &str, text: &str, crlf: bool, base:
     let text = if crlf { text.replace("\r\n", "\n").replace('\n', "\r\n") } else { text.to_string() };
     r.host.write(&r.path, &rel, text.as_bytes())?;
     Ok(Saved { saved: true, conflict: false, version: version(text.as_bytes()) })
+}
+
+/// Paste: copy `from` in root `id` into the folder `to` of root `to_id`, as [`copy_names`] names it; the copy's path.
+/// Both roots must be on the same computer. `dir`: the source is a folder (it only changes how copies are named).
+pub fn copy(roots: &[Root], id: usize, from: &str, to_id: usize, to: &str, dir: bool) -> Res<String> {
+    let (r, t) = (root(roots, id)?, root(roots, to_id)?);
+    if r.info.host != t.info.host {
+        return Err("files can't be pasted from one computer to another".into());
+    }
+    let (from, to) = (components(from)?, components(to)?);
+    let name = from.last().cloned().unwrap_or_else(|| r.info.name.clone());
+    let took = r.host.copy(&r.path, &from, &t.path, &to, &copy_names(&name, dir))?;
+    Ok(to.iter().chain([&took]).cloned().collect::<Vec<_>>().join("/"))
 }
 
 /// How well `name` matches `query`: the letters of the query in order (ignoring case), better when they are in the
@@ -946,6 +1044,50 @@ mod tests {
         assert!(files.contains(&"src/lib/parse.rs".to_string()) && !files.iter().any(|f| f.starts_with("node_modules")));
         let (cut, more) = remote.walk(&root, 2).unwrap();
         assert!(more && cut.len() == 2);
+    }
+
+    #[test]
+    fn copies_are_named_like_a_file_manager_names_them() {
+        let n = copy_names("main.rs", false);
+        assert_eq!(&n[..3], ["main.rs", "main copy.rs", "main copy 2.rs"]);
+        assert_eq!(&copy_names("v1.2", true)[..2], ["v1.2", "v1.2 copy"]);
+        assert_eq!(&copy_names(".env", false)[..2], [".env", ".env copy"]);
+    }
+
+    #[test]
+    fn pastes_files_and_folders() {
+        let tmp = tree();
+        let rs = local_roots(&tmp);
+        let work = tmp.path().join("work");
+        assert_eq!(copy(&rs, 0, "src/main.rs", 0, "src", false).unwrap(), "src/main copy.rs");
+        assert_eq!(copy(&rs, 0, "src/main.rs", 0, "src", false).unwrap(), "src/main copy 2.rs");
+        assert_eq!(copy(&rs, 0, "README.md", 0, "src/lib", false).unwrap(), "src/lib/README.md");
+        assert_eq!(copy(&rs, 0, "src/lib", 0, "", true).unwrap(), "lib");
+        assert_eq!(std::fs::read(work.join("lib/parse.rs")).unwrap(), std::fs::read(work.join("src/lib/parse.rs")).unwrap());
+        assert!(copy(&rs, 0, "src", 0, "src/lib", true).unwrap_err().contains("inside itself"));
+        assert!(copy(&rs, 0, "src/main.rs", 0, "README.md", false).unwrap_err().contains("not a folder"));
+        assert!(copy(&rs, 0, "src/main.rs", 0, "../", false).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_paste_matches_the_local_one() {
+        let tmp = tree();
+        let work = tmp.path().join("work");
+        std::os::unix::fs::symlink(tmp.path().join("secret.txt"), work.join("src/out.txt")).unwrap();
+        let root = work.display().to_string();
+        let remote = Remote { exec: LocalSh };
+        let r = |p: &str| components(p).unwrap();
+        assert_eq!(remote.copy(&root, &r("src/main.rs"), &root, &r("src"), &copy_names("main.rs", false)).unwrap(), "main copy.rs");
+        assert_eq!(remote.copy(&root, &r("it's.md"), &root, &[], &copy_names("x", false)).unwrap_err().contains("doesn't exist"), true);
+        assert_eq!(remote.copy(&root, &r("src"), &root, &[], &copy_names("src", true)).unwrap(), "src copy");
+        assert_eq!(std::fs::read_to_string(work.join("src copy/lib/parse.rs")).unwrap(), "pub fn parse() {}\r\nfn x() {}\r\n");
+        // A link inside a copied folder stays a link; it isn't followed out of the folder.
+        assert!(std::fs::symlink_metadata(work.join("src copy/out.txt")).unwrap().file_type().is_symlink());
+        assert!(remote.copy(&root, &r("src"), &root, &r("src/lib"), &copy_names("src", true)).unwrap_err().contains("inside itself"));
+        let local = Local.copy(&root, &r("src"), &root, &[], &copy_names("src", true)).unwrap();
+        assert_eq!(local, "src copy 2");
+        assert!(std::fs::symlink_metadata(work.join("src copy 2/out.txt")).unwrap().file_type().is_symlink());
     }
 
     #[test]

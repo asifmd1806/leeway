@@ -174,6 +174,7 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
   const blocks = useMemo(() => layout(items, detail, goal), [items, detail, goal]);
   const [scrolled, setScrolled] = useState(false);
   const [far, setFar] = useState(false); // scrolled well up from the end: the jump-to-latest button shows
+  const bare = !!useSideScope()?.bare;
   const replies = useMemo(() => replyTurns(items, busy), [items, busy]);
   const numbers = useMemo(() => messageNumbers(items), [items]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -236,7 +237,7 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
             </div>
           ) : (
             <div key={b.item.id} className={cn(b.item.id > floor && "enter")}>
-              <Message item={b.item} detail={detail} reply={replies.get(b.item.id)} number={numbers.get(b.item.id)} />
+              <Message item={b.item} detail={detail} reply={bare ? undefined : replies.get(b.item.id)} number={bare ? undefined : numbers.get(b.item.id)} />
             </div>
           ),
         )}

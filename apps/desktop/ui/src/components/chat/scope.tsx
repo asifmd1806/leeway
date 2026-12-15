@@ -11,6 +11,8 @@ export interface ChatScope {
   threadOf: ForkParent | null;
   plan: Plan | null;
   replied: boolean;
+  // Messages without their action buttons (copy, fork, bookmark, edit): a bot's task in the side panel.
+  bare?: boolean;
   // Send one of the person's messages again, changed, in this conversation (Edit in place).
   editInPlace: (text: string, message: number, newText: string) => Promise<void>;
 }

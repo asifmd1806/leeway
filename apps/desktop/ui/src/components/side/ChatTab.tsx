@@ -89,10 +89,11 @@ export function ChatTab({ id }: { id: string }) {
         threadOf: view.thread_of || null,
         plan: view.plan && view.plan.steps.length ? view.plan : null,
         replied: saved.some((i) => i.kind === "assistant" && !!i.text.trim()),
+        bare: !!botChat,
         editInPlace: (text, message, newText) =>
           call("edit_session_message", { id, message, text, new_text: newText }).then(() => (setSent(newText), again())),
       },
-    [view, busy, saved],
+    [view, busy, saved, botChat],
   );
 
   if (error) return <p className="m-3 text-[12.5px] text-text-3">{error}</p>;

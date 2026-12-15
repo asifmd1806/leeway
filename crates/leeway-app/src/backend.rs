@@ -3102,6 +3102,29 @@ impl Backend {
         out
     }
 
+    /// Settings > Providers: send `model` on `provider` one tiny request before it joins the model picker.
+    /// `{"ok": true}`, or `{"ok": false, "error": "why, in a line"}`.
+    pub fn check_model(&self, provider: &str, model: &str) -> Res<Value> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let mut cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        if !probe.provider_names().iter().any(|n| n == provider) {
+            return Err(format!("unknown provider {provider:?}"));
+        }
+        // The address and key variable in the person's settings belong to the provider those settings pick.
+        if cfg.provider != provider {
+            cfg.api_base = None;
+            cfg.api_key_env = None;
+            cfg.request_extra = None;
+            cfg.headers.clear();
+        }
+        Ok(match catalog::check_model(&probe, &cfg, provider, model) {
+            Ok(()) => json!({"ok": true}),
+            Err(e) => json!({"ok": false, "error": e}),
+        })
+    }
+
     /// Settings > Providers: `provider`'s models with what is known of each (context size, prices, abilities),
     /// fetched from its API when the cached list is a day old, or now with `refresh`. A failed fetch keeps the
     /// cached or built-in list and says why in `error`.
@@ -4324,6 +4347,11 @@ impl Backend {
             mode: String,
         }
         #[derive(Deserialize)]
+        struct CheckModel {
+            provider: String,
+            model: String,
+        }
+        #[derive(Deserialize)]
         struct ProviderModels {
             provider: String,
             #[serde(default)]
@@ -4642,6 +4670,10 @@ impl Backend {
                 out(info)
             }
             "test_provider" => self.test_provider(arg(&args)?),
+            "check_model" => {
+                let a: CheckModel = arg(&args)?;
+                self.check_model(&a.provider, &a.model)
+            }
             "list_skills" => self.list_skills(),
             "slash_commands" => self.slash_commands(),
             "set_permission" => out(self.set_permission(&arg::<Mode>(&args)?.mode)?),

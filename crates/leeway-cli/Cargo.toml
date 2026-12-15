@@ -27,6 +27,8 @@ tracing.workspace = true
 leeway-log.workspace = true
 leeway-host.workspace = true
 ureq.workspace = true
+# System notifications from `leeway scheduler run` while no window is open (bots' notifications).
+notify-rust = "4"
 
 [features]
 # Studio, the video workbench: the command-line program is what SSH hosts run, so their Studio projects edit and

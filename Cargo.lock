@@ -3619,6 +3619,7 @@ dependencies = [
  "leeway-mcp",
  "leeway-providers",
  "leeway-secrets",
+ "notify-rust",
  "ratatui",
  "serde_json",
  "tempfile",

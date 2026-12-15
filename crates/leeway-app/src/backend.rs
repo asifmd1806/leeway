@@ -2951,13 +2951,24 @@ impl Backend {
     /// The system notifications due now, marked shown, for the window to show. `looking` is the session the person
     /// has on screen in a focused window: its items are marked read and not shown.
     pub fn notifications_due(&self, looking: Option<&str>) -> Res<Vec<crate::notifications::Out>> {
+        self.pull_host_notifications();
+        let path = crate::notifications::default_path();
+        let prefs = DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
+        let now = leeway_core::util::now();
+        crate::notifications::Store::update(&path, |s| {
+            s.window = now;
+            Ok(s.take_due(&prefs, now, |id| looking == Some(id)))
+        })
+        .map_err(err)
+    }
+
+    /// On an SSH host: the notifications its bots sent that the person's computer hasn't had yet, marked had.
+    pub fn notifications_take(&self) -> Res<Vec<crate::notifications::Item>> {
         let path = crate::notifications::default_path();
         if !path.exists() {
             return Ok(vec![]);
         }
-        let prefs = DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
-        let now = leeway_core::util::now();
-        crate::notifications::Store::update(&path, |s| Ok(s.take_due(&prefs, now, |id| looking == Some(id)))).map_err(err)
+        crate::notifications::Store::update(&path, |s| Ok(s.take_unrelayed())).map_err(err)
     }
 
     /// Stop the turn running in session `id`, open in the window or in the background. Returns whether one ran here.
@@ -4517,6 +4528,7 @@ impl Backend {
             }
             "waiting_on_you" => out(self.waiting_on_you()?),
             "notifications" => out(self.notifications()?),
+            "notifications_take" => out(self.notifications_take()?),
             "notifications_read" => {
                 #[derive(Deserialize)]
                 struct Ids {

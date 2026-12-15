@@ -33,6 +33,11 @@ pub const URGENT_PER_BOT_HOUR: usize = 3;
 pub const KEEP_S: f64 = 30.0 * 86_400.0;
 
 const HOUR: f64 = 3_600.0;
+/// A window that hasn't asked for what is due this long is gone: `leeway scheduler run` shows them instead.
+pub const WINDOW_GONE_S: f64 = 20.0;
+/// An item from an SSH host this much older than its arrival came while the host wasn't connected: it goes out in
+/// its bot's digest straight away, urgent or not, so a backlog doesn't arrive as one notification each.
+pub const LATE_S: f64 = 120.0;
 const TITLE_MAX: usize = 80;
 const BODY_MAX: usize = 300;
 
@@ -125,6 +130,9 @@ pub struct Item {
     pub due: Option<f64>,
     #[serde(default)]
     pub read: bool,
+    /// On an SSH host: handed to the person's computer (see [`Store::take_unrelayed`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relayed: bool,
 }
 
 /// The file: the items, oldest first, and when system notifications went out (for the hourly limits).
@@ -134,6 +142,13 @@ pub struct Store {
     pub items: Vec<Item>,
     /// (when, bot, whether it carried an urgent item), the last hour's.
     pub sent: Vec<Sent>,
+    /// When a window (the desktop app or a `leeway serve` page) last asked for what is due.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub window: f64,
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -293,8 +308,55 @@ impl Store {
             state,
             due,
             read: false,
+            relayed: false,
         });
         outcome
+    }
+
+    /// Add an item a bot on an SSH host sent, as bot `bot` of this computer, by this computer's rules. One that came
+    /// [`LATE_S`] or more before `now` goes out with its bot's digest at once (urgent ones too).
+    pub fn import(&mut self, item: Item, bot: &str, prefs: &Prefs, now: f64) -> Outcome {
+        let late = now - item.at >= LATE_S;
+        let priority = if late && item.priority == Priority::Urgent { Priority::Normal } else { item.priority };
+        let note = Note {
+            bot: bot.to_string(),
+            bot_name: item.bot_name,
+            session: item.session,
+            title: item.title,
+            body: item.body,
+            priority,
+            group: item.group,
+        };
+        let outcome = self.add(note, prefs, now);
+        if outcome != Outcome::Same {
+            if let Some(added) = self.items.last_mut() {
+                added.at = item.at.min(now);
+            }
+            if late {
+                for i in self.items.iter_mut().filter(|i| i.bot == bot && i.state == State::Pending) {
+                    i.due = Some(now);
+                }
+            }
+        }
+        outcome
+    }
+
+    /// On an SSH host: the items not yet handed to the person's computer, marked handed.
+    pub fn take_unrelayed(&mut self) -> Vec<Item> {
+        let mut out = vec![];
+        for i in self.items.iter_mut().filter(|i| !i.relayed) {
+            i.relayed = true;
+            out.push(i.clone());
+        }
+        out
+    }
+
+    /// For `leeway scheduler run`: what is due, when no window has asked for a while (else the window shows it).
+    pub fn take_due_without_window(&mut self, prefs: &Prefs, now: f64) -> Vec<Out> {
+        if now - self.window < WINDOW_GONE_S {
+            return vec![];
+        }
+        self.take_due(prefs, now, |_| false)
     }
 
     /// The pending items due by `now`, as the system notifications to show (one per bot), marked shown. Items whose
@@ -611,4 +673,37 @@ mod tests {
         .unwrap();
         assert_eq!(Store::load(&path).unwrap().unread(), 0);
     }
+
+    #[test]
+    fn host_items_come_once_and_late_ones_join_a_digest() {
+        let prefs = Prefs::default();
+        let mut host = Store::default();
+        host.add(note("Fresh", Priority::Urgent), &prefs, 1_000.0);
+        host.add(note("Old", Priority::Urgent), &prefs, 1_000.0);
+        let items = host.take_unrelayed();
+        assert_eq!(items.len(), 2);
+        assert!(host.take_unrelayed().is_empty(), "each item is handed over once");
+
+        // Here, as bot "here-id": the fresh one at once, the late one in the digest that goes now.
+        let mut here = Store::default();
+        assert_eq!(here.import(items[0].clone(), "here-id", &prefs, 1_010.0), Outcome::Now);
+        let out = here.take_due(&prefs, 1_010.0, |_| false);
+        assert_eq!(out[0].title, "Pricing: Fresh");
+        assert_eq!(here.items[0].bot, "here-id");
+        here.import(items[1].clone(), "here-id", &prefs, 1_000.0 + LATE_S + 5.0);
+        assert_eq!(here.items[1].priority, Priority::Normal, "a late urgent item isn't shown as urgent");
+        assert_eq!(here.items[1].at, 1_000.0, "it keeps when the bot sent it");
+        assert_eq!(here.take_due(&prefs, 1_000.0 + LATE_S + 5.0, |_| false).len(), 1);
+    }
+
+    #[test]
+    fn the_login_scheduler_shows_them_only_without_a_window() {
+        let prefs = Prefs::default();
+        let mut s = Store::default();
+        s.add(note("Now", Priority::Urgent), &prefs, 100.0);
+        s.window = 95.0;
+        assert!(s.take_due_without_window(&prefs, 100.0).is_empty(), "a window is showing them");
+        assert_eq!(s.take_due_without_window(&prefs, 95.0 + WINDOW_GONE_S).len(), 1);
+    }
+
 }

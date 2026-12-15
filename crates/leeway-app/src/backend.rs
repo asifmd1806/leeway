@@ -402,6 +402,8 @@ pub struct BookmarkRow {
     pub exists: bool,
     pub title: Option<String>,
     pub project: Option<String>,
+    /// For a chat kept on an SSH host that isn't connected: the host, whose chat shows once it connects.
+    pub waiting_for: Option<String>,
 }
 
 /// Which sessions to list.
@@ -3880,21 +3882,39 @@ impl Backend {
         Ok(())
     }
 
-    /// Every bookmark, newest first, with its session's title and project when the session is still there.
+    /// Every bookmark, newest first, with its session's title and project when the session is still there. A chat on
+    /// an SSH host is looked up on the host while it is connected, and waits for it otherwise.
     pub fn list_bookmarks(&self) -> Res<Vec<BookmarkRow>> {
         let store = Bookmarks::load(&bookmarks::default_path()).map_err(err)?;
         let root = Session::root();
+        let here: Vec<Option<_>> = store
+            .bookmarks
+            .iter()
+            .map(|b| Session::find_exact(&root, &b.session_id).and_then(|s| s.load_meta().ok()))
+            .collect();
+        let on_hosts = if here.iter().any(Option::is_none) {
+            let q = SessionQuery { include_archived: true, include_threads: true, limit: Some(100_000), ..SessionQuery::default() };
+            self.host_sessions(&q)
+        } else {
+            Vec::new()
+        };
+        let connected = self.hosts.relays();
         let mut rows: Vec<BookmarkRow> = store
             .bookmarks
             .into_iter()
-            .map(|b| {
-                let meta = Session::find_exact(&root, &b.session_id).and_then(|s| s.load_meta().ok());
-                BookmarkRow {
-                    exists: meta.is_some(),
-                    title: meta.as_ref().and_then(|m| m.title.clone()),
-                    project: meta.and_then(|m| m.project),
-                    bookmark: b,
-                }
+            .zip(here)
+            .map(|(b, meta)| {
+                let (exists, title, project, waiting_for) = match meta {
+                    Some(m) => (true, m.title, m.project, None),
+                    None => match on_hosts.iter().find(|r| r.id == b.session_id) {
+                        Some(r) => (true, r.title.clone(), r.project.clone(), None),
+                        None => {
+                            let offline = b.host.clone().filter(|k| !connected.iter().any(|(c, _)| c == k));
+                            (false, None, None, offline)
+                        }
+                    },
+                };
+                BookmarkRow { exists, title, project, waiting_for, bookmark: b }
             })
             .collect();
         rows.sort_by(|a, b| b.bookmark.created.partial_cmp(&a.bookmark.created).unwrap_or(std::cmp::Ordering::Equal));
@@ -3906,7 +3926,13 @@ impl Backend {
         let _held = self.bookmarks.lock().map_err(err)?;
         let path = bookmarks::default_path();
         let mut store = Bookmarks::load(&path).map_err(err)?;
-        let b = store.add(session_id, turn, text, message).map_err(err)?;
+        let mut b = store.add(session_id, turn, text, message).map_err(err)?;
+        if let Some(key) = self.session_on_host(session_id) {
+            b.host = Some(key);
+            if let Some(kept) = store.bookmarks.iter_mut().find(|k| k.id == b.id) {
+                kept.host = b.host.clone();
+            }
+        }
         store.save(&path).map_err(err)?;
         Ok(b)
     }

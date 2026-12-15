@@ -266,6 +266,8 @@
 .md blockquote > :last-child, .md li > :last-child { margin-bottom: 0; }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 1.6em 0; }
 .md del { color: var(--text-3); }
+/* What someone typed (their own messages): a paragraph's spaces show as written. */
+.md-keep > p { white-space: pre-wrap; }
 .md a.link { color: var(--text); text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; cursor: pointer; }
 .md a.link:hover { text-decoration-color: var(--text); }
 .md :not(pre) > code, .inline-code {
@@ -461,6 +463,25 @@ tr[data-match].review-match-on > td.review-code { box-shadow: inset 0 0 0 9999px
 
 /* The suggested next message, shown as the message box's placeholder. */
 .suggesting::placeholder { font-style: italic; }
+
+/* The message box's Markdown (chat/Composer, lib/mdinput.ts): the textarea's text is see-through, so the copy drawn
+   under it shows. Nothing here may change a letter's width, or the caret would drift off the text: bold is drawn
+   with a stroke, italic with colour, and inline code gets a tint but keeps its font. Kerning and ligatures are off in
+   both, since a browser may not kern across the edges of the drawn copy's pieces. */
+.md-input, .md-backdrop { font-kerning: none; font-variant-ligatures: none; }
+.md-input { color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--text); }
+.md-input::placeholder { color: var(--text-3); -webkit-text-fill-color: var(--text-3); }
+.md-input::selection { background: color-mix(in srgb, var(--text) 18%, transparent); -webkit-text-fill-color: transparent; }
+.md-backdrop { color: var(--text); scrollbar-color: transparent transparent; }
+.md-backdrop::-webkit-scrollbar-thumb { background: transparent; }
+.md-backdrop .md-b, .md-backdrop .md-h { -webkit-text-stroke: .045em currentColor; }
+.md-backdrop .md-mk.md-b, .md-backdrop .md-mk.md-h { -webkit-text-stroke: 0; }
+.md-backdrop .md-i { color: var(--text-2); }
+.md-backdrop .md-s { text-decoration: line-through; text-decoration-color: var(--text-3); }
+.md-backdrop .md-a { text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; }
+.md-backdrop .md-c { background: var(--surface-2); border-radius: 3px; }
+.md-backdrop .md-q, .md-backdrop .md-f { color: var(--text-2); }
+.md-backdrop .md-mk { color: var(--text-3); }
 
 /* The little pictures of each transcript view in Settings > Session. */
 .mini { width: 100%; height: auto; margin-bottom: 6px; border-radius: 6px; background: var(--surface); padding: 6px; box-sizing: border-box; }

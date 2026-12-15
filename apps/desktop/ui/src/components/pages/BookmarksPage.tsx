@@ -53,10 +53,12 @@ function BookmarkCard({ b }: { b: Bookmark }) {
     <article className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-bg px-3.5 py-3">
       <div className="flex min-w-0 items-center gap-1">
         <div className="flex min-w-0 flex-1 flex-col gap-px">
-          <span className="truncate text-[14px] font-semibold">{b.exists ? b.title || b.session_id : "A removed session"}</span>
+          <span className="truncate text-[14px] font-semibold">
+            {b.exists ? b.title || b.session_id : b.waiting_for ? `Shows when ${b.waiting_for} connects` : "A removed session"}
+          </span>
           <span className="text-[12px] text-text-3">{meta}</span>
         </div>
-        <Tip label={b.exists ? "Open the session at this reply" : "The session was removed"}>
+        <Tip label={b.exists ? "Open the session at this reply" : b.waiting_for ? `${b.waiting_for} isn't connected` : "The session was removed"}>
           <span>
             <Button variant="ghost" className="gap-1" disabled={!b.exists} onClick={() => void openBookmark(b)}>
               <ChevronRight />

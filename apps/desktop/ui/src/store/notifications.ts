@@ -29,6 +29,14 @@ async function deliver() {
   if (due?.length || looking) void refreshNotifications();
 }
 
+// The chat was opened: its items are read (the backend marks them in mark_seen; this shows it before the next refresh).
+export function sessionRead(session: string) {
+  const { items } = useNotes.getState();
+  if (!items.some((n) => n.session === session && !n.read)) return;
+  const next = items.map((n) => (n.session === session && !n.read ? { ...n, read: true } : n));
+  useNotes.setState({ items: next, unread: next.filter((n) => !n.read).length });
+}
+
 export async function markRead(ids: string[] = []) {
   await invoke("notifications_read", { ids }).catch(() => {});
   void refreshNotifications();

@@ -13,7 +13,7 @@ import { browserAdopt, browserChat, onBrowserEvent, setBrowserInfo } from "./bro
 import { onHostsEvent } from "./hosts";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import { notify, threadsChanged, watchWaiting } from "./threads";
-import { watchNotifications } from "./notifications";
+import { refreshNotifications, sessionRead, watchNotifications } from "./notifications";
 import { DETAILS } from "../lib/appearance";
 import { applyUi, setUi, takeOldChoices, useUi, viewPrefs } from "./ui";
 import { cap, meterText, plural, replyKey } from "../lib/format";
@@ -1029,7 +1029,9 @@ export const useChatStatus = (row: SessionRow) => useApp((s) => chatStatus(row, 
 export async function markSeen(id: string) {
   const clear = (rows: SessionRow[]) => (rows.some((r) => r.id === id && r.unseen) ? rows.map((r) => (r.id === id ? { ...r, unseen: false } : r)) : rows);
   set((s) => ({ chats: clear(s.chats), sessions: clear(s.sessions) }));
+  sessionRead(id); // its notifications too, at once on the bell
   await invoke("mark_seen", { id }).catch(() => {});
+  void refreshNotifications();
 }
 
 // Mark the open chat seen when it is on screen (not under a page, and the window not hidden).

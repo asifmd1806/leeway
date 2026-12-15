@@ -1,10 +1,8 @@
 # Builds the Leeway desktop app for Linux, macOS and Windows and publishes a GitHub Release with the installers.
 #
 # When it runs
-#   - On every push to main that changes one of the paths listed under `on.push.paths` below. Edit that list to
-#     change what counts as an app change. Docs and README changes don't trigger it.
-#   - By hand from the Actions tab ("Run workflow"). Run on main, it builds and releases; run on any other branch,
-#     it builds only, and the installers are attached to the run as artifacts.
+#   Only by hand, from the Actions tab ("Run workflow"). Pushes don't start it. Run on main, it builds and releases;
+#   run on any other branch, it builds only, and the installers are attached to the run as artifacts.
 #
 # Versioning
 #   Each release is vMAJOR.MINOR.N: MAJOR and MINOR come from "version" in apps/desktop/tauri.conf.json, and N is
@@ -21,20 +19,9 @@
 name: Desktop app build and release
 
 on:
-  push:
-    branches: [main]
-    # The app's paths: a push to main that touches any of these builds and releases the app.
-    paths:
-      - "apps/desktop/**"
-      - "crates/**"
-      - "plugins/**"
-      - "workbenches/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
 
-# One run at a time per branch. A push that lands while a run is going waits; if several wait, only the newest runs.
+# One run at a time per branch. A run started while another is going waits; if several wait, only the newest runs.
 concurrency:
   group: desktop-release-${{ github.ref }}
   cancel-in-progress: false

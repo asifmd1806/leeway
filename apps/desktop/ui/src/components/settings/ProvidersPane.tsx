@@ -4,8 +4,8 @@
 // Leeway knows; both open one form: name, the API it speaks, base URL, key, extra headers, and whether to discover the
 // models or enter them by hand. Everything here is written to `providers.NAME` in config.json at once, keys to Leeway's
 // key store. On a provider's page, ticked models are the ones the message box's picker offers, and opening a model
-// shows its details.
-import { ArrowLeft, Brain, ChevronDown, ChevronRight, Eye, Globe, Lock, LockOpen, Pencil, Plus, RefreshCw, Search, Trash2, Wrench, X } from "lucide-react";
+// shows its details. A model joins the picker only once a tiny test request to it answers (`check_model`).
+import { ArrowLeft, Brain, ChevronDown, ChevronRight, CircleAlert, Eye, Globe, LoaderCircle, Lock, LockOpen, Pencil, Plus, RefreshCw, Search, Trash2, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useFormContext } from "react-hook-form";
@@ -94,6 +94,38 @@ function shortStatus(p: ProviderInfo, info: AppInfo): { ready: boolean; text: st
 
 // The models the picker offers for `p`: the ones ticked, or its default model until any are.
 const pickerOf = (p: ProviderInfo) => p.picker ?? (p.default_model ? [p.default_model] : []);
+
+// The test request a model gets before it joins the picker: which ones are being asked, and why the ones that
+// didn't answer failed. `check(id)` resolves true when the model answered.
+function useModelCheck(provider: string) {
+  const [checking, setChecking] = useState<string[]>([]);
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setChecking([]);
+    setFailed({});
+  }, [provider]);
+  const forget = (id: string) =>
+    setFailed((f) => {
+      if (!(id in f)) return f;
+      const { [id]: _, ...rest } = f;
+      return rest;
+    });
+  const check = async (id: string): Promise<boolean> => {
+    setChecking((c) => [...c, id]);
+    forget(id);
+    try {
+      const r = await invoke<{ ok: boolean; error?: string }>("check_model", { provider, model: id });
+      if (!r.ok) setFailed((f) => ({ ...f, [id]: r.error || "It didn't answer." }));
+      return r.ok;
+    } catch (e) {
+      setFailed((f) => ({ ...f, [id]: String(e) }));
+      return false;
+    } finally {
+      setChecking((c) => c.filter((x) => x !== id));
+    }
+  };
+  return { checking, failed, check, forget };
+}
 
 interface Edit {
   name: string;
@@ -610,6 +642,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
   const long = providerStatus(p, info).text;
   const defaultProvider = watch("provider");
   const picked = pickerOf(p);
+  const checks = useModelCheck(p.name);
   // A provider whose API can't list its models shows the ones Leeway knows, as discovery would.
   const manual = !!p.lists_models && !p.discover;
 
@@ -653,12 +686,21 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
       toast(String(e), 8000);
     }
   };
-  const togglePick = (id: string) => void update({ picker: picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id] });
-  const addExtra = () => {
+  const togglePick = async (id: string) => {
+    if (picked.includes(id)) {
+      checks.forget(id);
+      return update({ picker: picked.filter((x) => x !== id) });
+    }
+    if (await checks.check(id)) await update({ picker: [...pickerOf(useApp.getState().info?.providers.find((x) => x.name === p.name) || p), id] });
+  };
+  const addExtra = async () => {
     const id = extra.trim();
-    if (!id) return;
-    const own = Object.fromEntries((p.own_models || []).map((m) => [m.id, ownEntry(m)]));
-    void update({ models: { ...own, [id]: own[id] || {} }, picker: picked.includes(id) ? picked : [...picked, id] });
+    if (!id || checks.checking.includes(id)) return;
+    if (picked.includes(id)) return setExtra("");
+    if (!(await checks.check(id))) return;
+    const now = useApp.getState().info?.providers.find((x) => x.name === p.name) || p;
+    const own = Object.fromEntries((now.own_models || []).map((m) => [m.id, ownEntry(m)]));
+    await update({ models: { ...own, [id]: own[id] || {} }, picker: [...pickerOf(now), id] });
     setExtra("");
   };
   const remove = async () => {
@@ -749,7 +791,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
           )}
         </div>
         {manual ? (
-          <ManualModels p={p} picked={picked} onSave={update} />
+          <ManualModels p={p} picked={picked} checks={checks} onSave={update} />
         ) : (
           <>
             {list?.error && <p className="m-0 rounded-sm border border-border-strong px-3 py-2 text-[12.5px] text-text-2">Couldn't fetch the list: {list.error}</p>}
@@ -793,7 +835,9 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
                   key={m.id}
                   m={m}
                   picked={picked.includes(m.id)}
-                  onPick={() => togglePick(m.id)}
+                  checking={checks.checking.includes(m.id)}
+                  failed={checks.failed[m.id]}
+                  onPick={() => void togglePick(m.id)}
                   open={open === m.id}
                   onToggle={() => setOpen(open === m.id ? null : m.id)}
                 />
@@ -813,16 +857,19 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      addExtra();
+                      void addExtra();
                     }
                   }}
                   spellCheck={false}
                 />
-                <Button size="sm" disabled={!extra.trim()} onClick={addExtra}>
-                  <Plus />
-                  Add
+                <Button size="sm" disabled={!extra.trim() || checks.checking.includes(extra.trim())} onClick={() => void addExtra()}>
+                  {checks.checking.includes(extra.trim()) ? <LoaderCircle className="animate-spin" /> : <Plus />}
+                  {checks.checking.includes(extra.trim()) ? "Checking" : "Add"}
                 </Button>
               </div>
+              {extra.trim() && checks.failed[extra.trim()] && !models.some((m) => m.id === extra.trim()) && (
+                <CheckFailed id={extra.trim()} why={checks.failed[extra.trim()]} className="border-t border-border bg-side" />
+              )}
             </div>
             <Help>
               Ticked models show in the message box's model picker. Untick all to hide {providerName(p)} from the picker. Open a model for its details.
@@ -831,6 +878,18 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
         )}
       </section>
     </div>
+  );
+}
+
+// Why a model wasn't added to the picker.
+function CheckFailed({ id, why, className }: { id: string; why: string; className?: string }) {
+  return (
+    <p role="alert" className={cn("m-0 flex items-start gap-1.5 px-3.5 py-2 text-[12.5px] text-text", className)}>
+      <CircleAlert className="mt-[2px] size-3.5 shrink-0" />
+      <span className="min-w-0 break-words">
+        <span className="font-code">{id}</span> isn't available: {why}
+      </span>
+    </p>
   );
 }
 
@@ -869,7 +928,17 @@ const toRow = (m: OwnModel): ManualRow => ({
 const num = (s: string) => (s.trim() && Number.isFinite(Number(s.trim())) && Number(s.trim()) >= 0 ? Number(s.trim()) : null);
 
 // The models of a provider whose list the person keeps: each saved when its field loses focus.
-function ManualModels({ p, picked, onSave }: { p: ProviderInfo; picked: string[]; onSave: (entry: Record<string, unknown>) => Promise<void> }) {
+function ManualModels({
+  p,
+  picked,
+  checks,
+  onSave,
+}: {
+  p: ProviderInfo;
+  picked: string[];
+  checks: ReturnType<typeof useModelCheck>;
+  onSave: (entry: Record<string, unknown>) => Promise<void>;
+}) {
   const [rows, setRows] = useState<ManualRow[]>(() => (p.own_models || []).map(toRow));
   const [add, setAdd] = useState("");
   const saved = useRef(JSON.stringify(rows));
@@ -890,13 +959,22 @@ function ManualModels({ p, picked, onSave }: { p: ProviderInfo; picked: string[]
     void onSave({ models, picker: pick.filter((x) => ids.includes(x)) });
   };
   const set = (i: number, r: Partial<ManualRow>) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...r } : x)));
-  const addModel = () => {
+  // A model is listed at once, and ticked for the picker once its test request answers.
+  const addModel = async () => {
     const id = add.trim();
     if (!id || rows.some((r) => r.id.trim() === id)) return setAdd("");
     const next = [...rows, { id, name: "", context: "", input: "", output: "" }];
     setRows(next);
     setAdd("");
-    commit(next, [...picked, id]);
+    commit(next);
+    if (await checks.check(id)) commit(next, [...picked, id]);
+  };
+  const togglePick = async (id: string) => {
+    if (picked.includes(id)) {
+      checks.forget(id);
+      return commit(rows, picked.filter((x) => x !== id));
+    }
+    if (await checks.check(id)) commit(rows, [...picked, id]);
   };
   const cell = "field min-w-0 py-[5px] text-[12.5px] text-text";
   return (
@@ -913,13 +991,13 @@ function ManualModels({ p, picked, onSave }: { p: ProviderInfo; picked: string[]
           <span />
         </div>
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-[22px_minmax(0,1.4fr)_minmax(0,1fr)_74px_70px_70px_28px] items-center gap-2 border-b border-border bg-bg px-3.5 py-2">
-            <input
-              type="checkbox"
-              checked={picked.includes(r.id.trim())}
-              aria-label={`Show ${r.id} in the model picker`}
-              onChange={() => commit(rows, picked.includes(r.id.trim()) ? picked.filter((x) => x !== r.id.trim()) : [...picked, r.id.trim()])}
-            />
+          <div key={i} className="border-b border-border bg-bg">
+          <div className="grid grid-cols-[22px_minmax(0,1.4fr)_minmax(0,1fr)_74px_70px_70px_28px] items-center gap-2 px-3.5 py-2">
+            {checks.checking.includes(r.id.trim()) ? (
+              <LoaderCircle className="size-[13px] animate-spin text-text-3" aria-label={`Checking ${r.id}`} />
+            ) : (
+              <input type="checkbox" checked={picked.includes(r.id.trim())} aria-label={`Show ${r.id} in the model picker`} onChange={() => void togglePick(r.id.trim())} />
+            )}
             <input className={cn(cell, "font-code")} aria-label="Model ID" value={r.id} onChange={(e) => set(i, { id: e.target.value })} onBlur={() => commit(rows)} spellCheck={false} />
             <input className={cell} placeholder="Display name" aria-label="Name in the picker" value={r.name} onChange={(e) => set(i, { name: e.target.value })} onBlur={() => commit(rows)} />
             <input className={cn(cell, "tabular-nums")} placeholder="auto" aria-label="Context window" value={r.context} onChange={(e) => set(i, { context: e.target.value })} onBlur={() => commit(rows)} />
@@ -938,6 +1016,8 @@ function ManualModels({ p, picked, onSave }: { p: ProviderInfo; picked: string[]
               <X />
             </Button>
           </div>
+          {checks.failed[r.id.trim()] && <CheckFailed id={r.id.trim()} why={checks.failed[r.id.trim()]} className="pl-[42px] pt-0" />}
+          </div>
         ))}
         {!rows.length && <p className="m-0 border-b border-border px-3.5 py-3 text-[12.5px] text-text-3">No models yet. Add the IDs the endpoint takes.</p>}
         <div className="flex items-center gap-2 bg-side px-3.5 py-2">
@@ -950,12 +1030,12 @@ function ManualModels({ p, picked, onSave }: { p: ProviderInfo; picked: string[]
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                addModel();
+                void addModel();
               }
             }}
             spellCheck={false}
           />
-          <Button size="sm" disabled={!add.trim()} onClick={addModel}>
+          <Button size="sm" disabled={!add.trim()} onClick={() => void addModel()}>
             <Plus />
             Add model
           </Button>
@@ -1016,13 +1096,33 @@ function Abilities({ m }: { m: ModelDetail }) {
   );
 }
 
-function ModelRow({ m, open, onToggle, picked, onPick }: { m: ModelDetail; picked: boolean; onPick: () => void; open: boolean; onToggle: () => void }) {
+function ModelRow({
+  m,
+  open,
+  onToggle,
+  picked,
+  checking,
+  failed,
+  onPick,
+}: {
+  m: ModelDetail;
+  picked: boolean;
+  checking?: boolean;
+  failed?: string;
+  onPick: () => void;
+  open: boolean;
+  onToggle: () => void;
+}) {
   const price = m.price_per_million;
   return (
     <div className="border-b border-border bg-bg last:border-b-0">
       <div className="flex items-center hover:bg-surface">
       <label className="flex shrink-0 cursor-pointer items-center self-stretch pl-3.5 pr-1">
-        <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Show ${m.id} in the model picker`} />
+        {checking ? (
+          <LoaderCircle className="size-[13px] animate-spin text-text-3" aria-label={`Checking ${m.id}`} />
+        ) : (
+          <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Show ${m.id} in the model picker`} />
+        )}
       </label>
       <button
         type="button"
@@ -1044,6 +1144,7 @@ function ModelRow({ m, open, onToggle, picked, onPick }: { m: ModelDetail; picke
         </span>
       </button>
       </div>
+      {failed && <CheckFailed id={m.id} why={failed} className="border-t border-border pl-9" />}
       {open && (
         <div className="flex flex-col gap-3 border-t border-border bg-side px-4 pb-3.5 pt-3">
           {(m.name || m.description) && (

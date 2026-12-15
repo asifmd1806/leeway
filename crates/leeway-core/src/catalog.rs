@@ -999,6 +999,72 @@ pub fn config_for(config: &Config, provider: &str) -> Config {
     c
 }
 
+/// Send `model` on `provider` one tiny request (a short question, a small output limit, no tools, no retries), to
+/// learn whether it answers before it joins the model picker. `config` is the session's settings; the provider's
+/// own address and key are used. Err says, in a line, why it didn't answer.
+pub fn check_model(registry: &crate::plugin::Registry, config: &Config, provider: &str, model: &str) -> Result<(), String> {
+    let model = model.trim();
+    if model.is_empty() {
+        return Err("No model named.".into());
+    }
+    if registry.provider_factory(provider).is_none() {
+        return Err(format!("Unknown provider {provider:?}."));
+    }
+    let mut c = config_for(config, provider);
+    c.model = model.to_string();
+    // A reasoning model may spend the whole limit thinking; a cut-off answer still shows the model works.
+    c.max_output_tokens = Some(256);
+    c.reasoning_effort = None;
+    c.stream = false;
+    c.request_max_retries = 0;
+    c.request_timeout_s = c.request_timeout_s.clamp(1, 60);
+    let p = registry.provider(&c).map_err(|e| e.to_string())?;
+    let items = [crate::item::Item::user_text("Reply with the word OK.")];
+    let req = crate::provider::Request { system: "Answer in one word.", items: &items, tools: &[], config: &c, session_id: "leeway-model-check" };
+    p.complete(&req).map(|_| ()).map_err(|e| check_error(&e))
+}
+
+/// One line on why a model check failed: the API's own message where it gives one.
+fn check_error(e: &crate::provider::ProviderError) -> String {
+    use crate::provider::ProviderError as E;
+    let said = |body: &str| -> String {
+        let v: Option<Value> = serde_json::from_str(body).ok();
+        let msg = v.as_ref().and_then(|v| {
+            [v.pointer("/error/message"), v.pointer("/message"), v.pointer("/error"), v.pointer("/detail")]
+                .into_iter()
+                .flatten()
+                .find_map(|m| m.as_str().map(str::to_string))
+        });
+        let text = msg.unwrap_or_else(|| body.trim().to_string());
+        let line = text.lines().next().unwrap_or("").trim().to_string();
+        if line.chars().count() > 200 {
+            format!("{}…", line.chars().take(200).collect::<String>())
+        } else {
+            line
+        }
+    };
+    match e {
+        E::Http { status, body, .. } => {
+            let why = said(body);
+            let lead = match status {
+                401 | 403 => "The provider refused the key",
+                404 => "The provider doesn't know this model",
+                429 => "The provider is limiting requests",
+                s if *s >= 500 => "The provider had an error",
+                _ => "The provider refused the request",
+            };
+            if why.is_empty() {
+                format!("{lead} (HTTP {status}).")
+            } else {
+                format!("{lead} (HTTP {status}): {why}")
+            }
+        }
+        E::Network(s) => format!("No answer from the provider: {}", said(s)),
+        E::Other(s) => said(s),
+        E::Cancelled => "Stopped.".into(),
+    }
+}
+
 /// `provider`'s models, fetched from its API as `fetch` says, merged with Leeway's notes and the person's entries.
 /// A failed fetch keeps the cached list and says why in `error`.
 pub fn models(registry: &crate::plugin::Registry, config: &Config, provider: &str, fetch: Fetch) -> anyhow::Result<ModelList> {

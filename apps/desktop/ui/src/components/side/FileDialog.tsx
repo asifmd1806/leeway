@@ -180,7 +180,7 @@ function Body({ file }: { file: OpenFile }) {
             !error && <p className="m-0 text-[13px] text-text-3">Loading…</p>
           ) : !text.trim() ? (
             <p className="m-0 text-[13px] text-text-3">This file is empty.</p>
-          ) : isMarkdown(file.name) ? (
+          ) : isMarkdown(file.name) || isMarkdown(file.path) ? (
             <div className="font-chat text-chat leading-[var(--leading)]">
               <MarkdownFiles.Provider value={{ root: 0, dir: parentDir(file.path) }}>
                 <Markdown text={text} />

@@ -281,14 +281,16 @@ function Instructions({ a, open }: { a: Report; open: (f: OpenFile) => void }) {
   return (
     <div className="-mx-2 flex flex-col">
       {a.instructions.map((f) => {
-        const what = `${KIND_FACTS[f.kind] || `${cap1(f.kind)} instructions`}, sent with the first message`;
+        // A workbench's file goes by what it is, not by its file name (INSTRUCTIONS.md); AGENTS.md files keep theirs.
+        const name = f.kind === "workbench" ? "Workbench instructions" : baseName(f.path);
+        const what = f.kind === "workbench" ? `${baseName(f.path)}, sent with the first message` : `${KIND_FACTS[f.kind] || `${cap1(f.kind)} instructions`}, sent with the first message`;
         return (
           <FileRow
             key={f.path}
-            name={baseName(f.path)}
+            name={name}
             info={what}
             size={f.tokens}
-            onOpen={() => open({ name: baseName(f.path), path: f.path, text: f.text, facts: `${what} · about ${tokens(f.tokens)} tokens` })}
+            onOpen={() => open({ name, path: f.path, text: f.text, facts: `${what} · about ${tokens(f.tokens)} tokens` })}
           />
         );
       })}

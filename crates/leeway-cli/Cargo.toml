@@ -19,7 +19,6 @@ ratatui.workspace = true
 unicode-width.workspace = true
 leeway-core.workspace = true
 leeway-providers.workspace = true
-leeway-plugin-example.workspace = true
 leeway-mcp.workspace = true
 leeway-market.workspace = true
 leeway-app.workspace = true

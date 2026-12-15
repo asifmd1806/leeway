@@ -468,7 +468,7 @@ function Context({ a }: { a: Report }) {
       {c.last_request != null && <Foot>The last request was {tokens(c.last_request)} tokens, as the provider counted it.</Foot>}
       <div className="mt-2 flex flex-col border-t border-border">
         <PieceList title="MCP tools" items={c.mcp_tools} none="No MCP tools are offered as tools." />
-        <PieceList title="Skills" items={c.skills} none="No skills were listed." />
+        <PieceList title="Skills" items={c.skills} none="No skills loaded yet." />
         <PieceList title="Agents" items={c.custom_agents} none="No agents." />
       </div>
       <Foot>Sizes are estimates, at about four characters a token.</Foot>

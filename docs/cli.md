@@ -99,8 +99,8 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway acp [--allow-all]` | Serves the Agent Client Protocol on stdin and stdout, for editors that run Leeway as their agent (see [below](#editors-acp)). `--login` signs in with ChatGPT and exits, which is what an editor's sign-in runs. |
 
 `skills`, `providers`, `models`, `tiers` and `config` apply the flags you pass, so `leeway --provider anthropic config` shows the
-settings with that provider and its default model, and `leeway --plugin example skills` includes the skills the
-example plugin adds.
+settings with that provider and its default model, and `leeway --plugin NAME skills` includes the skills
+that plugin adds.
 
 ## Interactive mode
 

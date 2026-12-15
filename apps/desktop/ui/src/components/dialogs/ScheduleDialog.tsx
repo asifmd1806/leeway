@@ -9,7 +9,7 @@ import { runTime } from "@/lib/format";
 import { SCHEDULE_PERMS } from "@/lib/permissions";
 import type { Recurrence, Schedule, SchedulePermissions } from "@/lib/types";
 import { showPage, useApp } from "@/store/app";
-import { describeWhen, nextLabel, refreshSchedules, sched, useSched } from "@/store/schedules";
+import { describeWhen, nextLabel, refreshSchedules, sched, useSched, type ScheduleDraft } from "@/store/schedules";
 import { toast } from "@/store/toast";
 import { useKept } from "@/lib/kept";
 
@@ -51,12 +51,12 @@ interface Form {
   mode: SchedulePermissions["mode"];
 }
 
-function formOf(s: Schedule | null, project: string | null | undefined): Form {
-  const w = s?.when;
+function formOf(s: Schedule | null, project: string | null | undefined, draft?: ScheduleDraft): Form {
+  const w = s?.when || draft?.when;
   return {
-    name: s?.name || "",
-    description: s?.description || "",
-    instructions: s?.instructions || "",
+    name: s?.name || draft?.name || "",
+    description: s?.description || draft?.description || "",
+    instructions: s?.instructions || draft?.instructions || "",
     project: (s ? s.project : project) || "",
     model: s?.model || "",
     // An older "every N minutes" schedule opens as hourly, at the minute it was counting from.
@@ -99,7 +99,7 @@ export function ScheduleDialog() {
     <Dialog
       open={!!live}
       onClose={close}
-      title={s ? `Edit ${s.name}` : bot ? "New routine" : "New scheduled session"}
+      title={s ? `Edit ${s.name}` : bot ? "New routine" : dlg?.draft ? "Recommended schedule" : "New scheduled session"}
       className="w-[min(600px,calc(100vw-32px))]"
       footer={
         step === 1 ? (
@@ -122,7 +122,7 @@ export function ScheduleDialog() {
         )
       }
     >
-      {dlg && <ScheduleForm key={s?.id || "new"} schedule={s} project={dlg.project} bot={bot} step={step} setStep={setStep} onDone={close} />}
+      {dlg && <ScheduleForm key={s?.id || (dlg.draft ? `rec:${dlg.draft.name}` : "new")} schedule={s} project={dlg.project} suggested={dlg.draft} bot={bot} step={step} setStep={setStep} onDone={close} />}
     </Dialog>
   );
 }
@@ -171,6 +171,7 @@ const Field = ({ label, hint, children, htmlFor }: { label: string; hint?: React
 function ScheduleForm({
   schedule: s,
   project,
+  suggested,
   bot,
   step,
   setStep,
@@ -178,6 +179,8 @@ function ScheduleForm({
 }: {
   schedule: Schedule | null;
   project?: string | null;
+  /** What a new schedule starts filled in with (a recommendation). */
+  suggested?: ScheduleDraft;
   /** A routine of this bot: only its title, instructions and cadence; it runs in the bot, as the bot allows. */
   bot: string | null;
   step: Step;
@@ -189,7 +192,7 @@ function ScheduleForm({
   const models = useApp((st) => st.models);
   const info = useApp((st) => st.info);
   const tz = useSched((st) => st.timezone) || undefined;
-  const [f, setF] = useState<Form>(() => formOf(s, project));
+  const [f, setF] = useState<Form>(() => formOf(s, project, suggested));
   const put = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const [error, setError] = useState<string | null>(null);
   const [next, setNext] = useState<number[] | null>(null);

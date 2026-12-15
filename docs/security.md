@@ -6,7 +6,8 @@ Leeway runs whatever commands the model decides to run. Read this before pointin
 
 - **No sandbox unless it's on.** With the [sandbox](#the-sandbox) off, commands run with your user's permissions, in
   the working directory, through `bash -lc`. They can read and change anything your user can, and reach the network.
-  New installs of the desktop app turn it on; the CLI and older installs leave it off until you turn it on.
+  It is off by default; turn it on in Settings › Sandbox or in `config.json`. An install that already saved a
+  setting keeps it.
 - **No command filtering by default.** Nothing checks a command before it runs unless you add a hook.
 
 Run Leeway in a container or VM when the task, the repository or the files the model will read are not trusted. A

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/misc";
 import { invoke, WEB } from "@/lib/transport";
@@ -131,12 +131,6 @@ export function WorkbenchSettingsPane({ name }: { name: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(() => {
-    call("list", { workbench: name })
-      .then(setData)
-      .catch(() => {});
-  }, [name]);
-
   useEffect(() => {
     let live = true;
     call("list", { workbench: name })
@@ -173,7 +167,7 @@ export function WorkbenchSettingsPane({ name }: { name: string }) {
           ))}
         </section>
       )}
-      {data.studio && <StudioVoices data={data.studio} busy={busy} run={run} refresh={refresh} />}
+      {data.studio && <StudioVoices data={data.studio} busy={busy} run={run} />}
       {data.mcp.map((m) => (
         <Server key={m.name} wb={name} m={m} busy={busy} run={run} />
       ))}

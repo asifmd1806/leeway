@@ -4,8 +4,7 @@
 //! folder (`~/.leeway/models`), which Settings > Studio > Models fills and empties ([`download`], [`remove`]). Nothing
 //! here downloads a model while hearing or speaking: a missing model is an error that says where to get it.
 //!
-//! Through an API they send the sound or the words to OpenAI, Deepgram or ElevenLabs, with the person's key. Every
-//! service answers the time of each word, which captions need.
+//! Through an API they send the sound or the words to the provider the person picked, with its key (see [`crate::media`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,87 +12,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use cutlass_transcription::{Pcm, Recognizer};
-use serde_json::{json, Value};
 
 /// The rate of the sound that is heard: mono, 16 kHz.
 pub const HEARING_RATE: u32 = 16_000;
-
-/// The rate of the sound the APIs speak in: mono 16-bit PCM at 24 kHz.
-const API_VOICE_RATE: u32 = 24_000;
-
-/// A service that hears or speaks through its API.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Service {
-    OpenAi,
-    Deepgram,
-    ElevenLabs,
-}
-
-impl Service {
-    /// The services that hear, the default first.
-    pub const HEARING: [Service; 3] = [Service::OpenAi, Service::Deepgram, Service::ElevenLabs];
-    /// The services that speak, the default first.
-    pub const SPEAKING: [Service; 2] = [Service::OpenAi, Service::ElevenLabs];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Service::OpenAi => "OpenAI",
-            Service::Deepgram => "Deepgram",
-            Service::ElevenLabs => "ElevenLabs",
-        }
-    }
-
-    pub fn from_label(label: &str) -> Option<Service> {
-        [Service::OpenAi, Service::Deepgram, Service::ElevenLabs].into_iter().find(|s| s.label() == label)
-    }
-
-    /// The variable its key is kept under.
-    pub fn key_env(self) -> &'static str {
-        match self {
-            Service::OpenAi => "OPENAI_API_KEY",
-            Service::Deepgram => "DEEPGRAM_API_KEY",
-            Service::ElevenLabs => "ELEVENLABS_API_KEY",
-        }
-    }
-
-    fn base(self) -> &'static str {
-        match self {
-            Service::OpenAi => "https://api.openai.com",
-            Service::Deepgram => "https://api.deepgram.com",
-            Service::ElevenLabs => "https://api.elevenlabs.io",
-        }
-    }
-}
-
-/// A service and the key to call it with.
-#[derive(Clone, Debug)]
-pub struct Api {
-    pub service: Service,
-    pub key: String,
-    /// Where its API is, when not its own address (a test's server).
-    pub base: Option<String>,
-}
-
-impl Api {
-    fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.base.as_deref().unwrap_or(self.service.base()).trim_end_matches('/'))
-    }
-
-    fn auth(&self) -> (&'static str, String) {
-        match self.service {
-            Service::OpenAi => ("Authorization", format!("Bearer {}", self.key)),
-            Service::Deepgram => ("Authorization", format!("Token {}", self.key)),
-            Service::ElevenLabs => ("xi-api-key", self.key.clone()),
-        }
-    }
-}
 
 /// How words are heard.
 #[derive(Clone, Debug)]
 pub enum Hearing {
     /// With the model `model` (an id from [`LOCAL_MODELS`]) in the model folder `models`.
     Local { models: PathBuf, model: String },
-    Api(Api),
+    /// Through a provider's API.
+    Api(crate::media::Use),
 }
 
 /// How words are spoken.
@@ -101,8 +30,8 @@ pub enum Hearing {
 pub enum Speaking {
     /// With Kokoro's voice `voice` (an id from [`kokoro_voices`]), the model in the model folder `models`.
     Local { models: PathBuf, voice: String },
-    /// With the service's voice `voice` (its id).
-    Api { api: Api, voice: String },
+    /// Through a provider's API, in its voice.
+    Api(crate::media::Use),
 }
 
 /// One word heard, on the timeline clock.
@@ -278,35 +207,6 @@ pub fn kokoro_voices() -> Vec<(&'static str, &'static str)> {
     cutlass_voice::catalog::VOICES.iter().map(|v| (v.id, v.name)).collect()
 }
 
-/// OpenAI's voices.
-pub const OPENAI_VOICES: [&str; 13] = ["alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"];
-
-/// The voices `api` offers: id and name.
-pub fn api_voices(api: &Api) -> Result<Vec<(String, String)>, String> {
-    match api.service {
-        Service::OpenAi => Ok(OPENAI_VOICES.iter().map(|v| (v.to_string(), capitalised(v))).collect()),
-        Service::ElevenLabs => {
-            let url = api.url("/v2/voices?page_size=100");
-            let (h, v) = api.auth();
-            let answer: Value = agent(&url, 30).get(&url).set(h, &v).call().map_err(|e| failed(api.service, e))?.into_json().map_err(|e| e.to_string())?;
-            Ok(answer["voices"]
-                .as_array()
-                .map(|all| {
-                    all.iter()
-                        .filter_map(|v| Some((v["voice_id"].as_str()?.to_owned(), v["name"].as_str().unwrap_or("").to_owned())))
-                        .collect()
-                })
-                .unwrap_or_default())
-        }
-        Service::Deepgram => Err("Deepgram doesn't speak here".into()),
-    }
-}
-
-fn capitalised(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
-}
-
 // ---- Hearing ----
 
 /// The words spoken in the edit in `edit` from `from_us` for `length_us` microseconds (the edit's mix, as it plays),
@@ -327,11 +227,7 @@ pub fn hear(samples: Vec<f32>, from_us: i64, hearing: &Hearing, language: Option
     }
     match hearing {
         Hearing::Local { models, model } => hear_here(samples, from_us, models, model, language),
-        Hearing::Api(api) => match api.service {
-            Service::OpenAi => hear_openai(&samples, from_us, api, language),
-            Service::Deepgram => hear_deepgram(&samples, from_us, api, language),
-            Service::ElevenLabs => hear_elevenlabs(&samples, from_us, api, language),
-        },
+        Hearing::Api(u) => crate::media::transcribe(u, &samples, from_us, language),
     }
 }
 
@@ -373,90 +269,6 @@ fn hear_here(samples: Vec<f32>, from_us: i64, models: &Path, model: &str, langua
         .collect())
 }
 
-/// The most OpenAI hears in one request: ten minutes, under its 25 MB limit as 16 kHz WAV.
-const OPENAI_PIECE: usize = HEARING_RATE as usize * 600;
-
-fn hear_openai(samples: &[f32], from_us: i64, api: &Api, language: Option<&str>) -> Result<Vec<Word>, String> {
-    let mut words = Vec::new();
-    for (i, piece) in samples.chunks(OPENAI_PIECE).enumerate() {
-        let at = from_us + (i * OPENAI_PIECE) as i64 * 1_000_000 / i64::from(HEARING_RATE);
-        let mut form = Form::new();
-        form.file("file", "sound.wav", "audio/wav", &wav(piece, HEARING_RATE));
-        form.text("model", "whisper-1");
-        form.text("response_format", "verbose_json");
-        form.text("timestamp_granularities[]", "word");
-        if let Some(l) = language {
-            form.text("language", l);
-        }
-        let answer = post_form(api, "/v1/audio/transcriptions", form)?;
-        words.extend(seconds_words(&answer["words"], at, "word"));
-    }
-    Ok(words)
-}
-
-fn hear_deepgram(samples: &[f32], from_us: i64, api: &Api, language: Option<&str>) -> Result<Vec<Word>, String> {
-    let lang = match language {
-        Some(l) => format!("&language={l}"),
-        None => "&detect_language=true".into(),
-    };
-    let url = api.url(&format!("/v1/listen?model=nova-3&smart_format=true{lang}"));
-    let (h, v) = api.auth();
-    let answer: Value = agent(&url, 1800)
-        .post(&url)
-        .set(h, &v)
-        .set("Content-Type", "audio/wav")
-        .send_bytes(&wav(samples, HEARING_RATE))
-        .map_err(|e| failed(api.service, e))?
-        .into_json()
-        .map_err(|e| e.to_string())?;
-    let words = &answer["results"]["channels"][0]["alternatives"][0]["words"];
-    Ok(words
-        .as_array()
-        .map(|all| {
-            all.iter()
-                .filter_map(|w| {
-                    let text = w["punctuated_word"].as_str().or_else(|| w["word"].as_str())?.trim().to_owned();
-                    (!text.is_empty()).then(|| Word { start_us: from_us + us(&w["start"]), end_us: from_us + us(&w["end"]), text })
-                })
-                .collect()
-        })
-        .unwrap_or_default())
-}
-
-fn hear_elevenlabs(samples: &[f32], from_us: i64, api: &Api, language: Option<&str>) -> Result<Vec<Word>, String> {
-    let mut form = Form::new();
-    form.file("file", "sound.wav", "audio/wav", &wav(samples, HEARING_RATE));
-    form.text("model_id", "scribe_v2");
-    form.text("timestamps_granularity", "word");
-    form.text("tag_audio_events", "false");
-    if let Some(l) = language {
-        form.text("language_code", l);
-    }
-    let answer = post_form(api, "/v1/speech-to-text", form)?;
-    let words: Vec<Value> = answer["words"].as_array().cloned().unwrap_or_default().into_iter().filter(|w| w["type"].as_str().is_none_or(|t| t == "word")).collect();
-    Ok(seconds_words(&Value::Array(words), from_us, "text"))
-}
-
-/// Seconds as microseconds.
-fn us(v: &Value) -> i64 {
-    (v.as_f64().unwrap_or(0.0) * 1e6).round() as i64
-}
-
-/// Words given as `{<field>, start, end}` in seconds, moved to start at `at`.
-fn seconds_words(words: &Value, at: i64, field: &str) -> Vec<Word> {
-    words
-        .as_array()
-        .map(|all| {
-            all.iter()
-                .filter_map(|w| {
-                    let text = w[field].as_str()?.trim().to_owned();
-                    (!text.is_empty()).then(|| Word { start_us: at + us(&w["start"]), end_us: at + us(&w["end"]), text })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 // ---- Speaking ----
 
 /// Kokoro, loaded once.
@@ -486,142 +298,16 @@ pub fn say(text: &str, speed: f32, speaking: &Speaking, out: &Path) -> Result<i6
             let speed = speed.clamp(cutlass_voice::SLOWEST, cutlass_voice::FASTEST);
             (speaker.say(text, voice, speed, &|| false, &|_| {}).map_err(|e| format!("Kokoro couldn't say it: {e:?}"))?, cutlass_voice::RATE)
         }
-        Speaking::Api { api, voice } => (say_api(text, speed, api, voice)?, API_VOICE_RATE),
+        Speaking::Api(u) => (crate::media::speak(u, text, speed)?, crate::media::VOICE_RATE),
     };
     cutlass_voice::wav::write(out, &samples, rate).map_err(|e| format!("writing {}: {e:?}", out.display()))?;
     Ok(samples.len() as i64 * 1_000_000 / i64::from(rate))
 }
 
-/// The most text one request says (OpenAI takes 4096 characters).
-const SAY_PIECE: usize = 4000;
-
-fn say_api(text: &str, speed: f32, api: &Api, voice: &str) -> Result<Vec<f32>, String> {
-    let mut samples = Vec::new();
-    for piece in pieces(text, SAY_PIECE) {
-        let (path, body) = match api.service {
-            Service::OpenAi => (
-                "/v1/audio/speech".to_owned(),
-                json!({"model": "gpt-4o-mini-tts", "voice": if voice.is_empty() { "alloy" } else { voice }, "input": piece, "response_format": "pcm", "speed": speed.clamp(0.25, 4.0)}),
-            ),
-            Service::ElevenLabs => {
-                if voice.is_empty() {
-                    return Err("pick an ElevenLabs voice in Settings > Studio".into());
-                }
-                (
-                    format!("/v1/text-to-speech/{voice}?output_format=pcm_24000"),
-                    json!({"text": piece, "model_id": "eleven_multilingual_v2", "voice_settings": {"speed": speed.clamp(0.7, 1.2)}}),
-                )
-            }
-            Service::Deepgram => return Err("Deepgram doesn't speak here".into()),
-        };
-        let url = api.url(&path);
-        let (h, v) = api.auth();
-        let reply = agent(&url, 600).post(&url).set(h, &v).send_json(body).map_err(|e| failed(api.service, e))?;
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut reply.into_reader(), &mut bytes).map_err(|e| e.to_string())?;
-        samples.extend(bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0));
-    }
-    Ok(samples)
-}
-
-/// `text` in pieces of at most `most` bytes, split after a sentence where it can, else after a word.
-fn pieces(text: &str, most: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = text.trim();
-    while rest.len() > most {
-        let mut cut = most;
-        while !rest.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        let head = &rest[..cut];
-        let at = head.rfind(['.', '!', '?', '\n']).map(|i| i + 1).filter(|&i| i > most / 4).or_else(|| head.rfind(' ').filter(|&i| i > 0)).unwrap_or(cut);
-        out.push(rest[..at].trim().to_owned());
-        rest = rest[at..].trim_start();
-    }
-    if !rest.is_empty() {
-        out.push(rest.to_owned());
-    }
-    out
-}
-
-// ---- HTTP ----
-
-fn agent(url: &str, overall_s: u64) -> ureq::Agent {
-    leeway_providers::http::agent_for(url, Some(overall_s), None)
-}
-
-/// A failed request, in words: the service's own message when it gave one.
-fn failed(service: Service, e: ureq::Error) -> String {
-    match e {
-        ureq::Error::Status(code, reply) => {
-            let body = reply.into_string().unwrap_or_default();
-            let said = serde_json::from_str::<Value>(&body)
-                .ok()
-                .and_then(|v| {
-                    [&v["error"]["message"], &v["detail"]["message"], &v["detail"], &v["err_msg"], &v["message"]]
-                        .into_iter()
-                        .find_map(|m| m.as_str().map(str::to_owned))
-                })
-                .unwrap_or_else(|| body.chars().take(200).collect());
-            let hint = if code == 401 || code == 403 { " Check the API key in Settings > Studio." } else { "" };
-            format!("{} answered {code}: {}.{hint}", service.label(), said.trim().trim_end_matches('.'))
-        }
-        other => format!("{} couldn't be reached: {other}", service.label()),
-    }
-}
-
-fn post_form(api: &Api, path: &str, form: Form) -> Result<Value, String> {
-    let url = api.url(path);
-    let (h, v) = api.auth();
-    let (kind, body) = form.finish();
-    agent(&url, 1800)
-        .post(&url)
-        .set(h, &v)
-        .set("Content-Type", &kind)
-        .send_bytes(&body)
-        .map_err(|e| failed(api.service, e))?
-        .into_json()
-        .map_err(|e| e.to_string())
-}
-
-/// A `multipart/form-data` body.
-struct Form {
-    boundary: String,
-    body: Vec<u8>,
-}
-
-impl Form {
-    fn new() -> Form {
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        Form { boundary: format!("leeway-{n:x}"), body: Vec::new() }
-    }
-
-    fn text(&mut self, name: &str, value: &str) {
-        self.body.extend_from_slice(format!("--{}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n", self.boundary).as_bytes());
-    }
-
-    fn file(&mut self, name: &str, file: &str, kind: &str, bytes: &[u8]) {
-        self.body.extend_from_slice(
-            format!("--{}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{file}\"\r\nContent-Type: {kind}\r\n\r\n", self.boundary).as_bytes(),
-        );
-        self.body.extend_from_slice(bytes);
-        self.body.extend_from_slice(b"\r\n");
-    }
-
-    fn finish(mut self) -> (String, Vec<u8>) {
-        self.body.extend_from_slice(format!("--{}--\r\n", self.boundary).as_bytes());
-        (format!("multipart/form-data; boundary={}", self.boundary), self.body)
-    }
-}
-
-/// Mono `samples` at `rate` as a 16-bit WAV file.
-fn wav(samples: &[f32], rate: u32) -> Vec<u8> {
-    cutlass_voice::wav::encode(samples, rate)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
 
@@ -658,82 +344,8 @@ mod tests {
         (base, rx)
     }
 
-    fn api(service: Service, base: String) -> Api {
-        Api { service, key: "k-123".into(), base: Some(base) }
-    }
-
     fn second() -> Vec<f32> {
         (0..HEARING_RATE).map(|i| (i as f32 * 0.05).sin() * 0.2).collect()
-    }
-
-    #[test]
-    fn openai_hears_words_on_the_timeline() {
-        let reply = json!({"text": "Hello there", "words": [{"word": "Hello", "start": 0.1, "end": 0.4}, {"word": "there", "start": 0.5, "end": 0.9}]});
-        let (base, sent) = serve(vec![("application/json", reply.to_string().into_bytes())]);
-        let words = hear(second(), 2_000_000, &Hearing::Api(api(Service::OpenAi, base)), Some("en")).unwrap();
-        assert_eq!(words, vec![Word { start_us: 2_100_000, end_us: 2_400_000, text: "Hello".into() }, Word { start_us: 2_500_000, end_us: 2_900_000, text: "there".into() }]);
-        assert_eq!(words_text(&words), "2100000 2400000 Hello\n2500000 2900000 there");
-        let (head, body) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /v1/audio/transcriptions"), "{head}");
-        assert!(head.contains("Bearer k-123"));
-        let body = String::from_utf8_lossy(&body);
-        assert!(body.contains("whisper-1") && body.contains("timestamp_granularities[]") && body.contains("RIFF"));
-    }
-
-    #[test]
-    fn deepgram_and_elevenlabs_hear_words() {
-        let deepgram = json!({"results": {"channels": [{"alternatives": [{"words": [{"word": "hi", "punctuated_word": "Hi.", "start": 1.0, "end": 1.25}]}]}]}});
-        let (base, sent) = serve(vec![("application/json", deepgram.to_string().into_bytes())]);
-        let words = hear(second(), 0, &Hearing::Api(api(Service::Deepgram, base)), None).unwrap();
-        assert_eq!(words, vec![Word { start_us: 1_000_000, end_us: 1_250_000, text: "Hi.".into() }]);
-        let (head, body) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /v1/listen?model=nova-3"), "{head}");
-        assert!(head.contains("Token k-123") && head.to_ascii_lowercase().contains("content-type: audio/wav"));
-        assert_eq!(&body[..4], b"RIFF");
-
-        let eleven = json!({"words": [{"text": "Yes", "start": 0.0, "end": 0.3, "type": "word"}, {"text": " ", "start": 0.3, "end": 0.4, "type": "spacing"}, {"text": "(laughs)", "start": 0.4, "end": 0.9, "type": "audio_event"}]});
-        let (base, sent) = serve(vec![("application/json", eleven.to_string().into_bytes())]);
-        let words = hear(second(), 500_000, &Hearing::Api(api(Service::ElevenLabs, base)), Some("en")).unwrap();
-        assert_eq!(words, vec![Word { start_us: 500_000, end_us: 800_000, text: "Yes".into() }]);
-        let (head, body) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /v1/speech-to-text") && head.contains("xi-api-key: k-123"), "{head}");
-        assert!(String::from_utf8_lossy(&body).contains("scribe_v2"));
-    }
-
-    #[test]
-    fn the_apis_speak_into_a_wav_file() {
-        let dir = tempfile::tempdir().unwrap();
-        // Half a second of 24 kHz 16-bit sound.
-        let pcm = vec![0u8; 24_000];
-        let (base, sent) = serve(vec![("application/octet-stream", pcm.clone()), ("application/octet-stream", pcm)]);
-        let out = dir.path().join("hello.wav");
-        let length = say("Hello.", 1.0, &Speaking::Api { api: api(Service::OpenAi, base.clone()), voice: "nova".into() }, &out).unwrap();
-        assert_eq!(length, 500_000);
-        assert_eq!(&std::fs::read(&out).unwrap()[..4], b"RIFF");
-        let (head, body) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /v1/audio/speech"), "{head}");
-        let body: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!((body["voice"].as_str(), body["response_format"].as_str()), (Some("nova"), Some("pcm")));
-
-        let out = dir.path().join("hi.wav");
-        say("Hi.", 1.0, &Speaking::Api { api: api(Service::ElevenLabs, base), voice: "v-1".into() }, &out).unwrap();
-        let (head, _) = sent.recv().unwrap();
-        assert!(head.starts_with("POST /v1/text-to-speech/v-1?output_format=pcm_24000"), "{head}");
-    }
-
-    #[test]
-    fn a_service_error_reads_as_its_message() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            let (mut s, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 65536];
-            let _ = s.read(&mut buf);
-            let body = r#"{"error":{"message":"Incorrect API key provided"}}"#;
-            write!(s, "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-        });
-        let e = say("Hi.", 1.0, &Speaking::Api { api: api(Service::OpenAi, base), voice: String::new() }, Path::new("/nonexistent/x.wav")).unwrap_err();
-        assert_eq!(e, "OpenAI answered 401: Incorrect API key provided. Check the API key in Settings > Studio.");
     }
 
     #[test]
@@ -760,20 +372,11 @@ mod tests {
         assert!(!crate::call(&edit, "draft.apply", &red.to_string(), options.clone()).is_error);
         let reply = json!({"results": {"channels": [{"alternatives": [{"words": [{"word": "quiet", "start": 0.25, "end": 0.5}]}]}]}});
         let (base, sent) = serve(vec![("application/json", reply.to_string().into_bytes())]);
-        let words = hear_edit(&edit, 1_000_000, 1_000_000, options, &Hearing::Api(api(Service::Deepgram, base)), Some("en")).unwrap();
+        let words = hear_edit(&edit, 1_000_000, 1_000_000, options, &Hearing::Api(crate::media::Use { endpoint: crate::media::Endpoint { protocol: crate::media::Protocol::Deepgram, name: "Deepgram".into(), base, key: "k".into() }, model: "nova-3".into(), voice: String::new() }), Some("en")).unwrap();
         assert_eq!(words, vec![Word { start_us: 1_250_000, end_us: 1_500_000, text: "quiet".into() }]);
         let (head, body) = sent.recv().unwrap();
         assert!(head.contains("language=en"), "{head}");
         // One second, mono, 16-bit at 16 kHz.
         assert_eq!(body.len(), 44 + 32_000);
     }
-
-    #[test]
-    fn long_text_is_said_in_pieces() {
-        let text = "One two three. ".repeat(400);
-        let p = pieces(&text, 4000);
-        assert!(p.len() >= 2 && p.iter().all(|s| s.len() <= 4000 && s.ends_with('.')));
-        assert_eq!(p.join(" ").split_whitespace().count(), text.split_whitespace().count());
-    }
 }
-

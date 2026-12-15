@@ -1,5 +1,6 @@
-//! The codecs and containers Studio reads and writes with, all Cutlass's own Rust code. The platforms' codecs
-//! (VideoToolbox, Media Foundation) are left out, so a file decodes and encodes the same on every computer.
+//! The codecs and containers Studio reads and writes with. On the CPU, all of them are Cutlass's own Rust code. On
+//! the GPU, the platform's own codecs (VideoToolbox on a Mac, Media Foundation on Windows) come first, where they
+//! take a file, and Cutlass's after them for the rest; elsewhere the platform adds none.
 
 use std::fs::File;
 use std::path::Path;
@@ -12,10 +13,23 @@ use cutlass_eval::ReaderFactory;
 use cutlass_isobmff::IsoBmffFile;
 use cutlass_still::{still_limits, StillDemux};
 
-/// Every decoder and encoder, in the order Cutlass registers them.
-pub fn register() -> (DecodeFactory, EncodeFactory) {
+/// Every decoder and encoder: with `hardware`, the platform's first (see the top of this file).
+pub fn register(hardware: bool) -> (DecodeFactory, EncodeFactory) {
     let mut d = DecodeFactory::new();
     let mut e = EncodeFactory::new();
+    if hardware {
+        // A factory asks its openers in the order they were registered; one that can't take a file passes it on.
+        #[cfg(target_vendor = "apple")]
+        {
+            cutlass_platform_apple::register_decoders(&mut d);
+            cutlass_platform_apple::register_encoders(&mut e);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            cutlass_platform_windows::register_decoders(&mut d);
+            cutlass_platform_windows::register_encoders(&mut e);
+        }
+    }
     cutlass_flac::register_decoders(&mut d);
     cutlass_flac::register_encoders(&mut e);
     cutlass_alac::register_decoders(&mut d);

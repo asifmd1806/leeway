@@ -60,6 +60,7 @@ import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
 import { editKind, openEditView, openFileTab, openMediaTab, openPreviewTab, useWb } from "@/store/workbench";
 import { useUi } from "@/store/ui";
 import { CodeEditor } from "./CodeEditor";
+import { FilePlayer, useVideoCheck } from "@/components/studio/play";
 
 const PANEL = "Side panel"; // the panel's label, which its width is kept under
 
@@ -432,7 +433,7 @@ export function FileView({ doc }: { doc: Doc }) {
         {pdf ? (
           <PdfView source={{ kind: "file", root: doc.root, path: doc.path }} title={name} />
         ) : media ? (
-          <MediaView doc={doc} kind={media} name={name} fit={fit} remote={!local} onInfo={setInfo} />
+          <MediaView doc={doc} kind={media} name={name} fit={fit} remote={!local} engine={root?.role === "working" && !!editKind()} onInfo={setInfo} />
         ) : doc.text == null ? (
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
         ) : paper ? (
@@ -479,7 +480,9 @@ const clock = (secs: number) => {
 
 // A picture, recording or video from the session's folders, in place of the editor. `onInfo` gets a line for the
 // header: a picture's size in pixels, or how long a recording or video runs, and the file's size.
-function MediaView({ doc, kind, name, fit, remote, onInfo }: { doc: Doc; kind: MediaKind; name: string; fit: boolean; remote: boolean; onInfo: (s: string | null) => void }) {
+// `engine`: a Studio project's file, so a video or recording the web view can't play (ProRes, MKV) plays in Studio's
+// engine instead.
+function MediaView({ doc, kind, name, fit, remote, engine, onInfo }: { doc: Doc; kind: MediaKind; name: string; fit: boolean; remote: boolean; engine: boolean; onInfo: (s: string | null) => void }) {
   const [failed, setFailed] = useState(false);
   const src = fileMediaUrl(doc.root, doc.path, doc.version);
   const size = bytes(doc.size);
@@ -487,6 +490,9 @@ function MediaView({ doc, kind, name, fit, remote, onInfo }: { doc: Doc; kind: M
     setFailed(false);
     onInfo(size);
   }, [src]);
+  // A Studio project's video that plays here only as sound, or not at all, plays in the engine.
+  const check = useVideoCheck(src, engine && kind === "video" && !failed, () => setFailed(true));
+  if (failed && engine && kind !== "image") return <FilePlayer file={doc.path} failed={CANT[kind]} className="flex h-full min-h-0 flex-col" />;
   if (failed)
     return (
       <Note className="p-4">
@@ -515,7 +521,14 @@ function MediaView({ doc, kind, name, fit, remote, onInfo }: { doc: Doc; kind: M
   if (kind === "video")
     return (
       <div className="flex h-full items-center justify-center bg-surface p-4">
-        <video src={src} controls preload="metadata" onLoadedMetadata={loaded} onError={() => setFailed(true)} className="max-h-full max-w-full rounded-[3px] bg-black" />
+        <video
+          src={src}
+          controls
+          preload="metadata"
+          onLoadedMetadata={(e) => (loaded(e), check.onLoadedMetadata(e))}
+          onError={() => setFailed(true)}
+          className="max-h-full max-w-full rounded-[3px] bg-black"
+        />
       </div>
     );
   return (

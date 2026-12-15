@@ -11,6 +11,7 @@ pub mod edit;
 pub mod engine;
 pub mod fonts;
 pub mod panel;
+pub mod preview;
 mod host;
 pub mod render;
 pub mod media;

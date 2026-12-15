@@ -3811,6 +3811,8 @@ dependencies = [
  "cutlass-ogg",
  "cutlass-opus",
  "cutlass-pcm",
+ "cutlass-platform-apple",
+ "cutlass-platform-windows",
  "cutlass-playback",
  "cutlass-png",
  "cutlass-probe",

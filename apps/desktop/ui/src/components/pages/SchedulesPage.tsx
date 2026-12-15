@@ -324,7 +324,7 @@ function RoutineBody({ s }: { s: Schedule }) {
         )}
       </section>
       <aside aria-label="When it runs" className="flex flex-col gap-3 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
-        <Detail label="Runs">{describeWhen(s.when)}</Detail>
+        <Detail label="Repeats">{describeWhen(s.when)}</Detail>
         <Detail label="Next">{s.paused ? "Paused" : next || "Not set"}</Detail>
       </aside>
     </div>

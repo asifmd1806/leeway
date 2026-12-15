@@ -126,6 +126,11 @@ fn home() -> PathBuf {
     leeway_core::config::home()
 }
 
+/// Leeway's model folder, where voice input keeps its models beside the others.
+fn voice_models() -> PathBuf {
+    home().join("models")
+}
+
 /// The person's home folder, for plugin sources given as a relative path.
 /// The most one `artifacts part` gives: a player asks for a range at a time.
 const ARTIFACT_PART: u64 = 4 << 20;
@@ -1123,6 +1128,8 @@ impl Backend {
         s.save(&home()).map_err(err)?;
         leeway_log::set_keep_days(s.logs.keep_days);
         s.logs.apply_traces();
+        // Voice on downloads what it needs (in the background; the pane shows how it goes); off stops a download.
+        let _ = leeway_voice::apply(&voice_models(), &s.voice);
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
@@ -4478,6 +4485,24 @@ impl Backend {
                 let info = self.save_settings(a.settings, a.keys)?;
                 self.push_settings_everywhere();
                 out(info)
+            }
+            "voice_status" => out(leeway_voice::status(&voice_models(), &DesktopSettings::load(&home()).voice)),
+            // Download again after an error, with the settings as saved.
+            "voice_download" => {
+                let prefs = DesktopSettings::load(&home()).voice;
+                if !prefs.enabled {
+                    return Err("Voice is off".into());
+                }
+                leeway_voice::start(&voice_models(), &prefs)?;
+                out(leeway_voice::status(&voice_models(), &prefs))
+            }
+            "voice_delete" => {
+                let prefs = DesktopSettings::load(&home()).voice;
+                if prefs.enabled {
+                    return Err("Turn voice off before deleting its models".into());
+                }
+                leeway_voice::delete(&voice_models())?;
+                out(leeway_voice::status(&voice_models(), &prefs))
             }
             "use_key_store" => {
                 #[derive(Deserialize)]

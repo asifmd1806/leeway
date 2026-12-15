@@ -1,0 +1,17 @@
+[package]
+name = "leeway-voice"
+description = "Voice input for Leeway: the local speech models, their download, and (later) the engine that runs them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# Fetches each model file beside its final name, resumes from what came in, and checks its SHA-256.
+cutlass-download = { path = "../../vendor/cutlass/crates/download", features = ["http"] }
+# Free disk space before a download.
+fs4 = "0.13"
+
+[dev-dependencies]
+tempfile.workspace = true

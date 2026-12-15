@@ -1,5 +1,7 @@
-//! Forking a chat that runs on an SSH host: the fork is made on the host from the host's transcript, opens there, and
-//! lists and opens again as the host's chat. Nothing of it is kept on this computer.
+//! The actions on a reply in a chat that runs on an SSH host. Forking it: the fork is made on the host from the host's
+//! transcript, opens there, and lists and opens again as the host's chat; nothing of it is kept on this computer.
+//! Bookmarking it: the bookmark is kept here, lists with the chat's title from the host, opens the chat on the host,
+//! and waits for the host while it isn't connected.
 //!
 //! The host is this test program run again as a relay (`serve_as_fork_host`), with its own Leeway folder, so nothing
 //! needs SSH.
@@ -128,4 +130,21 @@ fn a_host_chat_forks_on_the_host() {
     assert!(said(&copy).contains(&"Second.".into()));
     assert_eq!(copy["forked_from"]["id"], sid.as_str());
     assert!(!here.join("sessions").exists(), "nothing kept on this computer");
+
+    // A bookmark of a reply in the host's chat is kept here, and lists with the chat's title and project from the host.
+    call("add_bookmark", json!({"session_id": sid, "turn": 1, "text": "Second.", "message": "two"})).unwrap();
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(here.join("bookmarks.json")).unwrap()).unwrap();
+    assert_eq!(kept["bookmarks"][0]["host"], "testbox", "{kept}");
+    let list = call("list_bookmarks", json!({})).unwrap();
+    assert_eq!(list[0]["exists"], true, "{list}");
+    assert_eq!(list[0]["title"], "one");
+    assert_eq!(list[0]["project"], shop["id"]);
+    // Opening it opens the chat on the host.
+    let opened = call("resume_session", json!({"id": sid})).unwrap();
+    assert!(said(&opened).contains(&"Second.".into()));
+
+    // While the host is away, the bookmark waits for it rather than reading as a removed chat.
+    backend.remote_hosts().stop("testbox");
+    let list = call("list_bookmarks", json!({})).unwrap();
+    assert_eq!((list[0]["exists"].as_bool(), list[0]["waiting_for"].as_str()), (Some(false), Some("testbox")), "{list}");
 }

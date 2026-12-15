@@ -24,6 +24,9 @@ pub struct Bookmark {
     #[serde(default)]
     pub message: String,
     pub created: f64,
+    /// The SSH host the session runs on, for a chat kept there; none for a chat on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
     /// Keys written by a newer Leeway, kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -87,6 +90,7 @@ impl Bookmarks {
             text,
             message: message.trim().chars().take(300).collect(),
             created: leeway_core::util::now(),
+            host: None,
             extra: Map::new(),
         };
         self.bookmarks.push(b.clone());

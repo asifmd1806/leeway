@@ -1,82 +1,106 @@
 # Leeway
 
-An agent harness, in Rust, that leaves the decisions to the model.
+**One app for doing real work with AI agents: code, research, security testing and video, on your own computer or
+your own servers, with any model.**
 
-Leeway gives a model one tool (`bash`), a short prompt that describes its situation instead of prescribing a
-workflow, and a transcript it is allowed to edit. After every turn it adds one status line with the turn count,
-context size, tokens and cost, so the model can see what it is spending. By default there is no automatic
-compaction: when the context gets long, the model decides what to drop by editing its own transcript. Compaction is
-there if you turn it on.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/leeway-dev-dark.png">
+  <img alt="Leeway's desktop app: a chat in a Dev project, with the agent's changes open as a diff in the side panel" src="docs/images/leeway-dev-light.png">
+</picture>
 
-Everything else is an extension point. Tools, providers, hooks, skill sources, context managers, environments and
-evaluators are Rust traits, and a plugin can register any of them. Plugin folders and MCP servers add tools at run
-time, with no rebuild, and plugins made for Claude Code, Codex and OpenCode install from their marketplaces.
+## Why Leeway
 
-- **Terminal:** `leeway`, a full-screen view with streaming replies, or headless (`-p`) with JSON output for scripts.
-- **Desktop and web apps:** a Tauri window, or the same window in your browser with `leeway serve`.
-- **Editors:** `leeway acp` speaks the Agent Client Protocol.
-- **Providers:** OpenAI Responses, any Chat Completions API (OpenRouter, Ollama and others), Anthropic Messages,
-  Amazon Bedrock, Google Vertex AI and Azure OpenAI, signed in with your cloud account, and your ChatGPT plan through
-  `leeway login`.
-- **Undo:** take back a message and the file changes the agent made after it.
-- **Sessions on disk:** every session is a plain directory you can read, edit and resume.
+Agent tools today are each built for one job, tied to one company's models, and keep your work on their servers.
+Moving from a coding agent to a research chat to a video editor means three tools, three bills and three places your
+work lives.
+
+Leeway is one workspace for all of it:
+
+- **Any model.** OpenAI, Anthropic, Amazon Bedrock, Google Vertex AI, Azure OpenAI, OpenRouter, a local model through
+  Ollama, or your ChatGPT plan. Pick a different model per job.
+- **Your machines.** Sessions are plain folders on your disk. A project can live on another computer over SSH, such as
+  a GPU box or a build server, and its chats keep running there when your laptop disconnects.
+- **The model does the work.** Leeway stays out of the way: a small core, a short prompt, a transcript the model can
+  edit, and a running count of what each turn costs.
+- **Built to be extended.** Add tools with MCP servers or plugin folders, install plugins made for Claude Code, Codex
+  and OpenCode, or write your own in Rust.
+
+## Who it's for
+
+- **Engineers** who want an agent working in their repositories and on their own servers.
+- **Researchers** who find, read and write papers and run experiments.
+- **Security testers** on authorised engagements, who need the agent kept inside the agreed scope.
+- **Creators** who edit video and want an agent to do the cutting, subtitles and voice-over.
+- **Builders** who would rather extend a harness than write one from scratch.
+
+## What you can do
+
+Each project picks a **workbench**, a setup for one kind of work with its own panels beside the chat:
+
+- **Dev:** the agent works in your repository; you review its changes as a diff and comment on lines.
+- **Research:** search and read papers (with alphaXiv), track experiments, and write LaTeX papers.
+- **Security:** set the targets and rules of engagement, record findings, write reports, and look up known
+  vulnerabilities. Tool calls aimed outside the scope are stopped.
+- **Studio:** edit video with the agent, on a timeline, with speech, voice, image and video from the providers you
+  choose.
+
+In every project:
+
+- **Threads and subagents:** hand work to background sessions that report back while you keep talking.
+- **Bots:** a project with one ongoing job, its own memory and routines, on this computer or a server.
+- **Schedules:** sessions that run on their own, every morning or every hour.
+- **Browser:** the agent and you share a Chrome tab, live in the side panel.
+- **Artifacts:** screenshots, recordings, reports and pages the agent made, kept with the chat.
+- **Safety and cost:** undo any message and its file changes, approve risky tool calls, turn on a sandbox, and cap
+  what a session may spend.
+
+Run it the way you like: the **desktop app** (Linux, macOS, Windows), the same app in your **browser** with
+`leeway serve`, the **terminal** with `leeway` (or headless with `leeway -p` for scripts), or inside your **editor**
+through the Agent Client Protocol.
 
 ## Quick start
 
-Requires Rust 1.87 or newer, and `bash` on the machine that runs the agent.
+You need Rust 1.87 or newer and Node.js 22 or newer.
 
 ```sh
-cargo build --release                  # binary: target/release/leeway
+git clone https://github.com/asifmd1806/leeway.git && cd leeway
+(cd apps/desktop/ui && npm ci && npm run build)   # the app's window
+cargo build --release -p leeway-desktop           # the desktop app: target/release/leeway-desktop
+cargo build --release                             # the terminal and web app: target/release/leeway
+```
+
+Open the desktop app and add a provider in Settings, or from a terminal:
+
+```sh
 export OPENAI_API_KEY=...
-target/release/leeway                  # interactive
-target/release/leeway -p "Find the slowest test in this repo and explain why"   # headless
+target/release/leeway                  # a chat in this folder
+target/release/leeway serve            # the app in your browser
 ```
 
-To use Claude instead, set `ANTHROPIC_API_KEY` and add `--provider anthropic`. To use your ChatGPT plan, run
-`leeway login` and add `--provider chatgpt`. `leeway serve` opens the web app; the desktop app is built on its own:
-see [Desktop and web apps](docs/desktop.md).
+The desktop app needs your system's webview first: see [Desktop and web apps](docs/desktop.md#build-and-run). For
+Claude, a ChatGPT plan or a cloud account, see [Getting started](docs/getting-started.md).
 
-## Documentation
+## Where it stands
 
-| Page | What it covers |
-|------|----------------|
-| [Getting started](docs/getting-started.md) | Install, build, first run, resuming a session |
-| [CLI reference](docs/cli.md) | Every flag and subcommand, interactive commands, JSON output, exit codes |
-| [Providers](docs/providers.md) | Built-in providers and services, your own providers, model lists, API keys, ChatGPT and cloud sign-in |
-| [Subagents](docs/subagents.md) | Handing jobs to a fresh session on a fast, standard or deep thinking model |
-| [Configuration](docs/configuration.md) | `config.json` keys, MCP servers, compaction, the shell environment, hooks, skills |
-| [Sessions](docs/sessions.md) | What a session directory holds, the editable transcript, undo, logs and results |
-| [Desktop and web apps](docs/desktop.md) | The Tauri app on Linux, macOS and Windows, `leeway serve`, settings and keys |
-| [Plugins from other harnesses](docs/plugins.md) | Marketplaces, and Claude Code, Codex, OpenCode and Agent Plugins plugins |
-| [Extending](docs/extending.md) | Plugin folders, MCP servers, and every extension trait, with examples |
-| [Architecture](docs/architecture.md) | Crates, the agent loop, the registry and how the parts fit |
-| [Development](docs/development.md) | Building, testing, and automatic builds and releases |
-| [Security](docs/security.md) | What Leeway does and does not protect against |
+Leeway is early and changing quickly. Linux is where it is tested most; macOS and Windows build, and some parts (the
+macOS sandbox, Studio) have had less use there. There are no prebuilt downloads yet, so build it from source.
 
-## Repository layout
+Next up:
 
-```
-crates/leeway-core        the agent loop, sessions, config, undo, plugin folders and every extension trait
-crates/leeway-providers   OpenAI, Anthropic, ChatGPT sign-in, Bedrock, Vertex AI and Azure OpenAI
-crates/leeway-mcp         the MCP client
-crates/leeway-market      plugin marketplaces, and Claude Code, Codex and OpenCode plugins
-crates/leeway-workbench   the workbench interface: the trait each workbench implements, its views, installing
-crates/leeway-workbench-shared  views workbenches share, such as the Files view's backend
-workbenches/dev, research, studio  the workbenches that ship with Leeway, each a crate
-crates/leeway-studio      the Studio workbench's video engine, over Cutlass's code
-vendor/cutlass            Cutlass's video engine crates (MIT OR Apache-2.0), in a workspace of their own
-crates/leeway-app         the backend of the desktop and web apps, and the local web server
-crates/leeway-cli         the `leeway` binary
-plugins/                  leeway-plugin-example, which uses every extension point
-apps/desktop              the Tauri desktop app (leeway-desktop)
-docs/                     the documentation above
-```
+- Studio: playing footage the window can't (ProRes, MKV), and clip pictures and sound waves on the timeline.
+- The file tree, editor and change review for projects on SSH hosts.
+- A catalogue to install workbenches from, and more views for workbenches to use.
+- More vulnerability sources for the Security workbench.
 
-## Security
+## Learn more
 
-There is no sandbox. Commands run with your user's permissions in the working directory. Run Leeway in a container
-or VM when the task or the repository is not trusted. See [Security](docs/security.md).
+- [Documentation](docs/README.md): every page, for people using Leeway and for people building on it.
+- [Getting started](docs/getting-started.md), [Desktop and web apps](docs/desktop.md), [Workbenches](docs/workbenches.md),
+  [Providers](docs/providers.md).
+- [Architecture](docs/architecture.md): how it's designed, and the crates in this repository.
+- [Security](docs/security.md): what Leeway does and does not protect against. Run it in a container or VM when the
+  task or the repository is not trusted.
 
 ## License
 
-MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for attribution.
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

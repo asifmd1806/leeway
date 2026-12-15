@@ -685,6 +685,8 @@ export interface Bookmark {
   project?: string | null;
   created: number;
   exists: boolean;
+  // A chat on an SSH host that isn't connected: the host.
+  waiting_for?: string | null;
 }
 
 export interface HookStats {

@@ -121,6 +121,6 @@ fn a_studio_project_works_on_its_host() {
             .unwrap_or(false)
     });
     let theirs = backend.call("workbench_settings", json!({"action": "list", "args": {"workbench": "studio", "host": "testbox"}})).unwrap();
-    assert!(theirs["studio"]["models"].as_array().is_some_and(|m| !m.is_empty()), "the host lists its own models");
+    assert!(theirs["studio"]["media"]["kinds"].as_array().is_some_and(|k| !k.is_empty()), "the host lists its own media settings: {theirs}");
     assert!(backend.call("workbench_settings", json!({"action": "choose", "args": {"workbench": "studio", "host": "testbox", "key": "render_on", "value": other}})).is_err());
 }

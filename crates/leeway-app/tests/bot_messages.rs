@@ -25,6 +25,13 @@ impl Provider for Router {
     }
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
         if req.system.contains("another of the person's bots, Atlas, asked for") {
+            // Answer only once Atlas has said "I asked Scout." (its fourth call). Answering sooner, which a slow or
+            // one-core machine can do, lets the report reach Atlas inside that same turn, so the turn that answers
+            // with "Scout says…" never comes and the script falls out of step.
+            let end = Instant::now() + Duration::from_secs(20);
+            while self.atlas.requests().len() < 4 && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             self.asked.complete(req)
         } else if req.system.contains("# You are Atlas") {
             self.atlas_systems.lock().unwrap().push(req.system.to_string());

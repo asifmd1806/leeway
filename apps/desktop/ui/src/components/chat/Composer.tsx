@@ -1,17 +1,21 @@
 import { ArrowUp, AtSign, ChevronDown, Laptop, Plus, Server, Square, SquareSlash } from "lucide-react";
 import { asPerm, PERMS, permName, permOf, SCHEDULE_PERMS, type Perm } from "@/lib/permissions";
 import { DropdownMenu } from "radix-ui";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { MenuContent, MenuHeading, MenuItem, MenuSep } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
+import { mdLines, onEnter, onTab, wrap, type Edit } from "@/lib/mdinput";
 import type { ModelChoice } from "@/lib/types";
 import { interrupt, openSettings, pickModel, send, setDraft, setPermission, takeSuggestion, useApp } from "@/store/app";
 import { SuggestList, useSuggest, type Suggest } from "./Suggest";
 
 // The message box: one bar with the plus menu, the message and Send (or Stop while a turn runs). Enter sends,
-// Shift+Enter starts a new line, Tab takes a suggested message. `/` at the start lists commands and skills, `@` lists
+// Shift+Enter starts a new line, Ctrl/Cmd+Enter always sends, Tab takes a suggested message. The message is Markdown
+// typed as plain text (lib/mdinput.ts): its markers are drawn lighter under the see-through textarea, Enter carries a
+// list or quote on (an empty item ends it) and adds lines in a ``` block, Tab and Shift+Tab move list items, and
+// Ctrl/Cmd+B, I and K make the selection bold, italic or a link (with nothing selected, B and K stay the window's keys). `/` at the start lists commands and skills, `@` lists
 // the session's files (see Suggest); the plus menu starts either. Under the bar: the computer the session runs on on
 // the left, its model and permission mode on the right. Undo and Compact are the /undo and /compact commands (and in
 // the Ctrl+K palette).
@@ -69,38 +73,60 @@ export function Composer({ side }: { side?: SideBox } = {}) {
           }}
         >
           <PlusMenu menu={menu} box={ref} off={off} draft={draft} />
-          <textarea
-            ref={ref}
-            rows={1}
-            aria-label="Message"
-            disabled={off}
-            value={draft}
-            placeholder={suggestion ? `${suggestion}   (Tab to use)` : "Message the agent"}
-            role="combobox"
-            aria-expanded={menu.open && menu.rows.length > 0}
-            aria-controls={menu.open ? "composer-suggest" : undefined}
-            aria-activedescendant={menu.open && menu.rows.length ? `composer-suggest-${menu.active}` : undefined}
-            aria-autocomplete="list"
-            className={cn(
-              "max-h-[40vh] min-h-8 flex-1 resize-none self-center overflow-y-auto border-0 bg-transparent px-0.5 py-[5px] font-chat text-chat leading-[1.55] outline-none disabled:cursor-not-allowed",
-              suggestion && "suggesting",
-            )}
-            onChange={(e) => {
-              put(e.target.value);
-              menu.onCaret(e.target.selectionStart ?? e.target.value.length);
-            }}
-            onSelect={(e) => menu.onCaret(e.currentTarget.selectionStart ?? 0)}
-            onBlur={() => menu.onCaret(-1)}
-            onKeyDown={(e) => {
-              if (menu.onKey(e)) return;
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                go();
-              } else if (e.key === "Tab" && !e.shiftKey && !side && takeSuggestion()) {
-                e.preventDefault();
-              }
-            }}
-          />
+          <div className="relative flex min-w-0 flex-1 self-center">
+            <Backdrop text={draft} box={ref} />
+            <textarea
+              ref={ref}
+              rows={1}
+              aria-label="Message"
+              disabled={off}
+              value={draft}
+              placeholder={suggestion ? `${suggestion}   (Tab to use)` : "Message the agent"}
+              role="combobox"
+              aria-expanded={menu.open && menu.rows.length > 0}
+              aria-controls={menu.open ? "composer-suggest" : undefined}
+              aria-activedescendant={menu.open && menu.rows.length ? `composer-suggest-${menu.active}` : undefined}
+              aria-autocomplete="list"
+              className={cn(
+                "md-input relative max-h-[40vh] min-h-8 w-full resize-none overflow-y-auto border-0 bg-transparent px-0.5 py-[5px] font-chat text-chat leading-[1.55] outline-none disabled:cursor-not-allowed",
+                suggestion && "suggesting",
+              )}
+              onChange={(e) => {
+                put(e.target.value);
+                menu.onCaret(e.target.selectionStart ?? e.target.value.length);
+              }}
+              onSelect={(e) => menu.onCaret(e.currentTarget.selectionStart ?? 0)}
+              onBlur={() => menu.onCaret(-1)}
+              onScroll={(e) => syncScroll(e.currentTarget)}
+              onKeyDown={(e) => {
+                if (menu.onKey(e)) return;
+                const t = e.currentTarget;
+                const mod = e.ctrlKey || e.metaKey;
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  const edit = mod ? null : onEnter(t.value, t.selectionStart, t.selectionEnd);
+                  if (edit) apply(t, edit);
+                  else go();
+                } else if (e.key === "Tab" && !mod && !e.altKey) {
+                  const edit = onTab(t.value, t.selectionStart, t.selectionEnd, e.shiftKey);
+                  if (edit) {
+                    e.preventDefault();
+                    apply(t, edit);
+                  } else if (!e.shiftKey && !side && takeSuggestion()) e.preventDefault();
+                } else if (mod && !e.shiftKey && !e.altKey) {
+                  const kind = WRAP_KEYS[e.key.toLowerCase()];
+                  const edit = kind ? wrap(t.value, t.selectionStart, t.selectionEnd, kind) : null;
+                  if (edit) {
+                    // Kept from the window, whose Ctrl/Cmd+B and K would act on the same press.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    apply(t, edit);
+                  }
+                }
+              }}
+            />
+          </div>
           {busy ? (
             <Tip label="Stop this turn">
               <Button size="round" aria-label="Stop" onClick={() => (side ? side.stop() : void interrupt())}>
@@ -128,6 +154,58 @@ export function Composer({ side }: { side?: SideBox } = {}) {
     </footer>
   );
 }
+
+const WRAP_KEYS: Record<string, "bold" | "italic" | "link" | undefined> = { b: "bold", i: "italic", k: "link" };
+
+// Makes a key's edit through the browser's own editing, so Undo takes it back like typing.
+function apply(t: HTMLTextAreaElement, edit: Edit) {
+  t.setSelectionRange(edit.from, edit.to);
+  const ok = edit.insert
+    ? document.execCommand?.("insertText", false, edit.insert)
+    : edit.from === edit.to || document.execCommand?.("delete");
+  if (!ok) {
+    t.setRangeText(edit.insert, edit.from, edit.to, "end");
+    t.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (edit.select) t.setSelectionRange(edit.select[0], edit.select[1]);
+}
+
+// Keeps the drawn copy under the textarea scrolled with it.
+function syncScroll(t: HTMLTextAreaElement) {
+  const under = t.previousElementSibling;
+  if (under instanceof HTMLElement) under.scrollTop = t.scrollTop;
+}
+
+// The message drawn under the see-through textarea, with its Markdown shown (lib/mdinput.ts). It has the textarea's
+// box, font and wrapping, so each letter sits under the one typed.
+const Backdrop = memo(function Backdrop({ text, box }: { text: string; box: React.RefObject<HTMLTextAreaElement | null> }) {
+  const lines = useMemo(() => mdLines(text), [text]);
+  useLayoutEffect(() => {
+    if (box.current) syncScroll(box.current);
+  }, [text, box]);
+  return (
+    <div
+      aria-hidden
+      className="md-backdrop pointer-events-none absolute inset-0 overflow-y-auto whitespace-pre-wrap px-0.5 py-[5px] font-chat text-chat leading-[1.55] [overflow-wrap:break-word]"
+    >
+      {lines.map((toks, i) => (
+        <span key={i}>
+          {i > 0 && "\n"}
+          {toks.map(([t, cls], j) =>
+            cls ? (
+              <span key={j} className={cls.split(" ").map((c) => `md-${c}`).join(" ")}>
+                {t}
+              </span>
+            ) : (
+              t
+            ),
+          )}
+        </span>
+      ))}
+      {text.endsWith("\n") ? " " : null}
+    </div>
+  );
+});
 
 // The plus at the start of the bar: add a file (starts an `@`) or pick a command or skill (starts a `/`).
 function PlusMenu({ menu, box, off, draft }: { menu: Suggest; box: React.RefObject<HTMLTextAreaElement | null>; off: boolean; draft: string }) {

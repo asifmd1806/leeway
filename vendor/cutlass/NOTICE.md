@@ -14,7 +14,9 @@ Leeway's Studio workbench uses it as its video engine through `crates/leeway-stu
 The engine crates under `crates/`, as they were at that commit: the timeline model and undo stack, drawing and
 effects, every codec and container, sound, export, and the on-device models. One change: in `crates/editor`, the
 pen's free drawing is named "hand-drawn" (`hand_drawn`, `HAND_DRAWN_TOLERANCE`), to keep one word out of Leeway's
-code.
+code. And in `crates/color/src/convert.rs`, a picture's conversion to the working space runs in bands of rows on
+several threads, and 8-bit Y'CbCr with no colour change goes through lookup tables of the same sums; the pixels are
+the same either way (its tests check that), only quicker, so Studio plays on the CPU in time.
 
 Left out: Cutlass's desktop, iOS and Android apps, `agent-cloud`, `content` (downloads from Cutlass's own server),
 `ffi`, `ffi-bindings`, `icons`, `update`, and its tools, benches, fuzz targets and docs. `Cargo.toml` here is a new

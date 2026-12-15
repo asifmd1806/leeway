@@ -280,8 +280,8 @@ pub(crate) fn frame(frames: &mut cutlass_playback::FrameCache, session: &cutlass
     let mut device = cutlass_renderer_software::SoftwareDevice::new();
     frames.set_patient(true);
     let root = Some(state.root.as_path());
-    let rgba = match &state.renderer {
-        // Effect clips need the GPU (or the CPU device standing in for it): draw the layers there, already small.
+    let rgba = match state.renderer_for(&cutlass_model::TimeRange::new(time.0, 1)) {
+        // The GPU, or on the CPU a software GPU for a frame with effect clips: draw the layers there, already small.
         Some(renderer) => {
             let layers = frames.layers(session, &mut device, time, &state.readers, root, &*state.face).map_err(|e| e.to_string())?;
             let small = renderer.canvas(w, h).map_err(|e| e.to_string())?;
@@ -293,8 +293,7 @@ pub(crate) fn frame(frames: &mut cutlass_playback::FrameCache, session: &cutlass
             if (full.width, full.height) == (w, h) {
                 full.rgba
             } else {
-                let picture = image::RgbaImage::from_raw(full.width, full.height, full.rgba).ok_or("the frame is not its size")?;
-                image::imageops::resize(&picture, w, h, image::imageops::FilterType::Triangle).into_raw()
+                shrink(&full.rgba, full.width, full.height, w, h).ok_or("the frame is not its size")?
             }
         }
     };
@@ -377,4 +376,60 @@ fn thumb_jpeg(t: &cutlass_playback::Thumb, rows: u32) -> Option<String> {
     };
     let jpeg = cutlass_export::picture_jpeg(&small).ok()?;
     Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
+}
+
+/// `rgba`, `width` by `height`, made `w` by `h` (no larger) by averaging the pixels each new one covers: as sharp as a
+/// smooth filter for a picture made smaller, and quick enough to play on the CPU.
+fn shrink(rgba: &[u8], width: u32, height: u32, w: u32, h: u32) -> Option<Vec<u8>> {
+    let (sw, sh, w, h) = (width as usize, height as usize, w.clamp(1, width) as usize, h.clamp(1, height) as usize);
+    if rgba.len() != sw * sh * 4 {
+        return None;
+    }
+    // Where each new column starts and ends in the old picture.
+    let cols: Vec<(usize, usize)> = (0..w).map(|x| (x * sw / w, ((x + 1) * sw / w).max(x * sw / w + 1))).collect();
+    let mut out = vec![0u8; w * h * 4];
+    let mut sums = vec![0u32; w * 4];
+    for (y, row) in out.chunks_exact_mut(w * 4).enumerate() {
+        let (y0, y1) = (y * sh / h, ((y + 1) * sh / h).max(y * sh / h + 1));
+        sums.fill(0);
+        for line in rgba[y0 * sw * 4..y1 * sw * 4].chunks_exact(sw * 4) {
+            for (x, &(x0, x1)) in cols.iter().enumerate() {
+                let sum = &mut sums[x * 4..x * 4 + 4];
+                for px in line[x0 * 4..x1 * 4].chunks_exact(4) {
+                    for c in 0..4 {
+                        sum[c] += u32::from(px[c]);
+                    }
+                }
+            }
+        }
+        for (x, &(x0, x1)) in cols.iter().enumerate() {
+            let n = ((x1 - x0) * (y1 - y0)) as u32;
+            for c in 0..4 {
+                row[x * 4 + c] = ((sums[x * 4 + c] + n / 2) / n) as u8;
+            }
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod shrink_tests {
+    use super::shrink;
+
+    #[test]
+    fn averages_the_pixels_each_new_one_covers() {
+        // 4x2 → 2x1: each new pixel is the average of a 2x2 square.
+        let rgba: Vec<u8> = [[0, 0, 0, 255], [100, 50, 10, 255], [200, 200, 200, 255], [255, 255, 255, 255], [10, 10, 10, 255], [30, 30, 30, 255], [0, 0, 0, 0], [5, 5, 5, 5]].concat();
+        let small = shrink(&rgba, 4, 2, 2, 1).unwrap();
+        assert_eq!(small, vec![35, 23, 13, 255, 115, 115, 115, 129]);
+    }
+
+    #[test]
+    fn keeps_a_flat_colour_and_odd_sizes() {
+        let rgba = [7u8, 80, 160, 255].repeat(1920 * 1080);
+        let small = shrink(&rgba, 1920, 1080, 641, 361).unwrap();
+        assert_eq!(small.len(), 641 * 361 * 4);
+        assert!(small.chunks_exact(4).all(|p| p == [7, 80, 160, 255]));
+        assert!(shrink(&rgba[4..], 1920, 1080, 640, 360).is_none());
+    }
 }

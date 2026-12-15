@@ -13,6 +13,7 @@ import { useApp } from "@/store/app";
 import { download, loadExports, useProjectHost, useStudio, type ExportRow } from "@/store/studio";
 import { openMediaTab } from "@/store/workbench";
 import { Item } from "./EditView";
+import { FilePlayer, useVideoCheck } from "./play";
 import { Thumb } from "./MediaView";
 
 // How often the list is read again while it shows, so a running export's progress moves.
@@ -100,6 +101,12 @@ function details(e: ExportRow) {
 function Player({ row }: { row: ExportRow }) {
   const project = useApp((s) => s.projectId) || "";
   const src = projectMediaUrl(project, row.path, String(row.modified ?? ""));
+  // A movie the web view can't play is played in Studio's engine.
+  const [engine, setEngine] = useState(false);
+  useEffect(() => setEngine(false), [src]);
+  const check = useVideoCheck(src, row.kind === "video" && !engine, () => setEngine(true));
+  if (engine && row.kind === "video")
+    return <FilePlayer file={row.path} failed="This file can't be shown here." className="flex h-[45vh] shrink-0 flex-col border-b border-border" />;
   return (
     <div className="flex shrink-0 justify-center border-b border-border bg-black">
       {row.kind === "picture" ? (
@@ -107,7 +114,7 @@ function Player({ row }: { row: ExportRow }) {
       ) : row.kind === "sound" ? (
         <audio key={src} src={src} controls className="m-3 w-full" />
       ) : row.kind === "video" ? (
-        <video key={src} src={src} controls preload="metadata" className="max-h-[45vh] max-w-full" />
+        <video key={src} src={src} controls preload="metadata" {...check} className="max-h-[45vh] max-w-full" />
       ) : (
         <Empty className="p-4">This file can't be shown here.</Empty>
       )}

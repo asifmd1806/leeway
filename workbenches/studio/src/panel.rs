@@ -25,6 +25,9 @@ use std::path::{Path, PathBuf};
 /// - `exports`: the files in `exports/`, the newest first, with the edit each came from and a movie being written
 ///   with how far along it is: `{exports: [{path, name, size, modified, kind, width, height, duration, edit, lufs,
 ///   running}]}`.
+///
+/// `state`, `frame` and `sound` take `file` (a media file in the project, absolute or under its folder) in place of
+/// `edit`, to play a file the web view can't (see [`leeway_studio::preview`]).
 pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, String> {
     if action == "media" {
         let edit = leeway_studio::edit::find(project, args.get("edit").and_then(Value::as_str)).ok();
@@ -40,8 +43,11 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
             .collect();
         return Ok(json!({"edits": edits}));
     }
-    let asked = args.get("edit").and_then(Value::as_str);
-    let edit = leeway_studio::edit::find(project, asked).map_err(|e| format!("{e:#}"))?;
+    let options = leeway_studio::Options { render: crate::render_on(), replace: None, settings: leeway_workbench::settings_path("studio-cutlass") };
+    let edit = match args.get("file").and_then(Value::as_str) {
+        Some(file) if action != "change" => leeway_studio::preview::edit_for(&in_project(project, file)?, &options).map_err(|e| format!("{e:#}"))?,
+        _ => leeway_studio::edit::find(project, args.get("edit").and_then(Value::as_str)).map_err(|e| format!("{e:#}"))?,
+    };
     let int = |key: &str| args.get(key).and_then(Value::as_i64).ok_or_else(|| format!("{action} needs {key}"));
     let ask = match action {
         "state" => Ask::State,
@@ -60,7 +66,6 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
         },
         other => return Err(format!("unknown studio action {other:?}")),
     };
-    let options = leeway_studio::Options { render: crate::render_on(), replace: None, settings: leeway_workbench::settings_path("studio-cutlass") };
     let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(match leeway_studio::panel_ask(&edit, ask, options)? {
         Reply::State(state) => state,
@@ -69,6 +74,17 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
         Reply::Looks(looks) => looks,
         Reply::Mix(_) => return Err("the panel doesn't take the edit's mix".into()),
     })
+}
+
+/// `file` (absolute, or under `project`) when it is a file in the project's folder, links followed.
+fn in_project(project: &Path, file: &str) -> Result<PathBuf, String> {
+    let want = Path::new(file);
+    let full = if want.is_absolute() { want.to_path_buf() } else { project.join(want) };
+    let (Ok(full), Ok(root)) = (full.canonicalize(), project.canonicalize()) else { return Err("the file isn't there".into()) };
+    if !full.starts_with(&root) || !full.is_file() {
+        return Err("that file isn't in the project's folder".into());
+    }
+    Ok(full)
 }
 
 /// Folders the media list doesn't look in.
@@ -220,4 +236,24 @@ fn exports(project: &Path) -> Vec<Value> {
     // Running first, then the newest.
     rows.sort_by_key(|r| (r["running"].is_null(), std::cmp::Reverse(r["modified"].as_u64().unwrap_or(u64::MAX))));
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_played_file_stays_in_the_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("p");
+        std::fs::create_dir_all(project.join("footage")).unwrap();
+        std::fs::write(project.join("footage/a.mkv"), b"").unwrap();
+        std::fs::write(tmp.path().join("b.mkv"), b"").unwrap();
+        assert_eq!(in_project(&project, "footage/a.mkv").unwrap(), project.join("footage/a.mkv").canonicalize().unwrap());
+        assert!(in_project(&project, "../b.mkv").is_err());
+        assert!(in_project(&project, &tmp.path().join("b.mkv").to_string_lossy()).is_err());
+        assert!(in_project(&project, "footage").is_err());
+        let err = answer(&project, "frame", &json!({"file": "../b.mkv", "time": 0})).unwrap_err();
+        assert!(err.contains("isn't in the project"), "{err}");
+    }
 }

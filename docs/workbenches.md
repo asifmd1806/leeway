@@ -795,8 +795,18 @@ puts the picked file at the end of its lane in that edit, as one undoable step; 
 **The Exports panel** lists the files in `exports/`, the newest first, with the edit each came from and the mix's
 loudness. An export being written shows how far along it is. The picked file plays at the top.
 
-Effects are drawn with the GPU. **Settings > Studio > Render on** picks **Automatic** (the GPU, or the CPU when there
-is none), **GPU** or **CPU**.
+**Settings > Studio > Render on** picks where the Edit panel's playback, the agent's looks and exports are drawn:
+
+- **GPU**: a graphics card draws every frame, effect clips included, and on a Mac or Windows the system's own codecs
+  (VideoToolbox, Media Foundation) read and write movies where they can, Cutlass's codecs the rest. With no graphics
+  card, the CPU draws and each picture says so.
+- **CPU**: Cutlass's software renderer draws on the processor, spread over its cores, with Cutlass's own codecs. Effect
+  clips are GPU shaders: a frame with one draws it on a software GPU (Mesa's llvmpipe or lavapipe on Linux, WARP on
+  Windows) when one is installed, and leaves it out, saying so, when none is.
+- **Automatic** (the default): the GPU when there is one, else the CPU.
+
+A video or recording the app's web view can't play (ProRes, MKV and the like) plays in the Files view and the Exports
+panel through the engine instead, the same way an edit plays, with its sound.
 
 **Media providers.** Studio makes media through providers' APIs. **Settings > Studio > Providers** lists the providers
 you added, each with its API key, and **Add provider** adds one Leeway knows or a **Custom endpoint**: a name, the API
@@ -850,7 +860,7 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 
 ## Not yet
 
-- Studio: playing footage the webview can't (ProRes, MKV) through the engine, codecs and frame rates in Media, clip
+- Studio: codecs and frame rates in Media, clip
   pictures and sound waves on the timeline.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.

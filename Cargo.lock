@@ -3617,7 +3617,6 @@ dependencies = [
  "leeway-log",
  "leeway-market",
  "leeway-mcp",
- "leeway-plugin-example",
  "leeway-providers",
  "leeway-secrets",
  "ratatui",
@@ -3648,7 +3647,6 @@ version = "0.1.0"
 dependencies = [
  "leeway-app",
  "leeway-core",
- "leeway-plugin-example",
  "serde",
  "serde_json",
  "tauri",
@@ -3715,16 +3713,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "ureq 2.12.1",
-]
-
-[[package]]
-name = "leeway-plugin-example"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "leeway-core",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]

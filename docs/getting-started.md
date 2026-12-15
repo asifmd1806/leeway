@@ -21,8 +21,7 @@ cargo build --release        # binary: target/release/leeway
 cargo test                   # unit and integration tests, no network needed
 ```
 
-A plain `cargo build` or `cargo test` builds the library, the providers, the MCP client, the app backend, the CLI and
-the example plugin. To put
+A plain `cargo build` or `cargo test` builds the library, the providers, the MCP client, the app backend and the CLI. To put
 `leeway` on your `PATH`, run `cargo install --path crates/leeway-cli`.
 
 ## First run

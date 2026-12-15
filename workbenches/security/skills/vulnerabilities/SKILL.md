@@ -4,8 +4,8 @@ description: What a vulnerability database entry needs to include, and how to us
 ---
 
 The vulnerability database lists known vulnerabilities and the public exploits that exist for them, by product and
-version or by CVE. It is filled from NVD, CISA's known exploited list and ExploitDB's index, and from entries people
-add. Every security project shares it. It holds pointers to public sources, never exploit code or payloads, and it
+version or by CVE. It is filled from NVD, GitHub's reviewed advisories, CISA's known exploited list and ExploitDB's
+index, and from entries people add. Every security project shares it. It holds pointers to public sources, never exploit code or payloads, and it
 runs nothing.
 
 Looking things up:
@@ -22,7 +22,7 @@ Looking things up:
 An entry (`vuln_add`, `vuln_update`) needs to include:
 
 1. The product, the affected version range, and the fixed version.
-2. The vulnerability's identifier: the CVE where there is one.
+2. The vulnerability's identifier: the CVE where there is one, and GitHub's GHSA id where GitHub has one.
 3. Its severity.
 4. Whether it's known to be exploited.
 5. Pointers to any public exploit (ExploitDB id, Metasploit module name) and the advisory links.

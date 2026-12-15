@@ -8,6 +8,7 @@
 //!   index.json          product (vendor:product) -> CVE ids, built from the NVD files
 //!   kev.json            CISA's Known Exploited Vulnerabilities list
 //!   exploitdb.json      ExploitDB's public index: exploit ids, titles and the CVEs they name
+//!   github/             GitHub's reviewed advisories, with the packages they affect (see [`github`])
 //!   mine/<id>.json      entries the person or the agent added, and their changes to NVD entries
 //!   status.json         when each source was last read, and how many entries it gave
 //! ```
@@ -25,12 +26,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+pub mod github;
+
 /// Who an app change is by.
 pub const YOU: &str = "you";
 /// The severities, worst first.
 pub const SEVERITIES: [&str; 5] = ["critical", "high", "medium", "low", "none"];
 /// The sources the database reads.
-pub const SOURCES: [&str; 3] = ["nvd", "kev", "exploitdb"];
+pub const SOURCES: [&str; 4] = ["nvd", "kev", "exploitdb", "github"];
 const MAX_SUMMARY: usize = 1000;
 const MAX_NOTES: usize = 4000;
 const MAX_REFS: usize = 8;
@@ -71,6 +74,10 @@ pub struct Affected {
     /// The fixed version, when it isn't the end of the range.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub fixed: String,
+    /// The package registry, for a package's range from GitHub's advisories ("npm", "pip", "maven"…); the vendor is
+    /// then the package's namespace, if it has one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ecosystem: String,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -116,8 +123,11 @@ impl Affected {
         }
     }
 
-    /// "jquery", or "apache http_server" with the vendor when it differs.
+    /// "jquery", or "apache http_server" with the vendor when it differs; a package as "lodash (npm)".
     pub fn name(&self) -> String {
+        if !self.ecosystem.is_empty() {
+            return format!("{} ({})", github::package_name(self), github::ecosystem_label(&self.ecosystem));
+        }
         if self.vendor.is_empty() || self.vendor == self.product {
             self.product.clone()
         } else {
@@ -246,6 +256,9 @@ pub struct Vuln {
     pub references: Vec<Link>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub exploits: Vec<Exploit>,
+    /// GitHub's advisories about it (GHSA ids); their pages are among the references.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ghsa: Vec<String>,
     /// Filled in from CISA's list when the entry is read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub known_exploited: Option<Kev>,
@@ -254,7 +267,7 @@ pub struct Vuln {
     /// When someone last checked the entry by hand (seconds since 1970), 0 never.
     #[serde(skip_serializing_if = "is_zero")]
     pub checked: f64,
-    /// Where it came from: "nvd", "exploitdb", "kev", or who added it ("you" or a chat).
+    /// Where it came from: "nvd", "exploitdb", "kev", "github", or who added it ("you" or a chat).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub source: String,
     /// Who last changed it by hand, when someone did.
@@ -366,6 +379,7 @@ impl Vuln {
         }
         fact("Fixed in", self.fixed().join(", "));
         fact("Published", self.published.clone());
+        fact("GitHub advisories", self.ghsa.join(", "));
         match &self.known_exploited {
             Some(k) => fact(
                 "Known exploited",
@@ -880,6 +894,9 @@ pub struct SourceStatus {
     pub count: usize,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub error: String,
+    /// Read only in part: the next update carries on.
+    #[serde(skip_serializing_if = "is_false")]
+    pub partial: bool,
 }
 
 /// The database's state.
@@ -993,25 +1010,46 @@ fn write_shard(home: &Path, year: i32, list: &mut [Vuln]) -> Result<(), String> 
     write_file(&shard_path(home, year), &bytes)
 }
 
-/// Product (`vendor:product`, lower case) to the CVE ids that affect it.
+/// Product (`vendor:product`, lower case) to the entry ids that affect it: NVD's CVEs, and GitHub's packages (the
+/// namespace as the vendor) to their CVEs or GHSA ids.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Index {
     pub products: BTreeMap<String, Vec<String>>,
+    /// How many CVEs NVD's copy holds.
+    pub nvd: usize,
 }
 
 fn build_index(home: &Path) -> Result<Index, String> {
     let mut ix = Index::default();
-    for y in shards(home) {
-        for v in read_shard(home, y, &|_| true) {
-            let mut seen = HashSet::new();
-            for a in &v.affected {
-                let k = a.key();
-                if seen.insert(k.clone()) {
-                    ix.products.entry(k).or_default().push(v.id.clone());
+    let add = |ix: &mut Index, v: &Vuln| {
+        let mut seen = HashSet::new();
+        for a in &v.affected {
+            let mut k = a.key();
+            // A package with no namespace joins NVD's product of the same name ("jquery" and "jquery:jquery").
+            if a.vendor.is_empty() {
+                let same = format!("{0}:{0}", a.product.to_lowercase());
+                if ix.products.contains_key(&same) {
+                    k = same;
                 }
             }
+            if seen.insert(k.clone()) {
+                ix.products.entry(k).or_default().push(v.id.clone());
+            }
         }
+    };
+    for y in shards(home) {
+        for v in read_shard(home, y, &|_| true) {
+            ix.nvd += usize::from(!v.affected.is_empty());
+            add(&mut ix, &v);
+        }
+    }
+    for v in github::all(home) {
+        add(&mut ix, &v);
+    }
+    for ids in ix.products.values_mut() {
+        ids.sort();
+        ids.dedup();
     }
     write_json(&dir(home).join("index.json"), &ix)?;
     Ok(ix)
@@ -1072,7 +1110,7 @@ fn mine(home: &Path) -> Vec<Vuln> {
 
 /// Whether an entry is the person's or a chat's own, rather than a feed's (or a change to one).
 fn own(v: &Vuln) -> bool {
-    !matches!(v.source.as_str(), "" | "nvd" | "kev" | "exploitdb")
+    !matches!(v.source.as_str(), "" | "nvd" | "kev" | "exploitdb" | github::NAME)
 }
 
 fn mine_one(home: &Path, id: &str) -> Option<Vuln> {
@@ -1119,8 +1157,23 @@ fn overlay(base: &mut Vuln, m: &Vuln) {
     }
 }
 
-/// Adds what CISA's list, ExploitDB's index and the hand-made changes say about each entry.
+/// The GitHub advisories kept under an entry's CVE, or its GHSA id, unless the entry came from GitHub itself.
+fn github_key(home: &Path, v: &Vuln) -> Option<String> {
+    if v.source == github::NAME {
+        None
+    } else if is_cve(&v.id) {
+        Some(v.id.clone())
+    } else if github::is_ghsa(&v.id) {
+        github::alias(home, &v.id)
+    } else {
+        None
+    }
+}
+
+/// Adds what GitHub's advisories, CISA's list, ExploitDB's index and the hand-made changes say about each entry.
 fn complete(home: &Path, list: &mut [Vuln]) {
+    let keys: Vec<String> = list.iter().filter_map(|v| github_key(home, v)).collect();
+    let gh = if keys.is_empty() { HashMap::new() } else { github::records(home, &keys) };
     let kev = kev(home);
     let edb = edb(home);
     let kev_by: HashMap<&str, &Kev> = kev.iter().map(|k| (k.cve.as_str(), k)).collect();
@@ -1135,6 +1188,11 @@ fn complete(home: &Path, list: &mut [Vuln]) {
     let mine = if list.len() == 1 { mine_one(home, &list[0].id).into_iter().collect() } else { mine(home) };
     let changes: HashMap<&str, &Vuln> = mine.iter().filter(|m| !own(m)).map(|m| (m.id.as_str(), m)).collect();
     for v in list.iter_mut() {
+        if let Some(recs) = github_key(home, v).and_then(|k| gh.get(&k)) {
+            for r in recs {
+                github::merge(v, r);
+            }
+        }
         if let Some(k) = kev_by.get(v.id.as_str()) {
             v.known_exploited = Some((*k).clone());
         }
@@ -1156,13 +1214,33 @@ pub fn is_empty(home: &Path) -> bool {
     !status(home).filled() && mine(home).is_empty()
 }
 
+/// An entry made from GitHub's advisories alone, when GitHub has it.
+fn github_entry(home: &Path, id: &str) -> Option<Vuln> {
+    let recs = github::records(home, &[id.to_string()]);
+    github::entry(id, recs.get(id)?)
+}
+
 /// One entry, with everything known about it.
 pub fn get(home: &Path, id: &str) -> Result<Vuln, String> {
     let id = id.trim();
-    let id = if id.to_ascii_uppercase().starts_with("CVE-") || id.to_ascii_uppercase().starts_with("EDB-") { id.to_ascii_uppercase() } else { id.to_string() };
+    let id = if id.to_ascii_uppercase().starts_with("CVE-") || id.to_ascii_uppercase().starts_with("EDB-") {
+        id.to_ascii_uppercase()
+    } else if github::is_ghsa(id) {
+        github::norm_id(id)
+    } else {
+        id.to_string()
+    };
     valid_id(&id)?;
+    // A GitHub advisory with a CVE is part of that CVE's entry.
+    if github::is_ghsa(&id) {
+        if let Some(to) = github::alias(home, &id).filter(|to| *to != id) {
+            return get(home, &to);
+        }
+    }
     let mut v = if is_cve(&id) {
-        read_shard(home, shard_of(&id), &|x| x == id).into_iter().next()
+        read_shard(home, shard_of(&id), &|x| x == id).into_iter().next().or_else(|| github_entry(home, &id))
+    } else if github::is_ghsa(&id) {
+        github_entry(home, &id)
     } else if let Some(n) = id.strip_prefix("EDB-") {
         edb(home).iter().find(|e| e.id == n).map(|e| Vuln { id: id.clone(), title: e.title.clone(), published: e.date.clone(), exploits: vec![e.exploit()], source: "exploitdb".into(), ..Default::default() })
     } else {
@@ -1254,7 +1332,7 @@ pub fn search(home: &Path, q: &Query) -> Found {
     let limit = if q.limit == 0 { 50 } else { q.limit.min(500) };
     let (text, mut version) = (q.query.trim().to_string(), q.version.trim().to_string());
     let upper = text.to_ascii_uppercase();
-    if is_cve(&upper) || (upper.starts_with("EDB-") && valid_id(&upper).is_ok()) || (!text.is_empty() && mine_one(home, &text).is_some()) {
+    if is_cve(&upper) || github::is_ghsa(&text) || (upper.starts_with("EDB-") && valid_id(&upper).is_ok()) || (!text.is_empty() && mine_one(home, &text).is_some()) {
         let entries: Vec<Vuln> = get(home, &text).into_iter().collect();
         return Found { total: entries.len(), entries, products: vec![] };
     }
@@ -1343,7 +1421,7 @@ pub fn search(home: &Path, q: &Query) -> Found {
     // The person's and the agent's own entries.
     let have: HashSet<String> = found.iter().map(|v| v.id.clone()).collect();
     for m in mine(home) {
-        if !own(&m) || have.contains(&m.id) {
+        if !own(&m) || have.contains(&m.id) || shadowed(home, &m) {
             continue;
         }
         let hit = if qw.is_empty() {
@@ -1371,6 +1449,11 @@ pub fn search(home: &Path, q: &Query) -> Found {
     Found { entries: found, total, products: keys.into_iter().collect() }
 }
 
+/// Whether an entry someone added under a GHSA id is GitHub's advisory now (shown under GitHub's entry instead).
+fn shadowed(home: &Path, m: &Vuln) -> bool {
+    github::is_ghsa(&m.id) && github::alias(home, &m.id).is_some()
+}
+
 /// The NVD entries with these ids, completed.
 fn load(home: &Path, ids: &[String]) -> Vec<Vuln> {
     let mut by_year: BTreeMap<i32, HashSet<&str>> = BTreeMap::new();
@@ -1387,7 +1470,18 @@ fn load(home: &Path, ids: &[String]) -> Vec<Vuln> {
             out.push(v);
         }
     }
-    // Ids NVD hasn't got (its copy not read yet, or too new): what CISA's list and ExploitDB say.
+    // Ids NVD hasn't got (its copy not read yet, too new, or not a CVE): GitHub's advisories, then what CISA's list
+    // and ExploitDB say.
+    let rest: Vec<String> = ids.iter().filter(|i| (is_cve(i) || github::is_ghsa(i)) && !got.contains(*i)).cloned().collect();
+    if !rest.is_empty() {
+        let recs = github::records(home, &rest);
+        for id in &rest {
+            if let Some(v) = recs.get(id).and_then(|r| github::entry(id, r)) {
+                got.insert(id.clone());
+                out.push(v);
+            }
+        }
+    }
     let missing: Vec<String> = ids.iter().filter(|i| is_cve(i) && !got.contains(*i)).cloned().collect();
     out.extend(stubs(home, &missing));
     complete(home, &mut out);
@@ -1687,10 +1781,12 @@ fn norm(s: &str) -> String {
     s.trim().trim_start_matches('@').to_lowercase().replace(['-', '.', ' '], "_")
 }
 
-/// The entries that affect each of these components (`(group, name, version)`, as an SBOM lists them). A component
-/// matches a product of the same name; when several vendors have a product of that name, only one whose vendor
-/// the group names. A component with no version matches nothing, since no range can be checked.
-pub fn for_components(home: &Path, asks: &[(String, String, String)]) -> Vec<Vec<Vuln>> {
+/// The entries that affect each of these components (`(group, name, version, purl)`, as an SBOM lists them). A
+/// component matches a product of the same name; when several vendors have a product of that name, only one whose
+/// vendor the group names, or a package with no namespace. A package's range from GitHub's advisories counts only
+/// for the same registry, when the package URL names one. A component with no version matches nothing, since no
+/// range can be checked.
+pub fn for_components(home: &Path, asks: &[(String, String, String, String)]) -> Vec<Vec<Vuln>> {
     let ix = index(home);
     let mut by_product: HashMap<String, Vec<&String>> = HashMap::new();
     for k in ix.products.keys() {
@@ -1700,7 +1796,7 @@ pub fn for_components(home: &Path, asks: &[(String, String, String)]) -> Vec<Vec
     }
     let keys: Vec<Vec<&String>> = asks
         .iter()
-        .map(|(group, name, version)| {
+        .map(|(group, name, version, _)| {
             if version.trim().is_empty() {
                 return vec![];
             }
@@ -1712,8 +1808,8 @@ pub fn for_components(home: &Path, asks: &[(String, String, String)]) -> Vec<Vec
             let g: Vec<String> = group.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
             all.into_iter()
                 .filter(|k| {
-                    let vendor = norm(k.split(':').next().unwrap_or(""));
-                    vendor == n || g.iter().any(|w| norm(w) == vendor)
+                    let vendor = norm(k.rsplit_once(':').map(|(v, _)| v).unwrap_or(""));
+                    vendor.is_empty() || vendor == n || vendor == norm(group) || g.iter().any(|w| norm(w) == vendor)
                 })
                 .collect()
         })
@@ -1722,21 +1818,23 @@ pub fn for_components(home: &Path, asks: &[(String, String, String)]) -> Vec<Vec
     ids.sort();
     ids.dedup();
     let loaded: HashMap<String, Vuln> = load(home, &ids).into_iter().map(|v| (v.id.clone(), v)).collect();
-    let mut own_entries: Vec<Vuln> = mine(home).into_iter().filter(own).collect();
+    let mut own_entries: Vec<Vuln> = mine(home).into_iter().filter(|m| own(m) && !shadowed(home, m)).collect();
     complete(home, &mut own_entries);
     asks.iter()
         .zip(keys)
-        .map(|((group, name, version), keys)| {
+        .map(|((group, name, version, purl), keys)| {
             let version = version.trim();
             if version.is_empty() {
                 return vec![];
             }
+            let eco = github::ecosystem_of_purl(purl);
+            let same_registry = |a: &Affected| a.ecosystem.is_empty() || eco.is_empty() || a.ecosystem == eco;
             let mut out: Vec<Vuln> = vec![];
             let mut seen = HashSet::new();
             for k in &keys {
                 for id in ix.products.get(*k).map(Vec::as_slice).unwrap_or(&[]) {
                     if let Some(v) = loaded.get(id) {
-                        if v.affected.iter().any(|a| a.key() == **k && a.covers(version)) && seen.insert(v.id.clone()) {
+                        if v.affected.iter().any(|a| a.key() == **k && same_registry(a) && a.covers(version)) && seen.insert(v.id.clone()) {
                             out.push(v.clone());
                         }
                     }
@@ -1771,6 +1869,14 @@ pub fn exploitdb_url() -> String {
 /// Reads a feed. The app's reads the web; tests give their own.
 pub trait Fetch: Sync {
     fn get(&self, url: &str) -> Result<Box<dyn Read + Send>, String>;
+
+    /// One page of GitHub's API, with the next page's address; `token` is the person's sign-in, for GitHub's API
+    /// only. By default the page is read with [`Fetch::get`] and has no next page.
+    fn page(&self, url: &str, _token: Option<&str>) -> Result<github::Page, String> {
+        let mut body = String::new();
+        self.get(url)?.read_to_string(&mut body).map_err(|e| format!("{url} broke off: {e}"))?;
+        Ok(github::Page { body, ..Default::default() })
+    }
 }
 
 /// Reads feeds from the web.
@@ -1789,6 +1895,31 @@ impl Fetch for Web {
             Err(ureq::Error::Transport(t)) => Err(format!("could not reach {url}: {t}")),
         }
     }
+
+    fn page(&self, url: &str, token: Option<&str>) -> Result<github::Page, String> {
+        let agent = if ["http://127.0.0.1", "http://localhost"].iter().any(|p| url.starts_with(p)) {
+            ureq::AgentBuilder::new().timeout_read(std::time::Duration::from_secs(120)).build()
+        } else {
+            leeway_providers::http::agent_for(url, None, Some(120))
+        };
+        let mut req = agent.get(url).set("User-Agent", "Leeway").set("Accept", "application/vnd.github+json").set("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(t) = token.filter(|_| github::signs_in(url)) {
+            req = req.set("Authorization", &format!("Bearer {t}"));
+        }
+        match req.call() {
+            Ok(r) => {
+                let next = r.header("link").and_then(github::next_link);
+                let body = r.into_string().map_err(|e| format!("{url} broke off: {e}"))?;
+                Ok(github::Page { body, next, ..Default::default() })
+            }
+            Err(ureq::Error::Status(401, _)) => Ok(github::Page { unauthorized: true, ..Default::default() }),
+            Err(ureq::Error::Status(code @ (403 | 429), r)) if code == 429 || r.header("x-ratelimit-remaining") == Some("0") || r.header("retry-after").is_some() => {
+                Ok(github::Page { limited: true, ..Default::default() })
+            }
+            Err(ureq::Error::Status(code, _)) => Err(format!("{url} answered {code}")),
+            Err(ureq::Error::Transport(t)) => Err(format!("could not reach {url}: {t}")),
+        }
+    }
 }
 
 fn gz(r: Box<dyn Read + Send>) -> impl Read {
@@ -1803,10 +1934,12 @@ pub fn updating() -> bool {
     RUNNING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Whether the copy is old enough that opening the panel should update it: read before, more than a day ago.
+/// Whether the copy is old enough that opening the panel should update it: read before, more than a day ago (an
+/// hour, while GitHub's advisories are only partly read).
 pub fn due(home: &Path) -> bool {
     let st = status(home);
-    st.filled() && !st.running && !updating() && now() - st.tried > 86400.0
+    let after = if st.source(github::NAME).partial { 3600.0 } else { 86400.0 };
+    st.filled() && !st.running && !updating() && now() - st.tried > after
 }
 
 /// This year, for [`update`].
@@ -1886,17 +2019,34 @@ fn run(home: &Path, fetch: &dyn Fetch, year_now: i32) -> Status {
                 }
             }
         }
-        step(&mut st, "NVD's product index".into());
-        let ix = build_index(home)?;
-        nvd.count = ix.products.values().flatten().collect::<HashSet<_>>().len();
         Ok(())
     })();
-    match res {
-        Ok(()) => {
+
+    // GitHub's advisories.
+    let mut g = st.source(github::NAME);
+    match github::update(home, fetch, &mut |s| step(&mut st, s)) {
+        Ok(d) => {
+            g.count = d.count;
+            g.partial = !d.complete;
+            g.error.clear();
+            g.updated = now();
+        }
+        Err(e) => {
+            g.count = github::count(home);
+            g.error = e;
+        }
+    }
+    st.set(g);
+
+    // The product index, over NVD's copy and GitHub's advisories.
+    step(&mut st, "the product index".into());
+    match (res, build_index(home)) {
+        (Ok(()), Ok(ix)) => {
+            nvd.count = ix.nvd;
             nvd.error.clear();
             nvd.updated = now();
         }
-        Err(e) => nvd.error = e,
+        (Err(e), _) | (_, Err(e)) => nvd.error = e,
     }
     st.set(nvd);
 
@@ -1949,11 +2099,11 @@ pub fn fill(home: &Path, nvd: &[&str], kev_json: &str, exploitdb_csv: &str) -> R
     write_json(&dir(home).join("kev.json"), &read_kev(kev_json.as_bytes())?)?;
     write_json(&dir(home).join("exploitdb.json"), &read_exploitdb(exploitdb_csv.as_bytes())?)?;
     let mut st = status(home);
-    for name in SOURCES {
+    for name in ["nvd", "kev", "exploitdb"] {
         let mut s = st.source(name);
         s.updated = now();
         if name == "nvd" {
-            s.count = index(home).products.values().flatten().collect::<HashSet<_>>().len();
+            s.count = index(home).nvd;
         } else if name == "kev" {
             s.count = kev(home).len();
         } else {
@@ -2115,8 +2265,12 @@ pub(crate) mod tests {
         assert!(write(h, bad, YOU, false).is_err());
     }
 
+    /// Updates are one at a time in a process: tests that update take turns.
+    pub static UPDATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn an_update_reads_every_year_then_only_changes() {
+        let _turn = UPDATES.lock().unwrap_or_else(|e| e.into_inner());
         struct Fixture(Mutex<Vec<String>>);
         impl Fetch for Fixture {
             fn get(&self, url: &str) -> Result<Box<dyn Read + Send>, String> {

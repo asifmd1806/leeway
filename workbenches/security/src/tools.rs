@@ -644,7 +644,7 @@ fn vulndb_home() -> std::path::PathBuf {
 /// What to say when the database is empty.
 fn empty_db() -> Option<String> {
     vulndb::is_empty(&vulndb_home())
-        .then(|| "The vulnerability database is empty: the person can fill it from NVD, CISA's known exploited list and ExploitDB's index with Update now on the Vulnerabilities panel.".into())
+        .then(|| "The vulnerability database is empty: the person can fill it from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index with Update now on the Vulnerabilities panel.".into())
 }
 
 pub struct VulnSearch;
@@ -653,9 +653,9 @@ impl Tool for VulnSearch {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "vuln_search".into(),
-            description: "Search the vulnerability database (NVD's CVEs, CISA's known exploited list, ExploitDB's index, and \
-                          entries people added) for known vulnerabilities and public exploits: by product, service or server \
-                          and version (\"nginx 1.18.0\", \"apache tomcat\" with version 9.0.30), or by CVE or ExploitDB id. \
+            description: "Search the vulnerability database (NVD's CVEs, GitHub's reviewed advisories, CISA's known exploited \
+                          list, ExploitDB's index, and entries people added) for known vulnerabilities and public exploits: by product, service or server \
+                          and version (\"nginx 1.18.0\", \"apache tomcat\" with version 9.0.30), or by CVE, GHSA or ExploitDB id. \
                           With no query, lists what's known to be exploited (or, with exploit, what has a public exploit). \
                           One line an entry: id · severity · known exploited · public exploit · affected versions · fixed in · \
                           name. Reading it touches no target."
@@ -663,7 +663,7 @@ impl Tool for VulnSearch {
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "A product, service or server, optionally with its version; or a CVE or EDB- id."},
+                    "query": {"type": "string", "description": "A product, service, server or package, optionally with its version; or a CVE, GHSA- or EDB- id."},
                     "version": {"type": "string", "description": "Only entries that affect this version."},
                     "severity": {"type": "array", "items": {"type": "string", "enum": vulndb::SEVERITIES}, "description": "Only these severities."},
                     "known_exploited": {"type": "boolean", "description": "Only entries on CISA's known exploited list."},
@@ -712,6 +712,7 @@ fn label(source: &str) -> &str {
         "nvd" => "NVD",
         "kev" => "CISA KEV",
         "exploitdb" => "ExploitDB",
+        "github" => "GitHub",
         s => s,
     }
 }
@@ -724,11 +725,11 @@ impl Tool for VulnGet {
             name: "vuln_get".into(),
             description: "Read one vulnerability database entry in full: affected versions, fixed version, severity and CVSS, \
                           whether it's on CISA's known exploited list, pointers to public exploits (ExploitDB ids, Metasploit \
-                          module names), advisory links, notes and when it was last checked."
+                          module names), advisory links (GitHub's advisory among them), notes and when it was last checked."
                 .into(),
             parameters: json!({
                 "type": "object",
-                "properties": {"id": {"type": "string", "description": "A CVE, an EDB- id, or a V- id."}},
+                "properties": {"id": {"type": "string", "description": "A CVE, a GHSA- id, an EDB- id, or a V- id."}},
                 "required": ["id"]
             }),
         }

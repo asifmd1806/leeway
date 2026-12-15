@@ -189,6 +189,39 @@ impl Backend {
         self.on_host.set_open(None);
     }
 
+    /// The Files view's `action` for a chat open on host `key` (see [`Backend::files`]): the host reads and writes its
+    /// own folders. Its folders are named as the host's, so the view tags them with the host.
+    pub(super) fn files_on_host(&self, (key, relay): (String, Arc<Relay>), action: &str, args: Value) -> Res<Value> {
+        let mut v = relay.call("files", json!({"action": action, "args": args}), WAIT)?;
+        self.on_host.localize(&key, &mut v);
+        let tag = |info: &mut Value| {
+            if info.get("host").and_then(Value::as_str) == Some("local") {
+                info["host"] = json!(format!("ssh {key}"));
+            }
+        };
+        match action {
+            "roots" => v.as_array_mut().into_iter().flatten().for_each(tag),
+            "mention" => v["roots"].as_array_mut().into_iter().flatten().for_each(tag),
+            _ => {}
+        }
+        Ok(v)
+    }
+
+    /// A picture, recording or video of a chat open on a host, for the Files view's previews and a reply's pictures
+    /// (see [`Backend::serve_file`]): read from the host a range at a time.
+    pub(super) fn serve_file_on_host(&self, on: Res<(String, Arc<Relay>)>, path: &str, range: Option<&str>) -> crate::media::Reply {
+        let fail = |status: u16, text: &str| crate::media::Reply { status, headers: vec![("Content-Type", "text/plain; charset=utf-8".into())], body: text.as_bytes().to_vec() };
+        let (_, relay) = match on {
+            Ok(on) => on,
+            Err(e) => return fail(404, &e),
+        };
+        let Some(mime) = crate::media::file_type(path) else { return fail(415, "not a picture, recording or video") };
+        crate::media::serve_read(mime, range, |from, length| {
+            let got = relay.call("files", json!({"action": "part", "args": {"path": path, "from": from, "length": length}}), WAIT)?;
+            super::studio::unpack(&got)
+        })
+    }
+
     /// The projects here whose working folder is on a host that is connected now, by host.
     fn connected_projects(&self, only: Option<&str>) -> BTreeMap<String, Vec<Project>> {
         let store = Projects::load(&project::default_path()).unwrap_or_default();

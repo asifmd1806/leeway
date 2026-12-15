@@ -108,7 +108,7 @@ fn studio_here(dir: &Path, action: &str, args: &Value) -> Res<Value> {
 }
 
 /// `{size, data}` of a `read` as the file's size and the bytes.
-fn unpack(v: &Value) -> Res<(u64, Vec<u8>)> {
+pub(super) fn unpack(v: &Value) -> Res<(u64, Vec<u8>)> {
     use base64::Engine as _;
     let size = v["size"].as_u64().ok_or("the other computer gave no size")?;
     let data = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap_or("")).map_err(|e| format!("not base64: {e}"))?;

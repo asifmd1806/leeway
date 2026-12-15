@@ -211,16 +211,6 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// The fast, standard and deep thinking models subagents run on; set or clear one.
-    Tiers {
-        /// fast, standard or deep.
-        tier: Option<String>,
-        /// PROVIDER/MODEL to use for that tier.
-        model: Option<String>,
-        /// Clear the tier so its subagents use the session's own model.
-        #[arg(long)]
-        clear: bool,
-    },
     /// Serve the Agent Client Protocol on stdio, for editors that run Leeway as their agent.
     Acp {
         /// Run tool calls without asking the editor first.
@@ -1026,11 +1016,6 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
             return models_cmd::models(&r, &cfg, provider.as_deref(), model.as_deref(), *refresh, *json);
-        }
-        Some(Cmd::Tiers { tier, model, clear }) => {
-            let cfg = new_config(&cli)?;
-            let r = registry(&cfg, &cwd, &cli.plugins)?;
-            return models_cmd::tiers(&r, &cfg, tier.as_deref(), model.as_deref(), *clear);
         }
         Some(Cmd::Acp { allow_all, login }) => {
             if *login {

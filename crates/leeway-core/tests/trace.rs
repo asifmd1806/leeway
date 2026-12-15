@@ -17,7 +17,8 @@ fn a_session_with_a_subagent_is_one_trace() {
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
     let cfg = Config::layered(&[json!({
-        "provider": "main", "model": "big", "model_tiers": {"fast": "cheap/small"}, "request_max_retries": 2
+        "provider": "main", "model": "big", "request_max_retries": 2,
+        "providers": {"main": {"picker": ["big"]}, "cheap": {"picker": ["small"]}}
     })])
     .unwrap();
     let mut reg = Registry::core(&cfg, &work);
@@ -35,7 +36,7 @@ fn a_session_with_a_subagent_is_one_trace() {
     trace::set_enabled(true);
     let parent = ScriptedProvider::new(vec![
         Err(ProviderError::Http { status: 429, body: "slow down".into(), retry_after: Some(0.01) }),
-        call("c1", "subagent", json!({"task": "Find the config.", "tier": "fast"})),
+        call("c1", "subagent", json!({"task": "Find the config.", "model": "cheap/small"})),
         call("c2", "no_such_tool", json!({})),
         reply("Done."),
     ]);

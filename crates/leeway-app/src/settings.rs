@@ -49,10 +49,10 @@ pub struct DesktopSettings {
     pub last_workdir: Option<PathBuf>,
     /// What sessions do between turns and how long they're kept.
     pub session: SessionPrefs,
-    /// The models subagents ran on, by tier, when Settings had a Subagent models page. The app now has one default
-    /// model, so this is read from older files and ignored: new sessions get no tiers (see [`DesktopSettings::layer`]).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model_tiers: Option<leeway_core::catalog::ModelTiers>,
+    /// The models subagents ran on, by tier, in older versions. Read from older files, ignored and not saved again:
+    /// helpers now pick a model from the models file.
+    #[serde(default, skip_serializing)]
+    pub model_tiers: Option<Value>,
     /// The sandbox commands run in (Settings > Sandbox). It lives in config.json's `sandbox`, where every session,
     /// scheduled run and the CLI read it; this mirrors it for the window. None: config.json has none, and the window
     /// left it alone.
@@ -312,9 +312,6 @@ impl DesktopSettings {
         if let Some(v) = &self.reasoning_effort {
             put("reasoning_effort", json!(v));
         }
-        // One default model: config.json's fast, standard and deep models don't apply in the app, so subagents and
-        // threads start on the session's own model.
-        put("model_tiers", json!({}));
         if let Some(a) = &self.artifacts {
             put("artifacts_auto", json!(a.auto));
             put("artifact_copy_max_mb", json!(a.copy_max_mb.min(10_000)));
@@ -446,7 +443,7 @@ mod tests {
             ..Default::default()
         }
         .normalized();
-        assert_eq!(s.layer(), json!({"provider": "anthropic", "model_tiers": {}}));
+        assert_eq!(s.layer(), json!({"provider": "anthropic"}));
         assert_eq!(s.plugins, vec!["example"]);
     }
 
@@ -456,7 +453,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let book = SpendBook::new(tmp.path());
         let old = DesktopSettings { max_cost_usd: Some(4.0), ..Default::default() };
-        assert_eq!(old.layer(), json!({"model_tiers": {}}));
+        assert_eq!(old.layer(), json!({}));
         let s = old.clone().with_spend(&book);
         assert_eq!(s.spend, Limits { enabled: true, session_usd: Some(4.0), ..Default::default() });
         // Once the book has limits, they are the ones in force.
@@ -527,13 +524,9 @@ mod tests {
     }
 
     #[test]
-    fn the_app_has_one_default_model_and_no_tiers() {
-        let mut s = DesktopSettings::default();
-        assert_eq!(s.layer()["model_tiers"], json!({}));
-        // Tiers an older version saved are read and ignored.
-        let t: leeway_core::catalog::ModelTiers = serde_json::from_value(json!({"fast": "groq/llama"})).unwrap();
-        s.model_tiers = Some(t);
-        let back: DesktopSettings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
-        assert_eq!(back.layer()["model_tiers"], json!({}));
+    fn tiers_an_older_version_saved_are_read_and_dropped() {
+        let s: DesktopSettings = serde_json::from_value(json!({"model_tiers": {"fast": "groq/llama"}})).unwrap();
+        assert!(s.layer().get("model_tiers").is_none());
+        assert!(!serde_json::to_string(&s).unwrap().contains("model_tiers"));
     }
 }

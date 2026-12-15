@@ -947,9 +947,9 @@ impl Agent {
         if self.spend_stop().is_some() {
             return Ok(None);
         }
-        // The fast tier's model first (see [`crate::suggest::choose`]); the session's own if there is none, or it
-        // can't be reached or fails, since a suggestion is worth one more try but not an error.
-        if let Some(choice) = crate::suggest::choose(&self.config, &self.registry.provider_names()) {
+        // The cheapest selected model first (see [`crate::suggest::choose`]); the session's own if there is none, or
+        // it can't be reached or fails, since a suggestion is worth one more try but not an error.
+        if let Some(choice) = crate::suggest::choose(&self.config, &self.registry) {
             let mut cfg = crate::catalog::subagent_config(&self.config, &choice);
             let pricing = model_details(&mut cfg);
             if let Ok(provider) = self.registry.provider(&cfg) {

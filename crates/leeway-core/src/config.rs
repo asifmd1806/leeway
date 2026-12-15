@@ -125,11 +125,8 @@ pub struct Config {
     /// "api_key_env": "...", "models": {...}}}` (see [`crate::catalog::ProviderEntry`]).
     #[serde(skip_serializing_if = "Map::is_empty")]
     pub providers: Map<String, Value>,
-    /// The model a subagent runs on for each tier: `{"fast": "provider/model", "standard": ..., "deep": ...}`. A tier
-    /// left out uses the session's own model (see [`crate::catalog::ModelTiers`]).
-    #[serde(skip_serializing_if = "crate::catalog::ModelTiers::is_empty")]
-    pub model_tiers: crate::catalog::ModelTiers,
-    /// Give the model the `subagent` tool, which hands a task to a fresh session on a tier's model.
+    /// Give the model the `subagent` tool, which hands a task to a fresh session on a model it picks from the models
+    /// file (see [`crate::models_file`]).
     pub subagents: bool,
     /// Give the model the thread tools, which hand work to background sessions that report back (see
     /// [`crate::thread`]). Only where the program running the session hosts threads (the app).
@@ -204,7 +201,6 @@ impl Default for Config {
             memory: true,
             memory_dir: None,
             providers: Map::new(),
-            model_tiers: crate::catalog::ModelTiers::default(),
             subagents: true,
             threads: true,
             review_comments: true,

@@ -263,8 +263,6 @@ export function toSettings(saved: Settings, f: Form): Settings {
     approve_tools: f.perm === "ask",
     permissions: f.perm,
     session: { ...(saved.session || {}), ...sessionFrom(f) },
-    // One default model: no fast, standard or deep model of its own, so subagents and threads start on it too.
-    model_tiers: {},
     sandbox: sandboxFrom(f),
     browser: browserFrom(f),
     artifacts: artifactsFrom(f),

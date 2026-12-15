@@ -1,9 +1,9 @@
-//! `leeway providers`, `leeway models` and `leeway tiers`.
+//! `leeway providers` and `leeway models`.
 
-use leeway_core::catalog::{self, Fetch, ModelInfo, Tier, TierModel};
-use leeway_core::config::{home, Config};
+use leeway_core::catalog::{self, Fetch, ModelInfo};
+use leeway_core::config::Config;
 use leeway_core::plugin::Registry;
-use serde_json::{json, Value};
+use serde_json::json;
 
 /// Whether a provider is ready to use here: its key is set, or it needs none of its own.
 pub fn key_state(meta: &catalog::ProviderMeta) -> &'static str {
@@ -181,50 +181,4 @@ fn print_model(m: &ModelInfo) {
     if !m.sources.is_empty() {
         println!("  details from    {}", m.sources.join(", "));
     }
-}
-
-/// `leeway tiers [TIER [MODEL] [--clear]]`: show the tiers, or set or clear one in ~/.leeway/config.json.
-pub fn tiers(r: &Registry, cfg: &Config, tier: Option<&str>, model: Option<&str>, clear: bool) -> anyhow::Result<i32> {
-    let names = r.provider_names();
-    let Some(t) = tier else {
-        println!("Subagents run on the model of the tier the main agent asks for:");
-        for t in Tier::ALL {
-            let c = catalog::resolve_tier(cfg, t, &names);
-            let state = if c.assigned { String::new() } else { "  (not set: the session's own model)".into() };
-            println!("  {:<14} {}/{}{state}", t.label(), c.provider, c.model);
-        }
-        println!("\nSet one with `leeway tiers fast PROVIDER/MODEL`, clear it with `leeway tiers fast --clear`.");
-        return Ok(0);
-    };
-    let t = Tier::parse(t).ok_or_else(|| anyhow::anyhow!("unknown tier {t:?}; use fast, standard or deep"))?;
-    let value = match (model, clear) {
-        (_, true) => None,
-        (Some(m), false) => {
-            let (p, id) = catalog::split_model(m, &cfg.provider, &names);
-            if !m.contains('/') || !names.contains(&p) {
-                anyhow::bail!("give the model as PROVIDER/MODEL, with a provider from `leeway providers`");
-            }
-            Some(TierModel { model: format!("{p}/{id}"), reasoning_effort: None })
-        }
-        (None, false) => anyhow::bail!("name a model (PROVIDER/MODEL), or --clear"),
-    };
-    let path = home().join("config.json");
-    let mut layer = Config::read_layer(&path)?;
-    let obj = layer.as_object_mut().expect("a config layer is an object");
-    let mut tiers: catalog::ModelTiers = obj.get("model_tiers").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
-    tiers.set(t, value.clone());
-    if tiers.is_empty() {
-        obj.remove("model_tiers");
-    } else {
-        obj.insert("model_tiers".into(), serde_json::to_value(&tiers)?);
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&path, serde_json::to_string_pretty(&Value::Object(std::mem::take(obj)))? + "\n")?;
-    match value {
-        Some(v) => println!("{} now uses {} (in {}).", t.label(), v.model, path.display()),
-        None => println!("{} cleared; it uses the session's own model.", t.label()),
-    }
-    Ok(0)
 }

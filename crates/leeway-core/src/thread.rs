@@ -23,7 +23,8 @@
 //! Threads share the parent's working folder; the parent is told not to give two threads the same files. (A worktree
 //! per thread can replace that later: see [`ThreadHost`].)
 
-use crate::catalog::{self, Tier};
+use crate::catalog::{self, HelperModel};
+use crate::models_file::Helpers;
 use crate::meter::Meter;
 use crate::plugin::Registry;
 use crate::session::{Meta, Session};
@@ -546,8 +547,8 @@ pub fn install(registry: &mut Registry, config: &crate::Config, meta: &Meta) {
     if !config.threads || meta.thread_of.is_some() {
         return;
     }
-    let tiers = catalog::tiers_summary(config, &registry.provider_names());
-    let shared = Arc::new(Shared { host, registry: registry.clone(), tiers });
+    let helpers = Helpers::new(config, registry);
+    let shared = Arc::new(Shared { host, helpers });
     registry.add_tool(Arc::new(StartTool(shared.clone())));
     registry.add_tool(Arc::new(MessageTool(shared.clone())));
     registry.add_tool(Arc::new(ListTool));
@@ -556,9 +557,8 @@ pub fn install(registry: &mut Registry, config: &crate::Config, meta: &Meta) {
 
 struct Shared {
     host: Arc<dyn ThreadHost>,
-    /// The registry threads' models are looked up in.
-    registry: Registry,
-    tiers: String,
+    /// The models a thread can run on.
+    helpers: Helpers,
 }
 
 struct StartTool(Arc<Shared>);
@@ -571,19 +571,18 @@ fn parent_meta(ctx: &ToolContext<'_>) -> Result<Meta, String> {
 }
 
 /// Make a thread of the session in `ctx` (its session folder, link and prompt), without starting it. Returns its id.
-pub fn create(ctx: &ToolContext<'_>, registry: &Registry, title: &str, tier: Option<Tier>) -> Result<String, String> {
+pub fn create(ctx: &ToolContext<'_>, title: &str, model: Option<&HelperModel>) -> Result<String, String> {
     let parent = parent_meta(ctx)?;
     if parent.thread_of.is_some() {
         return Err("a thread can't start threads; only the session that started it can".into());
     }
-    let mut config = match tier {
-        Some(t) => {
-            let choice = catalog::resolve_tier(ctx.config, t, &registry.provider_names());
-            let mut c = catalog::subagent_config(ctx.config, &choice);
+    let mut config = match model {
+        Some(choice) if choice.provider != ctx.config.provider || choice.model != ctx.config.model || choice.reasoning_effort != ctx.config.reasoning_effort => {
+            let mut c = catalog::subagent_config(ctx.config, choice);
             c.subagents = ctx.config.subagents;
             c
         }
-        None => ctx.config.clone(),
+        _ => ctx.config.clone(),
     };
     config.threads = false;
     config.workdir = Some(ctx.workdir.to_path_buf());
@@ -644,36 +643,51 @@ impl Tool for StartTool {
                  The thread gets your tools and working folder but none of this conversation, so write the task to \
                  stand alone. It reports back when each of its turns ends: its report arrives as a message and you \
                  continue then; don't wait or poll for it. The person can open a thread and write to it; their word \
-                 wins over yours. Threads share this working folder, so never give two threads the same files. \
-                 `tier` picks the model as for subagents (left out: this session's model). Current tiers: {}.",
-                self.0.tiers
+                 wins over yours. Threads share this working folder, so never give two threads the same files.{}",
+                self.0.helpers.description()
             ),
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "title": {"type": "string", "description": "A short name for the thread, a few words."},
-                    "task": {"type": "string", "description": "The whole task, written for someone who hasn't seen this conversation: what to do, where, which files are its own, and what to report."},
-                    "tier": {"type": "string", "enum": ["fast", "standard", "deep"], "description": "Which model runs it (optional)."}
-                },
-                "required": ["title", "task"]
-            }),
+            parameters: self.parameters(),
         }
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        self.start(args, ctx)
+    }
+}
+
+impl StartTool {
+    fn parameters(&self) -> Value {
+        let mut p = json!({
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "A short name for the thread, a few words."},
+                    "task": {"type": "string", "description": "The whole task, written for someone who hasn't seen this conversation: what to do, where, which files are its own, and what to report."}
+                },
+                "required": ["title", "task"]
+        });
+        self.0.helpers.add_parameters(&mut p);
+        p
+    }
+
+    fn start(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let task = arg(args, "task");
         if task.is_empty() {
             return Err(format!("{START}: `task` is empty; no thread was started"));
         }
-        let tier = match arg(args, "tier") {
-            "" => None,
-            t => Some(Tier::parse(t).ok_or_else(|| format!("{START}: unknown tier {t:?}; use fast, standard or deep"))?),
+        let opt = |k: &str| Some(arg(args, k)).filter(|v| !v.is_empty());
+        let (model, note) = if self.0.helpers.choosing() {
+            let (m, n) = self.0.helpers.choose(opt("model"), opt("effort")).map_err(|e| format!("{START}: {e}"))?;
+            (Some(m), n)
+        } else {
+            (None, None)
         };
-        let id = create(ctx, &self.0.registry, arg(args, "title"), tier).map_err(|e| format!("{START}: {e}"))?;
+        let id = create(ctx, arg(args, "title"), model.as_ref()).map_err(|e| format!("{START}: {e}"))?;
         self.0.host.send(&id, &format!("{FROM_PARENT}\n{task}")).map_err(|e| format!("{START}: the thread {id} was made but couldn't start: {e:#}"))?;
+        let on = model.map(|m| format!(" on {}/{}{}", m.provider, m.model, m.reasoning_effort.map(|e| format!(", effort {e}")).unwrap_or_default())).unwrap_or_default();
+        let note = note.map(|n| format!(" ({n})")).unwrap_or_default();
         Ok(format!(
-            "Started thread {id}. It works in the background and its report arrives as a message when its turn ends; \
-             carry on meanwhile."
+            "Started thread {id}{on}{note}. It works in the background and its report arrives as a message when its \
+             turn ends; carry on meanwhile."
         ))
     }
 }

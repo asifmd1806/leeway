@@ -11,7 +11,7 @@ use crate::settings::{self, DesktopSettings, KeyStore};
 use crate::terminals::{Buffer, TerminalInfo};
 use crate::pool::{Open, Pool};
 use crate::worker::{self, Cmd, RegistryFn, Start};
-use leeway_core::catalog::{self, Fetch, Tier};
+use leeway_core::catalog::{self, Fetch};
 use leeway_core::hooks::HookStat;
 use leeway_core::manifest::DirPlugin;
 use leeway_core::plugin::{Plugin, Registry};
@@ -190,18 +190,6 @@ pub struct OwnModel {
     pub output: Option<f64>,
 }
 
-/// A tier of model that subagents run on, as a new session would resolve it.
-#[derive(Serialize)]
-pub struct TierInfo {
-    /// `fast`, `standard` or `deep`.
-    pub tier: &'static str,
-    pub label: &'static str,
-    pub provider: String,
-    pub model: String,
-    /// False when the tier isn't set and subagents use the session's own model.
-    pub assigned: bool,
-}
-
 #[derive(Serialize)]
 pub struct AccountInfo {
     pub signed_in: bool,
@@ -217,8 +205,6 @@ pub struct AppInfo {
     /// What a new session would get, after config.json and the app's settings.
     pub effective: Value,
     pub providers: Vec<ProviderInfo>,
-    /// The fast, standard and deep thinking models subagents run on.
-    pub tiers: Vec<TierInfo>,
     pub plugins: Vec<PluginInfo>,
     /// Status of every key the app knows about: `saved`, `environment` or `missing`.
     pub keys: BTreeMap<String, &'static str>,
@@ -953,7 +939,6 @@ impl Backend {
         let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
         let keys = self.keys.lock().map_err(err)?;
         let entries = catalog::provider_entries(&cfg);
-        let names = probe.provider_names();
         let signed_in = account_info(false).signed_in;
         let providers: Vec<ProviderInfo> = probe
             .provider_names()
@@ -1006,13 +991,6 @@ impl Backend {
                 }
             })
             .collect();
-        let tiers = Tier::ALL
-            .into_iter()
-            .map(|t| {
-                let c = catalog::resolve_tier(&cfg, t, &names);
-                TierInfo { tier: t.as_str(), label: t.label(), provider: c.provider, model: c.model, assigned: c.assigned }
-            })
-            .collect();
         let mut key_status = BTreeMap::new();
         for p in providers.iter().filter(|p| p.auth != "account") {
             key_status.insert(p.key_env.clone(), p.key);
@@ -1026,7 +1004,6 @@ impl Backend {
             effective: serde_json::to_value(&cfg).map_err(err)?,
             settings: s,
             providers,
-            tiers,
             plugins: {
                 let mut all = self.plugins.clone();
                 for p in DirPlugin::list(&cwd, cfg.load_project_files).into_iter().flatten() {
@@ -3065,13 +3042,6 @@ impl Backend {
                 if let Some((p, m)) = v.split_once('/') {
                     listed.push(ModelChoice::new(p, m));
                 }
-            }
-        }
-        // The models the person picked for subagent tiers.
-        for t in Tier::ALL {
-            let c = catalog::resolve_tier(&cfg, t, &names);
-            if c.assigned {
-                rest.push(ModelChoice::new(&c.provider, &c.model));
             }
         }
         for name in &added {
@@ -5314,8 +5284,8 @@ impl Backend {
             let provider = probe.provider(cfg).map_err(|e| format!("{e:#}"))?;
             crate::recommend::recommend(provider.as_ref(), cfg, &chats, &projects, &existing).map(|(s, _)| s).map_err(|e| e.to_string())
         };
-        // The fast tier's model first; the usual one if there is none or it fails.
-        let fast = leeway_core::suggest::choose(&cfg, &probe.provider_names()).map(|c| leeway_core::catalog::subagent_config(&cfg, &c));
+        // The cheapest selected model first; the usual one if there is none or it fails.
+        let fast = leeway_core::suggest::choose(&cfg, &probe).map(|c| leeway_core::catalog::subagent_config(&cfg, &c));
         let found = match fast.map(|f| ask(&f)) {
             Some(Ok(s)) => s,
             _ => ask(&cfg)?,

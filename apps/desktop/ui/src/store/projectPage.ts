@@ -7,12 +7,12 @@ import type { ModelChoice } from "@/lib/types";
 export const projectPage = <T = unknown>(project: string, action: string, args: Record<string, unknown> = {}) =>
   invoke<T>("project_page", { action, args: { project, ...args } });
 
-export type Tier = "fast" | "standard" | "deep";
-
 export interface AgentDef {
   name: string;
   description: string;
-  tier?: Tier;
+  // "provider/model" the agent always runs on, and its effort; unset: the agent that hands it work picks.
+  model?: string | null;
+  effort?: string | null;
   instructions: string;
   path: string;
   scope: "user" | "project";

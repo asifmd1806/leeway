@@ -11,10 +11,10 @@
 //! parts input to one part output, per million tokens. Speed is what Leeway measured itself: output tokens per second
 //! over the model's recent calls ([`record_speed`]), kept in `~/.leeway/cache/model-speed.json`.
 
-use crate::catalog::{self, ModelInfo, ProviderMeta};
+use crate::catalog::{self, HelperModel, ProviderMeta};
 use crate::config::Config;
 use crate::meter::Pricing;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::path::PathBuf;
 
 /// The rule at the top of the file.
@@ -28,50 +28,15 @@ const MIN_SPEED_TOKENS: u64 = 50;
 /// Speed samples kept per model; the median of these is its speed.
 const SPEED_SAMPLES: usize = 20;
 
-/// The reasoning levels a model takes.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Efforts {
-    /// Not known: only the model's own default can be asked for.
-    Unknown,
-    /// The model doesn't reason.
-    None,
-    /// These levels, lowest first.
-    Levels(Vec<String>),
-}
-
-impl Efforts {
-    /// What a model's details say about its levels.
-    pub fn of(m: &ModelInfo) -> Efforts {
-        match m.reasoning {
-            Some(false) => Efforts::None,
-            _ => Efforts::Unknown,
-        }
-    }
-
-    fn text(&self) -> String {
-        match self {
-            Efforts::Unknown => "default".into(),
-            Efforts::None => "none".into(),
-            Efforts::Levels(l) if l.is_empty() => "none".into(),
-            Efforts::Levels(l) => l.join(", "),
-        }
-    }
-
-    /// Whether `level` can be asked of this model.
-    pub fn offers(&self, level: &str) -> bool {
-        match self {
-            Efforts::Levels(l) => l.iter().any(|x| x.eq_ignore_ascii_case(level)),
-            _ => false,
-        }
-    }
-}
-
 /// One listed model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub provider: String,
     pub model: String,
-    pub efforts: Efforts,
+    /// The reasoning effort levels it takes, weakest first; empty when it takes none.
+    pub efforts: Vec<String>,
+    /// The level it uses when none is sent, where known.
+    pub default_effort: Option<String>,
     pub context_window: Option<u64>,
     pub pricing: Option<Pricing>,
     /// Runs on the person's own machine or server (a provider that needs no key), so it costs nothing per token.
@@ -83,6 +48,29 @@ pub struct Entry {
 impl Entry {
     pub fn id(&self) -> String {
         format!("{}/{}", self.provider, self.model)
+    }
+
+    /// The model and its details, from config.json and the model catalogs.
+    pub fn look_up(config: &Config, provider: &str, model: &str, local: bool, speeds: &Map<String, Value>) -> Entry {
+        let info = catalog::lookup(config, provider, model);
+        Entry {
+            provider: provider.to_string(),
+            model: model.to_string(),
+            efforts: catalog::effort_levels(&info),
+            default_effort: info.default_effort.clone(),
+            context_window: info.context_window,
+            pricing: info.pricing.clone().or_else(|| crate::meter::builtin_pricing(model)),
+            local,
+            speed: speed_of(speeds, &format!("{provider}/{model}")),
+        }
+    }
+
+    fn efforts_text(&self) -> String {
+        if self.efforts.is_empty() {
+            "none".into()
+        } else {
+            self.efforts.join(", ")
+        }
     }
 
     /// USD per million tokens, three parts input to one part output. None when the price isn't known.
@@ -128,34 +116,27 @@ pub fn context_text(n: Option<u64>) -> String {
     }
 }
 
-/// The models the person has selected: each added provider's ticked models, or its default model until any are
-/// ticked. Models known not to call tools are left out: they can't work as helpers.
+/// The models the person has selected: each added provider's ticked models (a model joins the picker only once it
+/// answers a check), or its default model until any are ticked. Models known not to call tools are left out: they
+/// can't work as helpers.
 pub fn selected(config: &Config, metas: &[ProviderMeta]) -> Vec<Entry> {
     let speeds = read_speeds();
     let mut out = vec![];
     for e in catalog::provider_entries(config) {
         let meta = metas.iter().find(|m| m.name == e.name || Some(&m.name) == e.kind.as_ref());
+        if meta.is_none() {
+            continue;
+        }
         let ids = match &e.picker {
             Some(p) => p.clone(),
             None => e.default_model.clone().or_else(|| meta.and_then(|m| m.default_model.clone())).into_iter().collect(),
         };
         let local = meta.is_some_and(|m| m.auth == "optional-key");
         for id in ids {
-            let info = catalog::lookup(config, &e.name, &id);
-            if info.tools == Some(false) {
+            if catalog::lookup(config, &e.name, &id).tools == Some(false) {
                 continue;
             }
-            let pricing = info.pricing.clone().or_else(|| crate::meter::builtin_pricing(&id));
-            let speed = speed_of(&speeds, &format!("{}/{id}", e.name));
-            out.push(Entry {
-                provider: e.name.clone(),
-                model: id,
-                efforts: Efforts::of(&info),
-                context_window: info.context_window,
-                pricing,
-                local,
-                speed,
-            });
+            out.push(Entry::look_up(config, &e.name, &id, local, &speeds));
         }
     }
     out
@@ -168,10 +149,7 @@ pub fn render(entries: &[Entry], default: Option<(&str, Option<&str>)>) -> Strin
         return String::new();
     }
     let mut list: Vec<&Entry> = entries.iter().collect();
-    list.sort_by(|a, b| {
-        let key = |e: &Entry| e.blended_price().unwrap_or(f64::INFINITY);
-        key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.id().cmp(&b.id()))
-    });
+    list.sort_by(|a, b| cheapest_first(a, b));
     if list.len() > MAX_LISTED {
         let default_id = default.map(|d| d.0);
         let keep_default = list.iter().position(|e| Some(e.id().as_str()) == default_id).filter(|&i| i >= MAX_LISTED);
@@ -191,13 +169,19 @@ pub fn render(entries: &[Entry], default: Option<(&str, Option<&str>)>) -> Strin
         s.push_str(&format!(
             "{} | {} | {} | {} | {}\n",
             e.id(),
-            e.efforts.text(),
+            e.efforts_text(),
             context_text(e.context_window),
             cost_band(e.blended_price()),
             speed_band(e.speed)
         ));
     }
     s
+}
+
+/// Cheapest first; models without a price after those with one; then by name.
+fn cheapest_first(a: &Entry, b: &Entry) -> std::cmp::Ordering {
+    let key = |e: &Entry| e.blended_price().unwrap_or(f64::INFINITY);
+    key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.id().cmp(&b.id()))
 }
 
 /// Where the file is written.
@@ -207,14 +191,17 @@ pub fn path() -> PathBuf {
 
 /// Write the file (or remove it when there's nothing to list). Only rewritten when the text changed.
 pub fn write(text: &str) -> std::io::Result<()> {
-    let p = path();
+    write_at(&path(), text)
+}
+
+fn write_at(p: &std::path::Path, text: &str) -> std::io::Result<()> {
     if text.is_empty() {
-        return match std::fs::remove_file(&p) {
+        return match std::fs::remove_file(p) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         };
     }
-    if std::fs::read_to_string(&p).is_ok_and(|old| old == text) {
+    if std::fs::read_to_string(p).is_ok_and(|old| old == text) {
         return Ok(());
     }
     if let Some(d) = p.parent() {
@@ -222,7 +209,126 @@ pub fn write(text: &str) -> std::io::Result<()> {
     }
     let tmp = p.with_extension("md.tmp");
     std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, &p)
+    std::fs::rename(&tmp, p)
+}
+
+// ---- the helper tools --------------------------------------------------------------------------------------------
+
+/// What the helper tools (`subagent`, `start_thread`) offer: the listed models, the default, and the text they show.
+#[derive(Clone, Debug, Default)]
+pub struct Helpers {
+    pub entries: Vec<Entry>,
+    /// The session's own model: what a helper runs on when no model is named.
+    pub default: Option<HelperModel>,
+    /// The models file's text; empty when there is nothing to choose between.
+    pub text: String,
+}
+
+impl Helpers {
+    /// The selected models for a session with `config`, with the session's own model as the default (listed too,
+    /// so it can always be named). Also rewrites `~/.leeway/models.md`.
+    pub fn new(config: &Config, registry: &crate::plugin::Registry) -> Helpers {
+        let metas = catalog::providers(registry);
+        let mut entries = selected(config, &metas);
+        let default_entry = match entries.iter().find(|e| e.provider == config.provider && e.model == config.model) {
+            Some(e) => Some(e.clone()),
+            None if !config.model.trim().is_empty() => {
+                let local = metas.iter().any(|m| m.name == config.provider && m.auth == "optional-key");
+                let e = Entry::look_up(config, &config.provider, &config.model, local, &read_speeds());
+                if !entries.is_empty() {
+                    entries.push(e.clone());
+                }
+                Some(e)
+            }
+            None => None,
+        };
+        entries.sort_by(cheapest_first);
+        let default = default_entry.as_ref().map(|e| HelperModel {
+            provider: e.provider.clone(),
+            model: e.model.clone(),
+            reasoning_effort: fit(&e.efforts, config.reasoning_effort.as_deref()).or_else(|| e.default_effort.clone()),
+        });
+        let text = if entries.len() > 1 {
+            render(&entries, default.as_ref().map(|d| (format!("{}/{}", d.provider, d.model), d.reasoning_effort.clone())).as_ref().map(|(id, e)| (id.as_str(), e.as_deref())))
+        } else {
+            String::new()
+        };
+        let _ = write(&text);
+        Helpers { entries, default, text }
+    }
+
+    /// Whether the agent has more than one model to choose between.
+    pub fn choosing(&self) -> bool {
+        !self.text.is_empty()
+    }
+
+    /// The part of a helper tool's description that lists the models.
+    pub fn description(&self) -> String {
+        if !self.choosing() {
+            return String::new();
+        }
+        format!(
+            " Pick `model` and `effort` for the work from this list of the person's models (also in {}). Name \
+             `effort` only from the model's own levels.\n{}",
+            path().display(),
+            self.text.trim_end()
+        )
+    }
+
+    /// The `model` and `effort` parameters to add to a helper tool's schema.
+    pub fn add_parameters(&self, parameters: &mut Value) {
+        if !self.choosing() {
+            return;
+        }
+        let ids: Vec<String> = self.entries.iter().map(Entry::id).collect();
+        let mut levels: Vec<&str> = catalog::EFFORT_LEVELS.iter().copied().filter(|l| self.entries.iter().any(|e| e.efforts.iter().any(|x| x == l))).collect();
+        levels.dedup();
+        parameters["properties"]["model"] = json!({"type": "string", "enum": ids, "description": "Which model runs it (left out: the default)."});
+        if !levels.is_empty() {
+            parameters["properties"]["effort"] = json!({"type": "string", "enum": levels, "description": "How much the model reasons, one of its own levels (left out: its default)."});
+        }
+    }
+
+    /// The model a helper runs on for the `model` and `effort` asked for. Err names what can be asked for. The
+    /// second value is a note for the result when the effort asked for was changed to fit the model.
+    pub fn choose(&self, model: Option<&str>, effort: Option<&str>) -> Result<(HelperModel, Option<String>), String> {
+        let model = model.map(str::trim).filter(|m| !m.is_empty());
+        let effort = effort.map(str::trim).filter(|e| !e.is_empty());
+        let Some(default) = &self.default else { return Err("no model is set for this session".into()) };
+        let entry = match model {
+            None => self.entries.iter().find(|e| e.provider == default.provider && e.model == default.model),
+            Some(m) => {
+                let found: Vec<&Entry> = self.entries.iter().filter(|e| e.id() == m).collect();
+                let found = if found.is_empty() { self.entries.iter().filter(|e| e.model == m).collect() } else { found };
+                match found.as_slice() {
+                    [one] => Some(*one),
+                    _ => {
+                        let ids: Vec<String> = self.entries.iter().map(Entry::id).collect();
+                        return Err(format!("no model {m:?} in the list; pick one of: {}", if ids.is_empty() { "none".into() } else { ids.join(", ") }));
+                    }
+                }
+            }
+        };
+        let Some(entry) = entry else { return Ok((default.clone(), None)) };
+        let wanted = effort.map(str::to_string).or_else(|| if model.is_none() { default.reasoning_effort.clone() } else { None });
+        let got = match &wanted {
+            Some(w) => fit(&entry.efforts, Some(w)).or_else(|| entry.default_effort.clone().filter(|d| entry.efforts.contains(d))),
+            None => None,
+        };
+        let note = match (effort, &got) {
+            (Some(w), Some(g)) if g != w => Some(format!("{} doesn't take effort {w:?}, so it got {g:?}", entry.id())),
+            (Some(w), None) => Some(format!("{} takes no effort setting, so {w:?} was left out", entry.id())),
+            _ => None,
+        };
+        Ok((HelperModel { provider: entry.provider.clone(), model: entry.model.clone(), reasoning_effort: got }, note))
+    }
+}
+
+/// `wanted` where `levels` has it, else the nearest level there (the higher on a tie); None when there are none.
+fn fit(levels: &[String], wanted: Option<&str>) -> Option<String> {
+    let mut m = catalog::ModelInfo::new("");
+    m.efforts = Some(levels.to_vec());
+    catalog::fit_effort(&m, wanted)
 }
 
 // ---- speed --------------------------------------------------------------------------------------------------------
@@ -295,7 +401,8 @@ mod tests {
         Entry {
             provider: provider.into(),
             model: model.into(),
-            efforts: Efforts::Levels(vec!["low".into(), "medium".into(), "high".into()]),
+            efforts: vec!["low".into(), "medium".into(), "high".into()],
+            default_effort: Some("medium".into()),
             context_window: Some(200_000),
             pricing: Some(Pricing { input: input / 1e6, cached_input: 0.0, cache_write: None, output: output / 1e6, long: None, long_above: None }),
             local: false,
@@ -324,17 +431,17 @@ mod tests {
     #[test]
     fn renders_cheapest_first_with_the_rule_and_default() {
         let mut small = entry("anthropic", "claude-haiku-5-5", 0.10, 0.50);
-        small.efforts = Efforts::None;
+        small.efforts = vec![];
         small.speed = Some(180.0);
         let big = entry("anthropic", "claude-opus-5-5", 4.0, 20.0);
         let mut local = entry("ollama", "qwen", 0.0, 0.0);
         local.local = true;
-        local.efforts = Efforts::Unknown;
+        local.efforts = vec![];
         local.context_window = None;
         let text = render(&[big, small, local], Some(("anthropic/claude-opus-5-5", Some("medium"))));
         let want = format!(
             "{RULE}\ndefault: anthropic/claude-opus-5-5, effort medium\nmodel | effort | context | cost | speed\n\
-             ollama/qwen | default | ? | free | ?\n\
+             ollama/qwen | none | ? | free | ?\n\
              anthropic/claude-haiku-5-5 | none | 200k | $ | fast\n\
              anthropic/claude-opus-5-5 | low, medium, high | 200k | $$$ | ?\n"
         );
@@ -372,10 +479,53 @@ mod tests {
     }
 
     #[test]
-    fn efforts_offered() {
-        let e = Efforts::Levels(vec!["low".into(), "high".into()]);
-        assert!(e.offers("High"));
-        assert!(!e.offers("medium"));
-        assert!(!Efforts::Unknown.offers("low"));
+    fn the_file_is_written_and_removed_when_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("models.md");
+        write_at(&p, "a\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "a\n");
+        write_at(&p, "").unwrap();
+        assert!(!p.exists());
+        write_at(&p, "").unwrap();
+    }
+
+    #[test]
+    fn helpers_choose_a_listed_model_and_fit_its_effort() {
+        let mut small = entry("anthropic", "claude-haiku-5-5", 0.10, 0.50);
+        small.efforts = vec![];
+        let big = entry("anthropic", "claude-opus-5-5", 4.0, 20.0);
+        let h = Helpers {
+            entries: vec![small, big],
+            default: Some(HelperModel { provider: "anthropic".into(), model: "claude-opus-5-5".into(), reasoning_effort: Some("high".into()) }),
+            text: "x".into(),
+        };
+        // Nothing named: the default, with its effort.
+        let (m, note) = h.choose(None, None).unwrap();
+        assert_eq!((m.model.as_str(), m.reasoning_effort.as_deref(), note), ("claude-opus-5-5", Some("high"), None));
+        // A model by its full name or its own; no effort named: the model's own default (nothing sent).
+        let (m, _) = h.choose(Some("anthropic/claude-haiku-5-5"), None).unwrap();
+        assert_eq!((m.model.as_str(), m.reasoning_effort), ("claude-haiku-5-5", None));
+        assert_eq!(h.choose(Some("claude-haiku-5-5"), None).unwrap().0.model, "claude-haiku-5-5");
+        // An effort the model doesn't take is fitted, and the result says so.
+        let (m, note) = h.choose(Some("claude-opus-5-5"), Some("max")).unwrap();
+        assert_eq!(m.reasoning_effort.as_deref(), Some("high"));
+        assert!(note.unwrap().contains("doesn't take effort"));
+        let (m, note) = h.choose(Some("claude-haiku-5-5"), Some("low")).unwrap();
+        assert_eq!(m.reasoning_effort, None);
+        assert!(note.unwrap().contains("takes no effort"));
+        // A model not in the list is refused with the list.
+        let e = h.choose(Some("gpt-9"), None).unwrap_err();
+        assert!(e.contains("anthropic/claude-haiku-5-5"), "{e}");
+        // The schema offers the listed models and the levels any of them take.
+        let mut p = json!({"type": "object", "properties": {}});
+        h.add_parameters(&mut p);
+        assert_eq!(p["properties"]["model"]["enum"], json!(["anthropic/claude-haiku-5-5", "anthropic/claude-opus-5-5"]));
+        assert_eq!(p["properties"]["effort"]["enum"], json!(["low", "medium", "high"]));
+        // With one model there's nothing to choose.
+        let one = Helpers { text: String::new(), ..h };
+        let mut p = json!({"type": "object", "properties": {}});
+        one.add_parameters(&mut p);
+        assert!(p["properties"].get("model").is_none());
+        assert_eq!(one.description(), "");
     }
 }

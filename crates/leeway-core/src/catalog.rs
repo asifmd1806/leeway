@@ -11,9 +11,6 @@
 //!
 //! What the provider's API and Leeway's notes leave out (most APIs, OpenAI's among them, give no prices) is filled
 //! from models.dev's public catalog ([`models_dev_info`]), cached in `~/.leeway/cache/models.dev.json` for a day.
-//!
-//! The same file holds the model tiers ([`ModelTiers`]): the models a subagent runs on when the main agent asks for
-//! a fast, standard or deep-thinking one.
 
 use crate::config::Config;
 use crate::meter::{self, Pricing};
@@ -771,109 +768,12 @@ pub fn fresh(fetched_at: f64, now: f64) -> bool {
     now - fetched_at < CACHE_MAX_AGE_S && fetched_at <= now + 60.0
 }
 
-/// The kinds of model a subagent can run on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Tier {
-    /// Small, quick jobs where a cheap model does well: searching, summarising, renaming, simple edits.
-    Fast,
-    /// Everyday work.
-    Standard,
-    /// Hard problems that need careful reasoning: design, tricky bugs, reviews.
-    Deep,
-}
-
-impl Tier {
-    pub const ALL: [Tier; 3] = [Tier::Fast, Tier::Standard, Tier::Deep];
-
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Tier::Fast => "fast",
-            Tier::Standard => "standard",
-            Tier::Deep => "deep",
-        }
-    }
-
-    pub fn label(&self) -> &'static str {
-        match self {
-            Tier::Fast => "Fast",
-            Tier::Standard => "Standard",
-            Tier::Deep => "Deep thinking",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Tier> {
-        match s.trim().to_ascii_lowercase().replace(['-', '_', ' '], "").as_str() {
-            "fast" | "small" | "cheap" | "quick" => Some(Tier::Fast),
-            "standard" | "normal" | "default" | "general" => Some(Tier::Standard),
-            "deep" | "deepthinking" | "thinking" | "reasoning" | "high" => Some(Tier::Deep),
-            _ => None,
-        }
-    }
-}
-
-/// The model the person picked for one tier: `"provider/model"` (or just `"model"`, on the session's provider), or
-/// `{"model": "provider/model", "reasoning_effort": "low"}`.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TierModel {
-    pub model: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reasoning_effort: Option<String>,
-}
-
-/// `model_tiers` in config.json: the model each tier uses. A tier left out runs on the session's own model.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ModelTiers {
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "tier_model")]
-    pub fast: Option<TierModel>,
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "tier_model")]
-    pub standard: Option<TierModel>,
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "tier_model")]
-    pub deep: Option<TierModel>,
-}
-
-fn tier_model<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<TierModel>, D::Error> {
-    let v = Value::deserialize(d)?;
-    Ok(match v {
-        Value::String(s) if !s.trim().is_empty() => Some(TierModel { model: s.trim().to_string(), reasoning_effort: None }),
-        Value::Object(_) => serde_json::from_value::<TierModel>(v).ok().filter(|t| !t.model.trim().is_empty()),
-        _ => None,
-    })
-}
-
-impl ModelTiers {
-    pub fn is_empty(&self) -> bool {
-        self.fast.is_none() && self.standard.is_none() && self.deep.is_none()
-    }
-
-    pub fn get(&self, tier: Tier) -> Option<&TierModel> {
-        match tier {
-            Tier::Fast => self.fast.as_ref(),
-            Tier::Standard => self.standard.as_ref(),
-            Tier::Deep => self.deep.as_ref(),
-        }
-    }
-
-    pub fn set(&mut self, tier: Tier, value: Option<TierModel>) {
-        let slot = match tier {
-            Tier::Fast => &mut self.fast,
-            Tier::Standard => &mut self.standard,
-            Tier::Deep => &mut self.deep,
-        };
-        *slot = value;
-    }
-}
-
-/// Where a tier sends a subagent.
+/// The model a helper (a subagent or a thread) runs on, with the reasoning effort to send.
 #[derive(Clone, Debug, PartialEq)]
-pub struct TierChoice {
+pub struct HelperModel {
     pub provider: String,
     pub model: String,
     pub reasoning_effort: Option<String>,
-    /// False when the tier is unassigned and the session's own model stands in.
-    pub assigned: bool,
 }
 
 /// Split `"provider/model"` where the part before the first slash is a provider in `providers`; anything else is a
@@ -888,26 +788,10 @@ pub fn split_model(value: &str, default_provider: &str, providers: &[String]) ->
     (default_provider.to_string(), value.to_string())
 }
 
-/// The model `tier` runs on for a session with `config`. `providers` are the registered provider names.
-pub fn resolve_tier(config: &Config, tier: Tier, providers: &[String]) -> TierChoice {
-    match config.model_tiers.get(tier) {
-        Some(t) => {
-            let (provider, model) = split_model(&t.model, &config.provider, providers);
-            TierChoice { provider, model, reasoning_effort: t.reasoning_effort.clone(), assigned: true }
-        }
-        None => TierChoice {
-            provider: config.provider.clone(),
-            model: config.model.clone(),
-            reasoning_effort: None,
-            assigned: false,
-        },
-    }
-}
-
-/// The settings a subagent on `choice` gets: the session's own, with the provider and model swapped. Settings that
+/// The settings a subagent on `choice` gets: the session's own, with the provider, model and effort swapped. Settings that
 /// belong to the session's provider (its address, key variable, request fields, price, window) are dropped when the
 /// provider changes; the model's price and window are looked up again.
-pub fn subagent_config(parent: &Config, choice: &TierChoice) -> Config {
+pub fn subagent_config(parent: &Config, choice: &HelperModel) -> Config {
     let mut c = parent.clone();
     if choice.provider != parent.provider {
         c.api_base = None;
@@ -920,9 +804,8 @@ pub fn subagent_config(parent: &Config, choice: &TierChoice) -> Config {
     }
     c.provider = choice.provider.clone();
     c.model = choice.model.clone();
-    if let Some(e) = &choice.reasoning_effort {
-        c.reasoning_effort = Some(e.clone());
-    }
+    // The helper's own effort, or none (its model's default): the session's may not suit another model.
+    c.reasoning_effort = choice.reasoning_effort.clone();
     c.subagents = false;
     c.threads = false;
     c.plan = false;
@@ -931,19 +814,6 @@ pub fn subagent_config(parent: &Config, choice: &TierChoice) -> Config {
     c.canvas = false;
     c.compaction = parent.compaction.clone();
     c
-}
-
-/// A short line per tier, for the subagent tool's description and displays.
-pub fn tiers_summary(config: &Config, providers: &[String]) -> String {
-    Tier::ALL
-        .iter()
-        .map(|t| {
-            let c = resolve_tier(config, *t, providers);
-            let note = if c.assigned { "" } else { " (unassigned: this session's model)" };
-            format!("{}: {}/{}{note}", t.as_str(), c.provider, c.model)
-        })
-        .collect::<Vec<_>>()
-        .join("; ")
 }
 
 /// A model list as JSON for displays, with prices per million tokens as well.
@@ -1182,30 +1052,17 @@ mod tests {
     }
 
     #[test]
-    fn tiers_resolve_and_fall_back_to_the_session_model() {
-        let providers = vec!["anthropic".to_string(), "openrouter".to_string()];
-        let c = Config::layered(&[json!({
-            "provider": "anthropic", "model": "claude-opus-5-5", "api_base": "https://proxy/v1",
-            "model_tiers": {"fast": "openrouter/some/small", "deep": {"model": "claude-fable-5-2", "reasoning_effort": "high"}, "standard": ""}
-        })])
-        .unwrap();
-        let fast = resolve_tier(&c, Tier::Fast, &providers);
-        assert_eq!((fast.provider.as_str(), fast.model.as_str(), fast.assigned), ("openrouter", "some/small", true));
-        let deep = resolve_tier(&c, Tier::Deep, &providers);
-        assert_eq!((deep.provider.as_str(), deep.model.as_str()), ("anthropic", "claude-fable-5-2"));
-        let std = resolve_tier(&c, Tier::Standard, &providers);
-        assert!(!std.assigned);
-        assert_eq!(std.model, "claude-opus-5-5");
-
-        let sub = subagent_config(&c, &fast);
-        assert_eq!(sub.provider, "openrouter");
+    fn a_helper_gets_the_session_settings_with_its_model() {
+        let c = Config::layered(&[json!({"provider": "anthropic", "model": "claude-opus-5-5", "api_base": "https://proxy/v1"})]).unwrap();
+        let other = HelperModel { provider: "openrouter".into(), model: "some/small".into(), reasoning_effort: None };
+        let sub = subagent_config(&c, &other);
+        assert_eq!((sub.provider.as_str(), sub.model.as_str()), ("openrouter", "some/small"));
         assert!(sub.api_base.is_none());
         assert!(!sub.subagents);
-        let sub = subagent_config(&c, &deep);
+        let same = HelperModel { provider: "anthropic".into(), model: "claude-fable-5-2".into(), reasoning_effort: Some("high".into()) };
+        let sub = subagent_config(&c, &same);
         assert_eq!(sub.api_base.as_deref(), Some("https://proxy/v1"));
         assert_eq!(sub.reasoning_effort.as_deref(), Some("high"));
-        assert!(tiers_summary(&c, &providers).contains("standard: anthropic/claude-opus-5-5 (unassigned"));
-        assert_eq!(Tier::parse("Deep thinking"), Some(Tier::Deep));
         // A model name with a slash on the session's provider stays whole.
         assert_eq!(split_model("anthropic/claude-x", "openrouter", &["openrouter".into()]).1, "anthropic/claude-x");
     }

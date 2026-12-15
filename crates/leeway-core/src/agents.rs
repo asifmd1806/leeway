@@ -7,7 +7,8 @@
 //! ---
 //! name: reviewer
 //! description: Reviews a change for bugs before it is merged
-//! tier: deep
+//! model: anthropic/claude-opus-5-5
+//! effort: high
 //! ---
 //! Read the diff, then ...
 //! ```
@@ -27,9 +28,12 @@ pub const MAX_INSTRUCTIONS: usize = 40_000;
 pub struct AgentDef {
     pub name: String,
     pub description: String,
-    /// `fast`, `standard` or `deep`; None: the tier the model asks for.
+    /// The model it runs on, `provider/model` from the models file; None: the model the agent picks.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tier: Option<String>,
+    pub model: Option<String>,
+    /// The reasoning effort it runs with; None: the one the agent picks, or the model's default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub instructions: String,
     pub path: PathBuf,
     /// `user` (`~/.leeway/agents`) or `project` (a `.leeway/agents` folder of the repository or working folder).
@@ -90,9 +94,12 @@ pub fn parse(path: &Path, text: &str, scope: &'static str) -> Option<AgentDef> {
         .chars()
         .take(500)
         .collect();
-    let tier = meta.get("tier").and_then(|t| crate::catalog::Tier::parse(t)).map(|t| t.as_str().to_string());
+    // `tier:` from older files is ignored: fast, standard and deep are gone.
+    let field = |k: &str| meta.get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let model = field("model");
+    let effort = field("effort").map(|e| e.to_ascii_lowercase());
     let instructions: String = body(text).trim().chars().take(MAX_INSTRUCTIONS).collect();
-    Some(AgentDef { name, description, tier, instructions, path: path.to_path_buf(), scope })
+    Some(AgentDef { name, description, model, effort, instructions, path: path.to_path_buf(), scope })
 }
 
 /// The text after the front matter (all of it when there is none).
@@ -117,11 +124,13 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// The text of an agent file.
-pub fn render(name: &str, description: &str, tier: Option<&str>, instructions: &str) -> String {
+pub fn render(name: &str, description: &str, model: Option<&str>, effort: Option<&str>, instructions: &str) -> String {
     let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out = format!("---\nname: {name}\ndescription: {}\n", one_line(description));
-    if let Some(t) = tier.and_then(crate::catalog::Tier::parse) {
-        out.push_str(&format!("tier: {}\n", t.as_str()));
+    for (k, v) in [("model", model), ("effort", effort)] {
+        if let Some(v) = v.map(one_line).filter(|v| !v.is_empty()) {
+            out.push_str(&format!("{k}: {v}\n"));
+        }
     }
     out.push_str("---\n\n");
     out.push_str(instructions.trim());
@@ -142,13 +151,14 @@ mod tests {
     fn parses_front_matter_and_body() {
         let a = parse(
             Path::new("/x/rev.md"),
-            "---\nname: reviewer\ndescription: Finds\n  bugs\ntier: Deep\n---\n\nRead the diff.\n",
+            "---\nname: reviewer\ndescription: Finds\n  bugs\ntier: deep\nmodel: anthropic/claude-opus-5-5\neffort: High\n---\n\nRead the diff.\n",
             "project",
         )
         .unwrap();
         assert_eq!(a.name, "reviewer");
         assert_eq!(a.description, "Finds bugs");
-        assert_eq!(a.tier.as_deref(), Some("deep"));
+        // `tier:` from older files is ignored.
+        assert_eq!((a.model.as_deref(), a.effort.as_deref()), (Some("anthropic/claude-opus-5-5"), Some("high")));
         assert_eq!(a.instructions, "Read the diff.");
     }
 
@@ -157,14 +167,15 @@ mod tests {
         let a = parse(Path::new("/x/helper.md"), "Just help.", "user").unwrap();
         assert_eq!(a.name, "helper");
         assert_eq!(a.instructions, "Just help.");
-        assert_eq!(a.tier, None);
+        assert_eq!((a.model, a.effort), (None, None));
     }
 
     #[test]
     fn render_round_trips() {
-        let text = render("writer", "Writes\ndocs", Some("fast"), "Be clear.\n");
+        let text = render("writer", "Writes\ndocs", Some("groq/small"), None, "Be clear.\n");
+        assert!(!text.contains("effort:"));
         let a = parse(Path::new("/x/writer.md"), &text, "project").unwrap();
-        assert_eq!((a.name.as_str(), a.description.as_str(), a.tier.as_deref(), a.instructions.as_str()), ("writer", "Writes docs", Some("fast"), "Be clear."));
+        assert_eq!((a.name.as_str(), a.description.as_str(), a.model.as_deref(), a.instructions.as_str()), ("writer", "Writes docs", Some("groq/small"), "Be clear."));
     }
 
     #[test]
@@ -181,7 +192,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let dir = project_dir(t.path());
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.md"), render("a", "project one", None, "P")).unwrap();
+        std::fs::write(dir.join("a.md"), render("a", "project one", None, None, "P")).unwrap();
         let got = load(t.path(), true);
         assert_eq!(got.iter().filter(|a| a.name == "a").count(), 1);
         assert_eq!(got.iter().find(|a| a.name == "a").unwrap().scope, "project");

@@ -757,16 +757,6 @@ export async function newChatIn(id: string) {
   showOpened(o);
 }
 
-// The rail's New chat: in the project on screen or of the open session, else in the working folder.
-export async function railNew() {
-  const s = get();
-  const id = s.page?.kind === "project" ? s.page.id : s.projectId;
-  // A bot has its one chat only, so from a bot's chat this starts an ordinary one.
-  if (id && byId(id) && byId(id)?.kind !== "bot") return newChatIn(id);
-  if (s.workdirInput.trim()) return newSession();
-  return newChatInFolder();
-}
-
 // A chat outside any project: choose the folder it works in, then start it there.
 export async function newChatInFolder() {
   const dir = await call<string | null>("pick_folder", { start: get().workdirInput.trim() || null, title: "Folder for the new chat" }).catch(() => null);

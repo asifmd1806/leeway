@@ -534,7 +534,7 @@ fn lock_path(path: &Path) -> PathBuf {
 }
 
 /// Holds the lock file while alive.
-struct Lock(PathBuf);
+pub(crate) struct Lock(PathBuf);
 
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -544,7 +544,7 @@ impl Drop for Lock {
 
 /// Take the lock beside `path`: create it, waiting while another program holds it. A lock older than 30 seconds
 /// was left by a program that ended mid-write, and is taken over.
-fn lock(path: &Path) -> anyhow::Result<Lock> {
+pub(crate) fn lock(path: &Path) -> anyhow::Result<Lock> {
     let l = lock_path(path);
     if let Some(dir) = l.parent() {
         std::fs::create_dir_all(dir)?;

@@ -15,6 +15,7 @@
 //! * [`scheduler`]: the loop that starts scheduled runs on time, in the app, `leeway serve` or `leeway scheduler run`.
 //! * [`review`]: the Dev workbench's review panel: branches and diffs of the session's repositories.
 //! * [`skill_copy`]: the person's own skills copied to the SSH hosts that run their chats.
+//! * [`notifications`]: what bots tell the person outside their chats: the `notify` tool, priorities and digests.
 //! * [`reveal`]: open one of the session's folders in the file manager (desktop app only).
 
 pub mod backend;
@@ -28,6 +29,7 @@ pub mod bot_messages;
 pub mod host_runs;
 pub mod hostd;
 pub mod media;
+pub mod notifications;
 pub mod pool;
 pub mod onhost;
 pub mod relay;

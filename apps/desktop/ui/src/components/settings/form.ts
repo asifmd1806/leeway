@@ -6,7 +6,7 @@ import { settingsPerm } from "@/store/app";
 import { cleanFontName, cleanLook, DEFAULT_LOOK, isKnownFont, motionOf, OTHER, viewOf } from "@/lib/appearance";
 import type { UiPrefs } from "@/store/ui";
 import { isEffort } from "./efforts";
-import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting, ViewPrefs } from "@/lib/types";
+import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, ViewPrefs } from "@/lib/types";
 
 export const schema = z.object({
   provider: z.string(),
@@ -43,14 +43,6 @@ export const schema = z.object({
   terminal_font: z.string(),
   terminal_custom: z.string(),
   terminal_size: z.string(),
-  tier_fast: z.string(),
-  tier_fast_effort: z.string(),
-  tier_standard: z.string(),
-  tier_standard_effort: z.string(),
-  tier_deep: z.string(),
-  tier_deep_effort: z.string(),
-  // Whether a tier was set when the dialog opened (so clearing them all is saved, not ignored).
-  tiers_were_set: z.boolean(),
   // Settings > Sandbox. The lists are one path per line.
   sb_on: z.boolean(),
   sb_preset: z.enum(["workspace", "read-only", "custom"]),
@@ -91,20 +83,7 @@ export const schema = z.object({
   nt_bots: z.record(z.string(), z.enum(["all", "urgent", "off"])),
 });
 
-export const TIERS: { id: TierName; label: string; help: string }[] = [
-  { id: "fast", label: "Fast", help: "Small, quick jobs: searching, reading, summing up." },
-  { id: "standard", label: "Standard", help: "Everyday work the main agent hands off." },
-  { id: "deep", label: "Deep thinking", help: "Hard problems that need careful reasoning." },
-];
-
-type Effort = Form["tier_fast_effort"];
-const effortOf = (v: unknown): Effort => (isEffort(v) ? v : "");
-
-function tierParts(t: TierSetting | undefined): [string, Effort] {
-  if (!t) return ["", ""];
-  if (typeof t === "string") return [t.trim(), ""];
-  return [(t.model || "").trim(), effortOf(t.reasoning_effort)];
-}
+const effortOf = (v: unknown): string => (isEffort(v) ? v : "");
 
 export type Form = z.infer<typeof schema>;
 
@@ -177,11 +156,6 @@ export function sandboxFrom(f: Form): SandboxPolicy | null {
 // The form from the backend's settings and the window's own choices (look, view, panels).
 export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
   const s = info.settings;
-  // The tiers new sessions get: the app's own once it has saved some, else config.json's.
-  const tiers = s.model_tiers ?? info.effective.model_tiers ?? {};
-  const [fast, fastE] = tierParts(tiers.fast);
-  const [standard, standardE] = tierParts(tiers.standard);
-  const [deep, deepE] = tierParts(tiers.deep);
   const a = cleanLook(ui.look);
   const v = viewOf(ui.view);
   const p = s.session || {};
@@ -223,13 +197,6 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     terminal_font: termKnown ? a.terminal_font : OTHER,
     terminal_custom: termKnown ? "" : a.terminal_font,
     terminal_size: String(a.terminal_size),
-    tier_fast: fast,
-    tier_fast_effort: fastE,
-    tier_standard: standard,
-    tier_standard_effort: standardE,
-    tier_deep: deep,
-    tier_deep_effort: deepE,
-    tiers_were_set: !!(fast || standard || deep),
     ...sandboxFields(info),
     ...browserFields(info),
     art_auto: s.artifacts?.auto !== false,
@@ -243,18 +210,6 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     nt_hour: (["3", "6", "12"].includes(String(s.notifications?.per_hour)) ? String(s.notifications?.per_hour) : "6") as Form["nt_hour"],
     nt_bots: { ...(s.notifications?.bots || {}) },
   };
-}
-
-// The tiers as settings keep them; undefined leaves config.json's tiers in charge.
-export function tiersFrom(saved: Settings, f: Form): Settings["model_tiers"] {
-  const out: Partial<Record<TierName, TierSetting>> = {};
-  for (const { id } of TIERS) {
-    const model = f[`tier_${id}`].trim();
-    const effort = f[`tier_${id}_effort`];
-    if (model) out[id] = effort ? { model, reasoning_effort: effort } : model;
-  }
-  if (!Object.keys(out).length && !f.tiers_were_set && saved.model_tiers == null) return undefined;
-  return out;
 }
 
 export function lookFrom(f: Partial<Form>): Appearance {
@@ -308,7 +263,8 @@ export function toSettings(saved: Settings, f: Form): Settings {
     approve_tools: f.perm === "ask",
     permissions: f.perm,
     session: { ...(saved.session || {}), ...sessionFrom(f) },
-    model_tiers: tiersFrom(saved, f),
+    // One default model: no fast, standard or deep model of its own, so subagents and threads start on it too.
+    model_tiers: {},
     sandbox: sandboxFrom(f),
     browser: browserFrom(f),
     artifacts: artifactsFrom(f),

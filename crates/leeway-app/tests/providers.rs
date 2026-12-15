@@ -86,20 +86,14 @@ fn providers_models_and_tiers() {
     assert!(list["models"].as_array().unwrap().iter().any(|m| m["id"] == "claude-opus-5-5" && m["context_window"] == 1_000_000));
     assert!(call("provider_models", json!({"provider": "nowhere"})).unwrap_err().contains("unknown provider"));
 
-    // Tiers picked in the app are saved with the settings and offered in the message box.
+    // The app has one default model: tiers saved by an older version are ignored, so subagents and threads start on
+    // the session's own model.
     let mut settings = info["settings"].clone();
     settings["model_tiers"] = json!({"fast": "local/small-1", "deep": {"model": "anthropic/claude-opus-5-5", "reasoning_effort": "high"}});
     let info = call("save_settings", json!({"settings": settings})).unwrap();
-    assert_eq!(info["tiers"][0]["provider"], "local");
-    assert_eq!(info["tiers"][0]["model"], "small-1");
-    assert_eq!(info["tiers"][0]["assigned"], true);
-    assert_eq!(info["tiers"][1]["assigned"], false);
-    assert_eq!(info["effective"]["model_tiers"]["deep"]["reasoning_effort"], "high");
-    let work = tmp.path().join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let opened = call("new_session", json!({"workdir": work.display().to_string()})).unwrap();
-    let values: Vec<&str> = opened["models"].as_array().unwrap().iter().map(|m| m["value"].as_str().unwrap()).collect();
-    assert!(values.contains(&"local/small-1"), "{values:?}");
+    assert_eq!(info["tiers"][0]["assigned"], false);
+    assert_eq!(info["tiers"][2]["assigned"], false);
+    assert!(info["effective"]["model_tiers"]["deep"].is_null(), "{}", info["effective"]["model_tiers"]);
 
     // A provider the person added themselves can be the default model: Settings saves it.
     let mut settings = info["settings"].clone();

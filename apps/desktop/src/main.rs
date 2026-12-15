@@ -477,6 +477,11 @@ async fn list_skills(backend: State<'_, Backend>) -> Res<Value> {
 }
 
 #[tauri::command]
+async fn check_model(backend: State<'_, Backend>, provider: String, model: String) -> Res<Value> {
+    backend.check_model(&provider, &model)
+}
+
+#[tauri::command]
 async fn provider_models(backend: State<'_, Backend>, provider: String, refresh: Option<bool>) -> Res<Value> {
     backend.provider_models(&provider, refresh.unwrap_or(false))
 }
@@ -959,6 +964,7 @@ fn main() {
             hosts,
             review,
             provider_models,
+            check_model,
             save_provider,
             remove_provider,
             test_provider,

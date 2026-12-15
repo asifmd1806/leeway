@@ -121,7 +121,7 @@ const MAXIMIZED: Kept<boolean> = { key: "leeway-panel-maximized", fallback: fals
 const COLLAPSED: Kept<Record<string, boolean>> = { key: "leeway-collapsed", fallback: {}, read: objectOf({}) };
 
 // `wb:NAME` is an installed workbench's own section (its MCP servers' sign-in or API key).
-export type SettingsPane = "model" | "session" | "notifications" | "appearance" | "providers" | "tiers" | "plugins" | "skills" | "workbenches" | "sandbox" | "browser" | "hosts" | "voice" | `wb:${string}`;
+export type SettingsPane = "model" | "session" | "notifications" | "appearance" | "providers" | "plugins" | "skills" | "workbenches" | "sandbox" | "browser" | "hosts" | "voice" | `wb:${string}`;
 
 interface Confirm {
   title: string;

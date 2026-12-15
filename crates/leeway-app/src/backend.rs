@@ -1607,7 +1607,17 @@ impl Backend {
         if let Some(key) = self.session_on_host(id) {
             return on_host::typed(self.host_call(&key, "mark_seen", json!({"id": id})));
         }
-        Session::find(&Session::root(), id.trim()).map_err(err)?.mark_seen().map_err(err)
+        Session::find(&Session::root(), id.trim()).map_err(err)?.mark_seen().map_err(err)?;
+        // What a bot sent from this chat or task is read too.
+        let path = crate::notifications::default_path();
+        if path.exists() {
+            let id = id.trim().to_string();
+            let _ = crate::notifications::Store::update(&path, |s| {
+                s.mark_session_read(&id);
+                Ok(())
+            });
+        }
+        Ok(())
     }
 
     /// Delete a session for good: its folder (transcript, logs, undo history) and what the app kept about it. The
@@ -2836,6 +2846,35 @@ impl Backend {
         }
         out.sort_by(|a, b| a.since.total_cmp(&b.since));
         Ok(out)
+    }
+
+    /// Bots' notifications for the rail's bell: every item kept, newest first, and how many are unread.
+    pub fn notifications(&self) -> Res<Value> {
+        let store = crate::notifications::Store::load(&crate::notifications::default_path()).map_err(err)?;
+        let unread = store.unread();
+        let items: Vec<&crate::notifications::Item> = store.items.iter().rev().collect();
+        Ok(json!({"items": items, "unread": unread}))
+    }
+
+    /// Mark notifications read: `ids`, or every one when `ids` is empty.
+    pub fn notifications_read(&self, ids: &[String]) -> Res<()> {
+        crate::notifications::Store::update(&crate::notifications::default_path(), |s| {
+            s.mark_read(ids);
+            Ok(())
+        })
+        .map_err(err)
+    }
+
+    /// The system notifications due now, marked shown, for the window to show. `looking` is the session the person
+    /// has on screen in a focused window: its items are marked read and not shown.
+    pub fn notifications_due(&self, looking: Option<&str>) -> Res<Vec<crate::notifications::Out>> {
+        let path = crate::notifications::default_path();
+        if !path.exists() {
+            return Ok(vec![]);
+        }
+        let prefs = DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
+        let now = leeway_core::util::now();
+        crate::notifications::Store::update(&path, |s| Ok(s.take_due(&prefs, now, |id| looking == Some(id)))).map_err(err)
     }
 
     /// Stop the turn running in session `id`, open in the window or in the background. Returns whether one ran here.
@@ -4394,6 +4433,22 @@ impl Backend {
                 out(self.send_to_session(&a.id, &a.text)?)
             }
             "waiting_on_you" => out(self.waiting_on_you()?),
+            "notifications" => out(self.notifications()?),
+            "notifications_read" => {
+                #[derive(Deserialize)]
+                struct Ids {
+                    #[serde(default)]
+                    ids: Vec<String>,
+                }
+                out(self.notifications_read(&arg::<Ids>(&args)?.ids)?)
+            }
+            "notifications_due" => {
+                #[derive(Deserialize)]
+                struct Looking {
+                    looking: Option<String>,
+                }
+                out(self.notifications_due(arg::<Looking>(&args)?.looking.as_deref())?)
+            }
             "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
             "create_project" => out(self.create_project(arg(&args)?)?),

@@ -13,6 +13,7 @@ import { browserAdopt, browserChat, onBrowserEvent, setBrowserInfo } from "./bro
 import { onHostsEvent } from "./hosts";
 import { onSchedulesEvent, refreshSchedules } from "./schedules";
 import { notify, threadsChanged, watchWaiting } from "./threads";
+import { watchNotifications } from "./notifications";
 import { DETAILS } from "../lib/appearance";
 import { applyUi, setUi, takeOldChoices, useUi, viewPrefs } from "./ui";
 import { cap, meterText, plural, replyKey } from "../lib/format";
@@ -120,7 +121,7 @@ const MAXIMIZED: Kept<boolean> = { key: "leeway-panel-maximized", fallback: fals
 const COLLAPSED: Kept<Record<string, boolean>> = { key: "leeway-collapsed", fallback: {}, read: objectOf({}) };
 
 // `wb:NAME` is an installed workbench's own section (its MCP servers' sign-in or API key).
-export type SettingsPane = "model" | "session" | "appearance" | "providers" | "tiers" | "plugins" | "skills" | "workbenches" | "sandbox" | "browser" | "hosts" | `wb:${string}`;
+export type SettingsPane = "model" | "session" | "notifications" | "appearance" | "providers" | "tiers" | "plugins" | "skills" | "workbenches" | "sandbox" | "browser" | "hosts" | `wb:${string}`;
 
 interface Confirm {
   title: string;
@@ -1473,6 +1474,7 @@ export async function start() {
   void refreshSessions();
   watchRunning();
   watchWaiting();
+  watchNotifications();
   void loadBookmarks();
   void loadTerminals();
   void refreshSchedules();

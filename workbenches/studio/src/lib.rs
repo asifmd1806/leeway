@@ -3,6 +3,7 @@
 //! timeline, undoes, looks at frames and exports movies and stills, drawing on the GPU or the CPU as the person picks
 //! in Settings > Studio.
 
+pub mod media;
 pub mod panel;
 pub mod tools;
 pub mod voices;

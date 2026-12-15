@@ -14,6 +14,7 @@ pub mod panel;
 pub mod preview;
 mod host;
 pub mod render;
+pub mod media;
 pub mod speech;
 
 pub use engine::{call, close, panel as panel_ask, Answer, Ask, Options, Reply};

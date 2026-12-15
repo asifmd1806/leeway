@@ -1,5 +1,5 @@
 import { CalendarClock, Ellipsis, LoaderCircle, Pause, Pencil, Play, Plus, Sparkles, Square, Trash2 } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Caption, Tag } from "@/components/ui/misc";
@@ -222,8 +222,6 @@ const TRIGGER_WORDS: Record<string, string> = { manual: "run now" };
 
 export function SchedulePage({ s }: { s: Schedule }) {
   const next = nextLabel(s);
-  const runs = [...s.runs].reverse();
-  const done = s.runs.filter((r) => r.status === "done").length;
   const bot = useApp((st) => (s.bot ? st.bots.find((b) => b.id === s.bot) : undefined));
   return (
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
@@ -241,34 +239,94 @@ export function SchedulePage({ s }: { s: Schedule }) {
             </span>
           }
           sub={
-            <p className="m-0 text-[12.5px] text-text-3">
-              {describeWhen(s.when)}
-              {s.paused ? " (paused)" : next ? ` · next ${next}` : ""}
-            </p>
+            s.bot ? undefined : (
+              <p className="m-0 text-[12.5px] text-text-3">
+                {describeWhen(s.when)}
+                {s.paused ? " (paused)" : next ? ` · next ${next}` : ""}
+              </p>
+            )
           }
         >
           <ScheduleActions s={s} />
         </PageHead>
-        <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6 max-[900px]:grid-cols-1">
-          <section aria-label="Runs" className="flex min-w-0 flex-col gap-2.5">
-            <div className="flex items-baseline gap-2">
-              <Caption>Runs</Caption>
-              <span className="text-[12px] text-text-3">{s.runs.length ? `${plural(s.runs.length, "run", "runs")}, ${done} done` : ""}</span>
-            </div>
-            <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
-              {!runs.length && (
-                <li className="px-3.5 py-6 text-center text-text-3">
-                  {s.paused ? "No runs yet. It's paused." : `No runs yet. ${next ? `The first is ${next}.` : ""}`}
-                </li>
-              )}
-              {runs.map((r) => (
-                <RunLine key={r.id || r.started} s={s} r={r} />
-              ))}
-            </ul>
-          </section>
-          <ScheduleDetails s={s} />
-        </div>
+        {s.bot ? (
+          <RoutineBody s={s} />
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6 max-[900px]:grid-cols-1">
+            <section aria-label="Runs" className="flex min-w-0 flex-col gap-2.5">
+              <div className="flex items-baseline gap-2">
+                <Caption>Runs</Caption>
+                <RunCount s={s} />
+              </div>
+              <RunList s={s} />
+            </section>
+            <ScheduleDetails s={s} />
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+const RunCount = ({ s }: { s: Schedule }) => (
+  <span className="text-[12px] text-text-3">
+    {s.runs.length ? `${plural(s.runs.length, "run", "runs")}, ${s.runs.filter((r) => r.status === "done").length} done` : ""}
+  </span>
+);
+
+function RunList({ s }: { s: Schedule }) {
+  const next = nextLabel(s);
+  const runs = [...s.runs].reverse();
+  return (
+    <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
+      {!runs.length && (
+        <li className="px-3.5 py-6 text-center text-text-3">{s.paused ? "No runs yet. It's paused." : `No runs yet. ${next ? `The first is ${next}.` : ""}`}</li>
+      )}
+      {runs.map((r) => (
+        <RunLine key={r.id || r.started} s={s} r={r} />
+      ))}
+    </ul>
+  );
+}
+
+// A bot's routine: its instructions and its runs, each on a tab, with when it runs on the side.
+const ROUTINE_TABS = ["Instructions", "Runs"] as const;
+
+function RoutineBody({ s }: { s: Schedule }) {
+  const [tab, setTab] = useState<(typeof ROUTINE_TABS)[number]>(() => (waitingRun(s) ? "Runs" : "Instructions"));
+  const next = nextLabel(s);
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_240px] items-start gap-6 max-[900px]:grid-cols-1">
+      <section className="flex min-w-0 flex-col gap-3">
+        <div role="tablist" aria-label={`${s.name}'s pages`} className="flex items-baseline gap-1 border-b border-border">
+          {ROUTINE_TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={cn("-mb-px border-b-2 px-3 pb-2 pt-1", tab === t ? "border-text font-medium" : "border-transparent text-text-2 hover:text-text")}
+            >
+              {t}
+              {t === "Runs" && s.runs.length ? <span className="ml-1.5 text-[12px] text-text-3">{s.runs.length}</span> : null}
+            </button>
+          ))}
+        </div>
+        {tab === "Instructions" ? (
+          <p role="tabpanel" className="m-0 whitespace-pre-wrap rounded-md border border-border px-3.5 py-3 text-[13px] leading-relaxed [overflow-wrap:anywhere]">
+            {s.instructions}
+          </p>
+        ) : (
+          <div role="tabpanel">
+            <RunList s={s} />
+          </div>
+        )}
+      </section>
+      <aside aria-label="When it runs" className="flex flex-col gap-3 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
+        <Detail label="Repeats">{describeWhen(s.when)}</Detail>
+        <Detail label="Next">{s.paused ? "Paused" : next || "Not set"}</Detail>
+      </aside>
     </div>
   );
 }

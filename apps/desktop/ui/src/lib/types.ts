@@ -1,6 +1,6 @@
 // The shapes the backend (crates/leeway-app) sends. Only what the window reads is typed; the rest passes through.
 
-export type Detail = "normal" | "thinking" | "verbose";
+export type Detail = "focused" | "normal" | "thinking" | "verbose";
 export type Width = "narrow" | "medium" | "wide";
 export type Theme = "system" | "light" | "dark";
 export type Leading = "compact" | "normal" | "relaxed";

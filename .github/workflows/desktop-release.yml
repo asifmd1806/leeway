@@ -122,7 +122,10 @@ jobs:
             args: --bundles msi,nsis
             bundle_dir: target/release/bundle
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # The Intel macOS runner is slow: with nothing cached, the universal app alone took about an hour (run 49484602189,
+    # stopped at 90 minutes while building the macOS command-line program). A run that hits the limit also saves no
+    # cache, so the next one starts cold again.
+    timeout-minutes: 150
     env:
       VERSION: ${{ needs.version.outputs.version }}
       # The app installs this same release on SSH hosts (Settings > SSH hosts).
@@ -158,8 +161,13 @@ jobs:
         with:
           key: build-${{ matrix.name }}
 
+      # The Tauri CLI's prebuilt binary from npm, the same CLI as `cargo install tauri-cli`. Compiling it from source
+      # took 6 to 19 minutes of each build job.
       - name: Install the Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/tauri-cli" "@tauri-apps/cli@^2"
+          echo "$RUNNER_TEMP/tauri-cli/node_modules/.bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" --version
 
       # Spotlight indexing on the macOS runners can hold the disk image open while it is being made, so hdiutil
       # fails with "couldn't eject ... Resource busy" (it stopped run 13). Turning indexing off makes that rarer.
@@ -173,7 +181,7 @@ jobs:
       - name: Build installers
         working-directory: apps/desktop
         run: |
-          build() { cargo tauri build ${{ matrix.args }} --config "{\"version\":\"${VERSION}\"}"; }
+          build() { tauri build ${{ matrix.args }} --config "{\"version\":\"${VERSION}\"}"; }
           if [ "$RUNNER_OS" != "macOS" ]; then
             build
             exit

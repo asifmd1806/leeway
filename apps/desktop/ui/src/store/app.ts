@@ -41,7 +41,7 @@ import type {
 } from "../lib/types";
 
 // ---- the transcript ------------------------------------------------------------------------------------------------
-// Everything the session produces is kept as an item; the transcript view (Normal, Thinking, Verbose) only decides
+// Everything the session produces is kept as an item; the transcript view (Focused, Normal, Thinking, Verbose) only decides
 // which items are drawn and how tool calls are grouped, so switching views re-lays the chat without asking again.
 
 export interface TextItem {
@@ -262,16 +262,29 @@ const get = useApp.getState;
 
 // ---- derived values ------------------------------------------------------------------------------------------------
 
-// The transcript view: the open session's own, or the window's (Settings > Session, or its dialog while open).
+// A bot's chats, its tasks and its routines' runs open in Focused unless a view was picked for the session.
+const inBot = (s: AppState) => !!s.projectId && s.bots.some((b) => b.id === s.projectId);
+
+// The transcript view: the open session's own, else Focused in a bot, else the window's (Settings > Session, or its
+// dialog while open).
 export function currentDetail(s: AppState = get()): Detail {
-  const d = s.own || viewPrefs().transcript;
+  const d = s.own || defaultDetail(s, viewPrefs().transcript);
   return DETAILS.includes(d) ? d : "normal";
 }
 
+// The view the open session falls back to when none was picked for it.
+export const defaultDetail = (s: AppState, window: Detail): Detail => (inBot(s) ? "focused" : window);
+
+export const useDefaultDetail = (): Detail => {
+  const bot = useApp(inBot);
+  const view = useUi((u) => (u.preview || u.view).transcript);
+  return bot ? "focused" : view;
+};
+
 export const useDetail = (): Detail => {
   const own = useApp((s) => s.own);
-  const view = useUi((u) => (u.preview || u.view).transcript);
-  const d = own || view;
+  const def = useDefaultDetail();
+  const d = own || def;
   return DETAILS.includes(d) ? d : "normal";
 };
 

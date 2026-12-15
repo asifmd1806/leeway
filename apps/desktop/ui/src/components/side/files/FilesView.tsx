@@ -1,7 +1,7 @@
 // The Files view (view "files", shared by workbenches; its backend is the leeway-workbench-shared crate): the
-// session's folders as a tree, with Go to file. It is the browser, so the panel has one; each file it opens gets a tab
-// of its own in the panel's bar (FileView below), and as many files as the person wants can be open. Drag the
-// panel's left edge, or press Widen, for more room.
+// session's folders as a tree, with Go to file. A click on a file previews it beside the tree (FileView below); with
+// nothing previewed the tree fills the view. Right-click a file or folder for its menu: Open in a new tab (a tab of
+// its own in the panel's bar), Copy and Paste, Copy path. Drag the panel's left edge, or press Widen, for more room.
 
 import { PdfView } from "@/components/pdf/PdfView";
 import { PaperBar, PaperBody, saveAndBuild } from "@/components/research/PaperEditor";
@@ -11,6 +11,8 @@ import {
   ChevronDown,
   ChevronRight,
   Clapperboard,
+  ClipboardPaste,
+  Copy,
   Eye,
   EyeOff,
   File,
@@ -22,6 +24,7 @@ import {
   FolderOpen,
   Link2,
   Maximize2,
+  PanelTopOpen,
   Minimize2,
   RotateCw,
   Search,
@@ -29,23 +32,29 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { ContextMenu } from "radix-ui";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { OpenFolderButton, Tag } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { bytes } from "@/lib/format";
+import { bytes, copyText } from "@/lib/format";
 import { Markdown, MarkdownFiles, type MdFiles } from "@/lib/markdown";
 import { isSubtitles, parseSubtitles } from "@/lib/subtitles";
 import { clock as timeClock } from "@/lib/timeline";
 import { mediaKind, type MediaKind } from "@/lib/media";
 import { shortcutLabel } from "@/lib/shortcuts";
-import { fileMediaUrl, IS_MAC } from "@/lib/transport";
+import { CAN_OPEN_FOLDERS, fileMediaUrl, invoke, IS_MAC } from "@/lib/transport";
 import {
+  closePeek,
+  copyEntry,
   edit,
+  fullPath,
   isDirty,
   keyOf,
   loadRoots,
+  pasteInto,
+  peekFile,
   refreshTree,
   reload,
   save,
@@ -59,6 +68,8 @@ import {
 import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
 import { editKind, openEditView, openFileTab, openMediaTab, openPreviewTab, useWb } from "@/store/workbench";
 import { useUi } from "@/store/ui";
+import { useApp } from "@/store/app";
+import { toast } from "@/store/toast";
 import { CodeEditor } from "./CodeEditor";
 import { FilePlayer, useVideoCheck } from "@/components/studio/play";
 
@@ -70,14 +81,34 @@ const Note = ({ children, className }: { children: ReactNode; className?: string
 
 export function FilesView() {
   const roots = useFiles((s) => s.roots);
+  const peek = useFiles((s) => (s.peek ? s.docs.find((d) => d.key === s.peek) : undefined));
   useEffect(() => {
     if (roots == null) void loadRoots();
   }, [roots]);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <TreePane />
+    <div className="flex h-full min-h-0">
+      <div className={cn("flex min-h-0 min-w-0 flex-col", peek ? "w-[clamp(170px,32%,300px)] shrink-0 border-r border-border" : "flex-1")}>
+        <TreePane />
+      </div>
+      {peek && (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <FileView doc={peek} onClose={closePeek} />
+        </div>
+      )}
     </div>
   );
+}
+
+// A preview beside the tree needs room: a narrow panel widens, as Widen would, when the preview first opens.
+function roomForPreview() {
+  if (useApp.getState().panelMaximized || useFiles.getState().peek) return;
+  const now = usePanelWidth.getState().widths[PANEL] || document.querySelector(`aside[aria-label="${PANEL}"]`)?.getBoundingClientRect().width || 0;
+  if (now < 560) setPanelWidth(PANEL, Math.min(maxWidth(), Math.max(760, Math.round(window.innerWidth * 0.55))));
+}
+
+function preview(root: number, path: string) {
+  roomForPreview();
+  void peekFile(root, path);
 }
 
 function WidenButton() {
@@ -105,8 +136,8 @@ function TreePane() {
   const error = useFiles((s) => s.rootsError);
   const query = useFiles((s) => s.query);
   return (
-    <div className="flex min-h-0 min-w-0 flex-col">
-      <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-[38px] items-center gap-1 border-b border-border px-2 py-1">
         <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm border border-border bg-bg px-2 py-1 focus-within:border-border-strong">
           <Search className="size-3.5 shrink-0 text-text-3" />
           <input
@@ -153,7 +184,7 @@ function RootRow({ r }: { r: RootInfo }) {
   const open = useFiles((s) => !!s.open[keyOf(r.id, "")]);
   return (
     <div>
-      <Row depth={0} onClick={() => void toggleDir(r.id, "")} expanded={open} title={r.label}>
+      <Row depth={0} onClick={() => void toggleDir(r.id, "")} expanded={open} title={r.label} entry={{ root: r.id, path: "", dir: true }}>
         {open ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
         <span className="truncate font-semibold">{r.name}</span>
         {r.role !== "working" && <Tag className="ml-1">source</Tag>}
@@ -164,7 +195,30 @@ function RootRow({ r }: { r: RootInfo }) {
   );
 }
 
-function Row({ depth, onClick, onChevron, children, active, expanded, title }: {
+// What a row stands for, for its menu: a file or folder in one of the session's folders ("" is the folder itself).
+interface EntryRef {
+  root: number;
+  path: string;
+  dir: boolean;
+}
+
+const MOD = IS_MAC ? "⌘" : "Ctrl+";
+const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+
+// Copy and Paste on a row with the keyboard too: Paste puts the copy in a folder's own row, or beside a file.
+function rowKeys(e: KeyboardEvent, entry: EntryRef) {
+  if (!(IS_MAC ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "c" && entry.path) {
+    e.preventDefault();
+    copyEntry(entry.root, entry.path, entry.dir);
+  } else if (k === "v") {
+    e.preventDefault();
+    void pasteInto(entry.root, entry.dir ? entry.path : dirOf(entry.path));
+  }
+}
+
+function Row({ depth, onClick, onChevron, children, active, expanded, title, entry }: {
   depth: number;
   onClick: () => void;
   onChevron?: () => void; // the row's chevron does this instead of `onClick`
@@ -172,8 +226,9 @@ function Row({ depth, onClick, onChevron, children, active, expanded, title }: {
   active?: boolean;
   expanded?: boolean;
   title?: string;
+  entry?: EntryRef; // gives the row its menu
 }) {
-  return (
+  const row = (
     <button
       type="button"
       role="treeitem"
@@ -181,11 +236,76 @@ function Row({ depth, onClick, onChevron, children, active, expanded, title }: {
       aria-selected={active}
       title={title}
       onClick={(e) => (onChevron && (e.target as Element).closest("[data-chevron]") ? onChevron() : onClick())}
-      className={cn("flex w-full min-w-0 items-center gap-1.5 py-[3px] pr-2 text-left hover:bg-surface-2", active && "bg-surface-2 font-medium text-text")}
+      onKeyDown={entry ? (e) => rowKeys(e, entry) : undefined}
+      className={cn(
+        "flex w-full min-w-0 items-center gap-1.5 py-[3px] pr-2 text-left hover:bg-surface-2 data-[state=open]:bg-surface-2",
+        active && "bg-surface-2 font-medium text-text",
+      )}
       style={{ paddingLeft: 8 + depth * 12 }}
     >
       {children}
     </button>
+  );
+  if (!entry) return row;
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild>{row}</ContextMenu.Trigger>
+      <EntryMenu entry={entry} />
+    </ContextMenu.Root>
+  );
+}
+
+function Item({ children, onSelect, disabled, keys }: { children: ReactNode; onSelect: () => void; disabled?: boolean; keys?: string }) {
+  return (
+    <ContextMenu.Item
+      disabled={disabled}
+      onSelect={onSelect}
+      className="flex cursor-pointer select-none items-center gap-2 rounded-sm px-2.5 py-[7px] font-[450] outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-surface-2 [&_svg]:size-4"
+    >
+      {children}
+      {keys && <span className="ml-auto pl-4 text-[11.5px] text-text-3">{keys}</span>}
+    </ContextMenu.Item>
+  );
+}
+
+// A file's or folder's menu: Open in a new tab (files), Copy and Paste, Copy path and Copy relative path, and, for
+// this computer's folders, open it (or the folder it's in) in the file manager.
+function EntryMenu({ entry }: { entry: EntryRef }) {
+  const clip = useFiles((s) => s.clip);
+  const local = useFiles((s) => s.roots?.find((r) => r.id === entry.root)?.host === "local");
+  const { root, path, dir } = entry;
+  const into = dir ? path : dirOf(path);
+  const name = path.split("/").pop() || "";
+  const copied = (what: string) => toast(`Copied the ${what}.`, 1800);
+  return (
+    <ContextMenu.Portal>
+      <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[200px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop">
+        {!dir && (
+          <>
+            <Item onSelect={() => void openFileTab(root, path)}>
+              <PanelTopOpen /> Open in a new tab
+            </Item>
+            <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />
+          </>
+        )}
+        {path && (
+          <Item keys={`${MOD}C`} onSelect={() => copyEntry(root, path, dir)}>
+            <Copy /> Copy
+          </Item>
+        )}
+        <Item keys={`${MOD}V`} disabled={!clip} onSelect={() => void pasteInto(root, into)}>
+          <ClipboardPaste /> Paste
+        </Item>
+        <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />
+        <Item onSelect={() => void copyText(fullPath(root, path)).then(() => copied("path"))}>Copy path</Item>
+        {path && <Item onSelect={() => void copyText(path).then(() => copied("relative path"))}>Copy relative path</Item>}
+        {local && CAN_OPEN_FOLDERS && (
+          <Item onSelect={() => invoke("open_folder", { path: fullPath(root, into) }).catch((e) => toast(String(e), 6000))}>
+            {dir ? "Open in the file manager" : `Show ${name} in its folder`}
+          </Item>
+        )}
+      </ContextMenu.Content>
+    </ContextMenu.Portal>
   );
 }
 
@@ -205,7 +325,7 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
   const listing = useFiles((s) => s.listings[key]);
   const error = useFiles((s) => s.listErrors[key]);
   const open = useFiles((s) => s.open);
-  const active = useFiles((s) => s.active);
+  const active = useFiles((s) => s.peek);
   const docs = useFiles((s) => s.docs);
   const dirty = new Set(docs.filter(isDirty).map((d) => d.key));
   const studio = useWb((s) => s.session) && !!editKind();
@@ -224,7 +344,7 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
           const edit = studio && root === working && /^edits\/[^/]+$/.test(p) ? e.name : null;
           return (
             <div key={e.name}>
-              <Row depth={depth} onClick={() => (edit ? openEditView(edit) : void toggleDir(root, p))} onChevron={edit ? () => void toggleDir(root, p) : undefined} expanded={o} title={p}>
+              <Row depth={depth} onClick={() => (edit ? openEditView(edit) : void toggleDir(root, p))} onChevron={edit ? () => void toggleDir(root, p) : undefined} expanded={o} title={p} entry={{ root, path: p, dir: true }}>
                 <span data-chevron className="flex shrink-0">
                   {o ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
                 </span>
@@ -237,7 +357,7 @@ function Dir({ root, path, depth }: { root: number; path: string; depth: number 
           );
         }
         return (
-          <Row key={e.name} depth={depth} active={active === k} onClick={() => (e.kind === "file" ? void openFileTab(root, p) : undefined)} title={p}>
+          <Row key={e.name} depth={depth} active={active === k} onClick={() => (e.kind === "file" ? preview(root, p) : undefined)} title={p} entry={e.kind === "file" ? { root, path: p, dir: false } : undefined}>
             <span className="w-3.5 shrink-0" />
             <FileIcon name={e.name} />
             <span className={cn("truncate", e.kind === "other" && "text-text-3")}>{e.name}</span>
@@ -268,10 +388,11 @@ function Found() {
             key={keyOf(f.root, f.path)}
             depth={0}
             onClick={() => {
-              void openFileTab(f.root, f.path);
+              preview(f.root, f.path);
               setQuery("");
             }}
             title={f.path}
+            entry={{ root: f.root, path: f.path, dir: false }}
           >
             <FileIcon name={name} />
             <span className="shrink-0">{name}</span>
@@ -339,7 +460,8 @@ export function DocPreview({ doc }: { doc: Doc }) {
 // shows beside the editor, or in a tab of its own (Settings > Workbenches > Markdown preview). Pictures, recordings
 // and videos show in a viewer or a player instead of the editor (an SVG drawing, which is text, opens in the editor
 // and previews like Markdown).
-export function FileView({ doc }: { doc: Doc }) {
+// `onClose`: the file is previewed beside the tree, and this closes the preview.
+export function FileView({ doc, onClose }: { doc: Doc; onClose?: () => void }) {
   const roots = useFiles((s) => s.roots) || [];
   const inTab = useUi((s) => s.panels.preview === "tab");
   const name0 = doc.path.split("/").pop() || doc.path;
@@ -408,8 +530,16 @@ export function FileView({ doc }: { doc: Doc }) {
             </Button>
           </Tip>
         )}
-        {local && folder && <OpenFolderButton path={folder} label="Open the folder it's in" />}
-        <WidenButton />
+        {local && folder && !onClose && <OpenFolderButton path={folder} label="Open the folder it's in" />}
+        {onClose ? (
+          <Tip label="Close">
+            <Button variant="ghost" size="act" aria-label="Close the preview" onClick={onClose}>
+              <X />
+            </Button>
+          </Tip>
+        ) : (
+          <WidenButton />
+        )}
       </div>
       {/* A paper's own row, so the file's header keeps its name and buttons in a narrow panel. */}
       {paper && (

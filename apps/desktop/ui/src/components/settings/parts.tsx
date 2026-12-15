@@ -88,6 +88,8 @@ export function SegmentedField<T extends string>({ name, label, options }: { nam
   );
 }
 
+const COLS = { 2: "grid-cols-2 max-sm:grid-cols-1", 3: "grid-cols-3 max-sm:grid-cols-1", 4: "grid-cols-4 max-md:grid-cols-2 max-sm:grid-cols-1" };
+
 // Cards to pick one of, each with a title, help and an optional picture.
 export function Choices<T extends string>({
   name,
@@ -98,11 +100,11 @@ export function Choices<T extends string>({
   name: keyof Form;
   label: string;
   options: { value: T; title: string; help: string; picture?: ReactNode }[];
-  cols?: 2 | 3;
+  cols?: 2 | 3 | 4;
 }) {
   const { register } = useFormContext<Form>();
   return (
-    <div role="radiogroup" aria-label={label} className={cn("grid gap-2", cols === 3 ? "grid-cols-3 max-sm:grid-cols-1" : "grid-cols-2 max-sm:grid-cols-1")}>
+    <div role="radiogroup" aria-label={label} className={cn("grid gap-2", COLS[cols])}>
       {options.map((o) => (
         <label key={o.value} className="cursor-pointer">
           <input type="radio" value={o.value} {...register(name)} className="peer sr-only" />

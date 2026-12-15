@@ -2413,6 +2413,10 @@ impl Backend {
                 let text = args.get("text").and_then(Value::as_str).ok_or("save needs text")?;
                 to(serde_json::to_value(files::save(&roots, root, &s("path"), text, b("crlf"), &s("version"), b("force"))?))
             }
+            "copy" => {
+                let to = args.get("to_root").and_then(Value::as_u64).unwrap_or(0) as usize;
+                Ok(json!({"path": files::copy(&roots, root, &s("path"), to, &s("to"), b("dir"))?}))
+            }
             "find" => {
                 let (found, more) = files::find(&roots, &s("query"))?;
                 to(Ok(json!({"found": found, "more": more})))

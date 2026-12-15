@@ -101,6 +101,11 @@ fn a_host_chats_files_are_the_hosts() {
     assert!(mention["found"].to_string().contains("src/main.rs"), "{mention}");
     assert!(files("read", json!({"root": 0, "path": "../there/config.json"})).is_err(), "nothing outside the folder");
 
+    // Paste copies on the host.
+    let pasted = files("copy", json!({"root": 0, "path": "src/main.rs", "to_root": 0, "to": "src"})).unwrap();
+    assert_eq!(pasted["path"], "src/main copy.rs", "{pasted}");
+    assert_eq!(std::fs::read_to_string(work.join("src/main copy.rs")).unwrap(), "fn main() { run() }\n");
+
     // A video plays from the host a range at a time, by its place in the folder or by its full path.
     let r = backend.serve_file("/0/clip.mp4", Some("bytes=100-199"));
     assert_eq!(r.status, 206);

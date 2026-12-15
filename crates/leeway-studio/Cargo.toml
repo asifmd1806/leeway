@@ -17,6 +17,7 @@ cutlass-codec = { path = "../../vendor/cutlass/crates/codec" }
 cutlass-container = { path = "../../vendor/cutlass/crates/container" }
 cutlass-decode = { path = "../../vendor/cutlass/crates/decode" }
 cutlass-editor = { path = "../../vendor/cutlass/crates/editor" }
+cutlass-engine = { path = "../../vendor/cutlass/crates/engine" }
 cutlass-encode = { path = "../../vendor/cutlass/crates/encode" }
 cutlass-eval = { path = "../../vendor/cutlass/crates/eval" }
 cutlass-export = { path = "../../vendor/cutlass/crates/export" }

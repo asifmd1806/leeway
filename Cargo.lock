@@ -3788,6 +3788,7 @@ dependencies = [
  "cutlass-decode",
  "cutlass-editor",
  "cutlass-encode",
+ "cutlass-engine",
  "cutlass-eval",
  "cutlass-export",
  "cutlass-flac",

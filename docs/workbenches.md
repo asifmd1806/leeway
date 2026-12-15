@@ -773,7 +773,9 @@ captions, the subject kept in frame).
 
 **The Edit panel** shows one of the project's edits (a picker at the top when there are several): its frame, a
 transport to play it with sound or scrub it, and its timeline, with a lane for each track (V1 and up for video, A1
-and down for sound, T for titles). On the timeline:
+and down for sound, T for titles). Video clips show pictures from their footage, with their sound's wave along the
+bottom, and sound clips show their wave; both fill in as they are read, and pictures are kept in
+`~/.leeway/cache/studio-film/`. On the timeline:
 
 - Click a clip to pick it; Shift or Cmd/Ctrl adds to the pick. Click the ruler or an empty lane to move the playhead.
 - Drag picked clips to move them, up or down to another lane of the same kind. Drag a clip's edge to trim it, and
@@ -787,7 +789,7 @@ Each change is one step in the edit's undo history, which the panel and the agen
 back the agent's last change too. The panel reads the edit again after each of the agent's tool calls.
 
 **The Media panel** lists the footage, sound and pictures in the project's folder (not `edits/` or `exports/`), with
-each one's length, size in pixels and file size, and marks those the shown edit uses. **Add** (or a double-click)
+each one's length, size in pixels, frame rate, codecs and file size, and marks those the shown edit uses. **Add** (or a double-click)
 puts the picked file at the end of its lane in that edit, as one undoable step; a picture gets 5 seconds.
 
 **The Exports panel** lists the files in `exports/`, the newest first, with the edit each came from and the mix's
@@ -835,7 +837,7 @@ Speech always goes through a provider; speech models on this computer are left t
 **On an SSH host.** A Studio project whose folder is on an SSH host edits and renders there: the `leeway` program the
 host runs includes the engine, and the host's Leeway gets the Studio workbench the first time a chat there needs it.
 Footage, edits and exports stay on the host. The panels ask the host, and only what they show comes back: frames,
-a stretch of sound, the lanes and clips, and the media and exports lists. A file played in Media or Exports comes a
+a stretch of sound, the lanes and clips, the clips' pictures and waves, and the media and exports lists. A file played in Media or Exports comes a
 range at a time. **Download** (right-click an export) copies it into this computer's Downloads folder; a file of that
 name there is kept, and the copy gets a number. A host without a GPU renders every effect on the CPU. The host uses
 this computer's Studio settings and media API keys, in memory only, as it does the app's other settings.

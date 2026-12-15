@@ -74,23 +74,44 @@ pub fn register(hardware: bool) -> (DecodeFactory, EncodeFactory) {
     (d, e)
 }
 
+type Opener = fn(&Path) -> Result<Box<dyn Demux>, OpenError>;
+
+/// Every container, as a header check and an opener, in the order a file's header is tried against them.
+const FAMILIES: [(fn(&[u8]) -> ProbeResult, Opener); 12] = [
+    (probe_isobmff, open_isobmff),
+    (cutlass_avi::probe, open_avi),
+    (cutlass_riff::probe, open_wav),
+    (cutlass_aiff::probe, open_aiff),
+    (cutlass_caf::probe, open_caf),
+    (cutlass_flac_container::probe, open_flac),
+    (cutlass_ogg::probe, open_ogg),
+    (cutlass_mpegts::probe, open_ts),
+    (cutlass_matroska::probe, open_matroska),
+    (cutlass_still::probe, open_still),
+    (cutlass_adts::probe, open_adts),
+    (probe_mp3, open_mp3),
+];
+
 /// The readers media files are opened with: every container, decoding with `decoders`.
 pub fn readers(decoders: DecodeFactory) -> ReaderFactory {
     let mut r = ReaderFactory::new();
-    r.register_container(probe_isobmff, open_isobmff);
-    r.register_container(cutlass_avi::probe, open_avi);
-    r.register_container(cutlass_riff::probe, open_wav);
-    r.register_container(cutlass_aiff::probe, open_aiff);
-    r.register_container(cutlass_caf::probe, open_caf);
-    r.register_container(cutlass_flac_container::probe, open_flac);
-    r.register_container(cutlass_ogg::probe, open_ogg);
-    r.register_container(cutlass_mpegts::probe, open_ts);
-    r.register_container(cutlass_matroska::probe, open_matroska);
-    r.register_container(cutlass_still::probe, open_still);
-    r.register_container(cutlass_adts::probe, open_adts);
-    r.register_container(probe_mp3, open_mp3);
+    for (probe, open) in FAMILIES {
+        r.register_container(probe, open);
+    }
     *r.decoders_mut() = decoders;
     r
+}
+
+/// The file at `path` opened by the first container whose header check takes it, to read its streams and packets
+/// without decoding them.
+pub fn demux(path: &Path) -> Result<Box<dyn Demux>, String> {
+    let mut header = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(File::open(path).map_err(|e| e.to_string())?, 4096), &mut header).map_err(|e| e.to_string())?;
+    let (_, open) = FAMILIES
+        .iter()
+        .find(|(probe, _)| matches!(probe(&header), ProbeResult::Accept { .. }))
+        .ok_or("not a media file Studio can open")?;
+    open(path).map_err(|e| e.to_string())
 }
 
 fn probe_isobmff(header: &[u8]) -> ProbeResult {

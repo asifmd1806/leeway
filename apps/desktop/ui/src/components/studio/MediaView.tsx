@@ -83,15 +83,22 @@ export function MediaView() {
   );
 }
 
-// "0:24 · 1920×1080 · 9 MB · footage/": how long it runs, its size in pixels, the file's size and its folder.
+// "0:24 · 1920×1080 · 29.97 fps · H.264, AAC · 9 MB · footage/": how long it runs, its size in pixels, its frame
+// rate, its picture's and sound's codecs, the file's size and its folder.
 function details(m: MediaRow) {
   const parts: string[] = [];
   if (m.duration) parts.push(clock(m.duration));
   if (m.width && m.height) parts.push(`${m.width}×${m.height}`);
+  if (m.fps) parts.push(`${fps(m.fps)} fps`);
+  const codecs = [m.video_codec, m.audio_codec].filter(Boolean);
+  if (codecs.length) parts.push(codecs.join(", "));
   parts.push(bytes(m.size));
   if (m.folder) parts.push(`${m.folder}/`);
   return parts.join(" · ");
 }
+
+// 29.97, 23.976, 25: at most three places, no trailing zeros.
+const fps = (r: number) => String(Math.round(r * 1000) / 1000);
 
 // A small picture of the file: the picture itself, a movie's frame half a second in, or a note for sound.
 export function Thumb({ path, kind, className }: { path: string; kind: string; className?: string }) {

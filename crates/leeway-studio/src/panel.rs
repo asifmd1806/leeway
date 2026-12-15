@@ -301,6 +301,83 @@ pub(crate) fn frame(frames: &mut cutlass_playback::FrameCache, session: &cutlass
     Ok((jpeg, w, h))
 }
 
+/// A clip the timeline shows, for its pictures and sound wave: `width` pixels wide, of which `from` to `to` (pixels
+/// from its left edge) are in view.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct LookClip {
+    pub id: String,
+    pub width: f64,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// The workers that read clips' pictures and sound waves, on threads of their own, so a look never waits on them.
+pub(crate) struct Looks {
+    thumbs: cutlass_playback::Thumbnails,
+    waves: cutlass_playback::Waveforms,
+}
+
+impl Looks {
+    /// Start the workers. Pictures are kept on disk under `cache`, so an edit opened again shows them at once.
+    pub(crate) fn start(readers: &cutlass_eval::ReaderFactory, cache: Option<&Path>) -> Looks {
+        let kept = cache.map(|c| Box::new(cutlass_playback::FilmCache::new(c.to_path_buf())) as Box<dyn cutlass_engine::ThumbCache>);
+        Looks { thumbs: cutlass_playback::Thumbnails::start_with(readers.clone(), kept, || {}), waves: cutlass_playback::Waveforms::start(readers.clone(), || {}) }
+    }
+}
+
+/// The pictures and sound waves of `clips` at `scale` pixels a microsecond, tiles `height` pixels tall: for each
+/// clip, its tiles (`{left, width, key, picture}`, the picture a JPEG data address, left out when `have` holds the
+/// key) and its wave (`{first, levels, under, muted}`, a level 0 to 100 a column from `first`), and `pending` while
+/// a worker is still reading what they ask for. A tile with a stand-in picture has no key.
+pub(crate) fn looks(draft: &Draft, root: &Path, looks: &Looks, clips: &[LookClip], scale: f64, height: u32, have: &std::collections::HashSet<String>) -> Value {
+    let mut wanted = Vec::new();
+    let mut wave_asks = Vec::new();
+    let mut out = Vec::new();
+    let height = f64::from(height.clamp(8, 160));
+    for c in clips.iter().take(400) {
+        let id = SegmentId::from(c.id.as_str());
+        let visible = c.from.max(0.0)..c.to.min(c.width);
+        let tiles: Vec<Value> = cutlass_playback::film_cells(draft, Some(root), &looks.thumbs, &id, c.width, height, visible.clone(), scale)
+            .into_iter()
+            .map(|cell| {
+                let key = format!("{}#{}", cell.key.path.display(), cell.key.time.0);
+                if cell.waiting {
+                    wanted.push(cell.key.clone());
+                }
+                let own = !cell.waiting;
+                let picture = match &cell.thumb {
+                    Some(t) if !(own && have.contains(&key)) => thumb_jpeg(t, (height * 2.0) as u32),
+                    _ => None,
+                };
+                json!({"left": cell.tile.left, "width": cell.tile.width, "key": own.then_some(key), "picture": picture})
+            })
+            .collect();
+        let wave = cutlass_playback::clip_wave(draft, Some(root), &looks.waves, &id, scale, c.width, visible, &mut wave_asks).map(|w| {
+            let levels: Vec<u8> = w.levels.iter().map(|l| (l.clamp(0.0, 1.0) * 100.0).round() as u8).collect();
+            json!({"first": w.first, "levels": levels, "under": w.under_picture, "muted": w.muted})
+        });
+        out.push(json!({"id": c.id, "tiles": tiles, "wave": wave}));
+    }
+    let pending = !wanted.is_empty() || !wave_asks.is_empty();
+    looks.thumbs.want(wanted);
+    looks.waves.want(wave_asks);
+    json!({"clips": out, "pending": pending})
+}
+
+/// A stored picture as a JPEG data address, `rows` tall at most.
+fn thumb_jpeg(t: &cutlass_playback::Thumb, rows: u32) -> Option<String> {
+    use base64::Engine as _;
+    let small = if t.height > rows && rows > 0 {
+        let w = ((f64::from(t.width) * f64::from(rows) / f64::from(t.height)).round() as u32).max(1);
+        let picture = image::RgbaImage::from_raw(t.width, t.height, t.rgba.clone())?;
+        cutlass_playback::Thumb { width: w, height: rows, rgba: image::imageops::resize(&picture, w, rows, image::imageops::FilterType::Triangle).into_raw() }
+    } else {
+        t.clone()
+    };
+    let jpeg = cutlass_export::picture_jpeg(&small).ok()?;
+    Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
+}
+
 /// `rgba`, `width` by `height`, made `w` by `h` (no larger) by averaging the pixels each new one covers: as sharp as a
 /// smooth filter for a picture made smaller, and quick enough to play on the CPU.
 fn shrink(rgba: &[u8], width: u32, height: u32, w: u32, h: u32) -> Option<Vec<u8>> {

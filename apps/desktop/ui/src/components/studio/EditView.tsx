@@ -16,13 +16,14 @@ import { IS_MAC } from "@/lib/transport";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { clock, fit, moved, shape, snap, snapSpan, tickStep, US } from "@/lib/timeline";
 import { useApp } from "@/store/app";
-import { change, loadEdits, nameInChat, showEdit, useStudio, type Clip, type EditState, type Lane } from "@/store/studio";
+import { change, loadEdits, looksAt, nameInChat, showEdit, useStudio, type Clip, type ClipLook, type EditState, type Lane } from "@/store/studio";
 import { frameSize, Transport, useFrame, useHeight, usePlayer } from "./play";
 
 const LANE_H = 34;
 const RULER_H = 20;
 const LABEL_W = 34;
 const EDGE = 6; // pixels at a clip's ends that trim it
+const INNER_H = LANE_H - 8; // a clip's height inside its border
 
 export function EditView() {
   const project = useApp((s) => s.projectId);
@@ -234,13 +235,24 @@ function Timeline({
   const [width, setWidth] = useState(0);
   const [perUs, setPerUs] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [left, setLeft] = useState(0);
   const folder = useStudio((s) => s.folder);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setWidth(el.clientWidth));
     ro.observe(el);
-    return () => ro.disconnect();
+    let frame = 0;
+    const scrolled = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setLeft(el.scrollLeft));
+    };
+    el.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", scrolled);
+      cancelAnimationFrame(frame);
+    };
   }, []);
   // The edit fits the width until the person zooms; a new edit fits again.
   useEffect(() => setPerUs(0), [folder]);
@@ -248,6 +260,7 @@ function Timeline({
   const labels = useMemo(() => laneLabels(edit.lanes), [edit.lanes]);
   const all = useMemo(() => edit.lanes.flatMap((l) => l.clips.map((c) => ({ ...c, lane: l.id }))), [edit.lanes]);
   const span = Math.max(edit.duration * 1.25, width / scale);
+  const looks = useLooks(folder, edit, scale, left, width, !drag || drag.kind === "scrub" || !drag.went);
 
   // Cmd/Ctrl+wheel zooms around the pointer.
   useEffect(() => {
@@ -397,6 +410,9 @@ function Timeline({
               const at = shown(c, i);
               const on = picked.includes(c.id);
               const w = Math.max(2, at.duration * scale);
+              const look = looks.get(c.id);
+              const pictured = !!look?.tiles.length;
+              const waved = !pictured && !!look?.wave;
               return (
                 <div
                   key={c.id}
@@ -420,8 +436,9 @@ function Timeline({
                       <span className="absolute inset-y-0 right-0 cursor-ew-resize" style={{ width: EDGE }} />
                     </>
                   )}
-                  {w > 24 && <span className="truncate">{c.name}</span>}
-                  {w > 60 && c.effects.length > 0 && <span className="ml-auto pl-1 text-[10px] text-text-3">fx</span>}
+                  {look && <Looked look={look} />}
+                  {w > 24 && <span className={cn("relative truncate", pictured && "rounded-[2px] bg-black/55 px-1 leading-4 text-white", waved && "-ml-1 rounded-[2px] bg-surface-2/85 px-1 leading-4")}>{c.name}</span>}
+                  {w > 60 && c.effects.length > 0 && <span className={cn("relative ml-auto pl-1 text-[10px]", pictured ? "text-white/80" : "text-text-3")}>fx</span>}
                 </div>
               );
             }),
@@ -449,5 +466,111 @@ function Timeline({
         </div>
       </div>
     </div>
+  );
+}
+
+// ---- clip pictures and sound waves ------------------------------------------------------------------------------
+
+interface Shown {
+  tiles: { left: number; width: number; src: string }[];
+  wave: ClipLook["wave"];
+}
+
+const KEPT_PICTURES = 600;
+
+// The pictures and sound waves of the video and sound clips in view (and half a view either side), read by the
+// engine on threads of its own: asked again while it is still reading, and not while a clip is being dragged.
+// Pictures already here are named in the ask, so only new ones come back.
+function useLooks(folder: string, edit: EditState, scale: number, left: number, width: number, still: boolean) {
+  const pictures = useRef(new Map<string, string>());
+  const [looks, setLooks] = useState<Map<string, Shown>>(() => new Map());
+  useEffect(() => {
+    pictures.current = new Map();
+    setLooks(new Map());
+  }, [folder]);
+  useEffect(() => {
+    if (!still || !width || !scale) return;
+    const margin = width / 2;
+    const clips = edit.lanes
+      .filter((l) => l.kind === "video" || l.kind === "audio")
+      .flatMap((l) => l.clips)
+      .flatMap((c) => {
+        const x = c.start * scale;
+        const w = c.duration * scale;
+        const from = Math.max(0, left - margin - x);
+        const to = Math.min(w, left + width + margin - x);
+        return to > from && w >= 4 ? [{ id: c.id, width: w, from, to }] : [];
+      });
+    if (!clips.length) return setLooks(new Map());
+    let stop = false;
+    let timer = 0;
+    let tries = 0;
+    const ask = async () => {
+      try {
+        const r = await looksAt(folder, clips, scale, INNER_H, [...pictures.current.keys()]);
+        if (stop) return;
+        const kept = pictures.current;
+        const next = new Map<string, Shown>();
+        for (const c of r.clips) {
+          const tiles = c.tiles.flatMap((t) => {
+            if (t.key && t.picture) kept.set(t.key, t.picture);
+            const src = t.picture || (t.key ? kept.get(t.key) : undefined);
+            return src ? [{ left: t.left, width: t.width, src }] : [];
+          });
+          next.set(c.id, { tiles, wave: c.wave });
+        }
+        for (const k of kept.keys()) {
+          if (kept.size <= KEPT_PICTURES) break;
+          kept.delete(k);
+        }
+        setLooks(next);
+        if (r.pending && ++tries < 60) timer = window.setTimeout(ask, 500);
+      } catch {
+        // The timeline works without them.
+      }
+    };
+    timer = window.setTimeout(ask, 120);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [folder, edit.revision, edit.lanes, scale, left, width, still]);
+  return looks;
+}
+
+// A clip's pictures side by side, and its sound wave: across the clip for sound, in a band along the bottom for a
+// video's own sound.
+function Looked({ look }: { look: Shown }) {
+  const wave = look.wave?.levels.length ? look.wave : null;
+  return (
+    <>
+      {look.tiles.map((t) => (
+        <img key={t.left} src={t.src} alt="" draggable={false} className="pointer-events-none absolute top-0 h-full object-cover" style={{ left: t.left, width: t.width }} />
+      ))}
+      {wave &&
+        (wave.under ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2 bg-black/45 text-white/85">
+            <Wave wave={wave} height={8} />
+          </div>
+        ) : (
+          <div className="pointer-events-none absolute inset-0 text-text-3">
+            <Wave wave={wave} height={INNER_H} />
+          </div>
+        ))}
+    </>
+  );
+}
+
+function Wave({ wave, height }: { wave: NonNullable<ClipLook["wave"]>; height: number }) {
+  const mid = height / 2;
+  let d = "";
+  wave.levels.forEach((l, i) => {
+    const h = Math.max(0.5, (l / 100) * mid);
+    d += `M${i + 0.5} ${(mid - h).toFixed(1)}V${(mid + h).toFixed(1)}`;
+  });
+  return (
+    <svg className={cn("absolute top-0", wave.muted && "opacity-40")} style={{ left: wave.first }} width={wave.levels.length} height={height} aria-hidden>
+      <path d={d} stroke="currentColor" strokeWidth={1} fill="none" />
+    </svg>
   );
 }

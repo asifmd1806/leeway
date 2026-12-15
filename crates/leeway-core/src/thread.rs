@@ -322,6 +322,40 @@ pub struct Info {
     pub cost: Option<f64>,
     /// How far its plan is, when it keeps one (see [`crate::plan`]).
     pub plan: Option<crate::plan::Progress>,
+    /// The person marked it complete, and it hasn't run since.
+    #[serde(default)]
+    pub complete: bool,
+}
+
+/// Where the time the person marked a thread complete is kept, in the thread's own session.
+fn complete_path(s: &Session) -> PathBuf {
+    s.state_dir().join("complete.json")
+}
+
+/// Whether the person marked the thread complete and it hasn't run since: a new message to it (and the turn that
+/// follows) moves its `updated` past the mark, which opens it again.
+pub fn is_complete(s: &Session, m: &Meta) -> bool {
+    let Ok(raw) = std::fs::read(complete_path(s)) else { return false };
+    let at = serde_json::from_slice::<Value>(&raw).ok().and_then(|v| v["at"].as_f64()).unwrap_or(0.0);
+    at >= m.updated && !s.is_running()
+}
+
+/// Mark the thread complete, or open it again. A thread that is running can't be marked complete.
+pub fn set_complete(s: &Session, complete: bool) -> anyhow::Result<()> {
+    let path = complete_path(s);
+    if !complete {
+        if path.exists() {
+            std::fs::remove_file(&path)?;
+        }
+        return Ok(());
+    }
+    if s.is_running() {
+        anyhow::bail!("the task is still running: stop it or let it finish first");
+    }
+    let m = s.load_meta()?;
+    std::fs::create_dir_all(s.state_dir())?;
+    std::fs::write(&path, serde_json::to_vec(&json!({"at": now().max(m.updated)}))?)?;
+    Ok(())
 }
 
 /// The threads the session in `parent` started, oldest first.
@@ -345,6 +379,7 @@ pub fn list(parent: &Path) -> Vec<Info> {
                 waiting: s.waiting(),
                 cost: m.meter.cost_known.then_some(m.meter.cost_usd),
                 plan: crate::plan::Plan::load(&s.dir).map(|p| p.progress()),
+                complete: is_complete(&s, &m),
             })
         })
         .collect()
@@ -407,7 +442,8 @@ pub fn status_note(parent: &Path) -> Option<String> {
     for i in list(parent) {
         let last = i.last.as_deref().map(|l| format!(": {}", one_line(l, 120))).unwrap_or_default();
         let unread = if i.unread > 0 { format!(", {} unread", i.unread) } else { String::new() };
-        lines.push(format!("- \"{}\" ({}): {}{unread}{last}", i.title, i.id, i.state.as_str()));
+        let state = if i.complete { "marked complete by the person" } else { i.state.as_str() };
+        lines.push(format!("- \"{}\" ({}): {state}{unread}{last}", i.title, i.id));
     }
     let note = lines.join("\n");
     if links.noted.as_deref() == Some(note.as_str()) {

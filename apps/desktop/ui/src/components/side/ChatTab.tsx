@@ -4,6 +4,7 @@
 // conversation without opening it; Open makes it the chat in the main view, where its approvals are answered.
 
 import { useEffect, useMemo, useState } from "react";
+import { TaskHead } from "@/components/bots/TaskHead";
 import { Composer, type SideBox } from "@/components/chat/Composer";
 import { ChatColumn } from "@/components/chat/Transcript";
 import { ChatScopeContext, type ChatScope } from "@/components/chat/scope";
@@ -11,7 +12,7 @@ import { threadState } from "@/components/shell/Threads";
 import { Button } from "@/components/ui/button";
 import { asPerm } from "@/lib/permissions";
 import type { ForkParent, HistoryEntry, ModelChoice, Plan } from "@/lib/types";
-import { call, historyItems, resume, type Item } from "@/store/app";
+import { call, historyItems, resume, useApp, type Item } from "@/store/app";
 import { toast } from "@/store/toast";
 import { useChatTitles } from "@/store/workbench";
 
@@ -70,6 +71,16 @@ export function ChatTab({ id }: { id: string }) {
   );
 
   const busy = !!view && (view.busy || !!sent);
+  // A bot's task: the side panel shows its own head (see TaskHead) in place of the goal card.
+  const botChat = useApp((s) => {
+    const parent = view?.thread_of?.id;
+    return parent && s.bots.some((b) => b.chat === parent) ? parent : null;
+  });
+  // What the task was asked to do: the brief it was started with, or the person's first message for one they added.
+  const brief = useMemo(() => {
+    const first = saved.find((i) => i.kind === "from_parent") || saved.find((i) => i.kind === "user");
+    return first && "text" in first ? first.text : null;
+  }, [saved]);
   const scope = useMemo<ChatScope | null>(
     () =>
       view && {
@@ -135,6 +146,22 @@ export function ChatTab({ id }: { id: string }) {
           scrollDown={items.length}
           flash={null}
           historyEnd={0}
+          head={
+            botChat
+              ? (scrolled) => (
+                  <TaskHead
+                    id={id}
+                    chat={botChat}
+                    title={view.title || useChatTitles.getState().titles[id] || "Task"}
+                    brief={brief}
+                    plan={view.plan && view.plan.steps.length ? view.plan : null}
+                    busy={busy}
+                    scrolled={scrolled}
+                    changed={again}
+                  />
+                )
+              : undefined
+          }
         />
         <Composer side={box} />
       </div>

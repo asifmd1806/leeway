@@ -78,13 +78,15 @@ const GROUPS: { key: string; label: string; states: string[] }[] = [
   { key: "failed", label: "Failed", states: ["failed"] },
   { key: "stopped", label: "Stopped", states: ["stopped"] },
   { key: "done", label: "Done", states: ["done"] },
+  { key: "complete", label: "Complete", states: [] }, // the ones the person marked complete
 ];
+const groupOf = (t: ThreadInfo) => (t.complete ? "complete" : GROUPS.find((g) => g.states.includes(t.state))?.key);
 
 function AllTasks({ b }: { b: Bot }) {
   const { tasks, loaded, again } = useTasks(b.chat);
   const groups = useMemo(
     () =>
-      GROUPS.map((g) => ({ ...g, list: tasks.filter((t) => g.states.includes(t.state)).sort((x, y) => y.updated - x.updated) })).filter(
+      GROUPS.map((g) => ({ ...g, list: tasks.filter((t) => groupOf(t) === g.key).sort((x, y) => y.updated - x.updated) })).filter(
         (g) => g.list.length,
       ),
     [tasks],

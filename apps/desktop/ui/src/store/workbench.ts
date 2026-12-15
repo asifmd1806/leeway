@@ -334,6 +334,20 @@ export function openChatTab(id: string, title?: string | null) {
   showTab(`c:${id}`);
 }
 
+// Puts conversation `to` in the tab conversation `from` has (a bot's task view stepping to the next task), so stepping
+// through tasks doesn't open a tab for each.
+export function swapChatTab(from: string, to: string, title?: string | null) {
+  if (title) useChatTitles.setState((s) => ({ titles: { ...s.titles, [to]: title } }));
+  const a = `c:${from}`;
+  const b = `c:${to}`;
+  set((s) => {
+    if (!s.order.includes(a)) return { order: s.order.includes(b) ? s.order : [...s.order, b], active: b };
+    const order = s.order.includes(b) ? s.order.filter((t) => t !== a) : s.order.map((t) => (t === a ? b : t));
+    return { order, active: b };
+  });
+  keep();
+}
+
 // The names of the conversations open in tabs, as they were opened or last read.
 export const useChatTitles = create<{ titles: Record<string, string> }>(() => ({ titles: {} }));
 

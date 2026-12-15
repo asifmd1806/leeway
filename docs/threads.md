@@ -19,13 +19,13 @@ Both are sessions that get a job written out and work with the same tools in the
 | Comes back with | its final reply, as the tool's result | a report each time its turn ends, which wakes the parent |
 | Good for | a quick job whose answer is all the parent needs | work you may want to follow, steer or come back to |
 
-The agent picks one or the other; see [Subagents](subagents.md) for model tiers, which threads use too.
+The agent picks one or the other; see [Subagents](subagents.md) for how it picks the model and effort, which threads use too.
 
 ## What the parent gets
 
 Four tools:
 
-- `start_thread`: a title, the task written out (the thread sees none of the conversation) and, if it likes, a tier.
+- `start_thread`: a title, the task written out (the thread sees none of the conversation) and, if it likes, a model and effort from the [models file](subagents.md#the-models-file).
 - `message_thread`: more work, an answer to a thread's question, or a change of plan. A thread that is working takes
   the message in before its next step; one that finished starts a new turn with it.
 - `list_threads`: each thread's state, unread messages, how far its plan is and the start of its last report.

@@ -1,10 +1,10 @@
 //! Prompt suggestions: after a reply, one short call guesses the message the person is likely to send next, for the
 //! app to offer in the empty message box. Off unless the app turns it on, because each guess is a model call.
 //!
-//! The guess is a small job, so it goes to the fast subagent tier's model (see [`choose`]). The session's own model is the
-//! fallback.
+//! The guess is a small job, so it goes to the cheapest of the person's selected models (see [`choose`]). The
+//! session's own model is the fallback.
 
-use crate::catalog::{split_model, Tier, TierChoice};
+use crate::catalog::HelperModel;
 use crate::item::Item;
 use crate::provider::{Provider, ProviderError, Request, Usage};
 
@@ -13,12 +13,31 @@ message the person is most likely to type, in their voice: a short, concrete ins
 from the agent's last reply (for example \"run the tests\" or \"commit this\"). Reply with that message only, under \
 15 words, without quotes. If there is no clear next step, reply NONE.";
 
-/// The fast tier's model, when it has one that isn't the session's own. None means the session's model.
-pub fn choose(config: &crate::Config, providers: &[String]) -> Option<TierChoice> {
-    let t = config.model_tiers.get(Tier::Fast)?;
-    let (provider, model) = split_model(&t.model, &config.provider, providers);
-    let choice = TierChoice { provider, model, reasoning_effort: t.reasoning_effort.clone(), assigned: true };
-    (choice.provider != config.provider || choice.model != config.model).then_some(choice)
+/// The cheapest of the person's selected models (see [`crate::models_file`]) when it costs less than the session's
+/// own, with its lowest effort level; the faster one on a tie. None means the session's model.
+pub fn choose(config: &crate::Config, registry: &crate::plugin::Registry) -> Option<HelperModel> {
+    let entries = crate::models_file::selected(config, &crate::catalog::providers(registry));
+    pick(config, &entries)
+}
+
+fn pick(config: &crate::Config, entries: &[crate::models_file::Entry]) -> Option<HelperModel> {
+    let own = entries
+        .iter()
+        .find(|e| e.provider == config.provider && e.model == config.model)
+        .and_then(|e| e.blended_price())
+        .or_else(|| crate::meter::builtin_pricing(&config.model).map(|p| (3.0 * p.input + p.output) / 4.0 * 1e6));
+    let best = entries
+        .iter()
+        .filter(|e| !(e.provider == config.provider && e.model == config.model))
+        .filter_map(|e| e.blended_price().map(|p| (p, e)))
+        .filter(|(p, _)| own.is_none_or(|o| *p < o))
+        .min_by(|(pa, a), (pb, b)| {
+            pa.partial_cmp(pb).unwrap_or(std::cmp::Ordering::Equal).then_with(|| {
+                b.speed.unwrap_or(0.0).partial_cmp(&a.speed.unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal)
+            })
+        })?
+        .1;
+    Some(HelperModel { provider: best.provider.clone(), model: best.model.clone(), reasoning_effort: best.efforts.first().cloned() })
 }
 
 /// Where the recent part of `items` starts: about `chars` characters from the end, at a message from the person if
@@ -84,17 +103,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_fast_tier_is_asked_before_the_session_s_model() {
-        let providers = vec!["openai".to_string(), "groq".to_string()];
-        let mut cfg = crate::Config { provider: "openai".into(), model: "big".into(), ..Default::default() };
-        // No fast tier: the session's model.
-        assert_eq!(choose(&cfg, &providers), None);
-        cfg.model_tiers.set(Tier::Fast, Some(crate::catalog::TierModel { model: "groq/small".into(), reasoning_effort: Some("low".into()) }));
-        let c = choose(&cfg, &providers).unwrap();
-        assert_eq!((c.provider.as_str(), c.model.as_str(), c.reasoning_effort.as_deref()), ("groq", "small", Some("low")));
-        // A fast tier on the session's own model is the same as none.
-        cfg.model_tiers.set(Tier::Fast, Some(crate::catalog::TierModel { model: "big".into(), reasoning_effort: None }));
-        assert_eq!(choose(&cfg, &providers), None);
+    fn the_cheapest_selected_model_is_asked_before_the_session_s_model() {
+        use crate::models_file::Entry;
+        let priced = |provider: &str, model: &str, per_m: f64, efforts: &[&str]| Entry {
+            provider: provider.into(),
+            model: model.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            default_effort: None,
+            context_window: None,
+            pricing: Some(crate::meter::Pricing { input: per_m / 1e6, cached_input: 0.0, cache_write: None, output: per_m / 1e6, long: None, long_above: None }),
+            local: false,
+            speed: None,
+        };
+        let cfg = crate::Config { provider: "openai".into(), model: "big".into(), ..Default::default() };
+        let big = priced("openai", "big", 10.0, &["low", "high"]);
+        // Only the session's model: it makes the guess.
+        assert_eq!(pick(&cfg, &[big.clone()]), None);
+        let c = pick(&cfg, &[big.clone(), priced("groq", "small", 0.2, &["minimal", "low"]), priced("groq", "mid", 1.0, &[])]).unwrap();
+        assert_eq!((c.provider.as_str(), c.model.as_str(), c.reasoning_effort.as_deref()), ("groq", "small", Some("minimal")));
+        // Nothing cheaper than the session's model: the session's model.
+        assert_eq!(pick(&cfg, &[big, priced("x", "dear", 20.0, &[])]), None);
     }
 
     #[test]

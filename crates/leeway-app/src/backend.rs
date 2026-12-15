@@ -4267,6 +4267,9 @@ impl Backend {
         if let Some(r) = self.workbench_on_host(cmd, &args) {
             return r;
         }
+        if let Some(r) = self.fork_on_host(cmd, &args) {
+            return r.and_then(|o| serde_json::to_value(o).map_err(err));
+        }
         match cmd {
             "get_app_info" => out(self.app_info()?),
             "save_settings" => {

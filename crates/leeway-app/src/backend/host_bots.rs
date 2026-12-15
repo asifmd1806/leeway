@@ -8,6 +8,8 @@ use super::*;
 
 /// How long a command for a host may take.
 const WAIT: Duration = Duration::from_secs(60);
+/// How often the window's look for due notifications also asks connected hosts for their bots' new ones.
+const PULL_EVERY: Duration = Duration::from_secs(20);
 
 impl Backend {
     /// Make a bot on the SSH host its draft's folder is on. The host must be connected: it makes the bot's folder,
@@ -93,6 +95,60 @@ impl Backend {
                     .and_then(|theirs| relay.call("update_bot", host_copy(&p, &b, &theirs, &others), WAIT));
                 if let Err(e) = done {
                     tracing::warn!(target: "hosts", "{key}: {}: {e}", p.name);
+                }
+            });
+        }
+    }
+
+    /// Bring in what bots on connected SSH hosts sent since the last look (the host keeps them while it isn't
+    /// connected), at most every [`PULL_EVERY`], in the background. Hosts never show notifications themselves.
+    pub(super) fn pull_host_notifications(&self) {
+        static LAST: Mutex<f64> = Mutex::new(0.0);
+        let now = leeway_core::util::now();
+        {
+            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            if now - *last < PULL_EVERY.as_secs_f64() {
+                return;
+            }
+            *last = now;
+        }
+        let store = Projects::load(&project::default_path()).unwrap_or_default();
+        let mut by_host: BTreeMap<String, Vec<Project>> = BTreeMap::new();
+        for p in store.projects.iter().filter(|p| p.is_bot()) {
+            if let Some(key) = p.workdir.machine() {
+                by_host.entry(key).or_default().push(p.clone());
+            }
+        }
+        for (key, bots) in by_host {
+            let Ok(relay) = self.relay_of(&key) else { continue };
+            let on_host = self.on_host.clone();
+            std::thread::spawn(move || {
+                // Their project id -> ours.
+                let ours: BTreeMap<String, String> = bots
+                    .iter()
+                    .filter_map(|p| on_host::their_project(&on_host, &key, &relay, p).ok().map(|t| (t, p.id.clone())))
+                    .collect();
+                let items: Vec<crate::notifications::Item> = match relay.call("notifications_take", json!({}), WAIT) {
+                    Ok(v) => serde_json::from_value(v).unwrap_or_default(),
+                    Err(e) => {
+                        tracing::warn!(target: "hosts", "{key}: notifications: {e}");
+                        return;
+                    }
+                };
+                if items.is_empty() {
+                    return;
+                }
+                let prefs = DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
+                let now = leeway_core::util::now();
+                let done = crate::notifications::Store::update(&crate::notifications::default_path(), |s| {
+                    for i in items {
+                        let bot = ours.get(&i.bot).cloned().unwrap_or_else(|| i.bot.clone());
+                        s.import(i, &bot, &prefs, now);
+                    }
+                    Ok(())
+                });
+                if let Err(e) = done {
+                    tracing::warn!(target: "hosts", "{key}: keeping notifications: {e:#}");
                 }
             });
         }

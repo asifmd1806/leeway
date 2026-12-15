@@ -8,7 +8,7 @@ use leeway_app::schedules::Schedules;
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;
 use leeway_core::provider::Provider;
-use leeway_core::testing::{reply, ScriptedProvider};
+use leeway_core::testing::{call as tool_call, reply, ScriptedProvider};
 use serde_json::{json, Value};
 use std::io::{BufReader, Write};
 use std::process::Command;
@@ -18,6 +18,10 @@ use std::time::{Duration, Instant};
 fn registry(script: ScriptedProvider) -> BaseRegistry {
     Arc::new(move |config, cwd, _| {
         let mut r = Registry::core(config, cwd);
+        // As the app's own registry: a bot's sessions can notify the person.
+        if let Some(t) = leeway_app::notifications::tool_for(config) {
+            r.add_tool(t);
+        }
         let m = script.clone();
         r.add_provider("scripted", Arc::new(move |_: &leeway_core::Config| Ok(Box::new(m.clone()) as Box<dyn Provider>)));
         Ok(r)
@@ -45,6 +49,7 @@ fn serve_as_bot_host() {
     std::env::set_var("LEEWAY_HOME", &home);
     let script = ScriptedProvider::new(vec![
         reply("Hi, I'm Scout, on the host."),
+        tool_call("n1", "notify", json!({"title": "Globex raised Pro to $35", "priority": "urgent"})),
         reply("Routine done on the host."),
         reply("Passed on."),
         reply("Passed on."),
@@ -150,8 +155,22 @@ fn a_bot_runs_on_its_host() {
     assert!(there.join("sessions").join(run.session.as_deref().unwrap()).exists(), "the run's session is the host's");
     assert!(!there.join("kept-routines.json").exists(), "the host keeps no routines of its own");
 
+    // What the routine sent from the host comes here, as this computer's bot, and goes out here; the host shows
+    // nothing and hands each item over once.
+    let mut shown: Vec<Value> = vec![];
+    eventually("the host's notification to go out here", || {
+        let due = call("notifications_due", json!({"looking": null})).unwrap();
+        shown.extend(due.as_array().unwrap().iter().cloned());
+        !shown.is_empty()
+    });
+    assert_eq!(shown[0]["title"], "Scout: Globex raised Pro to $35");
+    let list = call("notifications", json!({})).unwrap();
+    assert_eq!(list["items"][0]["bot"], json!(bot), "{list}");
+    assert_eq!(relay.call("notifications_take", json!({}), Duration::from_secs(10)).unwrap(), json!([]));
+
     // Removing the bot here removes the host's copy too.
     call("remove_bot", json!({"id": bot})).unwrap();
     let theirs = relay.call("list_bots", json!({}), Duration::from_secs(10)).unwrap();
     assert_eq!(theirs, json!([]));
 }
+

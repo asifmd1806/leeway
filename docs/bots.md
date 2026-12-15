@@ -120,6 +120,18 @@ The bot page's **Memory** tab lists the files, `MEMORY.md` first, beside the ope
 The bot page's **Library** tab holds the artifacts its chat, threads and routine runs kept, newest first, with a search
 and a kind filter, as on a project's Artifacts tab. Each shows which chat or run made it.
 
+## Notifications
+
+A bot can send you a notification with its `notify` tool: a title, a line of detail, a priority and an optional group.
+**Urgent** ones go out at once (at most 3 a bot an hour; the rest count as normal), **normal** ones wait for the bot's
+digest, and **low** ones only go in the list. The bell on the left rail counts what you haven't read and lists the
+last 30 days; opening a bot's chat marks its notifications read. **Settings > Notifications** sets **Digest every**,
+**At most per hour** across all bots, and each bot's **All**, **Urgent only** or **Off**.
+
+The desktop app or a `leeway serve` page shows them. With neither open, `leeway scheduler run` (the login service)
+shows them itself. A bot on an SSH host keeps its notifications on the host, which never shows them; this computer
+picks them up while the host is connected, and what came in while it wasn't goes out as one digest per bot.
+
 ## Bots on an SSH host
 
 A bot made on a host runs there, as a project on a host does: its chat, threads, commands, browser, memory, library
@@ -168,5 +180,6 @@ A bot is an entry in `~/.leeway/projects.json` with `"kind": "bot"`, plus `~/.le
 its picture (`{"kind": "letter", "tone": 0}`, or `{"kind": "image", "data": "data:image/png;base64,..."}`), purpose,
 `permissions` (`allow_safe` or `always_allow`), `paused` and `primary` (each left out when false), `chat`, the id of its one chat, and `dismissed`, the suggested routines you dismissed. A bot on a host
 has an `ssh` folder in `projects.json`, and its copy on the host also has `roster`, the other bots it knows of.
+Notifications are kept in `~/.leeway/notifications.json`.
 Routines are in `~/.leeway/schedules.json` with `"bot": ID`, on this computer only. Keys a newer Leeway adds to `bot.json` are kept when an older
 one saves it.

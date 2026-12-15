@@ -385,9 +385,37 @@ fn sh(program: &str, args: &[&str]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// While no window (the desktop app or a `leeway serve` page) is asking for them, show the bots' notifications that
+/// are due as system notifications, from a thread of their own. The window shows them when there is one.
+fn show_notifications_without_window() {
+    use leeway_app::notifications::{default_path, Store};
+    let _ = std::thread::Builder::new().name("leeway-notifications".into()).spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let path = default_path();
+        if !path.exists() {
+            continue;
+        }
+        let prefs = leeway_app::settings::DesktopSettings::load(&leeway_core::config::home()).notifications.normalized();
+        let now = leeway_core::util::now();
+        let due = match Store::update(&path, |s| Ok(s.take_due_without_window(&prefs, now))) {
+            Ok(due) => due,
+            Err(e) => {
+                tracing::warn!(target: "scheduler", "notifications: {e:#}");
+                continue;
+            }
+        };
+        for n in due {
+            if let Err(e) = notify_rust::Notification::new().appname("Leeway").summary(&n.title).body(&n.body).show() {
+                tracing::warn!(target: "scheduler", "showing a notification: {e}");
+            }
+        }
+    });
+}
+
 pub fn scheduler_cmd(cmd: &SchedulerCmd, registry: impl FnOnce() -> BaseRegistry) -> anyhow::Result<i32> {
     match cmd {
         SchedulerCmd::Run => {
+            show_notifications_without_window();
             let sch = Scheduler::new(registry(), Arc::new(|_| {}), "daemon");
             println!("Running schedules ({}). Ctrl-C stops it.", schedules::default_path().display());
             sch.run_forever()

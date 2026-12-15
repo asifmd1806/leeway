@@ -93,15 +93,21 @@ export async function stopThread(id: string) {
   threadsChanged();
 }
 
-// A system notification: the desktop app's own; in a browser the page's, once allowed.
-export async function notify(title: string, body: string) {
+// A system notification: the desktop app's own; in a browser the page's, once allowed, which `onClick` answers.
+export async function notify(title: string, body: string, onClick?: () => void) {
   if (!WEB) {
     await invoke("notify", { title, body }).catch(() => {});
     return;
   }
   if (typeof Notification === "undefined") return;
   if (Notification.permission === "default") await Notification.requestPermission().catch(() => "denied");
-  if (Notification.permission === "granted") new Notification(title, { body });
+  if (Notification.permission !== "granted") return;
+  const n = new Notification(title, { body });
+  if (onClick)
+    n.onclick = () => {
+      window.focus();
+      onClick();
+    };
 }
 
 export const waitingCount = (s: Threads = get()) => s.waiting.length;

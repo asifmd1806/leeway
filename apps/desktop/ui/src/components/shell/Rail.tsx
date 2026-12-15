@@ -38,6 +38,7 @@ import { cycleTheme, openSettings, railConversations, railPage, setRightPanel, u
 import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
 import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip, useRailExpanded } from "./railParts";
+import { NotificationsRailButton } from "./Notifications";
 import { WaitingRailButton } from "./Threads";
 import { LightsPlate, useMacLights } from "./WindowButtons";
 
@@ -96,7 +97,7 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 }
 
 // The strip of icons on the left that is always there: Conversations (with the list of conversations beside the
-// chat), Projects, Bots, Scheduled, what waits on you, then the open session's workbench panels (the app's own Files,
+// chat), Projects, Bots, Scheduled, what waits on you, bots' notifications, then the open session's workbench panels (the app's own Files,
 // Artifacts and Terminal, and Dev's Changes and Tests, are only in the side panel); expand, theme and Settings at the
 // foot. Narrow, each icon names itself on hover; expanded, each shows its name beside it.
 export function Rail() {
@@ -140,6 +141,7 @@ export function Rail() {
           <CalendarClock />
         </RailButton>
         <WaitingRailButton expanded={expanded} />
+        <NotificationsRailButton expanded={expanded} />
         {!!items.length && <div aria-hidden className={cn("my-1.5 shrink-0 border-t border-border", expanded ? "mx-[9px]" : "w-[22px]")} />}
         {items.map((k) => {
           const Icon = k.panel ? panelIcon(k.panel) : LayoutPanelLeft;

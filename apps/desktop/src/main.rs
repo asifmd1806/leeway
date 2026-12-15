@@ -457,6 +457,10 @@ through_call!(
     edit_session_message,
     set_session_model,
     set_session_permission,
+    // Bots' notifications: the rail's bell and its list, and the system notifications due now.
+    notifications,
+    notifications_read,
+    notifications_due,
 );
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
@@ -999,7 +1003,10 @@ fn main() {
             send_to_session,
             edit_session_message,
             set_session_model,
-            set_session_permission
+            set_session_permission,
+            notifications,
+            notifications_read,
+            notifications_due
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Leeway desktop app")

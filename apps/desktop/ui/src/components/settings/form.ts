@@ -84,6 +84,10 @@ export const schema = z.object({
   // Settings > Session > Logs and telemetry.
   log_keep: z.enum(["3", "7", "14", "30", "90"]),
   traces: z.boolean(),
+  // Settings > Notifications.
+  nt_digest: z.enum(["15", "30", "60"]),
+  nt_hour: z.enum(["3", "6", "12"]),
+  nt_bots: z.record(z.string(), z.enum(["all", "urgent", "off"])),
 });
 
 export const TIERS: { id: TierName; label: string; help: string }[] = [
@@ -234,6 +238,9 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     canvas_open: ui.panels.open_canvas !== false,
     log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days)) ? String(s.logs?.keep_days) : "14") as Form["log_keep"],
     traces: !!s.logs?.traces,
+    nt_digest: (["15", "30", "60"].includes(String(s.notifications?.digest_min)) ? String(s.notifications?.digest_min) : "30") as Form["nt_digest"],
+    nt_hour: (["3", "6", "12"].includes(String(s.notifications?.per_hour)) ? String(s.notifications?.per_hour) : "6") as Form["nt_hour"],
+    nt_bots: { ...(s.notifications?.bots || {}) },
   };
 }
 
@@ -305,6 +312,11 @@ export function toSettings(saved: Settings, f: Form): Settings {
     browser: browserFrom(f),
     artifacts: artifactsFrom(f),
     logs: { keep_days: parseInt(f.log_keep, 10) || 14, traces: !!f.traces },
+    notifications: {
+      digest_min: parseInt(f.nt_digest, 10) || 30,
+      per_hour: parseInt(f.nt_hour, 10) || 6,
+      bots: Object.fromEntries(Object.entries(f.nt_bots).filter(([, v]) => v !== "all")),
+    },
   };
 }
 

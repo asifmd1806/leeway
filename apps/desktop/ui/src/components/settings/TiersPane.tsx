@@ -2,15 +2,17 @@
 // the added providers offer in the picker) and an optional reasoning effort. An empty tier runs on the session's own
 // model. Fields are part of the settings form, saved with Save.
 import { X } from "lucide-react";
+import { useEffect } from "react";
 import { useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
 import type { AppInfo, TierName } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { TIERS, type Form } from "./form";
-import { providerName } from "./ModelPane";
+import { providerName, useModelList } from "./ModelPane";
 import { Help, NoProviders } from "./parts";
 import { FormSelect } from "@/components/ui/select";
-import { EFFORTS } from "./efforts";
+import { effortOptions, fitEffort, levelsOf } from "./efforts";
 
 // The models a tier can run on: the ones each added provider offers in the model picker.
 function choices(info: AppInfo): { value: string; label: string; hint?: string }[] {
@@ -44,6 +46,13 @@ export function TiersPane() {
 function TierCard({ tier, label, help, info }: { tier: TierName; label: string; help: string; info: AppInfo }) {
   const { watch, setValue } = useFormContext<Form>();
   const value = watch(`tier_${tier}`).trim();
+  const effort = watch(`tier_${tier}_effort`);
+  const [provider, ...rest] = value.split("/");
+  const levels = levelsOf(useModelList(value ? provider : ""), rest.join("/"));
+  const fitted = levels?.length ? fitEffort(levels, effort) : effort;
+  useEffect(() => {
+    if (fitted !== effort) setValue(`tier_${tier}_effort`, fitted, { shouldDirty: true });
+  }, [fitted, effort, setValue, tier]);
   const list = choices(info);
   // A model set before (by hand, or from a provider no longer added) stays choosable rather than vanishing.
   if (value && !list.some((c) => c.value === value)) list.unshift({ value, label: value.split("/").slice(1).join("/"), hint: "Not in the picker" });
@@ -68,15 +77,17 @@ function TierCard({ tier, label, help, info }: { tier: TierName; label: string; 
           Clear
         </Button>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_180px] gap-2 max-sm:grid-cols-1">
+      <div className={cn("grid gap-2 max-sm:grid-cols-1", levels?.length ? "grid-cols-[minmax(0,1fr)_180px]" : "grid-cols-1")}>
         <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-text-2">
           Model
           <FormSelect<Form> name={`tier_${tier}`} size="sm" options={options} />
         </label>
-        <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-text-2">
-          Reasoning effort
-          <FormSelect<Form> name={`tier_${tier}_effort`} size="sm" options={EFFORTS} />
-        </label>
+        {!!levels?.length && (
+          <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-text-2">
+            Reasoning effort
+            <FormSelect<Form> name={`tier_${tier}_effort`} size="sm" options={effortOptions(levels)} />
+          </label>
+        )}
       </div>
     </section>
   );

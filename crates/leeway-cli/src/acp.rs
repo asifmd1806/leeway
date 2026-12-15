@@ -29,8 +29,6 @@ use std::sync::{Arc, Mutex};
 pub const PROTOCOL_VERSION: u64 = 1;
 /// The one sign-in method: the settings `leeway login` and config.json set up.
 const AUTH_METHOD: &str = "leeway-login";
-/// Reasoning effort choices offered to the editor; "default" leaves it to the provider.
-const EFFORTS: &[&str] = &["default", "low", "medium", "high"];
 /// Sessions per `session/list` page.
 const PAGE: usize = 50;
 const MODE_ASK: &str = "ask";
@@ -160,6 +158,8 @@ struct Catalog {
     models: Vec<(String, String)>,
     providers: Vec<String>,
     skills: Vec<Skill>,
+    /// The settings the catalog was made from, to look models up in.
+    config: Config,
 }
 
 struct Live {
@@ -754,7 +754,7 @@ impl Server {
                 (v, label)
             })
             .collect();
-        Catalog { models, providers, skills: reg.skills(workdir) }
+        Catalog { models, providers, skills: reg.skills(workdir), config: config.clone() }
     }
 
     fn config_options(&self, live: &Live) -> Value {
@@ -765,7 +765,10 @@ impl Server {
             models.insert(0, json!({"value": current, "name": format!("{} / {}", sel.provider, sel.model)}));
         }
         let effort = sel.effort.clone().unwrap_or_else(|| "default".into());
-        let mut efforts: Vec<String> = EFFORTS.iter().map(|s| s.to_string()).collect();
+        // "default" leaves it to the model; the rest are the levels the picked model takes.
+        let info = leeway_core::catalog::lookup(&live.catalog.config, &sel.provider, &sel.model);
+        let mut efforts: Vec<String> = vec!["default".into()];
+        efforts.extend(leeway_core::catalog::effort_levels(&info));
         if !efforts.contains(&effort) {
             efforts.push(effort.clone());
         }

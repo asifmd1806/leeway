@@ -172,11 +172,21 @@ pub fn request_body(req: &Request<'_>) -> Value {
             blocks.push(json!({"cachePoint": {"type": "default"}}));
         }
     }
+    let mut max_tokens = c.max_output_tokens.unwrap_or(crate::anthropic::DEFAULT_MAX_TOKENS);
+    // Claude's thinking fields, and gpt-oss's effort, go to the model as they are.
+    let extra = match c.reasoning_effort.as_deref() {
+        Some(e) if c.model.contains("claude") => crate::anthropic::thinking_fields(&c.model, e, &mut max_tokens),
+        Some(e) if c.model.contains("gpt-oss") => Some(json!({"reasoning_effort": e})),
+        _ => None,
+    };
     let mut body = json!({
         "system": system,
         "messages": messages,
-        "inferenceConfig": {"maxTokens": c.max_output_tokens.unwrap_or(crate::anthropic::DEFAULT_MAX_TOKENS)},
+        "inferenceConfig": {"maxTokens": max_tokens},
     });
+    if let Some(x) = extra {
+        body["additionalModelRequestFields"] = x;
+    }
     if !req.tools.is_empty() {
         let tools: Vec<Value> = req
             .tools
@@ -578,5 +588,22 @@ mod tests {
     fn bad_frames_are_errors() {
         let mut b = vec![0, 0, 0, 5, 0, 0, 0, 9, 0, 0, 0, 0];
         assert!(take_frames(&mut b).is_err());
+    }
+
+    #[test]
+    fn effort_goes_in_the_model_fields() {
+        let items = vec![Item::user_text("hi")];
+        let body = |model: &str| {
+            let cfg = Config { model: model.into(), reasoning_effort: Some("high".into()), ..Config::default() };
+            request_body(&Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "s" })
+        };
+        let b = body("us.anthropic.claude-opus-4-6-v1");
+        assert_eq!(b["additionalModelRequestFields"]["output_config"]["effort"], "high");
+        let b = body("us.anthropic.claude-sonnet-4-5-20250929-v1:0");
+        assert_eq!(b["additionalModelRequestFields"]["thinking"]["type"], "enabled");
+        let b = body("openai.gpt-oss-120b-1:0");
+        assert_eq!(b["additionalModelRequestFields"], json!({"reasoning_effort": "high"}));
+        let b = body("amazon.nova-pro-v1:0");
+        assert!(b.get("additionalModelRequestFields").is_none());
     }
 }

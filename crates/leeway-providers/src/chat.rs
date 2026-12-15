@@ -106,6 +106,14 @@ pub fn request_body(req: &Request<'_>) -> Value {
     if let Some(m) = c.max_output_tokens {
         body["max_tokens"] = json!(m);
     }
+    if let Some(e) = &c.reasoning_effort {
+        // OpenRouter takes a `reasoning` object for every model it routes to; the rest take OpenAI's field.
+        if c.api_base.as_deref().is_some_and(|b| b.contains("openrouter.ai")) {
+            body["reasoning"] = json!({"effort": e});
+        } else {
+            body["reasoning_effort"] = json!(e);
+        }
+    }
     crate::merge_extra(&mut body, c.request_extra.as_ref());
     body
 }
@@ -356,5 +364,24 @@ mod tests {
         assert_eq!(r.items.len(), 1);
         assert_eq!(r.usage.cached_tokens, 10);
         assert!(r.incomplete.is_none());
+    }
+
+    #[test]
+    fn effort_uses_each_api_field() {
+        let items = vec![Item::user_text("hi")];
+        let body = |api_base: Option<&str>| {
+            let cfg = Config {
+                model: "o4-mini".into(),
+                reasoning_effort: Some("low".into()),
+                api_base: api_base.map(str::to_string),
+                ..Config::default()
+            };
+            request_body(&Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "s" })
+        };
+        let b = body(Some("https://api.openai.com/v1"));
+        assert_eq!(b["reasoning_effort"], "low");
+        let b = body(Some("https://openrouter.ai/api/v1"));
+        assert_eq!(b["reasoning"], json!({"effort": "low"}));
+        assert!(b.get("reasoning_effort").is_none());
     }
 }

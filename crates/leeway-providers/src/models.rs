@@ -112,9 +112,34 @@ pub fn parse_openai_model(m: &Value) -> Option<ModelInfo> {
     info.vision = has(m.get("architecture").and_then(|a| a.get("input_modalities")), &["image"])
         .or_else(|| flag(caps.and_then(|c| c.get("vision"))))
         .or_else(|| flag(m.get("supports_image_input")));
+    if let Some(r) = m.get("reasoning").filter(|r| r.is_object()) {
+        openrouter_reasoning(&mut info, r);
+    }
     info.pricing = m.get("pricing").and_then(pricing);
     info.created = m.get("created").and_then(Value::as_i64).filter(|c| *c > 0);
     Some(info)
+}
+
+/// OpenRouter's `reasoning` on a model: `{"supported_efforts": [..] | null, "default_effort", "supports_max_tokens",
+/// "mandatory"}`. A null list takes every level; with no list, a model that takes a token budget gets the common
+/// levels (OpenRouter turns a level into a budget), and one that takes neither gets none.
+fn openrouter_reasoning(info: &mut ModelInfo, r: &Value) {
+    info.reasoning = Some(true);
+    let mut levels: Vec<String> = match r.get("supported_efforts") {
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::Null) => catalog::EFFORT_LEVELS.iter().map(|l| l.to_string()).collect(),
+        _ if r.get("supports_max_tokens").and_then(Value::as_bool) == Some(true) => {
+            catalog::COMMON_EFFORTS.iter().map(|l| l.to_string()).collect()
+        }
+        _ => vec![],
+    };
+    if r.get("mandatory").and_then(Value::as_bool) == Some(true) {
+        levels.retain(|l| l != "none");
+    }
+    levels.sort_by_key(|l| catalog::EFFORT_LEVELS.iter().position(|x| x == l).unwrap_or(usize::MAX));
+    levels.dedup();
+    info.efforts = Some(levels);
+    info.default_effort = r.get("default_effort").and_then(Value::as_str).map(str::to_string);
 }
 
 /// An OpenAI-compatible model list: `{"data": [...]}`, or a bare list (Together). Models a gateway marks as
@@ -164,6 +189,21 @@ pub fn parse_anthropic_models(v: &Value) -> Vec<ModelInfo> {
         if let Some(c) = m.get("capabilities") {
             let yes = |k: &str| c.get(k).map(|x| x.as_bool().unwrap_or_else(|| x.get("supported").and_then(Value::as_bool).unwrap_or(false)));
             info.reasoning = yes("thinking").or_else(|| yes("extended_thinking"));
+            // `effort: {"supported", "low": {"supported"}, ..}`; a model that thinks without it takes a budget.
+            if let Some(e) = c.get("effort").filter(|e| e.is_object()) {
+                let levels: Vec<String> = catalog::EFFORT_LEVELS
+                    .iter()
+                    .filter(|l| e.get(**l).and_then(|x| x.get("supported")).and_then(Value::as_bool) == Some(true))
+                    .map(|l| l.to_string())
+                    .collect();
+                if e.get("supported").and_then(Value::as_bool) == Some(true) && !levels.is_empty() {
+                    info.efforts = Some(levels);
+                } else if info.reasoning == Some(true) {
+                    info.efforts = Some(catalog::COMMON_EFFORTS.iter().map(|l| l.to_string()).collect());
+                } else {
+                    info.efforts = Some(vec![]);
+                }
+            }
             info.vision = yes("image_input").or_else(|| yes("vision"));
             info.tools = yes("tool_use").or_else(|| yes("tools"));
         }
@@ -503,5 +543,29 @@ mod tests {
         assert_eq!(ids, ["global.anthropic.claude-opus-5-5", "amazon.nova-pro-v1:0"]);
         assert_eq!(list[1].name.as_deref(), Some("Amazon Nova Pro"));
         assert_eq!(list[1].vision, Some(true));
+    }
+
+    #[test]
+    fn reads_each_models_effort_levels() {
+        let m = parse_openai_model(&json!({"id": "openai/gpt-6-sol", "reasoning":
+            {"supported_efforts": ["high", "low", "medium", "none"], "default_effort": "medium", "mandatory": true}}))
+        .unwrap();
+        assert_eq!(m.efforts.as_deref(), Some(&["low".to_string(), "medium".into(), "high".into()][..]));
+        assert_eq!(m.default_effort.as_deref(), Some("medium"));
+        assert_eq!(m.reasoning, Some(true));
+        // null means every level; a budget-only model gets the common three.
+        let m = parse_openai_model(&json!({"id": "x/all", "reasoning": {"supported_efforts": null}})).unwrap();
+        assert_eq!(m.efforts.as_ref().unwrap().len(), leeway_core::catalog::EFFORT_LEVELS.len());
+        let m = parse_openai_model(&json!({"id": "x/budget", "reasoning": {"supports_max_tokens": true}})).unwrap();
+        assert_eq!(m.efforts.as_deref().unwrap(), leeway_core::catalog::COMMON_EFFORTS);
+
+        let list = parse_anthropic_models(&json!({"data": [
+            {"id": "claude-next", "capabilities": {"effort": {"supported": true,
+                "low": {"supported": true}, "medium": {"supported": true}, "high": {"supported": true},
+                "xhigh": {"supported": false}, "max": {"supported": true}}}},
+            {"id": "claude-old", "capabilities": {"effort": {"supported": false}, "thinking": {"supported": true}}}
+        ]}));
+        assert_eq!(list[0].efforts.as_deref().unwrap(), ["low", "medium", "high", "max"]);
+        assert_eq!(list[1].efforts.as_deref().unwrap(), leeway_core::catalog::COMMON_EFFORTS);
     }
 }

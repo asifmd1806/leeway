@@ -114,15 +114,46 @@ pub fn request_body(req: &Request<'_>) -> Value {
         .iter()
         .map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.parameters}))
         .collect();
+    let mut max_tokens = c.max_output_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
+    let thinking = c.reasoning_effort.as_deref().and_then(|e| thinking_fields(&c.model, e, &mut max_tokens));
     let mut body = json!({
         "model": c.model,
-        "max_tokens": c.max_output_tokens.unwrap_or(DEFAULT_MAX_TOKENS),
+        "max_tokens": max_tokens,
         "system": [{"type": "text", "text": req.system, "cache_control": {"type": "ephemeral"}}],
         "messages": messages,
         "tools": tools,
     });
+    if let (Some(Value::Object(fields)), Some(o)) = (thinking, body.as_object_mut()) {
+        o.extend(fields);
+    }
     crate::merge_extra(&mut body, c.request_extra.as_ref());
     body
+}
+
+/// Thinking budgets for the Claude models that take one, by effort level.
+fn thinking_budget(effort: &str) -> u64 {
+    match effort {
+        "none" | "minimal" | "low" => 4_096,
+        "medium" => 12_000,
+        _ => 24_000,
+    }
+}
+
+/// The request fields that set how hard a Claude model thinks: adaptive thinking and `output_config.effort` on 4.6
+/// and later, a thinking budget (kept under `max_tokens`) on the models before. Bedrock and Vertex take the same
+/// fields. None when the level turns thinking off or `max_tokens` leaves no room for a budget.
+pub fn thinking_fields(model: &str, effort: &str, max_tokens: &mut u64) -> Option<Value> {
+    if effort == "none" {
+        return None;
+    }
+    if leeway_core::catalog::claude_budget_thinking(model) {
+        if *max_tokens < 2_048 {
+            return None;
+        }
+        let budget = thinking_budget(effort).min(*max_tokens - 1_024).max(1_024);
+        return Some(json!({"thinking": {"type": "enabled", "budget_tokens": budget}}));
+    }
+    Some(json!({"thinking": {"type": "adaptive"}, "output_config": {"effort": effort}}))
 }
 
 pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
@@ -340,5 +371,33 @@ mod tests {
         assert_eq!(r.items.len(), 3);
         assert_eq!(r.usage, Usage { input_tokens: 95, cached_tokens: 80, cache_write_tokens: 5, output_tokens: 3, cost_usd: None });
         assert!(matches!(&r.items[2], Item::ToolCall { arguments, .. } if arguments.contains("pwd")));
+    }
+
+    #[test]
+    fn thinking_follows_the_model() {
+        let mut max = 32_000;
+        assert_eq!(
+            thinking_fields("claude-opus-5-5", "xhigh", &mut max),
+            Some(json!({"thinking": {"type": "adaptive"}, "output_config": {"effort": "xhigh"}}))
+        );
+        assert_eq!(
+            thinking_fields("claude-haiku-4-5", "medium", &mut max),
+            Some(json!({"thinking": {"type": "enabled", "budget_tokens": 12000}}))
+        );
+        // The budget stays below max_tokens, and a tiny max_tokens leaves thinking off.
+        let mut small = 4_096;
+        assert_eq!(thinking_fields("claude-sonnet-4-5", "high", &mut small).unwrap()["thinking"]["budget_tokens"], 3072);
+        let mut tiny = 1_500;
+        assert_eq!(thinking_fields("claude-sonnet-4-5", "high", &mut tiny), None);
+        assert_eq!(thinking_fields("claude-opus-5-5", "none", &mut max), None);
+
+        let cfg = Config { model: "claude-opus-5-5".into(), reasoning_effort: Some("high".into()), ..Config::default() };
+        let items = vec![Item::user_text("go")];
+        let b = request_body(&Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "s" });
+        assert_eq!(b["thinking"]["type"], "adaptive");
+        assert_eq!(b["output_config"]["effort"], "high");
+        let cfg = Config { model: "claude-opus-5-5".into(), ..Config::default() };
+        let b = request_body(&Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "s" });
+        assert!(b.get("thinking").is_none() && b.get("output_config").is_none(), "no effort picked sends nothing");
     }
 }

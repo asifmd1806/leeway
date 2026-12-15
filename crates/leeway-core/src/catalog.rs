@@ -73,6 +73,13 @@ pub struct ModelInfo {
     /// Whether it reasons (thinks) before answering.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<bool>,
+    /// The reasoning effort levels it takes, weakest first (from [`EFFORT_LEVELS`]); empty when it takes none.
+    /// None = not known (see [`effort_levels`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub efforts: Option<Vec<String>>,
+    /// The level it uses when none is sent, where known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<String>,
     /// Whether it can call tools. A model that can't is no use as an agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<bool>,
@@ -109,6 +116,8 @@ impl ModelInfo {
         take!(context_window);
         take!(max_output_tokens);
         take!(reasoning);
+        take!(efforts);
+        take!(default_effort);
         take!(tools);
         take!(vision);
         take!(pricing);
@@ -133,6 +142,8 @@ impl ModelInfo {
         fill!(context_window);
         fill!(max_output_tokens);
         fill!(reasoning);
+        fill!(efforts);
+        fill!(default_effort);
         fill!(tools);
         fill!(vision);
         fill!(pricing);
@@ -193,11 +204,145 @@ pub fn known(model: &str) -> ModelInfo {
         m.tools = n.tools;
         m.vision = n.vision;
     }
+    if let Some(f) = effort_family(&base) {
+        m.efforts = Some(f.levels.iter().map(|l| l.to_string()).collect());
+        m.default_effort = f.default.map(str::to_string);
+    }
     m.pricing = meter::builtin_pricing(model);
     if m != ModelInfo::new(model) {
         m.sources.push("built-in".into());
     }
     m
+}
+
+// ---- reasoning effort --------------------------------------------------------------------------------------------
+
+/// Every effort level an API takes, weakest first. Each model takes some of them.
+pub const EFFORT_LEVELS: &[&str] = &["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// The levels offered for a model that reasons when its own levels aren't known.
+pub const COMMON_EFFORTS: &[&str] = &["low", "medium", "high"];
+
+/// The effort levels a family of models takes, by the start of its name (after [`meter::base_model`]).
+struct EffortFamily {
+    prefix: &'static str,
+    levels: &'static [&'static str],
+    default: Option<&'static str>,
+}
+
+const fn fam(prefix: &'static str, levels: &'static [&'static str], default: Option<&'static str>) -> EffortFamily {
+    EffortFamily { prefix, levels, default }
+}
+
+const LOW_TO_MAX: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+const LOW_TO_XHIGH: &[&str] = &["low", "medium", "high", "xhigh"];
+const NONE_TO_MAX: &[&str] = &["none", "low", "medium", "high", "xhigh", "max"];
+const NONE_TO_XHIGH: &[&str] = &["none", "low", "medium", "high", "xhigh"];
+const NONE_TO_HIGH: &[&str] = &["none", "low", "medium", "high"];
+const MINIMAL_TO_HIGH: &[&str] = &["minimal", "low", "medium", "high"];
+const LOW_TO_HIGH: &[&str] = &["low", "medium", "high"];
+const NO_EFFORT: &[&str] = &[];
+
+/// The first family whose prefix the name starts with wins, so longer prefixes come first. Claude's 4.6 and later
+/// models take `output_config.effort`; the earlier ones that think take a thinking budget, which Leeway sets from the
+/// level (see [`claude_budget_thinking`]).
+const EFFORT_FAMILIES: &[EffortFamily] = &[
+    fam("gpt-6.3", LOW_TO_MAX, None),
+    fam("gpt-6.2", LOW_TO_MAX, None),
+    fam("gpt-6.1", LOW_TO_XHIGH, Some("medium")),
+    fam("gpt-6-", LOW_TO_XHIGH, Some("medium")),
+    fam("gpt-5.5", NONE_TO_MAX, Some("medium")),
+    fam("gpt-5.4", NONE_TO_XHIGH, None),
+    fam("gpt-5.3", NONE_TO_XHIGH, None),
+    fam("gpt-5.2", NONE_TO_XHIGH, None),
+    fam("gpt-5.1", NONE_TO_HIGH, None),
+    fam("gpt-5-chat", NO_EFFORT, None),
+    fam("gpt-5", MINIMAL_TO_HIGH, Some("medium")),
+    fam("gpt-oss", LOW_TO_HIGH, Some("medium")),
+    fam("o1", LOW_TO_HIGH, Some("medium")),
+    fam("o3", LOW_TO_HIGH, Some("medium")),
+    fam("o4", LOW_TO_HIGH, Some("medium")),
+    fam("claude-fable-5", LOW_TO_MAX, Some("high")),
+    fam("claude-mythos-5", LOW_TO_MAX, Some("high")),
+    fam("claude-opus-5-5", LOW_TO_MAX, Some("medium")),
+    fam("claude-opus-5", LOW_TO_MAX, Some("high")),
+    fam("claude-opus-4-8", LOW_TO_MAX, Some("high")),
+    fam("claude-opus-4-7", LOW_TO_MAX, Some("high")),
+    fam("claude-opus-4-6", &["low", "medium", "high", "max"], Some("high")),
+    fam("claude-sonnet-5-5", LOW_TO_MAX, Some("high")),
+    fam("claude-sonnet-5", LOW_TO_MAX, Some("high")),
+    fam("claude-sonnet-4-6", &["low", "medium", "high", "max"], Some("high")),
+    fam("claude-haiku-5", LOW_TO_MAX, Some("medium")),
+    fam("claude-opus-4", LOW_TO_HIGH, None),
+    fam("claude-sonnet-4", LOW_TO_HIGH, None),
+    fam("claude-haiku-4", LOW_TO_HIGH, None),
+    fam("claude-3-7-sonnet", LOW_TO_HIGH, None),
+    fam("claude-", NO_EFFORT, None),
+    fam("gemini-2.5", LOW_TO_HIGH, None),
+    fam("gemini-", LOW_TO_HIGH, None),
+    fam("grok-3-mini", &["low", "high"], Some("low")),
+    fam("grok-", NO_EFFORT, None),
+    fam("deepseek-", NO_EFFORT, None),
+    fam("kimi-", NO_EFFORT, None),
+    fam("glm-", NO_EFFORT, None),
+];
+
+/// Claude names are compared with hyphens (OpenRouter writes `claude-opus-4.6`).
+fn effort_name(base: &str) -> String {
+    if base.starts_with("claude-") {
+        base.replace('.', "-")
+    } else {
+        base.to_string()
+    }
+}
+
+fn effort_family(base: &str) -> Option<&'static EffortFamily> {
+    let name = effort_name(base);
+    EFFORT_FAMILIES.iter().find(|f| name.starts_with(f.prefix))
+}
+
+/// Whether a Claude model thinks with a token budget (`thinking.budget_tokens`) rather than adaptive thinking and
+/// `output_config.effort`: the models before 4.6.
+pub fn claude_budget_thinking(model: &str) -> bool {
+    let name = effort_name(&meter::base_model(model));
+    ["claude-opus-4-5", "claude-opus-4-1", "claude-sonnet-4-5", "claude-haiku-4-5", "claude-3-7-sonnet"]
+        .iter()
+        .any(|p| name.starts_with(p))
+        || name == "claude-opus-4"
+        || name.starts_with("claude-opus-4-2")
+        || name == "claude-sonnet-4"
+        || name.starts_with("claude-sonnet-4-2")
+}
+
+/// The effort levels to offer for `m`: its own; the common three for a model said to reason whose levels aren't
+/// known; none otherwise.
+pub fn effort_levels(m: &ModelInfo) -> Vec<String> {
+    match &m.efforts {
+        Some(levels) => levels.clone(),
+        None if m.reasoning == Some(true) => COMMON_EFFORTS.iter().map(|l| l.to_string()).collect(),
+        None => vec![],
+    }
+}
+
+fn effort_rank(level: &str) -> Option<usize> {
+    EFFORT_LEVELS.iter().position(|l| *l == level)
+}
+
+/// The level to send when `wanted` is picked for `m`: `wanted` where the model takes it, else the nearest level it
+/// does take (the higher one on a tie), else its default. None when it takes no effort at all, so a level picked for
+/// one model never breaks a request to another.
+pub fn fit_effort(m: &ModelInfo, wanted: Option<&str>) -> Option<String> {
+    let wanted = wanted.map(str::trim).filter(|w| !w.is_empty())?;
+    let levels = effort_levels(m);
+    if levels.iter().any(|l| l == wanted) {
+        return Some(wanted.to_string());
+    }
+    let Some(want) = effort_rank(wanted) else { return m.default_effort.clone().filter(|d| levels.contains(d)) };
+    levels
+        .iter()
+        .filter_map(|l| effort_rank(l).map(|r| (r.abs_diff(want), std::cmp::Reverse(r), l)))
+        .min()
+        .map(|(_, _, l)| l.clone())
 }
 
 // ---- models.dev ------------------------------------------------------------------------------------------------
@@ -449,6 +594,8 @@ pub fn model_from_config(id: &str, v: &Value) -> ModelInfo {
     m.context_window = v.get("context_window").and_then(Value::as_u64);
     m.max_output_tokens = v.get("max_output_tokens").and_then(Value::as_u64);
     m.reasoning = v.get("reasoning").and_then(Value::as_bool);
+    m.efforts = v.get("efforts").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
+    m.default_effort = str_of(v, "default_effort");
     m.tools = v.get("tools").and_then(Value::as_bool);
     m.vision = v.get("vision").and_then(Value::as_bool);
     if let Some(p) = v.get("pricing_per_million") {
@@ -802,6 +949,9 @@ pub fn tiers_summary(config: &Config, providers: &[String]) -> String {
 /// A model list as JSON for displays, with prices per million tokens as well.
 pub fn to_display(m: &ModelInfo) -> Value {
     let mut v = serde_json::to_value(m).unwrap_or(Value::Null);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("efforts".into(), json!(effort_levels(m)));
+    }
     if let (Some(p), Some(o)) = (&m.pricing, v.as_object_mut()) {
         let r = |x: f64| (x * 1e6 * 10_000.0).round() / 10_000.0;
         let mut per = Map::new();
@@ -1004,5 +1154,54 @@ mod tests {
         assert_eq!((m[0].id.as_str(), at), ("m", 5.0));
         assert!(fresh(5.0, 100.0));
         assert!(!fresh(5.0, 5.0 + CACHE_MAX_AGE_S + 1.0));
+    }
+
+    #[test]
+    fn effort_levels_follow_the_model() {
+        let levels = |m: &str| effort_levels(&known(m));
+        assert_eq!(levels("claude-opus-5-5"), ["low", "medium", "high", "xhigh", "max"]);
+        assert_eq!(known("claude-opus-5-5").default_effort.as_deref(), Some("medium"));
+        assert_eq!(levels("claude-opus-4-6"), ["low", "medium", "high", "max"]);
+        // OpenRouter's dotted names and Bedrock's prefixed ones land on the same family.
+        assert_eq!(levels("anthropic/claude-opus-4.6"), ["low", "medium", "high", "max"]);
+        assert_eq!(levels("us.anthropic.claude-sonnet-4-5-20250929-v1:0"), ["low", "medium", "high"]);
+        assert_eq!(levels("gpt-5"), ["minimal", "low", "medium", "high"]);
+        assert_eq!(levels("gpt-5.1"), ["none", "low", "medium", "high"]);
+        assert!(levels("gpt-5-chat-latest").is_empty());
+        assert!(levels("claude-3-5-haiku").is_empty());
+        assert!(levels("deepseek-chat").is_empty());
+        // A model said to reason whose levels aren't known gets the common three.
+        let mut m = known("some-new-model");
+        assert!(effort_levels(&m).is_empty());
+        m.reasoning = Some(true);
+        assert_eq!(effort_levels(&m), COMMON_EFFORTS);
+    }
+
+    #[test]
+    fn a_picked_effort_fits_the_model() {
+        let fit = |m: &str, w: &str| fit_effort(&known(m), Some(w));
+        assert_eq!(fit("claude-opus-5-5", "xhigh").as_deref(), Some("xhigh"));
+        // Nearest level, the higher one on a tie.
+        assert_eq!(fit("claude-opus-4-6", "xhigh").as_deref(), Some("max"));
+        assert_eq!(fit("gpt-5", "none").as_deref(), Some("minimal"));
+        assert_eq!(fit("gpt-5", "max").as_deref(), Some("high"));
+        assert_eq!(fit("grok-3-mini", "medium").as_deref(), Some("high"));
+        // An unknown word falls back to the model's default.
+        assert_eq!(fit("claude-opus-5-5", "turbo").as_deref(), Some("medium"));
+        // A model with no levels gets none, and nothing picked sends nothing.
+        assert_eq!(fit("deepseek-chat", "high"), None);
+        assert_eq!(fit_effort(&known("claude-opus-5-5"), None), None);
+        assert_eq!(fit_effort(&known("claude-opus-5-5"), Some(" ")), None);
+    }
+
+    #[test]
+    fn budget_thinking_is_only_for_older_claude_models() {
+        for m in ["claude-haiku-4-5", "claude-sonnet-4-5-20250929", "claude-opus-4-1", "claude-sonnet-4-20250514",
+            "claude-3-7-sonnet-latest", "anthropic.claude-opus-4-20250514-v1:0", "claude-opus-4-5@20251101"] {
+            assert!(claude_budget_thinking(m), "{m}");
+        }
+        for m in ["claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-5-5", "claude-fable-5-2", "anthropic/claude-opus-4.6"] {
+            assert!(!claude_budget_thinking(m), "{m}");
+        }
     }
 }

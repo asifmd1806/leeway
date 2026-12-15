@@ -14,7 +14,7 @@ import { Help, NoProviders, Setting } from "./parts";
 import { useProviderPage } from "./sections";
 import { FormSelect } from "@/components/ui/select";
 import { Reveal } from "@/components/ui/reveal";
-import { EFFORTS_LONG } from "./efforts";
+import { effortOptions, fitEffort, levelsOf } from "./efforts";
 
 const KEY_WORDS: Record<string, string> = { saved: "saved in Leeway", environment: "taken from the environment", missing: "not set" };
 
@@ -60,9 +60,10 @@ export function openProvider(name: string) {
 
 export function ModelPane() {
   const info = useApp((s) => s.info);
-  const { register, watch } = useFormContext<Form>();
+  const { register, watch, setValue } = useFormContext<Form>();
   const provider = watch("provider");
   const model = watch("model");
+  const effort = watch("reasoning_effort");
   const list = useModelList(provider);
   const [more, setMore] = useState(() => !!(watch("api_base") || watch("api_key_env")));
   if (!info) return null;
@@ -71,6 +72,12 @@ export function ModelPane() {
   // With the model left empty a session starts with the provider's default, else the first model ticked for its picker.
   const fallback = (provider === info.effective?.provider && info.effective?.model) || p?.default_model || p?.picker?.[0] || "";
   const shown = model.trim() || fallback;
+  // The effort levels the model takes; a level picked for another model moves to its nearest one.
+  const levels = levelsOf(list, shown);
+  const fitted = levels?.length ? fitEffort(levels, effort) : effort;
+  useEffect(() => {
+    if (fitted !== effort) setValue("reasoning_effort", fitted, { shouldDirty: true });
+  }, [fitted, effort, setValue]);
   // Only the providers added under Providers are offered (and the one in use, if it isn't one of them).
   const sorted = info.providers.filter((x) => x.listed || x.name === provider).sort((a, b) => providerName(a).localeCompare(providerName(b)));
   const none = !info.providers.some((x) => x.listed);
@@ -138,12 +145,13 @@ export function ModelPane() {
       </>
       )}
 
-      <div>
-        <Setting label="Reasoning effort" htmlFor="m-effort">
-          <FormSelect<Form> id="m-effort" name="reasoning_effort" className="max-w-[280px]" options={EFFORTS_LONG} />
-          <Help>For models that reason before they answer. Higher costs more and takes longer.</Help>
-        </Setting>
-      </div>
+      {!!levels?.length && (
+        <div>
+          <Setting label="Reasoning effort" htmlFor="m-effort">
+            <FormSelect<Form> id="m-effort" name="reasoning_effort" className="max-w-[280px]" options={effortOptions(levels)} />
+          </Setting>
+        </div>
+      )}
 
       <div className="flex flex-col gap-3">
         <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="flex items-center gap-1.5 self-start text-[13px] font-semibold text-text-2 hover:text-text">

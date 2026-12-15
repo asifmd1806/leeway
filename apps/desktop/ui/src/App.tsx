@@ -48,7 +48,7 @@ export function App() {
         <div className="flex h-screen overflow-hidden bg-bg font-ui text-text">
           <Rail />
           <AnimatePresence initial={false}>
-            {sidebarOpen && !page && (
+            {sidebarOpen && (!page || page.kind === "botTasks") && (
               <motion.div key="sidebar" className="shrink-0 overflow-hidden" initial={{ width: 0 }} animate={{ width: "auto" }} exit={{ width: 0 }}>
                 <Sidebar />
               </motion.div>

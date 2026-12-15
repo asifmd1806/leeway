@@ -8,7 +8,8 @@ and a model. Bots know each other and can send each other work.
 
 The **Bots** button on the left rail opens the Bots page: a card for each bot with its picture, name, purpose, where it
 runs and its workbench, a search box and **New bot**. Bots also show in the sidebar under **Bots**, above the projects,
-and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot opens its page: its name, purpose, **Open chat**, and its Routines, Memory, Library and Settings tabs. The bot's row in the sidebar
+and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot card opens its page: its name, purpose, **Open chat**, and its Memory, Library and Settings tabs. The bot's row in the sidebar
+opens its chat, and its arrow folds three views under it: **All**, **Suggested** and **Scheduled** (see [Tasks](#tasks)). The row
 shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it works, a dot when it said
 something since you last looked.
 
@@ -33,8 +34,8 @@ to know to start, if any. That first ask from the app shows only in the Verbose 
 greets you the first time you open it in the app. If its chat is deleted, opening the bot starts a new one.
 
 The bot answers quick things itself and hands longer work to [threads](threads.md) of its chat, which run in the
-background and report back. The chat's **Threads** button lists them, routine runs included; picking one opens it in
-the side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the
+background and report back. In a bot these threads are called **tasks**. The chat's **Tasks** button lists them, routine
+runs included; picking one opens it in the side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the
 older part into a summary, so it stays one conversation.
 
 Every session of a bot, its chat and its threads, is told who the bot is, in a few lines added to its system prompt:
@@ -63,7 +64,7 @@ another bot asked, not you, so it keeps to its purpose's limits and asks you whe
 thread's turn ends, its reply goes back to the asking bot's chat as a report ("Report from Scout: ..."), and the
 other bot's chat gets a note of it with its next turn. A follow-up to the same work goes to the same thread. In the
 asking bot's chat the request shows as one row, **Asked** and the bot, with **Open**; the thread also shows in the
-other bot's **Threads** list.
+other bot's **Tasks** list.
 
 A bot sends work only to bots on the same computer. Bots on another computer are listed as such, and the bot
 suggests you ask them.
@@ -72,12 +73,24 @@ One bot can be the **primary bot** (**Primary bot** in its Settings; turning it 
 others). It is the one to talk to for all of them: it does what fits its own purpose and sends the rest to the bot
 it fits. It comes first on the Bots page, with a "primary" tag.
 
+## Tasks
+
+A bot's tasks are the threads of its chat: what it handed off itself, its routine runs, requests from other bots and
+tasks you add. The sidebar's three views under each bot show them:
+
+- **All:** every task, grouped by state: Waiting on you, Working, Failed, Stopped and Done, each with its title, plan
+  progress and last line. Clicking one opens the bot's chat with the task in the side panel. **Add task** at the top
+  starts a task with your words; it runs as a thread of the bot's chat and reports there, like the bot's own.
+- **Suggested:** the routines the bot suggested in its chat that you haven't added or dismissed, with **Add** and
+  **Dismiss**.
+- **Scheduled:** the bot's routines, with **New routine** (see below).
+
 ## Routines
 
 A routine is work a bot does on a schedule, such as "every Monday at 9 AM, sum up what competitors shipped". It is a
 [scheduled session](scheduled.md) that belongs to a bot: a title, instructions and when it repeats (times only).
 
-- **Making one:** the bot page's **New routine** asks for the title and instructions, then when it repeats. The bot can
+- **Making one:** **New routine** in the bot's Scheduled view asks for the title and instructions, then when it repeats. The bot can
   also suggest one in its chat with the `suggest_routine` tool: a **Suggested routine** card shows the title, how often
   it repeats and the instructions, with **Add** and **Dismiss**. Nothing runs until you press Add. A dismissed card
   folds to one line and stays dismissed. The bot can't add a routine itself.
@@ -86,7 +99,7 @@ A routine is work a bot does on a schedule, such as "every Monday at 9 AM, sum u
   Runs follow the bot's permission setting (see Settings). Missed times are skipped, and so are times while the bot
   is paused.
 - **Failures:** after 3 failed runs in a row the routine pauses, and the bot tells you in its chat.
-- **Routines tab:** on the bot page, each routine with how often it repeats and when it last ran and how. A row opens
+- **Scheduled view:** under the bot in the sidebar, each routine with how often it repeats and when it last ran and how. A row opens
   the routine's page, with its runs; **Run now**, **Edit**, **Pause** and **Delete** are on the row.
 - **Scheduled page:** routines are listed under their bot's name, after the other schedules; the sidebar's Scheduled
   part leaves them out.

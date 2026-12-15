@@ -447,6 +447,9 @@ through_call!(
     remove_bot,
     bot_chat,
     bot_dismiss,
+    // A bot's tasks: one the person adds, and the routines its chat suggested.
+    add_task,
+    chat_suggestions,
     configured_models,
     // A chat or thread open in the side panel beside the main one.
     read_session,
@@ -989,6 +992,8 @@ fn main() {
             remove_bot,
             bot_chat,
             bot_dismiss,
+            add_task,
+            chat_suggestions,
             configured_models,
             read_session,
             send_to_session,

@@ -45,6 +45,10 @@ The rail's **Scheduled** button opens the list of schedules, with each one's nex
 running them. From there you can make, edit, pause, resume, run now or remove a schedule, and stop a run that is going.
 Making or editing one takes two steps: the task (title, description, instructions, project, model and permissions),
 then the cadence, with the next few run times shown as you pick.
+**Recommend schedule** asks the model for one schedule drawn from your recent chats (the last 12 you started, not
+scheduled runs, threads or bots' chats), leaving out what an existing schedule already covers. It opens in the same
+dialog, filled in, and nothing is made until you press **Create schedule**. The call goes to the fast tier's model when
+one is set, else to the model new sessions use. Chats in projects on SSH hosts aren't read yet.
 A schedule's page lists its runs, with Allow and Decline on a run that is waiting for you; click a finished run to
 open its session. In the sidebar, the **Scheduled** group holds each
 schedule's run sessions, apart from project chats.

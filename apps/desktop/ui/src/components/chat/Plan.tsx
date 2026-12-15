@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { PlainText } from "@/lib/markdown";
 import type { Plan, PlanProgress, PlanStep } from "@/lib/types";
 import { useScoped } from "./scope";
+import { threadWord, useInBot } from "@/components/bots/words";
 
 // Above the transcript: what a thread was asked to do (the brief from the session that started it) and the plan the
 // model keeps with update_plan. It shrinks to one line while the person reads further down, and folds to one line
@@ -34,6 +35,7 @@ export function PlanCard({ goal, from, scrolled }: { goal: string | null; from?:
   const plan = useScoped((c) => c.plan, (s) => s.plan);
   const busy = useScoped((c) => c.busy, (s) => s.busy);
   const parent = useScoped((c) => c.threadOf, (s) => s.threadOf);
+  const word = threadWord(useInBot());
   const replied = useScoped((c) => c.replied, (s) => s.items.some((i) => i.kind === "assistant" && !i.streaming && !!i.text.trim()));
   const progress = progressOf(plan);
   // Done: every step ticked, or, with no plan, the thread answered and stopped.
@@ -66,7 +68,7 @@ export function PlanCard({ goal, from, scrolled }: { goal: string | null; from?:
             </>
           ) : (
             <span className="min-w-0 truncate text-[12px] font-medium text-text-3">
-              {goal ? `From ${from || parent?.title || "the chat that started this thread"}` : "Plan"}
+              {goal ? `From ${from || parent?.title || `the chat that started this ${word}`}` : "Plan"}
             </span>
           )}
           <span className="ml-auto flex shrink-0 items-center gap-2.5">

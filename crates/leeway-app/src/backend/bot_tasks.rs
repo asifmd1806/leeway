@@ -1,0 +1,67 @@
+//! A bot's tasks, as the window lists them: the threads of the bot's chat (the ones its chat started, its routine
+//! runs, and work other bots asked for), and the tasks the person adds themselves. A task the person adds is a thread
+//! of the bot's chat like any other, run as the bot, that starts with the person's words; its report goes to the chat.
+//! The bot's suggestions are the routines its chat suggested (its `suggest_routine` calls).
+
+use super::*;
+use leeway_core::thread;
+
+impl Backend {
+    /// Add a task to the bot whose chat is `chat`: a new thread of the chat that starts on `text` at once. Returns the
+    /// thread's id.
+    pub fn add_task(&self, chat: &str, text: &str) -> Res<String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("the task is empty".into());
+        }
+        if let Some(key) = self.session_on_host(chat) {
+            let v = self.host_call(&key, "add_task", json!({"chat": chat, "text": text}))?;
+            let sid = v.as_str().ok_or("the host gave no task")?.to_string();
+            self.on_host.note_session(&sid, &key);
+            return Ok(sid);
+        }
+        let root = Session::root();
+        let session = Session::find_exact(&root, chat.trim()).ok_or_else(|| format!("no chat {chat:?}"))?;
+        let meta = session.load_meta().map_err(err)?;
+        if meta.thread_of.is_some() {
+            return Err("tasks are added to a bot's chat, not to one of its tasks".into());
+        }
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = meta
+            .project
+            .as_deref()
+            .and_then(|id| store.find(id).ok())
+            .filter(|p| p.is_bot())
+            .ok_or("only a bot's chat takes tasks")?
+            .clone();
+        let (mut config, dir) = crate::scheduler::project_config(&self.registry, Some(&p), p.model.as_deref()).map_err(err)?;
+        config.threads = false;
+        config.workdir = Some(dir.clone());
+        let task = Session::create_with(&root, &dir, &config, true).map_err(err)?;
+        let folder = task.dir.clone();
+        let title = leeway_core::title::fallback(text);
+        let made = thread::adopt(&session.dir, &meta, &task, &title, TitleSource::Task).and_then(|_| Ok(task.load_meta()?.session_id));
+        let sid = match made {
+            Ok(sid) => sid,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&folder);
+                return Err(format!("{e:#}"));
+            }
+        };
+        if !self.pool.deliver(&sid, Cmd::Send(text.to_string())).map_err(err)? {
+            return Err("The task was made but is open somewhere else, so it couldn't start.".into());
+        }
+        Ok(sid)
+    }
+
+    /// The routines the bot whose chat is `chat` suggested there, newest first, each once. The window leaves out the
+    /// ones the person added or dismissed.
+    pub fn chat_suggestions(&self, chat: &str) -> Res<Vec<Value>> {
+        if let Some(key) = self.session_on_host(chat) {
+            return on_host::typed(self.host_call(&key, "chat_suggestions", json!({"chat": chat})));
+        }
+        let session = Session::find_exact(&Session::root(), chat.trim()).ok_or_else(|| format!("no chat {chat:?}"))?;
+        let items = session.items().map_err(err)?;
+        Ok(crate::routines::suggested(&items))
+    }
+}

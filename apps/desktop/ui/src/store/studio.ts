@@ -68,6 +68,9 @@ export interface MediaRow {
   height: number | null;
   duration: number | null;
   size: number;
+  video_codec?: string | null;
+  audio_codec?: string | null;
+  fps?: number | null;
   used: boolean;
 }
 
@@ -159,12 +162,32 @@ export async function change(c: Change): Promise<boolean> {
   }
 }
 
-// The frame at `time` as a JPEG data address, its short side `size` pixels at most.
-export const frameAt = (folder: string, time: number, size: number) =>
-  call<{ picture: string; width: number; height: number; missing: string }>("frame", { edit: folder, time: Math.round(time), size: Math.round(size) });
+// What the engine plays: one of the project's edits (its folder's name under edits/), or a media file in the project
+// (absolute or under its folder) the web view can't play.
+export type Source = { edit: string } | { file: string };
 
-// The edit's sound from `from` for `length` microseconds, as a WAV data address.
-export const soundAt = (folder: string, from: number, length: number) => call<{ sound: string }>("sound", { edit: folder, from: Math.round(from), length: Math.round(length) }).then((r) => r.sound);
+// The frame at `time` as a JPEG data address, its short side `size` pixels at most.
+export const frameOf = (src: Source, time: number, size: number) =>
+  call<{ picture: string; width: number; height: number; missing: string }>("frame", { ...src, time: Math.round(time), size: Math.round(size) });
+
+// The sound from `from` for `length` microseconds, as a WAV data address.
+export const soundOf = (src: Source, from: number, length: number) => call<{ sound: string }>("sound", { ...src, from: Math.round(from), length: Math.round(length) }).then((r) => r.sound);
+
+// A media file's size and length, as the engine plays it.
+export const fileState = (file: string) => call<EditState>("state", { file });
+
+// A clip's pictures and sound wave on the timeline. A tile's picture is left out when its key was in `have`; a
+// tile with no key shows a stand-in until its own picture is read. Wave levels are 0 to 100, a column each from
+// `first`; `under` is a video clip's own sound, drawn under its pictures.
+export interface ClipLook {
+  id: string;
+  tiles: { left: number; width: number; key: string | null; picture: string | null }[];
+  wave: { first: number; levels: number[]; under: boolean; muted: boolean } | null;
+}
+
+// The pictures and sound waves of the clips in view, at `scale` pixels a microsecond; ask again while `pending`.
+export const looksAt = (folder: string, clips: { id: string; width: number; from: number; to: number }[], scale: number, height: number, have: string[]) =>
+  call<{ clips: ClipLook[]; pending: boolean }>("looks", { edit: folder, clips, scale, height, have });
 
 // Names a clip in the message box, for the agent: `@clip:EDIT/CLIP`.
 export function nameInChat(clip: string) {
@@ -205,5 +228,24 @@ export async function addToEdit(path: string) {
   if (await change({ kind: "add", path })) {
     toast(`Added to the end of ${s.edit.name}`);
     void loadMedia();
+  }
+}
+
+// The SSH host the open session's project is on, or "" when it is on this computer.
+export function useProjectHost() {
+  return useApp((s) => {
+    const p = s.projects.find((p) => p.id === s.projectId);
+    return p?.workdir.kind === "ssh" ? p.workdir.host || "" : "";
+  });
+}
+
+// Copies an export from the project's host into this computer's Downloads folder.
+export async function download(path: string, name: string) {
+  toast(`Downloading ${name}…`);
+  try {
+    const { saved } = await call<{ saved: string }>("download", { path });
+    toast(`Saved ${saved.split(/[\\/]/).pop() || name} to Downloads.`);
+  } catch (e) {
+    toast(String(e), 8000);
   }
 }

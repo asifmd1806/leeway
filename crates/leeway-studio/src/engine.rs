@@ -63,6 +63,10 @@ pub enum Ask {
     Mix { from: i64, length: i64 },
     /// A change the person made, on the edit as it was at `revision`. Answered with the edit's lanes and clips after.
     Change { revision: u64, change: crate::panel::Change },
+    /// The pictures and sound waves of the clips the timeline shows (see [`crate::panel::looks`]), at `scale` pixels
+    /// a microsecond, tiles `height` pixels tall; pictures whose keys are in `have` are left out. Pictures are kept on
+    /// disk under `cache`.
+    Looks { clips: Vec<crate::panel::LookClip>, scale: f64, height: u32, have: Vec<String>, cache: Option<PathBuf> },
 }
 
 /// What the panel gets back.
@@ -76,6 +80,8 @@ pub enum Reply {
     Sound(Vec<u8>),
     /// Mono samples at [`crate::speech::HEARING_RATE`].
     Mix(Vec<f32>),
+    /// Clips' pictures and sound waves, as JSON.
+    Looks(serde_json::Value),
 }
 
 /// Answer the Edit panel's `ask` on the edit in `edit`, opening it first when it is not open.
@@ -147,46 +153,73 @@ struct Edit {
     state: Rc<RefCell<State>>,
     /// The Edit panel's last frames and the movies behind them, kept open so the next frame is a step, not a seek.
     frames: cutlass_playback::FrameCache,
+    /// Whether its movies are read with the platform's codecs (on the GPU) or Cutlass's (on the CPU).
+    hardware: bool,
 }
 
 struct Engine {
     edits: HashMap<PathBuf, Edit>,
+    /// Cutlass's own codecs, for the CPU.
     readers: ReaderFactory,
     encoders: EncodeFactory,
+    /// The platform's codecs first, for the GPU.
+    hardware_readers: ReaderFactory,
+    hardware_encoders: EncodeFactory,
     face: Arc<FaceTable>,
     /// The device opened for the last choice, opened when a call first draws.
     device: Option<(RenderOn, Device)>,
+    /// The timeline's picture and sound wave readers, started on the first look.
+    looks: Option<crate::panel::Looks>,
     next_id: u64,
 }
 
 impl Engine {
     fn new() -> Engine {
-        let (decoders, encoders) = crate::codecs::register();
-        Engine { edits: HashMap::new(), readers: crate::codecs::readers(decoders), encoders, face: crate::fonts::installed(), device: None, next_id: 1 }
+        let (decoders, encoders) = crate::codecs::register(false);
+        let (hardware_decoders, hardware_encoders) = crate::codecs::register(true);
+        Engine {
+            edits: HashMap::new(),
+            readers: crate::codecs::readers(decoders),
+            encoders,
+            hardware_readers: crate::codecs::readers(hardware_decoders),
+            hardware_encoders,
+            face: crate::fonts::installed(),
+            device: None,
+            looks: None,
+            next_id: 1,
+        }
     }
 
     /// The edit in `path`, opened when it is not open, with its tools' state brought up to date: the draft as it
-    /// stands, what the call may replace and, when it draws, the device.
-    fn ready(&mut self, path: &Path, options: &Options, draws: bool) -> Result<&mut Edit, String> {
+    /// stands, what the call may replace and where it draws.
+    fn ready(&mut self, path: &Path, options: &Options) -> Result<&mut Edit, String> {
         let key = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         if !self.edits.contains_key(&key) {
             let edit = self.open(&key, &options.settings).map_err(|e| format!("{e:#}"))?;
             self.edits.insert(key.clone(), edit);
         }
-        if draws && self.device.as_ref().is_none_or(|(on, _)| *on != options.render) {
+        if self.device.as_ref().is_none_or(|(on, _)| *on != options.render) {
             self.device = Some((options.render, render::open(options.render)));
         }
-        let device = self.device.as_ref().map(|(_, d)| d);
+        let device = self.device.as_ref().map(|(_, d)| d).ok_or("no device")?;
+        let hardware = device.gpu.is_some();
+        let (readers, encoders) =
+            if hardware { (&self.hardware_readers, &self.hardware_encoders) } else { (&self.readers, &self.encoders) };
         let edit = self.edits.get_mut(&key).ok_or("the edit did not open")?;
+        if edit.hardware != hardware {
+            // Its open movies were read with the other codecs: start them again.
+            edit.frames = cutlass_playback::FrameCache::new();
+            edit.hardware = hardware;
+        }
         {
             let mut state = edit.state.borrow_mut();
             state.draft = edit.tools.draft.session().draft().clone();
             state.may_replace = options.replace.clone();
             state.looked = None;
-            if let Some(device) = device {
-                state.renderer = device.renderer.clone();
-                state.render_about = device.about.clone();
-            }
+            state.gpu = device.gpu.clone();
+            state.render_note = device.note.clone();
+            state.readers = readers.clone();
+            state.encoders = encoders.clone();
         }
         Ok(edit)
     }
@@ -194,7 +227,7 @@ impl Engine {
     fn call(&mut self, path: &Path, tool: &str, args: &str, options: &Options) -> Answer {
         let id = format!("studio-{}", self.next_id);
         self.next_id += 1;
-        let edit = match self.ready(path, options, matches!(tool, "player.look" | "export.start")) {
+        let edit = match self.ready(path, options) {
             Ok(edit) => edit,
             Err(e) => return Answer::failed(e),
         };
@@ -207,10 +240,9 @@ impl Engine {
     }
 
     fn panel(&mut self, path: &Path, ask: Ask, options: &Options) -> Result<Reply, String> {
-        let draws = matches!(ask, Ask::Frame { .. });
         let id = format!("studio-{}", self.next_id);
         self.next_id += 1;
-        let edit = self.ready(path, options, draws)?;
+        let edit = self.ready(path, options)?;
         let state_now = |edit: &Edit| {
             let session = edit.tools.draft.session();
             Reply::State(crate::panel::state(session.draft(), session.revision(), session.can_undo(), session.can_redo()))
@@ -220,7 +252,7 @@ impl Engine {
             Ask::Frame { time, short_side } => {
                 let state = edit.state.borrow();
                 let time = Micros(time.max(0));
-                let missing = state.left_out(&cutlass_model::TimeRange::new(time.0, 1));
+                let missing = state.picture_note(&cutlass_model::TimeRange::new(time.0, 1));
                 let (jpeg, width, height) = crate::panel::frame(&mut edit.frames, edit.tools.draft.session(), &state, time, short_side.max(16))?;
                 Ok(Reply::Frame { jpeg, width, height, missing })
             }
@@ -267,6 +299,16 @@ impl Engine {
                 }
                 Ok(Reply::Mix(out))
             }
+            Ask::Looks { clips, scale, height, have, cache } => {
+                let (draft, root) = {
+                    let state = edit.state.borrow();
+                    (state.draft.clone(), state.root.clone())
+                };
+                let readers = &self.readers;
+                let looks = self.looks.get_or_insert_with(|| crate::panel::Looks::start(readers, cache.as_deref()));
+                let have = have.into_iter().collect();
+                Ok(Reply::Looks(crate::panel::looks(&draft, &root, looks, &clips, scale, height, &have)))
+            }
             Ask::Change { revision, change } => {
                 let session = edit.tools.draft.session();
                 if session.revision() != revision {
@@ -297,7 +339,7 @@ impl Engine {
             Bundled,
             (Bundled, host.clone(), Off, Allow(Rc::clone(&state)), McpClient::new(Off), host),
         );
-        Ok(Edit { open, tools, state, frames: cutlass_playback::FrameCache::new() })
+        Ok(Edit { open, tools, state, frames: cutlass_playback::FrameCache::new(), hardware: false })
     }
 }
 
@@ -477,6 +519,39 @@ mod tests {
         let audio = with_sound["lanes"].as_array().unwrap().iter().find(|l| l["kind"] == "audio").unwrap();
         assert_eq!(audio["clips"][0]["duration"], 1_000_000);
         assert!(ask(Ask::Change { revision: with_sound["revision"].as_u64().unwrap(), change: Change::Add { path: dir.path().join("nope.mp4").display().to_string() } }).is_err());
+
+        // The movie's codecs and frame rate.
+        assert_eq!(crate::details::details(&movie), crate::details::Details { video: Some("H.264".into()), audio: Some("AAC".into()), fps: Some(30.0) });
+
+        // The timeline's pictures and waves come once the workers have read them, then only new ones are sent.
+        let clip_ids: Vec<String> = with_sound["lanes"].as_array().unwrap().iter().flat_map(|l| l["clips"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_owned())).collect();
+        let scale = 100.0 / 1_000_000.0; // a second is 100 pixels
+        let clips: Vec<crate::panel::LookClip> = clip_ids.iter().map(|id| crate::panel::LookClip { id: id.clone(), width: 100.0, from: 0.0, to: 100.0 }).collect();
+        let cache = dir.path().join("film-cache");
+        let look = |have: Vec<String>| match ask(Ask::Looks { clips: clips.clone(), scale, height: 28, have, cache: Some(cache.clone()) }).unwrap() {
+            Reply::Looks(v) => v,
+            other => panic!("not looks: {other:?}"),
+        };
+        let mut seen = look(Vec::new());
+        for _ in 0..200 {
+            if seen["pending"] == false {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            seen = look(Vec::new());
+        }
+        assert_eq!(seen["pending"], false, "{seen}");
+        let looked = seen["clips"].as_array().unwrap();
+        let movie_clip = &looked[0];
+        let tile = &movie_clip["tiles"][0];
+        assert!(tile["picture"].as_str().unwrap().starts_with("data:image/jpeg;base64,"), "{movie_clip}");
+        assert!(tile["width"].as_f64().unwrap() > 10.0);
+        let sound_clip = looked.iter().find(|c| c["wave"]["under"] == false).expect("the recording's wave");
+        assert!(sound_clip["wave"]["levels"].as_array().unwrap().iter().any(|l| l.as_u64().unwrap() > 0), "{sound_clip}");
+        let key = tile["key"].as_str().unwrap().to_owned();
+        let again = look(vec![key.clone()]);
+        let same = again["clips"][0]["tiles"].as_array().unwrap().iter().find(|t| t["key"] == key.as_str()).unwrap();
+        assert!(same["picture"].is_null());
         close(&second);
         let draft = cutlass_store::open(&second).unwrap().folder.draft;
         assert_eq!(draft.materials.videos.len(), 1);

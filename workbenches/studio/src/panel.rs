@@ -16,11 +16,18 @@ use std::path::{Path, PathBuf};
 /// - `sound {edit, from, length}`: its sound over that stretch, as a WAV data address: `{sound}`.
 /// - `change {edit, revision, change}`: the person's change (a [`leeway_studio::panel::Change`]); answers the lanes
 ///   and clips after it.
+/// - `looks {edit, clips: [{id, width, from, to}], scale, height, have}`: the pictures and sound waves of the clips
+///   in view, at `scale` pixels a microsecond, tiles `height` pixels tall (see [`leeway_studio::panel`]):
+///   `{clips: [{id, tiles, wave}], pending}`. Ask again while `pending`.
 /// - `media {edit}`: the footage, sound and pictures in the project, outside `edits/` and `exports/`:
-///   `{media: [{path, name, folder, kind, width, height, duration, size, used}]}`, `used` when the edit has it.
+///   `{media: [{path, name, folder, kind, width, height, duration, size, video_codec, audio_codec, fps, used}]}`,
+///   `used` when the edit has it.
 /// - `exports`: the files in `exports/`, the newest first, with the edit each came from and a movie being written
 ///   with how far along it is: `{exports: [{path, name, size, modified, kind, width, height, duration, edit, lufs,
 ///   running}]}`.
+///
+/// `state`, `frame` and `sound` take `file` (a media file in the project, absolute or under its folder) in place of
+/// `edit`, to play a file the web view can't (see [`leeway_studio::preview`]).
 pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, String> {
     if action == "media" {
         let edit = leeway_studio::edit::find(project, args.get("edit").and_then(Value::as_str)).ok();
@@ -36,8 +43,11 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
             .collect();
         return Ok(json!({"edits": edits}));
     }
-    let asked = args.get("edit").and_then(Value::as_str);
-    let edit = leeway_studio::edit::find(project, asked).map_err(|e| format!("{e:#}"))?;
+    let options = leeway_studio::Options { render: crate::render_on(), replace: None, settings: leeway_workbench::settings_path("studio-cutlass") };
+    let edit = match args.get("file").and_then(Value::as_str) {
+        Some(file) if action != "change" => leeway_studio::preview::edit_for(&in_project(project, file)?, &options).map_err(|e| format!("{e:#}"))?,
+        _ => leeway_studio::edit::find(project, args.get("edit").and_then(Value::as_str)).map_err(|e| format!("{e:#}"))?,
+    };
     let int = |key: &str| args.get(key).and_then(Value::as_i64).ok_or_else(|| format!("{action} needs {key}"));
     let ask = match action {
         "state" => Ask::State,
@@ -47,16 +57,34 @@ pub fn answer(project: &Path, action: &str, args: &Value) -> Result<Value, Strin
             revision: args.get("revision").and_then(Value::as_u64).ok_or("change needs revision")?,
             change: serde_json::from_value(args.get("change").cloned().unwrap_or(Value::Null)).map_err(|e| format!("not a change: {e}"))?,
         },
+        "looks" => Ask::Looks {
+            clips: serde_json::from_value(args.get("clips").cloned().unwrap_or_else(|| json!([]))).map_err(|e| format!("not a list of clips: {e}"))?,
+            scale: args.get("scale").and_then(Value::as_f64).filter(|s| s.is_finite() && *s > 0.0).ok_or("looks needs scale")?,
+            height: args.get("height").and_then(Value::as_u64).unwrap_or(28).clamp(8, 160) as u32,
+            have: args.get("have").and_then(Value::as_array).map(|a| a.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            cache: Some(leeway_core::config::home().join("cache").join("studio-film")),
+        },
         other => return Err(format!("unknown studio action {other:?}")),
     };
-    let options = leeway_studio::Options { render: crate::render_on(), replace: None, settings: leeway_workbench::settings_path("studio-cutlass") };
     let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(match leeway_studio::panel_ask(&edit, ask, options)? {
         Reply::State(state) => state,
         Reply::Frame { jpeg, width, height, missing } => json!({"picture": format!("data:image/jpeg;base64,{}", b64(&jpeg)), "width": width, "height": height, "missing": missing}),
         Reply::Sound(wav) => json!({"sound": format!("data:audio/wav;base64,{}", b64(&wav))}),
+        Reply::Looks(looks) => looks,
         Reply::Mix(_) => return Err("the panel doesn't take the edit's mix".into()),
     })
+}
+
+/// `file` (absolute, or under `project`) when it is a file in the project's folder, links followed.
+fn in_project(project: &Path, file: &str) -> Result<PathBuf, String> {
+    let want = Path::new(file);
+    let full = if want.is_absolute() { want.to_path_buf() } else { project.join(want) };
+    let (Ok(full), Ok(root)) = (full.canonicalize(), project.canonicalize()) else { return Err("the file isn't there".into()) };
+    if !full.starts_with(&root) || !full.is_file() {
+        return Err("that file isn't in the project's folder".into());
+    }
+    Ok(full)
 }
 
 /// Folders the media list doesn't look in.
@@ -127,7 +155,7 @@ fn described(path: &Path, kind: &str) -> Value {
         "kind": kind,
         "size": meta.map(|m| m.len()).unwrap_or(0),
         "modified": modified,
-        "width": null, "height": null, "duration": null,
+        "width": null, "height": null, "duration": null, "video_codec": null, "audio_codec": null, "fps": null,
     });
     if let Ok(f) = leeway_studio::facts(path) {
         // A still has the length the engine would give it on the timeline, which isn't its own.
@@ -140,6 +168,10 @@ fn described(path: &Path, kind: &str) -> Value {
         if f.duration_us > 0 && kind != "picture" {
             row["duration"] = json!(f.duration_us);
         }
+        let d = leeway_studio::details::details(path);
+        row["video_codec"] = json!(d.video.filter(|_| f.picture));
+        row["audio_codec"] = json!(d.audio.filter(|_| f.sound));
+        row["fps"] = json!(d.fps.filter(|_| kind == "video").map(|r| (r * 1000.0).round() / 1000.0));
     }
     row
 }
@@ -204,4 +236,24 @@ fn exports(project: &Path) -> Vec<Value> {
     // Running first, then the newest.
     rows.sort_by_key(|r| (r["running"].is_null(), std::cmp::Reverse(r["modified"].as_u64().unwrap_or(u64::MAX))));
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_played_file_stays_in_the_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("p");
+        std::fs::create_dir_all(project.join("footage")).unwrap();
+        std::fs::write(project.join("footage/a.mkv"), b"").unwrap();
+        std::fs::write(tmp.path().join("b.mkv"), b"").unwrap();
+        assert_eq!(in_project(&project, "footage/a.mkv").unwrap(), project.join("footage/a.mkv").canonicalize().unwrap());
+        assert!(in_project(&project, "../b.mkv").is_err());
+        assert!(in_project(&project, &tmp.path().join("b.mkv").to_string_lossy()).is_err());
+        assert!(in_project(&project, "footage").is_err());
+        let err = answer(&project, "frame", &json!({"file": "../b.mkv", "time": 0})).unwrap_err();
+        assert!(err.contains("isn't in the project"), "{err}");
+    }
 }

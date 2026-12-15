@@ -19,8 +19,8 @@ The workspace's default members leave out `apps/desktop`, because it needs a sys
 They leave out `crates/leeway-studio` too. It compiles Cutlass's video engine from `vendor/cutlass`, about a million
 lines of Rust, so it takes much longer. `vendor/cutlass` is a workspace of its own and keeps Cutlass's code as it
 was taken; see its `NOTICE.md`. Don't reformat it. `workbenches/studio` is left out for the same reason, and
-`leeway-app` builds it in only with its `studio` feature. The desktop app turns that on; for `leeway serve` with
-Studio, build `cargo build -p leeway-cli --features leeway-app/studio`.
+`leeway-app` builds it in only with its `studio` feature. The desktop app and the `leeway` program (and so SSH hosts
+and `leeway serve`) turn that on; `cargo build -p leeway-cli --no-default-features` builds the program without Studio.
 
 The front end in `apps/desktop/ui` needs Node.js 22 or newer. Without a build there, `cargo build` still works and
 prints a warning, and `leeway serve` shows a page that says to build it; the desktop app needs the build. `npm run
@@ -67,13 +67,10 @@ When you add a setting, flag or command, update [Configuration](configuration.md
 
 **When it runs**
 
-- On every push to `main` that changes `apps/desktop`, `crates`, `plugins`, `workbenches`, `Cargo.toml`, `Cargo.lock` or the
-  workflow file. Changes to the docs or the README alone don't start it. The list of paths is under `on.push.paths`
-  at the top of the workflow file; edit it there.
-- By hand, from the repository's Actions tab ("Run workflow"). Run on `main`, it builds and releases; run on another
-  branch, it only builds, and the installers are attached to the run as artifacts.
+Only by hand, from the repository's Actions tab ("Run workflow"); pushes don't start it. Run on `main`, it builds and
+releases; run on another branch, it only builds, and the installers are attached to the run as artifacts.
 
-If several pushes land while a run is going, the newest one runs next and the ones in between are skipped.
+If you start several runs on one branch while one is going, the newest runs next and the ones in between are skipped.
 
 **What it does**
 

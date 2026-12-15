@@ -134,7 +134,7 @@ impl Backend {
     }
 
     /// The host's own project for this computer's project `p` (see [`their_project`]).
-    fn their_project(&self, key: &str, relay: &Relay, p: &Project) -> Res<String> {
+    pub(super) fn their_project(&self, key: &str, relay: &Relay, p: &Project) -> Res<String> {
         their_project(&self.on_host, key, relay, p)
     }
 
@@ -322,15 +322,28 @@ pub(crate) fn their_project(
     Ok(id)
 }
 
-/// What a host's relay is handed: this computer's settings, model keys (`keys`), `config.json` and spend limits,
-/// which it uses in memory for the sessions it runs (nothing is written there). Paths that only mean something here
-/// are left out.
+/// What a host's relay is handed: this computer's settings, model keys (`keys`), `config.json`, spend limits and
+/// workbench settings, which it uses in memory for the sessions it runs (nothing is written there). Paths that only
+/// mean something here are left out.
 pub(crate) fn settings_for_host(keys: &BTreeMap<String, String>) -> Res<Value> {
     let settings = DesktopSettings::load(&home());
     let mut config = read_home_config()?;
     config.remove("memory_dir");
     let limits = SpendBook::default_book().limits();
-    Ok(json!({"settings": settings, "config": config, "keys": keys, "limits": limits}))
+    let workbenches = leeway_workbench::all_settings();
+    Ok(json!({"settings": settings, "config": config, "keys": keys, "limits": limits, "workbenches": workbenches}))
+}
+
+/// Install workbench `name`, one that ships with Leeway, on the host behind `relay` when it isn't installed there, so
+/// that the host's chats in a project that uses it have its tools and skills.
+pub(crate) fn ensure_workbench(relay: &Relay, name: &str) -> Res<()> {
+    let list = relay.call("list_workbenches", json!({}), WAIT)?;
+    let row = list["workbenches"].as_array().into_iter().flatten().find(|r| r["name"].as_str() == Some(name));
+    match row {
+        Some(r) if r["installed"] == true => Ok(()),
+        Some(r) if r["bundled"] == true => relay.call("install_workbench", json!({"name": name}), WAIT).map(|_| ()),
+        _ => Err(format!("the Leeway on that computer has no {name} workbench")),
+    }
 }
 
 /// This computer's marketplaces that a host can fetch too (on GitHub, another git address or the web), by name, as
@@ -376,6 +389,11 @@ pub(crate) fn sync_projects(
                 continue;
             }
         };
+        if let Some(w) = p.workbench.as_deref().filter(|w| !w.is_empty()) {
+            if let Err(e) = ensure_workbench(relay, w) {
+                problems.push(format!("{}: workbench {w}: {e}", p.name));
+            }
+        }
         let row = rows
             .as_array()
             .into_iter()
@@ -478,6 +496,10 @@ pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
         .titles
         .store(settings.session.titles, Ordering::SeqCst);
     settings::hold(Some(settings));
+    // Workbench settings too, such as where Studio renders and how it hears and speaks. An older app sends none.
+    if let Some(w) = args.get("workbenches").and_then(Value::as_object) {
+        leeway_workbench::hold_settings(Some(w.clone()));
+    }
     // An app from before limits were handed over sends none; the host's own then stay.
     if let Some(limits) = args.get("limits").filter(|l| !l.is_null()) {
         let limits: leeway_core::spend::Limits =

@@ -17,6 +17,7 @@ cutlass-codec = { path = "../../vendor/cutlass/crates/codec" }
 cutlass-container = { path = "../../vendor/cutlass/crates/container" }
 cutlass-decode = { path = "../../vendor/cutlass/crates/decode" }
 cutlass-editor = { path = "../../vendor/cutlass/crates/editor" }
+cutlass-engine = { path = "../../vendor/cutlass/crates/engine" }
 cutlass-encode = { path = "../../vendor/cutlass/crates/encode" }
 cutlass-eval = { path = "../../vendor/cutlass/crates/eval" }
 cutlass-export = { path = "../../vendor/cutlass/crates/export" }
@@ -73,8 +74,16 @@ cutlass-still = { path = "../../vendor/cutlass/crates/containers/still" }
 serde.workspace = true
 image = { version = "0.25.10", default-features = false }
 serde_json.workspace = true
+base64.workspace = true
 ureq.workspace = true
 leeway-providers.workspace = true
+
+# The platform's own codecs, used when Studio draws on the GPU.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+cutlass-platform-apple = { path = "../../vendor/cutlass/crates/platform-apple" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+cutlass-platform-windows = { path = "../../vendor/cutlass/crates/platform-windows" }
 
 [dev-dependencies]
 tempfile.workspace = true

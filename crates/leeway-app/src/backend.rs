@@ -37,6 +37,7 @@ pub(crate) mod on_host;
 mod host_terminals;
 mod host_bots;
 mod project_page;
+mod studio;
 
 /// What a registry is built for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2277,25 +2278,6 @@ impl Backend {
         }
     }
 
-    /// The Studio workbench's Edit panel on a project's edits (see `leeway_workbench_studio::panel::answer`):
-    /// `edits`, `state`, `frame`, `sound` and `change`, each with `project` and, but for `edits`, `edit`.
-    pub fn studio(&self, action: &str, args: Value) -> Res<Value> {
-        let project = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let p = Projects::load(&project::default_path()).map_err(err)?.get(&project).cloned().ok_or("there's no such project")?;
-        let Some(dir) = p.workdir.local_path() else {
-            return Err("edits of a project on another computer can't be shown here yet".into());
-        };
-        #[cfg(feature = "studio")]
-        {
-            leeway_workbench_studio::panel::answer(dir, action, &args)
-        }
-        #[cfg(not(feature = "studio"))]
-        {
-            let _ = (dir, action);
-            Err("this build of Leeway has no Studio".into())
-        }
-    }
-
     /// The Security workbench's engagement of one project (see `leeway_workbench_security::engagement`). Actions:
     /// `get {project}` (the engagement, empty when it hasn't been filled in, and the kinds of target) and `save
     /// {project, engagement, version}` (the person's change; refused when it changed since `version` was read); the
@@ -2447,6 +2429,10 @@ impl Backend {
     /// One of the open session's pictures, recordings or videos for the window (`path` is what follows
     /// `leeway-media://localhost/file`; see [`crate::media::serve_file`]).
     pub fn serve_file(&self, path: &str, range: Option<&str>) -> crate::media::Reply {
+        // A project's own files for the Studio panels, on this computer or its host: `/p/<project>/<path>`.
+        if let Some((project, enc)) = path.strip_prefix("/p/").and_then(|r| r.split_once('/')) {
+            return self.serve_project_file(project, enc.split(['?', '#']).next().unwrap_or(""), range);
+        }
         match self.file_roots() {
             Ok(roots) => crate::media::serve_file(&roots, path, range, &self.media),
             Err(_) => crate::media::Reply { status: 404, headers: vec![("Content-Type", "text/plain; charset=utf-8".into())], body: b"no session is open".to_vec() },
@@ -3531,7 +3517,25 @@ impl Backend {
     /// (keep an API key instead of a sign-in; an empty key forgets it). Each server's row carries its `title` and, when
     /// the workbench gives one, `api_key_url`, the server's own page on getting a key; `key_page {workbench, name}`
     /// opens that page in the browser.
+    ///
+    /// With `host`, `list` reads the section as that SSH host has it; the host's Leeway gets the workbench first if it
+    /// lacks it.
     pub fn workbench_settings(&self, action: &str, args: Value) -> Res<Value> {
+        if let Some(host) = args.get("host").and_then(Value::as_str).map(str::trim).filter(|h| !h.is_empty()) {
+            if action != "list" {
+                return Err(format!("{action} is set on this computer, for every computer"));
+            }
+            let host = host.to_string();
+            let relay = self.relay_of(&host)?;
+            let mut theirs = args.clone();
+            if let Some(o) = theirs.as_object_mut() {
+                o.remove("host");
+            }
+            if let Some(wb) = args.get("workbench").and_then(Value::as_str) {
+                on_host::ensure_workbench(&relay, wb)?;
+            }
+            return self.host_call(&host, "workbench_settings", json!({"action": action, "args": theirs}));
+        }
         let s = |k: &str| -> Res<String> {
             args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
         };
@@ -3564,27 +3568,45 @@ impl Backend {
             "choose" => {
                 let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
                 leeway_workbench::choose(w.workbench.as_ref(), &s("key")?, &s("value")?).map_err(|e| format!("{e:#}"))?;
+                // Hosts run their chats with this computer's workbench settings.
+                self.push_settings_everywhere();
             }
             #[cfg(feature = "studio")]
-            "studio_set" if wb == "studio" => leeway_workbench_studio::voices::Voices::set(&s("key")?, &s("value")?)?,
+            "media_add" if wb == "studio" => {
+                let t = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                leeway_workbench_studio::media::add(&t("known"), &t("name"), &t("api"), &t("base"))?;
+                self.push_settings_everywhere();
+            }
             #[cfg(feature = "studio")]
-            "studio_key" if wb == "studio" => {
-                let var = leeway_workbench_studio::voices::key_env(&s("service")?)?;
+            "media_remove" if wb == "studio" => {
+                leeway_workbench_studio::media::remove(&s("id")?)?;
+                self.push_settings_everywhere();
+            }
+            #[cfg(feature = "studio")]
+            "media_base" if wb == "studio" => {
+                leeway_workbench_studio::media::set_base(&s("id")?, &s("base")?)?;
+                self.push_settings_everywhere();
+            }
+            #[cfg(feature = "studio")]
+            "media_pick" if wb == "studio" => {
+                let t = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                leeway_workbench_studio::media::pick(&s("kind")?, &t("provider"), &t("model"), &t("voice"))?;
+                self.push_settings_everywhere();
+            }
+            #[cfg(feature = "studio")]
+            "media_key" if wb == "studio" => {
+                let var = leeway_workbench_studio::media::key_env(&s("id")?)?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 let mut ks = self.keys.lock().map_err(err)?;
-                ks.set(var, &key);
+                ks.set(&var, &key);
                 if !key.is_empty() {
-                    leeway_log::redact::remember(var, &key);
+                    leeway_log::redact::remember(&var, &key);
                 }
-                leeway_providers::http::set_api_key(var, (!key.is_empty()).then(|| key.clone()));
+                leeway_providers::http::set_api_key(&var, (!key.is_empty()).then(|| key.clone()));
                 ks.save(&home()).map_err(err)?;
+                drop(ks);
+                self.push_settings_everywhere();
             }
-            #[cfg(feature = "studio")]
-            "model_download" if wb == "studio" => leeway_workbench_studio::voices::download(&s("id")?)?,
-            #[cfg(feature = "studio")]
-            "model_cancel" if wb == "studio" => leeway_workbench_studio::voices::cancel(&s("id")?),
-            #[cfg(feature = "studio")]
-            "model_remove" if wb == "studio" => leeway_workbench_studio::voices::remove(&s("id")?)?,
             other => return Err(format!("unknown workbench settings action {other}")),
         }
         let w = catalog().find(&wb).ok_or_else(|| format!("no workbench called {wb} is installed"))?.map_err(|e| format!("{e:#}"))?;
@@ -3615,11 +3637,14 @@ impl Backend {
         let mut out = json!({"name": a.name, "title": a.title, "mcp": mcp, "choices": choices});
         #[cfg(feature = "studio")]
         if a.name == "studio" {
-            // OpenAI's key comes from Settings > Providers once OpenAI is added there.
+            // A key Settings > Providers holds (OpenAI's, Gemini's or Groq's, once added there) is the one Studio uses.
             let providers = read_home_config().ok().and_then(|c| c.get("providers").cloned()).unwrap_or(Value::Null);
-            let openai = &providers["openai"];
-            let openai_added = openai.is_object() && openai.get("hidden").and_then(Value::as_bool) != Some(true);
-            out["studio"] = leeway_workbench_studio::voices::view(openai_added);
+            let held: Vec<String> = [("openai", "OPENAI_API_KEY"), ("gemini", "GEMINI_API_KEY"), ("groq", "GROQ_API_KEY")]
+                .into_iter()
+                .filter(|(name, _)| providers[*name].is_object() && providers[*name].get("hidden").and_then(Value::as_bool) != Some(true))
+                .map(|(_, var)| var.to_string())
+                .collect();
+            out["studio"] = leeway_workbench_studio::voices::view(&held);
         }
         Ok(out)
     }

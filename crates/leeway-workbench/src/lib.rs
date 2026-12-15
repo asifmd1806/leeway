@@ -130,10 +130,45 @@ pub fn settings_path(name: &str) -> PathBuf {
     leeway_core::config::home().join("workbench-settings").join(format!("{name}.json"))
 }
 
+/// Workbench settings handed over by the app a host works for (see [`hold_settings`]), which stand in for the
+/// host's own files while it holds them.
+static HELD: std::sync::RwLock<Option<Map<String, Value>>> = std::sync::RwLock::new(None);
+
+/// Use `settings` (each workbench's name to its settings, as [`all_settings`] gives them) in place of the files under
+/// `workbench-settings/`, in memory only; None goes back to the files. An SSH host runs its chats with the settings
+/// of the app connected to it, as it does with the app's other settings.
+pub fn hold_settings(settings: Option<Map<String, Value>>) {
+    if let Ok(mut held) = HELD.write() {
+        *held = settings;
+    }
+}
+
+/// Every workbench's kept settings, by name, for handing to a host.
+pub fn all_settings() -> Map<String, Value> {
+    let mut all = Map::new();
+    let dir = leeway_core::config::home().join("workbench-settings");
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let (Some(name), Some("json")) = (path.file_stem().and_then(|n| n.to_str()), path.extension().and_then(|e| e.to_str())) else { continue };
+        if let Some(v) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object) {
+            all.insert(name.to_string(), v);
+        }
+    }
+    all
+}
+
+/// Workbench `name`'s kept settings: the ones held for the app a host works for, else its file's.
+pub fn kept_settings(name: &str) -> Map<String, Value> {
+    if let Some(held) = HELD.read().ok().and_then(|h| h.clone()) {
+        return held.get(name).and_then(Value::as_object).cloned().unwrap_or_default();
+    }
+    std::fs::read(settings_path(name)).ok().and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok()).unwrap_or_default()
+}
+
 /// The person's pick for `choice` of workbench `name`, or its default when none (or no longer one of its words) is
 /// kept.
 pub fn chosen(name: &str, choice: &Choice) -> String {
-    let kept = std::fs::read(settings_path(name)).ok().and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok()).unwrap_or_default();
+    let kept = kept_settings(name);
     kept.get(&choice.key).and_then(Value::as_str).filter(|v| choice.options.iter().any(|o| o == v)).map(str::to_string).unwrap_or_else(|| choice.default.clone())
 }
 

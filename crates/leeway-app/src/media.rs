@@ -112,6 +112,57 @@ pub fn serve_file(roots: &[files::Root], path: &str, range: Option<&str>, cache:
     }
 }
 
+/// A picture, recording or video at `file` on this computer, of type `mime`.
+pub fn serve_path(file: &Path, mime: &str, range: Option<&str>) -> Reply {
+    let Ok(f) = std::fs::File::open(file) else { return Reply::text(404, "the file is no longer there") };
+    let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+    answer(f, size, mime, mime.starts_with("image/svg"), range)
+}
+
+/// A picture, recording or video on another computer, of type `mime`, read with `read(from, length)`, which gives
+/// the file's size and up to `length` bytes from `from`: only the range asked for is read, and a request without a
+/// range gets the whole file up to [`REMOTE_LIMIT`].
+pub fn serve_read(mime: &str, range: Option<&str>, read: impl Fn(u64, u64) -> Result<(u64, Vec<u8>), String>) -> Reply {
+    let sandbox = mime.starts_with("image/svg");
+    let (size, first) = match read(0, if range.is_some() { 0 } else { CHUNK }) {
+        Ok(r) => r,
+        Err(e) => return Reply::text(404, &e),
+    };
+    let (start, end) = match range.map(|r| parse_range(r, size)) {
+        Some(Some(r)) => r,
+        Some(None) => {
+            let mut headers = media_headers(mime, sandbox);
+            headers.push(("Content-Range", format!("bytes */{size}")));
+            return Reply { status: 416, headers, body: vec![] };
+        }
+        None => {
+            if size as usize > REMOTE_LIMIT {
+                return Reply::text(413, "too big to show from the other computer");
+            }
+            let mut body = first;
+            while (body.len() as u64) < size {
+                match read(body.len() as u64, CHUNK) {
+                    Ok((_, more)) if !more.is_empty() => body.extend(more),
+                    Ok(_) => break,
+                    Err(e) => return Reply::text(404, &e),
+                }
+            }
+            let mut headers = media_headers(mime, sandbox);
+            headers.push(("Content-Length", body.len().to_string()));
+            return Reply { status: 200, headers, body };
+        }
+    };
+    let end = end.min(start + CHUNK - 1).min(size.saturating_sub(1));
+    let body = match read(start, end + 1 - start) {
+        Ok((_, b)) => b,
+        Err(e) => return Reply::text(404, &e),
+    };
+    let mut headers = media_headers(mime, sandbox);
+    headers.push(("Content-Range", format!("bytes {start}-{}/{size}", start + body.len().max(1) as u64 - 1)));
+    headers.push(("Content-Length", body.len().to_string()));
+    Reply { status: 206, headers, body }
+}
+
 /// The most a file on another computer can be to be previewed: it is read whole, over SSH.
 pub const REMOTE_LIMIT: usize = 64 << 20;
 
@@ -163,7 +214,7 @@ pub fn decode(s: &str) -> Option<String> {
 }
 
 /// The answer for a file of `size` bytes read from `f`: the whole of it, or the range asked for.
-fn answer(mut f: impl Read + Seek, size: u64, mime: &str, sandbox: bool, range: Option<&str>) -> Reply {
+fn media_headers(mime: &str, sandbox: bool) -> Vec<(&'static str, String)> {
     let mut headers: Vec<(&'static str, String)> = vec![
         ("Content-Type", mime.to_string()),
         ("Accept-Ranges", "bytes".into()),
@@ -173,6 +224,11 @@ fn answer(mut f: impl Read + Seek, size: u64, mime: &str, sandbox: bool, range: 
     if sandbox {
         headers.push(("Content-Security-Policy", "sandbox; default-src 'none'; img-src data: 'self'; style-src 'unsafe-inline'; media-src 'self'".into()));
     }
+    headers
+}
+
+fn answer(mut f: impl Read + Seek, size: u64, mime: &str, sandbox: bool, range: Option<&str>) -> Reply {
+    let mut headers = media_headers(mime, sandbox);
     let (start, end) = match range.map(|r| parse_range(r, size)) {
         Some(Some(r)) => r,
         Some(None) => {
@@ -232,6 +288,25 @@ mod tests {
         let opts = Add { title: None, kind: None, how: How::Saved, made_by: MadeBy::default(), turn: 0, copy_max: 1 << 20 };
         let (a, _) = add(&s.dir, &f, &opts).unwrap();
         (tmp, id, a.id)
+    }
+
+    #[test]
+    fn a_file_on_another_computer_is_read_a_range_at_a_time() {
+        let file: Vec<u8> = (0..100u8).collect();
+        let asked = Mutex::new(Vec::new());
+        let read = |from: u64, length: u64| {
+            asked.lock().unwrap().push((from, length));
+            let from = (from as usize).min(file.len());
+            let to = (from + length as usize).min(file.len());
+            Ok((file.len() as u64, file[from..to].to_vec()))
+        };
+        let r = serve_read("video/mp4", Some("bytes=10-19"), read);
+        assert_eq!((r.status, r.body.clone(), r.header("content-range")), (206, (10..20u8).collect::<Vec<_>>(), Some("bytes 10-19/100")));
+        assert_eq!(asked.lock().unwrap().last(), Some(&(10, 10)), "only the range is read");
+        let r = serve_read("image/png", None, read);
+        assert_eq!((r.status, r.body.len()), (200, 100));
+        assert_eq!(serve_read("video/mp4", Some("bytes=200-"), read).status, 416);
+        assert_eq!(serve_read("video/mp4", None, |_, _| Err("gone".into())).status, 404);
     }
 
     #[test]

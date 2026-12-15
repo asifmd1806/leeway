@@ -152,7 +152,12 @@ export function mediaUrl(session: string, id: string): string {
 // The address of one of the open session's own pictures, recordings or videos (the Files view's previews, pictures in
 // a reply), served from the session's folders like an artifact (see leeway_app::media::serve_file). `root` is the
 // folder's number, or "abs" for an absolute path inside one of them; `v` changes the address when the file changes.
-export function fileMediaUrl(root: number | "abs", path: string, v?: string): string {
+// A picture, recording or video in a project's folder, on this computer or its SSH host, for the Studio panels.
+export function projectMediaUrl(project: string, path: string, v?: string): string {
+  return fileMediaUrl(`p/${project}`, path, v);
+}
+
+export function fileMediaUrl(root: number | string, path: string, v?: string): string {
   const tail = `file/${root}/${encodeURIComponent(path)}${v ? `?v=${encodeURIComponent(v)}` : ""}`;
   if (WEB) {
     if (!mediaCookie) {

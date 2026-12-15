@@ -34,7 +34,7 @@ Leeway ships these workbenches:
   [The security workbench](#the-security-workbench).
 - **Studio**: editing video, over [Cutlass](https://github.com/1mrnewton/cutlass)'s engine. The agent makes and
   changes edits, looks at frames and exports. Views: Edit (the edit's frame, played with sound, and its timeline), Media and Exports. Only in builds with the `studio` feature, which the desktop app
-  turns on. See [The studio workbench](#the-studio-workbench).
+  and the `leeway` program turn on. See [The studio workbench](#the-studio-workbench).
 
 The Protein workbench was removed. A `~/.leeway/workbenches/protein` folder left from before is ignored and kept
 on disk, and projects that used it open without a workbench (files, previews and the terminal).
@@ -760,6 +760,7 @@ The agent's tools:
 | `studio_export` | Writes the edit as an H.264 MP4 or MOV, or one frame as a PNG, to `exports/` unless a path is given. It won't write over a file unless asked to. |
 | `studio_transcribe` | Hears the words in a stretch of the edit's mix, each with its start and end on the timeline, for captions and cuts. |
 | `studio_speak` | Says a text as a WAV file in `media/voice/`, to import and place on an audio track. |
+| `studio_generate` | Makes a picture, video clip or sound effect with the provider picked for that kind, into `media/images/`, `media/video/` or `media/sound/`. |
 
 Tools that only read (listing and reading edits, looking at a frame, probing media, searching the catalog, measuring
 loudness, hearing words, and a dry run of a change) run without asking under Auto-approve. Changes to an edit are
@@ -772,7 +773,9 @@ captions, the subject kept in frame).
 
 **The Edit panel** shows one of the project's edits (a picker at the top when there are several): its frame, a
 transport to play it with sound or scrub it, and its timeline, with a lane for each track (V1 and up for video, A1
-and down for sound, T for titles). On the timeline:
+and down for sound, T for titles). Video clips show pictures from their footage, with their sound's wave along the
+bottom, and sound clips show their wave; both fill in as they are read, and pictures are kept in
+`~/.leeway/cache/studio-film/`. On the timeline:
 
 - Click a clip to pick it; Shift or Cmd/Ctrl adds to the pick. Click the ruler or an empty lane to move the playhead.
 - Drag picked clips to move them, up or down to another lane of the same kind. Drag a clip's edge to trim it, and
@@ -783,32 +786,61 @@ and down for sound, T for titles). On the timeline:
   `@clip:EDIT/CLIP` in the message box for the agent.
 
 Each change is one step in the edit's undo history, which the panel and the agent share: Undo in the panel takes
-back the agent's last change too. The panel reads the edit again after each of the agent's tool calls. Edits of a
-project on an SSH host aren't shown yet.
+back the agent's last change too. The panel reads the edit again after each of the agent's tool calls.
 
 **The Media panel** lists the footage, sound and pictures in the project's folder (not `edits/` or `exports/`), with
-each one's length, size in pixels and file size, and marks those the shown edit uses. **Add** (or a double-click)
+each one's length, size in pixels, frame rate, codecs and file size, and marks those the shown edit uses. **Add** (or a double-click)
 puts the picked file at the end of its lane in that edit, as one undoable step; a picture gets 5 seconds.
 
 **The Exports panel** lists the files in `exports/`, the newest first, with the edit each came from and the mix's
 loudness. An export being written shows how far along it is. The picked file plays at the top.
 
-Effects are drawn with the GPU. **Settings > Studio > Render on** picks **Automatic** (the GPU, or the CPU when there
-is none), **GPU** or **CPU**.
+**Settings > Studio > Render on** picks where the Edit panel's playback, the agent's looks and exports are drawn:
 
-**Speech to text** and **Text to speech** each run on **This computer** or through an **API**:
+- **GPU**: a graphics card draws every frame, effect clips included, and on a Mac or Windows the system's own codecs
+  (VideoToolbox, Media Foundation) read and write movies where they can, Cutlass's codecs the rest. With no graphics
+  card, the CPU draws and each picture says so.
+- **CPU**: Cutlass's software renderer draws on the processor, spread over its cores, with Cutlass's own codecs. Effect
+  clips are GPU shaders: a frame with one draws it on a software GPU (Mesa's llvmpipe or lavapipe on Linux, WARP on
+  Windows) when one is installed, and leaves it out, saying so, when none is.
+- **Automatic** (the default): the GPU when there is one, else the CPU.
 
-| | This computer | API |
+A video or recording the app's web view can't play (ProRes, MKV and the like) plays in the Files view and the Exports
+panel through the engine instead, the same way an edit plays, with its sound.
+
+**Media providers.** Studio makes media through providers' APIs. **Settings > Studio > Providers** lists the providers
+you added, each with its API key, and **Add provider** adds one Leeway knows or a **Custom endpoint**: a name, the API
+it speaks and its base URL (an OpenAI-compatible server, a proxy, or a service's own region). Each kind of media then
+has a provider and a model: **Speech to text** and **Text to speech** (with a **Voice** once the provider lists its
+voices) and, under **Generation**, **Text to image**, **Image to image**, **Text to video**, **Image to
+video** and **Text to sound**. A model is a name: the box suggests the provider's known models, and those its API
+lists where it lists them (OpenAI, Gemini), and any other can be typed, so a model that shuts down is replaced by
+typing its successor. A provider just added is picked for each kind it makes that has none yet.
+
+| Provider | API key | Makes |
 |---|---|---|
-| Speech to text | Parakeet 0.6B (English) or Whisper large-v3 turbo | OpenAI, Deepgram, ElevenLabs |
-| Text to speech | Kokoro 82M, with its voices | OpenAI, ElevenLabs |
+| OpenAI | `OPENAI_API_KEY` | speech to text, text to speech, images, video |
+| Google Gemini | `GEMINI_API_KEY` | images, video (Veo) |
+| ElevenLabs | `ELEVENLABS_API_KEY` | speech to text, text to speech, sound effects |
+| Deepgram | `DEEPGRAM_API_KEY` | speech to text |
+| Cohere | `COHERE_API_KEY` | speech to text (Cohere Transcribe; the text comes as one line, without word times) |
+| Groq | `GROQ_API_KEY` | speech to text (Whisper) |
+| fal | `FAL_KEY` | images, video, sound (any model on fal, by its id) |
+| Replicate | `REPLICATE_API_TOKEN` | images, video, sound (`owner/name`, or `owner/name:version`) |
+| Runway | `RUNWAYML_API_SECRET` | text to image, text to video, image to video |
 
-An API service's key comes from Settings > Providers when OpenAI is added there; otherwise the pane has an API key row
-for the picked service, kept in the key vault (`OPENAI_API_KEY`, `DEEPGRAM_API_KEY` and `ELEVENLABS_API_KEY` work too).
-The models for This computer live in `~/.leeway/models/`, and **Settings > Studio > Models** downloads or removes each
-one; a picked model that isn't there offers its Download beside the pick. Downloads come from each model's authors
-(Hugging Face and GitHub), never from Cutlass's server, and the agent never downloads a model: a transcript or a voice
-that needs a missing model says where to get it. The choices are kept in `~/.leeway/workbench-settings/studio.json`.
+A custom endpoint's key is kept as `LEEWAY_MEDIA_<NAME>_KEY`. A key Settings > Providers holds (OpenAI's, Gemini's
+or Groq's, once added there) shows as **In Providers** and is used as it is; the others are kept in the key vault.
+Speech always goes through a provider; speech models on this computer are left to skills. The choices are kept in
+`~/.leeway/workbench-settings/studio.json`.
+
+**On an SSH host.** A Studio project whose folder is on an SSH host edits and renders there: the `leeway` program the
+host runs includes the engine, and the host's Leeway gets the Studio workbench the first time a chat there needs it.
+Footage, edits and exports stay on the host. The panels ask the host, and only what they show comes back: frames,
+a stretch of sound, the lanes and clips, the clips' pictures and waves, and the media and exports lists. A file played in Media or Exports comes a
+range at a time. **Download** (right-click an export) copies it into this computer's Downloads folder; a file of that
+name there is kept, and the copy gets a number. A host without a GPU renders every effect on the CPU. The host uses
+this computer's Studio settings and media API keys, in memory only, as it does the app's other settings.
 
 ## The command line
 
@@ -828,8 +860,8 @@ The workbenches' tests run with the rest: `cargo test -p leeway-workbench-dev -p
 
 ## Not yet
 
-- Studio: playing footage the webview can't (ProRes, MKV) through the engine, codecs and frame rates in Media, clip pictures and sound waves on the timeline, Cohere Transcribe on this computer,
-  and Studio on SSH hosts.
+- Studio: codecs and frame rates in Media, clip
+  pictures and sound waves on the timeline.
 - Custom agents and permission defaults bundled with a workbench.
 - More views: tables, charts, images and sequence views.
 - Creating, renaming and deleting files from the Files view.

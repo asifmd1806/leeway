@@ -7,12 +7,15 @@
 //! at a frame and export, drawing on the GPU or the CPU ([`render`]).
 
 pub mod codecs;
+pub mod details;
 pub mod edit;
 pub mod engine;
 pub mod fonts;
 pub mod panel;
+pub mod preview;
 mod host;
 pub mod render;
+pub mod media;
 pub mod speech;
 
 pub use engine::{call, close, panel as panel_ask, Answer, Ask, Options, Reply};

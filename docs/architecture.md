@@ -38,8 +38,12 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 | `leeway-host` | `crates/leeway-host` | Where things run: this computer or another one over SSH (`Host`, `Place`). Commands, file reads, writes and listings in a folder, and terminals in a PTY (feature `pty`). Used by the app's terminals; see [Hosts](hosts.md). |
 | `leeway-workbench` | `crates/leeway-workbench` | The `Workbench` trait every workbench implements, the views its panels fill (`view`), folder workbenches (`folder`) and the `Catalog` that installs, lists and loads workbenches. See [Workbenches](workbenches.md). |
 | `leeway-workbench-shared` | `crates/leeway-workbench-shared` | The backend of the Files view every session's side panel has (`files`). |
-| `leeway-workbench-dev`, `leeway-workbench-research` | `workbenches/dev`, `workbenches/research` | The Dev and Research workbenches. |
-| `leeway-studio`, `leeway-workbench-studio` | `crates/leeway-studio`, `workbenches/studio` | Studio's video engine over Cutlass's code in `vendor/cutlass`, and the Studio workbench. Built into `leeway-app` with its `studio` feature, which the desktop app turns on. |
+| `leeway-workbench-dev`, `leeway-workbench-research`, `leeway-workbench-security` | `workbenches/dev`, `workbenches/research`, `workbenches/security` | The Dev, Research and Security workbenches. |
+| `leeway-sandbox` | `crates/leeway-sandbox` | The sandbox for the commands the agent runs: Seatbelt on macOS, bubblewrap on Linux. See [Security](security.md#the-sandbox). |
+| `leeway-secrets` | `crates/leeway-secrets` | Where API keys and sign-ins are kept: files encrypted with a key held in the system keychain, a passphrase or a key file. |
+| `leeway-browser` | `crates/leeway-browser` | Leeway's Chrome, driven over the Chrome DevTools Protocol, with the site list and the agent's browser tools. See [Browser](browser.md). |
+| `leeway-log` | `crates/leeway-log` | The app log: one JSON line per event in `~/.leeway/logs`, with secrets taken out. |
+| `leeway-studio`, `leeway-workbench-studio` | `crates/leeway-studio`, `workbenches/studio` | Studio's video engine over Cutlass's code in `vendor/cutlass`, and the Studio workbench. Built into `leeway-app` with its `studio` feature, which the desktop app and `leeway-cli` turn on. |
 | `leeway-app` | `crates/leeway-app` | The backend behind the desktop and web windows (sessions on threads, settings, keys, sign-in) and the local web server. |
 | `leeway-cli` | `crates/leeway-cli` | The `leeway` binary: flags, the full-screen and line-by-line interactive modes, headless and JSON output, `login`, `serve`, `acp`, and the CLI's plugin `catalog()`. |
 | `leeway-plugin-example` | `plugins/leeway-plugin-example` | An example plugin that uses every extension point. |
@@ -47,6 +51,30 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 
 The front ends are thin: each builds a `Registry`, creates or opens a `Session`, makes an `Agent`, and shows its
 `Event`s.
+
+## Repository layout
+
+```
+crates/leeway-core        the agent loop, sessions, config, undo, plugin folders and every extension trait
+crates/leeway-providers   OpenAI, Anthropic, ChatGPT sign-in, Bedrock, Vertex AI and Azure OpenAI
+crates/leeway-mcp         the MCP client
+crates/leeway-market      plugin marketplaces, and Claude Code, Codex and OpenCode plugins
+crates/leeway-host        where things run: this computer or another one over SSH
+crates/leeway-sandbox     the sandbox for the agent's commands (Seatbelt on macOS, bubblewrap on Linux)
+crates/leeway-secrets     where API keys and sign-ins are kept, encrypted
+crates/leeway-browser     Leeway's Chrome, the site list and the agent's browser tools
+crates/leeway-log         the app log in ~/.leeway/logs, with secrets taken out
+crates/leeway-workbench   the workbench interface: the trait each workbench implements, its views, installing
+crates/leeway-workbench-shared  views workbenches share, such as the Files view's backend
+workbenches/dev, research, security, studio  the workbenches that ship with Leeway, each a crate
+crates/leeway-studio      the Studio workbench's video engine, over Cutlass's code
+vendor/cutlass            Cutlass's video engine crates (MIT OR Apache-2.0), in a workspace of their own
+crates/leeway-app         the backend of the desktop and web apps, the local web server and the host daemon
+crates/leeway-cli         the `leeway` binary
+plugins/                  leeway-plugin-example, which uses every extension point
+apps/desktop              the Tauri desktop app (leeway-desktop) and its window in apps/desktop/ui
+docs/                     the documentation
+```
 
 ## The registry
 

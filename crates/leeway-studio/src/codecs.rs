@@ -1,5 +1,6 @@
-//! The codecs and containers Studio reads and writes with, all Cutlass's own Rust code. The platforms' codecs
-//! (VideoToolbox, Media Foundation) are left out, so a file decodes and encodes the same on every computer.
+//! The codecs and containers Studio reads and writes with. On the CPU, all of them are Cutlass's own Rust code. On
+//! the GPU, the platform's own codecs (VideoToolbox on a Mac, Media Foundation on Windows) come first, where they
+//! take a file, and Cutlass's after them for the rest; elsewhere the platform adds none.
 
 use std::fs::File;
 use std::path::Path;
@@ -12,10 +13,23 @@ use cutlass_eval::ReaderFactory;
 use cutlass_isobmff::IsoBmffFile;
 use cutlass_still::{still_limits, StillDemux};
 
-/// Every decoder and encoder, in the order Cutlass registers them.
-pub fn register() -> (DecodeFactory, EncodeFactory) {
+/// Every decoder and encoder: with `hardware`, the platform's first (see the top of this file).
+pub fn register(hardware: bool) -> (DecodeFactory, EncodeFactory) {
     let mut d = DecodeFactory::new();
     let mut e = EncodeFactory::new();
+    if hardware {
+        // A factory asks its openers in the order they were registered; one that can't take a file passes it on.
+        #[cfg(target_vendor = "apple")]
+        {
+            cutlass_platform_apple::register_decoders(&mut d);
+            cutlass_platform_apple::register_encoders(&mut e);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            cutlass_platform_windows::register_decoders(&mut d);
+            cutlass_platform_windows::register_encoders(&mut e);
+        }
+    }
     cutlass_flac::register_decoders(&mut d);
     cutlass_flac::register_encoders(&mut e);
     cutlass_alac::register_decoders(&mut d);
@@ -60,23 +74,44 @@ pub fn register() -> (DecodeFactory, EncodeFactory) {
     (d, e)
 }
 
+type Opener = fn(&Path) -> Result<Box<dyn Demux>, OpenError>;
+
+/// Every container, as a header check and an opener, in the order a file's header is tried against them.
+const FAMILIES: [(fn(&[u8]) -> ProbeResult, Opener); 12] = [
+    (probe_isobmff, open_isobmff),
+    (cutlass_avi::probe, open_avi),
+    (cutlass_riff::probe, open_wav),
+    (cutlass_aiff::probe, open_aiff),
+    (cutlass_caf::probe, open_caf),
+    (cutlass_flac_container::probe, open_flac),
+    (cutlass_ogg::probe, open_ogg),
+    (cutlass_mpegts::probe, open_ts),
+    (cutlass_matroska::probe, open_matroska),
+    (cutlass_still::probe, open_still),
+    (cutlass_adts::probe, open_adts),
+    (probe_mp3, open_mp3),
+];
+
 /// The readers media files are opened with: every container, decoding with `decoders`.
 pub fn readers(decoders: DecodeFactory) -> ReaderFactory {
     let mut r = ReaderFactory::new();
-    r.register_container(probe_isobmff, open_isobmff);
-    r.register_container(cutlass_avi::probe, open_avi);
-    r.register_container(cutlass_riff::probe, open_wav);
-    r.register_container(cutlass_aiff::probe, open_aiff);
-    r.register_container(cutlass_caf::probe, open_caf);
-    r.register_container(cutlass_flac_container::probe, open_flac);
-    r.register_container(cutlass_ogg::probe, open_ogg);
-    r.register_container(cutlass_mpegts::probe, open_ts);
-    r.register_container(cutlass_matroska::probe, open_matroska);
-    r.register_container(cutlass_still::probe, open_still);
-    r.register_container(cutlass_adts::probe, open_adts);
-    r.register_container(probe_mp3, open_mp3);
+    for (probe, open) in FAMILIES {
+        r.register_container(probe, open);
+    }
     *r.decoders_mut() = decoders;
     r
+}
+
+/// The file at `path` opened by the first container whose header check takes it, to read its streams and packets
+/// without decoding them.
+pub fn demux(path: &Path) -> Result<Box<dyn Demux>, String> {
+    let mut header = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(File::open(path).map_err(|e| e.to_string())?, 4096), &mut header).map_err(|e| e.to_string())?;
+    let (_, open) = FAMILIES
+        .iter()
+        .find(|(probe, _)| matches!(probe(&header), ProbeResult::Accept { .. }))
+        .ok_or("not a media file Studio can open")?;
+    open(path).map_err(|e| e.to_string())
 }
 
 fn probe_isobmff(header: &[u8]) -> ProbeResult {

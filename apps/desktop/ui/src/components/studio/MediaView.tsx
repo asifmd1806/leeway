@@ -8,9 +8,9 @@ import { Empty } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { clock } from "@/lib/timeline";
-import { fileMediaUrl } from "@/lib/transport";
+import { projectMediaUrl } from "@/lib/transport";
 import { useApp } from "@/store/app";
-import { addToEdit, loadEdits, loadMedia, useStudio, type MediaRow } from "@/store/studio";
+import { addToEdit, loadEdits, loadMedia, useProjectHost, useStudio, type MediaRow } from "@/store/studio";
 import { openMediaTab } from "@/store/workbench";
 import { Item } from "./EditView";
 
@@ -20,6 +20,7 @@ export function MediaView() {
   const edit = useStudio((s) => s.edit);
   const folder = useStudio((s) => s.folder);
   const [picked, setPicked] = useState<string | null>(null);
+  const host = useProjectHost();
 
   useEffect(() => {
     if (!useStudio.getState().edits) void loadEdits();
@@ -68,9 +69,11 @@ export function MediaView() {
                 <Item disabled={!edit} onSelect={() => void addToEdit(m.path)}>
                   <Plus /> Add to the edit
                 </Item>
-                <Item onSelect={() => void openMediaTab("abs", m.path)}>
-                  <FolderOpen /> Open
-                </Item>
+                {!host && (
+                  <Item onSelect={() => void openMediaTab("abs", m.path)}>
+                    <FolderOpen /> Open
+                  </Item>
+                )}
               </ContextMenu.Content>
             </ContextMenu.Portal>
           </ContextMenu.Root>
@@ -80,23 +83,31 @@ export function MediaView() {
   );
 }
 
-// "0:24 · 1920×1080 · 9 MB · footage/": how long it runs, its size in pixels, the file's size and its folder.
+// "0:24 · 1920×1080 · 29.97 fps · H.264, AAC · 9 MB · footage/": how long it runs, its size in pixels, its frame
+// rate, its picture's and sound's codecs, the file's size and its folder.
 function details(m: MediaRow) {
   const parts: string[] = [];
   if (m.duration) parts.push(clock(m.duration));
   if (m.width && m.height) parts.push(`${m.width}×${m.height}`);
+  if (m.fps) parts.push(`${fps(m.fps)} fps`);
+  const codecs = [m.video_codec, m.audio_codec].filter(Boolean);
+  if (codecs.length) parts.push(codecs.join(", "));
   parts.push(bytes(m.size));
   if (m.folder) parts.push(`${m.folder}/`);
   return parts.join(" · ");
 }
 
+// 29.97, 23.976, 25: at most three places, no trailing zeros.
+const fps = (r: number) => String(Math.round(r * 1000) / 1000);
+
 // A small picture of the file: the picture itself, a movie's frame half a second in, or a note for sound.
 export function Thumb({ path, kind, className }: { path: string; kind: string; className?: string }) {
+  const project = useApp((s) => s.projectId) || "";
   const [broken, setBroken] = useState(false);
   const box = cn("flex h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-surface-2 text-text-3 [&_svg]:size-4", className);
   if (kind === "sound") return <span className={box}><Music /></span>;
   if (broken || (kind !== "picture" && kind !== "video")) return <span className={box}><ImageIcon /></span>;
-  const src = fileMediaUrl("abs", path);
+  const src = projectMediaUrl(project, path);
   return (
     <span className={cn(box, "bg-black")}>
       {kind === "picture" ? (

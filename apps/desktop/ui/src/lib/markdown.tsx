@@ -191,12 +191,12 @@ function MdMedia({ alt, src }: { alt: string; src: string }) {
 const INLINE = new RegExp(
   [
     String.raw`(\x60+)([^\x60]|[\s\S]*?[^\x60])\1(?!\x60)`, //            1, 2: code
-    String.raw`\*\*(?=\S)([\s\S]+?)\*\*`, //                             3: bold
-    String.raw`__(?=\S)([\s\S]+?)__(?!\w)`, //                           4: bold
+    String.raw`\*\*(?=\S)([\s\S]*?\S)\*\*`, //                           3: bold
+    String.raw`__(?=\S)([\s\S]*?\S)__(?!\w)`, //                         4: bold
     String.raw`~~(?=\S)([\s\S]+?)~~`, //                                 5: struck out
     String.raw`\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)`, //           6, 7: link
-    String.raw`\*(?=[^\s*])([^*\n]+?)\*(?![\w*])`, //                    8: italic
-    String.raw`_(?=[^\s_])([^_\n]+?)_(?![\w_])`, //                      9: italic
+    String.raw`\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])`, //             8: italic
+    String.raw`_(?=[^\s_])([^_\n]*?[^\s_])_(?![\w_])`, //               9: italic
     String.raw`(https?:\/\/[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"])`, //     10: bare address
     String.raw`!\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"]*")?\)`, // 11, 12/13: picture
   ].join("|"),
@@ -233,7 +233,8 @@ function inline(text: string): ReactNode[] {
   return out;
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/;
+// A ``` line with another ` on it is inline code (```npm test```), not a block.
+const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})\s*([^\s`]*)/;
 const HEADING = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^ {0,3}>/;
@@ -330,8 +331,9 @@ function table(lines: string[], i: number, key: number): ReactNode {
   );
 }
 
-// `tight`: a single paragraph comes back as its inline content (list items without blank lines).
-function blocks(src: string, tight = false): ReactNode[] {
+// `tight`: a single paragraph comes back as its inline content (list items without blank lines). `keep`: what someone
+// typed, whose paragraphs keep their spaces and extra blank lines (with `.md-keep`, which shows spaces as written).
+function blocks(src: string, tight = false, keep = false): ReactNode[] {
   const out: ReactNode[] = [];
   const lines = String(src).replace(/\r\n?/g, "\n").split("\n");
   let i = 0;
@@ -340,6 +342,7 @@ function blocks(src: string, tight = false): ReactNode[] {
     const line = lines[i];
     let m: RegExpExecArray | null;
     if (blank(line)) {
+      if (keep && out.length && i > 0 && blank(lines[i - 1])) out.push(<br key={k++} />);
       i++;
     } else if ((m = FENCE.exec(line))) {
       const fence = m[1];
@@ -375,7 +378,7 @@ function blocks(src: string, tight = false): ReactNode[] {
       let first = true;
       while (i < lines.length && !blank(lines[i]) && (first || !startsBlock(lines[i], lines[i + 1]))) {
         if (!first) parts.push(<br key={`br${i}`} />);
-        parts.push(...inline(lines[i].trim()));
+        parts.push(...inline(keep ? lines[i].trimEnd() : lines[i].trim()));
         first = false;
         i++;
       }
@@ -390,8 +393,9 @@ function blocks(src: string, tight = false): ReactNode[] {
   return out;
 }
 
-export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
-  return <div className={className ? `md ${className}` : "md"}>{blocks(text)}</div>;
+export const Markdown = memo(function Markdown({ text, className, keep }: { text: string; className?: string; keep?: boolean }) {
+  const cls = ["md", keep && "md-keep", className].filter(Boolean).join(" ");
+  return <div className={cls}>{blocks(text, false, keep)}</div>;
 });
 
 // What you typed: kept as written, with ``` fences shown as code blocks.

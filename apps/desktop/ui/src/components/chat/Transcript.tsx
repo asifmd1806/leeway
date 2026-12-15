@@ -248,7 +248,7 @@ function UserMessage({ item, number }: { item: TextItem; number?: number }) {
   return (
     <div className="group/m flex flex-col items-end">
       <div className="max-w-[85%] rounded-[14px_14px_4px_14px] border border-border bg-surface px-4 py-2.5 [overflow-wrap:anywhere] [&_.code]:my-2">
-        <Markdown text={item.text} />
+        <Markdown text={item.text} keep />
       </div>
       {editable && <MessageActions text={item.text} onEdit={() => setEditing(true)} />}
     </div>

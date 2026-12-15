@@ -13,22 +13,37 @@ export type MdCls = "mk" | "b" | "i" | "c" | "s" | "a" | "h" | "q" | "f";
 // One piece of a line and its looks ("" for none).
 export type MdTok = [text: string, cls: string];
 
-export const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const HEADING = /^( {0,3}#{1,6})(\s+)(.*)$/;
 const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
-const QUOTE = /^( {0,3}>\s?)(.*)$/;
+const QUOTE = /^( {0,3}(?:>\s?)+)(.*)$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(\[[ xX]\]\s+)?(.*)$/;
 
 const INLINE = new RegExp(
   [
     String.raw`(\x60+)([^\x60]|[\s\S]*?[^\x60])\1(?!\x60)`, //   1, 2: code
-    String.raw`(\*\*|__)(?=\S)(.+?)\3`, //                      3, 4: bold
-    String.raw`(~~)(?=\S)(.+?)~~`, //                           5, 6: struck out
+    String.raw`(\*\*|__)(?=\S)(.*?\S)\3`, //                    3, 4: bold
+    String.raw`(~~)(?=\S)(.*?\S)~~`, //                         5, 6: struck out
     String.raw`\[([^\]\n]+)\]\(([^)\s]+)\)`, //                 7, 8: link
-    String.raw`([*_])(?=[^\s*_])([^*_\n]+?)\9`, //              9, 10: italic
+    String.raw`([*_])(?=[^\s*_])([^*_\n]*?[^\s*_])\9`, //      9, 10: italic
   ].join("|"),
   "g",
 );
+
+// The fence a line opens a ``` block with, if it does: a ``` line with another ` on it is inline code (```npm```).
+function opens(line: string): string | null {
+  const f = FENCE.exec(line);
+  if (!f || (f[1][0] === "`" && line.slice(f[0].length).includes("`"))) return null;
+  return f[1];
+}
+const closes = (line: string, fence: string) => {
+  const f = FENCE.exec(line);
+  return !!f && f[1][0] === fence[0] && f[1].length >= fence.length && !line.slice(f[0].length).trim();
+};
+
+// Past these sizes the text is drawn plain, so typing stays quick in a long paste.
+const MAX_TEXT = 50_000;
+const MAX_LINE = 2_000;
 
 const add = (cls: string, more: string) => (cls ? (more ? `${cls} ${more}` : cls) : more);
 
@@ -66,18 +81,21 @@ function inline(text: string, base: string): MdTok[] {
 /** The text's lines, each as its pieces. Joined back they give the text exactly. */
 export function mdLines(text: string): MdTok[][] {
   const lines = text.split("\n");
+  if (text.length > MAX_TEXT) return lines.map((l) => (l ? [[l, ""]] : []));
   const out: MdTok[][] = [];
   let fence: string | null = null; // the open ``` block's fence, while in one
   for (const line of lines) {
     let m: RegExpExecArray | null;
+    let f: string | null;
     if (fence) {
-      const f = FENCE.exec(line);
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !line.slice(f[0].length).trim()) {
+      if (closes(line, fence)) {
         fence = null;
         out.push([[line, "mk"]]);
       } else out.push(line ? [[line, "f"]] : []);
-    } else if ((m = FENCE.exec(line))) {
-      fence = m[1];
+    } else if (line.length > MAX_LINE) {
+      out.push([[line, ""]]);
+    } else if ((f = opens(line))) {
+      fence = f;
       out.push([[line, "mk"]]);
     } else if ((m = HEADING.exec(line))) {
       out.push([[m[1], "h mk"], [m[2], "h"], ...inline(m[3], "h")]);
@@ -112,15 +130,13 @@ const lineAt = (text: string, at: number) => {
 };
 
 // Whether `at` (the start of a line) is inside a ``` block opened above it.
-function inFence(text: string, at: number): boolean {
+function inFence(text: string, at: number): string | null {
   let fence: string | null = null;
   for (const line of text.slice(0, at).split("\n").slice(0, -1)) {
-    const f = FENCE.exec(line);
-    if (!f) continue;
-    if (!fence) fence = f[1];
-    else if (f[1][0] === fence[0] && f[1].length >= fence.length && !line.slice(f[0].length).trim()) fence = null;
+    if (!fence) fence = opens(line);
+    else if (closes(line, fence)) fence = null;
   }
-  return fence !== null;
+  return fence;
 }
 
 /** What Enter does with the caret at `start` (nothing selected when `end` is the same); null when it sends. */
@@ -128,22 +144,42 @@ export function onEnter(text: string, start: number, end: number): Edit | null {
   if (start !== end) return null;
   const { start: ls, end: le, line } = lineAt(text, start);
   const indent = /^\s*/.exec(line)![0];
-  const fence = FENCE.exec(line);
-  if (inFence(text, ls)) {
+  const open = inFence(text, ls);
+  if (open) {
     // On the line that closes the block Enter sends, as after any other line.
-    if (fence && !line.slice(fence[0].length).trim()) return null;
+    if (closes(line, open)) return null;
     return { from: start, to: start, insert: `\n${indent}` };
   }
-  if (fence) return start >= ls + fence[0].length ? { from: start, to: start, insert: `\n${indent}` } : null;
+  const fence = opens(line);
+  if (fence) return start >= ls + line.indexOf(fence) + fence.length ? { from: start, to: start, insert: `\n${indent}` } : null;
+  if (RULE.test(line)) return null;
   let m = ITEM.exec(line);
   if (m) {
     const head = m[1].length + m[2].length + m[3].length + (m[4]?.length ?? 0);
     if (start < ls + head) return null;
     if (!m[5].trim()) return { from: ls, to: le, insert: "" }; // an empty item ends the list
-    const n = /\d+/.exec(m[2]);
-    const marker = n ? `${parseInt(n[0], 10) + 1}${m[2].slice(-1)}` : m[2];
     const task = m[4] ? "[ ] " : "";
-    return { from: start, to: start, insert: `\n${m[1]}${marker} ${task}` };
+    const n = /^\d+/.exec(m[2]);
+    if (!n) return { from: start, to: start, insert: `\n${m[1]}${m[2]} ${task}` };
+    // A numbered item: the new one takes the next number, and the items after it in the same list move up one.
+    let num = parseInt(n[0], 10) + 1;
+    const delim = m[2].slice(-1);
+    const insert = `\n${m[1]}${num}${delim} ${task}`;
+    const rest = text.slice(le + 1).split("\n");
+    const moved: string[] = [];
+    if (le < text.length) {
+      for (const l of rest) {
+        const r = ITEM.exec(l);
+        const lead = /^\s*/.exec(l)![0].length;
+        if (r && r[1].length === m[1].length && /^\d+[.)]$/.test(r[2])) moved.push(`${r[1]}${++num}${r[2].slice(-1)}${l.slice(r[1].length + r[2].length)}`);
+        else if (l.trim() && lead > m[1].length) moved.push(l); // an item's own lines and the lists under it
+        else break;
+      }
+    }
+    if (!moved.length) return { from: start, to: start, insert };
+    const to = le + 1 + rest.slice(0, moved.length).join("\n").length;
+    const caret = start + insert.length;
+    return { from: start, to, insert: insert + text.slice(start, le) + "\n" + moved.join("\n"), select: [caret, caret] };
   }
   m = QUOTE.exec(line);
   if (m) {
@@ -160,25 +196,24 @@ export function onTab(text: string, start: number, end: number, out: boolean): E
   const last = lineAt(text, end > start && text[end - 1] === "\n" ? end - 1 : end);
   const lines = text.slice(first.start, last.end).split("\n");
   if (!lines.every((l) => ITEM.test(l))) return null;
+  // The first line sets the step, from the nearest item above that is not deeper than it; the lines under it move
+  // by the same step, so a list nested inside the selection stays nested.
   const before = text.slice(0, first.start).split("\n").slice(0, -1);
-  const moved = lines.map((l) => {
-    const lead = /^\s*/.exec(l)![0].length;
-    if (out) {
-      // Back to the indent of the nearest item above with less of it.
-      let to = 0;
-      for (let i = before.length - 1; i >= 0; i--) {
-        const m = ITEM.exec(before[i]);
-        if (m && m[1].length < lead) {
-          to = m[1].length;
-          break;
-        }
-      }
-      return l.slice(lead - to);
+  const lead = /^\s*/.exec(lines[0])![0].length;
+  let above: RegExpExecArray | null = null;
+  for (let i = before.length - 1; i >= 0; i--) {
+    const m = ITEM.exec(before[i]);
+    if (m && (out ? m[1].length < lead : m[1].length <= lead)) {
+      above = m;
+      break;
     }
-    // Under the item above: as far in as its text starts.
-    const above = ITEM.exec(before[before.length - 1] ?? "");
-    const step = above && above[1].length === lead ? above[2].length + 1 : 2;
-    return " ".repeat(step) + l;
+  }
+  // Out: back to the indent of the item above it in the list. In: one level under the item above, and no further.
+  const step = out ? lead - (above ? above[1].length : 0) : above && above[1].length === lead ? above[2].length + 1 : 0;
+  if (!step) return null;
+  const moved = lines.map((l) => {
+    const n = /^\s*/.exec(l)![0].length;
+    return out ? l.slice(Math.min(step, n)) : " ".repeat(step) + l;
   });
   const insert = moved.join("\n");
   if (insert === lines.join("\n")) return null;
@@ -214,9 +249,9 @@ export function wrap(text: string, start: number, end: number, kind: "bold" | "i
     const three = atEnd ? s.endsWith("***") : s.startsWith("***");
     return (atEnd ? s.endsWith("*") : s.startsWith("*")) && (!two || three);
   };
-  // Already marked: take the markers off, inside the selection or just around it.
-  if (sel.length >= 2 * mk.length && edge(sel, false) && edge(sel, true)) {
-    const inner = sel.slice(mk.length, -mk.length);
+  // Already marked: take the markers off, inside the selection (when they are one pair) or just around it.
+  const inner = sel.slice(mk.length, -mk.length);
+  if (sel.length >= 2 * mk.length && edge(sel, false) && edge(sel, true) && !inner.includes(mk)) {
     return { from: start, to: end, insert: inner, select: [start, start + inner.length] };
   }
   const left = text.slice(Math.max(0, start - 3), start);

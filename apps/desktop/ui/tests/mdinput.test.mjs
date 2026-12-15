@@ -66,7 +66,7 @@ test("Tab and Shift+Tab move list items in and out", () => {
   assert.equal(run("- a\n  - b", onTab("- a\n  - b", 9, 9, true)), "- a\n- b|");
   assert.equal(onTab("plain", 2, 2, false), null);
   assert.equal(onTab("- a", 3, 3, true), null);
-  assert.equal(run("x\n- a\n- b", onTab("x\n- a\n- b", 2, 9, false)), "x\n|  - a\n  - b|");
+  assert.equal(run("- x\n- a\n- b", onTab("- x\n- a\n- b", 4, 11, false)), "- x\n|  - a\n  - b|");
 });
 
 test("bold, italic and link wrap the selection and unwrap it", () => {
@@ -84,4 +84,20 @@ test("with nothing selected only italic acts", () => {
   assert.equal(wrap("ab", 1, 1, "bold"), null);
   assert.equal(wrap("ab", 1, 1, "link"), null);
   assert.equal(run("ab", wrap("ab", 1, 1, "italic")), "a*|*b");
+});
+
+test("review fixes: inline ``` is not a block, nested lists and quotes, rules, numbering", () => {
+  assert.equal(enter("```npm test``` fails|"), null);
+  assert.equal(enter("```npm test``` fails\nhello|"), null);
+  assert.deepEqual(mdLines("```npm``` x")[0][0][1], "c mk");
+  assert.equal(enter(">> reply|"), ">> reply\n>> |");
+  assert.equal(enter("- - -|"), null);
+  assert.equal(enter("1. a|\n2. b\n   more\n   - sub\n3. c\n\nafter"), "1. a\n2. |\n3. b\n   more\n   - sub\n4. c\n\nafter");
+  assert.equal(enter("1. a|\n2. b"), "1. a\n2. |\n3. b");
+  const t = "- a\n  - b\n    - c";
+  assert.equal(run(t, onTab(t, 4, t.length, true)), "- a\n|- b\n  - c|");
+  assert.equal(onTab("- a\n  - b", 9, 9, false), null); // already one level under a
+  assert.equal(onTab("- first", 3, 3, false), null); // nothing above to go under
+  assert.equal(run("**a** and **b**", wrap("**a** and **b**", 0, 15, "bold")), "**|**a** and **b**|**");
+  assert.deepEqual(mdLines("*.ts and *.tsx")[0], [["*.ts and *.tsx", ""]]);
 });

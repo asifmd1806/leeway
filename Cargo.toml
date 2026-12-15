@@ -18,7 +18,6 @@ members = [
     "workbenches/research",
     "workbenches/security",
     "workbenches/studio",
-    "plugins/leeway-plugin-example",
     "apps/desktop",
     "crates/leeway-studio",
 ]
@@ -46,7 +45,6 @@ default-members = [
     "workbenches/dev",
     "workbenches/research",
     "workbenches/security",
-    "plugins/leeway-plugin-example",
 ]
 
 [workspace.package]
@@ -84,7 +82,6 @@ leeway-secrets = { path = "crates/leeway-secrets" }
 leeway-log = { path = "crates/leeway-log" }
 tracing = "0.1"
 leeway-sandbox = { path = "crates/leeway-sandbox" }
-leeway-plugin-example = { path = "plugins/leeway-plugin-example" }
 leeway-workbench = { path = "crates/leeway-workbench" }
 leeway-workbench-shared = { path = "crates/leeway-workbench-shared" }
 leeway-browser = { path = "crates/leeway-browser" }

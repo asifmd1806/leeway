@@ -29,7 +29,7 @@ const EVENT: &str = "leeway://event";
 /// Plugins compiled into the app. Add yours here (and as a Cargo dependency), as in the CLI. Plugin folders
 /// (`~/.leeway/plugins/NAME`) and MCP servers in config.json work without rebuilding.
 fn catalog() -> Vec<Box<dyn Plugin>> {
-    vec![Box::new(leeway_plugin_example::ExamplePlugin)]
+    Vec::new()
 }
 
 type Res<T> = Result<T, String>;
@@ -1021,9 +1021,7 @@ mod tests {
             "anthropic", "azure-openai", "bedrock", "chatgpt", "deepseek", "fireworks", "gemini", "groq", "lmstudio",
             "mistral", "ollama", "openai-chat", "openai-responses", "openrouter", "together", "vertex", "xai",
         ]);
-        let mut c = Config { plugins: vec!["example".into()], ..Default::default() };
-        assert!(base(&c, Path::new("."), Use::Probe).unwrap().tools().iter().any(|t| t.spec().name == "clock"));
-        c.plugins = vec!["nope".into()];
+        let c = Config { plugins: vec!["nope".into()], ..Default::default() };
         assert!(base(&c, Path::new("."), Use::Probe).is_err());
     }
 }

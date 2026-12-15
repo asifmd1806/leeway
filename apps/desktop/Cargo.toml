@@ -17,7 +17,6 @@ serde.workspace = true
 serde_json.workspace = true
 leeway-core.workspace = true
 leeway-app = { workspace = true, features = ["keyring", "studio"] }
-leeway-plugin-example.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"

@@ -113,15 +113,6 @@ To ship it in the `leeway` binary (the CLI, `leeway serve` and `leeway acp`), ad
 `"plugins": ["mine"]`. The desktop app has its own `catalog()` in `apps/desktop/src/main.rs`; add the plugin there
 too to offer it in the app's Settings.
 
-`plugins/leeway-plugin-example` is a complete plugin that uses every extension point: a `clock` tool and, when set
-under `"example"` in `config.json`, an audit-log hook, an extra skills directory, a setup command and a check
-command (its source shows the settings). Try it with:
-
-```sh
-leeway plugins
-leeway --plugin example -p "What time is it?"
-```
-
 ## Embedding Leeway
 
 To run the agent from your own program instead of the CLI, build a registry yourself:

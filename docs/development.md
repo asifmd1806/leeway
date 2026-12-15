@@ -4,7 +4,7 @@
 
 ```sh
 (cd apps/desktop/ui && npm ci && npm run build)   # the window's front end, embedded by leeway serve and the app
-cargo build                          # library, providers, CLI and example plugin
+cargo build                          # library, providers, CLI and workbenches
 cargo test                           # their unit and integration tests, no network needed
 cargo clippy --workspace --all-targets
 cargo build -p leeway-desktop        # the desktop app (needs the system packages in docs/desktop.md)

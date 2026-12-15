@@ -5025,9 +5025,36 @@ impl Backend {
         self.scheduler_as("app")
     }
 
+    /// A schedule suggested from the person's recent chats (see [`crate::recommend`]), for the new-schedule dialog
+    /// to open with; nothing is created. `{"suggestion": null}` when the model saw nothing worth scheduling. The call
+    /// goes to the fast tier's model when there is one, else to the model new sessions use.
+    fn recommend_schedule(&self, project: Option<&str>) -> Res<Value> {
+        let projects = Projects::load(&project::default_path()).map_err(err)?;
+        let chats = crate::recommend::recent_chats(&Session::root(), &projects, project);
+        if chats.is_empty() {
+            return Err(if project.is_some() { "This project has no chats to recommend from yet." } else { "There are no chats to recommend from yet." }.into());
+        }
+        let existing = Schedules::load(&sched::default_path()).map_err(|e| format!("{e:#}"))?.schedules;
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        let ask = |cfg: &Config| -> Res<Option<crate::recommend::Suggestion>> {
+            let provider = probe.provider(cfg).map_err(|e| format!("{e:#}"))?;
+            crate::recommend::recommend(provider.as_ref(), cfg, &chats, &projects, &existing).map(|(s, _)| s).map_err(|e| e.to_string())
+        };
+        // The fast tier's model first; the usual one if there is none or it fails.
+        let fast = leeway_core::suggest::choose(&cfg, &probe.provider_names()).map(|c| leeway_core::catalog::subagent_config(&cfg, &c));
+        let found = match fast.map(|f| ask(&f)) {
+            Some(Ok(s)) => s,
+            _ => ask(&cfg)?,
+        };
+        Ok(json!({"suggestion": found, "chats": chats.len()}))
+    }
+
     /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,
-    /// `answer` (allow or decline the tool call a run is waiting on) and `preview` (the next runs of a recurrence
-    /// being edited, as Unix seconds).
+    /// `answer` (allow or decline the tool call a run is waiting on), `preview` (the next runs of a recurrence
+    /// being edited, as Unix seconds) and `recommend` (a schedule suggested from recent chats; nothing is made).
     pub fn schedules(&self, action: &str, args: Value) -> Res<Value> {
         let path = sched::default_path();
         let e = |e: anyhow::Error| format!("{e:#}");
@@ -5080,6 +5107,10 @@ impl Backend {
                     at = n;
                 }
                 Ok(json!({"describe": when.describe(), "next": next}))
+            }
+            "recommend" => {
+                let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty());
+                self.recommend_schedule(project)
             }
             other => Err(format!("unknown schedules action {other}")),
         }

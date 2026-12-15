@@ -1,48 +1,49 @@
 # Leeway
 
-**One app for doing real work with AI agents: code, research, security testing and video, on your own computer or
+**An agent harness that gives the model room to work: code, research and security testing, on your own computer or
 your own servers, with any model.**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/leeway-dev-dark.png">
-  <img alt="Leeway's desktop app: a chat in a Dev project, with the agent's changes open as a diff in the side panel" src="docs/images/leeway-dev-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/leeway-review-dark.png">
+  <img alt="Leeway's desktop app: bots and projects in the sidebar, a chat in a Dev project, and the agent's changes reviewed side by side" src="docs/images/leeway-review-light.png">
 </picture>
 
 ## Why Leeway
 
-Agent tools today are each built for one job, tied to one company's models, and keep your work on their servers.
-Moving from a coding agent to a research chat to a video editor means three tools, three bills and three places your
-work lives.
+Most agent harnesses are bloated with restrictions. They wrap the model in a fixed workflow and a long prompt of
+rules, hand it a narrow set of tools, and summarise its context away behind its back. The model ends up working
+around the harness instead of on your problem.
 
-Leeway is one workspace for all of it:
+Leeway takes the opposite view: a capable model should be trusted to decide how to work.
 
-- **Any model.** OpenAI, Anthropic, Amazon Bedrock, Google Vertex AI, Azure OpenAI, OpenRouter, a local model through
-  Ollama, or your ChatGPT plan. Pick a different model per job.
-- **Your machines.** Sessions are plain folders on your disk. A project can live on another computer over SSH, such as
-  a GPU box or a build server, and its chats keep running there when your laptop disconnects.
-- **The model does the work.** Leeway stays out of the way: a small core, a short prompt, a transcript the model can
-  edit, and a running count of what each turn costs.
-- **Built to be extended.** Add tools with MCP servers or plugin folders, install plugins made for Claude Code, Codex
-  and OpenCode, or write your own in Rust.
+- **No fixed workflow.** The core gives the model one tool, `bash`, and a short prompt that describes its situation
+  instead of prescribing steps. It plans for itself.
+- **The model owns its context.** The transcript is a file it can edit. Nothing is compacted behind its back unless
+  you turn compaction on.
+- **It sees what it spends.** After every turn, a status line shows the turn count, context size, tokens and cost.
+- **You set the limits, not the harness.** A sandbox, approval of tool calls, spend caps and command hooks are all
+  there, each set the way you want it.
+- **Any model, your machines.** OpenAI, Anthropic, Amazon Bedrock, Google Vertex AI, Azure OpenAI, OpenRouter, a local
+  model through Ollama, or your ChatGPT plan. Sessions are plain folders on your disk, and a project can live on
+  another computer over SSH, where its chats keep running when your laptop disconnects.
+- **Extend anything.** Add tools with MCP servers or plugin folders, install plugins made for Claude Code, Codex and
+  OpenCode, or write your own in Rust.
 
 ## Who it's for
 
 - **Engineers** who want an agent working in their repositories and on their own servers.
 - **Researchers** who find, read and write papers and run experiments.
 - **Security testers** on authorised engagements, who need the agent kept inside the agreed scope.
-- **Creators** who edit video and want an agent to do the cutting, subtitles and voice-over.
 - **Builders** who would rather extend a harness than write one from scratch.
 
 ## What you can do
 
 Each project picks a **workbench**, a setup for one kind of work with its own panels beside the chat:
 
-- **Dev:** the agent works in your repository; you review its changes as a diff and comment on lines.
+- **Dev:** the agent works in your repository; you review its changes side by side and comment on lines.
 - **Research:** search and read papers (with alphaXiv), track experiments, and write LaTeX papers.
 - **Security:** set the targets and rules of engagement, record findings, write reports, and look up known
   vulnerabilities. Tool calls aimed outside the scope are stopped.
-- **Studio:** edit video with the agent, on a timeline, with speech, voice, image and video from the providers you
-  choose.
 
 In every project:
 
@@ -50,9 +51,8 @@ In every project:
 - **Bots:** a project with one ongoing job, its own memory and routines, on this computer or a server.
 - **Schedules:** sessions that run on their own, every morning or every hour.
 - **Browser:** the agent and you share a Chrome tab, live in the side panel.
-- **Artifacts:** screenshots, recordings, reports and pages the agent made, kept with the chat.
-- **Safety and cost:** undo any message and its file changes, approve risky tool calls, turn on a sandbox, and cap
-  what a session may spend.
+- **Artifacts:** screenshots, reports and pages the agent made, kept with the chat.
+- **Undo:** take back any message and the file changes that came after it.
 
 Run it the way you like: the **desktop app** (Linux, macOS, Windows), the same app in your **browser** with
 `leeway serve`, the **terminal** with `leeway` (or headless with `leeway -p` for scripts), or inside your **editor**
@@ -82,12 +82,11 @@ Claude, a ChatGPT plan or a cloud account, see [Getting started](docs/getting-st
 
 ## Where it stands
 
-Leeway is early and changing quickly. Linux is where it is tested most; macOS and Windows build, and some parts (the
-macOS sandbox, Studio) have had less use there. There are no prebuilt downloads yet, so build it from source.
+Leeway is early and changing quickly. Linux is where it is tested most; macOS and Windows build, and some parts, such
+as the macOS sandbox, have had less use there. There are no prebuilt downloads yet, so build it from source.
 
 Next up:
 
-- Studio: playing footage the window can't (ProRes, MKV), and clip pictures and sound waves on the timeline.
 - The file tree, editor and change review for projects on SSH hosts.
 - A catalogue to install workbenches from, and more views for workbenches to use.
 - More vulnerability sources for the Security workbench.

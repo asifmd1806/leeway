@@ -244,12 +244,12 @@ function SplitRows({ hunk, path, lang, ctx, addons, gutter, cols, nowrap, marks 
             <tr className="review-line group/line" data-match={matches(left, marks) ?? matches(right, marks)}>
               <Num n={left?.old} />
               <GutterCell a={la} l={left} ctx={ctx} gutter={gutter} />
-              <td className={cn("review-code border-r border-border pr-2 align-top", wrap, rowTone(leftKind))} data-anchor={la ? anchorKey(la) : undefined}>
+              <td className={cn("review-code border-r border-border pl-3 pr-2 align-top", wrap, rowTone(leftKind))} data-anchor={la ? anchorKey(la) : undefined}>
                 {left && <Code l={left} lang={lang} pieces={marks.words.get(left)} />}
               </td>
               <Num n={right?.new} />
               <GutterCell a={ra} l={right} ctx={ctx} gutter={gutter} />
-              <td className={cn("review-code pr-2 align-top", wrap, rowTone(rightKind))} data-anchor={ra ? anchorKey(ra) : undefined}>
+              <td className={cn("review-code pl-3 pr-2 align-top", wrap, rowTone(rightKind))} data-anchor={ra ? anchorKey(ra) : undefined}>
                 {right && <Code l={right} lang={lang} pieces={marks.words.get(right)} />}
               </td>
             </tr>

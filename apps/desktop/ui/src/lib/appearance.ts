@@ -104,8 +104,9 @@ export const CODE_THEMES = [
 
 const LEADING: Record<string, string> = { compact: "1.5", normal: "1.7", relaxed: "1.9" };
 
-export const DETAILS: Detail[] = ["normal", "thinking", "verbose"];
-export const RANK: Record<Detail, number> = { normal: 0, thinking: 1, verbose: 2 };
+// Focused shows only the person's messages and the last reply of each turn; it is the default in a bot's chats.
+export const DETAILS: Detail[] = ["focused", "normal", "thinking", "verbose"];
+export const RANK: Record<Detail, number> = { focused: -1, normal: 0, thinking: 1, verbose: 2 };
 
 export const DEFAULT_VIEW: ViewPrefs = { transcript: "normal", width: "medium" };
 const WIDTHS: Record<string, number> = { narrow: 40, medium: 48, wide: 64 };

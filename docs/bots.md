@@ -33,6 +33,9 @@ purpose and greets you with what it understood its job to be, a few things you c
 to know to start, if any. That first ask from the app shows only in the Verbose view. A bot made with `leeway bot add`
 greets you the first time you open it in the app. If its chat is deleted, opening the bot starts a new one.
 
+A bot's chat, its tasks and its routines' runs open in the Focused [transcript view](desktop.md#transcript-view): your
+messages and the bot's final replies only. Pick another view in the chat's ⋯ menu or with Ctrl+O.
+
 The bot answers quick things itself and hands longer work to [threads](threads.md) of its chat, which run in the
 background and report back. In a bot these threads are called **tasks**. The chat's **Tasks** button lists them, routine
 runs included; picking one opens it in the side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the

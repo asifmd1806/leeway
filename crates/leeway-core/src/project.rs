@@ -676,16 +676,16 @@ impl Projects {
         self.pinned_sessions.contains(session_id)
     }
 
-    /// Keep `view` (`normal`, `thinking` or `verbose`) for a session; None goes back to the app's default.
+    /// Keep `view` (`focused`, `normal`, `thinking` or `verbose`) for a session; None goes back to the app's default.
     pub fn set_view(&mut self, session_id: &str, view: Option<&str>) -> anyhow::Result<()> {
         match view {
             None => {
                 self.session_views.remove(session_id);
             }
-            Some(v @ ("normal" | "thinking" | "verbose")) => {
+            Some(v @ ("focused" | "normal" | "thinking" | "verbose")) => {
                 self.session_views.insert(session_id.to_string(), v.to_string());
             }
-            Some(v) => anyhow::bail!("unknown transcript view {v:?}; use normal, thinking or verbose"),
+            Some(v) => anyhow::bail!("unknown transcript view {v:?}; use focused, normal, thinking or verbose"),
         }
         Ok(())
     }
@@ -845,6 +845,9 @@ mod tests {
         assert_eq!(shape(&back), shape(&ps));
         assert!(back.is_archived("s1") && !back.is_archived("s2"));
         assert!(back.set_pinned("s1", true) && !back.set_pinned("s1", true));
+        back.set_view("s2", Some("focused")).unwrap();
+        assert_eq!(back.view_of("s2"), Some("focused"));
+        back.set_view("s2", None).unwrap();
         back.set_view("s1", Some("verbose")).unwrap();
         assert!(back.set_view("s1", Some("loud")).is_err());
         back.save(&path).unwrap();

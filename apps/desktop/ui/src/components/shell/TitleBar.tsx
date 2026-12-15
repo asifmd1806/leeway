@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuHeading, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { DETAILS } from "@/lib/appearance";
-import { useUi } from "@/store/ui";
 import { cn } from "@/lib/cn";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
@@ -27,6 +26,7 @@ import {
   togglePin,
   toggleWorkbench,
   useApp,
+  useDefaultDetail,
   useDetail,
 } from "@/store/app";
 
@@ -249,7 +249,7 @@ function SessionMenu() {
   const busy = useApp((s) => s.busy);
   const pinned = useApp((s) => s.pinned);
   const archived = useApp((s) => s.archived);
-  const def = useUi((s) => s.view.transcript);
+  const def = useDefaultDetail();
   const detail = useDetail();
   return (
     <Menu>

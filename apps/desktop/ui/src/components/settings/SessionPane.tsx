@@ -10,6 +10,14 @@ const Mini = ({ children }: { children: React.ReactNode }) => (
   </svg>
 );
 
+const FOCUSED = (
+  <Mini>
+    <rect className="m-user" x="92" y="6" width="62" height="12" rx="6" />
+    <rect className="m-line" x="6" y="28" width="140" height="5" rx="2.5" />
+    <rect className="m-line" x="6" y="38" width="128" height="5" rx="2.5" />
+    <rect className="m-line" x="6" y="48" width="96" height="5" rx="2.5" />
+  </Mini>
+);
 const NORMAL = (
   <Mini>
     <rect className="m-user" x="92" y="6" width="62" height="12" rx="6" />
@@ -61,7 +69,9 @@ export function SessionPane() {
         <Choices
           name="transcript"
           label="Default transcript view"
+          cols={4}
           options={[
+            { value: "focused", title: "Focused", help: "Your messages and final replies only", picture: FOCUSED },
             { value: "normal", title: "Normal", help: "Replies, with tool calls folded", picture: NORMAL },
             { value: "thinking", title: "Thinking", help: "Normal plus the model's reasoning", picture: THINKING },
             { value: "verbose", title: "Verbose", help: "Every tool call opened, with its output", picture: VERBOSE },

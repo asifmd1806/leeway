@@ -87,10 +87,12 @@ Settings > Session > Default transcript view sets how much of a session you see,
 Desktop. Each choice there has a small picture of what it shows. A session can have a view of its own: pick one under
 Transcript view in the session's ⋯ menu, or press Ctrl+O (Cmd+O on a Mac) to step the open session to the next view.
 Either way the session keeps that view when you open it again, and a short note says which view is on. With no
-session open, Ctrl+O changes the default instead.
+session open, Ctrl+O changes the default instead. A bot's chats, its tasks and its routines' runs open in Focused
+unless you pick another view for them.
 
 | View | Shows |
 | --- | --- |
+| **Focused** | Only your messages and the agent's final reply to each one, without tool calls, steps or reasoning. While a turn runs, its latest reply shows. Errors, calls waiting for your approval and routines a bot suggests still show. |
 | **Normal** | Your messages and the agent's replies in full. Each run of tool calls is folded into one row ("Ran 3 commands, used edit_file") that opens to list the calls; a call waiting for your approval opens it by itself. |
 | **Thinking** | Normal, plus the model's reasoning, where the provider shows it, as a "Thought" block you can fold. Tool calls stay folded. |
 | **Verbose** | Every tool call opened, with its arguments and output, the reasoning, retries, the notes the harness writes for the model, and the status line after each model turn. Use it to see why the agent did something. |
@@ -200,7 +202,7 @@ title) or the command palette, or send `/fork`. See [Sessions](sessions.md#forki
 
 Settings > Session has the choices about sessions:
 
-- **Default transcript view:** Normal, Thinking or Verbose, as above. A session with a view of its own keeps it.
+- **Default transcript view:** Focused, Normal, Thinking or Verbose, as above. A session with a view of its own keeps it.
 - **Session titles:** on by default: after the first reply, the model names the session (see
   [The title bar](#the-title-bar)). Off keeps the first line of the first message as the title.
 - **Transcript width:** Narrow, Medium (the default) or Wide: how wide messages and the message box run. Wide suits

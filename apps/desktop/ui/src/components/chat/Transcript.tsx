@@ -26,6 +26,7 @@ const QUIET_TOOLS = new Set(["artifact_save", "artifact_list", "artifact_read", 
 type Block = { kind: "item"; item: Item } | { kind: "group"; id: number; tools: ToolItem[] };
 
 function layout(items: Item[], detail: Detail, goal: Item | null): Block[] {
+  if (detail === "focused") return focusedLayout(items, goal);
   const out: Block[] = [];
   for (const it of items) {
     if (RANK[detail] < RANK[it.level]) continue; // kept, and drawn when the view allows
@@ -38,6 +39,33 @@ function layout(items: Item[], detail: Detail, goal: Item | null): Block[] {
       if (last?.kind === "group") last.tools.push(it);
       else out.push({ kind: "group", id: it.id, tools: [it] });
     } else out.push({ kind: "item", item: it });
+  }
+  return out;
+}
+
+// Focused: the messages that start each turn and the turn's last reply (the one being written, while the turn runs).
+// Steps, tool calls, reasoning and notes in between are left out; errors and anything that waits on the person stay.
+function focusedLayout(items: Item[], goal: Item | null): Block[] {
+  const last = new Set<number>();
+  let reply: Item | null = null;
+  for (const it of items) {
+    if (startsTurn(it)) {
+      if (reply) last.add(reply.id);
+      reply = null;
+    } else if (it.kind === "assistant" && (it.text.trim() || it.streaming)) reply = it;
+  }
+  if (reply) last.add(reply.id);
+  const out: Block[] = [];
+  for (const it of items) {
+    if (it === goal || RANK[it.level] > RANK.normal) continue; // what Normal hides stays hidden
+    const shown =
+      it.kind === "user" ||
+      it.kind === "from_parent" ||
+      it.kind === "report" ||
+      it.kind === "error" ||
+      last.has(it.id) ||
+      (it.kind === "tool" && (it.waiting || it.name === SUGGEST_ROUTINE));
+    if (shown) out.push({ kind: "item", item: it });
   }
   return out;
 }

@@ -17,7 +17,7 @@ export const schema = z.object({
   spend_session: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
   spend_warn: z.enum(["50", "75", "80", "90"]),
   key: z.string(),
-  transcript: z.enum(["normal", "thinking", "verbose"]),
+  transcript: z.enum(["focused", "normal", "thinking", "verbose"]),
   width: z.enum(["narrow", "medium", "wide"]),
   titles: z.boolean(),
   suggestions: z.boolean(),

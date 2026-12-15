@@ -354,18 +354,19 @@ the project's page, under **Skills**. Type `/name` in the message box to use one
 
 ## The sidebar
 
-A thin rail of icons runs down the left edge. From the top:
+A thin rail of icons runs down the left edge. Pointing at an icon shows its name. **Expand**, at the foot, widens
+the rail so each icon's name shows beside it, and **Collapse** narrows it again; the app keeps the choice. From the
+top:
 
-- **Conversations** shows the chat. On the chat it opens and closes the sidebar (below), which is closed when the app
-  opens; Ctrl+B (Cmd+B on macOS) does the same. The sidebar shows only with the chat, not on the other pages.
-- **+** starts a new conversation in the project on screen or of the open session, or else asks for a folder to work
-  in.
+- **Conversations** shows the chat with the sidebar (below) beside it, and is lit while the sidebar is open. On the
+  chat it opens and closes the sidebar, which is closed when the app opens; Ctrl+B (Cmd+B on macOS) does the same. The
+  sidebar shows only with the chat, not on the other pages. The sidebar's + starts a new chat.
 - **Projects** opens the projects page in the main column.
 - **Side panel views:** with a session open, one button for each view of its workbench (such as Research's Library)
   opens that view on the right; pressing it again closes it. Dev's Changes, and the app's Files and Terminal, are
   only in the side panel.
-- **Theme** and **Settings** sit at the bottom. The command list (Ctrl+K, Cmd+K on a Mac) opens with its keys and
-  also has [Bookmarks](#bookmarks).
+- **Expand**, **Theme** and **Settings** sit at the bottom. The command list (Ctrl+K, Cmd+K on a Mac) opens with its
+  keys and also has [Bookmarks](#bookmarks).
 
 The sidebar lists your chats the way you file them, top to bottom:
 

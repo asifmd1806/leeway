@@ -23,8 +23,7 @@ something since you last looked.
 
 The card's ⋯ menu has **Open chat** and **Remove**. Removing a bot asks first and also removes its routines; its home
 folder and its chats are kept.
-Bots don't show on the projects page or in the Projects part of the sidebar, and the rail's New chat in a bot's chat
-starts an ordinary chat.
+Bots don't show on the projects page or in the Projects part of the sidebar.
 
 ## One chat
 

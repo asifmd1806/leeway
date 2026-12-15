@@ -30,7 +30,6 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { usePersisted, type Kept } from "@/lib/persisted";
 import { shortcutLabel } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import { useUi } from "@/store/ui";
@@ -38,13 +37,10 @@ import type { PanelInfo } from "@/lib/types";
 import { cycleTheme, openSettings, railConversations, railPage, setRightPanel, useApp } from "@/store/app";
 import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
-import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip } from "./railParts";
+import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip, useRailExpanded } from "./railParts";
 import { WaitingRailButton } from "./Threads";
-import { useMacLights } from "./WindowButtons";
+import { LightsPlate, useMacLights } from "./WindowButtons";
 
-
-// Whether the rail shows each icon's name beside it. The window keeps the choice between launches.
-const EXPANDED: Kept<boolean> = { key: "leeway-rail-expanded", fallback: false, read: (raw) => (typeof raw === "boolean" ? raw : undefined) };
 
 function RailButton({
   name,
@@ -104,7 +100,7 @@ export function panelIcon(p: PanelInfo): LucideIcon {
 // Artifacts and Terminal, and Dev's Changes and Tests, are only in the side panel); expand, theme and Settings at the
 // foot. Narrow, each icon names itself on hover; expanded, each shows its name beside it.
 export function Rail() {
-  const [expanded, setExpanded] = usePersisted(EXPANDED);
+  const [expanded, setExpanded] = useRailExpanded();
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const lights = useMacLights();
   const page = useApp((s) => s.page?.kind);
@@ -118,9 +114,10 @@ export function Rail() {
   const items: ViewKind[] = worker ? viewKinds(benches).filter((k) => k.workbench.name && k.workbench.name !== "dev") : [];
   return (
     <div className={cn("flex shrink-0 flex-col border-r border-border bg-side transition-[width] duration-150", expanded ? "w-[184px]" : "w-[52px]")}>
-      {/* The rail's piece of the title bar: the mark, or on a Mac the room for the traffic lights. */}
+      {/* The rail's piece of the title bar: the mark, or on a Mac the traffic lights. Narrow, the rail is too slim for
+          them, so they get their own corner of the bar; expanded, they fit in it. */}
       <div data-tauri-drag-region="deep" className={cn("flex h-11 shrink-0 items-center border-b border-border", expanded ? "px-[17px]" : "justify-center")}>
-        {lights ? null : <Mark />}
+        {lights ? expanded ? null : <LightsPlate /> : <Mark />}
       </div>
       <nav aria-label="Leeway" className={cn("flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden py-2.5", expanded ? "items-stretch px-2" : "items-center")}>
         {/* Like the other icons, it is lit while what it shows is on screen: the chat with its list of conversations. */}

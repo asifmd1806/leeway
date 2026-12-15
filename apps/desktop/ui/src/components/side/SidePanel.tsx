@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { ownWindowButtons, WindowButtons } from "@/components/shell/WindowButtons";
+import { LIGHTS_PAD, ownWindowButtons, useLightsBesideRail, WindowButtons } from "@/components/shell/WindowButtons";
 import { setRightPanel, togglePanelMaximized, useApp } from "@/store/app";
 import { usePanelWidth } from "@/store/panelWidth";
 import { WorkbenchPanel } from "./Workbench";
@@ -40,6 +40,9 @@ export function PanelFrame({ label, bar, tools, closeLabel, children }: {
   const width = usePanelWidth((s) => s.widths[label]);
   const maximized = useApp((s) => s.panelMaximized);
   const maxLabel = maximized ? "Show the chat" : "Maximise";
+  // Maximised with the conversations list closed, the panel sits beside the rail, so on a Mac its bar starts past the
+  // traffic lights' corner.
+  const lights = useLightsBesideRail() && maximized && !sidebarOpen;
   return (
     <aside
       aria-label={label}
@@ -52,7 +55,7 @@ export function PanelFrame({ label, bar, tools, closeLabel, children }: {
       style={width && !maximized ? { width } : undefined}
     >
       {maximized ? null : <ResizeHandle panel={label} edge="left" label="Resize the side panel" />}
-      <div data-tauri-drag-region="deep" className="flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pl-1.5 pr-1.5">
+      <div data-tauri-drag-region="deep" className={cn("flex h-11 shrink-0 select-none items-center gap-1 border-b border-border pr-1.5", lights ? LIGHTS_PAD : "pl-1.5")}>
         <div className="flex min-w-0 flex-1 items-center">{bar}</div>
         {tools}
         <Tip label={maxLabel}>

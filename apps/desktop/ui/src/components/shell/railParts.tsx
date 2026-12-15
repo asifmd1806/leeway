@@ -1,7 +1,32 @@
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { load, save, type Kept } from "@/lib/persisted";
 
 // The pieces every rail button shares, the rail's own and the waiting-on-you one in Threads.
+
+// Whether the rail shows each icon's name beside it. The window keeps the choice between launches. The bars beside the
+// rail read it too: on a Mac they make room for the traffic lights only while the rail is narrow (see WindowButtons).
+const EXPANDED: Kept<boolean> = { key: "leeway-rail-expanded", fallback: false, read: (raw) => (typeof raw === "boolean" ? raw : undefined) };
+let expanded: boolean | null = null;
+const listeners = new Set<() => void>();
+const current = () => (expanded ??= load(EXPANDED));
+function setExpanded(next: boolean | ((cur: boolean) => boolean)) {
+  const v = typeof next === "function" ? next(current()) : next;
+  if (v === current()) return;
+  expanded = v;
+  save(EXPANDED, v);
+  listeners.forEach((l) => l());
+}
+export function useRailExpanded(): [boolean, typeof setExpanded] {
+  const v = useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    current,
+  );
+  return [v, setExpanded];
+}
 
 // Rail tooltips come quicker than the window's others: they're the only way to read an icon while the rail is narrow.
 export const RAIL_TIP_DELAY = 150;

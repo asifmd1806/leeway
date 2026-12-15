@@ -1,7 +1,7 @@
 import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Ellipsis, GitFork, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef } from "react";
-import { ownWindowButtons, useMacLights, WindowButtons } from "@/components/shell/WindowButtons";
+import { LIGHTS_PAD, ownWindowButtons, useLightsBesideRail, WindowButtons } from "@/components/shell/WindowButtons";
 import { SpendMeter } from "@/components/shell/SpendMeter";
 import { ThreadOf, ThreadsButton, WaitingPill } from "@/components/shell/Threads";
 import { usePanelShown } from "@/components/side/SidePanel";
@@ -47,12 +47,12 @@ export function TitleBar() {
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const panel = usePanelShown();
   const session = worker && !page;
-  // On a Mac the traffic lights spill past the rail; with no sidebar between, this bar leaves them room.
-  const lights = useMacLights() && (!sidebarOpen || (!!page && page.kind !== "botTasks"));
+  // On a Mac the traffic lights spill past the rail; with no sidebar between, this bar starts past their corner.
+  const lights = useLightsBesideRail() && (!sidebarOpen || (!!page && page.kind !== "botTasks"));
   return (
     <header
       data-tauri-drag-region="deep"
-      className={cn("flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5", lights ? "pl-[30px]" : "pl-4")}
+      className={cn("flex h-11 shrink-0 select-none items-center gap-2 border-b border-border bg-side pr-1.5", lights ? LIGHTS_PAD : "pl-4")}
     >
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {session ? (

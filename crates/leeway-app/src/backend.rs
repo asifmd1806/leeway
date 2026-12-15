@@ -4583,6 +4583,15 @@ impl Backend {
                 let a: AddTask = arg(&args)?;
                 out(self.add_task(&a.chat, &a.text)?)
             }
+            "complete_task" => {
+                #[derive(Deserialize)]
+                struct A {
+                    id: String,
+                    complete: bool,
+                }
+                let a: A = arg(&args)?;
+                out(self.complete_task(&a.id, a.complete)?)
+            }
             "chat_suggestions" => out(self.chat_suggestions(&arg::<Chat>(&args)?.chat)?),
             "bot_dismiss" => {
                 let a: BotDismiss = arg(&args)?;

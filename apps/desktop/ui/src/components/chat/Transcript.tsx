@@ -1,9 +1,10 @@
-import { ChevronRight, CornerDownRight, Repeat, Send, Split } from "lucide-react";
+import { ArrowDown, ChevronRight, CornerDownRight, Repeat, Send, Split } from "lucide-react";
 import { threadState } from "@/components/shell/Threads";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Mark } from "@/components/shell/Mark";
 import { Button } from "@/components/ui/button";
 import { Reveal } from "@/components/ui/reveal";
+import { Tip } from "@/components/ui/tip";
 import { RANK } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { describeArgs, extraArgs, replyKey } from "@/lib/format";
@@ -151,9 +152,13 @@ export function Transcript() {
   );
 }
 
+// How far from the end the chat must be scrolled before the jump-to-latest button shows.
+const FAR_FROM_END = 240;
+
 // A conversation's transcript: the open session's in the main view, and another one's in a side panel tab (inside a
-// ChatScopeContext), drawn the same way: the goal card, messages, steps, cards and the actions under them.
-export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, historyEnd }: {
+// ChatScopeContext), drawn the same way: the goal card, messages, steps, cards and the actions under them. `head`
+// takes the goal card's place (a bot's task in the side panel shows its own); it is told whether the chat is scrolled.
+export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, historyEnd, head }: {
   items: Item[];
   busy: boolean;
   waiting: string | null;
@@ -161,12 +166,14 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
   scrollDown: number;
   flash: { key: string; turn: number } | null;
   historyEnd: number;
+  head?: (scrolled: boolean) => ReactNode;
 }) {
   const detail = useDetail();
   // In a thread, the brief it was started with heads the chat as its goal, instead of being its first message.
   const goal = useMemo(() => (thread ? items.find((i) => i.kind === "from_parent") || null : null), [items, thread]);
   const blocks = useMemo(() => layout(items, detail, goal), [items, detail, goal]);
   const [scrolled, setScrolled] = useState(false);
+  const [far, setFar] = useState(false); // scrolled well up from the end: the jump-to-latest button shows
   const replies = useMemo(() => replyTurns(items, busy), [items, busy]);
   const numbers = useMemo(() => messageNumbers(items), [items]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -174,6 +181,7 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
   const follow = useFollow(scroller, (el) => {
     if (el.scrollTop > 48) setScrolled(true);
     else if (el.scrollTop < 8) setScrolled(false);
+    setFar(el.scrollHeight - el.scrollTop - el.clientHeight > FAR_FROM_END);
   });
   // Messages and steps that arrive while the session is open ease in; what was there already (a session's saved
   // history, or what a change of view uncovers) doesn't. Each plays once, when it is added, so a reply streaming in
@@ -212,8 +220,8 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
   }, [flash]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PlanCard goal={goal && "text" in goal ? goal.text : null} from={goal && "from" in goal ? goal.from : undefined} scrolled={scrolled} />
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {head ? head(scrolled) : <PlanCard goal={goal && "text" in goal ? goal.text : null} from={goal && "from" in goal ? goal.from : undefined} scrolled={scrolled} />}
       <div
         ref={scroller}
         aria-live="polite"
@@ -235,6 +243,21 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
         </MarkdownFiles.Provider>
         {waiting && <div className="wait-dots enter-fade flex items-center gap-2.5 font-ui text-[13px] text-text-3">{waiting}</div>}
       </div>
+      {far && (
+        <Tip label="Jump to latest" side="top">
+          <button
+            type="button"
+            aria-label="Jump to latest"
+            onClick={() => {
+              follow.jump();
+              setFar(false);
+            }}
+            className="enter-fade absolute bottom-3 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-border-strong bg-bg text-text-2 shadow-pop hover:text-text"
+          >
+            <ArrowDown className="size-4" />
+          </button>
+        </Tip>
+      )}
     </div>
   );
 }

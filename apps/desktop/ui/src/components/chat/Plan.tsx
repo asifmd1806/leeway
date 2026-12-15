@@ -108,7 +108,7 @@ function ListMark() {
   );
 }
 
-function Steps({ steps, live }: { steps: PlanStep[]; live: boolean }) {
+export function Steps({ steps, live }: { steps: PlanStep[]; live: boolean }) {
   return (
     <ol className="m-0 flex max-h-[38vh] list-none flex-col gap-1 overflow-y-auto p-0">
       {steps.map((s, i) => (

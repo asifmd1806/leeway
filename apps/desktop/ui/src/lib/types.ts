@@ -663,6 +663,7 @@ export interface ThreadInfo {
   waiting?: { tool: string; what: string; reason?: string | null; since: number } | null;
   cost?: number | null;
   plan?: PlanProgress | null;
+  complete?: boolean; // the person marked it complete, and it hasn't run since
 }
 export interface SessionThreads {
   parent?: ForkParent | null;

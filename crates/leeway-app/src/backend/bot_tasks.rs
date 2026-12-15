@@ -54,6 +54,18 @@ impl Backend {
         Ok(sid)
     }
 
+    /// Mark the task `id` (a thread of a chat) complete, or open it again. It opens again by itself when it next runs.
+    pub fn complete_task(&self, id: &str, complete: bool) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "complete_task", json!({"id": id, "complete": complete})));
+        }
+        let task = Session::find_exact(&Session::root(), id.trim()).ok_or_else(|| format!("no task {id:?}"))?;
+        if task.load_meta().map_err(err)?.thread_of.is_none() {
+            return Err("only a task can be marked complete".into());
+        }
+        thread::set_complete(&task, complete).map_err(err)
+    }
+
     /// The routines the bot whose chat is `chat` suggested there, newest first, each once. The window leaves out the
     /// ones the person added or dismissed.
     pub fn chat_suggestions(&self, chat: &str) -> Res<Vec<Value>> {

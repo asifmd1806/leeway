@@ -104,7 +104,9 @@ function ThreadRow({ t, word }: { t: ThreadInfo; word: string }) {
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
           <span className="truncate text-[13px] font-medium">{t.title || t.id}</span>
-          <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", t.state === "waiting" && "font-semibold text-text")}>{threadState(t.state)}</span>
+          <span className={cn("ml-auto shrink-0 text-[11.5px] text-text-3", t.state === "waiting" && "font-semibold text-text")}>
+            {t.complete ? "Complete" : threadState(t.state)}
+          </span>
         </span>
         {line && <span className="line-clamp-2 text-[12px] leading-snug text-text-2">{line}</span>}
         <span className="flex items-center gap-2 text-[11.5px] text-text-3">

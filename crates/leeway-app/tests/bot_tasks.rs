@@ -66,4 +66,23 @@ fn added_tasks_run_as_threads_and_suggestions_come_from_the_chat() {
     assert!(threads.iter().any(|t| t["id"] == task.as_str()), "{listed}");
     assert!(call("add_task", json!({"chat": task, "text": "More."})).is_err(), "a task can't have tasks of its own");
 
+    // The person marks the task complete, and it lists as complete until they open it again or it runs again.
+    let complete = |id: &str| {
+        let listed = call("session_threads", json!({"id": chat})).unwrap();
+        listed["threads"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap()["complete"].as_bool().unwrap()
+    };
+    wait("the task to finish its turn", || call("session_threads", json!({"id": chat})).unwrap()["threads"][0]["state"] == "done");
+    assert!(!complete(&task));
+    assert!(call("complete_task", json!({"id": chat, "complete": true})).is_err(), "only a task can be marked complete");
+    call("complete_task", json!({"id": task, "complete": true})).unwrap();
+    assert!(complete(&task));
+    call("complete_task", json!({"id": task, "complete": false})).unwrap();
+    assert!(!complete(&task));
+    call("complete_task", json!({"id": task, "complete": true})).unwrap();
+    let meta_path = home.join("sessions").join(&task).join(".state").join("meta.json");
+    let mut meta: Value = serde_json::from_str(&std::fs::read_to_string(&meta_path).unwrap()).unwrap();
+    meta["updated"] = json!(meta["updated"].as_f64().unwrap() + 60.0);
+    std::fs::write(&meta_path, meta.to_string()).unwrap();
+    assert!(!complete(&task), "a task that ran again is open again");
+
 }

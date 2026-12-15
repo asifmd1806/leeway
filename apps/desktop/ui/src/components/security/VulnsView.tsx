@@ -1,7 +1,7 @@
 // The Security workbench's Vulnerabilities (view "vulns", the app's own; store/security.ts): a database of known
 // vulnerabilities and pointers to public exploits, searched by product and version or by CVE. Every security project
-// shares it. It's filled from NVD, CISA's known exploited list and ExploitDB's index, and from entries the person and
-// the agent add. It holds pointers to public sources, never exploit code, and runs nothing. SBOMs (CycloneDX files)
+// shares it. It's filled from NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index, and from
+// entries the person and the agent add. It holds pointers to public sources, never exploit code, and runs nothing. SBOMs (CycloneDX files)
 // are imported into the project here too: their vulnerabilities join the database, and SbomView shows each one's
 // components with what's known about them.
 import { ChevronRight, ExternalLink, LoaderCircle, Plus, RefreshCw, Search, ShieldCheck, Upload } from "lucide-react";
@@ -31,7 +31,7 @@ import { Severity } from "./AssessmentsView";
 import { SbomView } from "./SbomView";
 
 const ALL = "all";
-const SOURCE_LABEL: Record<string, string> = { nvd: "NVD", kev: "CISA KEV", exploitdb: "ExploitDB" };
+const SOURCE_LABEL: Record<string, string> = { nvd: "NVD", github: "GitHub", kev: "CISA KEV", exploitdb: "ExploitDB" };
 
 export function VulnsView() {
   const status = useVul((s) => s.status);
@@ -127,9 +127,9 @@ export function VulnsView() {
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-text-3" />
             <input
               type="search"
-              aria-label="Search by product or CVE"
+              aria-label="Search by product, CVE or GHSA"
               className="field w-full pl-8"
-              placeholder="Product or CVE"
+              placeholder="Product, CVE or GHSA"
               value={query}
               spellCheck={false}
               onChange={(e) => setQuery(e.target.value)}
@@ -177,7 +177,7 @@ export function VulnsView() {
         {browsing && <Imported list={sboms} onOpen={setSbom} />}
         {empty && browsing ? (
           <div className="flex flex-col items-start gap-3 pt-2">
-            <Empty>The database is empty. Update now reads NVD, CISA's known exploited list and ExploitDB's index.</Empty>
+            <Empty>The database is empty. Update now reads NVD, GitHub's advisories, CISA's known exploited list and ExploitDB's index.</Empty>
             <Button size="sm" disabled={running} onClick={() => void updateVulns()}>
               {running ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} {running ? "Updating" : "Update now"}
             </Button>
@@ -232,6 +232,7 @@ function Sources({ status }: { status: VulnStatus | null }) {
   const running = status.running;
   const read = status.sources.filter((s) => s.updated > 0);
   const failed = status.sources.filter((s) => s.error);
+  const partial = status.sources.filter((s) => s.partial && !s.error);
   const last = read.length ? Math.min(...read.map((s) => s.updated)) : 0;
   return (
     <div className="flex flex-col gap-1">
@@ -254,6 +255,12 @@ function Sources({ status }: { status: VulnStatus | null }) {
         failed.map((s) => (
           <p key={s.name} className="text-[12px] text-[var(--change-del)] [overflow-wrap:anywhere]">
             {SOURCE_LABEL[s.name]} couldn't be read: {s.error}
+          </p>
+        ))}
+      {!running &&
+        partial.map((s) => (
+          <p key={s.name} className="text-[12px] text-text-3">
+            {SOURCE_LABEL[s.name]} read in part. The next update carries on.
           </p>
         ))}
     </div>
@@ -456,11 +463,20 @@ function Detail({ v, onEdit }: { v: Vuln; onEdit: () => void }) {
       <Label>REFERENCES</Label>
       <div className="flex flex-wrap gap-1.5">
         {v.nvd && <Ref url={v.nvd}>NVD</Ref>}
-        {v.references?.map((r) => (
-          <Ref key={r.url} url={r.url}>
-            {r.kind || host(r.url)}
-          </Ref>
-        ))}
+        {v.references?.map((r) => {
+          const ghsa = r.url.match(/^https:\/\/github\.com\/advisories\/(GHSA-[\w-]+)$/i)?.[1];
+          return (
+            <Ref key={r.url} url={r.url}>
+              {ghsa ? (
+                <>
+                  GitHub <span className="font-code text-[11.5px] text-text-3">{ghsa}</span>
+                </>
+              ) : (
+                r.kind || host(r.url)
+              )}
+            </Ref>
+          );
+        })}
         {k && <Ref url={`https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${encodeURIComponent(v.id)}`}>CISA KEV</Ref>}
         {v.exploits?.map((e) =>
           e.url ? (
@@ -483,7 +499,7 @@ function Detail({ v, onEdit }: { v: Vuln; onEdit: () => void }) {
       )}
       <div className="mt-3 flex items-center gap-3 text-[12px] text-text-3">
         <span className="min-w-0 flex-1">
-          {v.checked ? `Checked ${when(v.checked)}${v.by ? ` by ${v.by === "you" ? "you" : "a chat"}` : ""}` : v.source === "nvd" ? "From NVD" : v.source === "exploitdb" ? "From ExploitDB" : v.source?.startsWith("cyclonedx:") ? `From ${v.source.slice(10)}` : ""}
+          {v.checked ? `Checked ${when(v.checked)}${v.by ? ` by ${v.by === "you" ? "you" : "a chat"}` : ""}` : v.source === "nvd" ? "From NVD" : v.source === "exploitdb" ? "From ExploitDB" : v.source === "github" ? "From GitHub" : v.source?.startsWith("cyclonedx:") ? `From ${v.source.slice(10)}` : ""}
         </span>
         <Button size="sm" variant="outline" onClick={onEdit}>
           Edit

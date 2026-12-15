@@ -8,6 +8,11 @@
 //! missed as usual; one due while the host isn't connected is recorded as missed too. A tool call the run waits on
 //! the person for is mirrored here, so it is answered in the app as for any scheduled run, and Stop reaches the host.
 //!
+//! Once started, a run goes on through a dropped connection: the host's daemon keeps running it (see
+//! [`crate::hostd`]), and this computer waits for the host to connect again and looks at the run again. A daemon that
+//! started again in between (the host restarted) has lost the run, which fails. A relay without a daemon (a Windows
+//! host) stops its runs with the connection, so there a lost connection fails the run as before.
+//!
 //! The relay's side ([`serve`]) keeps the runs it was handed in `relay-runs.json` in its Leeway folder, a file only
 //! the relay reads: its schedules are paused copies that hold their runs, so nothing there runs them again.
 
@@ -138,7 +143,7 @@ impl HostRuns {
             };
         };
         match self.start(&r, &key, &relay) {
-            Ok(()) => self.follow(&r, &key, host, &relay),
+            Ok(()) => self.follow(&r, &key, host, relay),
             Err(e) => Ended::new("failed", format!("It couldn't start on {host}: {e}")),
         }
     }
@@ -175,9 +180,32 @@ impl HostRuns {
         Ok(())
     }
 
+    /// The host's relay again after the connection to it dropped, or how the run ends: the host's daemon started
+    /// again (and lost the run), or the person stopped the run while the host was away.
+    fn reconnect(&self, r: &HostRun, host: &str, daemon: &str, asked_stop: bool) -> Result<Arc<Relay>, Ended> {
+        loop {
+            // A Stop already sent there needs only the host back to see the run end.
+            if r.cancel.load(Ordering::SeqCst) && !asked_stop {
+                return Err(Ended::new(
+                    "stopped",
+                    format!("Stopped while {host} wasn't connected, so the run may still be going on there."),
+                ));
+            }
+            if let Some(relay) = self.hosts.relay(host) {
+                return if relay.daemon.as_deref() == Some(daemon) {
+                    Ok(relay)
+                } else {
+                    Err(Ended::new("failed", format!("{host} restarted during the run.")))
+                };
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
     /// Follow the run on the host until it ends: its session and the tool call it waits on are mirrored on the run
-    /// here, and the person's answer and Stop go there.
-    fn follow(&self, r: &HostRun, key: &str, host: &str, relay: &Relay) -> Ended {
+    /// here, and the person's answer and Stop go there. When the connection drops, the run waits for it to come back.
+    fn follow(&self, r: &HostRun, key: &str, host: &str, mut relay: Arc<Relay>) -> Ended {
+        let daemon = relay.daemon.clone();
         let which = json!({"schedule": r.schedule.id, "run": r.run});
         let tell = |status: &str| {
             (r.sink)(json!({"kind": "schedules", "schedule": r.schedule.id, "status": status}))
@@ -204,13 +232,23 @@ impl HostRuns {
                     v
                 }
                 Err(e) => {
-                    failures += 1;
                     if !relay.is_alive() {
-                        return Ended::new(
-                            "failed",
-                            format!("The connection to {host} was lost during the run."),
-                        );
+                        let Some(daemon) = daemon.as_deref() else {
+                            return Ended::new(
+                                "failed",
+                                format!("The connection to {host} was lost during the run."),
+                            );
+                        };
+                        match self.reconnect(r, host, daemon, asked_stop) {
+                            Ok(again) => {
+                                relay = again;
+                                failures = 0;
+                                continue;
+                            }
+                            Err(end) => return end,
+                        }
                     }
+                    failures += 1;
                     if failures >= 10 {
                         return Ended::new("failed", e);
                     }

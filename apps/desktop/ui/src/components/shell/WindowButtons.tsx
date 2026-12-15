@@ -7,8 +7,26 @@ import { IS_MAC, appWindow, type AppWindow } from "@/lib/transport";
 // has the system's traffic lights over the rail; the web app has no window.)
 export const ownWindowButtons = () => !!appWindow() && !IS_MAC;
 
-// The Mac's traffic lights sit over the top of the rail and spill past it, so the bar beside the rail leaves them room.
-// In full screen the system hides them with the menu bar, so the room goes too.
+// The Mac's traffic lights sit at the top left (tauri.macos.conf.json puts the close button 16px in) and are wider than
+// the rail: about 54px on older macOS and a few pixels more from macOS 26, so they reach 70 to 78px in. The top-left
+// corner, up to LIGHTS_END, is theirs: a plate the colour of the title bar covers the column edges there, so no line
+// runs between the buttons, and the bar of whatever column sits beside the rail starts its content past the plate
+// (LIGHTS_PAD). In full screen the system hides them with the menu bar, so the room goes too.
+const LIGHTS_END = 96;
+export const LIGHTS_PAD = "pl-[44px]"; // LIGHTS_END less the rail's 52px
+
+// The traffic lights' own corner of the title bar. It moves the window like the rest of the bar.
+export function LightsPlate() {
+  return (
+    <div
+      data-tauri-drag-region="deep"
+      aria-hidden
+      className="fixed left-0 top-0 z-[25] h-11 border-b border-border bg-side"
+      style={{ width: LIGHTS_END }}
+    />
+  );
+}
+
 let fullscreen = false;
 let watching = false;
 const subscribers = new Set<() => void>();

@@ -37,7 +37,7 @@ import { cycleTheme, openSettings, railConversations, railNew, railPage, setRigh
 import { openView, usePanelTabs, useWb, viewKinds, viewTip, type ViewKind } from "@/store/workbench";
 import { Mark } from "./Mark";
 import { WaitingRailButton } from "./Threads";
-import { useMacLights } from "./WindowButtons";
+import { LightsPlate, useMacLights } from "./WindowButtons";
 
 
 function RailButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: ReactNode }) {
@@ -99,9 +99,9 @@ export function Rail() {
   const items: ViewKind[] = worker ? viewKinds(benches).filter((k) => k.workbench.name && k.workbench.name !== "dev") : [];
   return (
     <div className="flex w-[52px] shrink-0 flex-col border-r border-border bg-side">
-      {/* The rail's piece of the title bar: the mark, or on a Mac the room for the traffic lights. */}
+      {/* The rail's piece of the title bar: the mark, or on a Mac the traffic lights' corner. */}
       <div data-tauri-drag-region="deep" className="flex h-11 shrink-0 items-center justify-center border-b border-border">
-        {lights ? null : <Mark />}
+        {lights ? <LightsPlate /> : <Mark />}
       </div>
       <nav aria-label="Leeway" className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5">
         <RailButton label={onChat ? `${sidebarOpen ? "Hide" : "Show"} conversations (${shortcutLabel("sessions", IS_MAC)})` : "Conversations"} active={onChat} onClick={railConversations}>

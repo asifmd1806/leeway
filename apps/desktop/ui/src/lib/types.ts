@@ -325,6 +325,9 @@ export interface ModelDetail {
   context_window?: number;
   max_output_tokens?: number;
   reasoning?: boolean;
+  /** The reasoning effort levels it takes, weakest first; empty when it takes none. */
+  efforts?: string[];
+  default_effort?: string;
   tools?: boolean;
   vision?: boolean;
   created?: number;

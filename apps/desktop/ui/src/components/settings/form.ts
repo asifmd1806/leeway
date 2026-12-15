@@ -5,6 +5,7 @@ import { z } from "zod";
 import { settingsPerm } from "@/store/app";
 import { cleanFontName, cleanLook, DEFAULT_LOOK, isKnownFont, motionOf, OTHER, viewOf } from "@/lib/appearance";
 import type { UiPrefs } from "@/store/ui";
+import { isEffort } from "./efforts";
 import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, TierName, TierSetting, ViewPrefs } from "@/lib/types";
 
 export const schema = z.object({
@@ -12,7 +13,7 @@ export const schema = z.object({
   model: z.string(),
   api_base: z.string(),
   api_key_env: z.string(),
-  reasoning_effort: z.enum(["", "low", "medium", "high"]),
+  reasoning_effort: z.string(),
   spend_on: z.boolean(),
   spend_session: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
   spend_warn: z.enum(["50", "75", "80", "90"]),
@@ -43,11 +44,11 @@ export const schema = z.object({
   terminal_custom: z.string(),
   terminal_size: z.string(),
   tier_fast: z.string(),
-  tier_fast_effort: z.enum(["", "low", "medium", "high"]),
+  tier_fast_effort: z.string(),
   tier_standard: z.string(),
-  tier_standard_effort: z.enum(["", "low", "medium", "high"]),
+  tier_standard_effort: z.string(),
   tier_deep: z.string(),
-  tier_deep_effort: z.enum(["", "low", "medium", "high"]),
+  tier_deep_effort: z.string(),
   // Whether a tier was set when the dialog opened (so clearing them all is saved, not ignored).
   tiers_were_set: z.boolean(),
   // Settings > Sandbox. The lists are one path per line.
@@ -97,7 +98,7 @@ export const TIERS: { id: TierName; label: string; help: string }[] = [
 ];
 
 type Effort = Form["tier_fast_effort"];
-const effortOf = (v: unknown): Effort => (["low", "medium", "high"].includes(String(v)) ? (v as Effort) : "");
+const effortOf = (v: unknown): Effort => (isEffort(v) ? v : "");
 
 function tierParts(t: TierSetting | undefined): [string, Effort] {
   if (!t) return ["", ""];
@@ -192,7 +193,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     model: s.model || "",
     api_base: s.api_base || "",
     api_key_env: s.api_key_env || "",
-    reasoning_effort: (["low", "medium", "high"].includes(s.reasoning_effort || "") ? s.reasoning_effort : "") as Form["reasoning_effort"],
+    reasoning_effort: effortOf(s.reasoning_effort),
     spend_on: !!s.spend?.enabled,
     spend_session: s.spend?.session_usd != null ? String(s.spend.session_usd) : "",
     spend_warn: warnOf(s.spend?.warn_percent),

@@ -83,7 +83,7 @@ jobs:
       - name: Build and test the front end
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: scripts/pr-check.sh ${BASE:+--base "$BASE"} ${BASE:---full} ui
+        run: if [ -n "$BASE" ]; then scripts/pr-check.sh --base "$BASE" ui; else scripts/pr-check.sh --full ui; fi
 
   # Named `test`, with the release's cache key and runner, so it starts from the release's Rust build cache.
   test:
@@ -114,7 +114,7 @@ jobs:
       - name: Build the front end and run the tests
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: scripts/pr-check.sh ${BASE:+--base "$BASE"} ${BASE:---full} rust
+        run: if [ -n "$BASE" ]; then scripts/pr-check.sh --base "$BASE" rust; else scripts/pr-check.sh --full rust; fi
 
   check:
     name: Compile (${{ matrix.name }})

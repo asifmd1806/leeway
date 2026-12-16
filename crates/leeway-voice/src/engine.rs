@@ -55,15 +55,44 @@ fn load(lib: &Path) -> Result<(), String> {
 fn session(env: &Environment, models: &Path, m: &VoiceModel, file: &str, run_on: RunOn) -> Result<Session, String> {
     let f = m.files.iter().chain(m.gpu_files).find(|f| f.file == file).ok_or_else(|| format!("{} has no {file}", m.name))?;
     let path = path_of(models, f);
-    let mut b = Session::builder(env).map_err(|e| e.to_string())?;
-    if run_on == RunOn::Gpu {
-        // CoreML on a Mac; elsewhere the downloaded build runs on the CPU only, so the CPU it is.
-        #[cfg(target_os = "macos")]
-        {
-            b = b.with_execution_providers([ort::ep::CoreML::default().build()]).map_err(|e| e.to_string())?;
+    // CoreML on a Mac; elsewhere the downloaded build runs on the CPU only, so the CPU it is.
+    if cfg!(target_os = "macos") && run_on == RunOn::Gpu {
+        match on_coreml(env, models, f, &path) {
+            Ok(s) => return Ok(s),
+            Err(e) => eprintln!("voice: CoreML couldn't load {}, so it runs on the CPU: {e}", path.display()),
         }
     }
-    b.commit_from_file(&path).map_err(|e| format!("Couldn't load {}: {e}", path.display()))
+    Session::builder(env)
+        .map_err(|e| e.to_string())?
+        .commit_from_file(&path)
+        .map_err(|e| format!("Couldn't load {}: {e}", path.display()))
+}
+
+/// A session on CoreML. CoreML compiles the model when it loads it; without a cache folder it compiles into the
+/// system's temporary folder on every load, and on a Mac opening that compiled model has failed with "Operation not
+/// permitted". The compiled model is kept under `models` instead, one folder per model file by its SHA-256, since
+/// CoreML's own check of the cache sees a change in the graph but not in the weights. Once CoreML fails, every later
+/// model this run goes straight to the CPU rather than failing the same way again.
+fn on_coreml(env: &Environment, models: &Path, f: &cutlass_download::ModelFile, path: &Path) -> Result<Session, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static FAILED: AtomicBool = AtomicBool::new(false);
+    if FAILED.load(Ordering::Relaxed) {
+        return Err("it failed on an earlier model".into());
+    }
+    let cache = models.join(crate::COREML_CACHE).join(&f.sha256[..16]);
+    let made = coreml_session(env, &cache, path);
+    if made.is_err() {
+        FAILED.store(true, Ordering::Relaxed);
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+    made
+}
+
+fn coreml_session(env: &Environment, cache: &Path, path: &Path) -> Result<Session, String> {
+    std::fs::create_dir_all(cache).map_err(|e| format!("Couldn't make {}: {e}", cache.display()))?;
+    let ep = ort::ep::CoreML::default().with_model_cache_dir(cache.display()).build();
+    let mut b = Session::builder(env).map_err(|e| e.to_string())?.with_execution_providers([ep]).map_err(|e| e.to_string())?;
+    b.commit_from_file(path).map_err(|e| e.to_string())
 }
 
 /// The loaded models.

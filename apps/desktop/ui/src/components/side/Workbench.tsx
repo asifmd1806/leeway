@@ -1,4 +1,4 @@
-import { Atom, Brain, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
+import { Atom, Bot as BotIcon, Brain, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -17,6 +17,7 @@ import { mediaKind } from "@/lib/media";
 import type { PanelInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
 import { BotMemory } from "@/components/bots/BotMemory";
+import { BotOverview } from "@/components/bots/BotOverview";
 import { useUi } from "@/store/ui";
 import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
@@ -81,6 +82,8 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
 // A view's icon: by its kind, or for a list by what its id says it holds.
 function viewIcon(view: string, p: PanelInfo | null): ReactNode {
   switch (view) {
+    case "bot":
+      return <BotIcon />;
     case "memory":
       return <Brain />;
     case "files":
@@ -446,6 +449,7 @@ function ViewBody({ kind }: { kind: ViewKind }) {
     </p>
   );
   if (kind.view === "memory") return <BotMemoryView />;
+  if (kind.view === "bot") return <BotOverviewView />;
   if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments" || kind.view === "reports" || kind.view === "vulns" || kind.view === "edit" || kind.view === "media" || kind.view === "exports") {
     return (
       <div className="flex h-full min-h-0 flex-col">
@@ -479,6 +483,13 @@ function ViewBody({ kind }: { kind: ViewKind }) {
 function BotMemoryView() {
   const bot = useApp((s) => s.bots.find((b) => b.id === s.projectId));
   return bot ? <BotMemory b={bot} compact /> : null;
+}
+
+// Everything the open bot chat's bot has (BotOverview); the layout is picked while we try both.
+function BotOverviewView() {
+  const bot = useApp((s) => s.bots.find((b) => b.id === s.projectId));
+  const layout = localStorage.getItem("leeway-bot-panel-layout") === "page" ? "page" : "all";
+  return bot ? <BotOverview b={bot} layout={layout} /> : null;
 }
 
 // A panel whose data comes from its command.

@@ -15,11 +15,16 @@
 //! but 3 s of quiet ends it anyway. Stopping the microphone ends no turn: its words stay for the message box. Dictation
 //! (without `talk`) has no turns and never sends: everything heard stays for the message box.
 //!
-//! While a reply is being said out loud ([`crate::speak`]), the microphone is heard as silence.
+//! While a reply is being said out loud ([`crate::speak`]), talking mode takes what the speaker played out of what the
+//! microphone hears (echo cancelling), so the person can talk over it. Speech that lasts a quarter of a second while
+//! the reply plays stops the reply, and is heard like any other from its first word. The canceller needs about two
+//! seconds of the first reply to learn the room; until then nothing said over a reply counts. Starting to speak while
+//! a reply is still being made stops it too. Dictation hears the microphone as silence while a reply plays instead.
 //!
 //! The models load on the first [`start`] and are dropped when voice is turned off or ten minutes after the last
 //! listen. With `LEEWAY_VOICE_TEST_AUDIO` set to a file of raw 16 kHz mono f32 samples, that file is played in real
-//! time in place of the microphone (for tests and screenshots).
+//! time in place of the microphone (for tests and screenshots). With `LEEWAY_VOICE_TEST_REPLY` set too, that file is
+//! played as a spoken reply at the same time, and the test microphone hears it the way a room would carry it.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -30,6 +35,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::echo::Echo;
 use crate::engine::{Engine, RATE, WINDOW};
 use crate::{hears, Prefs};
 
@@ -54,6 +60,12 @@ const TURN_LONGEST_QUIET: usize = RATE * 3;
 const TURN_KEPT: usize = RATE * crate::engine::TURN_SECONDS;
 /// The models are dropped this long after the last listen.
 const IDLE: Duration = Duration::from_secs(10 * 60);
+/// While a reply is said: Silero's chance above which a window is the person, and how long they must go on to stop
+/// the reply. Higher and longer than otherwise, so what echo is left over doesn't count.
+const OVER_SPEECH: f32 = 0.8;
+const OVER_LASTS: usize = RATE / 4;
+/// While a reply is said, the most sound kept from before the person is heard over it, so their first words aren't lost.
+const OVER_LEAD_IN: usize = RATE * 2;
 
 #[derive(Default)]
 struct Shared {
@@ -222,6 +234,8 @@ fn run(models: &Path, prefs: &Prefs, stop: &AtomicBool, id: u64, talk: bool) -> 
     };
     // The sound starts first, so nothing said while the models load is lost.
     let (tx, rx) = channel::<Vec<f32>>();
+    // Sound played before now isn't in what the microphone will hear.
+    crate::speak::played();
     let source = Source::open(tx)?;
     let mut engine = match with(|s| s.engine.take()) {
         Some((e, p)) if same_models(&p, prefs) => e,
@@ -250,9 +264,9 @@ fn hear(
     set: &dyn Fn(&dyn Fn(&mut Listen)),
 ) -> Result<(), String> {
     engine.vad.reset();
-    let mut resample = Resampler::new(source.rate);
+    let mut ear = Ear::new(source, wait.is_some());
     let mut pending: Vec<f32> = vec![];
-    let mut lead: VecDeque<f32> = VecDeque::with_capacity(LEAD_IN + WINDOW);
+    let mut lead: VecDeque<f32> = VecDeque::with_capacity(OVER_LEAD_IN + WINDOW);
     let mut utterance: Vec<f32> = vec![];
     let mut speaking = false;
     let mut quiet = Duration::ZERO;
@@ -265,6 +279,9 @@ fn hear(
     let mut in_turn = false;
     let mut quiet_samples = 0usize;
     let mut heard: Option<bool> = None;
+    // While a reply is said: how long the person has been heard over it, sure and maybe.
+    let mut over = 0usize;
+    let mut maybe = 0usize;
 
     let finish = |engine: &mut Engine, utterance: &mut Vec<f32>| -> Result<(), String> {
         let text = engine.asr.text(utterance)?;
@@ -281,14 +298,14 @@ fn hear(
     while !ended {
         let stopping = stop.load(Ordering::SeqCst);
         match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(chunk) => pending.extend(resample.push(&hushed(chunk), source.channels)),
+            Ok(chunk) => pending.extend(ear.hear(&chunk)),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => ended = true,
         }
         if stopping {
             // Take in what is already on its way, then finish.
             while let Ok(chunk) = rx.try_recv() {
-                pending.extend(resample.push(&hushed(chunk), source.channels));
+                pending.extend(ear.hear(&chunk));
             }
             ended = true;
         }
@@ -296,14 +313,37 @@ fn hear(
         while pending.len() - used >= WINDOW {
             let window = &pending[used..used + WINDOW];
             used += WINDOW;
-            let p = engine.vad.speech(window)?;
+            let mut p = engine.vad.speech(window)?;
+            // While a reply plays, only the person going on over it counts as speech; then the reply stops, and what
+            // they said from the start is heard. Until the echo canceller has learnt the room, nothing counts.
+            let mut keep = LEAD_IN;
+            if !speaking && crate::speak::playing() {
+                maybe = if p >= PAUSE { maybe + WINDOW } else { 0 };
+                over = if p >= OVER_SPEECH && ear.learnt() { over + WINDOW } else { 0 };
+                if over >= OVER_LASTS {
+                    crate::speak::hush();
+                    keep = LEAD_IN + maybe;
+                    over = 0;
+                    maybe = 0;
+                } else {
+                    keep = OVER_LEAD_IN;
+                    p = 0.0;
+                }
+            } else {
+                over = 0;
+                maybe = 0;
+            }
             if !speaking {
                 lead.extend(window);
-                while lead.len() > LEAD_IN {
+                while lead.len() > keep {
                     lead.pop_front();
                 }
                 if p >= SPEECH {
                     speaking = true;
+                    // Speaking again stops a reply about to be said.
+                    if wait.is_some() && crate::speak::speaking() {
+                        crate::speak::hush();
+                    }
                     quiet = Duration::ZERO;
                     utterance = lead.drain(..).collect();
                     written_at = 0;
@@ -392,12 +432,51 @@ fn hear(
     Ok(())
 }
 
-/// `chunk`, or silence in its place while a reply is being said, so the speaker isn't heard as the person.
-fn hushed(mut chunk: Vec<f32>) -> Vec<f32> {
-    if crate::speak::speaking() {
-        chunk.fill(0.0);
+/// Turns what the microphone gives into 16 kHz mono with the speaker's sound out of it.
+struct Ear {
+    resample: Resampler,
+    channels: usize,
+    /// Talking mode's echo cancelling, and the speaker's sound turned to 16 kHz (at the rate it comes in).
+    echo: Option<(Echo, Option<(u32, Resampler)>)>,
+}
+
+impl Ear {
+    fn new(source: &Source, cancel: bool) -> Ear {
+        Ear { resample: Resampler::new(source.rate), channels: source.channels, echo: cancel.then(|| (Echo::take(), None)) }
     }
-    chunk
+
+    /// Whether the speaker's sound is well out of what is heard: true without echo cancelling, where it is silenced.
+    fn learnt(&self) -> bool {
+        self.echo.as_ref().is_none_or(|(e, _)| e.learnt())
+    }
+
+    fn hear(&mut self, chunk: &[f32]) -> Vec<f32> {
+        let Some((echo, far)) = self.echo.as_mut() else {
+            // Dictation: silence in place of the speaker, so it isn't heard as the person.
+            if crate::speak::speaking() {
+                return self.resample.push(&vec![0.0; chunk.len()], self.channels);
+            }
+            return self.resample.push(chunk, self.channels);
+        };
+        let (played, rate) = crate::speak::played();
+        if !played.is_empty() {
+            if far.as_ref().is_none_or(|(r, _)| *r != rate) {
+                *far = Some((rate, Resampler::new(rate)));
+            }
+            if let Some((_, r)) = far.as_mut() {
+                echo.played(&r.push(&played, 1));
+            }
+        }
+        echo.heard(&self.resample.push(chunk, self.channels))
+    }
+}
+
+impl Drop for Ear {
+    fn drop(&mut self) {
+        if let Some((echo, _)) = self.echo.take() {
+            echo.keep();
+        }
+    }
 }
 
 // ---- Sound in --------------------------------------------------------------------------------------------------
@@ -424,18 +503,47 @@ impl Source {
     }
 }
 
-/// Plays raw 16 kHz mono f32 samples from `path` in real time; the returned flag stops it when dropped.
+/// Plays raw 16 kHz mono f32 samples from `path` in real time; the returned flag stops it when dropped. With
+/// `LEEWAY_VOICE_TEST_REPLY`, that file plays as a spoken reply alongside, and is heard as a room would carry it.
 fn play_file(path: PathBuf, tx: Sender<Vec<f32>>, ended: Arc<AtomicBool>) -> Result<StopOnDrop, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
-    let samples: Vec<f32> = bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let read = |path: &Path| -> Result<Vec<f32>, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+        Ok(bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    };
+    let samples = read(&path)?;
+    let reply = match std::env::var_os("LEEWAY_VOICE_TEST_REPLY") {
+        Some(p) => read(Path::new(&p))?,
+        None => vec![],
+    };
     let stop = Arc::new(AtomicBool::new(false));
     let halt = stop.clone();
     std::thread::spawn(move || {
         let start = Instant::now();
-        for (i, chunk) in samples.chunks(RATE / 50).enumerate() {
+        let step = RATE / 50;
+        // The room: the speaker heard 40 ms late at half strength, and a bounce 90 ms late.
+        let (late, bounce) = (RATE / 25, RATE * 9 / 100);
+        let mut room: Vec<f32> = vec![0.0; bounce];
+        let hushes = crate::speak::hushes();
+        for (i, chunk) in samples.chunks(step).enumerate() {
             let due = start + Duration::from_millis(20 * i as u64);
             std::thread::sleep(due.saturating_duration_since(Instant::now()));
-            if halt.load(Ordering::SeqCst) || tx.send(chunk.to_vec()).is_err() {
+            let mut chunk = chunk.to_vec();
+            if !reply.is_empty() {
+                let playing = crate::speak::hushes() == hushes;
+                let said: Vec<f32> = (0..chunk.len())
+                    .map(|k| if playing { reply.get(i * step + k).copied().unwrap_or(0.0) } else { 0.0 })
+                    .collect();
+                crate::speak::note_played(said.iter().copied(), RATE as u32);
+                crate::speak::pretend_playing(said.iter().any(|x| *x != 0.0));
+                room.extend(&said);
+                let n = room.len();
+                for (k, v) in chunk.iter_mut().enumerate() {
+                    let at = n - said.len() + k;
+                    *v += 0.5 * room[at - late] + 0.2 * room[at - bounce];
+                }
+                room.drain(..n - bounce);
+            }
+            if halt.load(Ordering::SeqCst) || tx.send(chunk).is_err() {
                 return;
             }
         }
@@ -564,7 +672,9 @@ mod tests {
     }
 
     /// Hears a recording end to end with the real models: `LEEWAY_VOICE_MODELS` is a model folder with voice's
-    /// models and ONNX Runtime in it, `LEEWAY_VOICE_TEST_AUDIO` the recording (raw 16 kHz mono f32).
+    /// models and ONNX Runtime in it, `LEEWAY_VOICE_TEST_AUDIO` the recording (raw 16 kHz mono f32). Set
+    /// `LEEWAY_VOICE_TALK` for talking mode, and `LEEWAY_VOICE_TEST_REPLY` too (raw 16 kHz mono f32) to talk over a
+    /// reply.
     #[test]
     #[ignore = "needs the voice models on disk"]
     fn hears_a_recording() {

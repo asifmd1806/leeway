@@ -6,7 +6,8 @@
 //   Settings > Voice models, what you said is sent like Enter, and it goes on listening for the next turn. A turn
 //   finished while the agent is still answering is sent once it is done. Another press stops it; words not yet sent
 //   stay in the message. In the main chat, the replies that come while it is on are said out loud, a sentence at a
-//   time as they stream (the microphone hears silence meanwhile), and stopping it stops them.
+//   time as they stream, and stopping it stops them. Talking over a reply stops it too: the speaker's sound is taken
+//   out of what the microphone hears, so what you say is heard as the next turn.
 // Only one of the two listens at a time.
 
 import { AudioLines, LoaderCircle, Mic as MicIcon } from "lucide-react";

@@ -23,6 +23,8 @@ pub mod runtime;
 #[cfg(feature = "engine")]
 mod engine;
 #[cfg(feature = "engine")]
+mod echo;
+#[cfg(feature = "engine")]
 pub mod listen;
 #[cfg(feature = "engine")]
 pub mod speak;

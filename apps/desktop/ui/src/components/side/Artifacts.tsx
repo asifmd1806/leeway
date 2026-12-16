@@ -143,7 +143,7 @@ const Group = ({ children }: { children: ReactNode }) => (
   <h3 className="m-0 px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">{children}</h3>
 );
 
-function ArtifactRow({ a, session, gone, chat }: { a: Artifact; session: string; gone: boolean; chat?: string }) {
+export function ArtifactRow({ a, session, gone, chat }: { a: Artifact; session: string; gone: boolean; chat?: string }) {
   return (
     <li>
       <button

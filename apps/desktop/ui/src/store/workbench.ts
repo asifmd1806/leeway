@@ -114,7 +114,7 @@ export const APP_BENCH: WorkbenchInfo = {
   name: "",
   title: "Leeway",
   panels: [
-    { id: "memory", title: "Memory", view: "memory" },
+    { id: "bot", title: "Bot", view: "bot" },
     { id: "files", title: "Files", view: "files" },
     { id: "artifacts", title: "Artifacts", view: "artifacts" },
     { id: "terminal", title: "Terminal", view: "terminal" },
@@ -125,19 +125,21 @@ export const APP_BENCH: WorkbenchInfo = {
 const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view }));
 
 // What a session's panel offers: the app's Files, Artifacts, Terminal and (in a project's chat) Scheduled tasks and
-// Browser, then its workbench's views. A bot's chat starts with what the bot has: its Memory, its Artifacts and its
-// Routines (its schedules), then Files, Terminal and Browser.
-const BOT_ORDER = ["memory", "artifacts", "schedules", "files", "terminal", "browser"];
+// Browser, then its workbench's views. A bot's chat starts with the bot's own view, named after it (its routines,
+// memory and artifacts in one list), then Files, Terminal and Browser.
+const BOT_ORDER = ["bot", "files", "terminal", "browser"];
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   const app = useApp.getState();
   const inProject = !!app.projectId;
   const bot = inProject && app.bots.some((b) => b.id === app.projectId);
   const browser = !!useBrowser.getState().owner && useBrowser.getState().enabled;
-  const shown = appKinds.filter((k) => (bot || k.view !== "memory") && (inProject || k.view !== "schedules") && (browser || k.view !== "browser"));
+  const shown = appKinds.filter((k) => (bot || k.view !== "bot") && (inProject || k.view !== "schedules") && (browser || k.view !== "browser"));
   if (!bot) return [...shown, ...benchKinds(session)];
-  const ordered = [...shown]
+  const name = app.bots.find((b) => b.id === app.projectId)?.name || "Bot";
+  const ordered = shown
+    .filter((k) => BOT_ORDER.includes(k.view))
     .sort((a, b) => BOT_ORDER.indexOf(a.view) - BOT_ORDER.indexOf(b.view))
-    .map((k) => (k.view === "schedules" ? { ...k, title: "Routines" } : k));
+    .map((k) => (k.view === "bot" ? { ...k, title: name } : k));
   return [...ordered, ...benchKinds(session)];
 }
 
@@ -230,7 +232,7 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const papers = useLib((s) => s.papers);
   const exps = useXp((s) => s.list);
   const tabs = tabsOf(order, session, docs, terms, [...own, ...others], pages, waiting, papers || [], exps || []);
-  return { tabs, active: activeId === NO_TAB ? null : tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
+  return { tabs, active: tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
 }
 
 function currentTabs() {
@@ -241,16 +243,12 @@ function currentTabs() {
 
 function activeTab(): Tab | null {
   const tabs = currentTabs();
-  if (get().active === NO_TAB) return null;
   return tabs.find((t) => t.id === get().active) || tabs[tabs.length - 1] || null;
 }
 
-// The panel with no tab in front: its body lists the views to open (a bot's chat opens this way). The open tabs stay.
-const NO_TAB = "none";
-export function showNoTab() {
-  set({ active: NO_TAB });
-  keep();
-  if (useApp.getState().right !== "workbench") setRightPanel("workbench");
+// A bot's chat opens its side panel on the bot's own view.
+export function showBotTab() {
+  showTab("p:/bot");
 }
 
 // Shows a tab, adding it after the others when it is new.
@@ -464,7 +462,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["memory", "files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns", "edit", "media", "exports"];
+export const APP_VIEWS = ["bot", "files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns", "edit", "media", "exports"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {

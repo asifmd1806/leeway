@@ -3,23 +3,36 @@
 use std::io::Read;
 use std::time::Duration;
 
+use ureq::tls::{RootCerts, TlsConfig};
+
 use crate::{Head, Transport};
 
-/// HTTP and HTTPS over `ureq`; rustls checks certificates against the
-/// Mozilla roots `ureq` carries.
+/// HTTP and HTTPS over `ureq`; rustls checks certificates with the
+/// operating system's verifier, so a certificate authority the system
+/// trusts, such as a company proxy's, is trusted here too.
 pub struct Http {
     agent: ureq::Agent,
+}
+
+/// The settings every agent starts from: certificates checked the way the
+/// operating system checks them, and any status read as an answer.
+fn config_builder() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    let tls = TlsConfig::builder()
+        .root_certs(RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .http_status_as_error(false)
 }
 
 impl Http {
     /// A client that gives up on a silent server after 30 seconds.
     #[must_use]
     pub fn new() -> Self {
-        let config = ureq::Agent::config_builder()
+        let config = config_builder()
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_body(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(30)))
-            .http_status_as_error(false)
             .build();
         Self {
             agent: config.into(),
@@ -56,11 +69,10 @@ impl Http {
     /// server that thinks before it answers, such as a language model.
     #[must_use]
     pub fn patient(reply: Duration) -> Self {
-        let config = ureq::Agent::config_builder()
+        let config = config_builder()
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_body(Some(reply))
             .timeout_recv_response(Some(reply))
-            .http_status_as_error(false)
             .build();
         Self {
             agent: config.into(),
@@ -200,7 +212,23 @@ impl Transport for Http {
 
 #[cfg(test)]
 mod tests {
-    use super::{start_from_content_range, total_from_content_range};
+    use std::time::Duration;
+
+    use ureq::tls::RootCerts;
+
+    use super::{start_from_content_range, total_from_content_range, Http};
+
+    #[test]
+    fn certificates_are_checked_by_the_operating_system() {
+        for http in [Http::new(), Http::patient(Duration::from_secs(120))] {
+            let config = http.agent.config();
+            assert!(matches!(
+                config.tls_config().root_certs(),
+                RootCerts::PlatformVerifier
+            ));
+            assert!(!config.http_status_as_error());
+        }
+    }
 
     #[test]
     fn content_range_gives_the_start_and_the_total() {

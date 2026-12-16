@@ -9,10 +9,11 @@ description = "One URL to a partial file, in pieces over several connections."
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 sha2 = "0.10.9"
-ureq = { version = "=3.5.0", default-features = false, features = ["rustls"], optional = true }
+ureq = { version = "=3.5.0", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
 
 [features]
-# The HTTP and HTTPS transport (`Http`), which brings rustls and ring.
+# The HTTP and HTTPS transport (`Http`), which brings rustls, ring and the
+# operating system's certificate verifier.
 http = ["dep:ureq"]
 
 [dev-dependencies]

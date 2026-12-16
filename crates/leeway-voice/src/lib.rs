@@ -317,8 +317,13 @@ fn folders() -> Vec<&'static str> {
     let mut out: Vec<&str> = all_files().iter().map(|f| f.folder).collect();
     out.dedup();
     out.push(runtime::FOLDER);
+    out.push(COREML_CACHE);
     out
 }
+
+/// The folder in `models` where CoreML keeps the models it compiled on a Mac, so they're compiled once, not on
+/// every load. Deleting voice's files deletes it too.
+pub const COREML_CACHE: &str = "leeway--coreml-cache";
 
 /// What `prefs` still needs to download into `models`: the picked models' missing files, and ONNX Runtime's archive
 /// while its library isn't unpacked.

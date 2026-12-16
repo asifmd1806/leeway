@@ -117,9 +117,11 @@ If you start several runs on one branch while one is going, the newest runs next
 
 1. Builds the front end (`npm ci` and `npm run build` in `apps/desktop/ui`, Node 22), then runs the tests (`cargo test`
    and `cargo test -p leeway-desktop`) on Linux.
-2. Builds the installers on three runners at once:
+2. Builds the installers at once on separate runners:
    - Linux (Ubuntu 22.04): `.deb` and AppImage;
-   - macOS: one universal (Apple silicon and Intel) `.dmg`, checked to hold both architectures;
+   - macOS: the app and the `leeway` program are each compiled for Apple silicon and for Intel in four parallel jobs,
+     then joined with `lipo` into one universal `.dmg` and one universal `leeway` archive, checked to hold both
+     architectures;
    - Windows: `.msi` and a setup `.exe` (NSIS).
 3. Publishes a release named `Leeway <version>` with every installer attached and notes generated from the commits
    since the last release. Releases are on the repository's Releases page.
@@ -141,7 +143,7 @@ before it released is fine.
 The workflow uses only the built-in `GITHUB_TOKEN`. The macOS app is ad-hoc signed and not notarized (see
 [First launch](desktop.md#first-launch)), and the Windows installers are unsigned, so Windows SmartScreen may warn.
 For Developer ID signing and notarization, add the Apple secrets listed at the top of the workflow file as
-repository secrets and pass them to the "Build installers" step.
+repository secrets and pass them to the "Build installers" step of the `macos-universal` job.
 
 ## Version numbers
 

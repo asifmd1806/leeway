@@ -15,7 +15,7 @@
 #   Only GITHUB_TOKEN is used. The macOS app is ad-hoc signed and not notarized, and the Windows installers are
 #   unsigned. To sign and notarize the macOS build, add the Apple secrets Tauri reads (APPLE_CERTIFICATE,
 #   APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID) as repository
-#   secrets and pass them as env to the "Build installers" step.
+#   secrets and pass them as env to the "Build installers" step of the macos-universal job.
 name: Desktop app build and release
 
 on:
@@ -105,27 +105,14 @@ jobs:
         include:
           - name: linux
             runner: ubuntu-22.04
-            rust_targets: ""
             args: --bundles deb,appimage
             bundle_dir: target/release/bundle
-          - name: macos-universal
-            # An Intel runner, which builds the same universal (Apple silicon + Intel) app. The first run's job on
-            # macos-latest (Apple silicon) was never picked up because GitHub had no free runners of that kind.
-            # Switch back to macos-latest once that queue is reliable.
-            runner: macos-15-intel
-            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
-            args: --target universal-apple-darwin --bundles app,dmg
-            bundle_dir: target/universal-apple-darwin/release/bundle
           - name: windows
             runner: windows-latest
-            rust_targets: ""
             args: --bundles msi,nsis
             bundle_dir: target/release/bundle
     runs-on: ${{ matrix.runner }}
-    # The Intel macOS runner is slow: with nothing cached, the universal app alone took about an hour (run 49484602189,
-    # stopped at 90 minutes while building the macOS command-line program). A run that hits the limit also saves no
-    # cache, so the next one starts cold again.
-    timeout-minutes: 150
+    timeout-minutes: 60
     env:
       VERSION: ${{ needs.version.outputs.version }}
       # The app installs this same release on SSH hosts (Settings > SSH hosts).
@@ -154,8 +141,6 @@ jobs:
           npm run build
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust_targets }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -169,60 +154,9 @@ jobs:
           echo "$RUNNER_TEMP/tauri-cli/node_modules/.bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" --version
 
-      # Spotlight indexing on the macOS runners can hold the disk image open while it is being made, so hdiutil
-      # fails with "couldn't eject ... Resource busy" (it stopped run 13). Turning indexing off makes that rarer.
-      - name: Turn off Spotlight indexing
-        if: runner.os == 'macOS'
-        run: sudo mdutil -a -i off || true
-
-      # On macOS a failed build is tried up to three times. Before each new try, any disk image left attached by the
-      # failed one is detached and its half-made .dmg removed. The compiled app is reused, so a retry only redoes
-      # the bundling. On Linux and Windows the build runs once.
       - name: Build installers
         working-directory: apps/desktop
-        run: |
-          build() { tauri build ${{ matrix.args }} --config "{\"version\":\"${VERSION}\"}"; }
-          if [ "$RUNNER_OS" != "macOS" ]; then
-            build
-            exit
-          fi
-          dmg_dir="$GITHUB_WORKSPACE/${{ matrix.bundle_dir }}/dmg"
-          for attempt in 1 2 3; do
-            if build; then exit 0; fi
-            [ "$attempt" = 3 ] && break
-            echo "::warning::The macOS build failed on try $attempt. Detaching leftover disk images and trying again."
-            hdiutil info | awk '/^\/dev\/disk[0-9]+[[:space:]]/ {print $1}' | sort -u | while read -r disk; do
-              hdiutil detach "$disk" -force || true
-            done
-            rm -f "$dmg_dir"/rw.*.dmg "$dmg_dir"/*.dmg
-            sleep 15
-          done
-          echo "::error::The macOS build failed three times."
-          exit 1
-
-      - name: Check the macOS binary holds both architectures
-        if: runner.os == 'macOS'
-        run: |
-          app="${{ matrix.bundle_dir }}/macos/Leeway.app"
-          lipo -info "$app/Contents/MacOS/leeway-desktop"
-          lipo "$app/Contents/MacOS/leeway-desktop" -verify_arch arm64 x86_64
-          codesign --verify --verbose "$app"
-
-      # The universal command-line program for macOS remote projects, packed like the Linux ones (see the cli job).
-      - name: Build the command-line program (macOS)
-        if: runner.os == 'macOS'
-        env:
-          LEEWAY_RELEASE: ${{ needs.version.outputs.version }}
-        run: |
-          cargo build --release --locked -p leeway-cli --target aarch64-apple-darwin
-          cargo build --release --locked -p leeway-cli --target x86_64-apple-darwin
-          mkdir -p dist cli
-          lipo -create -output cli/leeway target/aarch64-apple-darwin/release/leeway target/x86_64-apple-darwin/release/leeway
-          lipo cli/leeway -verify_arch arm64 x86_64
-          codesign --force --sign - cli/leeway
-          name="leeway-${VERSION}-universal-apple-darwin.tar.gz"
-          tar -czf "dist/$name" -C cli leeway
-          (cd dist && shasum -a 256 "$name" > "$name.sha256")
+        run: tauri build ${{ matrix.args }} --config "{\"version\":\"${VERSION}\"}"
 
       - name: Collect the installers
         run: |
@@ -237,6 +171,187 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: leeway-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  # macOS: the app and the command-line program are each compiled once per chip type (Apple silicon and Intel), as
+  # four jobs on separate runners that run at the same time. macos-universal then joins each pair into one universal
+  # binary with lipo and makes the app, its ad-hoc signature and the disk image once, from the joined binary: the same
+  # downloads that `tauri build --target universal-apple-darwin` makes, which compiles both chip types one after the
+  # other in a single job.
+  macos-part:
+    name: Build macOS ${{ matrix.part }} (${{ matrix.target }})
+    needs: [version, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [app, cli]
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    # Intel runners, which compile for both chip types. A job on macos-latest (Apple silicon) was once never picked up
+    # because GitHub had no free runners of that kind. Switch back to macos-latest once that queue is reliable.
+    runs-on: macos-15-intel
+    # A run that hits the limit saves no cache, so the next one starts cold again.
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # The app installs this same release on SSH hosts (Settings > SSH hosts).
+      LEEWAY_RELEASE: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # The window's front end is compiled into both the app and `leeway serve`.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build the window's front end
+        working-directory: apps/desktop/ui
+        run: |
+          npm ci
+          npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.part }}-${{ matrix.target }}
+
+      - name: Install the Tauri CLI
+        if: matrix.part == 'app'
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/tauri-cli" "@tauri-apps/cli@^2"
+          echo "$RUNNER_TEMP/tauri-cli/node_modules/.bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" --version
+
+      # Compiles the app the way `tauri build` does (with the version in its config), without making the bundles.
+      - name: Build the app
+        if: matrix.part == 'app'
+        working-directory: apps/desktop
+        run: tauri build --target ${{ matrix.target }} --no-bundle --config "{\"version\":\"${VERSION}\"}"
+
+      - name: Build the command-line program
+        if: matrix.part == 'cli'
+        run: cargo build --release --locked -p leeway-cli --target ${{ matrix.target }}
+
+      # Packed with tar so the file keeps its executable bit. The artifact name doesn't start with leeway-, so the
+      # release job doesn't publish it.
+      - name: Pack the binary
+        run: |
+          case "${{ matrix.part }}" in
+            app) bin=leeway-desktop ;;
+            cli) bin=leeway ;;
+          esac
+          file "target/${{ matrix.target }}/release/$bin"
+          tar -cf part.tar -C "target/${{ matrix.target }}/release" "$bin"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.part }}-${{ matrix.target }}
+          path: part.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  macos-universal:
+    name: Build (macos-universal)
+    needs: [version, macos-part]
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Install the Tauri CLI
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/tauri-cli" "@tauri-apps/cli@^2"
+          echo "$RUNNER_TEMP/tauri-cli/node_modules/.bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" --version
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          pattern: macos-*
+
+      # The joined app binary goes where `tauri build --target universal-apple-darwin` puts it, so `tauri bundle`
+      # finds it there.
+      - name: Join the two chip builds
+        run: |
+          for dir in parts/macos-*; do
+            mkdir -p "$dir/bin"
+            tar -xf "$dir/part.tar" -C "$dir/bin"
+          done
+          out=target/universal-apple-darwin/release
+          mkdir -p "$out" cli
+          lipo -create -output "$out/leeway-desktop" \
+            parts/macos-app-aarch64-apple-darwin/bin/leeway-desktop parts/macos-app-x86_64-apple-darwin/bin/leeway-desktop
+          lipo -create -output cli/leeway \
+            parts/macos-cli-aarch64-apple-darwin/bin/leeway parts/macos-cli-x86_64-apple-darwin/bin/leeway
+          lipo "$out/leeway-desktop" -verify_arch arm64 x86_64
+          lipo cli/leeway -verify_arch arm64 x86_64
+
+      # Spotlight indexing on the macOS runners can hold the disk image open while it is being made, so hdiutil
+      # fails with "couldn't eject ... Resource busy" (it stopped run 13). Turning indexing off makes that rarer.
+      - name: Turn off Spotlight indexing
+        run: sudo mdutil -a -i off || true
+
+      # Makes Leeway.app (ad-hoc signed) and the disk image from the joined binary, tried up to three times. Before
+      # each new try, any disk image left attached by the failed one is detached and its half-made .dmg removed.
+      - name: Build installers
+        working-directory: apps/desktop
+        run: |
+          bundle_dir="$GITHUB_WORKSPACE/target/universal-apple-darwin/release/bundle"
+          for attempt in 1 2 3; do
+            if tauri bundle --target universal-apple-darwin --bundles app,dmg --config "{\"version\":\"${VERSION}\"}"; then
+              exit 0
+            fi
+            [ "$attempt" = 3 ] && break
+            echo "::warning::The macOS bundling failed on try $attempt. Detaching leftover disk images and trying again."
+            hdiutil info | awk '/^\/dev\/disk[0-9]+[[:space:]]/ {print $1}' | sort -u | while read -r disk; do
+              hdiutil detach "$disk" -force || true
+            done
+            rm -f "$bundle_dir"/dmg/rw.*.dmg "$bundle_dir"/dmg/*.dmg
+            sleep 15
+          done
+          echo "::error::The macOS bundling failed three times."
+          exit 1
+
+      - name: Check the macOS binary holds both architectures
+        run: |
+          app="target/universal-apple-darwin/release/bundle/macos/Leeway.app"
+          lipo -info "$app/Contents/MacOS/leeway-desktop"
+          lipo "$app/Contents/MacOS/leeway-desktop" -verify_arch arm64 x86_64
+          codesign --verify --verbose "$app"
+
+      # The universal command-line program for macOS remote projects, packed like the Linux ones (see the cli job).
+      - name: Pack the command-line program
+        run: |
+          mkdir -p dist
+          codesign --force --sign - cli/leeway
+          name="leeway-${VERSION}-universal-apple-darwin.tar.gz"
+          tar -czf "dist/$name" -C cli leeway
+          (cd dist && shasum -a 256 "$name" > "$name.sha256")
+
+      - name: Collect the installers
+        run: |
+          dir=target/universal-apple-darwin/release/bundle
+          find "$dir" -maxdepth 2 -type f -name '*.dmg' -exec cp {} dist/ \;
+          ls -l dist
+          if ! ls dist/*.dmg >/dev/null 2>&1; then echo "::error::No disk image found under $dir"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leeway-macos-universal
           path: dist/*
           if-no-files-found: error
 
@@ -298,7 +413,7 @@ jobs:
 
   release:
     name: Publish the release
-    needs: [version, build, cli]
+    needs: [version, build, macos-universal, cli]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

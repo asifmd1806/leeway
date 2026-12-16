@@ -1,4 +1,4 @@
-import { Atom, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
+import { Atom, Brain, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -15,7 +15,8 @@ import { parentDir } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { mediaKind } from "@/lib/media";
 import type { PanelInfo } from "@/lib/types";
-import { fillInput } from "@/store/app";
+import { fillInput, useApp } from "@/store/app";
+import { BotMemory } from "@/components/bots/BotMemory";
 import { useUi } from "@/store/ui";
 import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
@@ -80,6 +81,8 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
 // A view's icon: by its kind, or for a list by what its id says it holds.
 function viewIcon(view: string, p: PanelInfo | null): ReactNode {
   switch (view) {
+    case "memory":
+      return <Brain />;
     case "files":
       return <FolderTree />;
     case "artifacts":
@@ -176,6 +179,8 @@ export function WorkbenchPanel() {
   const terms = useTerm((s) => s.list);
   useBrowser((s) => s.owner); // a project's chat has the browser
   useBrowser((s) => s.enabled); // unless it is turned off in Settings > Browser
+  useApp((s) => s.projectId); // a bot's chat has its Memory and Routines
+  useApp((s) => s.bots);
   const kinds = viewKinds(session);
   // A workbench's own panel reads its data again; a file's diff reads the repository again. (Changes has Refresh in
   // its own menu.)
@@ -440,6 +445,7 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
+  if (kind.view === "memory") return <BotMemoryView />;
   if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments" || kind.view === "reports" || kind.view === "vulns" || kind.view === "edit" || kind.view === "media" || kind.view === "exports") {
     return (
       <div className="flex h-full min-h-0 flex-col">
@@ -467,6 +473,12 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       </div>
     </div>
   );
+}
+
+// The open bot chat's memory.
+function BotMemoryView() {
+  const bot = useApp((s) => s.bots.find((b) => b.id === s.projectId));
+  return bot ? <BotMemory b={bot} compact /> : null;
 }
 
 // A panel whose data comes from its command.

@@ -175,19 +175,64 @@ fn links_path(parent: &Path) -> PathBuf {
     parent.join(".state").join("threads.json")
 }
 
+/// Held while the links are read, changed and written (see [`Links::update`]).
+fn links_lock(parent: &Path) -> Option<std::fs::File> {
+    let state = parent.join(".state");
+    std::fs::create_dir_all(&state).ok()?;
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join("threads.lock")).ok()?;
+    f.lock().ok()?;
+    Some(f)
+}
+
 impl Links {
-    /// The links of the session in `parent` (empty when it started no threads).
+    /// The links of the session in `parent` (empty when it started no threads), to read. To change them, use
+    /// [`Links::update`].
     pub fn load(parent: &Path) -> Links {
-        std::fs::read(links_path(parent)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        Links::read(parent).unwrap_or_default()
     }
 
-    /// Written whole through a temporary file, so a reader never sees half of it. Only the parent's own turn writes
-    /// it (its tools and its status note), so there is one writer.
-    pub fn save(&self, parent: &Path) -> anyhow::Result<()> {
+    /// Empty when there is no file yet; an error when the file can't be read or isn't whole.
+    fn read(parent: &Path) -> anyhow::Result<Links> {
+        match std::fs::read(links_path(parent)) {
+            Ok(b) => Ok(serde_json::from_slice(&b)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Links::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Change the links of the session in `parent` with `f`. Several write them: the parent's own turn (its thread
+    /// tools and status note), and for a bot's chat also a task the person adds, a request from another bot and a
+    /// routine's run, some from another program. So the file is locked while it is read, changed and written, and
+    /// nothing one writer added is lost to another. A file that can't be read is kept beside it
+    /// (`threads.json.broken`), not written over.
+    pub fn update<R>(parent: &Path, f: impl FnOnce(&mut Links) -> R) -> anyhow::Result<R> {
+        let _held = links_lock(parent);
+        let mut links = match Links::read(parent) {
+            Ok(l) => l,
+            Err(_) => {
+                let path = links_path(parent);
+                std::fs::rename(&path, path.with_extension("json.broken"))?;
+                Links::default()
+            }
+        };
+        let before = links.clone();
+        let r = f(&mut links);
+        if links != before {
+            links.save(parent)?;
+        }
+        Ok(r)
+    }
+
+    /// Written whole through a temporary file of its own, so a reader never sees half of it.
+    fn save(&self, parent: &Path) -> anyhow::Result<()> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let path = links_path(parent);
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
         std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&tmp, &path)?;
+        std::fs::rename(&tmp, &path).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })?;
         Ok(())
     }
 
@@ -435,8 +480,7 @@ pub fn messages(s: &Session, after: f64) -> Vec<Message> {
 /// The status note for a parent, when its threads' state changed since it was last given one (and records it as
 /// given). None when nothing changed or it has no threads.
 pub fn status_note(parent: &Path) -> Option<String> {
-    let mut links = Links::load(parent);
-    if links.threads.is_empty() {
+    if Links::load(parent).threads.is_empty() {
         return None;
     }
     let mut lines = vec![STATUS_NOTE.to_string()];
@@ -447,20 +491,23 @@ pub fn status_note(parent: &Path) -> Option<String> {
         lines.push(format!("- \"{}\" ({}): {state}{unread}{last}", i.title, i.id));
     }
     let note = lines.join("\n");
-    if links.noted.as_deref() == Some(note.as_str()) {
-        return None;
+    // Only the note given is recorded, on the links as they are now: a thread added meanwhile stays.
+    let new = Links::update(parent, |links| {
+        if links.noted.as_deref() == Some(note.as_str()) {
+            return false;
+        }
+        links.noted = Some(note.clone());
+        true
+    });
+    match new {
+        Ok(false) => None,
+        _ => Some(note),
     }
-    links.noted = Some(note.clone());
-    let _ = links.save(parent);
-    Some(note)
 }
 
 /// Forget the status note given last, so the next turn gets one again (after compaction took it out).
 pub fn forget_status_note(parent: &Path) {
-    let mut links = Links::load(parent);
-    if links.noted.take().is_some() {
-        let _ = links.save(parent);
-    }
+    let _ = Links::update(parent, |links| links.noted = None);
 }
 
 fn one_line(text: &str, max: usize) -> String {
@@ -613,10 +660,9 @@ pub fn adopt(parent_dir: &Path, parent: &Meta, s: &Session, title: &str, title_b
         title_by,
         ..meta
     })?;
-    let mut links = Links::load(parent_dir);
     let t = now();
-    links.threads.push(Link { id, title: title.to_string(), started: t, read: t });
-    links.save(parent_dir).map_err(|e| anyhow::anyhow!("could not record the thread: {e:#}"))?;
+    Links::update(parent_dir, |links| links.threads.push(Link { id, title: title.to_string(), started: t, read: t }))
+        .map_err(|e| anyhow::anyhow!("could not record the thread: {e:#}"))?;
     Ok(())
 }
 
@@ -806,11 +852,11 @@ impl Tool for ReadTool {
             out.push_str(&format!("\n\n[{who}]\n{}", msg.text.trim()));
         }
         if let Some(last) = msgs.last() {
-            let mut links = Links::load(ctx.session_dir);
-            if let Some(l) = links.threads.iter_mut().find(|l| l.id == link.id) {
-                l.read = l.read.max(last.t);
-            }
-            let _ = links.save(ctx.session_dir);
+            let _ = Links::update(ctx.session_dir, |links| {
+                if let Some(l) = links.threads.iter_mut().find(|l| l.id == link.id) {
+                    l.read = l.read.max(last.t);
+                }
+            });
         }
         Ok(out)
     }
@@ -819,6 +865,35 @@ impl Tool for ReadTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_written_at_once_all_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().to_path_buf();
+        std::thread::scope(|scope| {
+            for w in 0..8 {
+                let parent = &parent;
+                scope.spawn(move || {
+                    for i in 0..25 {
+                        Links::update(parent, |l| l.threads.push(Link { id: format!("{w}-{i}"), ..Link::default() })).unwrap();
+                        // The status note's write, at the same time: it keeps what others added.
+                        Links::update(parent, |l| l.noted = Some(format!("{w}-{i}"))).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(Links::load(&parent).threads.len(), 200);
+    }
+
+    #[test]
+    fn a_broken_links_file_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".state")).unwrap();
+        std::fs::write(links_path(dir.path()), b"{\"threads\": [").unwrap();
+        Links::update(dir.path(), |l| l.threads.push(Link { id: "a".into(), ..Link::default() })).unwrap();
+        assert_eq!(Links::load(dir.path()).threads.len(), 1);
+        assert!(dir.path().join(".state/threads.json.broken").exists());
+    }
 
     #[test]
     fn reports_read_back() {

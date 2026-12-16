@@ -22,7 +22,7 @@ import { toast } from "@/store/toast";
 
 // Whether voice input can be used here: on, its models in, and a build with the microphone. Checked again every few
 // seconds while the models are still coming.
-function useVoiceReady(): boolean {
+export function useVoiceReady(): boolean {
   const on = useApp((s) => !!s.info?.settings.voice?.enabled);
   const [ready, setReady] = useState(false);
   useEffect(() => {

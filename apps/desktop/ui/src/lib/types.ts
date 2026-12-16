@@ -232,6 +232,7 @@ export interface VoicePrefs {
   voice_output: string;
   voice: string; // the voice replies are said in
   wait_secs: number; // 1 to 3: talking mode's quiet before it sends
+  talk_shortcut?: string; // the keys that start talking to the primary bot from anywhere; "" for none
 }
 
 // What voice_status reports: each job's choices, whether the picked models are all in, and the download.
@@ -255,6 +256,9 @@ export interface VoiceHeard {
   sent: string[];
   loading: boolean;
   text: string;
+  level?: number; // how loud the microphone is now, 0 to 1
+  speaking?: boolean; // a reply is being said (or a recording played)
+  recorded?: { secs: number; peaks: number[] }[]; // each turn in `sent` as recorded: its length and its loudness, in bars
   error: string | null;
 }
 

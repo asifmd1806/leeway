@@ -2898,10 +2898,11 @@ impl Backend {
     }
 
     /// Send `text` to session `id` from the side panel, without opening it: it joins a running turn or starts one in
-    /// the background, as a thread's messages do.
-    pub fn send_to_session(&self, id: &str, text: &str) -> Res<()> {
+    /// the background, as a thread's messages do. A `spoken` turn (said to a bot from the voice panel) is answered
+    /// short, as in talking mode.
+    pub fn send_to_session(&self, id: &str, text: &str, spoken: bool) -> Res<()> {
         if let Some(key) = self.session_on_host(id) {
-            return on_host::typed(self.host_call(&key, "send_to_session", json!({"id": id, "text": text})));
+            return on_host::typed(self.host_call(&key, "send_to_session", json!({"id": id, "text": text, "spoken": spoken})));
         }
         let text = text.trim();
         if text.is_empty() {
@@ -2909,7 +2910,8 @@ impl Backend {
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
-        if !self.pool.deliver(&sid, Cmd::Send(text.to_string())).map_err(err)? {
+        let cmd = if spoken { Cmd::Say(text.to_string()) } else { Cmd::Send(text.to_string()) };
+        if !self.pool.deliver(&sid, cmd).map_err(err)? {
             return Err("That conversation is open in another window or the CLI.".into());
         }
         Ok(())
@@ -4612,6 +4614,20 @@ impl Backend {
                 leeway_voice::speak::hush();
                 out(Value::Null)
             }
+            // The voice panel's recording of what the person said: play turn `index` of the last listen back.
+            "voice_play_turn" => {
+                #[cfg(feature = "voice")]
+                {
+                    let index = args.get("index").and_then(Value::as_u64).unwrap_or_default() as usize;
+                    let sound = leeway_voice::listen::recording(index).ok_or("That recording is gone")?;
+                    leeway_voice::speak::play(sound)?;
+                    out(Value::Null)
+                }
+                #[cfg(not(feature = "voice"))]
+                {
+                    Err("Recordings play in the desktop app".into())
+                }
+            }
             "voice_listen_poll" => {
                 #[cfg(feature = "voice")]
                 {
@@ -4703,9 +4719,11 @@ impl Backend {
                 struct ToSession {
                     id: String,
                     text: String,
+                    #[serde(default)]
+                    spoken: bool,
                 }
                 let a: ToSession = arg(&args)?;
-                out(self.send_to_session(&a.id, &a.text)?)
+                out(self.send_to_session(&a.id, &a.text, a.spoken)?)
             }
             "waiting_on_you" => out(self.waiting_on_you()?),
             "notifications" => out(self.notifications()?),

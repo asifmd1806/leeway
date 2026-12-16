@@ -93,6 +93,10 @@ struct Listen {
     done: Vec<String>,
     /// The utterance in progress, as last written down.
     partial: String,
+    /// How loud the microphone is now, from 0 (quiet) to 1, for a level meter.
+    level: f32,
+    /// The sound of each turn in `sent`, at 16 kHz (its first minute), to play back.
+    recorded: Vec<Vec<f32>>,
     error: Option<String>,
 }
 
@@ -166,13 +170,41 @@ pub fn stop() -> Value {
     poll()
 }
 
-/// What has been heard: `{id, listening, talk, loading, sent, text, error}`. `sent` holds every finished turn of this listen,
+/// What has been heard: `{id, listening, talk, loading, sent, text, level, speaking, recorded, error}`. `sent` holds every finished turn of this listen,
 /// `text` the turn in progress.
 pub fn poll() -> Value {
     with(|s| {
         let l = &s.listen;
-        json!({"id": l.id, "listening": l.listening, "talk": l.talk, "loading": l.loading, "sent": l.sent, "text": l.text(), "error": l.error})
+        let recorded: Vec<Value> =
+            l.recorded.iter().map(|r| json!({"secs": r.len() as f32 / RATE as f32, "peaks": peaks(r, PEAKS)})).collect();
+        json!({
+            "id": l.id, "listening": l.listening, "talk": l.talk, "loading": l.loading, "sent": l.sent, "text": l.text(),
+            "level": l.level, "speaking": crate::speak::speaking(), "recorded": recorded, "error": l.error,
+        })
     })
+}
+
+/// The sound of turn `index` of the last listen (as in `sent`), at 16 kHz.
+pub fn recording(index: usize) -> Option<Vec<f32>> {
+    with(|s| s.listen.recorded.get(index).cloned())
+}
+
+/// How many bars a turn's recording is drawn with.
+const PEAKS: usize = 40;
+/// The longest part of a turn kept to play back.
+const RECORDED: usize = RATE * 60;
+
+/// The loudest sample in each of `n` even parts of `sound`, from 0 to 1 (on the same scale as the level meter).
+fn peaks(sound: &[f32], n: usize) -> Vec<f32> {
+    if sound.is_empty() {
+        return vec![0.0; n];
+    }
+    (0..n)
+        .map(|i| {
+            let part = &sound[i * sound.len() / n..((i + 1) * sound.len() / n).max(i * sound.len() / n + 1).min(sound.len())];
+            loudness(part)
+        })
+        .collect()
 }
 
 /// Stop listening and drop the models.
@@ -192,6 +224,22 @@ pub fn settings_changed(prefs: &Prefs) {
     if !prefs.enabled {
         crate::speak::unload();
     }
+}
+
+/// Add `window` to a turn's recording, up to its first minute.
+fn keep_recording(recording: &mut Vec<f32>, window: &[f32]) {
+    let room = RECORDED.saturating_sub(recording.len());
+    recording.extend_from_slice(&window[..room.min(window.len())]);
+}
+
+/// How loud `window` is, from 0 to 1: its RMS on a log scale, about -60 dB to -10 dB.
+fn loudness(window: &[f32]) -> f32 {
+    if window.is_empty() {
+        return 0.0;
+    }
+    let rms = (window.iter().map(|x| x * x).sum::<f32>() / window.len() as f32).sqrt();
+    let db = 20.0 * rms.max(1e-6).log10();
+    ((db + 60.0) / 50.0).clamp(0.0, 1.0)
 }
 
 fn same_models(a: &Prefs, b: &Prefs) -> bool {
@@ -276,6 +324,8 @@ fn hear(
     let window_time = Duration::from_secs_f64(WINDOW as f64 / RATE as f64);
     // The turn: its sound so far (the last part of it), the quiet since its last speech, and Smart Turn's verdict.
     let mut turn: Vec<f32> = vec![];
+    // The turn's sound from its start, to play back.
+    let mut recording: Vec<f32> = vec![];
     let mut in_turn = false;
     let mut quiet_samples = 0usize;
     let mut heard: Option<bool> = None;
@@ -313,6 +363,8 @@ fn hear(
         while pending.len() - used >= WINDOW {
             let window = &pending[used..used + WINDOW];
             used += WINDOW;
+            let level = loudness(window);
+            set(&|l| l.level = level);
             let mut p = engine.vad.speech(window)?;
             // While a reply plays, only the person going on over it counts as speech; then the reply stops, and what
             // they said from the start is heard. Until the echo canceller has learnt the room, nothing counts.
@@ -349,17 +401,21 @@ fn hear(
                     written_at = 0;
                     if in_turn {
                         turn.extend_from_slice(window);
+                        keep_recording(&mut recording, window);
                     } else if wait.is_some() {
                         in_turn = true;
                         turn = utterance.clone();
+                        recording = utterance.clone();
                     }
                 } else if in_turn {
                     turn.extend_from_slice(window);
+                    keep_recording(&mut recording, window);
                 }
             } else {
                 utterance.extend_from_slice(window);
                 if in_turn {
                     turn.extend_from_slice(window);
+                    keep_recording(&mut recording, window);
                 }
                 quiet = if p < PAUSE { quiet + window_time } else { Duration::ZERO };
                 if quiet >= END_PAUSE || utterance.len() >= LONGEST {
@@ -393,12 +449,17 @@ fn hear(
                     speaking = false;
                     engine.vad.reset();
                 }
+                // The quiet that ended the turn isn't played back, but for a moment of it.
+                let tail = quiet_samples.saturating_sub(RATE / 4).min(recording.len());
+                recording.truncate(recording.len() - tail);
+                let sound = std::mem::take(&mut recording);
                 set(&|l| {
                     let words = l.done.join(" ");
                     l.done.clear();
                     l.partial.clear();
                     if !words.is_empty() {
                         l.sent.push(words);
+                        l.recorded.push(sound.clone());
                     }
                 });
                 in_turn = false;

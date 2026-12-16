@@ -18,6 +18,8 @@ import { TitleBar } from "@/components/shell/TitleBar";
 import { Toast } from "@/components/shell/Toast";
 import { ActivityDrawer } from "@/components/side/Activity";
 import { RightPanel, usePanelShown } from "@/components/side/SidePanel";
+import { TalkPanel } from "@/components/talk/TalkPanel";
+import { useTalkMenu } from "@/components/talk/useTalkMenu";
 import { TipProvider } from "@/components/ui/tip";
 import { useMotionReduced } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
@@ -40,6 +42,7 @@ export function App() {
   const reduce = useMotionReduced();
   const empty = useEmptyChat();
   useShortcuts();
+  useTalkMenu();
   // Each column has its own piece of the window's title bar, so the bar lines up with what is under it: the rail's
   // mark, the sidebar's "Conversations", the session's title over the chat and the workbench tabs over the panel. The activity is a drawer over the chat.
   return (
@@ -106,6 +109,7 @@ export function App() {
         <SectionDialog />
         <ConfirmDialog />
         <CommandPalette />
+        <TalkPanel />
         <Toast />
       </MotionConfig>
     </TipProvider>

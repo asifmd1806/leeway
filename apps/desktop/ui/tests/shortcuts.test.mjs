@@ -62,14 +62,16 @@ test("Windows and Linux write Ctrl, Alt and Shift in order", () => {
   for (const k of Object.keys(SHORTCUTS)) assert.doesNotMatch(shortcutLabel(k, false), /[⌃⌥⇧⌘]/, k);
 });
 
-test("no screen writes a key by hand: every shown key comes from lib/shortcuts.ts", () => {
+// lib/talkKeys.ts is the other place keys are written: the system-wide shortcut to talk to the primary bot, and the
+// keys the system and other apps already hold.
+test("no screen writes a key by hand: every shown key comes from lib/shortcuts.ts or lib/talkKeys.ts", () => {
   const src = new URL("../src/", import.meta.url).pathname;
   const files = [];
   const walk = (d) => {
     for (const n of readdirSync(d)) {
       const p = join(d, n);
       if (statSync(p).isDirectory()) walk(p);
-      else if (/\.tsx?$/.test(n) && !p.endsWith(join("lib", "shortcuts.ts"))) files.push(p);
+      else if (/\.tsx?$/.test(n) && !p.endsWith(join("lib", "shortcuts.ts")) && !p.endsWith(join("lib", "talkKeys.ts"))) files.push(p);
     }
   };
   walk(src);

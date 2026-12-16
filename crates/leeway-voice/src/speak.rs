@@ -27,6 +27,8 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 struct Queue {
     /// Sentences waiting to be said, with the voice and the model folder to say them with.
     sentences: VecDeque<(String, String, PathBuf)>,
+    /// Sound waiting to be played as it is (a recording of what the person said), at 16 kHz.
+    clips: VecDeque<Vec<f32>>,
     /// The reply being read: its id, and how many bytes of its text have been cut into sentences.
     reply: Option<(String, usize)>,
     /// The reply last hushed, which isn't said any further.
@@ -149,11 +151,31 @@ pub fn say(models: &Path, prefs: &Prefs, id: &str, text: &str, done: bool) -> Re
     Ok(())
 }
 
+/// Play `sound` (16 kHz mono, as listening records it) in place of anything being said or played.
+pub fn play(sound: Vec<f32>) -> Result<(), String> {
+    hush();
+    let start = with(|q| {
+        q.clips.push_back(sound);
+        q.unload = false;
+        !std::mem::replace(&mut q.worker, true)
+    });
+    queue().1.notify_all();
+    if start {
+        let spawned = std::thread::Builder::new().name("leeway-voice-speak".into()).spawn(work);
+        if let Err(e) = spawned {
+            with(|q| q.worker = false);
+            return Err(format!("Couldn't start playing: {e}"));
+        }
+    }
+    Ok(())
+}
+
 /// Stop speaking: what is queued is dropped, the sound stops, and the rest of the reply isn't said.
 pub fn hush() {
     HUSHES.fetch_add(1, Ordering::SeqCst);
     with(|q| {
         q.sentences.clear();
+        q.clips.clear();
         if let Some((id, _)) = q.reply.take() {
             q.hushed = Some(id);
         }
@@ -163,7 +185,7 @@ pub fn hush() {
 
 /// Whether a reply is being said, or was a moment ago.
 pub fn speaking() -> bool {
-    with(|q| q.making || !q.sentences.is_empty()) || playing()
+    with(|q| q.making || !q.sentences.is_empty() || !q.clips.is_empty()) || playing()
 }
 
 /// Whether the speaker is playing a reply, or was a moment ago.
@@ -198,9 +220,13 @@ fn work() {
                     q.worker = false;
                     return;
                 }
+                if let Some(clip) = q.clips.pop_front() {
+                    q.making = true;
+                    break Next::Clip(clip);
+                }
                 if let Some(next) = q.sentences.pop_front() {
                     q.making = true;
-                    break next;
+                    break Next::Sentence(next);
                 }
                 let left = IDLE.saturating_sub(since.elapsed());
                 if left.is_zero() {
@@ -210,13 +236,39 @@ fn work() {
                 q = ready.wait_timeout(q, left).unwrap_or_else(|p| p.into_inner()).0;
             }
         };
-        let (sentence, voice, dir) = next;
         let hushes = HUSHES.load(Ordering::SeqCst);
-        if let Err(e) = say_one(&mut speaker, &mut out, &sentence, &voice, &dir, hushes) {
-            eprintln!("voice: couldn't say a sentence: {e}");
+        match next {
+            Next::Sentence((sentence, voice, dir)) => {
+                if let Err(e) = say_one(&mut speaker, &mut out, &sentence, &voice, &dir, hushes) {
+                    eprintln!("voice: couldn't say a sentence: {e}");
+                }
+            }
+            Next::Clip(clip) => {
+                if let Err(e) = play_one(&mut out, &clip, hushes) {
+                    eprintln!("voice: couldn't play a recording: {e}");
+                }
+            }
         }
         with(|q| q.making = false);
     }
+}
+
+/// What the speaking thread does next.
+enum Next {
+    Sentence((String, String, PathBuf)),
+    Clip(Vec<f32>),
+}
+
+fn play_one(out: &mut Option<Speaker>, clip: &[f32], hushes: u64) -> Result<(), String> {
+    if out.is_none() {
+        *out = Some(Speaker::open()?);
+    }
+    let Some(out) = out.as_ref() else { return Ok(()) };
+    let samples = resample(clip, crate::engine::RATE as u32, out.rate);
+    if HUSHES.load(Ordering::SeqCst) == hushes {
+        sound().lock().unwrap_or_else(|p| p.into_inner()).extend(samples);
+    }
+    Ok(())
 }
 
 fn say_one(

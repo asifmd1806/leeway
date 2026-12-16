@@ -1,11 +1,9 @@
 // A bot's Memory tab: its own memory folder (the bot project's, never shared with other bots), MEMORY.md first, beside
 // the open file shown as Markdown, with Edit to correct it by hand. The bot keeps and removes notes from its chat.
-// `compact` is the side panel's Memory view in the bot's chat: the files in a pick list over the open one.
 
 import { FileText, Pencil } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
@@ -13,7 +11,7 @@ import type { Bot } from "@/lib/types";
 import { projectPage, type ProjectMemory } from "@/store/projectPage";
 import { toast } from "@/store/toast";
 
-export function BotMemory({ b, compact }: { b: Bot; compact?: boolean }) {
+export function BotMemory({ b }: { b: Bot }) {
   const [mem, setMem] = useState<ProjectMemory | null>(null);
   const [error, setError] = useState("");
   const [path, setPath] = useState<string | null>(null);
@@ -58,76 +56,14 @@ export function BotMemory({ b, compact }: { b: Bot; compact?: boolean }) {
       .finally(() => setSaving(false));
   };
 
-  const note = (text: string) => <p className={cn("m-0 text-text-3", compact && "px-3 py-6 text-center text-[12.5px]")}>{text}</p>;
-  if (error) return note(error);
+  if (error) return <p className="m-0 text-text-3">{error}</p>;
   if (!mem) return null;
-  if (!mem.enabled) return note("Memory is off in Settings.");
+  if (!mem.enabled) return <p className="m-0 text-text-3">Memory is off in Settings.</p>;
   if (!files.length)
-    return compact ? (
-      note("Nothing kept yet.")
-    ) : (
+    return (
       <p className="m-0 rounded-md border border-dashed border-border-strong px-4 py-5 text-text-3">
         Nothing kept yet. Rules you give {b.name} in its chat are kept here.
       </p>
-    );
-
-  const tools =
-    draft === null ? (
-      <Button size={compact ? "sm" : undefined} disabled={text === null} onClick={() => setDraft(text || "")}>
-        <Pencil />
-        Edit
-      </Button>
-    ) : (
-      <>
-        <Button size={compact ? "sm" : undefined} variant="ghost" onClick={() => setDraft(null)}>
-          Cancel
-        </Button>
-        <Button size={compact ? "sm" : undefined} variant="primary" disabled={saving} onClick={save}>
-          Save
-        </Button>
-      </>
-    );
-  const body =
-    draft !== null ? (
-      <textarea
-        autoFocus
-        aria-label={`Edit ${current}`}
-        value={draft}
-        spellCheck={false}
-        onChange={(e) => setDraft(e.target.value)}
-        className={cn(
-          "flex-1 resize-y rounded-sm border border-border-strong bg-bg p-3 font-code text-[12.5px] leading-[1.55] text-text outline-none focus:border-text",
-          compact ? "min-h-[240px]" : "min-h-[360px]",
-        )}
-      />
-    ) : text !== null && /\.(md|markdown)$/i.test(current || "") ? (
-      <Markdown text={text} />
-    ) : (
-      <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px]">{text ?? ""}</pre>
-    );
-
-  if (compact)
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-          {files.length > 1 ? (
-            <Select
-              size="sm"
-              label="Memory file"
-              value={current || ""}
-              onChange={setPath}
-              options={files.map((f) => ({ value: f.path, label: f.path }))}
-              className="min-w-0 flex-1"
-            />
-          ) : (
-            <span className="min-w-0 flex-1 truncate font-code text-[12px] text-text-2">{current}</span>
-          )}
-          {tools}
-        </div>
-        <section aria-label={current || "Memory file"} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3">
-          {body}
-        </section>
-      </div>
     );
 
   return (
@@ -154,9 +90,36 @@ export function BotMemory({ b, compact }: { b: Bot; compact?: boolean }) {
       <section aria-label={current || "Memory file"} className="flex min-w-0 flex-col gap-3 px-6 py-4">
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate font-code text-[12.5px] text-text-3">{current}</span>
-          {tools}
+          {draft === null ? (
+            <Button disabled={text === null} onClick={() => setDraft(text || "")}>
+              <Pencil />
+              Edit
+            </Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={() => setDraft(null)}>
+                Cancel
+              </Button>
+              <Button variant="primary" disabled={saving} onClick={save}>
+                Save
+              </Button>
+            </>
+          )}
         </div>
-        {body}
+        {draft !== null ? (
+          <textarea
+            autoFocus
+            aria-label={`Edit ${current}`}
+            value={draft}
+            spellCheck={false}
+            onChange={(e) => setDraft(e.target.value)}
+            className="min-h-[360px] flex-1 resize-y rounded-sm border border-border-strong bg-bg p-3 font-code text-[12.5px] leading-[1.55] text-text outline-none focus:border-text"
+          />
+        ) : text !== null && /\.(md|markdown)$/i.test(current || "") ? (
+          <Markdown text={text} />
+        ) : (
+          <pre className="m-0 whitespace-pre-wrap font-code text-[12.5px]">{text ?? ""}</pre>
+        )}
       </section>
     </div>
   );

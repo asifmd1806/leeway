@@ -1,6 +1,6 @@
-// The side panel's one view in a bot's chat: everything the bot has, in one place. Two layouts while we choose:
-// "all" lists its memory, artifacts and routines one under another; "page" is the bot's page (picture, name and
-// purpose) with Memory, Artifacts and Routines as tabs under it.
+// The side panel's view in a bot's chat, named after the bot: its routines, its memory files and its artifacts in one
+// list. Routines and memory stay at the top; the artifacts take the rest of the panel and scroll. A memory file opens
+// whole in a dialog.
 
 import { CalendarClock, FileText, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -14,13 +14,8 @@ import { showPage } from "@/store/app";
 import { refreshOthers, useArt } from "@/store/artifacts";
 import { projectPage, type ProjectMemory } from "@/store/projectPage";
 import { describeWhen, nextLabel, openScheduleDialog, refreshSchedules, useSched } from "@/store/schedules";
-import { BotPicture } from "./BotPicture";
 
-export function BotOverview({ b, layout }: { b: Bot; layout: "all" | "page" }) {
-  return layout === "all" ? <AllInOne b={b} /> : <PageLike b={b} />;
-}
-
-function AllInOne({ b }: { b: Bot }) {
+export function BotOverview({ b }: { b: Bot }) {
   const mem = useMemory(b);
   const arts = useArtifacts();
   const routines = useRoutines(b);
@@ -38,54 +33,6 @@ function AllInOne({ b }: { b: Bot }) {
           <ArtifactList arts={arts} />
         </div>
       </Section>
-    </div>
-  );
-}
-
-const TABS = ["Memory", "Artifacts", "Routines"] as const;
-
-function PageLike({ b }: { b: Bot }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Memory");
-  const mem = useMemory(b);
-  const arts = useArtifacts();
-  const routines = useRoutines(b);
-  const counts = { Memory: mem?.files.length ?? 0, Artifacts: arts.length, Routines: routines.length };
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-3 px-3 pb-2 pt-3">
-        <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-[15px] font-semibold">{b.name}</span>
-          <span className="line-clamp-2 text-[12px] text-text-2">{b.purpose}</span>
-        </div>
-      </header>
-      <div role="tablist" className="flex gap-1 border-b border-border px-2">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={cn("-mb-px border-b-2 px-2 pb-1.5 pt-1 text-[12.5px]", tab === t ? "border-text font-medium" : "border-transparent text-text-2 hover:text-text")}
-          >
-            {t} <span className="text-text-3">{counts[t]}</span>
-          </button>
-        ))}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto py-2">
-        {tab === "Memory" && <MemoryList b={b} mem={mem} />}
-        {tab === "Artifacts" && <ArtifactList arts={arts} />}
-        {tab === "Routines" && (
-          <>
-            <button type="button" onClick={() => openScheduleDialog(null, b.id, b.id)} className="mx-3 mb-1 flex items-center gap-1.5 text-[12.5px] text-text-2 hover:text-text [&>svg]:size-3.5">
-              <Plus />
-              New routine
-            </button>
-            <RoutineList list={routines} />
-          </>
-        )}
-      </div>
     </div>
   );
 }

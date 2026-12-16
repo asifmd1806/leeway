@@ -4458,7 +4458,15 @@ impl Backend {
                 self.push_settings_everywhere();
                 out(info)
             }
-            "voice_status" => out(leeway_voice::status(&voice_models(), &DesktopSettings::load(&home()).voice)),
+            "voice_status" => {
+                let prefs = DesktopSettings::load(&home()).voice;
+                // Voice was turned on before a model was added (the voice for spoken replies): fetch what is missing.
+                let d = leeway_voice::state();
+                if prefs.enabled && !d.running && d.error.is_none() && !leeway_voice::ready(&voice_models(), &prefs) {
+                    let _ = leeway_voice::start(&voice_models(), &prefs);
+                }
+                out(leeway_voice::status(&voice_models(), &prefs))
+            }
             // Download again after an error, with the settings as saved.
             "voice_download" => {
                 let prefs = DesktopSettings::load(&home()).voice;
@@ -4498,6 +4506,26 @@ impl Backend {
                 {
                     out(serde_json::json!({"listening": false}))
                 }
+            }
+            // Talking mode: say the reply `id`, whose text so far is `text` (all of it once `done`); and stop saying.
+            "voice_speak" => {
+                #[cfg(feature = "voice")]
+                {
+                    let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
+                    let text = args.get("text").and_then(Value::as_str).unwrap_or_default();
+                    let done = args.get("done").and_then(Value::as_bool).unwrap_or(false);
+                    leeway_voice::speak::say(&voice_models(), &DesktopSettings::load(&home()).voice, id, text, done)?;
+                    out(Value::Null)
+                }
+                #[cfg(not(feature = "voice"))]
+                {
+                    Err("Spoken replies run in the desktop app".into())
+                }
+            }
+            "voice_hush" => {
+                #[cfg(feature = "voice")]
+                leeway_voice::speak::hush();
+                out(Value::Null)
             }
             "voice_listen_poll" => {
                 #[cfg(feature = "voice")]

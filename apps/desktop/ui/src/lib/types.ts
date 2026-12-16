@@ -221,7 +221,7 @@ export interface Settings {
 }
 
 // Settings > Voice models.
-export type VoiceJob = "voice_activity" | "transcription" | "end_of_turn";
+export type VoiceJob = "voice_activity" | "transcription" | "end_of_turn" | "voice_output";
 
 export interface VoicePrefs {
   enabled: boolean;
@@ -229,12 +229,17 @@ export interface VoicePrefs {
   voice_activity: string;
   transcription: string;
   end_of_turn: string;
+  voice_output: string;
+  voice: string; // the voice replies are said in
   wait_secs: number; // 1 to 3: talking mode's quiet before it sends
 }
 
 // What voice_status reports: each job's choices, whether the picked models are all in, and the download.
 export interface VoiceStatus {
   ready: boolean;
+  hears?: boolean; // what listening needs is in
+  speaks?: boolean; // what saying replies needs is in
+  voices?: { id: string; name: string }[];
   download_bytes: number;
   on_disk_bytes: number;
   jobs: { job: VoiceJob; picked: string; choices: { id: string; name: string; licence: string }[] }[];

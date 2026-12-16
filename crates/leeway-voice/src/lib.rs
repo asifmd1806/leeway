@@ -1,7 +1,8 @@
-//! Voice input for Leeway: the local models it runs on, and their download.
+//! Voice for Leeway: the local models it runs on, and their download.
 //!
-//! Voice runs three models on this computer: one that hears whether someone is speaking (voice activity), one that
-//! writes down what was said (transcription), and one that hears when they have finished (end of turn). Each comes
+//! Voice runs four models on this computer: one that hears whether someone is speaking (voice activity), one that
+//! writes down what was said (transcription), one that hears when they have finished (end of turn), and one that
+//! says replies out loud in talking mode (voice output, Kokoro, which Studio shares). Each comes
 //! from its Hugging Face page at a fixed revision, is fetched beside its final name, resumes from what came in after
 //! a stop, and is kept only once its SHA-256 matches (see [`cutlass_download::fetch_model`]). They live in Leeway's
 //! model folder (`~/.leeway/models/<owner>--<name>/`), next to the tool search model and Studio's models.
@@ -23,6 +24,8 @@ pub mod runtime;
 mod engine;
 #[cfg(feature = "engine")]
 pub mod listen;
+#[cfg(feature = "engine")]
+pub mod speak;
 
 // ---- The models ------------------------------------------------------------------------------------------------
 
@@ -36,10 +39,14 @@ pub enum Job {
     Transcription,
     /// Hears whether the speaker has finished their turn.
     EndOfTurn,
+    /// Says replies out loud in talking mode.
+    VoiceOutput,
 }
 
 impl Job {
-    pub const ALL: [Job; 3] = [Job::VoiceActivity, Job::Transcription, Job::EndOfTurn];
+    pub const ALL: [Job; 4] = [Job::VoiceActivity, Job::Transcription, Job::EndOfTurn, Job::VoiceOutput];
+    /// The jobs listening needs.
+    pub const HEARING: [Job; 3] = [Job::VoiceActivity, Job::Transcription, Job::EndOfTurn];
 }
 
 /// One model voice input can run.
@@ -150,13 +157,28 @@ pub const SMART_TURN_V3_2: VoiceModel = VoiceModel {
     }],
 };
 
-// The revision each address is pinned to, for the test that checks every address names it.
-#[cfg(test)]
-const REVISIONS: [(&str, &str); 3] =
-    [(SILERO_FOLDER, SILERO_REV), (PARAKEET_FOLDER, PARAKEET_REV), (SMART_TURN_FOLDER, SMART_TURN_REV)];
+/// Kokoro 82M (Apache-2.0), with the CMU Pronouncing Dictionary and g2p_en's spelling network for its English: says
+/// replies out loud, in the voice picked in settings. Its folder is Studio's too.
+pub const KOKORO_82M: VoiceModel = VoiceModel {
+    id: "kokoro-82m",
+    job: Job::VoiceOutput,
+    name: "Kokoro 82M",
+    licence: "Apache-2.0",
+    files: &[cutlass_voice::catalog::MODEL, cutlass_voice::catalog::DICTIONARY, cutlass_voice::catalog::SPELLING],
+    gpu_files: &[],
+};
 
-/// Every model voice input knows, the default for each job first.
-pub const MODELS: &[VoiceModel] = &[SILERO_VAD, PARAKEET_V3, SMART_TURN_V3_2];
+// The revision each Hugging Face address is pinned to, for the test that checks every address names it.
+#[cfg(test)]
+const REVISIONS: [(&str, &str); 4] = [
+    (SILERO_FOLDER, SILERO_REV),
+    (PARAKEET_FOLDER, PARAKEET_REV),
+    (SMART_TURN_FOLDER, SMART_TURN_REV),
+    (cutlass_voice::catalog::FOLDER, "f3ff3571791e39611d31c381e3a41a3af07b4987"),
+];
+
+/// Every model voice knows, the default for each job first.
+pub const MODELS: &[VoiceModel] = &[SILERO_VAD, PARAKEET_V3, SMART_TURN_V3_2, KOKORO_82M];
 
 /// The model with `id`.
 pub fn model(id: &str) -> Option<&'static VoiceModel> {
@@ -190,6 +212,9 @@ pub struct Prefs {
     pub voice_activity: String,
     pub transcription: String,
     pub end_of_turn: String,
+    pub voice_output: String,
+    /// The voice replies are said in (one of Kokoro's, by id).
+    pub voice: String,
     /// Seconds of quiet after the end of a turn before the message is sent (1 to 3).
     pub wait_secs: u8,
 }
@@ -202,6 +227,8 @@ impl Default for Prefs {
             voice_activity: SILERO_VAD.id.into(),
             transcription: PARAKEET_V3.id.into(),
             end_of_turn: SMART_TURN_V3_2.id.into(),
+            voice_output: KOKORO_82M.id.into(),
+            voice: cutlass_voice::catalog::VOICES[0].id.into(),
             wait_secs: 2,
         }
     }
@@ -214,6 +241,7 @@ impl Prefs {
             Job::VoiceActivity => &self.voice_activity,
             Job::Transcription => &self.transcription,
             Job::EndOfTurn => &self.end_of_turn,
+            Job::VoiceOutput => &self.voice_output,
         };
         model(id).filter(|m| m.job == job).or_else(|| models_for(job).next()).expect("every job has a model")
     }
@@ -223,14 +251,22 @@ impl Prefs {
         self.voice_activity = self.picked(Job::VoiceActivity).id.into();
         self.transcription = self.picked(Job::Transcription).id.into();
         self.end_of_turn = self.picked(Job::EndOfTurn).id.into();
+        self.voice_output = self.picked(Job::VoiceOutput).id.into();
+        self.voice = cutlass_voice::catalog::voice(&self.voice).id.into();
         self.wait_secs = self.wait_secs.clamp(1, 3);
         self
     }
 
     /// The files these settings need on disk.
     pub fn files(&self) -> Vec<&'static ModelFile> {
-        Job::ALL
-            .iter()
+        let mut out = self.files_for(&Job::ALL);
+        out.push(&cutlass_voice::catalog::voice(&self.voice).file);
+        out
+    }
+
+    /// The files the picked models for `jobs` need.
+    fn files_for(&self, jobs: &[Job]) -> Vec<&'static ModelFile> {
+        jobs.iter()
             .flat_map(|j| {
                 let m = self.picked(*j);
                 if self.run_on == RunOn::Gpu && !m.gpu_files.is_empty() {
@@ -289,6 +325,18 @@ pub fn ready(models: &Path, prefs: &Prefs) -> bool {
     runtime::for_this_computer().is_some() && needed(models, prefs).is_empty()
 }
 
+/// Whether what listening needs is on disk: the three models that hear, and ONNX Runtime.
+pub fn hears(models: &Path, prefs: &Prefs) -> bool {
+    runtime::for_this_computer().is_some_and(|r| runtime::present(models, r))
+        && prefs.files_for(&Job::HEARING).iter().all(|f| present(models, f))
+}
+
+/// Whether what saying replies needs is on disk: the voice model and the picked voice.
+pub fn speaks(models: &Path, prefs: &Prefs) -> bool {
+    let voice = &cutlass_voice::catalog::voice(&prefs.voice).file;
+    prefs.files_for(&[Job::VoiceOutput]).into_iter().chain([voice]).all(|f| present(models, f))
+}
+
 /// Bytes voice input's files take in `models`, partial downloads included.
 pub fn bytes_on_disk(models: &Path) -> u64 {
     folders()
@@ -309,7 +357,10 @@ pub fn delete(models: &Path) -> Result<(), String> {
         return Err("The voice models are downloading; turn voice off first".into());
     }
     #[cfg(feature = "engine")]
-    listen::unload();
+    {
+        listen::unload();
+        speak::unload();
+    }
     for folder in folders() {
         let dir = models.join(folder);
         if dir.exists() {
@@ -505,8 +556,15 @@ pub fn status(models: &Path, prefs: &Prefs) -> Value {
         })
         .collect();
     let runtime_bytes = runtime::for_this_computer().map_or(0, |r| r.archive.bytes);
+    let voices: Vec<Value> = cutlass_voice::catalog::VOICES
+        .iter()
+        .map(|v| json!({"id": v.id, "name": format!("{} ({:?} {})", v.name, v.accent, v.kind.to_lowercase())}))
+        .collect();
     json!({
         "ready": ready(models, prefs),
+        "hears": hears(models, prefs),
+        "speaks": speaks(models, prefs),
+        "voices": voices,
         // This build has the microphone (the desktop app does, the command-line program's server doesn't).
         "listen": cfg!(feature = "engine"),
         "download_bytes": files.iter().map(|f| f.bytes).sum::<u64>() + runtime_bytes,
@@ -524,12 +582,17 @@ mod tests {
     fn every_file_is_pinned() {
         for f in all_files() {
             assert_eq!(f.sha256.len(), 64, "{}", f.file);
+            // Kokoro's dictionary and spelling network come from GitHub, each at a fixed commit.
+            if f.url.starts_with("https://raw.githubusercontent.com/") {
+                assert_eq!(f.folder, cutlass_voice::catalog::FOLDER);
+                continue;
+            }
             assert!(f.url.starts_with("https://huggingface.co/"), "{}", f.url);
             let rev = REVISIONS.iter().find(|(folder, _)| *folder == f.folder).expect("a revision for each folder").1;
             assert!(f.url.contains(&format!("/resolve/{rev}/")), "{} is at another revision", f.url);
             assert!(!f.file.contains('/'), "{} lands in the model's own folder", f.file);
         }
-        assert_eq!(REVISIONS.len(), 3);
+        assert_eq!(REVISIONS.len(), 4);
     }
 
     #[test]
@@ -542,9 +605,11 @@ mod tests {
         let gpu = Prefs { run_on: RunOn::Gpu, ..p }.files();
         assert!(gpu.iter().any(|f| f.file == "smart-turn-v3.2-gpu.onnx"));
         assert!(!gpu.iter().any(|f| f.file == "smart-turn-v3.2-cpu.onnx"));
-        // About 650 MB on the CPU.
+        // About 650 MB to listen on the CPU, and 320 MB more to speak.
+        let hearing: u64 = Prefs::default().files_for(&Job::HEARING).iter().map(|f| f.bytes).sum();
+        assert_eq!(human_bytes(hearing), "650 MB");
         let total: u64 = Prefs::default().files().iter().map(|f| f.bytes).sum();
-        assert_eq!(human_bytes(total), "650 MB");
+        assert_eq!(human_bytes(total), "969 MB");
         // Each set also fetches ONNX Runtime while its library isn't unpacked.
         let dir = tempfile::tempdir().unwrap();
         if let Some(r) = runtime::for_this_computer() {
@@ -582,7 +647,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = status(dir.path(), &Prefs::default());
         assert_eq!(s["ready"], false);
-        assert_eq!(s["jobs"].as_array().unwrap().len(), 3);
+        assert_eq!(s["jobs"].as_array().unwrap().len(), 4);
+        assert_eq!(s["jobs"][3]["picked"], KOKORO_82M.id);
+        assert_eq!(s["voices"][0]["id"], "af_heart");
+        assert_eq!(s["voices"][0]["name"], "Heart (American female)");
+        assert_eq!(s["hears"], false);
         assert_eq!(s["jobs"][1]["picked"], PARAKEET_V3.id);
         assert_eq!(s["jobs"][2]["job"], "end_of_turn");
     }

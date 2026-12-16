@@ -470,6 +470,9 @@ through_call!(
     voice_listen_start,
     voice_listen_stop,
     voice_listen_poll,
+    // Talking mode's replies said out loud, and stopping them.
+    voice_speak,
+    voice_hush,
 );
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
@@ -1028,7 +1031,9 @@ fn main() {
             voice_delete,
             voice_listen_start,
             voice_listen_stop,
-            voice_listen_poll
+            voice_listen_poll,
+            voice_speak,
+            voice_hush
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Leeway desktop app")

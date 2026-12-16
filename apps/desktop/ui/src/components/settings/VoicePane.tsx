@@ -1,6 +1,6 @@
 // Settings > Voice models: voice input on or off, its models' download (progress, then their size and, once voice is
-// off, Delete), where they run, how long talking mode waits after you stop before it sends, and which model does each
-// job. Every change is saved at once, like Settings > Plugins:
+// off, Delete), where they run, how long talking mode waits after you stop before it sends, which model does each
+// job, and the voice talking mode's replies are said in. Every change is saved at once, like Settings > Plugins:
 // on starts the download, off stops it and nothing is loaded. Labels and controls only.
 
 import { useCallback, useEffect, useState } from "react";
@@ -15,12 +15,13 @@ import { ask, saveSettings, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { Setting } from "./parts";
 
-const DEFAULT: VoicePrefs = { enabled: false, run_on: "cpu", voice_activity: "silero-vad-5", transcription: "parakeet-tdt-0.6b-v3", end_of_turn: "smart-turn-v3.2", wait_secs: 2 };
+const DEFAULT: VoicePrefs = { enabled: false, run_on: "cpu", voice_activity: "silero-vad-5", transcription: "parakeet-tdt-0.6b-v3", end_of_turn: "smart-turn-v3.2", voice_output: "kokoro-82m", voice: "af_heart", wait_secs: 2 };
 
 const JOBS: { job: VoiceJob; label: string }[] = [
   { job: "voice_activity", label: "Voice activity" },
   { job: "transcription", label: "Transcription" },
   { job: "end_of_turn", label: "End of turn" },
+  { job: "voice_output", label: "Voice output" },
 ];
 
 export function VoicePane() {
@@ -126,6 +127,16 @@ export function VoicePane() {
               </Setting>
             );
           })}
+          <Setting label="Voice">
+            <Select
+              label="Voice"
+              className="max-w-[360px]"
+              value={prefs.voice}
+              disabled={busy}
+              onChange={(v) => void save({ voice: v })}
+              options={(status?.voices || []).map((v) => ({ value: v.id, label: v.name }))}
+            />
+          </Setting>
         </>
       )}
     </div>

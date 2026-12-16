@@ -1,8 +1,11 @@
 // Settings > Voice models: voice input on or off, its models' download (progress, then their size and, once voice is
-// off, Delete), where they run, how long talking mode waits after you stop before it sends, which model does each
-// job, and the voice talking mode's replies are said in. Every change is saved at once, like Settings > Plugins:
-// on starts the download, off stops it and nothing is loaded. Labels and controls only.
+// off, Delete), where they run, how long talking mode waits after you stop before it sends, the transcription model,
+// and the voice talking mode's replies are said in, with a button that plays a sample of it. Voice activity, end of
+// turn and the voice output model each have one choice, so they are used without being shown. Every change is saved
+// at once, like Settings > Plugins: on starts the download, off stops it and nothing is loaded. Labels and controls
+// only.
 
+import { Play } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/misc";
@@ -10,19 +13,15 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { bytes } from "@/lib/format";
 import { invoke } from "@/lib/transport";
-import type { VoiceJob, VoicePrefs, VoiceStatus } from "@/lib/types";
+import type { VoicePrefs, VoiceStatus } from "@/lib/types";
 import { ask, saveSettings, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { Setting } from "./parts";
 
 const DEFAULT: VoicePrefs = { enabled: false, run_on: "cpu", voice_activity: "silero-vad-5", transcription: "parakeet-tdt-0.6b-v3", end_of_turn: "smart-turn-v3.2", voice_output: "kokoro-82m", voice: "af_heart", wait_secs: 2 };
 
-const JOBS: { job: VoiceJob; label: string }[] = [
-  { job: "voice_activity", label: "Voice activity" },
-  { job: "transcription", label: "Transcription" },
-  { job: "end_of_turn", label: "End of turn" },
-  { job: "voice_output", label: "Voice output" },
-];
+// What a voice says when it is previewed.
+const SAMPLE = "Hi, this is how I'll sound when I read your replies out loud.";
 
 export function VoicePane() {
   const saved = useApp((s) => s.info?.settings.voice);
@@ -70,6 +69,16 @@ export function VoicePane() {
     }
   };
 
+  // A sample in `voice`, stopping whatever was being said.
+  const preview = async (voice: string) => {
+    try {
+      await invoke("voice_hush");
+      await invoke("voice_speak", { id: `preview-${Date.now()}`, text: SAMPLE, done: true, voice });
+    } catch (e) {
+      toast(String(e), 8000);
+    }
+  };
+
   const retry = async () => {
     try {
       setStatus(await invoke<VoiceStatus>("voice_download"));
@@ -112,30 +121,30 @@ export function VoicePane() {
               options={[1, 2, 3].map((n) => ({ value: String(n), label: `${n} s` }))}
             />
           </Setting>
-          {JOBS.map(({ job, label }) => {
-            const row = status?.jobs.find((j) => j.job === job);
-            return (
-              <Setting key={job} label={label}>
-                <Select
-                  label={label}
-                  className="max-w-[360px]"
-                  value={prefs[job]}
-                  disabled={busy}
-                  onChange={(v) => void save({ [job]: v })}
-                  options={(row?.choices || []).map((c) => ({ value: c.id, label: c.name }))}
-                />
-              </Setting>
-            );
-          })}
-          <Setting label="Voice">
+          <Setting label="Transcription">
             <Select
-              label="Voice"
+              label="Transcription"
               className="max-w-[360px]"
-              value={prefs.voice}
+              value={prefs.transcription}
               disabled={busy}
-              onChange={(v) => void save({ voice: v })}
-              options={(status?.voices || []).map((v) => ({ value: v.id, label: v.name }))}
+              onChange={(v) => void save({ transcription: v })}
+              options={(status?.jobs.find((j) => j.job === "transcription")?.choices || []).map((c) => ({ value: c.id, label: c.name }))}
             />
+          </Setting>
+          <Setting label="Voice">
+            <div className="flex max-w-[400px] items-center gap-2">
+              <Select
+                label="Voice"
+                className="min-w-0 flex-1"
+                value={prefs.voice}
+                disabled={busy}
+                onChange={(v) => void save({ voice: v })}
+                options={(status?.voices || []).map((v) => ({ value: v.id, label: v.name }))}
+              />
+              <Button size="icon" aria-label="Play a sample" title="Play a sample" disabled={!status?.speaks} onClick={() => void preview(prefs.voice)}>
+                <Play />
+              </Button>
+            </div>
           </Setting>
         </>
       )}

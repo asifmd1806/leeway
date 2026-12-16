@@ -542,6 +542,11 @@ pub fn apply(models: &Path, prefs: &Prefs) -> Result<(), String> {
 
 // ---- For the window --------------------------------------------------------------------------------------------
 
+/// Whether `id` names one of the voices spoken replies can be said in.
+pub fn is_voice(id: &str) -> bool {
+    cutlass_voice::catalog::VOICES.iter().any(|v| v.id == id)
+}
+
 /// What Settings > Voice models shows: the choices for each job, whether the picked set is on disk, its size, what
 /// voice's files take on disk, and the download.
 pub fn status(models: &Path, prefs: &Prefs) -> Value {
@@ -653,6 +658,8 @@ mod tests {
         assert_eq!(s["jobs"][3]["picked"], KOKORO_82M.id);
         assert_eq!(s["voices"][0]["id"], "af_heart");
         assert_eq!(s["voices"][0]["name"], "Heart (American female)");
+        assert!(is_voice("af_bella"));
+        assert!(!is_voice("nobody"));
         assert_eq!(s["hears"], false);
         assert_eq!(s["jobs"][1]["picked"], PARAKEET_V3.id);
         assert_eq!(s["jobs"][2]["job"], "end_of_turn");

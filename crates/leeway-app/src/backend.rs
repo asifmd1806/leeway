@@ -628,6 +628,9 @@ pub struct Backend {
     terminals: crate::terminals::Terminals,
     /// The window's terminals that run on SSH hosts (see [`crate::terminals::HostTerms`]).
     host_terms: Arc<crate::terminals::HostTerms>,
+    /// Where the window's terminals on this computer run when they outlive the app (the desktop app, see
+    /// [`Backend::keep_terminals`]); unset, they run here and end with it.
+    keeper: std::sync::OnceLock<crate::keeper::Keeper>,
     /// The last walk of each folder (by its label) for the @ menu, so typing after @ doesn't walk a big repo on
     /// every key: when it was made and the files found.
     walks: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
@@ -872,6 +875,7 @@ impl Backend {
             bookmarks: Mutex::new(()),
             terminals: crate::terminals::Terminals::new(sink.clone()),
             host_terms: Arc::default(),
+            keeper: std::sync::OnceLock::new(),
             walks: Mutex::new(HashMap::new()),
             media: Default::default(),
             scheduler: std::sync::OnceLock::new(),
@@ -4169,7 +4173,21 @@ impl Backend {
         let utf8 = charset.is_none_or(|c| c.trim().eq_ignore_ascii_case("utf-8"));
         let shell = Shell { locale: utf8.then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
         let keep = crate::terminals::kept_bytes(scrollback.unwrap_or(10_000));
-        self.terminals.open(&place, &title, project, Size { cols, rows }, &shell, keep)
+        let size = Size { cols, rows };
+        if let Some(k) = self.keeper.get() {
+            match k.open(self.terminals.new_id(), &place, &title, project.clone(), size, &shell, keep) {
+                Ok(opened) => return opened,
+                // Without the keeper the terminal still opens, here; it ends when the app quits.
+                Err(e) => tracing::warn!("terminal keeper: {e}"),
+            }
+        }
+        self.terminals.open(&place, &title, project, size, &shell, keep)
+    }
+
+    /// Run the window's terminals on this computer in the terminal keeper (see [`crate::keeper`]), so they keep
+    /// running when the app quits and come back when it opens again. The desktop app does this once, at start.
+    pub fn keep_terminals(&self) {
+        let _ = self.keeper.set(crate::keeper::Keeper::standard(self.sink.clone()));
     }
 
     /// Type into a terminal; `charset` is the terminal's character set (Settings > Appearance > Terminal).
@@ -4177,12 +4195,18 @@ impl Backend {
         if let Some(r) = self.host_terminal_call(id, "terminal_write", json!({"data": data, "charset": charset})) {
             return r.map(drop);
         }
+        if let Some(r) = self.keeper.get().and_then(|k| k.write(id, data, charset)) {
+            return r;
+        }
         self.terminals.write(id, data, charset)
     }
 
     pub fn terminal_resize(&self, id: u64, cols: u16, rows: u16) -> Res<()> {
         if let Some(r) = self.host_terminal_call(id, "terminal_resize", json!({"cols": cols, "rows": rows})) {
             return r.map(drop);
+        }
+        if let Some(r) = self.keeper.get().and_then(|k| k.resize(id, Size { cols, rows })) {
+            return r;
         }
         self.terminals.resize(id, Size { cols, rows })
     }
@@ -4194,12 +4218,18 @@ impl Backend {
             self.host_terms.remove(id);
             return Ok(());
         }
+        if let Some(r) = self.keeper.get().and_then(|k| k.close(id)) {
+            return r;
+        }
         self.terminals.close(id)
     }
 
-    /// This computer's terminals and those of connected hosts, oldest first.
+    /// This computer's terminals (the app's own and the keeper's) and those of connected hosts, oldest first.
     pub fn terminal_list(&self) -> Res<Vec<TerminalInfo>> {
         let mut list = self.terminals.list()?;
+        if let Some(k) = self.keeper.get() {
+            list.extend(k.list(&|| self.terminals.new_id()));
+        }
         list.extend(self.host_terminals());
         list.sort_by_key(|t| t.id);
         Ok(list)
@@ -4208,6 +4238,9 @@ impl Backend {
     pub fn terminal_buffer(&self, id: u64) -> Res<Buffer> {
         if let Some(r) = self.host_terminal_call(id, "terminal_buffer", json!({})) {
             return serde_json::from_value(r?).map_err(err);
+        }
+        if let Some(r) = self.keeper.get().and_then(|k| k.buffer(id)) {
+            return r;
         }
         self.terminals.buffer(id)
     }
@@ -4552,13 +4585,21 @@ impl Backend {
                 }
             }
             // Talking mode: say the reply `id`, whose text so far is `text` (all of it once `done`); and stop saying.
+            // Settings > Voice models previews a voice by passing it as `voice`.
             "voice_speak" => {
                 #[cfg(feature = "voice")]
                 {
                     let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
                     let text = args.get("text").and_then(Value::as_str).unwrap_or_default();
                     let done = args.get("done").and_then(Value::as_bool).unwrap_or(false);
-                    leeway_voice::speak::say(&voice_models(), &DesktopSettings::load(&home()).voice, id, text, done)?;
+                    let mut prefs = DesktopSettings::load(&home()).voice;
+                    if let Some(voice) = args.get("voice").and_then(Value::as_str) {
+                        if !leeway_voice::is_voice(voice) {
+                            return Err(format!("No voice named {voice}"));
+                        }
+                        prefs.voice = voice.to_string();
+                    }
+                    leeway_voice::speak::say(&voice_models(), &prefs, id, text, done)?;
                     out(Value::Null)
                 }
                 #[cfg(not(feature = "voice"))]

@@ -838,6 +838,9 @@ fn main() {
     leeway_core::sandbox::sb::net::relay_if_asked();
     // `ssh` runs this program to ask for a host's password (see leeway_app::secrets): answer and exit.
     leeway_app::secrets::askpass_if_asked();
+    // Started as the terminal keeper, which runs the window's terminals so they outlive the app (see
+    // leeway_app::keeper): serve and exit.
+    leeway_app::keeper::run_if_asked();
     // What the app runs into (servers that didn't start, crashes) goes to ~/.leeway/logs, since there's no terminal;
     // started with --debug, debug lines go there too.
     let debug = std::env::args().skip(1).any(|a| a == "--debug");
@@ -859,6 +862,8 @@ fn main() {
     // Scheduled sessions run while the app is open (and, with `leeway scheduler install`, while it is closed).
     backend.start_scheduler("app");
     backend.start_hosts();
+    // Terminals on this computer keep running after the app quits, and come back when it opens again.
+    backend.keep_terminals();
     // Leeway's own Chrome downloads after install and stays up to date (see leeway_browser::install).
     backend.start_browser();
     tauri::Builder::default()

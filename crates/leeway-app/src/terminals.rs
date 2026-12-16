@@ -13,6 +13,9 @@
 //! * `{"kind": "terminals_reload"}`: a host's terminals may have changed while its connection was down (see
 //!   [`HostTerms`]): the window lists them again and refills each from its buffer.
 //!
+//! In the desktop app, terminals on this computer run in the terminal keeper instead (see [`crate::keeper`]), so they
+//! keep running when the app quits.
+//!
 //! A project kept on an SSH host opens its terminals in Leeway's daemon there, not over `ssh` from here, so they keep
 //! running when this computer goes away. The window knows them by ids from the same count as this computer's;
 //! [`HostTerms`] keeps which host terminal each one is.

@@ -61,6 +61,47 @@ functions with their own unit tests.
 When you add a setting, flag or command, update [Configuration](configuration.md) or the
 [CLI reference](cli.md) in the same change.
 
+## Before opening a pull request
+
+Run the release build's checks on your machine before you open a pull request:
+
+```sh
+scripts/pr-check.sh             # what this branch changes, compared with origin/main
+scripts/pr-check.sh --full      # everything, as the release does
+scripts/pr-check.sh --base REF  # compare with REF instead
+scripts/pr-check.sh --strict    # also fail when a check the change needs can't run on this machine
+```
+
+It looks at what the branch changes, committed or not, and runs each check only when the change can affect it.
+`scripts/pr_scope.py` decides and prints its answer first; a change to the root `Cargo.toml`, `Cargo.lock`, the
+workflows or the check itself runs everything, and a change only to `docs/` or the README runs nothing.
+
+| Check | Runs | When |
+|-------|------|------|
+| Front end | `npm ci`, `npm run build` (type check and bundle), `npm test` in `apps/desktop/ui` | the front end changed (the build also runs for any Rust change, since the app embeds it) |
+| `Cargo.lock` | `cargo metadata --locked`, as the release's `--locked` builds need | any Rust changed |
+| Rust tests | `cargo test` on each changed package and every package that uses it | any Rust changed |
+| Desktop app tests | `cargo test -p leeway-desktop` | the app is affected |
+| macOS | `cargo check` of the app and the `leeway` program for the Mac's other processor | any Rust changed, on a Mac |
+| Windows | `cargo check` of the app and the `leeway` program for `x86_64-pc-windows-gnu` | any Rust changed, off Windows |
+| Linux command-line program | the release's static builds, `cargo zigbuild` for x86_64 and arm64 musl | a manifest, build script or `Cargo.lock` changed; off Linux, any Rust change |
+| Linux installers | `tauri build --debug --bundles deb,appimage` | the app's packaging (`tauri*.json`, icons, capabilities, `Info.plist`) or dependencies changed, on Linux |
+
+A check that needs something this machine doesn't have is listed under "not run" in the summary at the end, with
+what it needs. To run them all, install once:
+
+```sh
+rustup target add x86_64-pc-windows-gnu x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+cargo install cargo-zigbuild --locked
+python3 -m pip install ziglang       # or zig from your package manager
+brew install mingw-w64               # macOS; sudo apt-get install gcc-mingw-w64-x86-64 on Ubuntu
+rustup target add x86_64-apple-darwin  # on an Apple silicon Mac (aarch64-apple-darwin on an Intel one)
+```
+
+On Linux the desktop app's tests and installers also need the system packages in
+[Desktop and web apps](desktop.md). A Mac runs every check except the Linux desktop app and its installers; Linux
+runs every check except macOS.
+
 ## Builds and releases
 
 `.github/workflows/desktop-release.yml` builds the desktop app and publishes a GitHub Release with the installers.

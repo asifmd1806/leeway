@@ -10,6 +10,12 @@ use leeway_core::testing::{call, reply, ScriptedProvider};
 use leeway_core::{Agent, Config};
 use serde_json::json;
 
+/// Whether the bash tool is offered with `outside_sandbox`, the way to ask to leave the sandbox.
+fn can_ask_to_leave(a: &Agent) -> bool {
+    let bash = a.tool_specs().into_iter().find(|t| t.name == "bash").expect("bash is offered");
+    bash.parameters["properties"].get("outside_sandbox").is_some()
+}
+
 fn notes(req: &[Item]) -> Vec<String> {
     req.iter()
         .filter_map(|i| match i {
@@ -52,6 +58,7 @@ fn turning_the_sandbox_off_mid_chat_reaches_the_chat() {
     let first = p.requests()[0][0].text();
     assert!(first.contains("\nsandbox: Commands run in a sandbox"), "{first}");
     assert!(notes(&p.requests()[0]).is_empty());
+    assert!(can_ask_to_leave(&a));
 
     // Turned off in Settings while the chat is open: the model hears it before its next call, and the command runs
     // without the sandbox.
@@ -61,6 +68,9 @@ fn turning_the_sandbox_off_mid_chat_reaches_the_chat() {
     let n = notes(&reqs[1]);
     assert_eq!(n.len(), 1, "{n:?}");
     assert!(n[0].contains("no longer run in a sandbox") && n[0].contains("\nsandbox: off."), "{}", n[0]);
+    assert!(n[0].contains("don't ask the person about the sandbox"), "{}", n[0]);
+    // With nothing to leave, there is nothing to ask about.
+    assert!(!can_ask_to_leave(&a));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "b\n", "the command ran outside the sandbox");
     // Said once, not before every call.
     assert_eq!(notes(&reqs[2]).len(), 1);
@@ -73,4 +83,9 @@ fn turning_the_sandbox_off_mid_chat_reaches_the_chat() {
     let n = notes(&p.requests()[4]);
     assert_eq!(n.len(), 2, "{n:?}");
     assert!(n[1].contains("\nsandbox: Commands run in a sandbox (") && n[1].contains("the network is off"), "{}", n[1]);
+    assert!(can_ask_to_leave(&a));
+
+    // On, but set so commands never leave it: no way to ask either.
+    set(json!({"enabled": true, "preset": "read-only", "escape": "never"}));
+    assert!(!can_ask_to_leave(&a));
 }

@@ -72,7 +72,9 @@ bubblewrap`, `dnf install bubblewrap`, `pacman -S bubblewrap`). Windows has none
   session's journal records a `sandbox_blocked` event.
 - **Leaving it.** The model can ask to run one command outside the sandbox (`outside_sandbox: true`). You are asked
   every time, in any permission mode but Approve all, which never lets a command out; with nobody to ask (the CLI,
-  scheduled runs) the command is refused. Set "Leaving the sandbox" to Never to refuse every such request.
+  scheduled runs) the command is refused. Set "Leaving the sandbox" to Never to refuse every such request. With the
+  sandbox off, or set to Never, the model isn't offered `outside_sandbox` at all, so it just runs commands under your
+  permission mode and never asks about the sandbox; turning it off mid-chat tells the chat the same.
 - **When it can't start.** With the sandbox on but nothing here to enforce it, the app asks once per session whether
   to run commands without it; Approve all, the CLI and scheduled runs refuse them. "If it can't start" set to Don't run
   commands refuses them everywhere.

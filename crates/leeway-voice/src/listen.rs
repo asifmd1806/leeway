@@ -4,22 +4,26 @@
 //! goes through Silero in 32 ms windows. Speech starts an utterance (with the 300 ms before it, so the first word
 //! isn't clipped); while it goes on, Parakeet writes it down again about every half second, so the words show as they
 //! are said. A pause of 0.8 s, or 30 s of speech, ends the utterance: its words are kept and the next one starts
-//! clean, so each run of Parakeet stays short. Silence is never transcribed. [`stop`] closes the microphone and
-//! writes down what is left; [`poll`] says what has been heard so far.
+//! clean, so each run of Parakeet stays short. Silence is never transcribed, and neither is an utterance with less
+//! than a fifth of a second of speech in it (a cough, a knock, a click). What is written down loses its filler sounds
+//! (um, uh, hmm), and an utterance with no word left counts as unheard ([`crate::words::tidy`]). [`stop`] closes the
+//! microphone and writes down what is left; [`poll`] says what has been heard so far.
 //!
 //! In talking mode (`start` with `talk`) the words also come in turns. A turn is everything said from its first word
 //! until the speaker is done, pauses and all. After 200 ms of quiet,
 //! Smart Turn hears the last 8 s of it and says whether the speaker sounds finished. If so, and the quiet lasts the
 //! wait from settings (2 s unless changed), the turn's words move to `sent` for the window to send like Enter; a word
 //! inside the wait carries the same turn on. If Smart Turn hears an unfinished thought, the turn waits for more words,
-//! but 3 s of quiet ends it anyway. Stopping the microphone ends no turn: its words stay for the message box. Dictation
-//! (without `talk`) has no turns and never sends: everything heard stays for the message box.
+//! but 3 s of quiet ends it anyway. A turn in which no word was heard is never sent. Stopping the microphone ends no
+//! turn: its words stay for the message box. Dictation (without `talk`) has no turns and never sends: everything
+//! heard stays for the message box.
 //!
 //! While a reply is being said out loud ([`crate::speak`]), talking mode takes what the speaker played out of what the
 //! microphone hears (echo cancelling), so the person can talk over it. Speech that lasts a quarter of a second while
 //! the reply plays stops the reply, and is heard like any other from its first word. The canceller needs about two
 //! seconds of the first reply to learn the room; until then nothing said over a reply counts. Starting to speak while
-//! a reply is still being made stops it too. Dictation hears the microphone as silence while a reply plays instead.
+//! a reply is still being made stops it too, once it has gone on long enough to be speech and not a noise. Dictation
+//! hears the microphone as silence while a reply plays instead.
 //!
 //! The models load on the first [`start`] and are dropped when voice is turned off or ten minutes after the last
 //! listen. With `LEEWAY_VOICE_TEST_AUDIO` set to a file of raw 16 kHz mono f32 samples, that file is played in real
@@ -44,6 +48,9 @@ const SPEECH: f32 = 0.5;
 const PAUSE: f32 = 0.35;
 /// Sound kept from before speech starts.
 const LEAD_IN: usize = RATE * 3 / 10;
+/// Speech an utterance needs before it is written down: less is a noise (a click, a knock, a breath), and Parakeet
+/// would make a word up for it.
+const MIN_SPEECH: usize = RATE / 5;
 /// A pause this long ends an utterance.
 const END_PAUSE: Duration = Duration::from_millis(800);
 /// The longest utterance Parakeet is given at once.
@@ -317,6 +324,8 @@ fn hear(
     let mut lead: VecDeque<f32> = VecDeque::with_capacity(OVER_LEAD_IN + WINDOW);
     let mut utterance: Vec<f32> = vec![];
     let mut speaking = false;
+    // How much of the utterance in progress Silero heard as speech.
+    let mut voiced = 0usize;
     let mut quiet = Duration::ZERO;
     let mut written_at = 0usize;
     let mut last_write = Instant::now();
@@ -333,8 +342,9 @@ fn hear(
     let mut over = 0usize;
     let mut maybe = 0usize;
 
-    let finish = |engine: &mut Engine, utterance: &mut Vec<f32>| -> Result<(), String> {
-        let text = engine.asr.text(utterance)?;
+    // An utterance with too little speech in it is a noise, and isn't written down.
+    let finish = |engine: &mut Engine, utterance: &mut Vec<f32>, voiced: usize| -> Result<(), String> {
+        let text = if voiced >= MIN_SPEECH { crate::words::tidy(&engine.asr.text(utterance)?) } else { String::new() };
         utterance.clear();
         set(&|l| {
             l.partial.clear();
@@ -369,12 +379,15 @@ fn hear(
             // While a reply plays, only the person going on over it counts as speech; then the reply stops, and what
             // they said from the start is heard. Until the echo canceller has learnt the room, nothing counts.
             let mut keep = LEAD_IN;
+            // Heard going on over a reply: that much speech is already in the lead-in.
+            let mut already = 0;
             if !speaking && crate::speak::playing() {
                 maybe = if p >= PAUSE { maybe + WINDOW } else { 0 };
                 over = if p >= OVER_SPEECH && ear.learnt() { over + WINDOW } else { 0 };
                 if over >= OVER_LASTS {
                     crate::speak::hush();
                     keep = LEAD_IN + maybe;
+                    already = over;
                     over = 0;
                     maybe = 0;
                 } else {
@@ -392,10 +405,7 @@ fn hear(
                 }
                 if p >= SPEECH {
                     speaking = true;
-                    // Speaking again stops a reply about to be said.
-                    if wait.is_some() && crate::speak::speaking() {
-                        crate::speak::hush();
-                    }
+                    voiced = already.max(WINDOW);
                     quiet = Duration::ZERO;
                     utterance = lead.drain(..).collect();
                     written_at = 0;
@@ -413,13 +423,20 @@ fn hear(
                 }
             } else {
                 utterance.extend_from_slice(window);
+                if p >= SPEECH {
+                    voiced += WINDOW;
+                    // Speaking again stops a reply about to be said, once it is clearly speech and not a noise.
+                    if voiced >= MIN_SPEECH && voiced < MIN_SPEECH + WINDOW && wait.is_some() && crate::speak::speaking() {
+                        crate::speak::hush();
+                    }
+                }
                 if in_turn {
                     turn.extend_from_slice(window);
                     keep_recording(&mut recording, window);
                 }
                 quiet = if p < PAUSE { quiet + window_time } else { Duration::ZERO };
                 if quiet >= END_PAUSE || utterance.len() >= LONGEST {
-                    finish(engine, &mut utterance)?;
+                    finish(engine, &mut utterance, voiced)?;
                     speaking = false;
                     engine.vad.reset();
                 }
@@ -445,7 +462,7 @@ fn hear(
             };
             if over {
                 if speaking {
-                    finish(engine, &mut utterance)?;
+                    finish(engine, &mut utterance, voiced)?;
                     speaking = false;
                     engine.vad.reset();
                 }
@@ -474,13 +491,13 @@ fn hear(
         }
         // The words so far, again, when there is more to hear and the last writing isn't still fresh.
         let since = last_write.elapsed();
-        if speaking && !ended && utterance.len() > written_at + RATE / 4 && since >= LIVE_EVERY {
+        if speaking && !ended && voiced >= MIN_SPEECH && utterance.len() > written_at + RATE / 4 && since >= LIVE_EVERY {
             let started = Instant::now();
-            let text = engine.asr.text(&utterance)?;
+            let text = crate::words::tidy(&engine.asr.text(&utterance)?);
             written_at = utterance.len();
             // A long utterance takes longer to write down; wait at least as long before the next try.
             last_write = Instant::now() + started.elapsed().saturating_sub(LIVE_EVERY);
-            // A cut mid-word can come back empty; the last words stay up until there are new ones.
+            // A cut mid-word (or a filler alone) can come back empty; the last words stay up until there are new ones.
             if !text.is_empty() {
                 set(&|l| l.partial = text.clone());
             }
@@ -488,7 +505,7 @@ fn hear(
     }
     if speaking {
         utterance.extend_from_slice(&pending);
-        finish(engine, &mut utterance)?;
+        finish(engine, &mut utterance, voiced)?;
     }
     Ok(())
 }

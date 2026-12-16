@@ -4474,6 +4474,37 @@ impl Backend {
                 leeway_voice::delete(&voice_models())?;
                 out(leeway_voice::status(&voice_models(), &prefs))
             }
+            // The microphone, in the message box: start, stop, and what has been heard so far.
+            "voice_listen_start" => {
+                #[cfg(feature = "voice")]
+                {
+                    out(leeway_voice::listen::start(&voice_models(), &DesktopSettings::load(&home()).voice)?)
+                }
+                #[cfg(not(feature = "voice"))]
+                {
+                    Err("Voice input runs in the desktop app".into())
+                }
+            }
+            "voice_listen_stop" => {
+                #[cfg(feature = "voice")]
+                {
+                    out(leeway_voice::listen::stop())
+                }
+                #[cfg(not(feature = "voice"))]
+                {
+                    out(serde_json::json!({"listening": false}))
+                }
+            }
+            "voice_listen_poll" => {
+                #[cfg(feature = "voice")]
+                {
+                    out(leeway_voice::listen::poll())
+                }
+                #[cfg(not(feature = "voice"))]
+                {
+                    out(serde_json::json!({"listening": false}))
+                }
+            }
             "use_key_store" => {
                 #[derive(Deserialize)]
                 struct Use {

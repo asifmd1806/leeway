@@ -466,6 +466,10 @@ through_call!(
     voice_status,
     voice_download,
     voice_delete,
+    // The microphone in the message box: start, stop, and the words heard so far.
+    voice_listen_start,
+    voice_listen_stop,
+    voice_listen_poll,
 );
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
@@ -1021,7 +1025,10 @@ fn main() {
             notifications_due,
             voice_status,
             voice_download,
-            voice_delete
+            voice_delete,
+            voice_listen_start,
+            voice_listen_stop,
+            voice_listen_poll
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Leeway desktop app")

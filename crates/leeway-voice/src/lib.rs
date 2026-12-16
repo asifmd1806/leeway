@@ -6,8 +6,9 @@
 //! a stop, and is kept only once its SHA-256 matches (see [`cutlass_download::fetch_model`]). They live in Leeway's
 //! model folder (`~/.leeway/models/<owner>--<name>/`), next to the tool search model and Studio's models.
 //!
-//! Nothing downloads until Settings > Voice models turns voice on, and nothing here loads a model: the engine that
-//! runs them comes with the microphone.
+//! The download also fetches ONNX Runtime, the library the models run on ([`runtime`]). Nothing downloads until
+//! Settings > Voice models turns voice on, and nothing loads until the microphone is first used ([`listen`], with the
+//! `engine` feature).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +17,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use cutlass_download::{fetch_model, ModelFile};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+pub mod runtime;
+#[cfg(feature = "engine")]
+mod engine;
+#[cfg(feature = "engine")]
+pub mod listen;
 
 // ---- The models ------------------------------------------------------------------------------------------------
 
@@ -255,11 +262,32 @@ fn all_files() -> Vec<&'static ModelFile> {
     out
 }
 
+/// Voice input's folders in the model folder: one per model, and ONNX Runtime's.
+fn folders() -> Vec<&'static str> {
+    let mut out: Vec<&str> = all_files().iter().map(|f| f.folder).collect();
+    out.dedup();
+    out.push(runtime::FOLDER);
+    out
+}
+
+/// What `prefs` still needs to download into `models`: the picked models' missing files, and ONNX Runtime's archive
+/// while its library isn't unpacked.
+pub fn needed(models: &Path, prefs: &Prefs) -> Vec<&'static ModelFile> {
+    let mut out: Vec<&'static ModelFile> = prefs.files().into_iter().filter(|f| !present(models, f)).collect();
+    if let Some(r) = runtime::for_this_computer().filter(|r| !runtime::present(models, r)) {
+        out.push(&r.archive);
+    }
+    out
+}
+
+/// Whether everything `prefs` needs is on disk.
+pub fn ready(models: &Path, prefs: &Prefs) -> bool {
+    runtime::for_this_computer().is_some() && needed(models, prefs).is_empty()
+}
+
 /// Bytes voice input's files take in `models`, partial downloads included.
 pub fn bytes_on_disk(models: &Path) -> u64 {
-    let mut folders: Vec<&str> = all_files().iter().map(|f| f.folder).collect();
-    folders.dedup();
-    folders
+    folders()
         .iter()
         .filter_map(|f| std::fs::read_dir(models.join(f)).ok())
         .flatten()
@@ -276,9 +304,9 @@ pub fn delete(models: &Path) -> Result<(), String> {
     if state().running {
         return Err("The voice models are downloading; turn voice off first".into());
     }
-    let mut folders: Vec<&str> = all_files().iter().map(|f| f.folder).collect();
-    folders.dedup();
-    for folder in folders {
+    #[cfg(feature = "engine")]
+    listen::unload();
+    for folder in folders() {
         let dir = models.join(folder);
         if dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|e| format!("Couldn't delete {}: {e}", dir.display()))?;
@@ -365,8 +393,11 @@ pub fn start(models: &Path, prefs: &Prefs) -> Result<(), String> {
 }
 
 fn begin(models: &Path, prefs: &Prefs) -> Result<(), String> {
-    let files = prefs.files();
-    if files.iter().all(|f| present(models, f)) {
+    if runtime::for_this_computer().is_none() {
+        return Err("Voice input doesn't run on this kind of computer".into());
+    }
+    let files = needed(models, prefs);
+    if files.is_empty() {
         return Ok(());
     }
     if state().running {
@@ -412,6 +443,12 @@ fn begin(models: &Path, prefs: &Prefs) -> Result<(), String> {
                     }
                     break;
                 }
+                if file.folder == runtime::FOLDER {
+                    if let Err(e) = runtime::for_this_computer().map_or(Ok(()), |r| runtime::unpack(&models, r)) {
+                        error = Some(e);
+                        break;
+                    }
+                }
                 done += file.bytes;
             }
             set(&|d| {
@@ -433,8 +470,11 @@ pub fn cancel() {
     }
 }
 
-/// Settings were saved: download what voice needs when it is on, and stop a download when it is off.
+/// Settings were saved: download what voice needs when it is on; when it is off, stop a download and let go of the
+/// microphone and the models.
 pub fn apply(models: &Path, prefs: &Prefs) -> Result<(), String> {
+    #[cfg(feature = "engine")]
+    listen::settings_changed(prefs);
     if prefs.enabled {
         start(models, prefs)
     } else {
@@ -460,9 +500,12 @@ pub fn status(models: &Path, prefs: &Prefs) -> Value {
             })
         })
         .collect();
+    let runtime_bytes = runtime::for_this_computer().map_or(0, |r| r.archive.bytes);
     json!({
-        "ready": files.iter().all(|f| present(models, f)),
-        "download_bytes": files.iter().map(|f| f.bytes).sum::<u64>(),
+        "ready": ready(models, prefs),
+        // This build has the microphone (the desktop app does, the command-line program's server doesn't).
+        "listen": cfg!(feature = "engine"),
+        "download_bytes": files.iter().map(|f| f.bytes).sum::<u64>() + runtime_bytes,
         "on_disk_bytes": bytes_on_disk(models),
         "jobs": jobs,
         "download": {"running": d.running, "fraction": d.fraction, "error": d.error},
@@ -498,6 +541,13 @@ mod tests {
         // About 650 MB on the CPU.
         let total: u64 = Prefs::default().files().iter().map(|f| f.bytes).sum();
         assert_eq!(human_bytes(total), "650 MB");
+        // Each set also fetches ONNX Runtime while its library isn't unpacked.
+        let dir = tempfile::tempdir().unwrap();
+        if let Some(r) = runtime::for_this_computer() {
+            let n = needed(dir.path(), &Prefs::default());
+            assert_eq!(n.len(), Prefs::default().files().len() + 1);
+            assert_eq!(n.last().unwrap().file, r.archive.file);
+        }
     }
 
     #[test]

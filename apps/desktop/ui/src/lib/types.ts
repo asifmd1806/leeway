@@ -238,6 +238,15 @@ export interface VoiceStatus {
   on_disk_bytes: number;
   jobs: { job: VoiceJob; picked: string; choices: { id: string; name: string; licence: string }[] }[];
   download: { running: boolean; fraction: number; error: string | null };
+  listen: boolean; // this build has the microphone (the desktop app)
+}
+// What the microphone has heard so far: `id` counts listens, `text` is every word heard in this one.
+export interface VoiceHeard {
+  id: number;
+  listening: boolean;
+  loading: boolean;
+  text: string;
+  error: string | null;
 }
 
 // Settings > Notifications: how bots' notifications are grouped and limited, and each bot's own setting.

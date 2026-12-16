@@ -190,6 +190,8 @@ pub struct Prefs {
     pub voice_activity: String,
     pub transcription: String,
     pub end_of_turn: String,
+    /// Seconds of quiet after the end of a turn before the message is sent (1 to 3).
+    pub wait_secs: u8,
 }
 
 impl Default for Prefs {
@@ -200,6 +202,7 @@ impl Default for Prefs {
             voice_activity: SILERO_VAD.id.into(),
             transcription: PARAKEET_V3.id.into(),
             end_of_turn: SMART_TURN_V3_2.id.into(),
+            wait_secs: 2,
         }
     }
 }
@@ -220,6 +223,7 @@ impl Prefs {
         self.voice_activity = self.picked(Job::VoiceActivity).id.into();
         self.transcription = self.picked(Job::Transcription).id.into();
         self.end_of_turn = self.picked(Job::EndOfTurn).id.into();
+        self.wait_secs = self.wait_secs.clamp(1, 3);
         self
     }
 

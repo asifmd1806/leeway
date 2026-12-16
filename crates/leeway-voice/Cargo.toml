@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 # The engine: the microphone (cpal) and the models run on ONNX Runtime (ort, loaded from the downloaded library).
 # The desktop app turns it on; the command-line program leaves it off, so its static build needs no sound library.
-engine = ["dep:ort", "dep:cpal"]
+engine = ["dep:ort", "dep:cpal", "dep:rustfft"]
 
 [dependencies]
 serde.workspace = true
@@ -24,6 +24,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # ONNX Runtime 1.23, loaded at run time from the library the download unpacked (1.23 is the last with Intel Macs).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "coreml", "api-23"], optional = true }
 cpal = { version = "0.18", optional = true }
+# The sound features Smart Turn hears the end of a turn from (Whisper's log-mel spectrogram).
+rustfft = { version = "6", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

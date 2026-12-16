@@ -12,7 +12,8 @@ import { interrupt, openSettings, pickModel, send, setDraft, setPermission, take
 import { Mic } from "./Mic";
 import { SuggestList, useSuggest, type Suggest } from "./Suggest";
 
-// The message box: one bar with the plus menu, the message, the microphone (Mic.tsx, once voice is set up) and Send
+// The message box: one bar with the plus menu, the message, dictation and talking mode (Mic.tsx, once voice is set up)
+// and Send
 // (or Stop while a turn runs). Enter sends,
 // Shift+Enter starts a new line, Ctrl/Cmd+Enter always sends, Tab takes a suggested message. The message is Markdown
 // typed as plain text (lib/mdinput.ts): its markers are drawn lighter under the see-through textarea, Enter carries a
@@ -129,7 +130,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
               }}
             />
           </div>
-          <Mic draft={draft} put={put} off={off} />
+          <Mic draft={draft} put={put} send={go} busy={busy} off={off} />
           {busy ? (
             <Tip label="Stop this turn">
               <Button size="round" aria-label="Stop" onClick={() => (side ? side.stop() : void interrupt())}>

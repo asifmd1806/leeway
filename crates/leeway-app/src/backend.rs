@@ -4508,13 +4508,21 @@ impl Backend {
                 }
             }
             // Talking mode: say the reply `id`, whose text so far is `text` (all of it once `done`); and stop saying.
+            // Settings > Voice models previews a voice by passing it as `voice`.
             "voice_speak" => {
                 #[cfg(feature = "voice")]
                 {
                     let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
                     let text = args.get("text").and_then(Value::as_str).unwrap_or_default();
                     let done = args.get("done").and_then(Value::as_bool).unwrap_or(false);
-                    leeway_voice::speak::say(&voice_models(), &DesktopSettings::load(&home()).voice, id, text, done)?;
+                    let mut prefs = DesktopSettings::load(&home()).voice;
+                    if let Some(voice) = args.get("voice").and_then(Value::as_str) {
+                        if !leeway_voice::is_voice(voice) {
+                            return Err(format!("No voice named {voice}"));
+                        }
+                        prefs.voice = voice.to_string();
+                    }
+                    leeway_voice::speak::say(&voice_models(), &prefs, id, text, done)?;
                     out(Value::Null)
                 }
                 #[cfg(not(feature = "voice"))]

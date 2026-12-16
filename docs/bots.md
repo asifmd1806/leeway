@@ -40,6 +40,10 @@ background and report back. In a bot these threads are called **tasks**. The cha
 runs included; picking one opens it in the side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the
 older part into a summary, so it stays one conversation.
 
+Opening a bot's chat opens its side panel too, with no tab in front and the bot's views listed first: **Memory**
+(its memory folder, with Edit), **Artifacts** (what its chat, tasks and routine runs kept) and **Routines**, then
+Files, Terminal and Browser.
+
 Every session of a bot, its chat and its threads, is told who the bot is, in a few lines added to its system prompt:
 
 - its name and its purpose, in your words;

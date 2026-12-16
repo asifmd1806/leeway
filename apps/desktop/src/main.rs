@@ -135,6 +135,13 @@ fn list_projects(backend: State<'_, Backend>) -> Res<Vec<ProjectRow>> {
     backend.list_projects()
 }
 
+/// The project already in a folder a new project is about to use (see [`Backend::project_at`]; off the main thread: a
+/// host's projects are asked over SSH).
+#[tauri::command(rename_all = "snake_case")]
+async fn project_at(backend: State<'_, Backend>, workdir: leeway_core::project::Folder) -> Res<Value> {
+    backend.project_at(workdir)
+}
+
 #[tauri::command(rename_all = "snake_case")]
 fn create_project(
     backend: State<'_, Backend>,
@@ -911,6 +918,7 @@ fn main() {
             running_sessions,
             mark_seen,
             list_projects,
+            project_at,
             create_project,
             update_project,
             remove_project,

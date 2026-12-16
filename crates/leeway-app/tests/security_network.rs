@@ -85,7 +85,9 @@ fn a_security_project_reaches_only_its_in_scope_targets() {
     let sec = |action: &str, args: Value| b.call("security", json!({"action": action, "args": args}));
 
     call("install_workbench", json!({"name": "security"})).unwrap();
-    let plain = call("create_project", json!({"name": "Plain", "workdir": {"kind": "local", "path": work}})).unwrap();
+    // A folder has one project: Plain has its own.
+    std::fs::create_dir_all(work.join("plain")).unwrap();
+    let plain = call("create_project", json!({"name": "Plain", "workdir": {"kind": "local", "path": work.join("plain")}})).unwrap();
     let p = call("create_project", json!({"name": "Northwind", "workdir": {"kind": "local", "path": work}, "workbench": "security"})).unwrap();
     let project = p["id"].as_str().unwrap().to_string();
 

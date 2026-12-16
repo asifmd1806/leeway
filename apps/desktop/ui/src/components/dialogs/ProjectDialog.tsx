@@ -65,6 +65,10 @@ export function hostState(s: HostStatus | undefined) {
   return "Not connected";
 }
 
+// The project a folder already has: this computer's own, or one only the SSH host has (its name, description and
+// workbench).
+type Taken = { here?: Project; there?: { name: string; description?: string; workbench?: string | null } };
+
 // A new project's steps, and the fields each one checks before the next.
 const STEPS = ["Project", "Location", "Details"] as const;
 const STEP_FIELDS: (keyof Form)[][] = [["name", "description"], ["computer", "workdir", "sources"], ["workbench", "section"]];
@@ -163,15 +167,22 @@ function ProjectForm({
   });
   const { register, handleSubmit, control, setValue, getValues, formState } = form;
   const [error, setError] = useState<string | null>(null);
+  // The project already in the chosen working folder: this computer's, or one only its host has.
+  const [taken, setTaken] = useState<Taken | null>(null);
+  const [where, folder] = [form.watch("computer"), form.watch("workdir")];
+  useEffect(() => setTaken(null), [where, folder]);
   const firstError = formState.errors.name?.message || formState.errors.workdir?.message;
   const shows = (n: number) => step === null || step === n;
+
+  const workdirOf = (f: Pick<Form, "computer" | "workdir">) =>
+    f.computer ? { kind: "ssh", host: f.computer, path: f.workdir.trim() } : { kind: "local", path: f.workdir.trim() };
 
   const save = handleSubmit(async (f) => {
     const sources = f.sources
       .map((x) => x.path.trim())
       .filter(Boolean)
       .map((x) => toFolder(x, f.computer));
-    const workdir = f.computer ? { kind: "ssh", host: f.computer, path: f.workdir.trim() } : { kind: "local", path: f.workdir.trim() };
+    const workdir = workdirOf(f);
     // null: no workbench.
     const workbench = f.workbench || null;
     const section = f.section || null;
@@ -189,14 +200,41 @@ function ProjectForm({
     }
   });
 
-  // Next checks this step's fields; the last step (or editing) saves.
+  // Next checks this step's fields, and that the working folder has no project yet; the last step (or editing) saves.
   const submit = async () => {
     if (step !== null && step < LAST) {
       setError(null);
-      if (await form.trigger(STEP_FIELDS[step])) onStep(step + 1);
+      setTaken(null);
+      if (!(await form.trigger(STEP_FIELDS[step]))) return;
+      if (step === 1) {
+        const found = await invoke<Taken | null>("project_at", { workdir: workdirOf(getValues()) }).catch(() => null);
+        if (found) return setTaken(found);
+      }
+      onStep(step + 1);
       return;
     }
     await save();
+  };
+
+  // Open the project already in the folder. One only the host has becomes this computer's too, as the host has it.
+  const openTaken = async () => {
+    if (!taken) return;
+    try {
+      let id = taken.here?.id;
+      if (!id && taken.there) {
+        const f = getValues();
+        const there = taken.there;
+        const draft = { description: there.description || "", workdir: workdirOf(f), sources: [], workbench: there.workbench || null, section: f.section || null };
+        const row = await invoke<Project>("create_project", { ...draft, name: there.name }).catch(() => invoke<Project>("create_project", { ...draft, name: f.name }));
+        id = row.id;
+        await refreshProjects();
+      }
+      onDone();
+      if (id) showPage({ kind: "project", id });
+    } catch (e) {
+      setTaken(null);
+      setError(String(e));
+    }
   };
 
   const pickWorkdir = async () => {
@@ -267,6 +305,16 @@ function ProjectForm({
             </label>
           )}
         </>
+      )}
+      {taken && (
+        <div className="flex items-center gap-3 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">
+          <span className="min-w-0 flex-1">
+            This folder already has a project, <span className="font-semibold">{taken.here?.name || taken.there?.name}</span>.
+          </span>
+          <Button size="sm" onClick={() => void openTaken()}>
+            Open project
+          </Button>
+        </div>
       )}
       {(error || firstError) && <p className="m-0 rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{error || firstError}</p>}
     </form>

@@ -1248,6 +1248,50 @@ impl Backend {
         self.row(p)
     }
 
+    /// The project already in folder `folder`, which a new project there would clash with: this computer's own
+    /// (`{"here": row}`), or, for a folder on a connected host, the host's own project there that none of this
+    /// computer's projects is (`{"there": {name, description, workbench}}`). Null: none, or the folder isn't one yet.
+    pub fn project_at(&self, folder: Folder) -> Res<Value> {
+        let Ok(folder) = folder.checked() else {
+            return Ok(Value::Null);
+        };
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let Folder::Ssh { path, .. } = &folder else {
+            return match store.at_folder(&folder) {
+                Some(p) => Ok(json!({"here": self.row(p.clone())?})),
+                None => Ok(Value::Null),
+            };
+        };
+        let key = folder.machine().unwrap_or_default();
+        let relay = self.hosts.relay(&key);
+        // `~/app` and `/home/me/app` are one folder when the host says where home is.
+        let full = |p: &str| relay.as_deref().map_or_else(|| p.to_string(), |r| Backend::host_path(r, p));
+        let want = full(path);
+        let mine = store.projects.iter().find(|p| {
+            p.kind.is_project()
+                && !p.archived
+                && p.workdir.machine().as_deref() == Some(key.as_str())
+                && matches!(&p.workdir, Folder::Ssh { path, .. } if full(path) == want)
+        });
+        if let Some(p) = mine {
+            return Ok(json!({"here": self.row(p.clone())?}));
+        }
+        let Some(relay) = relay else {
+            return Ok(Value::Null);
+        };
+        let rows = relay.call("list_projects", json!({}), Duration::from_secs(10))?;
+        let theirs = rows.as_array().into_iter().flatten().find(|r| {
+            r["workdir"]["kind"] == "local"
+                && r["workdir"]["path"].as_str() == Some(want.as_str())
+                && r["archived"] != true
+                && r["kind"].as_str().unwrap_or("project") == "project"
+        });
+        Ok(match theirs {
+            Some(r) => json!({"there": {"name": r["name"], "description": r.get("description").cloned().unwrap_or(json!("")), "workbench": r["workbench"]}}),
+            None => Value::Null,
+        })
+    }
+
     /// Rename, move, pin or archive a project; fields left out stay as they are.
     pub fn update_project(&self, id: &str, edit: Edit) -> Res<ProjectRow> {
         let p = self.with_projects(|s| s.update(id, edit))?;
@@ -4643,6 +4687,13 @@ impl Backend {
             "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
             "create_project" => out(self.create_project(arg(&args)?)?),
+            "project_at" => {
+                #[derive(Deserialize)]
+                struct A {
+                    workdir: Folder,
+                }
+                out(self.project_at(arg::<A>(&args)?.workdir)?)
+            }
             "update_project" => {
                 let a: ProjectEdit = arg(&args)?;
                 out(self.update_project(&a.id, a.edit)?)

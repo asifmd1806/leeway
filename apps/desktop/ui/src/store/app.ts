@@ -766,7 +766,7 @@ export async function newChatInFolder() {
   await newSession();
 }
 
-// `spoken`: the person said it out loud in talking mode, so the agent answers at once and hands longer work to a thread.
+// `spoken`: the person said it out loud in talking mode, so the agent answers in a sentence or two of plain speech.
 export async function send(spoken = false) {
   const s = get();
   const text = s.draft.trim();

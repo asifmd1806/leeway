@@ -35,7 +35,9 @@ greets you the first time you open it in the app. If its chat is deleted, openin
 A bot's chat, its tasks and its routines' runs open in the Focused [transcript view](desktop.md#transcript-view): your
 messages and the bot's final replies only. Pick another view in the chat's ⋯ menu or with Ctrl+O.
 
-The bot answers quick things itself and hands longer work to [threads](threads.md) of its chat, which run in the
+A bot talks with you the way people talk: a sentence or two, the answer first, in plain sentences with no Markdown,
+lists or tables, whether you type or speak. It answers quick things itself and hands longer work to
+[threads](threads.md) of its chat, which run in the
 background and report back. In a bot these threads are called **tasks**. The chat's **Tasks** button lists them, routine
 runs included; picking one opens it in the side panel beside the chat, where you can read it, write to it or stop it. When the chat gets long, compaction folds the
 older part into a summary, so it stays one conversation.
@@ -94,8 +96,8 @@ With voice on (Settings > Voice models), you can talk to a bot out loud from any
 - **From the menu bar** (the tray on Windows and Linux): Leeway's icon lists "Talk to" your primary bot, then every
   other bot; pick one to talk to it.
 
-Each turn goes to the bot's one chat as a spoken turn, so it answers the way people talk, in a sentence or two of
-plain words with no Markdown, and hands longer work to a thread. Talking to a bot takes over the microphone from the message box.
+Each turn goes to the bot's one chat, the same conversation you type in, and shows there; the bot says its answer out
+loud as well. Talking to a bot takes over the microphone from the message box.
 
 ## Tasks
 

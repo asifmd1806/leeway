@@ -1,5 +1,5 @@
-//! A message said out loud in talking mode comes with a note to answer at once and hand longer work to a thread; a
-//! typed one doesn't.
+//! A message said out loud in talking mode comes with a note to answer in a sentence or two of plain speech; a typed
+//! one doesn't.
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

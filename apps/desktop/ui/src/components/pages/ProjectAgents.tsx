@@ -13,18 +13,16 @@ import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { ago, plural } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
-import type { Project } from "@/lib/types";
+import { invoke } from "@/lib/transport";
+import type { ModelChoice, Project } from "@/lib/types";
+import { effortName, effortOptions, levelsOf } from "@/components/settings/efforts";
+import { useModelList } from "@/components/settings/ModelPane";
 import { fillInput, newChatIn } from "@/store/app";
-import { GENERAL, projectPage, type AgentDef, type AgentRun, type Agents, type Tier, type Trace } from "@/store/projectPage";
+import { GENERAL, projectPage, type AgentDef, type AgentRun, type Agents, type Trace } from "@/store/projectPage";
 import { toast } from "@/store/toast";
 
-const TIERS: { value: "" | Tier; label: string }[] = [
-  { value: "", label: "Any tier" },
-  { value: "fast", label: "Fast" },
-  { value: "standard", label: "Standard" },
-  { value: "deep", label: "Deep" },
-];
-const tierName = (t?: string | null) => TIERS.find((x) => x.value === (t || ""))?.label || t || "";
+// What an agent's tags say about the model it runs on: the model's name, and its effort when one is set.
+const modelTags = (a?: AgentDef) => [a?.model ? a.model.split("/").slice(1).join("/") || a.model : "", a?.effort ? effortName(a.effort) : ""].filter(Boolean);
 const money = (c?: number | null) => (c == null ? "" : c < 0.01 ? ` · $${c.toFixed(4)}` : ` · $${c.toFixed(2)}`);
 
 export function ProjectAgents({ p }: { p: Project }) {
@@ -68,7 +66,7 @@ export function ProjectAgents({ p }: { p: Project }) {
                   key={a.name}
                   name={a.name}
                   description={a.description}
-                  tags={[a.tier ? tierName(a.tier) : "", a.scope === "user" ? "yours" : ""].filter(Boolean)}
+                  tags={[...modelTags(a), a.scope === "user" ? "yours" : ""].filter(Boolean)}
                   runs={runsOf(a.name).length}
                   onOpen={() => setOpen(a.name)}
                 />
@@ -133,7 +131,9 @@ function AgentDetail({ p, def, runs, onBack, onEdit }: { p: Project; def?: Agent
       <div className="flex flex-wrap items-center gap-2">
         <Bot className="size-5 text-text-2" />
         <h2 className="m-0 text-[17px] font-semibold">{def ? def.name : "General"}</h2>
-        {def?.tier && <Tag>{tierName(def.tier)}</Tag>}
+        {modelTags(def).map((t) => (
+          <Tag key={t}>{t}</Tag>
+        ))}
         <span className="flex-1" />
         {def && (
           <>
@@ -249,19 +249,37 @@ function AgentDialog({ p, agent, onClose, onSaved }: { p: Project; agent: AgentD
   const editing = agent && agent !== "new" ? agent : null;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [tier, setTier] = useState<"" | Tier>("");
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
+  const [models, setModels] = useState<ModelChoice[]>([]);
+  const provider = model.split("/")[0] || "";
+  const levels = levelsOf(useModelList(provider), model.slice(provider.length + 1)) || [];
+  useEffect(() => {
+    if (!agent) return;
+    invoke<ModelChoice[]>("configured_models")
+      .then(setModels)
+      .catch(() => setModels([]));
+  }, [agent]);
   const [instructions, setInstructions] = useState("");
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     setName(editing?.name || "");
     setDescription(editing?.description || "");
-    setTier(editing?.tier || "");
+    setModel(editing?.model || "");
+    setEffort(editing?.effort || "");
     setInstructions(editing?.instructions || "");
   }, [agent]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setSaving(true);
     try {
-      const a = await projectPage<AgentDef>(p.id, "save_agent", { name: name.trim(), description, tier, instructions, path: editing?.path || "" });
+      const a = await projectPage<AgentDef>(p.id, "save_agent", {
+        name: name.trim(),
+        description,
+        model,
+        effort: model && levels.includes(effort) ? effort : "",
+        instructions,
+        path: editing?.path || "",
+      });
       onSaved(a);
     } catch (e) {
       toast(String(e), 6000);
@@ -270,6 +288,8 @@ function AgentDialog({ p, agent, onClose, onSaved }: { p: Project; agent: AgentD
     }
   };
   const field = "w-full rounded-sm border border-border-strong bg-bg px-2.5 py-[7px] text-text outline-none focus:border-text";
+  const modelOptions = [{ value: "", label: "Chosen per task" }, ...models.filter((m) => m.value).map((m) => ({ value: m.value, label: m.name || m.value }))];
+  if (model && !modelOptions.some((o) => o.value === model)) modelOptions.push({ value: model, label: model });
   return (
     <Dialog
       open={!!agent}
@@ -296,9 +316,17 @@ function AgentDialog({ p, agent, onClose, onSaved }: { p: Project; agent: AgentD
           <span className="text-[12px] font-semibold text-text-2">Description</span>
           <input className={field} value={description} placeholder="Reviews a change for bugs" onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <div className="flex flex-col gap-1">
-          <span className="text-[12px] font-semibold text-text-2">Tier</span>
-          <Select<"" | Tier> label="Tier" value={tier} onChange={setTier} options={TIERS} className="self-start" />
+        <div className="flex gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-[12px] font-semibold text-text-2">Model</span>
+            <Select label="Model" value={model} onChange={(v) => (setModel(v), setEffort(""))} options={modelOptions} className="w-[260px]" />
+          </div>
+          {model && levels.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[12px] font-semibold text-text-2">Effort</span>
+              <Select label="Effort" value={effort} onChange={setEffort} options={effortOptions(levels)} className="w-[180px]" />
+            </div>
+          )}
         </div>
         <label className="flex flex-col gap-1">
           <span className="text-[12px] font-semibold text-text-2">Instructions</span>

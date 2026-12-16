@@ -9,14 +9,17 @@ use serde_json::json;
 use std::sync::{Arc, Mutex};
 
 #[test]
-fn a_subagent_runs_on_its_tiers_model_and_its_reply_comes_back() {
+fn a_subagent_runs_on_the_model_and_effort_it_picks_and_its_reply_comes_back() {
     let tmp = tempfile::tempdir().unwrap();
     std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
     let cfg = Config::layered(&[json!({
-        "provider": "main", "model": "big", "api_base": "https://main.example/v1",
-        "model_tiers": {"fast": "cheap/small"}
+        "provider": "main", "model": "big", "api_base": "https://main.example/v1", "reasoning_effort": "max",
+        "providers": {
+            "main": {"picker": ["big"], "models": {"big": {"pricing_per_million": {"input": 10, "output": 50}, "efforts": ["low", "high", "max"]}}},
+            "cheap": {"picker": ["small"], "models": {"small": {"pricing_per_million": {"input": 0.1, "output": 0.5}, "efforts": ["minimal", "low"]}}}
+        }
     })])
     .unwrap();
 
@@ -34,19 +37,25 @@ fn a_subagent_runs_on_its_tiers_model_and_its_reply_comes_back() {
     reg.add_provider("main", Arc::new(|_: &Config| -> anyhow::Result<Box<dyn Provider>> { anyhow::bail!("not used") }));
 
     let parent = ScriptedProvider::new(vec![
-        call("c1", "subagent", json!({"task": "Find where the config is read.", "tier": "fast"})),
+        call("c1", "subagent", json!({"task": "Find where the config is read.", "model": "cheap/small", "effort": "medium"})),
         reply("Done."),
     ]);
     let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
     let mut agent = Agent::with_provider(cfg, session.clone(), reg, Box::new(parent.clone())).unwrap();
 
     let spec = agent.tool_specs().into_iter().find(|t| t.name == "subagent").expect("the tool is there");
-    assert!(spec.description.contains("fast: cheap/small"), "{}", spec.description);
-    assert!(spec.description.contains("standard: main/big (unassigned"), "{}", spec.description);
+    // The models file is in the description, cheapest first, with the rule and the default.
+    let d = &spec.description;
+    assert!(d.contains(leeway_core::models_file::RULE), "{d}");
+    assert!(d.contains("default: main/big, effort max"), "{d}");
+    let (small, big) = (d.find("cheap/small | minimal, low |").unwrap(), d.find("main/big | low, high, max |").unwrap());
+    assert!(small < big, "{d}");
+    assert_eq!(spec.parameters["properties"]["model"]["enum"], json!(["cheap/small", "main/big"]));
+    assert!(spec.parameters["properties"].get("tier").is_none());
 
     let (status, _) = agent.run("Where is the config read?").unwrap();
     assert_eq!(status, RunStatus::Done);
-    // The subagent ran on the fast tier's provider and model, without the main provider's address.
+    // The subagent ran on the model it picked, without the main provider's address.
     assert_eq!(seen.lock().unwrap().as_slice(), &[("small".to_string(), None)]);
     let child_reqs = child.requests();
     assert!(child_reqs[0][0].text().ends_with("Find where the config is read."));
@@ -57,6 +66,8 @@ fn a_subagent_runs_on_its_tiers_model_and_its_reply_comes_back() {
         serde_json::from_str(&std::fs::read_to_string(dirs[0].path().join("config.json")).unwrap()).unwrap()
     };
     assert!(!child_cfg.subagents);
+    // Medium isn't one of its levels: it got the nearest, low (the higher on a tie), not the session's max.
+    assert_eq!(child_cfg.reasoning_effort.as_deref(), Some("low"));
     let result = parent.requests()[1]
         .iter()
         .find_map(|i| match i {
@@ -68,7 +79,7 @@ fn a_subagent_runs_on_its_tiers_model_and_its_reply_comes_back() {
         assert!(header.starts_with("[full output: ") && header.ends_with(" bytes]"), "{header}");
         rest.to_string()
     }).unwrap();
-    assert!(result.starts_with("[subagent, fast tier, on cheap/small: done, 1 model call(s)"), "{result}");
+    assert!(result.starts_with("[subagent on cheap/small, effort low (cheap/small doesn't take effort \"medium\", so it got \"low\"): done, 1 model call(s)"), "{result}");
     assert!(result.ends_with("The config lives in src/config.rs."), "{result}");
 }
 
@@ -90,15 +101,15 @@ fn a_task_handed_to_a_named_agent_runs_by_its_instructions_and_is_recorded() {
     let work = tmp.path().join("work");
     let agents = leeway_core::agents::project_dir(&work);
     std::fs::create_dir_all(&agents).unwrap();
-    std::fs::write(agents.join("reviewer.md"), leeway_core::agents::render("reviewer", "Reviews diffs", Some("fast"), "Look for bugs only.")).unwrap();
-    let cfg = Config::layered(&[json!({"provider": "main", "model": "big", "model_tiers": {"fast": "main/small"}})]).unwrap();
+    std::fs::write(agents.join("reviewer.md"), leeway_core::agents::render("reviewer", "Reviews diffs", Some("main/small"), None, "Look for bugs only.")).unwrap();
+    let cfg = Config::layered(&[json!({"provider": "main", "model": "big", "providers": {"main": {"picker": ["big", "small"]}}})]).unwrap();
 
     let child = ScriptedProvider::new(vec![reply("No bugs.")]);
     let mut reg = Registry::core(&cfg, &work);
     let c = child.clone();
     reg.add_provider("main", Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> { Ok(Box::new(c.clone())) }));
     let parent = ScriptedProvider::new(vec![
-        call("c1", "subagent", json!({"task": "Review the change.", "tier": "deep", "agent": "reviewer"})),
+        call("c1", "subagent", json!({"task": "Review the change.", "model": "main/big", "agent": "reviewer"})),
         reply("Done."),
     ]);
     let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
@@ -112,7 +123,7 @@ fn a_task_handed_to_a_named_agent_runs_by_its_instructions_and_is_recorded() {
     let child_session = Session::open(&dirs[0].path()).unwrap();
     assert_eq!(child_session.load_meta().unwrap().agent.as_deref(), Some("reviewer"));
     assert!(std::fs::read_to_string(child_session.prompt_path()).unwrap().ends_with("# Your role: reviewer\n\nLook for bugs only.\n"));
-    // The agent's own tier wins over the one asked for.
+    // The agent's own model wins over the one asked for.
     let cfg: Config = serde_json::from_str(&std::fs::read_to_string(child_session.config_path()).unwrap()).unwrap();
     assert_eq!(cfg.model, "small");
 }

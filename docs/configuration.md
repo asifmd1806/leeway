@@ -79,8 +79,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `workbenches` | none | The session's [workbench](workbenches.md), as a list of one name or none. Leeway writes it: a new session gets its [project](desktop.md#projects)'s workbench and saves it here, so a resumed session keeps it, and a session without a project gets none. A value in your own `config.json` is not used. |
 | `bedrock`, `vertex`, `azure` | none | Settings for the cloud providers; see [Providers](providers.md#cloud-providers). |
 | `providers` | none | Your own providers, and details of models (context size, price, abilities); see [Your own providers](providers.md#your-own-providers). |
-| `model_tiers` | none | The models subagents run on: `fast`, `standard` and `deep`, each `"provider/model"` or `{"model": ..., "reasoning_effort": ...}`. An unset tier uses the session's own model. See [Subagents](subagents.md). |
-| `subagents` | `true` | Give the agent the `subagent` tool, to hand self-contained jobs to a fresh session on a tier's model. |
+| `subagents` | `true` | Give the agent the `subagent` tool, to hand self-contained jobs to a fresh session on a model from the [models file](subagents.md#the-models-file). |
 | `threads` | `true` | Give the agent the thread tools in the desktop and web apps, to start background sessions that report back. See [Threads](threads.md). |
 | `plan` | `true` | Give the agent the `update_plan` tool, to keep the steps of longer work where you can see them. See [Plans](plan.md). |
 | `artifacts` | `true` | Give the agent `artifact_save`, `artifact_list` and `artifact_read`. See [Artifacts](artifacts.md). |

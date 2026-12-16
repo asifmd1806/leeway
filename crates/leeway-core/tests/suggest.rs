@@ -7,7 +7,7 @@ use leeway_core::Agent;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
-/// A session on main/big, with the fast tier on `fast` if given; `cheap` answers from `script`, and each model it is
+/// A session on main/big, with `fast` (a cheaper model) among the selected models if given; `cheap` answers from `script`, and each model it is
 /// asked for is noted in the returned list.
 fn agent(tmp: &std::path::Path, fast: Option<&str>, cheap: Vec<Result<leeway_core::provider::Response, leeway_core::provider::ProviderError>>, main: &ScriptedProvider) -> (Agent, Arc<Mutex<Vec<String>>>) {
     std::env::set_var("LEEWAY_HOME", tmp.join("home"));
@@ -15,7 +15,11 @@ fn agent(tmp: &std::path::Path, fast: Option<&str>, cheap: Vec<Result<leeway_cor
     std::fs::create_dir_all(&work).unwrap();
     let mut layer = json!({"provider": "main", "model": "big"});
     if let Some(f) = fast {
-        layer["model_tiers"] = json!({"fast": f});
+        let (p, m) = f.split_once('/').unwrap();
+        layer["providers"] = json!({
+            "main": {"picker": ["big"], "models": {"big": {"pricing_per_million": {"input": 10, "output": 50}}}},
+            p: {"picker": [m], "models": {m: {"pricing_per_million": {"input": 0.1, "output": 0.5}}}}
+        });
     }
     let cfg = Config::layered(&[layer]).unwrap();
     let cheap = ScriptedProvider::new(cheap);
@@ -35,8 +39,8 @@ fn agent(tmp: &std::path::Path, fast: Option<&str>, cheap: Vec<Result<leeway_cor
 }
 
 #[test]
-fn suggestions_go_to_the_fast_tier_and_fall_back_to_the_session_s_model() {
-    // The fast tier answers: the session's model is asked only for the turn.
+fn suggestions_go_to_the_cheapest_model_and_fall_back_to_the_session_s_model() {
+    // The cheaper model answers: the session's model is asked only for the turn.
     let tmp = tempfile::tempdir().unwrap();
     let main = ScriptedProvider::new(vec![reply("Added the test.")]);
     let (mut a, asked) = agent(tmp.path(), Some("cheap/small"), vec![reply("Run the tests")], &main);
@@ -45,7 +49,7 @@ fn suggestions_go_to_the_fast_tier_and_fall_back_to_the_session_s_model() {
     assert_eq!(asked.lock().unwrap().as_slice(), &["cheap/small".to_string()]);
     assert_eq!(main.requests().len(), 1);
 
-    // The fast tier's model fails: the session's model makes the suggestion.
+    // The cheaper model fails: the session's model makes the suggestion.
     let tmp = tempfile::tempdir().unwrap();
     let main = ScriptedProvider::new(vec![reply("Added the test."), reply("Commit it")]);
     let (mut a, asked) = agent(tmp.path(), Some("cheap/small"), vec![], &main);
@@ -54,7 +58,7 @@ fn suggestions_go_to_the_fast_tier_and_fall_back_to_the_session_s_model() {
     assert_eq!(asked.lock().unwrap().as_slice(), &["cheap/small".to_string()]);
     assert_eq!(main.requests().len(), 2);
 
-    // No fast tier: the session's model, and the cheaper provider is never built.
+    // No cheaper model: the session's model, and the cheaper provider is never built.
     let tmp = tempfile::tempdir().unwrap();
     let main = ScriptedProvider::new(vec![reply("Added the test."), reply("Commit it")]);
     let (mut a, asked) = agent(tmp.path(), None, vec![], &main);

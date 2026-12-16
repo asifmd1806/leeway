@@ -1,6 +1,5 @@
-//! The `subagent` tool: the model hands a self-contained task to a fresh session that runs on the model of the tier
-//! it names (fast, standard or deep thinking, see [`crate::catalog::ModelTiers`]) and gets that session's final
-//! reply back.
+//! The `subagent` tool: the model hands a self-contained task to a fresh session that runs on the model and effort
+//! it picks from the person's selected models (see [`crate::models_file`]) and gets that session's final reply back.
 //!
 //! A subagent has the same tools, hooks and working folder as the session that started it, but none of its
 //! conversation, and it can't start subagents of its own. Its session is kept under the parent session's
@@ -8,7 +7,8 @@
 
 use crate::agent::Agent;
 use crate::agents::AgentDef;
-use crate::catalog::{self, Tier};
+use crate::catalog;
+use crate::models_file::Helpers;
 use crate::plugin::Registry;
 use crate::session::Session;
 use crate::tool::{Tool, ToolContext, ToolSpec};
@@ -22,17 +22,17 @@ pub const NAME: &str = "subagent";
 pub struct SubagentTool {
     /// The registry subagents are built from (without this tool, so they can't nest).
     registry: Registry,
-    /// The tiers and their models, as the description tells the model.
-    tiers: String,
+    /// The models a task can run on, as the description lists them.
+    helpers: Helpers,
     /// The agents a task can be handed to by name (see [`crate::agents`]).
     agents: Vec<AgentDef>,
 }
 
 impl SubagentTool {
     pub fn new(registry: Registry, config: &crate::Config, workdir: &Path) -> SubagentTool {
-        let tiers = catalog::tiers_summary(config, &registry.provider_names());
+        let helpers = Helpers::new(config, &registry);
         let agents = crate::agents::load(workdir, config.load_project_files);
-        SubagentTool { registry, tiers, agents }
+        SubagentTool { registry, helpers, agents }
     }
 }
 
@@ -41,11 +41,11 @@ impl Tool for SubagentTool {
         let mut parameters = json!({
             "type": "object",
             "properties": {
-                "task": {"type": "string", "description": "The whole task, written for someone who hasn't seen this conversation."},
-                "tier": {"type": "string", "enum": ["fast", "standard", "deep"], "description": "Which model runs it."}
+                "task": {"type": "string", "description": "The whole task, written for someone who hasn't seen this conversation."}
             },
-            "required": ["task", "tier"]
+            "required": ["task"]
         });
+        self.helpers.add_parameters(&mut parameters);
         let mut agents = String::new();
         if !self.agents.is_empty() {
             let names: Vec<&str> = self.agents.iter().map(|a| a.name.as_str()).collect();
@@ -68,12 +68,9 @@ impl Tool for SubagentTool {
             description: format!(
                 "Hand a self-contained task to a subagent: a fresh session with your tools and working directory \
                  but none of this conversation, which works until it is done and returns its final reply. Write the \
-                 task so it stands alone (what to do, where, what to report back). Pick the tier that fits: `fast` \
-                 for small, quick jobs a cheap model does well (finding files, summarising, simple edits), \
-                 `standard` for everyday work, `deep` for hard problems that need careful reasoning (design, tricky \
-                 bugs, reviews). Subagents run one at a time and can't start subagents themselves. Current tiers: \
-                 {}.{agents}",
-                self.tiers
+                 task so it stands alone (what to do, where, what to report back). Subagents run one at a time and \
+                 can't start subagents themselves.{agents}{}",
+                self.helpers.description()
             ),
             parameters,
         }
@@ -92,14 +89,11 @@ impl Tool for SubagentTool {
             })?),
             None => None,
         };
-        // The agent's own tier wins: it was picked for the role.
-        let tier_text = def
-            .and_then(|d| d.tier.as_deref())
-            .or_else(|| args.get("tier").and_then(Value::as_str))
-            .unwrap_or("standard");
-        let tier = Tier::parse(tier_text)
-            .ok_or_else(|| format!("subagent: unknown tier {tier_text:?}; use fast, standard or deep"))?;
-        let choice = catalog::resolve_tier(ctx.config, tier, &self.registry.provider_names());
+        // The agent's own model and effort win: they were picked for the role.
+        let str_arg = |k: &str| args.get(k).and_then(Value::as_str);
+        let model = def.and_then(|d| d.model.as_deref()).or_else(|| str_arg("model"));
+        let effort = def.and_then(|d| d.effort.as_deref()).or_else(|| str_arg("effort"));
+        let (choice, note) = self.helpers.choose(model, effort).map_err(|e| format!("subagent: {e}"))?;
         let mut config = catalog::subagent_config(ctx.config, &choice);
         config.workdir = Some(ctx.workdir.to_path_buf());
         // What the session may still spend is the subagent's limit: its spending counts as the session's.
@@ -138,7 +132,7 @@ impl Tool for SubagentTool {
         if let Some(log) = &log {
             if let Ok(mut f) = log.lock() {
                 let who = def.map(|d| format!(" as {}", d.name)).unwrap_or_default();
-                let _ = writeln!(f, "subagent{who} ({} tier) on {label}\nsession: {}\n\n# task\n{task}\n", tier.as_str(), dir.display());
+                let _ = writeln!(f, "subagent{who} on {label}{}\nsession: {}\n\n# task\n{task}\n", effort_text(&choice), dir.display());
             }
             let log = log.clone();
             agent.set_observer(move |ev| {
@@ -168,11 +162,11 @@ impl Tool for SubagentTool {
             (true, c) if c < 0.01 => format!(", ${c:.4}"),
             (true, c) => format!(", ${c:.2}"),
         };
-        let stand_in = if choice.assigned { "" } else { " (no model is set for this tier, so it used this session's)" };
         let who = def.map(|d| format!(" {}", d.name)).unwrap_or_default();
+        let note = note.map(|n| format!(" ({n})")).unwrap_or_default();
         let head = format!(
-            "[subagent{who}, {} tier, on {label}{stand_in}: {}, {} model call(s), {} tokens in, {} out{cost}; session {}]",
-            tier.as_str(),
+            "[subagent{who} on {label}{}{note}: {}, {} model call(s), {} tokens in, {} out{cost}; session {}]",
+            effort_text(&choice),
             status.as_str(),
             m.turn,
             crate::meter::group(m.input_tokens),
@@ -186,4 +180,9 @@ impl Tool for SubagentTool {
             Err(text)
         }
     }
+}
+
+/// `, effort X` for a helper that was sent one, for its log and result.
+fn effort_text(choice: &catalog::HelperModel) -> String {
+    choice.reasoning_effort.as_deref().map(|e| format!(", effort {e}")).unwrap_or_default()
 }

@@ -1,5 +1,5 @@
 //! Settings > Providers through the backend the windows share: the providers with their services and key
-//! variables, a provider's models with their details, and the subagent tiers saved from the app.
+//! variables, a provider's models with their details, and the default model saved from the app.
 
 use leeway_app::{Backend, PluginInfo, Sink};
 use serde_json::{json, Value};
@@ -23,7 +23,7 @@ fn serve(body: &'static str) -> String {
 }
 
 #[test]
-fn providers_models_and_tiers() {
+fn providers_models_and_the_default_model() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     std::env::set_var("LEEWAY_HOME", &home);
@@ -62,11 +62,7 @@ fn providers_models_and_tiers() {
     assert_eq!(local["label"], "Test server");
     assert_eq!(local["custom"], true);
     assert_eq!(find("chatgpt")["auth"], "account");
-    // No tier is set: each falls back to the session's own model.
-    assert_eq!(info["tiers"].as_array().unwrap().len(), 3);
-    assert_eq!(info["tiers"][0]["tier"], "fast");
-    assert_eq!(info["tiers"][0]["assigned"], false);
-    assert_eq!(info["tiers"][2]["label"], "Deep thinking");
+    assert!(info.get("tiers").is_none());
 
     // The custom provider's list comes from its API, merged with what config.json says.
     let list = call("provider_models", json!({"provider": "local"})).unwrap();
@@ -86,14 +82,12 @@ fn providers_models_and_tiers() {
     assert!(list["models"].as_array().unwrap().iter().any(|m| m["id"] == "claude-opus-5-5" && m["context_window"] == 1_000_000));
     assert!(call("provider_models", json!({"provider": "nowhere"})).unwrap_err().contains("unknown provider"));
 
-    // The app has one default model: tiers saved by an older version are ignored, so subagents and threads start on
-    // the session's own model.
+    // Tiers saved by an older version are read and dropped: helpers pick a model from the models file.
     let mut settings = info["settings"].clone();
     settings["model_tiers"] = json!({"fast": "local/small-1", "deep": {"model": "anthropic/claude-opus-5-5", "reasoning_effort": "high"}});
     let info = call("save_settings", json!({"settings": settings})).unwrap();
-    assert_eq!(info["tiers"][0]["assigned"], false);
-    assert_eq!(info["tiers"][2]["assigned"], false);
-    assert!(info["effective"]["model_tiers"]["deep"].is_null(), "{}", info["effective"]["model_tiers"]);
+    assert!(info["settings"].get("model_tiers").is_none());
+    assert!(info["effective"].get("model_tiers").is_none(), "{}", info["effective"]);
 
     // A provider the person added themselves can be the default model: Settings saves it.
     let mut settings = info["settings"].clone();

@@ -7,7 +7,7 @@ Start with [Getting started](getting-started.md), then use the rest as reference
 - [Getting started](getting-started.md): install, build, first run, resuming a session
 - [CLI reference](cli.md): every flag and subcommand, interactive commands, JSON output, exit codes
 - [Providers](providers.md): built-in providers and services, your own providers, model lists, API keys, ChatGPT and cloud sign-in, cost
-- [Subagents and model tiers](subagents.md): handing jobs to a fresh session on a fast, standard or deep thinking model
+- [Subagents and the models file](subagents.md): handing jobs to a fresh session on the cheapest model that can do them
 - [Threads](threads.md): background sessions a session hands work to, which you can open and steer, and which report back
 - [Plans](plan.md): the steps the agent keeps for longer work, shown above the chat and on thread rows
 - [Artifacts](artifacts.md): screenshots, recordings and other files the agent keeps, and the viewer for them

@@ -209,9 +209,9 @@ Settings > Session has the choices about sessions:
   long code lines and tables.
 - **Prompt suggestions:** off by default. When on, after each finished turn the model is asked for a likely next
   message, which shows greyed out in the empty message box; Tab takes it, typing anything ignores it. Each
-  suggestion is one small extra model call on the fast subagent model (see [Subagents](subagents.md)), counted in
-  the session's cost. With no fast model set, or when it can't be reached or fails, the session's own model makes
-  that suggestion. The terminal's full-screen view follows the same setting.
+  suggestion is one small extra model call on the cheapest selected model, when it is cheaper than the session's
+  (see [the models file](subagents.md#the-models-file)), counted in the session's cost. When there is none, or it
+  can't be reached or fails, the session's own model makes that suggestion. The terminal's full-screen view follows the same setting.
 - **Permissions:** Auto-approve (the default), Approve all or Ask every time, as in the message box's
   picker. Auto-approve's check is one small model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder, inside the sandbox when it's on (Settings › Sandbox; see [Security](security.md#the-sandbox)).
 - **Spend limit:** off by default. See [Spend limit](#spend-limit).
@@ -663,7 +663,6 @@ provider. It offers:
 - the model Settings picks for new sessions;
 - the `models` list in `~/.leeway/config.json` (`"provider/model"` strings, the same list [ACP](cli.md#editors-acp) editors pick
   from);
-- the models picked for the [subagent tiers](subagents.md);
 - the models ticked on each provider's page in Settings > Providers, under the provider's name and with the model's
   display name where it has one;
 - for a provider with none ticked, its default model, once it is ready: its key is saved in the app or set in the environment, or, for

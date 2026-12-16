@@ -107,7 +107,8 @@ impl Backend {
     fn save_agent(&self, p: &Project, dir: &Path, args: &Value) -> Res<Value> {
         let get = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
         let (name, description, instructions) = (get("name"), get("description"), get("instructions"));
-        let tier = Some(get("tier")).filter(|t| !t.is_empty());
+        let model = Some(get("model")).filter(|t| !t.is_empty());
+        let effort = Some(get("effort")).filter(|t| !t.is_empty());
         if !agents::valid_name(&name) {
             return Err("Use lowercase letters, digits and dashes for the name, starting with a letter.".into());
         }
@@ -133,7 +134,7 @@ impl Backend {
                 folder.join(format!("{name}.md"))
             }
         };
-        std::fs::write(&path, agents::render(&name, &description, tier.as_deref(), &instructions))
+        std::fs::write(&path, agents::render(&name, &description, model.as_deref(), effort.as_deref(), &instructions))
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let saved = agents::parse(&path, &std::fs::read_to_string(&path).map_err(err)?, "project");
         Ok(json!(saved))
@@ -412,7 +413,8 @@ mod tests {
         let def = AgentDef {
             name: "reviewer".into(),
             description: String::new(),
-            tier: None,
+            model: None,
+            effort: None,
             instructions: "x".into(),
             path: t.path().join("reviewer.md"),
             scope: "project",

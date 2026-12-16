@@ -213,6 +213,18 @@ another computer). When a host connects and its daemon didn't send everything mi
 none of the old terminals), the window gets `{"kind": "terminals_reload"}`: it lists the terminals again and each
 view refills itself from `terminal_buffer`. A daemon of an old version ends only once no shell runs in it.
 
+The desktop app's terminals on this computer run the same way in the terminal keeper (`keeper.rs`): the desktop
+program started again with `--terminal-keeper`, on its own (a session of its own on macOS and Linux, no console on
+Windows; in an AppImage the AppImage file runs again), so quitting the app doesn't end its shells. One keeper runs per
+user, holding a lock on `~/.leeway/run/terminals-1.lock`; the app connects to `terminals-1.sock` there (0600, the
+peer's user id checked), or on Windows to 127.0.0.1 with the port and a random token from `terminals-1.addr`. The
+protocol is the relay's JSON lines with commands `open`, `write`, `resize`, `close`, `list` and `buffer`. The app
+starts a keeper the first time it opens a terminal and none runs, and knows the keeper's terminals by ids from its
+own count, as it does a host's; `terminal_list` gives an id to any it didn't know (opened before the app started). A
+keeper ends once no app has been connected for 10 seconds and no shell runs in it. When the keeper can't be started,
+the terminal opens in the app as before and ends with it. The web app (`leeway serve`) keeps its terminals in its own
+process.
+
 ### SSH hosts and the relay
 
 - `leeway_host::hosts`: `~/.leeway/hosts.json` (`HostsFile`, `HostEntry`, `HostRow`), and the `~/.leeway/ssh/config`

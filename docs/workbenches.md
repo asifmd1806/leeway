@@ -328,7 +328,8 @@ Not a view a workbench names either: every session's side panel has **Terminal**
 folder (the project's working folder, on the other computer over SSH for a project kept there; for a chat with no
 project, the folder the chat works in), each in a tab of the panel: **+ > New terminal** opens one, and the terminal
 icon on the panel's right edge shows the last one (or opens one). Terminals belong to the backend: they keep running
-while another tab shows or the panel is closed, and come back after a reload. Ctrl+` (⌃` on a Mac) shows a terminal
+while another tab shows or the panel is closed, and come back after a reload. In the desktop app they also keep
+running after you quit, and come back when you open it again. Ctrl+` (⌃` on a Mac) shows a terminal
 from anywhere in the session, opening a first one when there is none, and pressed on a terminal hides the panel.
 
 ### `review`

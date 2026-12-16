@@ -10,6 +10,7 @@
 //! * [`files`]: the session's folders for the Dev workbench's Files view, on this computer or another one.
 //! * [`workbenches`]: the workbenches that ship with Leeway, for Settings to install.
 //! * [`terminals`]: shells in a project's folder, on this computer or over SSH, for the window's terminal view.
+//! * [`keeper`]: the process the desktop app's terminals on this computer run in, so they outlive the app.
 //! * [`web`]: the local web server for `leeway serve`.
 //! * [`schedules`]: scheduled sessions: the schedules file, recurrences and permission sets.
 //! * [`scheduler`]: the loop that starts scheduled runs on time, in the app, `leeway serve` or `leeway scheduler run`.
@@ -28,6 +29,7 @@ pub mod recommend;
 pub mod bot_messages;
 pub mod host_runs;
 pub mod hostd;
+pub mod keeper;
 pub mod media;
 pub mod notifications;
 pub mod pool;

@@ -1,8 +1,14 @@
-// The microphone in the message box, left of Send. It shows once Settings > Voice models has voice on and its models
-// in, in the desktop app. A press starts listening: the words heard go into the message after what was typed, and
-// grow as they are said. Another press stops it; the last words are written down and the message waits for Send.
+// Voice in the message box, left of Send: two buttons that show once Settings > Voice models has voice on and its
+// models in, in the desktop app.
+// - The microphone is dictation: a press starts listening, the words heard go into the message after what was typed
+//   and grow as they are said, and another press stops it. The message waits for Send.
+// - Talking mode (the sound-wave button) sends for you: when you finish speaking and stay quiet for the wait set in
+//   Settings > Voice models, what you said is sent like Enter, and it goes on listening for the next turn. A turn
+//   finished while the agent is still answering is sent once it is done. Another press stops it; words not yet sent
+//   stay in the message.
+// Only one of the two listens at a time.
 
-import { LoaderCircle, Mic as MicIcon } from "lucide-react";
+import { AudioLines, LoaderCircle, Mic as MicIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
@@ -44,16 +50,34 @@ function useVoiceReady(): boolean {
   return ready;
 }
 
-export function Mic({ draft, put, off }: { draft: string; put: (text: string) => void; off: boolean }) {
+type Mode = "dictate" | "talk";
+type State = "idle" | "loading" | "listening" | "stopping";
+
+const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
+
+export function Mic({ draft, put, send, busy, off }: { draft: string; put: (text: string) => void; send: () => void; busy: boolean; off: boolean }) {
   const ready = useVoiceReady();
-  const [state, setState] = useState<"idle" | "loading" | "listening" | "stopping">("idle");
-  // What the message held when listening began, and the latest draft, for the poll to write after.
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [state, setState] = useState<State>("idle");
+  // What the message held when listening began (sent with the first turn), turns heard but not yet sent, how many
+  // turns have been taken in, and the message waiting to be sent once the box shows it.
   const base = useRef("");
-  const latest = useRef(draft);
-  latest.current = draft;
+  const queued = useRef("");
+  const taken = useRef(0);
+  const sending = useRef<string | null>(null);
+  const latest = useRef({ draft, busy, send });
+  latest.current = { draft, busy, send };
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // A turn is sent once the box holds it and the agent isn't answering (the box's own Send reads what it shows).
+  useEffect(() => {
+    if (sending.current !== null && !busy && draft === sending.current) {
+      sending.current = null;
+      send();
+    }
+  }, [draft, busy, send]);
 
   const poll = async (id: number) => {
     let h: VoiceHeard;
@@ -61,13 +85,34 @@ export function Mic({ draft, put, off }: { draft: string; put: (text: string) =>
       h = await invoke<VoiceHeard>("voice_listen_poll");
     } catch (e) {
       toast(String(e));
+      setMode(null);
       setState("idle");
       return;
     }
     if (h.id !== id) return;
-    if (h.text) put(base.current + h.text);
+    const turns = h.sent || [];
+    if (turns.length > taken.current) {
+      queued.current = join(queued.current, ...turns.slice(taken.current));
+      taken.current = turns.length;
+    }
+    if (sending.current === null) {
+      if (queued.current && !h.text && !latest.current.busy) {
+        const text = join(base.current, queued.current);
+        base.current = "";
+        queued.current = "";
+        // The box may already show these very words, live, and then nothing changes for the effect to see.
+        if (latest.current.draft === text) latest.current.send();
+        else {
+          sending.current = text;
+          put(text);
+        }
+      } else if (h.text || queued.current) {
+        put(join(base.current, queued.current, h.text));
+      }
+    }
     if (!h.listening) {
       if (h.error) toast(h.error);
+      setMode(null);
       setState("idle");
       return;
     }
@@ -75,40 +120,62 @@ export function Mic({ draft, put, off }: { draft: string; put: (text: string) =>
     timer.current = window.setTimeout(() => void poll(id), 150);
   };
 
-  const press = async () => {
+  const press = async (want: Mode) => {
     if (state === "idle") {
-      const typed = latest.current.replace(/\s+$/, "");
-      base.current = typed ? `${typed} ` : "";
+      base.current = latest.current.draft.trim();
+      queued.current = "";
+      taken.current = 0;
+      sending.current = null;
       try {
-        const h = await invoke<VoiceHeard>("voice_listen_start");
+        const h = await invoke<VoiceHeard>("voice_listen_start", { talk: want === "talk" });
+        setMode(want);
         setState(h.loading ? "loading" : "listening");
         void poll(h.id);
       } catch (e) {
         toast(String(e));
       }
-    } else if (state !== "stopping") {
+    } else if (state !== "stopping" && mode === want) {
       setState("stopping");
       await invoke("voice_listen_stop").catch(() => undefined);
     }
   };
 
   if (!ready) return null;
-  const on = state !== "idle";
-  const label = state === "idle" ? "Speak" : state === "loading" ? "Getting ready to listen" : state === "stopping" ? "Writing down the last words" : "Stop listening";
+  const button = (want: Mode) => {
+    const on = mode === want;
+    const label = !on
+      ? want === "talk"
+        ? "Talk"
+        : "Speak"
+      : state === "loading"
+        ? "Getting ready to listen"
+        : state === "stopping"
+          ? "Writing down the last words"
+          : want === "talk"
+            ? "Stop talking"
+            : "Stop listening";
+    const Icon = want === "talk" ? AudioLines : MicIcon;
+    return (
+      <Tip label={label}>
+        <Button
+          type="button"
+          size="round"
+          variant={on ? "outline" : "ghost"}
+          aria-label={label}
+          aria-pressed={on}
+          disabled={off || (mode !== null && !on) || (on && state === "stopping")}
+          onClick={() => void press(want)}
+          className={cn(!on && "text-text-2", on && state === "listening" && "mic-live")}
+        >
+          {on && (state === "loading" || state === "stopping") ? <LoaderCircle className="animate-spin" /> : <Icon />}
+        </Button>
+      </Tip>
+    );
+  };
   return (
-    <Tip label={label}>
-      <Button
-        type="button"
-        size="round"
-        variant={on ? "outline" : "ghost"}
-        aria-label={label}
-        aria-pressed={on}
-        disabled={off || state === "stopping"}
-        onClick={() => void press()}
-        className={cn(!on && "text-text-2", state === "listening" && "mic-live")}
-      >
-        {state === "loading" || state === "stopping" ? <LoaderCircle className="animate-spin" /> : <MicIcon />}
-      </Button>
-    </Tip>
+    <>
+      {button("dictate")}
+      {button("talk")}
+    </>
   );
 }

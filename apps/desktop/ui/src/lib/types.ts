@@ -229,6 +229,7 @@ export interface VoicePrefs {
   voice_activity: string;
   transcription: string;
   end_of_turn: string;
+  wait_secs: number; // 1 to 3: talking mode's quiet before it sends
 }
 
 // What voice_status reports: each job's choices, whether the picked models are all in, and the download.
@@ -244,6 +245,9 @@ export interface VoiceStatus {
 export interface VoiceHeard {
   id: number;
   listening: boolean;
+  talk: boolean;
+  // Talking mode's finished turns, in order.
+  sent: string[];
   loading: boolean;
   text: string;
   error: string | null;

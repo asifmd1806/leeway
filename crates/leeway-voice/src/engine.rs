@@ -1,4 +1,5 @@
-//! The models, run on ONNX Runtime: Silero for voice activity, Parakeet for transcription. Loading them takes a few
+//! The models, run on ONNX Runtime: Silero for voice activity, Parakeet for transcription, Smart Turn for the end of
+//! a turn. Loading them takes a few
 //! seconds and about a gigabyte of memory, so [`crate::listen`] loads them on the first press of the microphone and
 //! drops them when voice is turned off or has gone unused for a while. ONNX Runtime's library stays loaded once it is
 //! (a process can load it only once); it holds no model.
@@ -34,7 +35,7 @@ fn environment(models: &Path) -> Result<&'static Environment, String> {
 }
 
 fn session(env: &Environment, models: &Path, m: &VoiceModel, file: &str, run_on: RunOn) -> Result<Session, String> {
-    let f = m.files.iter().find(|f| f.file == file).ok_or_else(|| format!("{} has no {file}", m.name))?;
+    let f = m.files.iter().chain(m.gpu_files).find(|f| f.file == file).ok_or_else(|| format!("{} has no {file}", m.name))?;
     let path = path_of(models, f);
     let mut b = Session::builder(env).map_err(|e| e.to_string())?;
     if run_on == RunOn::Gpu {
@@ -51,6 +52,7 @@ fn session(env: &Environment, models: &Path, m: &VoiceModel, file: &str, run_on:
 pub struct Engine {
     pub vad: Vad,
     pub asr: Parakeet,
+    pub turn: SmartTurn,
 }
 
 impl Engine {
@@ -58,9 +60,15 @@ impl Engine {
         let env = environment(models)?;
         let vad = prefs.picked(Job::VoiceActivity);
         let asr = prefs.picked(Job::Transcription);
+        let turn = prefs.picked(Job::EndOfTurn);
+        let turn_file = match prefs.run_on {
+            RunOn::Gpu if !turn.gpu_files.is_empty() => turn.gpu_files[0].file,
+            _ => turn.files[0].file,
+        };
         Ok(Engine {
             vad: Vad { session: session(env, models, vad, "model.onnx", RunOn::Cpu)?, state: vec![0.0; 256], context: vec![0.0; CONTEXT] },
             asr: Parakeet::load(env, models, asr, prefs.run_on)?,
+            turn: SmartTurn::new(session(env, models, turn, turn_file, prefs.run_on)?),
         })
     }
 }
@@ -228,8 +236,121 @@ fn is_special(t: &str) -> bool {
     t.starts_with('<') && t.ends_with('>')
 }
 
+/// Smart Turn v3: how likely the speaker has finished, from the last 8 s of their turn. It hears the sound (how the
+/// voice falls, a trailing "and..."), not the words, through Whisper's log-mel spectrogram of that sound.
+pub struct SmartTurn {
+    session: Session,
+    mel: Mel,
+}
+
+/// Seconds of the turn Smart Turn hears; a shorter turn is padded with silence in front.
+pub const TURN_SECONDS: usize = 8;
+
+impl SmartTurn {
+    fn new(session: Session) -> SmartTurn {
+        SmartTurn { session, mel: Mel::new() }
+    }
+
+    /// The chance, 0 to 1, that the turn in `audio` (16 kHz, its end last) is over.
+    pub fn done(&mut self, audio: &[f32]) -> Result<f32, String> {
+        let feats = self.mel.features(audio);
+        let out = self
+            .session
+            .run(ort::inputs!["input_features" => Tensor::from_array(([1i64, MELS as i64, FRAMES as i64], feats)).map_err(|e| e.to_string())?])
+            .map_err(|e| e.to_string())?;
+        // Named "logits", but the model ends in a sigmoid.
+        Ok(out["logits"].try_extract_tensor::<f32>().map_err(|e| e.to_string())?.1[0])
+    }
+}
+
+const N_FFT: usize = 400;
+const HOP: usize = 160;
+const BINS: usize = N_FFT / 2 + 1;
+const MELS: usize = 80;
+const FRAMES: usize = TURN_SECONDS * RATE / HOP;
+
+/// Whisper's features, as Hugging Face's `WhisperFeatureExtractor` makes them with `do_normalize`: the sound scaled to
+/// zero mean and unit variance, a 400-point periodic-Hann STFT every 160 samples (centred, reflect-padded), its power
+/// through 80 Slaney mel filters up to 8 kHz, then log10, floored 8 below the loudest, and scaled by (x + 4) / 4.
+struct Mel {
+    filters: Vec<f64>,
+    window: Vec<f64>,
+    fft: std::sync::Arc<dyn rustfft::Fft<f64>>,
+}
+
+impl Mel {
+    fn new() -> Mel {
+        Mel {
+            filters: mel_filters(),
+            window: (0..N_FFT).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / N_FFT as f64).cos()).collect(),
+            fft: rustfft::FftPlanner::new().plan_fft_forward(N_FFT),
+        }
+    }
+
+    /// `[MELS][FRAMES]`, row by row.
+    fn features(&self, audio: &[f32]) -> Vec<f32> {
+        let n = TURN_SECONDS * RATE;
+        let tail = &audio[audio.len().saturating_sub(n)..];
+        let mut x = vec![0f64; n];
+        for (d, s) in x[n - tail.len()..].iter_mut().zip(tail) {
+            *d = *s as f64;
+        }
+        let mean = x.iter().sum::<f64>() / n as f64;
+        let var = x.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n as f64;
+        let scale = 1.0 / (var + 1e-7).sqrt();
+        x.iter_mut().for_each(|v| *v = (*v - mean) * scale);
+        let half = N_FFT / 2;
+        let mut padded = Vec::with_capacity(n + N_FFT);
+        padded.extend((1..=half).rev().map(|i| x[i]));
+        padded.extend_from_slice(&x);
+        padded.extend((0..half).map(|k| x[n - 2 - k]));
+
+        let mut out = vec![0f64; MELS * FRAMES];
+        let mut buf = vec![rustfft::num_complex::Complex::<f64>::default(); N_FFT];
+        let mut power = [0f64; BINS];
+        for t in 0..FRAMES {
+            let frame = &padded[t * HOP..t * HOP + N_FFT];
+            for ((b, s), w) in buf.iter_mut().zip(frame).zip(&self.window) {
+                *b = rustfft::num_complex::Complex::new(s * w, 0.0);
+            }
+            self.fft.process(&mut buf);
+            for (p, b) in power.iter_mut().zip(&buf) {
+                *p = b.norm_sqr();
+            }
+            for m in 0..MELS {
+                let e: f64 = (0..BINS).map(|k| self.filters[m * BINS + k] * power[k]).sum();
+                out[m * FRAMES + t] = e.max(1e-10).log10();
+            }
+        }
+        let top = out.iter().cloned().fold(f64::MIN, f64::max);
+        out.iter().map(|v| ((v.max(top - 8.0) + 4.0) / 4.0) as f32).collect()
+    }
+}
+
+/// `[MELS][BINS]`: Slaney-scale triangles from 0 to 8 kHz, each scaled to unit area (Slaney norm).
+fn mel_filters() -> Vec<f64> {
+    let log_step = 6.4f64.ln() / 27.0;
+    let to_mel = |f: f64| if f >= 1000.0 { 15.0 + (f / 1000.0).ln() / log_step } else { 3.0 * f / 200.0 };
+    let to_hz = |m: f64| if m >= 15.0 { 1000.0 * (log_step * (m - 15.0)).exp() } else { 200.0 * m / 3.0 };
+    let top = to_mel(RATE as f64 / 2.0);
+    let edges: Vec<f64> = (0..MELS + 2).map(|i| to_hz(top * i as f64 / (MELS + 1) as f64)).collect();
+    let mut f = vec![0f64; MELS * BINS];
+    for m in 0..MELS {
+        let (lo, mid, hi) = (edges[m], edges[m + 1], edges[m + 2]);
+        let norm = 2.0 / (hi - lo);
+        for k in 0..BINS {
+            let hz = (RATE / 2) as f64 * k as f64 / (BINS - 1) as f64;
+            let w = ((hz - lo) / (mid - lo)).min((hi - hz) / (hi - mid)).max(0.0);
+            f[m * BINS + k] = w * norm;
+        }
+    }
+    f
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn encoder_lengths_avoid_the_runtimes_faulty_ones() {
         for frames in 1..2000 {
@@ -241,5 +362,37 @@ mod tests {
             assert_eq!(&out[to..to + frames], &feats[frames..]);
             assert!(out[frames..to].iter().all(|x| *x == 0.0));
         }
+    }
+
+    #[test]
+    fn mel_features_have_whispers_shape() {
+        let mel = Mel::new();
+        // A 1 kHz tone for a second at the end: the loudest band is the one around 1 kHz, in the last frames only.
+        let tone: Vec<f32> = (0..RATE).map(|i| (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / RATE as f32).sin()).collect();
+        let f = mel.features(&tone);
+        assert_eq!(f.len(), MELS * FRAMES);
+        let last = FRAMES - 10;
+        let band = (0..MELS).max_by(|a, b| f[a * FRAMES + last].total_cmp(&f[b * FRAMES + last])).unwrap();
+        let hz = |m: usize| {
+            let e = mel_filters();
+            (0..BINS).max_by(|a, b| e[m * BINS + a].total_cmp(&e[m * BINS + b])).unwrap() as f32 * 40.0
+        };
+        assert!((hz(band) - 1000.0).abs() <= 80.0, "band {band} peaks at {} Hz", hz(band));
+        assert!(f[band * FRAMES + 100] < f[band * FRAMES + last], "the padding in front is quieter");
+    }
+
+    /// Matches Hugging Face's features for a recording, given as `LEEWAY_VOICE_TEST_AUDIO` with its reference
+    /// features (made by `WhisperFeatureExtractor(chunk_length=8)`) in `LEEWAY_VOICE_TEST_FEATURES`.
+    #[test]
+    #[ignore = "needs a recording and its reference features"]
+    fn mel_features_match_whisper() {
+        let read = |v: &str| -> Vec<f32> {
+            let b = std::fs::read(std::env::var(v).unwrap()).unwrap();
+            b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+        };
+        let (audio, want) = (read("LEEWAY_VOICE_TEST_AUDIO"), read("LEEWAY_VOICE_TEST_FEATURES"));
+        let got = Mel::new().features(&audio);
+        let worst = got.iter().zip(&want).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(worst < 1e-3, "worst difference {worst}");
     }
 }

@@ -1,5 +1,6 @@
 // Settings > Voice models: voice input on or off, its models' download (progress, then their size and, once voice is
-// off, Delete), where they run, and which model does each job. Every change is saved at once, like Settings > Plugins:
+// off, Delete), where they run, how long talking mode waits after you stop before it sends, and which model does each
+// job. Every change is saved at once, like Settings > Plugins:
 // on starts the download, off stops it and nothing is loaded. Labels and controls only.
 
 import { useCallback, useEffect, useState } from "react";
@@ -14,7 +15,7 @@ import { ask, saveSettings, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { Setting } from "./parts";
 
-const DEFAULT: VoicePrefs = { enabled: false, run_on: "cpu", voice_activity: "silero-vad-5", transcription: "parakeet-tdt-0.6b-v3", end_of_turn: "smart-turn-v3.2" };
+const DEFAULT: VoicePrefs = { enabled: false, run_on: "cpu", voice_activity: "silero-vad-5", transcription: "parakeet-tdt-0.6b-v3", end_of_turn: "smart-turn-v3.2", wait_secs: 2 };
 
 const JOBS: { job: VoiceJob; label: string }[] = [
   { job: "voice_activity", label: "Voice activity" },
@@ -100,6 +101,14 @@ export function VoicePane() {
                 { value: "cpu", label: "CPU" },
                 { value: "gpu", label: "GPU" },
               ]}
+            />
+          </Setting>
+          <Setting label="Wait before sending">
+            <Segmented<string>
+              label="Wait before sending"
+              value={String(prefs.wait_secs)}
+              onChange={(v) => void save({ wait_secs: Number(v) })}
+              options={[1, 2, 3].map((n) => ({ value: String(n), label: `${n} s` }))}
             />
           </Setting>
           {JOBS.map(({ job, label }) => {

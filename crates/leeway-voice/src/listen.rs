@@ -1,4 +1,4 @@
-//! Listening: the microphone, voice activity and live words.
+//! Listening: the microphone, voice activity, live words and the end of each turn.
 //!
 //! [`start`] opens the default microphone and listens on a thread of its own. Sound is turned into 16 kHz mono and
 //! goes through Silero in 32 ms windows. Speech starts an utterance (with the 300 ms before it, so the first word
@@ -6,6 +6,14 @@
 //! are said. A pause of 0.8 s, or 30 s of speech, ends the utterance: its words are kept and the next one starts
 //! clean, so each run of Parakeet stays short. Silence is never transcribed. [`stop`] closes the microphone and
 //! writes down what is left; [`poll`] says what has been heard so far.
+//!
+//! In talking mode (`start` with `talk`) the words also come in turns. A turn is everything said from its first word
+//! until the speaker is done, pauses and all. After 200 ms of quiet,
+//! Smart Turn hears the last 8 s of it and says whether the speaker sounds finished. If so, and the quiet lasts the
+//! wait from settings (2 s unless changed), the turn's words move to `sent` for the window to send like Enter; a word
+//! inside the wait carries the same turn on. If Smart Turn hears an unfinished thought, the turn waits for more words,
+//! but 3 s of quiet ends it anyway. Stopping the microphone ends no turn: its words stay for the message box. Dictation
+//! (without `talk`) has no turns and never sends: everything heard stays for the message box.
 //!
 //! The models load on the first [`start`] and are dropped when voice is turned off or ten minutes after the last
 //! listen. With `LEEWAY_VOICE_TEST_AUDIO` set to a file of raw 16 kHz mono f32 samples, that file is played in real
@@ -34,6 +42,14 @@ const END_PAUSE: Duration = Duration::from_millis(800);
 const LONGEST: usize = RATE * 30;
 /// How often the words of an utterance in progress are written down again, at least.
 const LIVE_EVERY: Duration = Duration::from_millis(500);
+/// Quiet after speech before Smart Turn hears whether the turn is over.
+const TURN_CHECK: usize = RATE / 5;
+/// Smart Turn's chance above which the speaker is done.
+const DONE: f32 = 0.5;
+/// Quiet that ends a turn even when Smart Turn heard an unfinished thought.
+const TURN_LONGEST_QUIET: usize = RATE * 3;
+/// Sound of a turn kept for Smart Turn, which hears the last 8 s.
+const TURN_KEPT: usize = RATE * crate::engine::TURN_SECONDS;
 /// The models are dropped this long after the last listen.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
@@ -53,9 +69,13 @@ struct Listen {
     /// Counts listens, so the window can tell one from the next.
     id: u64,
     listening: bool,
+    /// Talking mode: finished turns move to `sent`.
+    talk: bool,
     /// The models are loading.
     loading: bool,
-    /// Utterances heard in full.
+    /// Turns heard to their end, for the window to send, in order.
+    sent: Vec<String>,
+    /// Utterances of the turn in progress heard in full.
     done: Vec<String>,
     /// The utterance in progress, as last written down.
     partial: String,
@@ -82,8 +102,9 @@ fn with<R>(f: impl FnOnce(&mut Shared) -> R) -> R {
     f(&mut s)
 }
 
-/// Start listening, unless already. Refused while voice is off or its models aren't all in.
-pub fn start(models: &Path, prefs: &Prefs) -> Result<Value, String> {
+/// Start listening, unless already: dictation, or with `talk` talking mode. Refused while voice is off or its models
+/// aren't all in.
+pub fn start(models: &Path, prefs: &Prefs, talk: bool) -> Result<Value, String> {
     if !prefs.enabled {
         return Err("Voice is off".into());
     }
@@ -96,7 +117,7 @@ pub fn start(models: &Path, prefs: &Prefs) -> Result<Value, String> {
         }
         let stop = Arc::new(AtomicBool::new(false));
         s.stop = stop.clone();
-        s.listen = Listen { id: s.listen.id + 1, listening: true, ..Listen::default() };
+        s.listen = Listen { id: s.listen.id + 1, listening: true, talk, ..Listen::default() };
         Some((stop, s.listen.id))
     }) {
         Some(x) => x,
@@ -105,7 +126,7 @@ pub fn start(models: &Path, prefs: &Prefs) -> Result<Value, String> {
     let models = models.to_path_buf();
     let prefs = prefs.clone();
     let spawned = std::thread::Builder::new().name("leeway-voice-listen".into()).spawn(move || {
-        let result = run(&models, &prefs, &stop, id);
+        let result = run(&models, &prefs, &stop, id, talk);
         with(|s| {
             if s.listen.id == id {
                 s.listen.listening = false;
@@ -131,11 +152,12 @@ pub fn stop() -> Value {
     poll()
 }
 
-/// What has been heard: `{id, listening, loading, text, error}`.
+/// What has been heard: `{id, listening, talk, loading, sent, text, error}`. `sent` holds every finished turn of this listen,
+/// `text` the turn in progress.
 pub fn poll() -> Value {
     with(|s| {
         let l = &s.listen;
-        json!({"id": l.id, "listening": l.listening, "loading": l.loading, "text": l.text(), "error": l.error})
+        json!({"id": l.id, "listening": l.listening, "talk": l.talk, "loading": l.loading, "sent": l.sent, "text": l.text(), "error": l.error})
     })
 }
 
@@ -156,7 +178,7 @@ pub fn settings_changed(prefs: &Prefs) {
 }
 
 fn same_models(a: &Prefs, b: &Prefs) -> bool {
-    a.run_on == b.run_on && a.voice_activity == b.voice_activity && a.transcription == b.transcription
+    a.run_on == b.run_on && a.voice_activity == b.voice_activity && a.transcription == b.transcription && a.end_of_turn == b.end_of_turn
 }
 
 /// Drops the models once they have gone unused for [`IDLE`].
@@ -185,7 +207,7 @@ fn reap() {
 
 // ---- The listening thread --------------------------------------------------------------------------------------
 
-fn run(models: &Path, prefs: &Prefs, stop: &AtomicBool, id: u64) -> Result<(), String> {
+fn run(models: &Path, prefs: &Prefs, stop: &AtomicBool, id: u64, talk: bool) -> Result<(), String> {
     let set = |f: &dyn Fn(&mut Listen)| {
         with(|s| {
             if s.listen.id == id {
@@ -205,7 +227,8 @@ fn run(models: &Path, prefs: &Prefs, stop: &AtomicBool, id: u64) -> Result<(), S
             e
         }
     };
-    let result = hear(&mut engine, &rx, &source, stop, &set);
+    let wait = talk.then(|| RATE * prefs.wait_secs.clamp(1, 3) as usize);
+    let result = hear(&mut engine, &rx, &source, stop, wait, &set);
     drop(source);
     if prefs.enabled {
         with(|s| s.engine = Some((engine, prefs.clone())));
@@ -213,7 +236,14 @@ fn run(models: &Path, prefs: &Prefs, stop: &AtomicBool, id: u64) -> Result<(), S
     result
 }
 
-fn hear(engine: &mut Engine, rx: &Receiver<Vec<f32>>, source: &Source, stop: &AtomicBool, set: &dyn Fn(&dyn Fn(&mut Listen))) -> Result<(), String> {
+fn hear(
+    engine: &mut Engine,
+    rx: &Receiver<Vec<f32>>,
+    source: &Source,
+    stop: &AtomicBool,
+    wait: Option<usize>,
+    set: &dyn Fn(&dyn Fn(&mut Listen)),
+) -> Result<(), String> {
     engine.vad.reset();
     let mut resample = Resampler::new(source.rate);
     let mut pending: Vec<f32> = vec![];
@@ -225,6 +255,11 @@ fn hear(engine: &mut Engine, rx: &Receiver<Vec<f32>>, source: &Source, stop: &At
     let mut last_write = Instant::now();
     let mut ended = false;
     let window_time = Duration::from_secs_f64(WINDOW as f64 / RATE as f64);
+    // The turn: its sound so far (the last part of it), the quiet since its last speech, and Smart Turn's verdict.
+    let mut turn: Vec<f32> = vec![];
+    let mut in_turn = false;
+    let mut quiet_samples = 0usize;
+    let mut heard: Option<bool> = None;
 
     let finish = |engine: &mut Engine, utterance: &mut Vec<f32>| -> Result<(), String> {
         let text = engine.asr.text(utterance)?;
@@ -267,15 +302,64 @@ fn hear(engine: &mut Engine, rx: &Receiver<Vec<f32>>, source: &Source, stop: &At
                     quiet = Duration::ZERO;
                     utterance = lead.drain(..).collect();
                     written_at = 0;
+                    if in_turn {
+                        turn.extend_from_slice(window);
+                    } else if wait.is_some() {
+                        in_turn = true;
+                        turn = utterance.clone();
+                    }
+                } else if in_turn {
+                    turn.extend_from_slice(window);
                 }
-                continue;
+            } else {
+                utterance.extend_from_slice(window);
+                if in_turn {
+                    turn.extend_from_slice(window);
+                }
+                quiet = if p < PAUSE { quiet + window_time } else { Duration::ZERO };
+                if quiet >= END_PAUSE || utterance.len() >= LONGEST {
+                    finish(engine, &mut utterance)?;
+                    speaking = false;
+                    engine.vad.reset();
+                }
             }
-            utterance.extend_from_slice(window);
-            quiet = if p < PAUSE { quiet + window_time } else { Duration::ZERO };
-            if quiet >= END_PAUSE || utterance.len() >= LONGEST {
-                finish(engine, &mut utterance)?;
-                speaking = false;
-                engine.vad.reset();
+            let Some(wait) = wait.filter(|_| in_turn) else {
+                continue;
+            };
+            if turn.len() > 2 * TURN_KEPT {
+                turn.drain(..turn.len() - TURN_KEPT);
+            }
+            if p >= SPEECH {
+                quiet_samples = 0;
+                heard = None;
+            } else if p < PAUSE {
+                quiet_samples += WINDOW;
+            }
+            if heard.is_none() && quiet_samples >= TURN_CHECK {
+                heard = Some(engine.turn.done(&turn)? >= DONE);
+            }
+            let over = match heard {
+                Some(true) => quiet_samples >= TURN_CHECK + wait,
+                _ => quiet_samples >= TURN_LONGEST_QUIET.max(TURN_CHECK + wait),
+            };
+            if over {
+                if speaking {
+                    finish(engine, &mut utterance)?;
+                    speaking = false;
+                    engine.vad.reset();
+                }
+                set(&|l| {
+                    let words = l.done.join(" ");
+                    l.done.clear();
+                    l.partial.clear();
+                    if !words.is_empty() {
+                        l.sent.push(words);
+                    }
+                });
+                in_turn = false;
+                turn.clear();
+                quiet_samples = 0;
+                heard = None;
             }
         }
         pending.drain(..used);
@@ -475,8 +559,9 @@ mod tests {
         let prefs = Prefs { enabled: true, ..Prefs::default() };
         assert!(ready(&models, &prefs), "the models and ONNX Runtime are in {}", models.display());
         let t = Instant::now();
-        start(&models, &prefs).unwrap();
+        start(&models, &prefs, std::env::var_os("LEEWAY_VOICE_TALK").is_some()).unwrap();
         let mut seen = vec![];
+        let mut sent = 0;
         loop {
             std::thread::sleep(Duration::from_millis(250));
             let p = poll();
@@ -485,13 +570,18 @@ mod tests {
                 eprintln!("{:>5.1}s {text}", t.elapsed().as_secs_f32());
                 seen.push(text);
             }
+            let n = p["sent"].as_array().unwrap().len();
+            if n > sent {
+                eprintln!("{:>5.1}s SENT {}", t.elapsed().as_secs_f32(), p["sent"][n - 1]);
+                sent = n;
+            }
             if !p["listening"].as_bool().unwrap() {
                 assert!(p["error"].is_null(), "{}", p["error"]);
                 break;
             }
         }
         assert!(seen.len() > 3, "words show while they are said");
-        assert!(!seen.last().unwrap().is_empty());
+        assert!(sent > 0 || !seen.last().unwrap().is_empty(), "something was heard");
     }
 
     #[test]

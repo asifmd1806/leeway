@@ -3983,6 +3983,7 @@ dependencies = [
  "flate2",
  "fs4",
  "ort",
+ "rustfft",
  "serde",
  "serde_json",
  "tar",

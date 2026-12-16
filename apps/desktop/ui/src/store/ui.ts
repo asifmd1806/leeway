@@ -49,6 +49,9 @@ export const useUi = create<UiState>(() => ({ ...first(), preview: null }));
 
 const get = useUi.getState;
 
+/** The look the window keeps now, read again from its storage (for the island, which starts no stores). */
+export const keptLook = (): Appearance => first().look;
+
 /** The choices now, applied to the window. */
 export function applyUi() {
   const s = get();

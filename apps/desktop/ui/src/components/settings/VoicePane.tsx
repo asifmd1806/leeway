@@ -1,6 +1,7 @@
 // Settings > Voice models: voice input on or off, its models' download (progress, then their size and, once voice is
 // off, Delete), where they run, how long talking mode waits after you stop before it sends, the transcription model,
-// and the voice talking mode's replies are said in, with a button that plays a sample of it. Voice activity, end of
+// the voice talking mode's replies are said in, with a button that plays a sample of it, the shortcut for the primary
+// bot, and how the island looks and where it opens. Voice activity, end of
 // turn and the voice output model each have one choice, so they are used without being shown. Every change is saved
 // at once, like Settings > Plugins: on starts the download, off stops it and nothing is loaded. Labels and controls
 // only.
@@ -14,12 +15,12 @@ import { Switch } from "@/components/ui/switch";
 import { bytes } from "@/lib/format";
 import { TALK_SHORTCUT, shortcutClash, shortcutFrom, shortcutKeys } from "@/lib/talkKeys";
 import { invoke, IS_MAC, WEB } from "@/lib/transport";
-import type { VoicePrefs, VoiceStatus } from "@/lib/types";
+import type { PanelPlace, PanelStyle, VoicePrefs, VoiceStatus } from "@/lib/types";
 import { ask, saveSettings, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { Setting } from "./parts";
 
-const DEFAULT: VoicePrefs = { enabled: false, run_on: "cpu", voice_activity: "silero-vad-5", transcription: "parakeet-tdt-0.6b-v3", end_of_turn: "smart-turn-v3.2", voice_output: "kokoro-82m", voice: "af_heart", wait_secs: 2, talk_shortcut: TALK_SHORTCUT };
+const DEFAULT: VoicePrefs = { enabled: false, run_on: "cpu", voice_activity: "silero-vad-5", transcription: "parakeet-tdt-0.6b-v3", end_of_turn: "smart-turn-v3.2", voice_output: "kokoro-82m", voice: "af_heart", wait_secs: 2, talk_shortcut: TALK_SHORTCUT, panel_style: IS_MAC ? "notch" : "rounded", panel_place: "top-centre" };
 
 // What a voice says when it is previewed.
 const SAMPLE = "Hi, this is how I'll sound when I read your replies out loud.";
@@ -155,6 +156,30 @@ export function VoicePane() {
                 if (!WEB) await invoke("talk_shortcut", { shortcut });
                 await save({ talk_shortcut: shortcut });
               }}
+            />
+          </Setting>
+          <Setting label="Panel style">
+            <Segmented<PanelStyle>
+              label="Panel style"
+              value={prefs.panel_style || DEFAULT.panel_style!}
+              onChange={(v) => void save({ panel_style: v })}
+              options={[
+                { value: "notch", label: "Notch" },
+                { value: "rounded", label: "Rounded" },
+                { value: "dot", label: "Dot" },
+              ]}
+            />
+          </Setting>
+          <Setting label="Panel place">
+            <Segmented<PanelPlace>
+              label="Panel place"
+              value={prefs.panel_place || "top-centre"}
+              onChange={(v) => void save({ panel_place: v })}
+              options={[
+                { value: "top-centre", label: "Top centre" },
+                { value: "top-right", label: "Top right" },
+                { value: "bottom-centre", label: "Bottom centre" },
+              ]}
             />
           </Setting>
         </>

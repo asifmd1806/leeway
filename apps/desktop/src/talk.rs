@@ -3,9 +3,10 @@
 //!
 //! The window hands over its bots for the menu and the shortcut from Settings > Voice models with [`talk_setup`].
 //! Picking a bot in the menu, or pressing the shortcut, starts listening to it: in the window's own panel when Leeway
-//! is in front, otherwise in the island, a small window over the top centre of the screen (over the menu bar on a
-//! Mac). The island draws itself (the window's page with the island's label) and asks to be resized with
-//! [`island_fit`] as it grows, and to go away with [`island_hide`].
+//! is in front, otherwise in the island, a small window on the screen under the pointer. Settings > Voice models
+//! picks how it looks (joined to the edge like the notch, a rounded panel, or a dot) and where it opens (top centre,
+//! top right, or bottom centre above the taskbar or dock). The island draws itself (the window's page with the
+//! island's label) and asks to be resized with [`island_fit`] as it grows, and to go away with [`island_hide`].
 
 use serde::Deserialize;
 use serde_json::json;
@@ -25,6 +26,8 @@ const TO_ISLAND: &str = "leeway://talk-island";
 
 /// The shortcut registered now.
 static SHORTCUT: Mutex<Option<String>> = Mutex::new(None);
+/// The island's look and place from Settings > Voice models (see `leeway_voice::PANEL_STYLES` and `PANEL_PLACES`).
+static PANEL: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 
 /// A bot as the menu shows it: its picture as PNG bytes, drawn by the window.
 #[derive(Deserialize)]
@@ -76,10 +79,19 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The bots for the menu bar's menu (the primary one first, with the shortcut beside it), and the shortcut to
-/// register. No bots hides the menu; no shortcut lets go of the one registered.
+/// The bots for the menu bar's menu (the primary one first, with the shortcut beside it), the shortcut to register,
+/// and the island's look and place. No bots hides the menu; no shortcut lets go of the one registered.
 #[tauri::command]
-pub async fn talk_setup(app: AppHandle, bots: Vec<MenuBot>, shortcut: Option<String>) -> Result<(), String> {
+pub async fn talk_setup(
+    app: AppHandle,
+    bots: Vec<MenuBot>,
+    shortcut: Option<String>,
+    style: Option<String>,
+    place: Option<String>,
+) -> Result<(), String> {
+    if let Ok(mut p) = PANEL.lock() {
+        *p = (style.unwrap_or_default(), place.unwrap_or_default());
+    }
     menu(&app, &bots, shortcut.as_deref().filter(|s| !s.trim().is_empty())).map_err(|e| e.to_string())?;
     set_shortcut(&app, shortcut.as_deref())
 }
@@ -91,12 +103,12 @@ pub async fn talk_shortcut(app: AppHandle, shortcut: Option<String>) -> Result<(
     set_shortcut(&app, shortcut.as_deref())
 }
 
-/// Size the island to what it shows, in logical pixels, and keep it at the top centre of the screen.
+/// Size the island to what it shows, in logical pixels, and keep it in its place on the screen.
 #[tauri::command]
 pub async fn island_fit(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
     let w = app.get_webview_window(ISLAND).ok_or("no island")?;
     w.set_size(LogicalSize::new(width, height)).map_err(|e| e.to_string())?;
-    place(&app, &w, width);
+    place(&app, &w, width, height);
     Ok(())
 }
 
@@ -114,28 +126,71 @@ pub fn talk(app: &AppHandle, bot: Option<String>) {
     let front = app.get_webview_window("main").is_some_and(|w| {
         w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false) && w.is_focused().unwrap_or(false)
     });
-    let payload = json!({ "bot": bot });
     if front {
-        let _ = app.emit_to("main", TO_WINDOW, payload);
+        let _ = app.emit_to("main", TO_WINDOW, json!({ "bot": bot }));
         return;
     }
+    let (style, place_at) = panel();
     if let Some(w) = app.get_webview_window(ISLAND) {
-        let width = w.outer_size().ok().zip(w.scale_factor().ok()).map(|(s, f)| s.width as f64 / f).unwrap_or(300.0);
-        place(app, &w, width);
+        let (width, height) = w
+            .outer_size()
+            .ok()
+            .zip(w.scale_factor().ok())
+            .map(|(s, f)| (s.width as f64 / f, s.height as f64 / f))
+            .unwrap_or((300.0, 32.0));
+        place(app, &w, width, height);
         let _ = w.show();
-        let _ = app.emit_to(ISLAND, TO_ISLAND, payload);
+        let _ = app.emit_to(ISLAND, TO_ISLAND, json!({ "bot": bot, "style": style, "place": place_at }));
     }
 }
 
-/// Put the island at the top centre of the screen under the pointer (or the main one), `width` logical pixels wide.
-/// On a Mac it sits over the menu bar, joined to the top edge like the notch; elsewhere just under the top edge.
-fn place(app: &AppHandle, w: &WebviewWindow, width: f64) {
+/// The island's look and place, each its default when Settings > Voice models hasn't handed one over.
+fn panel() -> (String, String) {
+    let (style, place) = PANEL.lock().map(|p| p.clone()).unwrap_or_default();
+    let style = if leeway_voice::PANEL_STYLES.contains(&style.as_str()) { style } else { leeway_voice::default_panel_style().into() };
+    let place = if leeway_voice::PANEL_PLACES.contains(&place.as_str()) { place } else { leeway_voice::PANEL_PLACES[0].into() };
+    (style, place)
+}
+
+/// Where the island goes, in physical pixels: `full` is the screen, `area` the part of it apps use (without the menu
+/// bar, the dock or the taskbar), `size` the island's. The notch is joined to the screen's edge (on a Mac, over the
+/// menu bar at the top); the others float a little way in from the edge of `area`. The window's sides are see-through
+/// margins, so at the right it can sit against the edge.
+fn spot(style: &str, place: &str, full: Rect, area: Rect, size: (f64, f64), scale: f64, mac: bool) -> (f64, f64) {
+    let notch = style == "notch";
+    let gap = if notch { 0.0 } else { 8.0 * scale };
+    let middle = |r: Rect| r.x + (r.w - size.0) / 2.0;
+    match place {
+        "top-right" => (area.x + area.w - size.0, if notch && mac { full.y } else { area.y + gap }),
+        "bottom-centre" => (middle(area), area.y + area.h - size.1 - gap),
+        _ if notch && mac => (middle(full), full.y),
+        _ => (middle(area), area.y + gap),
+    }
+}
+
+/// A part of a screen in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// Put the island, `width` by `height` logical pixels, in its place on the screen under the pointer (or the main
+/// one), as [`spot`] works out.
+fn place(app: &AppHandle, w: &WebviewWindow, width: f64, height: f64) {
     let under = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten());
     let Some(m) = under.or_else(|| app.primary_monitor().ok().flatten()) else { return };
     let scale = m.scale_factor();
-    let x = m.position().x as f64 + (m.size().width as f64 - width * scale) / 2.0;
-    let top = if cfg!(target_os = "macos") { 0.0 } else { 8.0 * scale };
-    let _ = w.set_position(PhysicalPosition::new(x.round() as i32, (m.position().y as f64 + top).round() as i32));
+    let full = Rect { x: m.position().x as f64, y: m.position().y as f64, w: m.size().width as f64, h: m.size().height as f64 };
+    let wa = m.work_area();
+    let area = Rect { x: wa.position.x as f64, y: wa.position.y as f64, w: wa.size.width as f64, h: wa.size.height as f64 };
+    // A screen that reports no work area is used whole.
+    let area = if area.w > 0.0 && area.h > 0.0 { area } else { full };
+    let (style, place_at) = panel();
+    let (x, y) = spot(&style, &place_at, full, area, (width * scale, height * scale), scale, cfg!(target_os = "macos"));
+    let _ = w.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32));
 }
 
 /// Above the menu bar and on every desktop, also over an app in full screen, without a shadow.
@@ -223,5 +278,28 @@ fn set_shortcut(app: &AppHandle, new: Option<&str>) -> Result<(), String> {
             let parse = new.parse::<tauri_plugin_global_shortcut::Shortcut>().is_err();
             Err(if parse { format!("That shortcut can't be used: {e}") } else { "Another app already uses this shortcut".into() })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FULL: Rect = Rect { x: 1920.0, y: 0.0, w: 1920.0, h: 1080.0 };
+
+    #[test]
+    fn the_island_goes_where_it_is_asked() {
+        // A Mac: the menu bar takes 37 px at the top and the dock 80 at the bottom.
+        let mac = Rect { x: 1920.0, y: 37.0, w: 1920.0, h: 963.0 };
+        let size = (400.0, 60.0);
+        assert_eq!(spot("notch", "top-centre", FULL, mac, size, 1.0, true), (2680.0, 0.0));
+        assert_eq!(spot("rounded", "top-centre", FULL, mac, size, 1.0, true), (2680.0, 45.0));
+        assert_eq!(spot("dot", "top-right", FULL, mac, size, 1.0, true), (3440.0, 45.0));
+        assert_eq!(spot("rounded", "bottom-centre", FULL, mac, size, 1.0, true), (2680.0, 932.0));
+        // Windows: the taskbar takes 48 px at the bottom; the notch sits on it.
+        let win = Rect { x: 1920.0, y: 0.0, w: 1920.0, h: 1032.0 };
+        assert_eq!(spot("notch", "bottom-centre", FULL, win, size, 1.0, false), (2680.0, 972.0));
+        assert_eq!(spot("notch", "top-centre", FULL, win, size, 1.0, false), (2680.0, 0.0));
+        assert_eq!(spot("rounded", "top-centre", FULL, win, size, 2.0, false), (2680.0, 16.0));
     }
 }

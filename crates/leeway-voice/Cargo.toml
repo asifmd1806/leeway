@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 # The engine: the microphone (cpal) and the models run on ONNX Runtime (ort, loaded from the downloaded library).
 # The desktop app turns it on; the command-line program leaves it off, so its static build needs no sound library.
-engine = ["dep:ort", "dep:cpal", "dep:rustfft"]
+engine = ["dep:ort", "dep:cpal", "dep:rustfft", "dep:sonora"]
 
 [dependencies]
 serde.workspace = true
@@ -26,6 +26,8 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 cpal = { version = "0.18", optional = true }
 # Kokoro, which says replies out loud, in pure Rust (Studio has it too): its files here, its engine for `speak`.
 cutlass-voice = { path = "../../vendor/cutlass/crates/voice" }
+# Echo cancelling, so the person can talk over a spoken reply: WebRTC's AEC3, ported to Rust (no C++ to build).
+sonora = { version = "0.3", optional = true }
 # The sound features Smart Turn hears the end of a turn from (Whisper's log-mel spectrogram).
 rustfft = { version = "6", optional = true }
 

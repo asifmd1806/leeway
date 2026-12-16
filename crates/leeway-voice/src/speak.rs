@@ -3,8 +3,9 @@
 //! The window hands [`say`] a reply's text as it streams in. Each finished sentence is cut off, cleaned of what reads
 //! badly out loud (Markdown marks, links, tables and code blocks), and queued. A thread of its own turns each one into
 //! sound with Kokoro and plays it, so the first sentence plays while the rest of the reply is still coming. [`hush`]
-//! drops what is queued and stops the sound at once. While anything plays, and for a moment after, [`speaking`] says
-//! so, and listening hears silence instead of the speaker (there is no echo cancelling yet).
+//! drops what is queued and stops the sound at once, and the rest of that reply isn't said. While anything plays, and
+//! for a moment after, [`speaking`] says so. What the speaker played is kept for listening ([`played`]), which takes
+//! it out of what the microphone hears, so the person can talk over a reply.
 //!
 //! Kokoro and the speaker are opened on the first sentence and let go ten minutes after the last, or when voice is
 //! turned off.
@@ -28,6 +29,8 @@ struct Queue {
     sentences: VecDeque<(String, String, PathBuf)>,
     /// The reply being read: its id, and how many bytes of its text have been cut into sentences.
     reply: Option<(String, usize)>,
+    /// The reply last hushed, which isn't said any further.
+    hushed: Option<String>,
     /// A sentence is being turned into sound.
     making: bool,
     /// The speaking thread is running.
@@ -50,6 +53,46 @@ fn with<R>(f: impl FnOnce(&mut Queue) -> R) -> R {
 fn sound() -> &'static Mutex<VecDeque<f32>> {
     static S: OnceLock<Mutex<VecDeque<f32>>> = OnceLock::new();
     S.get_or_init(Default::default)
+}
+
+/// What the speaker played and listening hasn't taken yet: mono samples, and their rate.
+fn played_sound() -> &'static Mutex<(VecDeque<f32>, u32)> {
+    static P: OnceLock<Mutex<(VecDeque<f32>, u32)>> = OnceLock::new();
+    P.get_or_init(Default::default)
+}
+
+/// Note what the speaker just played, at `rate`; the last two seconds are kept.
+pub(crate) fn note_played(samples: impl IntoIterator<Item = f32>, rate: u32) {
+    let mut p = played_sound().lock().unwrap_or_else(|p| p.into_inner());
+    if p.1 != rate {
+        p.0.clear();
+        p.1 = rate;
+    }
+    p.0.extend(samples);
+    let most = rate as usize * 2;
+    if p.0.len() > most {
+        let extra = p.0.len() - most;
+        p.0.drain(..extra);
+    }
+}
+
+/// What the speaker played since the last call, and its rate.
+pub(crate) fn played() -> (Vec<f32>, u32) {
+    let mut p = played_sound().lock().unwrap_or_else(|p| p.into_inner());
+    let rate = p.1;
+    (p.0.drain(..).collect(), rate)
+}
+
+/// How many times speaking was hushed.
+pub(crate) fn hushes() -> u64 {
+    HUSHES.load(Ordering::SeqCst)
+}
+
+/// For the test microphone, which plays a reply itself: note that sound is playing.
+pub(crate) fn pretend_playing(playing: bool) {
+    if playing {
+        LAST_SOUND.store(now_ms().max(1), Ordering::SeqCst);
+    }
 }
 
 /// Counts hushes: a sentence made before the last one is dropped.
@@ -78,6 +121,9 @@ pub fn say(models: &Path, prefs: &Prefs, id: &str, text: &str, done: bool) -> Re
     let dir = models.join(cutlass_voice::catalog::FOLDER);
     let voice = prefs.voice.clone();
     let start = with(|q| {
+        if q.hushed.as_deref() == Some(id) {
+            return false;
+        }
         if q.reply.as_ref().is_none_or(|(r, _)| r != id) {
             q.reply = Some((id.to_string(), 0));
         }
@@ -103,21 +149,25 @@ pub fn say(models: &Path, prefs: &Prefs, id: &str, text: &str, done: bool) -> Re
     Ok(())
 }
 
-/// Stop speaking: what is queued is dropped and the sound stops.
+/// Stop speaking: what is queued is dropped, the sound stops, and the rest of the reply isn't said.
 pub fn hush() {
     HUSHES.fetch_add(1, Ordering::SeqCst);
     with(|q| {
         q.sentences.clear();
-        q.reply = None;
+        if let Some((id, _)) = q.reply.take() {
+            q.hushed = Some(id);
+        }
     });
     sound().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 /// Whether a reply is being said, or was a moment ago.
 pub fn speaking() -> bool {
-    if with(|q| q.making || !q.sentences.is_empty()) {
-        return true;
-    }
+    with(|q| q.making || !q.sentences.is_empty()) || playing()
+}
+
+/// Whether the speaker is playing a reply, or was a moment ago.
+pub fn playing() -> bool {
     if !sound().lock().unwrap_or_else(|p| p.into_inner()).is_empty() {
         return true;
     }
@@ -245,17 +295,21 @@ impl Speaker {
             T: SizedSample + FromSample<f32>,
         {
             let channels = (config.channels as usize).max(1);
+            let rate = config.sample_rate;
             device.build_output_stream(
                 config,
                 move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
                     let mut s = sound().lock().unwrap_or_else(|p| p.into_inner());
                     let had = !s.is_empty();
-                    for frame in data.chunks_mut(channels) {
-                        let x = s.pop_front().unwrap_or(0.0);
+                    let frames = data.len() / channels;
+                    let mono: Vec<f32> = (0..frames).map(|_| s.pop_front().unwrap_or(0.0)).collect();
+                    drop(s);
+                    for (frame, x) in data.chunks_mut(channels).zip(&mono) {
                         for v in frame {
-                            *v = T::from_sample_(x);
+                            *v = T::from_sample_(*x);
                         }
                     }
+                    note_played(mono, rate);
                     if had {
                         LAST_SOUND.store(now_ms().max(1), Ordering::SeqCst);
                     }
@@ -300,6 +354,9 @@ fn write_file(path: PathBuf) -> Result<crate::listen::StopOnDrop, String> {
                 let bytes: Vec<u8> = taken.iter().flat_map(|x| x.to_le_bytes()).collect();
                 let _ = file.write_all(&bytes);
             }
+            let mut heard = taken;
+            heard.resize(chunk, 0.0);
+            note_played(heard, cutlass_voice::RATE);
         }
     });
     Ok(crate::listen::StopOnDrop(stop))

@@ -22,6 +22,10 @@ pub const NO_RESULT: &str = "[harness] this tool call has no result: the agent p
 const INTERRUPTED: &str = "[interrupted by the user before this finished]";
 /// How the note that reports a compaction starts, so a display can tell it apart from other notes.
 pub const COMPACTED_NOTE: &str = "[harness] the earlier conversation was compacted";
+/// Goes before messages the person sent while a turn ran (see [`Agent::steer_handle`]): they are waiting, so the
+/// model answers them first, briefly, and then goes on with its work.
+pub const STEERED_NOTE: &str = "[harness] the person sent the message below while you were working. Answer it first, \
+in a sentence or two, then carry on with the work, changed as the message asks.";
 
 /// How a run or turn ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1320,6 +1324,7 @@ impl Agent {
             }
             return;
         }
+        self.notes.push(STEERED_NOTE.to_string());
         self.flush_notes();
         for text in queued {
             self.session.journal("steer", json!({"text": text}));

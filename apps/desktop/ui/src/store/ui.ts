@@ -5,25 +5,30 @@
 import { create } from "zustand";
 import { applyAppearance, applyWidth, cleanLook, DEFAULT_LOOK, DEFAULT_VIEW, oldCopies, viewOf } from "@/lib/appearance";
 import { forget, hasKept, load, save, type Kept } from "@/lib/persisted";
-import type { AppInfo, Appearance, PanelPrefs, ViewPrefs } from "@/lib/types";
+import type { AppInfo, Appearance, ChatPrefs, PanelPrefs, ViewPrefs } from "@/lib/types";
 
 export interface UiPrefs {
   look: Appearance;
   view: ViewPrefs;
   panels: PanelPrefs;
+  chat: ChatPrefs;
 }
 
 export const DEFAULT_PANELS: PanelPrefs = { preview: "side", open_canvas: true };
 
 const panelsOf = (p?: Partial<PanelPrefs> | null): PanelPrefs => ({ preview: p?.preview === "tab" ? "tab" : "side", open_canvas: p?.open_canvas !== false });
 
+export const DEFAULT_CHAT: ChatPrefs = { enter: "queue" };
+
+export const chatOf = (p?: Partial<ChatPrefs> | null): ChatPrefs => ({ enter: p?.enter === "steer" ? "steer" : "queue" });
+
 export function cleanUi(p?: Partial<UiPrefs> | null): UiPrefs {
-  return { look: cleanLook(p?.look), view: viewOf(p?.view), panels: panelsOf(p?.panels) };
+  return { look: cleanLook(p?.look), view: viewOf(p?.view), panels: panelsOf(p?.panels), chat: chatOf(p?.chat) };
 }
 
 const KEPT: Kept<UiPrefs> = {
   key: "leeway-ui",
-  fallback: { look: DEFAULT_LOOK, view: DEFAULT_VIEW, panels: DEFAULT_PANELS },
+  fallback: { look: DEFAULT_LOOK, view: DEFAULT_VIEW, panels: DEFAULT_PANELS, chat: DEFAULT_CHAT },
   read: (raw, version) => (version === 1 && raw && typeof raw === "object" ? cleanUi(raw as Partial<UiPrefs>) : undefined),
 };
 

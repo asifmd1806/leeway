@@ -90,9 +90,14 @@ With voice on (Settings > Voice models), you can talk to a bot out loud from any
   bot's reply, which it also says out loud. The speaker button stops it speaking; the stop button (or Escape) ends
   the conversation.
 - **From any app:** press the shortcut (⇧⌘L on a Mac, Ctrl+Shift+L elsewhere) to talk to the primary bot. When Leeway
-  is in front, the panel opens in its window; otherwise a black panel opens at the top centre of the screen, over the
-  menu bar on a Mac. Change the shortcut under **Talk to primary bot** in Settings > Voice models: click the box and
-  press the new keys. Keys the system or other apps already use are refused, with a line saying which.
+  is in front, the panel opens in its window; otherwise a panel opens on the screen the pointer is on. Change the
+  shortcut under **Talk to primary bot** in Settings > Voice models: click the box and press the new keys. Keys the
+  system or other apps already use are refused, with a line saying which.
+- **How that panel looks and where it opens:** **Panel style** picks Notch (black, joined to the screen's edge; over
+  the menu bar on a Mac), Rounded (a floating panel in Leeway's light or dark look) or Dot (a small pill with the
+  bot's picture while you talk, grown into a panel for the reply). **Panel place** picks Top centre, Top right or
+  Bottom centre, above the taskbar or dock. A Mac starts with Notch, other computers with Rounded, both at the top
+  centre.
 - **From the menu bar** (the tray on Windows and Linux): Leeway's icon lists "Talk to" your primary bot, then every
   other bot; pick one to talk to it.
 

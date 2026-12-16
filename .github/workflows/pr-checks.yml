@@ -1,0 +1,251 @@
+# Runs the release build's checks on every pull request into main, so a change that would break the release is caught
+# before it is merged.
+#
+# What it runs (each part only when the pull request touches what it checks; see scripts/pr_scope.py):
+#   Front end     npm ci, npm run build (type check and bundle) and npm test in apps/desktop/ui, on Linux.
+#   Tests         Cargo.lock up to date, `cargo test` on the changed packages and the packages that use them, and
+#                 `cargo test -p leeway-desktop`, on the release's Linux runner with its system packages.
+#   macOS         `cargo check` of the desktop app and the command-line program for Apple silicon and Intel, the two
+#                 halves of the release's universal app.
+#   Windows       `cargo check` of the desktop app and the command-line program.
+#   Linux CLI     the static (musl) command-line program, built with zig as the release does, when a manifest, a
+#                 build script or Cargo.lock changed.
+#   Installers    `tauri build` of the Linux .deb and AppImage when the app's packaging or its dependencies changed.
+# "PR checks" at the end passes when every part that ran passed; make it a required check on main to block merging
+# otherwise. The same Linux steps run locally with scripts/pr-check.sh.
+#
+# Pushes to main run everything, which keeps main's build caches warm for the pull requests that follow. Run it by
+# hand from the Actions tab to check a branch in full.
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A new push to a pull request stops the checks still running for the old one.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# The same as the release workflow, so both share Rust build caches.
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  scope:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.s.outputs.full }}
+      ui: ${{ steps.s.outputs.ui }}
+      rust: ${{ steps.s.outputs.rust }}
+      deps: ${{ steps.s.outputs.deps }}
+      bundle: ${{ steps.s.outputs.bundle }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: s
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 scripts/pr_scope.py --base "$BASE" --github-output "$GITHUB_OUTPUT"
+          else
+            python3 scripts/pr_scope.py --full --github-output "$GITHUB_OUTPUT"
+          fi
+
+  ui:
+    name: Front end
+    needs: scope
+    if: needs.scope.outputs.ui == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build and test the front end
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: scripts/pr-check.sh ${BASE:+--base "$BASE"} ${BASE:---full} ui
+
+  # Named `test`, with the release's cache key and runner, so it starts from the release's Rust build cache.
+  test:
+    name: Tests
+    needs: scope
+    if: needs.scope.outputs.rust == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: System packages for the app's webview
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libasound2-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the front end and run the tests
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: scripts/pr-check.sh ${BASE:+--base "$BASE"} ${BASE:---full} rust
+
+  check:
+    name: Compile (${{ matrix.name }})
+    needs: scope
+    if: needs.scope.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            runner: macos-latest
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target aarch64-apple-darwin --target x86_64-apple-darwin
+          - name: windows
+            runner: windows-latest
+            rust_targets: ""
+            args: ""
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      # The app embeds the built front end, so it is built first, as in the release.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build the window's front end
+        working-directory: apps/desktop/ui
+        run: |
+          npm ci
+          npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: check-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Compile the desktop app and the command-line program
+        run: cargo check --locked -p leeway-desktop -p leeway-cli ${{ matrix.args }}
+
+  # Named `cli`, with the release's cache key, so it starts from the release's build cache.
+  cli:
+    name: Linux command-line program (static)
+    needs: scope
+    if: needs.scope.outputs.deps == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build the window's front end (served by `leeway serve`)
+        working-directory: apps/desktop/ui
+        run: |
+          npm ci
+          npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cli-linux
+          save-if: false
+      - name: Install zig and cargo-zigbuild
+        run: |
+          python3 -m pip install --user ziglang
+          cargo install cargo-zigbuild --locked
+      - name: Build for both processors
+        run: |
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            cargo zigbuild --release --locked -p leeway-cli --target "$target"
+          done
+      - name: Check the x86_64 build runs and is static
+        run: |
+          file target/x86_64-unknown-linux-musl/release/leeway
+          target/x86_64-unknown-linux-musl/release/leeway --help >/dev/null
+
+  # Named `build`, with the release's cache key, so it starts from the release's Linux build cache.
+  build:
+    name: Linux installers
+    needs: scope
+    if: needs.scope.outputs.bundle == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: System packages for the app's webview
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libasound2-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/ui/package-lock.json
+      - name: Build the window's front end
+        working-directory: apps/desktop/ui
+        run: |
+          npm ci
+          npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: build-linux
+          save-if: false
+      - name: Install the Tauri CLI
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/tauri-cli" "@tauri-apps/cli@^2"
+          echo "$RUNNER_TEMP/tauri-cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Build the .deb and AppImage
+        working-directory: apps/desktop
+        run: tauri build --bundles deb,appimage
+      - name: Check both installers were made
+        run: ls target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage
+
+  done:
+    name: PR checks
+    needs: [scope, ui, test, check, cli, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part that ran passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          bad=$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(", ")')
+          if [ -n "$bad" ]; then echo "::error::Failed: $bad"; exit 1; fi

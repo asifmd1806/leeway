@@ -61,6 +61,44 @@ functions with their own unit tests.
 When you add a setting, flag or command, update [Configuration](configuration.md) or the
 [CLI reference](cli.md) in the same change.
 
+## Before opening a pull request
+
+```sh
+scripts/pr-check.sh             # what this branch changes, compared with origin/main
+scripts/pr-check.sh --full      # everything, as the release does
+scripts/pr-check.sh ui          # only the front end
+scripts/pr-check.sh rust        # only Rust
+scripts/pr-check.sh --base REF  # compare with REF instead
+```
+
+The script runs the release build's checks on what the branch changes, including changes not yet committed:
+
+- the front end: `npm ci`, `npm run build` (type check and bundle) and `npm test` in `apps/desktop/ui`;
+- `Cargo.lock` matches the manifests, as the release's `--locked` builds need;
+- `cargo test` on each changed package and every package that uses it, and `cargo test -p leeway-desktop` when the
+  app is affected. A change to the root `Cargo.toml`, `Cargo.lock`, the workflows or the check itself runs `cargo
+  test` on everything. Changes only to `docs/` or the README run no tests.
+
+`scripts/pr_scope.py` decides what to run and prints it first. On Linux the desktop app's tests need WebKitGTK (see
+[Desktop and web apps](desktop.md)); without it the script leaves that one step to the workflow.
+
+Every pull request into `main` runs the same steps in the **PR checks** workflow (`.github/workflows/pr-checks.yml`),
+which adds what the release builds on other systems, each only when the change can affect it:
+
+| Part | Runs | When |
+|------|------|------|
+| Front end | `npm ci`, `npm run build`, `npm test` | the front end changed |
+| Tests | the script's Rust step, on the release's Ubuntu 22.04 runner | any Rust changed |
+| Compile (macos) | `cargo check --locked -p leeway-desktop -p leeway-cli` for Apple silicon and Intel | any Rust changed |
+| Compile (windows) | the same check on Windows | any Rust changed |
+| Linux command-line program (static) | the release's musl builds with zig, for x86_64 and arm64 | a manifest, build script or `Cargo.lock` changed |
+| Linux installers | `tauri build --bundles deb,appimage` | the app's packaging (`tauri*.json`, icons, capabilities, `Info.plist`) or dependencies changed |
+
+**PR checks** at the end passes when every part that ran passed; merge once it is green. To block merging until it
+is, make "PR checks" a required status check for `main` in the repository's branch rules. Pushes to `main` run every
+part, which keeps the build caches warm for the pull requests after them, and Actions > PR checks > Run workflow
+checks any branch in full.
+
 ## Builds and releases
 
 `.github/workflows/desktop-release.yml` builds the desktop app and publishes a GitHub Release with the installers.

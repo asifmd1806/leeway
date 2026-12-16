@@ -628,6 +628,9 @@ pub struct Backend {
     terminals: crate::terminals::Terminals,
     /// The window's terminals that run on SSH hosts (see [`crate::terminals::HostTerms`]).
     host_terms: Arc<crate::terminals::HostTerms>,
+    /// Where the window's terminals on this computer run when they outlive the app (the desktop app, see
+    /// [`Backend::keep_terminals`]); unset, they run here and end with it.
+    keeper: std::sync::OnceLock<crate::keeper::Keeper>,
     /// The last walk of each folder (by its label) for the @ menu, so typing after @ doesn't walk a big repo on
     /// every key: when it was made and the files found.
     walks: Mutex<HashMap<String, (std::time::Instant, Vec<String>)>>,
@@ -872,6 +875,7 @@ impl Backend {
             bookmarks: Mutex::new(()),
             terminals: crate::terminals::Terminals::new(sink.clone()),
             host_terms: Arc::default(),
+            keeper: std::sync::OnceLock::new(),
             walks: Mutex::new(HashMap::new()),
             media: Default::default(),
             scheduler: std::sync::OnceLock::new(),
@@ -1246,6 +1250,50 @@ impl Backend {
         let p = self.with_projects(|s| s.create(draft))?;
         self.hosts.sync(&self.host_targets());
         self.row(p)
+    }
+
+    /// The project already in folder `folder`, which a new project there would clash with: this computer's own
+    /// (`{"here": row}`), or, for a folder on a connected host, the host's own project there that none of this
+    /// computer's projects is (`{"there": {name, description, workbench}}`). Null: none, or the folder isn't one yet.
+    pub fn project_at(&self, folder: Folder) -> Res<Value> {
+        let Ok(folder) = folder.checked() else {
+            return Ok(Value::Null);
+        };
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let Folder::Ssh { path, .. } = &folder else {
+            return match store.at_folder(&folder) {
+                Some(p) => Ok(json!({"here": self.row(p.clone())?})),
+                None => Ok(Value::Null),
+            };
+        };
+        let key = folder.machine().unwrap_or_default();
+        let relay = self.hosts.relay(&key);
+        // `~/app` and `/home/me/app` are one folder when the host says where home is.
+        let full = |p: &str| relay.as_deref().map_or_else(|| p.to_string(), |r| Backend::host_path(r, p));
+        let want = full(path);
+        let mine = store.projects.iter().find(|p| {
+            p.kind.is_project()
+                && !p.archived
+                && p.workdir.machine().as_deref() == Some(key.as_str())
+                && matches!(&p.workdir, Folder::Ssh { path, .. } if full(path) == want)
+        });
+        if let Some(p) = mine {
+            return Ok(json!({"here": self.row(p.clone())?}));
+        }
+        let Some(relay) = relay else {
+            return Ok(Value::Null);
+        };
+        let rows = relay.call("list_projects", json!({}), Duration::from_secs(10))?;
+        let theirs = rows.as_array().into_iter().flatten().find(|r| {
+            r["workdir"]["kind"] == "local"
+                && r["workdir"]["path"].as_str() == Some(want.as_str())
+                && r["archived"] != true
+                && r["kind"].as_str().unwrap_or("project") == "project"
+        });
+        Ok(match theirs {
+            Some(r) => json!({"there": {"name": r["name"], "description": r.get("description").cloned().unwrap_or(json!("")), "workbench": r["workbench"]}}),
+            None => Value::Null,
+        })
     }
 
     /// Rename, move, pin or archive a project; fields left out stay as they are.
@@ -4125,7 +4173,21 @@ impl Backend {
         let utf8 = charset.is_none_or(|c| c.trim().eq_ignore_ascii_case("utf-8"));
         let shell = Shell { locale: utf8.then(leeway_host::pty::utf8_locale).flatten(), ..Shell::default() };
         let keep = crate::terminals::kept_bytes(scrollback.unwrap_or(10_000));
-        self.terminals.open(&place, &title, project, Size { cols, rows }, &shell, keep)
+        let size = Size { cols, rows };
+        if let Some(k) = self.keeper.get() {
+            match k.open(self.terminals.new_id(), &place, &title, project.clone(), size, &shell, keep) {
+                Ok(opened) => return opened,
+                // Without the keeper the terminal still opens, here; it ends when the app quits.
+                Err(e) => tracing::warn!("terminal keeper: {e}"),
+            }
+        }
+        self.terminals.open(&place, &title, project, size, &shell, keep)
+    }
+
+    /// Run the window's terminals on this computer in the terminal keeper (see [`crate::keeper`]), so they keep
+    /// running when the app quits and come back when it opens again. The desktop app does this once, at start.
+    pub fn keep_terminals(&self) {
+        let _ = self.keeper.set(crate::keeper::Keeper::standard(self.sink.clone()));
     }
 
     /// Type into a terminal; `charset` is the terminal's character set (Settings > Appearance > Terminal).
@@ -4133,12 +4195,18 @@ impl Backend {
         if let Some(r) = self.host_terminal_call(id, "terminal_write", json!({"data": data, "charset": charset})) {
             return r.map(drop);
         }
+        if let Some(r) = self.keeper.get().and_then(|k| k.write(id, data, charset)) {
+            return r;
+        }
         self.terminals.write(id, data, charset)
     }
 
     pub fn terminal_resize(&self, id: u64, cols: u16, rows: u16) -> Res<()> {
         if let Some(r) = self.host_terminal_call(id, "terminal_resize", json!({"cols": cols, "rows": rows})) {
             return r.map(drop);
+        }
+        if let Some(r) = self.keeper.get().and_then(|k| k.resize(id, Size { cols, rows })) {
+            return r;
         }
         self.terminals.resize(id, Size { cols, rows })
     }
@@ -4150,12 +4218,18 @@ impl Backend {
             self.host_terms.remove(id);
             return Ok(());
         }
+        if let Some(r) = self.keeper.get().and_then(|k| k.close(id)) {
+            return r;
+        }
         self.terminals.close(id)
     }
 
-    /// This computer's terminals and those of connected hosts, oldest first.
+    /// This computer's terminals (the app's own and the keeper's) and those of connected hosts, oldest first.
     pub fn terminal_list(&self) -> Res<Vec<TerminalInfo>> {
         let mut list = self.terminals.list()?;
+        if let Some(k) = self.keeper.get() {
+            list.extend(k.list(&|| self.terminals.new_id()));
+        }
         list.extend(self.host_terminals());
         list.sort_by_key(|t| t.id);
         Ok(list)
@@ -4164,6 +4238,9 @@ impl Backend {
     pub fn terminal_buffer(&self, id: u64) -> Res<Buffer> {
         if let Some(r) = self.host_terminal_call(id, "terminal_buffer", json!({})) {
             return serde_json::from_value(r?).map_err(err);
+        }
+        if let Some(r) = self.keeper.get().and_then(|k| k.buffer(id)) {
+            return r;
         }
         self.terminals.buffer(id)
     }
@@ -4651,6 +4728,13 @@ impl Backend {
             "stop_session" => out(self.stop_session(&arg::<Id>(&args)?.id)?),
             "list_projects" => out(self.list_projects()?),
             "create_project" => out(self.create_project(arg(&args)?)?),
+            "project_at" => {
+                #[derive(Deserialize)]
+                struct A {
+                    workdir: Folder,
+                }
+                out(self.project_at(arg::<A>(&args)?.workdir)?)
+            }
             "update_project" => {
                 let a: ProjectEdit = arg(&args)?;
                 out(self.update_project(&a.id, a.edit)?)

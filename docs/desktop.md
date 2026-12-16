@@ -462,6 +462,9 @@ anywhere in the session, with a first shell when there is none, and pressed on a
 - **Room:** drag the panel's left edge to make it wider. Terminals keep running while another tab shows, the panel
   is closed, or you switch sessions or pages. In the web app, a reloaded page finds its terminals again, with their
   recent output (room for the scrollback lines set in Settings > Appearance > Terminal, 1 to 16 MB).
+- **Quitting:** in the desktop app, terminals on this computer keep running when you quit, and open again with their
+  recent output when you reopen the app. They end when you close their tab, their shell exits, or you log out or
+  restart the computer.
 - **Keys:** everything you type goes to the shell, Ctrl+K and Ctrl+B included; only the side panel's keys (Ctrl+\`, Ctrl+Shift+E,
   Ctrl+Shift+B) stay the window's. On
   Windows and Linux, Ctrl+Shift+C copies the selection, and on Windows Ctrl+C does too while text is selected (as in

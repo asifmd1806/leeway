@@ -92,6 +92,16 @@ export function SessionPane() {
       <Setting label="Permissions">
         <Choices name="perm" label="Permissions" cols={3} options={PERMS.map((p) => ({ value: p.value, title: p.title, help: PERM_LINES[p.value] }))} />
       </Setting>
+      <Setting label="Enter while the agent works">
+        <SegmentedField
+          name="enter"
+          label="Enter while the agent works"
+          options={[
+            { value: "queue", label: "Add to queue" },
+            { value: "steer", label: "Send now" },
+          ]}
+        />
+      </Setting>
       <Setting label="Session titles">
         <Check name="titles">Let the model name each session</Check>
       </Setting>

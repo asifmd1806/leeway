@@ -300,6 +300,12 @@ export interface LogPrefs {
 
 // Where a Markdown file's preview shows (Settings > Workbenches): beside its editor or in a tab of its own. The window
 // keeps it (store/ui.ts).
+// What Enter does in the message box while the agent is working: put the message in the queue, sent when the turn
+// ends, or send it into the running turn at once.
+export interface ChatPrefs {
+  enter: "queue" | "steer";
+}
+
 export interface PanelPrefs {
   preview: "side" | "tab";
   open_canvas: boolean; // open the side panel on a canvas the agent writes

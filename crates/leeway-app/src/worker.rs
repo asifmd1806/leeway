@@ -589,7 +589,13 @@ fn follow_up(a: &mut Agent, shared: &Shared) {
         };
         match ran {
             Ok(Some((status, summary))) => ended(a, shared, status, summary),
-            Ok(None) => break,
+            Ok(None) => {
+                // A message sent just as the last check found none is taken now, not left for the next turn.
+                shared.busy.store(false, Ordering::SeqCst);
+                if a.steer_handle().lock().map(|q| q.is_empty()).unwrap_or(true) {
+                    break;
+                }
+            }
             Err(e) => {
                 (shared.emit)(UiEvent::Error { message: format!("{e:#}") });
                 publish_activity(a, shared);

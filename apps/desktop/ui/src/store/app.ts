@@ -7,6 +7,7 @@ import { asPerm, type Perm } from "@/lib/permissions";
 import { draftOf, dropDraft, flushDraft, keepDraft, keepDraftsOf } from "@/lib/drafts";
 import { load, objectOf, save, type Kept } from "@/lib/persisted";
 import { invoke, listen, onUnauthorized, WEB } from "../lib/transport";
+import { moveQueue } from "./queue";
 import { toast } from "./toast";
 import { loadTerminals, onTerminalEvent } from "./terminal";
 import { browserAdopt, browserChat, onBrowserEvent, setBrowserInfo } from "./browser";
@@ -574,7 +575,9 @@ export function onEvent(ev: BackendEvent) {
       set({ spend: ev.spend });
       break;
     case "session": {
+      const before = mainQueueKey(get());
       set({ sessionId: ev.id, title: ev.title || ev.id });
+      moveQueue(before, ev.id);
       void browserAdopt(get().worker, ev.id);
       // A view picked before the first message is kept now that the session exists.
       const own = get().own;
@@ -771,18 +774,44 @@ export async function send(spoken = false) {
   const s = get();
   const text = s.draft.trim();
   if (!text || s.busy || !s.worker) return;
+  takeDraft();
+  await sendText(text, spoken);
+}
+
+/** Empty the message box of the open chat, and forget its kept draft. */
+export function takeDraft() {
+  const s = get();
   set({ draft: "", suggestion: null });
   if (s.sessionId) dropDraft(s.sessionId);
-  if (text === "/undo" || text === "/compact") return runCommand(text.slice(1) as "undo" | "compact");
-  if (text === "/fork") return void forkCopy().catch(() => set({ draft: text }));
+}
+
+// The commands the message box runs itself; they wait for the turn to end.
+export const isCommand = (text: string) => text === "/undo" || text === "/compact" || text === "/fork";
+
+// The queue the open chat's message box shows (store/queue.ts): one for each session, and one for a chat not yet
+// started.
+export const mainQueueKey = (s: { sessionId: string | null; worker: number }) => s.sessionId || `new:${s.worker}`;
+
+/** Send `text` in the open chat: a new turn, or, while one runs, into it (the model reads it before its next call). */
+export async function sendText(text: string, spoken = false) {
+  const s = get();
+  if (!text || !s.worker) return;
+  if (isCommand(text)) {
+    if (s.busy) return toast("Wait for the turn to finish, or press Stop, then use the command.");
+    if (text === "/fork") return void forkCopy().catch(() => set({ draft: text }));
+    return runCommand(text.slice(1) as "undo" | "compact");
+  }
+  const running = s.busy;
   addMessage("user", text);
   set((st) => ({ scrollDown: st.scrollDown + 1 }));
-  setBusy(true);
-  set({ waiting: "Waiting for the model" });
+  if (!running) {
+    setBusy(true);
+    set({ waiting: "Waiting for the model" });
+  }
   try {
     await invoke("send_message", { text, spoken });
   } catch (e) {
-    setBusy(false);
+    if (!running) setBusy(false);
     addMessage("error", String(e));
   }
 }

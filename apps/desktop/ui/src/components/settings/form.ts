@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { settingsPerm } from "@/store/app";
 import { cleanFontName, cleanLook, DEFAULT_LOOK, isKnownFont, motionOf, OTHER, viewOf } from "@/lib/appearance";
-import type { UiPrefs } from "@/store/ui";
+import { chatOf, type UiPrefs } from "@/store/ui";
 import { isEffort } from "./efforts";
 import type { AppInfo, Appearance, ArtifactPrefs, BrowserSettings, PanelPrefs, SandboxFiles, SandboxInfo, SandboxPolicy, SessionPrefs, Settings, SpendLimits, ViewPrefs } from "@/lib/types";
 
@@ -22,6 +22,8 @@ export const schema = z.object({
   width: z.enum(["narrow", "medium", "wide"]),
   titles: z.boolean(),
   suggestions: z.boolean(),
+  // Settings > Session: what Enter does while the agent works (the window keeps it).
+  enter: z.enum(["queue", "steer"]),
   perm: z.enum(["auto", "bypass", "ask"]),
   archive: z.enum(["0", "7", "30", "90"]),
   theme: z.enum(["system", "light", "dark"]),
@@ -204,6 +206,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     art_images: s.artifacts?.images !== false,
     preview: ui.panels.preview === "tab" ? "tab" : "side",
     canvas_open: ui.panels.open_canvas !== false,
+    enter: chatOf(ui.chat).enter,
     log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days)) ? String(s.logs?.keep_days) : "14") as Form["log_keep"],
     traces: !!s.logs?.traces,
     nt_digest: (["15", "30", "60"].includes(String(s.notifications?.digest_min)) ? String(s.notifications?.digest_min) : "30") as Form["nt_digest"],
@@ -301,7 +304,7 @@ export function browserFrom(f: Form): BrowserSettings {
 
 // What the window keeps itself from the form.
 export function uiFrom(f: Partial<Form>): UiPrefs {
-  return { look: cleanLook(lookFrom(f)), view: viewFrom(f), panels: panelsFrom(f) };
+  return { look: cleanLook(lookFrom(f)), view: viewFrom(f), panels: panelsFrom(f), chat: chatOf({ enter: f.enter }) };
 }
 
 export function panelsFrom(f: Partial<Form>): PanelPrefs {

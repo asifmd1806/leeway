@@ -1,14 +1,30 @@
-import { ArrowUp, AtSign, ChevronDown, Laptop, Plus, Server, Square, SquareSlash } from "lucide-react";
+import { ArrowUp, AtSign, AudioLines, ChevronDown, Laptop, Pencil, Plus, Server, Square, SquareSlash, X } from "lucide-react";
 import { asPerm, PERMS, permName, permOf, SCHEDULE_PERMS, type Perm } from "@/lib/permissions";
 import { DropdownMenu } from "radix-ui";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MenuContent, MenuHeading, MenuItem, MenuSep } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { mdLines, onEnter, onTab, wrap, type Edit } from "@/lib/mdinput";
 import type { ModelChoice } from "@/lib/types";
-import { interrupt, openSettings, pickModel, send, setDraft, setPermission, takeSuggestion, useApp } from "@/store/app";
+import {
+  interrupt,
+  isCommand,
+  mainQueueKey,
+  openSettings,
+  pickModel,
+  send,
+  sendText,
+  setDraft,
+  setPermission,
+  takeDraft,
+  takeSuggestion,
+  useApp,
+} from "@/store/app";
+import { dropQueued, editQueued, enqueue, setEditing, takeQueued, useQueue, type Queued } from "@/store/queue";
+import { toast } from "@/store/toast";
+import { useUi } from "@/store/ui";
 import { Mic } from "./Mic";
 import { SuggestList, useSuggest, type Suggest } from "./Suggest";
 
@@ -22,12 +38,20 @@ import { SuggestList, useSuggest, type Suggest } from "./Suggest";
 // the session's files (see Suggest); the plus menu starts either. Under the bar: the computer the session runs on on
 // the left, its model and permission mode on the right. Undo and Compact are the /undo and /compact commands (and in
 // the Ctrl+K palette).
+// While the agent works, Enter (and Send, which takes Stop's place once something is typed) follows Settings > Session
+// > Enter while the agent works: add the message to the conversation's queue (store/queue.ts), shown above the bar, or
+// send it into the running turn at once. Each queued message can be edited where it stands, sent into the turn with
+// its own button, or taken out; when the turn ends, the first is sent. A turn said in talking mode while the agent
+// works goes into the queue too. The queue moves only while its conversation is on screen.
 // In a side panel tab the same box writes to that tab's conversation: `side` gives its draft, model and permission
 // mode, and what Send, Stop and the pickers do there.
 export interface SideBox {
+  session: string;
   draft: string;
   setDraft: (text: string) => void;
   send: () => void;
+  /** Send a message now: a new turn, or, while one runs, into it. */
+  sendText: (text: string, spoken?: boolean) => void;
   stop: () => void;
   busy: boolean;
   project: string | null;
@@ -52,6 +76,19 @@ export function Composer({ side }: { side?: SideBox } = {}) {
   const suggestion = side ? null : mainSuggestion;
   const put = side ? side.setDraft : setDraft;
   const go = side ? side.send : () => void send();
+  const key = useApp((s) => (side ? side.session : mainQueueKey(s)));
+  const enter = useUi((s) => s.chat.enter);
+  const now = (text: string, spoken = false) => (side ? side.sendText(text, spoken) : void sendText(text, spoken));
+  // Enter or Send: a new turn when the agent is free; while it works, to the queue or into the turn.
+  const submit = () => {
+    if (!busy) return go();
+    const text = draft.trim();
+    if (!text) return;
+    if (side) side.setDraft("");
+    else takeDraft();
+    if (enter === "steer" && !isCommand(text)) now(text);
+    else enqueue(key, text);
+  };
 
   useLayoutEffect(() => {
     const t = ref.current;
@@ -68,11 +105,12 @@ export function Composer({ side }: { side?: SideBox } = {}) {
   return (
     <footer className={cn("flex shrink-0 flex-col items-center pb-3 pt-1.5", side ? "px-3" : "px-6")}>
       <div className="flex w-full max-w-[calc(var(--measure)*var(--size-chat))] flex-col gap-1.5">
+        <QueueList queueKey={key} busy={busy} off={off} now={now} />
         <form
           className="relative flex items-end gap-1.5 rounded-[22px] border border-border-strong bg-bg p-1.5 shadow-pop transition-colors focus-within:border-text-3"
           onSubmit={(e) => {
             e.preventDefault();
-            go();
+            submit();
           }}
         >
           <PlusMenu menu={menu} box={ref} off={off} draft={draft} />
@@ -110,7 +148,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
                   e.preventDefault();
                   const edit = mod ? null : onEnter(t.value, t.selectionStart, t.selectionEnd);
                   if (edit) apply(t, edit);
-                  else go();
+                  else submit();
                 } else if (e.key === "Tab" && !mod && !e.altKey) {
                   const edit = onTab(t.value, t.selectionStart, t.selectionEnd, e.shiftKey);
                   if (edit) {
@@ -130,16 +168,30 @@ export function Composer({ side }: { side?: SideBox } = {}) {
               }}
             />
           </div>
-          <Mic draft={draft} put={put} send={side ? side.send : () => void send(true)} busy={busy} off={off} speak={!side} />
-          {busy ? (
+          <Mic
+            draft={draft}
+            put={put}
+            send={side ? side.send : () => void send(true)}
+            queue={(text) => enqueue(key, text, true)}
+            busy={busy}
+            off={off}
+            speak={!side}
+          />
+          {busy && !draft.trim() ? (
             <Tip label="Stop this turn">
               <Button size="round" aria-label="Stop" onClick={() => (side ? side.stop() : void interrupt())}>
                 <Square className="!size-3.5 fill-current" />
               </Button>
             </Tip>
           ) : (
-            <Tip label="Send">
-              <Button type="submit" variant="primary" size="round" aria-label="Send" disabled={off || !draft.trim()}>
+            <Tip label={!busy ? "Send" : enter === "steer" ? "Send now" : "Add to queue"}>
+              <Button
+                type="submit"
+                variant="primary"
+                size="round"
+                aria-label={!busy ? "Send" : enter === "steer" ? "Send now" : "Add to queue"}
+                disabled={off || !draft.trim()}
+              >
                 <ArrowUp />
               </Button>
             </Tip>
@@ -159,7 +211,161 @@ export function Composer({ side }: { side?: SideBox } = {}) {
   );
 }
 
-const WRAP_KEYS: Record<string, "bold" | "italic" | "link" | undefined> = { b: "bold", i: "italic", k: "link" };
+const WRAP_KEYS: Record<string, "bold" | "italic" | "link" | undefined> = {
+  b: "bold",
+  i: "italic",
+  k: "link",
+};
+
+const NO_QUEUE: Queued[] = [];
+
+// The conversation's queued messages, above the bar, first to be sent at the top. While the agent is free and no
+// message is being edited, the first one is sent.
+function QueueList({ queueKey, busy, off, now }: { queueKey: string; busy: boolean; off: boolean; now: (text: string, spoken?: boolean) => void }) {
+  const list = useQueue((s) => s.lists[queueKey] ?? NO_QUEUE);
+  const editing = useQueue((s) => s.editing[queueKey] ?? null);
+  const latest = useRef(now);
+  latest.current = now;
+  useEffect(() => {
+    if (busy || off || editing !== null || !list.length) return;
+    const q = takeQueued(queueKey);
+    if (q) latest.current(q.text, q.spoken);
+  }, [busy, off, editing, list, queueKey]);
+  if (!list.length) return null;
+  const sendNow = (q: Queued, text: string) => {
+    const t = text.trim();
+    if (!t) return dropQueued(queueKey, q.id);
+    if (busy && isCommand(t)) return toast("Wait for the turn to finish, or press Stop, then use the command.");
+    if (takeQueued(queueKey, q.id)) now(t, q.spoken);
+  };
+  return (
+    <ol aria-label="Queued messages" className="flex flex-col gap-1">
+      {list.map((q) => (
+        <QueueRow
+          key={q.id}
+          q={q}
+          editing={editing === q.id}
+          off={off}
+          onEdit={(on) => setEditing(queueKey, on ? q.id : null)}
+          onSave={(text) => (editQueued(queueKey, q.id, text), setEditing(queueKey, null))}
+          onSend={(text) => sendNow(q, text)}
+          onDrop={() => dropQueued(queueKey, q.id)}
+        />
+      ))}
+    </ol>
+  );
+}
+
+function QueueRow({
+  q,
+  editing,
+  off,
+  onEdit,
+  onSave,
+  onSend,
+  onDrop,
+}: {
+  q: Queued;
+  editing: boolean;
+  off: boolean;
+  onEdit: (on: boolean) => void;
+  onSave: (text: string) => void;
+  onSend: (text: string) => void;
+  onDrop: () => void;
+}) {
+  const [text, setText] = useState(q.text);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const done = useRef(false); // Escape or a button ended the edit: the blur that follows saves nothing
+  useEffect(() => {
+    if (!editing) return;
+    done.current = false;
+    setText(q.text);
+    const t = ref.current;
+    if (t) {
+      t.focus();
+      t.setSelectionRange(t.value.length, t.value.length);
+    }
+  }, [editing]);
+  useLayoutEffect(() => {
+    const t = ref.current;
+    if (!t) return;
+    t.style.height = "auto";
+    t.style.height = `${Math.min(t.scrollHeight, 160)}px`;
+  }, [text, editing]);
+  return (
+    <li
+      className={cn(
+        "flex items-start gap-1 rounded-[14px] border py-1 pl-3 pr-1 text-[13px]",
+        editing ? "border-border-strong bg-bg" : "border-border bg-surface",
+      )}
+    >
+      {q.spoken ? <AudioLines aria-label="Spoken" className="mt-[5px] size-3.5 shrink-0 text-text-3" /> : null}
+      {editing ? (
+        <textarea
+          ref={ref}
+          rows={1}
+          aria-label="Queued message"
+          value={text}
+          className="min-h-6 min-w-0 flex-1 resize-none border-0 bg-transparent py-[3px] font-chat leading-[1.45] text-text outline-none"
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => done.current || onSave(text)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              done.current = true;
+              onSave(text);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              done.current = true;
+              onEdit(false);
+            }
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className="min-w-0 flex-1 truncate py-[3px] text-left font-chat leading-[1.45] text-text-2 hover:text-text"
+          title={q.text}
+          onClick={() => onEdit(true)}
+        >
+          {q.text}
+        </button>
+      )}
+      {editing ? null : (
+        <Tip label="Edit">
+          <Button size="act" variant="ghost" aria-label="Edit" className="mt-0.5" onClick={() => onEdit(true)}>
+            <Pencil />
+          </Button>
+        </Tip>
+      )}
+      <Tip label="Send now">
+        <Button
+          size="act"
+          variant="ghost"
+          aria-label="Send now"
+          className="mt-0.5"
+          disabled={off}
+          // Kept from the textarea, whose blur would save before the press.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            done.current = true;
+            if (editing) onEdit(false);
+            onSend(editing ? text : q.text);
+          }}
+        >
+          <ArrowUp />
+        </Button>
+      </Tip>
+      <Tip label="Remove">
+        <Button size="act" variant="ghost" aria-label="Remove" className="mt-0.5" onMouseDown={(e) => e.preventDefault()} onClick={onDrop}>
+          <X />
+        </Button>
+      </Tip>
+    </li>
+  );
+}
 
 // Makes a key's edit through the browser's own editing, so Undo takes it back like typing.
 function apply(t: HTMLTextAreaElement, edit: Edit) {

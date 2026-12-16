@@ -99,7 +99,15 @@ export function ChatTab({ id }: { id: string }) {
   if (error) return <p className="m-3 text-[12.5px] text-text-3">{error}</p>;
   if (!view || !scope) return null;
 
+  // A message into the conversation: a new turn, or, while one runs, into it.
+  const sendText = (text: string, spoken = false, back = false) => {
+    setSent(text);
+    call("send_to_session", { id, text, spoken })
+      .then(again)
+      .catch((e) => (setSent(null), back && setDraft(text), toast(String(e))));
+  };
   const box: SideBox = {
+    session: id,
     draft,
     setDraft,
     busy,
@@ -107,11 +115,9 @@ export function ChatTab({ id }: { id: string }) {
       const text = draft.trim();
       if (!text || busy) return;
       setDraft("");
-      setSent(text);
-      call("send_to_session", { id, text })
-        .then(again)
-        .catch((e) => (setSent(null), setDraft(text), toast(String(e))));
+      sendText(text, false, true);
     },
+    sendText: (text, spoken) => sendText(text, spoken),
     stop: () => void call("stop_session", { id }).then(again, (e) => toast(String(e))),
     project: view.project || null,
     model: view.model ? { provider: view.provider, model: view.model } : null,

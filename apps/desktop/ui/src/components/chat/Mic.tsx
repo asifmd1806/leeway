@@ -4,7 +4,8 @@
 //   and grow as they are said, and another press stops it. The message waits for Send.
 // - Talking mode (the sound-wave button) sends for you: when you finish speaking and stay quiet for the wait set in
 //   Settings > Voice models, what you said is sent like Enter, and it goes on listening for the next turn. A turn
-//   finished while the agent is still answering is sent once it is done. Another press stops it; words not yet sent
+//   finished while the agent is still answering goes into the message box's queue (Composer), sent once the turn
+//   ends while the chat is on screen. Another press stops it; words not yet sent
 //   stay in the message. In the main chat, the replies that come while it is on are said out loud, a sentence at a
 //   time as they stream, and stopping it stops them. Talking over a reply stops it too: the speaker's sound is taken
 //   out of what the microphone hears, so what you say is heard as the next turn.
@@ -101,7 +102,23 @@ function useSpokenReplies(on: boolean) {
   }, [on]);
 }
 
-export function Mic({ draft, put, send, busy, off, speak }: { draft: string; put: (text: string) => void; send: () => void; busy: boolean; off: boolean; speak?: boolean }) {
+export function Mic({
+  draft,
+  put,
+  send,
+  queue,
+  busy,
+  off,
+  speak,
+}: {
+  draft: string;
+  put: (text: string) => void;
+  send: () => void;
+  queue?: (text: string) => void;
+  busy: boolean;
+  off: boolean;
+  speak?: boolean;
+}) {
   const ready = useVoiceReady();
   const [mode, setMode] = useState<Mode | null>(null);
   const [state, setState] = useState<State>("idle");
@@ -112,8 +129,8 @@ export function Mic({ draft, put, send, busy, off, speak }: { draft: string; put
   const queued = useRef("");
   const taken = useRef(0);
   const sending = useRef<string | null>(null);
-  const latest = useRef({ draft, busy, send });
-  latest.current = { draft, busy, send };
+  const latest = useRef({ draft, busy, send, queue });
+  latest.current = { draft, busy, send, queue };
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -153,6 +170,12 @@ export function Mic({ draft, put, send, busy, off, speak }: { draft: string; put
           sending.current = text;
           put(text);
         }
+      } else if (queued.current && !h.text && latest.current.queue) {
+        // The agent is still answering: the turn waits in the queue, and the box is free for the next one.
+        latest.current.queue(join(base.current, queued.current));
+        base.current = "";
+        queued.current = "";
+        put("");
       } else if (h.text || queued.current) {
         put(join(base.current, queued.current, h.text));
       }

@@ -25,15 +25,18 @@ function AllInOne({ b }: { b: Bot }) {
   const arts = useArtifacts();
   const routines = useRoutines(b);
   return (
-    <div className="h-full overflow-y-auto pb-4">
-      <Section title="Memory" count={mem?.files.length}>
+    <div className="flex h-full min-h-0 flex-col">
+      <Section title="Routines" count={routines.length} add={() => openScheduleDialog(null, b.id, b.id)} className="shrink-0">
+        <RoutineList list={routines} />
+      </Section>
+      <Section title="Memory" count={mem?.files.length} className="shrink-0">
         <MemoryList b={b} mem={mem} />
       </Section>
-      <Section title="Artifacts" count={arts.length}>
-        <ArtifactList arts={arts} />
-      </Section>
-      <Section title="Routines" count={routines.length} add={() => openScheduleDialog(null, b.id, b.id)}>
-        <RoutineList list={routines} />
+      {/* Bots keep many artifacts: the list takes the rest of the panel and scrolls with no scroll bar. */}
+      <Section title="Artifacts" count={arts.length} className="flex min-h-[120px] flex-1 flex-col">
+        <div className="scroll-hidden min-h-0 flex-1 overflow-y-auto pb-4">
+          <ArtifactList arts={arts} />
+        </div>
       </Section>
     </div>
   );
@@ -87,10 +90,10 @@ function PageLike({ b }: { b: Bot }) {
   );
 }
 
-function Section({ title, count, add, children }: { title: string; count?: number; add?: () => void; children: ReactNode }) {
+function Section({ title, count, add, className, children }: { title: string; count?: number; add?: () => void; className?: string; children: ReactNode }) {
   return (
-    <section className="pt-3">
-      <h3 className="m-0 flex items-center gap-1.5 px-3 pb-1 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">
+    <section className={cn("pt-3", className)}>
+      <h3 className="m-0 flex shrink-0 items-center gap-1.5 px-3 pb-1 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">
         <span className="flex-1">
           {title} {count ? <span className="font-normal">{count}</span> : null}
         </span>

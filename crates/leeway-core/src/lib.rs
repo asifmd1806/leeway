@@ -42,6 +42,7 @@ pub mod session;
 pub mod shellenv;
 pub mod skills;
 pub mod spend;
+pub mod spoken;
 pub mod subagent;
 pub mod suggest;
 pub mod testing;

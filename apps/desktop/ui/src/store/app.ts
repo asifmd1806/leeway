@@ -766,7 +766,8 @@ export async function newChatInFolder() {
   await newSession();
 }
 
-export async function send() {
+// `spoken`: the person said it out loud in talking mode, so the agent answers at once and hands longer work to a thread.
+export async function send(spoken = false) {
   const s = get();
   const text = s.draft.trim();
   if (!text || s.busy || !s.worker) return;
@@ -779,7 +780,7 @@ export async function send() {
   setBusy(true);
   set({ waiting: "Waiting for the model" });
   try {
-    await invoke("send_message", { text });
+    await invoke("send_message", { text, spoken });
   } catch (e) {
     setBusy(false);
     addMessage("error", String(e));

@@ -271,8 +271,8 @@ fn resume_session(backend: State<'_, Backend>, id: String) -> Res<Opened> {
 }
 
 #[tauri::command]
-fn send_message(backend: State<'_, Backend>, text: String) -> Res<()> {
-    backend.send_message(&text)
+fn send_message(backend: State<'_, Backend>, text: String, spoken: Option<bool>) -> Res<()> {
+    backend.send_message(&text, spoken.unwrap_or(false))
 }
 
 /// Take back the last message, and the file changes the agent made after it.

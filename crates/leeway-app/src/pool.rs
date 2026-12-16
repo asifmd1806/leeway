@@ -237,7 +237,7 @@ impl Pool {
         if let Some((tx, shared)) = live {
             if shared.busy.swap(true, Ordering::SeqCst) {
                 // A turn is running: a message joins it; a wake isn't needed, the turn takes the inbox in.
-                if let Cmd::Send(text) = &cmd {
+                if let Cmd::Send(text) | Cmd::Say(text) = &cmd {
                     if !shared.steer(text) {
                         let _ = tx.send(cmd);
                     }

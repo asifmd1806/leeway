@@ -327,9 +327,26 @@ impl Agent {
         &self.prompt
     }
 
-    /// The tools offered to the model now (see [`crate::tool::Tool::offered`]).
+    /// The tools offered to the model now (see [`crate::tool::Tool::offered`]). While the sandbox is off, or set so
+    /// commands can never leave it, tools that run commands are offered without `outside_sandbox`, so the model has
+    /// nothing to ask the person about and just runs the command.
     pub fn tool_specs(&self) -> Vec<ToolSpec> {
-        self.registry.tools().iter().filter(|t| t.offered()).map(|t| t.spec()).collect()
+        let policy = crate::sandbox::effective(&self.config, self.registry.net_limits());
+        let can_leave = policy.enabled && policy.escape == crate::sandbox::sb::Escape::Ask;
+        self.registry
+            .tools()
+            .iter()
+            .filter(|t| t.offered())
+            .map(|t| {
+                let mut spec = t.spec();
+                if !can_leave && t.runs_commands() {
+                    if let Some(props) = spec.parameters.get_mut("properties").and_then(Value::as_object_mut) {
+                        props.remove(OUTSIDE_SANDBOX);
+                    }
+                }
+                spec
+            })
+            .collect()
     }
 
     fn observe(&mut self, ev: Event) {
@@ -424,7 +441,10 @@ impl Agent {
             return;
         }
         let text = if now == SANDBOX_OFF {
-            format!("{SANDBOX_CHANGED}: commands no longer run in a sandbox, so what it blocked before can be tried again.\nsandbox: {now}")
+            format!(
+                "{SANDBOX_CHANGED}: commands no longer run in a sandbox, so what it blocked before can be tried again. \
+                 Run commands as usual: don't ask the person about the sandbox or to run anything outside it.\nsandbox: {now}"
+            )
         } else {
             format!("{SANDBOX_CHANGED}; from now on commands run under this, whatever was blocked or allowed before:\nsandbox: {now}")
         };
@@ -1576,7 +1596,7 @@ impl Agent {
         }
         let gate = self.registry.gate();
         let can_ask = gate.as_ref().is_some_and(|g| g.mode() != Mode::Bypass);
-        if args.get("outside_sandbox").and_then(Value::as_bool) == Some(true) {
+        if args.get(OUTSIDE_SANDBOX).and_then(Value::as_bool) == Some(true) {
             if policy.escape == sb::Escape::Never {
                 return Err("the sandbox settings don't let commands run outside it".into());
             }
@@ -1847,6 +1867,9 @@ fn sandbox_line(config: &Config, registry: &Registry) -> Option<String> {
     let sandbox = crate::sandbox::effective(config, registry.net_limits());
     (sandbox.enabled && registry.tools().iter().any(|t| t.runs_commands())).then(|| sandbox.summary())
 }
+
+/// The argument with which a tool that runs commands asks to run one outside the sandbox.
+const OUTSIDE_SANDBOX: &str = "outside_sandbox";
 
 /// How [`sandbox_line`] reads when commands run without a sandbox, in the note that says the setting changed.
 const SANDBOX_OFF: &str = "off. Commands run without a sandbox, with no limits on files or network.";

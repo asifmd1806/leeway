@@ -43,7 +43,7 @@ import { Markdown, MarkdownFiles, type MdFiles } from "@/lib/markdown";
 import { isSubtitles, parseSubtitles } from "@/lib/subtitles";
 import { clock as timeClock } from "@/lib/timeline";
 import { mediaKind, type MediaKind } from "@/lib/media";
-import { shortcutLabel } from "@/lib/shortcuts";
+import { keyLabel, shortcutLabel } from "@/lib/shortcuts";
 import { CAN_OPEN_FOLDERS, fileMediaUrl, invoke, IS_MAC } from "@/lib/transport";
 import {
   closePeek,
@@ -202,7 +202,6 @@ interface EntryRef {
   dir: boolean;
 }
 
-const MOD = IS_MAC ? "⌘" : "Ctrl+";
 const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
 // Copy and Paste on a row with the keyboard too: Paste puts the copy in a folder's own row, or beside a file.
@@ -289,11 +288,11 @@ function EntryMenu({ entry }: { entry: EntryRef }) {
           </>
         )}
         {path && (
-          <Item keys={`${MOD}C`} onSelect={() => copyEntry(root, path, dir)}>
+          <Item keys={keyLabel("Mod+C", IS_MAC)} onSelect={() => copyEntry(root, path, dir)}>
             <Copy /> Copy
           </Item>
         )}
-        <Item keys={`${MOD}V`} disabled={!clip} onSelect={() => void pasteInto(root, into)}>
+        <Item keys={keyLabel("Mod+V", IS_MAC)} disabled={!clip} onSelect={() => void pasteInto(root, into)}>
           <ClipboardPaste /> Paste
         </Item>
         <ContextMenu.Separator className="mx-0.5 my-1 h-px bg-border" />

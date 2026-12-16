@@ -144,14 +144,14 @@ impl Parakeet {
             ])
             .map_err(e)?;
         let (shape, feats) = out["features"].try_extract_tensor::<f32>().map_err(e)?;
-        let shape: Vec<i64> = shape.iter().copied().collect();
-        let feats = feats.to_vec();
+        let (mels, frames) = (shape[1] as usize, shape[2] as usize);
+        let feats = pad_frames(feats, mels, frames);
         let len = out["features_lens"].try_extract_tensor::<i64>().map_err(e)?.1[0];
         drop(out);
         let out = self
             .encoder
             .run(ort::inputs![
-                "audio_signal" => Tensor::from_array((shape, feats)).map_err(e)?,
+                "audio_signal" => Tensor::from_array(([1i64, mels as i64, (feats.len() / mels) as i64], feats)).map_err(e)?,
                 "length" => Tensor::from_array(([1i64], vec![len])).map_err(e)?,
             ])
             .map_err(e)?;
@@ -201,6 +201,24 @@ impl Parakeet {
     }
 }
 
+/// `feats` (`mels` rows of `frames`) with silent frames added so that the encoder, which keeps one frame in eight,
+/// gives a length whose remainder by 32 is at most 16. ONNX Runtime 1.23.2 computes the encoder's 1x1 integer
+/// convolutions wrongly at the other lengths, and the text comes back garbled or empty. The added frames lie past the
+/// length the encoder is given, so they don't change what it hears.
+fn pad_frames(feats: &[f32], mels: usize, frames: usize) -> Vec<f32> {
+    let mut to = frames.next_multiple_of(8);
+    let kept = to / 8;
+    if kept % 32 > 16 {
+        to += (32 - kept % 32) * 8;
+    }
+    let mut out = Vec::with_capacity(mels * to);
+    for row in feats.chunks_exact(frames) {
+        out.extend_from_slice(row);
+        out.resize(out.len() + to - frames, 0.0);
+    }
+    out
+}
+
 fn argmax(v: &[f32]) -> usize {
     v.iter().enumerate().fold(0, |best, (i, x)| if *x > v[best] { i } else { best })
 }
@@ -208,4 +226,20 @@ fn argmax(v: &[f32]) -> usize {
 /// Tokens like `<unk>` or `<|nospeech|>`, which aren't words.
 fn is_special(t: &str) -> bool {
     t.starts_with('<') && t.ends_with('>')
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn encoder_lengths_avoid_the_runtimes_faulty_ones() {
+        for frames in 1..2000 {
+            let feats: Vec<f32> = (0..2 * frames).map(|i| i as f32 + 1.0).collect();
+            let out = super::pad_frames(&feats, 2, frames);
+            let to = out.len() / 2;
+            assert!(to >= frames && to % 8 == 0 && (to / 8) % 32 <= 16, "{frames} -> {to}");
+            assert_eq!(&out[..frames], &feats[..frames]);
+            assert_eq!(&out[to..to + frames], &feats[frames..]);
+            assert!(out[frames..to].iter().all(|x| *x == 0.0));
+        }
+    }
 }

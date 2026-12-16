@@ -28,6 +28,7 @@ mod echo;
 pub mod listen;
 #[cfg(feature = "engine")]
 pub mod speak;
+pub mod words;
 
 // ---- The models ------------------------------------------------------------------------------------------------
 

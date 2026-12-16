@@ -49,6 +49,12 @@ fn projects_hold_sessions() {
     assert_eq!(made["workdir"], folder(&work));
     assert_eq!(made["chats"], 0);
     assert!(call("create_project", json!({"name": "No folder"})).unwrap_err().contains("working folder"));
+    // A folder has one project: the New project steps find it, and a second one there is refused.
+    assert_eq!(call("project_at", json!({"workdir": folder(&work)})).unwrap()["here"]["id"], id.as_str());
+    assert!(call("project_at", json!({"workdir": folder(&api)})).unwrap().is_null());
+    assert!(call("project_at", json!({"workdir": folder(&tmp.path().join("nope"))})).unwrap().is_null());
+    let twice = call("create_project", json!({"name": "Billing two", "workdir": folder(&work)})).unwrap_err();
+    assert!(twice.contains("already has a project, Billing"), "{twice}");
     // A project on another computer is kept; its sessions start there, so not while that computer isn't connected.
     let ssh = json!({"kind": "ssh", "host": "me@box", "path": "/srv"});
     let remote = call("create_project", json!({"name": "Remote", "workdir": ssh})).unwrap();

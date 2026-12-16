@@ -84,6 +84,18 @@ fn a_host_chats_workbench_is_the_hosts() {
     let audit = call("create_project", json!({"name": "Audit", "workdir": {"kind": "ssh", "host": "testbox", "path": audit}, "sources": [], "workbench": "security"})).unwrap();
     call("new_session", json!({"workdir": "", "project": shop["id"]})).unwrap();
 
+    // A host folder has one project: this computer's is found, and so is one that only the host has.
+    let at = |path: &std::path::Path| call("project_at", json!({"workdir": {"kind": "ssh", "host": "testbox", "path": path}})).unwrap();
+    assert_eq!(at(&work)["here"]["id"], shop["id"]);
+    let twice = call("create_project", json!({"name": "Shop two", "workdir": {"kind": "ssh", "host": "testbox", "path": work}})).unwrap_err();
+    assert!(twice.contains("already has a project, Shop"), "{twice}");
+    call("remove_project", json!({"id": shop["id"]})).unwrap();
+    let theirs = at(&work);
+    assert_eq!((theirs["there"]["name"].as_str(), theirs["there"]["workbench"].as_str()), (Some("Shop"), Some("dev")), "{theirs}");
+    let shop = call("create_project", json!({"name": "Shop", "workdir": {"kind": "ssh", "host": "testbox", "path": work}, "sources": [], "workbench": "dev"})).unwrap();
+    assert!(at(&tmp.path().join("elsewhere")).is_null());
+    call("new_session", json!({"workdir": "", "project": shop["id"]})).unwrap();
+
     // The chat's workbench, as the host has it.
     let benches = call("session_workbenches", json!({})).unwrap();
     assert_eq!(benches[0]["name"], "dev", "{benches}");

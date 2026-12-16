@@ -103,6 +103,15 @@ impl Folder {
         }
     }
 
+    /// Whether `other` is the same folder on the same computer, both as kept.
+    pub fn same_place(&self, other: &Folder) -> bool {
+        match (self, other) {
+            (Folder::Local { path: a }, Folder::Local { path: b }) => a == b,
+            (Folder::Ssh { path: a, .. }, Folder::Ssh { path: b, .. }) => self.machine() == other.machine() && a == b,
+            _ => false,
+        }
+    }
+
     /// The folder as it is kept: a local folder must exist and is stored as its absolute, resolved path.
     pub fn checked(&self) -> anyhow::Result<Folder> {
         match self {
@@ -463,10 +472,20 @@ impl Projects {
         }
     }
 
-    /// Add a project. Folders must exist on this computer.
+    /// The project (not a bot, not archived) whose working folder is `folder`, as kept (see [`Folder::checked`]).
+    pub fn at_folder(&self, folder: &Folder) -> Option<&Project> {
+        self.projects.iter().find(|p| p.kind.is_project() && !p.archived && p.workdir.same_place(folder))
+    }
+
+    /// Add a project. Folders must exist on this computer. A folder has one project: a second one there is refused.
     pub fn create(&mut self, draft: Draft) -> anyhow::Result<Project> {
         let name = self.checked_name(&draft.name, None)?;
         let workdir = draft.workdir.ok_or_else(|| anyhow::anyhow!("choose the working folder"))?.checked()?;
+        if draft.kind.is_project() {
+            if let Some(p) = self.at_folder(&workdir) {
+                anyhow::bail!("{} already has a project, {}", workdir.label(), p.name);
+            }
+        }
         let sources = Self::checked_sources(&draft.sources)?;
         Self::same_machine(&workdir, &sources)?;
         let t = now();
@@ -750,6 +769,22 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_has_one_project() {
+        let (_t, work, src) = dirs();
+        let mut ps = Projects::default();
+        let a = ps.create(Draft { name: "A".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+        assert_eq!(ps.at_folder(&Folder::local(&work)).unwrap().id, a.id);
+        assert!(ps.at_folder(&Folder::local(&src)).is_none());
+        let err = ps.create(Draft { name: "B".into(), workdir: Some(Folder::local(work.join("."))), ..Draft::default() }).unwrap_err().to_string();
+        assert!(err.contains("already has a project, A"), "{err}");
+        // A bot may share the folder, and an archived project leaves it free.
+        ps.create(Draft { name: "Scout".into(), kind: Kind::Bot, workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+        ps.update(&a.id, Edit { archived: Some(true), ..Edit::default() }).unwrap();
+        assert!(ps.at_folder(&Folder::local(&work)).is_none());
+        ps.create(Draft { name: "B".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+    }
+
+    #[test]
     fn a_description_is_kept_and_can_change() {
         let (_t, work, _) = dirs();
         let mut ps = Projects::default();
@@ -781,7 +816,12 @@ mod tests {
         let elsewhere = ps.create(Draft { name: "elsewhere".into(), workdir: Some(f.clone()), sources: vec![other.clone()], ..Draft::default() });
         assert!(elsewhere.is_err());
         let lib = Folder::Ssh { host: "box".into(), path: "/srv/lib".into() };
-        let both = ps.create(Draft { name: "both".into(), workdir: Some(f), sources: vec![lib], ..Draft::default() }).unwrap();
+        // The folder has a project: a second one there, by any name for the same computer, is refused.
+        let again = Folder::Ssh { host: "box".into(), path: "/srv/app/".into() };
+        let err = ps.create(Draft { name: "again".into(), workdir: Some(again), ..Draft::default() }).unwrap_err().to_string();
+        assert!(err.contains("already has a project, remote"), "{err}");
+        let web = Folder::Ssh { host: "me@box".into(), path: "/srv/web".into() };
+        let both = ps.create(Draft { name: "both".into(), workdir: Some(web), sources: vec![lib], ..Draft::default() }).unwrap();
         assert_eq!(both.sources.len(), 1);
         assert!(ps.update(&both.id, Edit { sources: Some(vec![other]), ..Edit::default() }).is_err());
         for (host, path) in [("-oProxyCommand=x", "/srv"), ("me@box", "srv"), ("me box", "/srv"), ("", "/srv")] {
@@ -811,7 +851,7 @@ mod tests {
         }
         assert_eq!(ps.get(&p.id).unwrap().name, "P2");
         assert_eq!(ps.get(&p.id).unwrap().workbench.as_deref(), Some("dev"));
-        let bare = ps.create(Draft { name: "Q".into(), workdir: Some(Folder::local(&work)), ..Draft::default() }).unwrap();
+        let bare = ps.create(Draft { name: "Q".into(), workdir: Some(Folder::local(&_src)), ..Draft::default() }).unwrap();
         assert_eq!(bare.workbench, None);
         assert!(!serde_json::to_string(&bare).unwrap().contains("workbench"));
         assert!(ps.update(&bare.id, edit(serde_json::json!({"workbench": "dev"}))).is_err());
@@ -887,7 +927,7 @@ mod tests {
         };
         let a = ps.create(draft("A", &work, Some("work"))).unwrap();
         assert_eq!(a.section.as_deref(), Some(work_s.id.as_str()));
-        assert!(ps.create(draft("C", &work, Some("nowhere"))).unwrap_err().to_string().contains("no section"));
+        assert!(ps.create(draft("C", &src, Some("nowhere"))).unwrap_err().to_string().contains("no section"));
         let b = ps.create(draft("B", &src, None)).unwrap();
         assert_eq!(b.section, None);
         let edit = |v: serde_json::Value| -> Edit { serde_json::from_value(v).unwrap() };

@@ -122,8 +122,14 @@ fn install_use_narrow_and_uninstall() {
     assert!(!activity.contains("run_tests"), "{activity}");
 
     // A project picks one; its new sessions get it, with its tools and instructions.
+    // Each project has a folder of its own: a folder has one project.
     let folder = json!({"kind": "local", "path": work});
-    let p = call("create_project", json!({"name": "Lab", "workdir": folder, "workbench": "dev"})).unwrap();
+    let own = |name: &str| {
+        let d = work.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        json!({"kind": "local", "path": d})
+    };
+    let p = call("create_project", json!({"name": "Lab", "workdir": own("lab"), "workbench": "dev"})).unwrap();
     assert_eq!(p["workbench"], "dev");
     let opened = call("new_session", json!({"workdir": "", "project": "lab"})).unwrap();
     assert_eq!(opened["workbenches"], json!(["dev"]));
@@ -205,12 +211,12 @@ fn install_use_narrow_and_uninstall() {
     assert!(ws("dance", json!({"workbench": "research"})).is_err());
 
     // No workbench: the project's sessions get none.
-    let bare = call("create_project", json!({"name": "Lab plain", "workdir": folder})).unwrap();
+    let bare = call("create_project", json!({"name": "Lab plain", "workdir": own("plain")})).unwrap();
     assert!(bare.get("workbench").is_none() || bare["workbench"].is_null(), "{bare}");
     assert_eq!(call("new_session", json!({"workdir": "", "project": "lab plain"})).unwrap()["workbenches"], json!([]));
 
     // A project made with Protein before it was removed opens without a workbench, though its old folder is still there.
-    call("create_project", json!({"name": "Lab protein", "workdir": folder, "workbench": "protein"})).unwrap();
+    call("create_project", json!({"name": "Lab protein", "workdir": own("protein"), "workbench": "protein"})).unwrap();
     assert_eq!(call("new_session", json!({"workdir": "", "project": "lab protein"})).unwrap()["workbenches"], json!([]));
 
     // Uninstalled: new sessions go without it, and Settings offers it again.

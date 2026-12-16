@@ -130,7 +130,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
               }}
             />
           </div>
-          <Mic draft={draft} put={put} send={side ? side.send : () => void send(true)} busy={busy} off={off} />
+          <Mic draft={draft} put={put} send={side ? side.send : () => void send(true)} busy={busy} off={off} speak={!side} />
           {busy ? (
             <Tip label="Stop this turn">
               <Button size="round" aria-label="Stop" onClick={() => (side ? side.stop() : void interrupt())}>

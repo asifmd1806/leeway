@@ -5,7 +5,8 @@
 // - Talking mode (the sound-wave button) sends for you: when you finish speaking and stay quiet for the wait set in
 //   Settings > Voice models, what you said is sent like Enter, and it goes on listening for the next turn. A turn
 //   finished while the agent is still answering is sent once it is done. Another press stops it; words not yet sent
-//   stay in the message.
+//   stay in the message. In the main chat, the replies that come while it is on are said out loud, a sentence at a
+//   time as they stream (the microphone hears silence meanwhile), and stopping it stops them.
 // Only one of the two listens at a time.
 
 import { AudioLines, LoaderCircle, Mic as MicIcon } from "lucide-react";
@@ -15,7 +16,7 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { invoke } from "@/lib/transport";
 import type { VoiceHeard, VoiceStatus } from "@/lib/types";
-import { useApp } from "@/store/app";
+import { type TextItem, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 
 // Whether voice input can be used here: on, its models in, and a build with the microphone. Checked again every few
@@ -34,7 +35,7 @@ function useVoiceReady(): boolean {
       try {
         const s = await invoke<VoiceStatus>("voice_status");
         if (!live) return;
-        const ok = s.ready && s.listen;
+        const ok = (s.hears ?? s.ready) && s.listen;
         setReady(ok);
         if (!ok && s.listen) timer = window.setTimeout(check, 5000);
       } catch {
@@ -55,10 +56,55 @@ type State = "idle" | "loading" | "listening" | "stopping";
 
 const join = (...parts: string[]) => parts.filter(Boolean).join(" ");
 
-export function Mic({ draft, put, send, busy, off }: { draft: string; put: (text: string) => void; send: () => void; busy: boolean; off: boolean }) {
+// While `on`, the chat's replies that come after it turned on are handed to the speaker as they stream: each reply's
+// text so far, and once more when it is finished. Turning off, or moving to another chat, stops what is being said.
+function useSpokenReplies(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const latest = () => useApp.getState().items.reduce((m, it) => Math.max(m, it.id), 0);
+    let worker = useApp.getState().worker;
+    let since = latest();
+    const said = new Map<number, { length: number; done: boolean }>();
+    let chain: Promise<unknown> = Promise.resolve();
+    let warned = false;
+    const tick = () => {
+      const s = useApp.getState();
+      if (s.worker !== worker) {
+        worker = s.worker;
+        since = latest();
+        said.clear();
+        chain = chain.then(() => invoke("voice_hush").catch(() => undefined));
+        return;
+      }
+      for (const it of s.items) {
+        if (it.id <= since || it.kind !== "assistant") continue;
+        const r = it as TextItem;
+        const done = !r.streaming;
+        const before = said.get(r.id);
+        if (before && (before.done || (before.length === r.text.length && !done))) continue;
+        said.set(r.id, { length: r.text.length, done });
+        const args = { id: `${worker}:${r.id}`, text: r.text, done };
+        chain = chain.then(() =>
+          invoke("voice_speak", args).catch((e) => {
+            if (!warned) toast(String(e));
+            warned = true;
+          }),
+        );
+      }
+    };
+    const t = window.setInterval(tick, 200);
+    return () => {
+      window.clearInterval(t);
+      void chain.then(() => invoke("voice_hush").catch(() => undefined));
+    };
+  }, [on]);
+}
+
+export function Mic({ draft, put, send, busy, off, speak }: { draft: string; put: (text: string) => void; send: () => void; busy: boolean; off: boolean; speak?: boolean }) {
   const ready = useVoiceReady();
   const [mode, setMode] = useState<Mode | null>(null);
   const [state, setState] = useState<State>("idle");
+  useSpokenReplies(!!speak && mode === "talk");
   // What the message held when listening began (sent with the first turn), turns heard but not yet sent, how many
   // turns have been taken in, and the message waiting to be sent once the box shows it.
   const base = useRef("");

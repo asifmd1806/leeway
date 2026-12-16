@@ -24,6 +24,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # ONNX Runtime 1.23, loaded at run time from the library the download unpacked (1.23 is the last with Intel Macs).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "coreml", "api-23"], optional = true }
 cpal = { version = "0.18", optional = true }
+# Kokoro, which says replies out loud, in pure Rust (Studio has it too): its files here, its engine for `speak`.
+cutlass-voice = { path = "../../vendor/cutlass/crates/voice" }
 # The sound features Smart Turn hears the end of a turn from (Whisper's log-mel spectrogram).
 rustfft = { version = "6", optional = true }
 

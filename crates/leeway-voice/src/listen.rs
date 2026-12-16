@@ -15,6 +15,8 @@
 //! but 3 s of quiet ends it anyway. Stopping the microphone ends no turn: its words stay for the message box. Dictation
 //! (without `talk`) has no turns and never sends: everything heard stays for the message box.
 //!
+//! While a reply is being said out loud ([`crate::speak`]), the microphone is heard as silence.
+//!
 //! The models load on the first [`start`] and are dropped when voice is turned off or ten minutes after the last
 //! listen. With `LEEWAY_VOICE_TEST_AUDIO` set to a file of raw 16 kHz mono f32 samples, that file is played in real
 //! time in place of the microphone (for tests and screenshots).
@@ -29,7 +31,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::engine::{Engine, RATE, WINDOW};
-use crate::{ready, Prefs};
+use crate::{hears, Prefs};
 
 /// Silero's chance above which a window is speech, and below which (once speaking) it is a pause.
 const SPEECH: f32 = 0.5;
@@ -108,7 +110,7 @@ pub fn start(models: &Path, prefs: &Prefs, talk: bool) -> Result<Value, String> 
     if !prefs.enabled {
         return Err("Voice is off".into());
     }
-    if !ready(models, prefs) {
+    if !hears(models, prefs) {
         return Err("The voice models haven't finished downloading".into());
     }
     let (stop, id) = match with(|s| {
@@ -174,6 +176,9 @@ pub fn settings_changed(prefs: &Prefs) {
     let stale = with(|s| s.engine.as_ref().is_some_and(|(_, p)| !p.enabled || !same_models(p, prefs)));
     if !prefs.enabled || stale {
         unload();
+    }
+    if !prefs.enabled {
+        crate::speak::unload();
     }
 }
 
@@ -276,14 +281,14 @@ fn hear(
     while !ended {
         let stopping = stop.load(Ordering::SeqCst);
         match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(chunk) => pending.extend(resample.push(&chunk, source.channels)),
+            Ok(chunk) => pending.extend(resample.push(&hushed(chunk), source.channels)),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => ended = true,
         }
         if stopping {
             // Take in what is already on its way, then finish.
             while let Ok(chunk) = rx.try_recv() {
-                pending.extend(resample.push(&chunk, source.channels));
+                pending.extend(resample.push(&hushed(chunk), source.channels));
             }
             ended = true;
         }
@@ -387,6 +392,14 @@ fn hear(
     Ok(())
 }
 
+/// `chunk`, or silence in its place while a reply is being said, so the speaker isn't heard as the person.
+fn hushed(mut chunk: Vec<f32>) -> Vec<f32> {
+    if crate::speak::speaking() {
+        chunk.fill(0.0);
+    }
+    chunk
+}
+
 // ---- Sound in --------------------------------------------------------------------------------------------------
 
 /// Where sound comes from: the default microphone, or a test file played in real time.
@@ -431,7 +444,7 @@ fn play_file(path: PathBuf, tx: Sender<Vec<f32>>, ended: Arc<AtomicBool>) -> Res
     Ok(StopOnDrop(stop))
 }
 
-struct StopOnDrop(Arc<AtomicBool>);
+pub(crate) struct StopOnDrop(pub(crate) Arc<AtomicBool>);
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
@@ -557,7 +570,7 @@ mod tests {
     fn hears_a_recording() {
         let models = PathBuf::from(std::env::var("LEEWAY_VOICE_MODELS").unwrap());
         let prefs = Prefs { enabled: true, ..Prefs::default() };
-        assert!(ready(&models, &prefs), "the models and ONNX Runtime are in {}", models.display());
+        assert!(hears(&models, &prefs), "the models and ONNX Runtime are in {}", models.display());
         let t = Instant::now();
         start(&models, &prefs, std::env::var_os("LEEWAY_VOICE_TALK").is_some()).unwrap();
         let mut seen = vec![];

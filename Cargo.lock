@@ -3980,6 +3980,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "cutlass-download",
+ "cutlass-voice",
  "flate2",
  "fs4",
  "ort",

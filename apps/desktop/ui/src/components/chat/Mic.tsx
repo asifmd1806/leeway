@@ -9,7 +9,9 @@
 //   stay in the message. In the main chat, the replies that come while it is on are said out loud, a sentence at a
 //   time as they stream, and stopping it stops them. Talking over a reply stops it too: the speaker's sound is taken
 //   out of what the microphone hears, so what you say is heard as the next turn.
-// Only one of the two listens at a time.
+// Only one of the two listens at a time, and only one listener has the microphone in the whole app: a press here
+// takes it from the voice panel or another message box, and when one of them takes it, this one lets go (the words
+// already in the message stay).
 
 import { AudioLines, LoaderCircle, Mic as MicIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -132,8 +134,26 @@ export function Mic({
   const latest = useRef({ draft, busy, send, queue });
   latest.current = { draft, busy, send, queue };
   const timer = useRef<number | undefined>(undefined);
+  // This box's name for the microphone, and the listen it has now (none once it stopped or something took it).
+  const owner = useRef(`box:${Math.random().toString(36).slice(2)}`);
+  const listen = useRef<number | null>(null);
+  const idle = () => {
+    listen.current = null;
+    window.clearTimeout(timer.current);
+    setMode(null);
+    setState("idle");
+  };
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Leaving the chat or closing its tab stops this box's listen; a poll on its way then doesn't come back.
+  useEffect(
+    () => () => {
+      const id = listen.current;
+      listen.current = null;
+      window.clearTimeout(timer.current);
+      if (id !== null) void invoke("voice_listen_stop", { id }).catch(() => undefined);
+    },
+    [],
+  );
 
   // A turn is sent once the box holds it and the agent isn't answering (the box's own Send reads what it shows).
   useEffect(() => {
@@ -149,11 +169,18 @@ export function Mic({
       h = await invoke<VoiceHeard>("voice_listen_poll");
     } catch (e) {
       toast(String(e));
-      setMode(null);
-      setState("idle");
+      idle();
       return;
     }
-    if (h.id !== id) return;
+    if (listen.current !== id) return;
+    if (h.id !== id) {
+      // The voice panel or another message box took the microphone. The message already shows every word heard.
+      base.current = "";
+      queued.current = "";
+      sending.current = null;
+      idle();
+      return;
+    }
     const turns = h.sent || [];
     if (turns.length > taken.current) {
       queued.current = join(queued.current, ...turns.slice(taken.current));
@@ -182,8 +209,7 @@ export function Mic({
     }
     if (!h.listening) {
       if (h.error) toast(h.error);
-      setMode(null);
-      setState("idle");
+      idle();
       return;
     }
     setState((s) => (s === "stopping" ? s : h.loading ? "loading" : "listening"));
@@ -197,7 +223,9 @@ export function Mic({
       taken.current = 0;
       sending.current = null;
       try {
-        const h = await invoke<VoiceHeard>("voice_listen_start", { talk: want === "talk" });
+        const h = await invoke<VoiceHeard>("voice_listen_start", { talk: want === "talk", owner: owner.current });
+        listen.current = h.id;
+        taken.current = h.sent.length;
         setMode(want);
         setState(h.loading ? "loading" : "listening");
         void poll(h.id);
@@ -206,7 +234,7 @@ export function Mic({
       }
     } else if (state !== "stopping" && mode === want) {
       setState("stopping");
-      await invoke("voice_listen_stop").catch(() => undefined);
+      await invoke("voice_listen_stop", { id: listen.current }).catch(() => undefined);
     }
   };
 

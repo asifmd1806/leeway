@@ -1,5 +1,6 @@
 // Talking to a bot out loud, from the voice panel at the top of the window or the island at the top of the screen
-// (components/talk). One conversation at a time in each window.
+// (components/talk). One conversation at a time in each window, and one listener on the microphone in the whole app:
+// starting here takes it from a message box or the other window's panel, and a press there takes it back.
 //
 // `talkTo` picks the bot (the one asked for, else the primary bot, else the only one), opens its one chat and starts
 // talking mode on the microphone. Each turn heard to its end goes to the bot's chat as a spoken turn (answered short),
@@ -7,7 +8,7 @@
 // listening for the next turn until `stopTalking`. What was said is kept as a recording that `playTurn` plays back.
 
 import { create } from "zustand";
-import { invoke } from "@/lib/transport";
+import { invoke, windowLabel } from "@/lib/transport";
 import type { Bot, HistoryEntry, VoiceHeard } from "@/lib/types";
 
 export type TalkPhase = "off" | "starting" | "listening" | "thinking" | "reply" | "error";
@@ -68,16 +69,8 @@ export async function talkTo(id?: string | null) {
     if (!bot) throw id ? "That bot is gone" : "Make one of your bots the primary bot to talk to it";
     set({ bot });
     const chat = await invoke<string>("bot_chat", { id: bot.id });
-    let h = await invoke<VoiceHeard>("voice_listen_start", { talk: true });
-    if (!h.talk) {
-      // The message box was taking dictation: the panel takes the microphone over.
-      await invoke("voice_listen_stop");
-      for (let i = 0; i < 40 && h.listening; i++) {
-        await new Promise((r) => setTimeout(r, 100));
-        h = await invoke<VoiceHeard>("voice_listen_poll");
-      }
-      h = await invoke<VoiceHeard>("voice_listen_start", { talk: true });
-    }
+    // The microphone is this window's panel's: a message box using it, or the other window's panel, lets go.
+    const h = await invoke<VoiceHeard>("voice_listen_start", { talk: true, owner: `talk:${windowLabel()}` });
     run = { listen: h.id, chat, taken: h.sent.length, live: true };
     set({ phase: h.loading ? "starting" : "listening", since: Date.now() });
     void poll(run);
@@ -93,7 +86,7 @@ export async function stopTalking(show = true) {
   run = null;
   if (r) {
     r.live = false;
-    await invoke("voice_listen_stop").catch(() => undefined);
+    await invoke("voice_listen_stop", { id: r.listen }).catch(() => undefined);
     await invoke("voice_hush").catch(() => undefined);
   }
   if (show) set({ phase: "off", words: "", levels: quiet(), speaking: false });
@@ -120,7 +113,7 @@ async function poll(r: NonNullable<typeof run>) {
     }
     if (!r.live) return;
     if (h.id !== r.listen) {
-      // Something else took the microphone.
+      // A message box, or the other window's panel, took the microphone: this talk ends.
       r.live = false;
       if (run === r) run = null;
       set({ phase: "off", words: "", speaking: false });

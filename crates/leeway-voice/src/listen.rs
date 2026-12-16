@@ -9,6 +9,11 @@
 //! (um, uh, hmm), and an utterance with no word left counts as unheard ([`crate::words::tidy`]). [`stop`] closes the
 //! microphone and writes down what is left; [`poll`] says what has been heard so far.
 //!
+//! One listen runs at a time, and it has one owner: the message box that started it, or the voice panel of one
+//! window. A start by the same owner in the same mode carries on with the listen already running. Any other start
+//! stops that listen and opens a new one with a new `id`, so its old owner sees the id change and lets go, and no
+//! turn is ever read by two owners.
+//!
 //! In talking mode (`start` with `talk`) the words also come in turns. A turn is everything said from its first word
 //! until the speaker is done, pauses and all. After 200 ms of quiet,
 //! Smart Turn hears the last 8 s of it and says whether the speaker sounds finished. If so, and the quiet lasts the
@@ -92,6 +97,8 @@ struct Listen {
     listening: bool,
     /// Talking mode: finished turns move to `sent`.
     talk: bool,
+    /// Who started it (a message box, or a window's voice panel), so another can't read its turns.
+    owner: String,
     /// The models are loading.
     loading: bool,
     /// Turns heard to their end, for the window to send, in order.
@@ -127,26 +134,61 @@ fn with<R>(f: impl FnOnce(&mut Shared) -> R) -> R {
     f(&mut s)
 }
 
-/// Start listening, unless already: dictation, or with `talk` talking mode. Refused while voice is off or its models
+/// What a start does with the listen there is now.
+#[derive(Debug, PartialEq)]
+enum Start {
+    /// None is running: open the microphone.
+    Open,
+    /// The same owner, in the same mode: carry on with it.
+    Same,
+    /// Another owner's, or another mode: stop it, and open the microphone once it has closed.
+    TakeOver,
+}
+
+fn starting(listen: &Listen, talk: bool, owner: &str) -> Start {
+    if !listen.listening {
+        Start::Open
+    } else if listen.talk == talk && listen.owner == owner {
+        Start::Same
+    } else {
+        Start::TakeOver
+    }
+}
+
+/// How long a start waits for the listen it takes over to close the microphone.
+const TAKE_OVER: Duration = Duration::from_secs(5);
+
+/// Start listening for `owner`: dictation, or with `talk` talking mode. A listen of the same owner and mode already
+/// running carries on; any other is stopped first (see the module's notes). Refused while voice is off or its models
 /// aren't all in.
-pub fn start(models: &Path, prefs: &Prefs, talk: bool) -> Result<Value, String> {
+pub fn start(models: &Path, prefs: &Prefs, talk: bool, owner: &str) -> Result<Value, String> {
     if !prefs.enabled {
         return Err("Voice is off".into());
     }
     if !hears(models, prefs) {
         return Err("The voice models haven't finished downloading".into());
     }
-    let (stop, id) = match with(|s| {
-        if s.listen.listening {
-            return None;
+    let deadline = Instant::now() + TAKE_OVER;
+    let (stop, id) = loop {
+        let step = with(|s| match starting(&s.listen, talk, owner) {
+            Start::Open => {
+                let stop = Arc::new(AtomicBool::new(false));
+                s.stop = stop.clone();
+                s.listen = Listen { id: s.listen.id + 1, listening: true, talk, owner: owner.to_string(), ..Listen::default() };
+                Some(Some((stop, s.listen.id)))
+            }
+            Start::Same => Some(None),
+            Start::TakeOver => {
+                s.stop.store(true, Ordering::SeqCst);
+                None
+            }
+        });
+        match step {
+            Some(Some(opened)) => break opened,
+            Some(None) => return Ok(poll()),
+            None if Instant::now() >= deadline => return Err("The microphone is still closing. Try again in a moment.".into()),
+            None => std::thread::sleep(Duration::from_millis(50)),
         }
-        let stop = Arc::new(AtomicBool::new(false));
-        s.stop = stop.clone();
-        s.listen = Listen { id: s.listen.id + 1, listening: true, talk, ..Listen::default() };
-        Some((stop, s.listen.id))
-    }) {
-        Some(x) => x,
-        None => return Ok(poll()),
     };
     let models = models.to_path_buf();
     let prefs = prefs.clone();
@@ -171,13 +213,18 @@ pub fn start(models: &Path, prefs: &Prefs, talk: bool) -> Result<Value, String> 
     Ok(poll())
 }
 
-/// Stop listening. What is left is written down before [`poll`] says listening has stopped.
-pub fn stop() -> Value {
-    with(|s| s.stop.store(true, Ordering::SeqCst));
+/// Stop listening: listen `id` when given (another that has taken the microphone over since goes on). What is left
+/// is written down before [`poll`] says listening has stopped.
+pub fn stop(id: Option<u64>) -> Value {
+    with(|s| {
+        if id.is_none_or(|id| id == s.listen.id) {
+            s.stop.store(true, Ordering::SeqCst);
+        }
+    });
     poll()
 }
 
-/// What has been heard: `{id, listening, talk, loading, sent, text, level, speaking, recorded, error}`. `sent` holds every finished turn of this listen,
+/// What has been heard: `{id, owner, listening, talk, loading, sent, text, level, speaking, recorded, error}`. `sent` holds every finished turn of this listen,
 /// `text` the turn in progress.
 pub fn poll() -> Value {
     with(|s| {
@@ -185,7 +232,7 @@ pub fn poll() -> Value {
         let recorded: Vec<Value> =
             l.recorded.iter().map(|r| json!({"secs": r.len() as f32 / RATE as f32, "peaks": peaks(r, PEAKS)})).collect();
         json!({
-            "id": l.id, "listening": l.listening, "talk": l.talk, "loading": l.loading, "sent": l.sent, "text": l.text(),
+            "id": l.id, "owner": l.owner, "listening": l.listening, "talk": l.talk, "loading": l.loading, "sent": l.sent, "text": l.text(),
             "level": l.level, "speaking": crate::speak::speaking(), "recorded": recorded, "error": l.error,
         })
     })
@@ -730,6 +777,22 @@ impl Resampler {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_owner_reads_a_listen() {
+        use super::{starting, Listen, Start};
+        let idle = Listen::default();
+        assert_eq!(starting(&idle, true, "talk:main"), Start::Open);
+        let talking = Listen { listening: true, talk: true, owner: "talk:main".into(), ..Listen::default() };
+        assert_eq!(starting(&talking, true, "talk:main"), Start::Same);
+        // The island's panel, or a message box, takes the microphone over: the panel's listen stops.
+        assert_eq!(starting(&talking, true, "talk:island"), Start::TakeOver);
+        assert_eq!(starting(&talking, true, "box:a"), Start::TakeOver);
+        // The same owner in the other mode starts again rather than reading talking-mode turns as dictation.
+        assert_eq!(starting(&talking, false, "talk:main"), Start::TakeOver);
+        let stopped = Listen { listening: false, ..talking };
+        assert_eq!(starting(&stopped, false, "box:a"), Start::Open);
+    }
+
     use super::*;
 
     #[test]
@@ -760,7 +823,7 @@ mod tests {
         let prefs = Prefs { enabled: true, ..Prefs::default() };
         assert!(hears(&models, &prefs), "the models and ONNX Runtime are in {}", models.display());
         let t = Instant::now();
-        start(&models, &prefs, std::env::var_os("LEEWAY_VOICE_TALK").is_some()).unwrap();
+        start(&models, &prefs, std::env::var_os("LEEWAY_VOICE_TALK").is_some(), "test").unwrap();
         let mut seen = vec![];
         let mut sent = 0;
         loop {

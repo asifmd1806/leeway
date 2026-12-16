@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 # The engine: the microphone (cpal) and the models run on ONNX Runtime (ort, loaded from the downloaded library).
 # The desktop app turns it on; the command-line program leaves it off, so its static build needs no sound library.
-engine = ["dep:ort", "dep:cpal", "dep:rustfft", "dep:sonora"]
+engine = ["dep:ort", "dep:libloading", "dep:cpal", "dep:rustfft", "dep:sonora"]
 
 [dependencies]
 serde.workspace = true
@@ -23,6 +23,8 @@ tar = "0.4"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 # ONNX Runtime 1.23, loaded at run time from the library the download unpacked (1.23 is the last with Intel Macs).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "coreml", "api-23"], optional = true }
+# Loads the library once before ort does, so a failed load reports the system's reason, which ort's error leaves out.
+libloading = { version = "0.9", optional = true }
 cpal = { version = "0.18", optional = true }
 # Kokoro, which says replies out loud, in pure Rust (Studio has it too): its files here, its engine for `speak`.
 cutlass-voice = { path = "../../vendor/cutlass/crates/voice" }

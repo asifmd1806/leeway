@@ -3984,6 +3984,7 @@ dependencies = [
  "cutlass-voice",
  "flate2",
  "fs4",
+ "libloading 0.9.1",
  "ort",
  "rustfft",
  "serde",

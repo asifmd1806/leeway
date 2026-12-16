@@ -219,7 +219,13 @@ pub struct Prefs {
     pub voice: String,
     /// Seconds of quiet after the end of a turn before the message is sent (1 to 3).
     pub wait_secs: u8,
+    /// The keys that start talking to the primary bot from anywhere, as an accelerator (`CmdOrCtrl+Shift+L`); empty
+    /// for none.
+    pub talk_shortcut: String,
 }
+
+/// The keys that start talking to the primary bot, until changed in Settings > Voice models.
+pub const TALK_SHORTCUT: &str = "CmdOrCtrl+Shift+L";
 
 impl Default for Prefs {
     fn default() -> Prefs {
@@ -232,6 +238,7 @@ impl Default for Prefs {
             voice_output: KOKORO_82M.id.into(),
             voice: cutlass_voice::catalog::VOICES[0].id.into(),
             wait_secs: 2,
+            talk_shortcut: TALK_SHORTCUT.into(),
         }
     }
 }
@@ -256,6 +263,7 @@ impl Prefs {
         self.voice_output = self.picked(Job::VoiceOutput).id.into();
         self.voice = cutlass_voice::catalog::voice(&self.voice).id.into();
         self.wait_secs = self.wait_secs.clamp(1, 3);
+        self.talk_shortcut = self.talk_shortcut.trim().to_string();
         self
     }
 

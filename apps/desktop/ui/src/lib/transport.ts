@@ -16,7 +16,7 @@ export interface AppWindow {
 interface TauriGlobal {
   core: { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
   event: { listen: (name: string, cb: (e: { payload: unknown }) => void) => Promise<() => void> };
-  window?: { getCurrentWindow: () => AppWindow };
+  window?: { getCurrentWindow: () => AppWindow & { label: string } };
 }
 
 declare global {
@@ -34,6 +34,18 @@ export const IS_WINDOWS = typeof navigator !== "undefined" && /Win/.test(navigat
 
 export function appWindow(): AppWindow | null {
   return WEB ? null : window.__TAURI__?.window?.getCurrentWindow() ?? null;
+}
+
+// Which of the desktop app's windows this is: "main", or "island" (the voice panel over the top of the screen, see
+// components/talk). The web app's page is "main".
+export function windowLabel(): string {
+  return (WEB ? null : window.__TAURI__?.window?.getCurrentWindow().label) || "main";
+}
+
+// One of the desktop app's own events by name (not the session's, which come through `listen`). Nothing in the web app.
+export function listenTo(name: string, cb: (payload: unknown) => void): Promise<() => void> {
+  if (WEB) return Promise.resolve(() => undefined);
+  return window.__TAURI__!.event.listen(name, (e) => cb(e.payload));
 }
 
 // Opening folders in the file manager is the desktop app's: the web app's server may be on another computer.

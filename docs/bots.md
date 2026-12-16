@@ -79,6 +79,24 @@ One bot can be the **primary bot** (**Primary bot** in its Settings; turning it 
 others). It is the one to talk to for all of them: it does what fits its own purpose and sends the rest to the bot
 it fits. It comes first on the Bots page, with a "primary" tag.
 
+## Talking to a bot
+
+With voice on (Settings > Voice models), you can talk to a bot out loud from anywhere:
+
+- **In the window:** the pill at the top centre of the window, with the primary bot's picture and name, starts a
+  conversation with it. The panel shows your words as they are heard, then your turn (play it back with ▶) and the
+  bot's reply, which it also says out loud. The speaker button stops it speaking; the stop button (or Escape) ends
+  the conversation.
+- **From any app:** press the shortcut (⇧⌘L on a Mac, Ctrl+Shift+L elsewhere) to talk to the primary bot. When Leeway
+  is in front, the panel opens in its window; otherwise a black panel opens at the top centre of the screen, over the
+  menu bar on a Mac. Change the shortcut under **Talk to primary bot** in Settings > Voice models: click the box and
+  press the new keys. Keys the system or other apps already use are refused, with a line saying which.
+- **From the menu bar** (the tray on Windows and Linux): Leeway's icon lists "Talk to" your primary bot, then every
+  other bot; pick one to talk to it.
+
+Each turn goes to the bot's one chat as a spoken turn, so it answers in a sentence or two and hands longer work to a
+thread. Talking to a bot takes over the microphone from the message box.
+
 ## Tasks
 
 A bot's tasks are the threads of its chat: what it handed off itself, its routine runs, requests from other bots and

@@ -739,6 +739,7 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/src/web.rs` | The local web server behind `leeway serve` |
 | `apps/desktop/src/main.rs` | Tauri commands that call the backend, and the plugin `catalog()` |
 | `apps/desktop/src/shellpath.rs` | On macOS, reads `PATH` from the login shell at startup |
+| `apps/desktop/src/talk.rs` | Talking to a bot from anywhere: the menu bar's (tray's) menu of bots, the shortcut for the primary bot, and the island window at the top of the screen (see [Talking to a bot](bots.md#talking-to-a-bot)) |
 | `crates/leeway-app/build.rs` | Embeds the built front end (`apps/desktop/ui/dist`) in the binary for `leeway serve` |
 | `apps/desktop/ui/` | The window: a React 19 app in TypeScript, built with Vite (`package.json`, with exact versions in `package-lock.json`) |
 | `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |

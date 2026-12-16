@@ -17,9 +17,13 @@ serde.workspace = true
 serde_json.workspace = true
 leeway-core.workspace = true
 leeway-app = { workspace = true, features = ["keyring", "studio", "voice"] }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
 
 [dev-dependencies]
 tempfile.workspace = true

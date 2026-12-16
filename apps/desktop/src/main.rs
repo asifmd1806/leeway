@@ -5,6 +5,7 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
 mod shellpath;
+mod talk;
 
 use leeway_app::backend::{
     AccountInfo, AppInfo, BookmarkRow, HookStatsReply, McpServerInfo, Opened, ProjectRow, ProviderEdit, ReviewList, SessionQuery, SessionRow, SessionThreads,
@@ -22,6 +23,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
+use talk::{island_fit, island_hide, talk_setup, talk_shortcut};
 
 /// The event every session update arrives on in the window.
 const EVENT: &str = "leeway://event";
@@ -480,6 +482,7 @@ through_call!(
     // Talking mode's replies said out loud, and stopping them.
     voice_speak,
     voice_hush,
+    voice_play_turn,
 );
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
@@ -869,6 +872,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        // The shortcut that starts talking to the primary bot from anywhere (see talk.rs).
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(backend)
         // Artifact files for the window's images and players (see leeway_app::media): read off the main thread, a
         // range at a time.
@@ -892,13 +897,19 @@ fn main() {
         })
         .setup(move |app| {
             let _ = handle.set(app.handle().clone());
+            // The menu bar's menu of bots and the island that talks to them while Leeway is in the background.
+            talk::setup(app)?;
             Ok(())
         })
         // On a Mac, AppKit moves the traffic lights back to its own spot when the window is zoomed, resized or leaves
         // full screen, under the title bar's left end. Setting the title puts them back where tauri.macos.conf.json
         // says, and the window's bars leave room for them there.
         .on_window_event(|window, event| {
-            if cfg!(target_os = "macos") && matches!(event, tauri::WindowEvent::Resized(_)) {
+            // The island stays (hidden) when the window closes; the app quits with the window as before.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+            if cfg!(target_os = "macos") && window.label() == "main" && matches!(event, tauri::WindowEvent::Resized(_)) {
                 if let Ok(title) = window.title() {
                     let _ = window.set_title(&title);
                 }
@@ -1046,7 +1057,12 @@ fn main() {
             voice_listen_stop,
             voice_listen_poll,
             voice_speak,
-            voice_hush
+            voice_hush,
+            voice_play_turn,
+            talk_setup,
+            talk_shortcut,
+            island_fit,
+            island_hide
         ])
         .build(tauri::generate_context!())
         .expect("error while running the Leeway desktop app")

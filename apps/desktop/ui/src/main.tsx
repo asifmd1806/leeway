@@ -10,21 +10,33 @@ import { startFiles } from "./store/files";
 import { startWorkbenches } from "./store/workbench";
 import { startArtifacts } from "./store/artifacts";
 import { applyUi } from "./store/ui";
+import { Island } from "./components/talk/Island";
+import { windowLabel } from "./lib/transport";
 
-// The window's own look and chat width, kept in its storage.
-applyUi();
+// The island (components/talk/Island.tsx) is a window of its own showing only itself: no stores to start.
+if (windowLabel() === "island" || location.hash === "#island") {
+  document.documentElement.classList.add("island");
+  createRoot(document.getElementById("root")!, { onUncaughtError: onReactError, onCaughtError: onReactError }).render(
+    <StrictMode>
+      <Island />
+    </StrictMode>,
+  );
+} else {
+  // The window's own look and chat width, kept in its storage.
+  applyUi();
 
-startAppLog();
+  startAppLog();
 
-createRoot(document.getElementById("root")!, { onUncaughtError: onReactError, onCaughtError: onReactError }).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+  createRoot(document.getElementById("root")!, { onUncaughtError: onReactError, onCaughtError: onReactError }).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
 
-startWorkbenches();
-startArtifacts();
-startReviewStore();
-startReviewComments();
-startFiles();
-void start();
+  startWorkbenches();
+  startArtifacts();
+  startReviewStore();
+  startReviewComments();
+  startFiles();
+  void start();
+}

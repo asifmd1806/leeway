@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the main window may do: call the app's own commands, listen to its events, and move, minimise, maximise and close itself from its own title bar.",
+  "description": "What the main window and the island may do: call the app's own commands, listen to its events, and move, minimise, maximise and close the window from its own title bar.",
   "windows": [
-    "main"
+    "main",
+    "island"
   ],
   "permissions": [
     "core:default",

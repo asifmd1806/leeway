@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Works out what a change touches, so the pre-PR check runs only what that change can break.
+"""Works out what a change touches, so scripts/pr-check.sh runs only what that change can break.
 
 Usage:
-    python3 scripts/pr_scope.py [--base REF] [--full] [--github-output FILE]
+    python3 scripts/pr_scope.py [--base REF] [--full]
 
 It compares the working tree (committed, staged, unstaged and new files) with REF, by default the point where the
 current branch left origin/main, and prints one KEY=VALUE line per answer:
@@ -16,8 +16,6 @@ current branch left origin/main, and prints one KEY=VALUE line per answer:
     deps        true when a Cargo.toml, a build script or Cargo.lock changed, so the static Linux CLI is built
     bundle      true when the app's packaging (tauri config, icons, capabilities, Info.plist) or its dependencies
                 changed, so the installers are built
-
-With --github-output the same lines are appended to that file, for a GitHub Actions job's outputs.
 """
 
 import argparse
@@ -111,7 +109,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base", help="compare with this commit (default: where the branch left origin/main)")
     ap.add_argument("--full", action="store_true", help="run everything")
-    ap.add_argument("--github-output", help="also append the answers to this file")
     args = ap.parse_args()
 
     dirs, deps, default = workspace()
@@ -160,9 +157,6 @@ def main():
     }
     lines = [f"{k}={v}" for k, v in answers.items()]
     print("\n".join(lines))
-    if args.github_output:
-        with open(args.github_output, "a", encoding="utf-8") as out:
-            out.write("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ fn environment(models: &Path) -> Result<&'static Environment, String> {
     ENV.get_or_init(|| {
         let r = runtime::for_this_computer().ok_or("Voice input doesn't run on this kind of computer")?;
         let lib = runtime::lib_path(models, r);
+        load(&lib)?;
         ort::init_from(&lib)
             .map_err(|e| format!("Couldn't load ONNX Runtime from {}: {e}", lib.display()))?
             .with_name("leeway-voice")
@@ -32,6 +33,23 @@ fn environment(models: &Path) -> Result<&'static Environment, String> {
     })
     .as_ref()
     .map_err(|e| e.clone())
+}
+
+/// Loads ONNX Runtime's library and keeps it loaded, so the load in `ort::init_from` finds it already there. ort reports
+/// a failed load as only "dlopen failed"; loading it here first gives the system's reason, such as a Mac refusing a
+/// library whose signature doesn't fit the app.
+fn load(lib: &Path) -> Result<(), String> {
+    // SAFETY: the library is ONNX Runtime's own release build, checked against its SHA-256 when it was downloaded.
+    match unsafe { libloading::Library::new(lib) } {
+        Ok(l) => {
+            std::mem::forget(l);
+            Ok(())
+        }
+        Err(e) => {
+            let reason = std::error::Error::source(&e).map_or_else(|| e.to_string(), |s| s.to_string());
+            Err(format!("Couldn't load ONNX Runtime from {}: {reason}", lib.display()))
+        }
+    }
 }
 
 fn session(env: &Environment, models: &Path, m: &VoiceModel, file: &str, run_on: RunOn) -> Result<Session, String> {
@@ -350,6 +368,16 @@ fn mel_filters() -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_load_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = dir.path().join("not-a-library.so");
+        std::fs::write(&lib, b"not a library").unwrap();
+        let e = load(&lib).unwrap_err();
+        assert!(e.starts_with(&format!("Couldn't load ONNX Runtime from {}: ", lib.display())), "{e}");
+        assert!(!e.ends_with("dlopen failed"), "the system's reason is shown: {e}");
+    }
 
     #[test]
     fn encoder_lengths_avoid_the_runtimes_faulty_ones() {

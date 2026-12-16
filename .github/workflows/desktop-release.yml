@@ -332,6 +332,11 @@ jobs:
           lipo -info "$app/Contents/MacOS/leeway-desktop"
           lipo "$app/Contents/MacOS/leeway-desktop" -verify_arch arm64 x86_64
           codesign --verify --verbose "$app"
+          # Without these the hardened runtime refuses voice's ONNX Runtime library and the microphone.
+          ents=$(codesign -d --entitlements - --xml "$app" 2>/dev/null)
+          for key in com.apple.security.cs.disable-library-validation com.apple.security.device.audio-input; do
+            echo "$ents" | grep -q "$key" || { echo "::error::Leeway.app is signed without $key"; exit 1; }
+          done
 
       # The universal command-line program for macOS remote projects, packed like the Linux ones (see the cli job).
       - name: Pack the command-line program

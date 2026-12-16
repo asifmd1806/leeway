@@ -770,3 +770,16 @@ fn a_call_that_asks_first_waits_even_in_auto_mode() {
     assert!(results(&p)[0].starts_with("written"));
     assert!(gate.asked.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_message_sent_during_a_turn_is_answered_first() {
+    let f = fixture();
+    let (mut a, p, _s) = agent(&f, json!({}), vec![reply("Hi. It's Tuesday.")]);
+    a.steer_handle().lock().unwrap().push("also tell me the day".into());
+    a.submit("Say hi", vec![]).unwrap();
+    let first = &p.requests()[0];
+    let n = first.len();
+    assert!(matches!(&first[n - 2], Item::Note { text } if text == leeway_core::agent::STEERED_NOTE), "{:?}", first[n - 2]);
+    assert_eq!(first[n - 1].text(), "also tell me the day");
+    assert!(a.steer_handle().lock().unwrap().is_empty());
+}

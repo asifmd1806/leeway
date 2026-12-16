@@ -223,6 +223,10 @@ export interface Settings {
 // Settings > Voice models.
 export type VoiceJob = "voice_activity" | "transcription" | "end_of_turn" | "voice_output";
 
+// The island's looks and places (Settings > Voice models).
+export type PanelStyle = "notch" | "rounded" | "dot";
+export type PanelPlace = "top-centre" | "top-right" | "bottom-centre";
+
 export interface VoicePrefs {
   enabled: boolean;
   run_on: "cpu" | "gpu";
@@ -233,6 +237,8 @@ export interface VoicePrefs {
   voice: string; // the voice replies are said in
   wait_secs: number; // 1 to 3: talking mode's quiet before it sends
   talk_shortcut?: string; // the keys that start talking to the primary bot from anywhere; "" for none
+  panel_style?: PanelStyle; // how the island looks
+  panel_place?: PanelPlace; // where the island opens on the screen under the pointer
 }
 
 // What voice_status reports: each job's choices, whether the picked models are all in, and the download.

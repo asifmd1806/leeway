@@ -1,6 +1,6 @@
 // Keeps the menu bar's (or the tray's) Talk menu and the talk shortcut in step with the bots and the voice settings:
-// each bot with its picture, the primary one first with the shortcut. With voice off the menu goes away and the
-// shortcut does nothing.
+// each bot with its picture, the primary one first with the shortcut, and how the island looks and where it opens.
+// With voice off the menu goes away and the shortcut does nothing.
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -74,6 +74,8 @@ export function useTalkMenu() {
   const ready = useVoiceReady();
   const bots = useApp((s) => s.bots);
   const shortcut = useApp((s) => s.info?.settings.voice?.talk_shortcut) || TALK_SHORTCUT;
+  const style = useApp((s) => s.info?.settings.voice?.panel_style) || null;
+  const place = useApp((s) => s.info?.settings.voice?.panel_place) || null;
   useEffect(() => {
     if (WEB) return;
     let live = true;
@@ -83,10 +85,10 @@ export function useTalkMenu() {
             bots.map(async (b) => ({ id: b.id, name: b.name, primary: !!b.primary, picture: await picture(b).catch(() => null) })),
           )
         : [];
-      if (live) await invoke("talk_setup", { bots: list, shortcut: ready ? shortcut : null }).catch(() => undefined);
+      if (live) await invoke("talk_setup", { bots: list, shortcut: ready ? shortcut : null, style, place }).catch(() => undefined);
     })();
     return () => {
       live = false;
     };
-  }, [ready, bots, shortcut]);
+  }, [ready, bots, shortcut, style, place]);
 }

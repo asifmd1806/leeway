@@ -1,31 +1,53 @@
-// The island: Leeway's own small window at the top centre of the screen, for talking to a bot while Leeway is
-// minimised or behind other windows. On a Mac it is black and joined to the top of the screen over the menu bar, like
-// the notch grown down; elsewhere it is a black panel just under the top of the screen. The shortcut and the menu
-// bar's menu start it (they tell it through "leeway://talk-island"). It fits its window to itself; when the talk ends
-// it shrinks to a bar, then hides.
+// The island: Leeway's own small window for talking to a bot while Leeway is minimised or behind other windows. Its
+// look and place come from Settings > Voice models with each start (through "leeway://talk-island", from the
+// shortcut or the menu bar's menu):
+// - notch: black and joined to the screen's edge, its corners curving into it (on a Mac at the top it sits over the
+//   menu bar, like the notch grown down; at the bottom it sits on the taskbar or dock);
+// - rounded: a floating panel in the app's light or dark look;
+// - dot: a small black pill with the bot's picture and the level while you talk, grown into a panel for the reply.
+// The desktop app puts the window in its place on the screen; the window fits itself to the shape. When the talk ends
+// the shape shrinks to a bar, then hides.
 
-import { AudioLines } from "lucide-react";
+import { AudioLines, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { applyAppearance } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
 import { invoke, IS_MAC, listenTo } from "@/lib/transport";
-import { talkTo, useTalk } from "@/store/talk";
-import { TalkBody, TalkPicture } from "./TalkBody";
+import type { PanelPlace, PanelStyle } from "@/lib/types";
+import { stopTalking, talkTo, useTalk } from "@/store/talk";
+import { keptLook } from "@/store/ui";
+import { Bars, TalkBody, TalkPicture } from "./TalkBody";
 
 export const TO_ISLAND = "leeway://talk-island";
-const MAC = IS_MAC;
-// The width the window adds around the shape, for its curved top corners.
+// The width the window adds on each side of the shape: the notch's curved corners, room for the rounded panel's
+// shadow, and a little space from the screen's edge on the right.
 const EARS = 12;
+
+interface Start {
+  bot?: string | null;
+  style?: PanelStyle;
+  place?: PanelPlace;
+}
 
 export function Island() {
   const phase = useTalk((s) => s.phase);
   const turn = useTalk((s) => !!s.turn);
+  const words = useTalk((s) => !!s.words);
   const [ending, setEnding] = useState(false);
+  const [style, setStyle] = useState<PanelStyle>(IS_MAC ? "notch" : "rounded");
+  const [place, setPlace] = useState<PanelPlace>("top-centre");
   const shape = useRef<HTMLDivElement>(null);
+  const whole = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const off = listenTo(TO_ISLAND, (p) => {
+      const start = (p as Start | null) ?? {};
+      if (start.style) setStyle(start.style);
+      if (start.place) setPlace(start.place);
+      // The rounded panel follows the app's look, which may have changed since this window opened.
+      applyAppearance(keptLook());
       setEnding(false);
-      void talkTo((p as { bot?: string | null } | null)?.bot ?? null);
+      void talkTo(start.bot ?? null);
     });
     return () => void off.then((f) => f());
   }, []);
@@ -40,43 +62,86 @@ export function Island() {
 
   useLayoutEffect(() => {
     const el = shape.current;
-    if (!el) return;
+    const all = whole.current;
+    if (!el || !all) return;
     const fit = () => {
-      const r = el.getBoundingClientRect();
-      void invoke("island_fit", { width: Math.ceil(r.width) + 2 * EARS, height: Math.ceil(r.height) }).catch(() => undefined);
+      const width = Math.ceil(el.getBoundingClientRect().width) + 2 * EARS;
+      void invoke("island_fit", { width, height: Math.ceil(all.getBoundingClientRect().height) }).catch(() => undefined);
     };
     const ro = new ResizeObserver(fit);
     ro.observe(el);
+    ro.observe(all);
     fit();
     return () => ro.disconnect();
   }, []);
 
   const bar = phase === "off" && ending;
-  const width = bar ? 200 : turn && phase !== "starting" && phase !== "error" ? 400 : 320;
+  // The dot stays small while you talk and while it gets ready.
+  const small = style === "dot" && (bar || phase === "starting" || (phase === "listening" && (words || !turn)));
+  const top = place !== "bottom-centre";
+  const notch = style === "notch";
+  const rounded = style === "rounded";
+  const width = small ? undefined : bar ? 200 : turn && phase !== "starting" && phase !== "error" ? 400 : 320;
+  const tone = rounded ? "window" : "island";
+
   return (
-    <div className="flex justify-center" style={{ paddingInline: EARS }}>
+    // The rounded panel's shadow needs room below it (above it at the bottom).
+    <div ref={whole} className={cn("flex justify-center", rounded && (top ? "pb-2" : "pt-2"))} style={{ paddingInline: EARS }}>
       <div
         ref={shape}
         style={{ width }}
         className={cn(
-          "relative bg-black text-white antialiased",
-          MAC ? "island-shape" : "rounded-[16px]",
-          bar
-            ? cn("flex h-7 items-center justify-between px-2.5", MAC ? "rounded-b-[12px]" : "")
-            : MAC
-              ? "rounded-b-[18px] px-2.5 pb-2 pt-[38px]"
-              : "px-2.5 py-2",
+          "relative antialiased",
+          rounded ? "border border-border bg-bg text-text shadow-[0_4px_16px_rgba(0,0,0,0.14)]" : "bg-black text-white",
+          notch && (top ? "island-shape" : "island-shape-bottom"),
+          small
+            ? "flex h-7 items-center gap-1.5 rounded-full pl-[5px] pr-1"
+            : bar
+              ? cn("flex h-7 items-center justify-between px-2.5", notch ? (top ? "rounded-b-[12px]" : "rounded-t-[12px]") : "rounded-[14px]")
+              : notch
+                ? top
+                  ? cn("rounded-b-[18px] px-2.5 pb-2", IS_MAC ? "pt-[38px]" : "pt-2")
+                  : "rounded-t-[18px] px-2.5 pb-2 pt-2"
+                : "rounded-[16px] px-2.5 py-2",
         )}
       >
-        {bar ? (
+        {small ? (
+          <Dot ending={bar} />
+        ) : bar ? (
           <>
-            <TalkPicture tone="island" size={16} />
-            <AudioLines className="size-3 text-[#8e8e93]" />
+            <TalkPicture tone={tone} size={16} />
+            <AudioLines className={cn("size-3", rounded ? "text-text-3" : "text-[#8e8e93]")} />
           </>
         ) : (
-          <TalkBody tone="island" />
+          <TalkBody tone={tone} />
         )}
       </div>
     </div>
+  );
+}
+
+// The dot while you talk: the bot's picture, the level and a stop button.
+function Dot({ ending }: { ending: boolean }) {
+  const levels = useTalk((s) => s.levels);
+  const listening = useTalk((s) => s.phase === "listening");
+  return (
+    <>
+      <TalkPicture tone="island" size={18} />
+      {ending ? (
+        <AudioLines className="size-3 text-[#8e8e93]" />
+      ) : (
+        <Bars levels={levels.slice(-6)} tone="island" dim={!listening} height={12} />
+      )}
+      {!ending && (
+        <button
+          type="button"
+          aria-label="Stop talking"
+          className="grid size-5 shrink-0 place-items-center rounded-full bg-[#2c2c2e] text-white hover:bg-[#3a3a3c]"
+          onClick={() => void stopTalking()}
+        >
+          <Square className="size-[7px] fill-current" />
+        </button>
+      )}
+    </>
   );
 }

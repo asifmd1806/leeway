@@ -223,10 +223,26 @@ pub struct Prefs {
     /// The keys that start talking to the primary bot from anywhere, as an accelerator (`CmdOrCtrl+Shift+L`); empty
     /// for none.
     pub talk_shortcut: String,
+    /// How the island looks: one of [`PANEL_STYLES`].
+    pub panel_style: String,
+    /// Where the island opens on the screen under the pointer: one of [`PANEL_PLACES`].
+    pub panel_place: String,
 }
 
 /// The keys that start talking to the primary bot, until changed in Settings > Voice models.
 pub const TALK_SHORTCUT: &str = "CmdOrCtrl+Shift+L";
+
+/// The island's looks: joined to the screen's edge like the notch, a floating rounded panel in the app's theme, or a
+/// small dot that grows into a panel when the reply comes.
+pub const PANEL_STYLES: [&str; 3] = ["notch", "rounded", "dot"];
+/// Where the island opens: at the top in the middle, at the top on the right, or at the bottom in the middle, above
+/// the taskbar or dock.
+pub const PANEL_PLACES: [&str; 3] = ["top-centre", "top-right", "bottom-centre"];
+
+/// The island's look until one is picked: the notch on a Mac, a rounded panel elsewhere.
+pub fn default_panel_style() -> &'static str {
+    if cfg!(target_os = "macos") { "notch" } else { "rounded" }
+}
 
 impl Default for Prefs {
     fn default() -> Prefs {
@@ -240,6 +256,8 @@ impl Default for Prefs {
             voice: cutlass_voice::catalog::VOICES[0].id.into(),
             wait_secs: 2,
             talk_shortcut: TALK_SHORTCUT.into(),
+            panel_style: default_panel_style().into(),
+            panel_place: PANEL_PLACES[0].into(),
         }
     }
 }
@@ -265,6 +283,12 @@ impl Prefs {
         self.voice = cutlass_voice::catalog::voice(&self.voice).id.into();
         self.wait_secs = self.wait_secs.clamp(1, 3);
         self.talk_shortcut = self.talk_shortcut.trim().to_string();
+        if !PANEL_STYLES.contains(&self.panel_style.as_str()) {
+            self.panel_style = default_panel_style().into();
+        }
+        if !PANEL_PLACES.contains(&self.panel_place.as_str()) {
+            self.panel_place = PANEL_PLACES[0].into();
+        }
         self
     }
 
@@ -677,5 +701,17 @@ mod tests {
         assert_eq!(s["hears"], false);
         assert_eq!(s["jobs"][1]["picked"], PARAKEET_V3.id);
         assert_eq!(s["jobs"][2]["job"], "end_of_turn");
+    }
+
+    #[test]
+    fn panel_picks_fall_back() {
+        let p = Prefs { panel_style: "square".into(), panel_place: "left".into(), ..Prefs::default() }.normalized();
+        assert_eq!(p.panel_style, default_panel_style());
+        assert_eq!(p.panel_place, "top-centre");
+        let p = Prefs { panel_style: "dot".into(), panel_place: "bottom-centre".into(), ..Prefs::default() }.normalized();
+        assert_eq!((p.panel_style.as_str(), p.panel_place.as_str()), ("dot", "bottom-centre"));
+        // Settings saved before these existed read as the defaults.
+        let old: Prefs = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert_eq!(old.panel_place, "top-centre");
     }
 }

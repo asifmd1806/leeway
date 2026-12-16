@@ -1142,7 +1142,7 @@ export async function openBot(id: string) {
   if (!get().bots.some((b) => b.id === id && b.chat === chat)) await refreshProjects();
   await resume(chat);
   // Its side panel opens with no tab in front, listing what the bot has: its memory, artifacts and routines.
-  (await import("./workbench")).showNoTab();
+  (await import("./workbench")).showBotTab();
 }
 
 export async function removeBot(b: Bot) {

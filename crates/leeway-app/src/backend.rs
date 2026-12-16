@@ -3433,15 +3433,17 @@ impl Backend {
         })
     }
 
-    pub fn send_message(&self, text: &str) -> Res<()> {
-        if let Some(r) = self.open_host_call("send_message", json!({"text": text})) {
+    /// Send the person's message in the open session. `spoken`: they said it out loud in talking mode, so the agent
+    /// is told to answer at once and hand longer work to a thread (see [`leeway_core::spoken`]).
+    pub fn send_message(&self, text: &str, spoken: bool) -> Res<()> {
+        if let Some(r) = self.open_host_call("send_message", json!({"text": text, "spoken": spoken})) {
             return on_host::typed(r);
         }
         let text = text.trim();
         if text.is_empty() {
             return Err("the message is empty".into());
         }
-        self.command(Cmd::Send(text.to_string()))
+        self.command(if spoken { Cmd::Say(text.to_string()) } else { Cmd::Send(text.to_string()) })
     }
 
     /// The message box's permission picker: `auto` (check each tool call and ask about risky ones), `bypass` (run
@@ -3947,7 +3949,7 @@ impl Backend {
             return Err("there are no open review comments to send".into());
         }
         let shown = diff.cloned().unwrap_or_else(|| list[0].0.anchor.diff.clone());
-        self.send_message(&review::message(&list, &shown))?;
+        self.send_message(&review::message(&list, &shown), false)?;
         let ids: Vec<String> = list.iter().map(|(t, _)| t.id.clone()).collect();
         r.mark_sent(&ids).map_err(err)?;
         Ok(ids.len())
@@ -4676,7 +4678,10 @@ impl Backend {
             }
             "remove_section" => out(self.remove_section(&arg::<Id>(&args)?.id)?),
             "resume_session" => out(self.resume_session(&arg::<Id>(&args)?.id)?),
-            "send_message" => out(self.send_message(&arg::<Text>(&args)?.text)?),
+            "send_message" => {
+                let spoken = args.get("spoken").and_then(Value::as_bool).unwrap_or(false);
+                out(self.send_message(&arg::<Text>(&args)?.text, spoken)?)
+            }
             "undo" => out(self.undo()?),
             "edit_message" => {
                 let a: EditRef = arg(&args)?;

@@ -260,6 +260,8 @@ pub enum Start {
 
 pub enum Cmd {
     Send(String),
+    /// A message the person said out loud in talking mode (see [`leeway_core::agent::Agent::submit_spoken`]).
+    Say(String),
     /// Take in the reports the session's threads sent, in a turn of their own (nothing when none is waiting).
     Wake,
     /// Start a bot's chat with its greeting (see [`leeway_core::bot::INTRO`]); nothing once the chat has started.
@@ -403,8 +405,9 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         Start::New { config, workdir, project } => (None, Some((*config, workdir, project))),
     };
     for cmd in rx {
-        let text = match cmd {
-            Cmd::Send(text) => text,
+        let (text, spoken) = match cmd {
+            Cmd::Send(text) => (text, false),
+            Cmd::Say(text) => (text, true),
             Cmd::Wake | Cmd::Introduce => {
                 let intro = matches!(cmd, Cmd::Introduce);
                 if let Some(a) = agent.as_mut() {
@@ -462,7 +465,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                         if let (None, Some(n)) = (&u.files, &u.files_note) {
                             emit(UiEvent::Note { text: format!("Went back to before your message. Note: {n}."), verbose: false });
                         }
-                        new_text
+                        (new_text, false)
                     }
                     Err(e) => {
                         if let Some(a) = agent.as_ref() {
@@ -542,7 +545,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         }
         let a = agent.as_mut().expect("agent exists");
         shared.busy.store(true, Ordering::SeqCst);
-        match a.submit(&text, vec![]) {
+        match if spoken { a.submit_spoken(&text) } else { a.submit(&text, vec![]) } {
             Ok((status, summary)) => {
                 ended(a, &shared, status, summary);
                 follow_up(a, &shared);

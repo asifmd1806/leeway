@@ -534,6 +534,14 @@ impl Agent {
         self.interactive_turn(text)
     }
 
+    /// Like [`Agent::submit`], for a message the person said out loud: the agent is told to answer at once and hand
+    /// longer work to a thread (see [`crate::spoken`]).
+    pub fn submit_spoken(&mut self, text: &str) -> anyhow::Result<(RunStatus, String)> {
+        let threads = self.registry.tools().iter().any(|t| t.spec().name == crate::thread::START);
+        self.notes.push(crate::spoken::note(threads).to_string());
+        self.submit(text, vec![])
+    }
+
     /// Start a bot's chat before the person writes: [`crate::bot::INTRO`] is its first message, and the bot greets
     /// them. None when the chat has already started.
     pub fn introduce(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {

@@ -558,11 +558,10 @@ impl Agent {
         self.interactive_turn(text)
     }
 
-    /// Like [`Agent::submit`], for a message the person said out loud: the agent is told to answer at once and hand
-    /// longer work to a thread (see [`crate::spoken`]).
+    /// Like [`Agent::submit`], for a message the person said out loud: the agent is told to answer in a sentence or
+    /// two of plain speech (see [`crate::spoken`]).
     pub fn submit_spoken(&mut self, text: &str) -> anyhow::Result<(RunStatus, String)> {
-        let threads = self.registry.tools().iter().any(|t| t.spec().name == crate::thread::START);
-        self.notes.push(crate::spoken::note(threads).to_string());
+        self.notes.push(crate::spoken::note().to_string());
         self.submit(text, vec![])
     }
 

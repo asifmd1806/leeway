@@ -52,7 +52,7 @@ export function Island() {
   }, []);
 
   const bar = phase === "off" && ending;
-  const width = bar ? 300 : turn && phase !== "starting" ? 620 : 540;
+  const width = bar ? 200 : turn && phase !== "starting" && phase !== "error" ? 400 : 320;
   return (
     <div className="flex justify-center" style={{ paddingInline: EARS }}>
       <div
@@ -60,18 +60,18 @@ export function Island() {
         style={{ width }}
         className={cn(
           "relative bg-black text-white antialiased",
-          MAC ? "island-shape" : "rounded-[22px]",
+          MAC ? "island-shape" : "rounded-[16px]",
           bar
-            ? cn("flex h-8 items-center justify-between px-3", MAC ? "rounded-b-[14px]" : "")
+            ? cn("flex h-7 items-center justify-between px-2.5", MAC ? "rounded-b-[12px]" : "")
             : MAC
-              ? "rounded-b-[26px] pb-[18px] pl-[18px] pr-5 pt-10"
-              : "pb-[18px] pl-[18px] pr-5 pt-4",
+              ? "rounded-b-[18px] px-2.5 pb-2 pt-[38px]"
+              : "px-2.5 py-2",
         )}
       >
         {bar ? (
           <>
-            <TalkPicture tone="island" size={20} />
-            <AudioLines className="size-[15px] text-[#8e8e93]" />
+            <TalkPicture tone="island" size={16} />
+            <AudioLines className="size-3 text-[#8e8e93]" />
           </>
         ) : (
           <TalkBody tone="island" />

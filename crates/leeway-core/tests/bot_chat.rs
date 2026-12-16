@@ -26,6 +26,9 @@ fn the_prompt_says_who_the_bot_is() {
     assert!(chat.contains("You are Scout, a bot"));
     assert!(chat.contains("Your purpose, in their words: Watches Acme's pricing page. Don't email anyone."));
     assert!(chat.contains("start_thread"));
+    // It talks like a person, typed or spoken: no Markdown, even when asked.
+    assert!(chat.contains("Talk the way people talk") && chat.contains("no Markdown") && chat.contains("even if asked"));
+    assert!(!bot::prompt_block(&scout(), true).contains("no Markdown"));
     assert!(chat.contains("- Ledger: Files my receipts."));
     // It sends the others work with message_bot, but not a bot on another computer.
     assert!(chat.contains("message_bot"));
@@ -38,7 +41,7 @@ fn the_prompt_says_who_the_bot_is() {
     assert!(thread.contains("one piece of work for Scout"));
     assert!(!thread.contains("start_thread") && !thread.contains("Ledger"));
     // Kept short: every word goes into every call.
-    assert!(chat.split_whitespace().count() < 290, "{} words", chat.split_whitespace().count());
+    assert!(chat.split_whitespace().count() < 330, "{} words", chat.split_whitespace().count());
 }
 
 #[test]

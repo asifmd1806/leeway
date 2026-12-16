@@ -3484,7 +3484,7 @@ impl Backend {
     }
 
     /// Send the person's message in the open session. `spoken`: they said it out loud in talking mode, so the agent
-    /// is told to answer at once and hand longer work to a thread (see [`leeway_core::spoken`]). While a turn runs
+    /// is told to answer in a sentence or two of plain speech (see [`leeway_core::spoken`]). While a turn runs
     /// the message joins it (steering): the model reads it before its next call.
     pub fn send_message(&self, text: &str, spoken: bool) -> Res<()> {
         if let Some(r) = self.open_host_call("send_message", json!({"text": text, "spoken": spoken})) {

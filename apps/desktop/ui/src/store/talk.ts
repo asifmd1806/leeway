@@ -164,6 +164,13 @@ interface ChatView {
 
 const answers = (v: ChatView) => v.history.filter((e) => e.kind === "assistant" && (e.text || "").trim());
 
+// A reply as the panel shows it: Markdown's marks taken out, as the speaker leaves them out.
+const plain = (text: string) =>
+  text
+    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+)/gm, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+
 // Send turn `index` to the bot's chat, then read its answer back as it is saved, show it and say it.
 async function answer(r: NonNullable<typeof run>, index: number, text: string) {
   const update = (f: (t: TalkTurn) => TalkTurn) =>
@@ -183,7 +190,7 @@ async function answer(r: NonNullable<typeof run>, index: number, text: string) {
       const done = !v.busy && !!reply;
       if (reply && (reply !== said || done)) {
         said = reply;
-        update((t) => ({ ...t, reply, done }));
+        update((t) => ({ ...t, reply: plain(reply), done }));
         await invoke("voice_speak", { id: `talk:${r.chat}:${r.listen}:${index}`, text: reply, done }).catch(() => undefined);
       }
       if (done || (!v.busy && tries > 10 && !reply)) {

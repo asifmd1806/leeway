@@ -2,13 +2,13 @@
 // "all" lists its memory, artifacts and routines one under another; "page" is the bot's page (picture, name and
 // purpose) with Memory, Artifacts and Routines as tabs under it.
 
-import { CalendarClock, ChevronRight, FileText, Plus } from "lucide-react";
+import { CalendarClock, FileText, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArtifactRow } from "@/components/side/Artifacts";
+import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
 import { Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
-import { Markdown } from "@/lib/markdown";
 import type { Bot, ProjectArtifact } from "@/lib/types";
 import { showPage } from "@/store/app";
 import { refreshOthers, useArt } from "@/store/artifacts";
@@ -126,45 +126,35 @@ function useRoutines(b: Bot) {
   return all.filter((s) => s.bot === b.id);
 }
 
-// Each memory file as a row that opens in place; MEMORY.md starts open.
+// Each memory file as a row; a click opens the whole file in a dialog, where it can be edited.
 function MemoryList({ b, mem }: { b: Bot; mem: ProjectMemory | null }) {
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [file, setFile] = useState<OpenFile | null>(null);
   if (!mem) return null;
   if (!mem.enabled) return <Empty>Memory is off in Settings.</Empty>;
   if (!mem.files.length) return <Empty>Nothing kept yet.</Empty>;
+  const open = (path: string) =>
+    setFile({
+      name: path,
+      path,
+      facts: "Memory",
+      read: () => projectPage<string>(b.id, "memory_read", { path }),
+      write: (text) => projectPage(b.id, "memory_save", { path, text }).then(() => undefined),
+    });
   return (
-    <ul className="m-0 list-none p-0 px-1.5">
-      {mem.files.map((f) => {
-        const shown = open[f.path] ?? f.path === "MEMORY.md";
-        return (
+    <>
+      <ul className="m-0 list-none p-0 px-1.5">
+        {mem.files.map((f) => (
           <li key={f.path}>
-            <button
-              type="button"
-              aria-expanded={shown}
-              onClick={() => setOpen((o) => ({ ...o, [f.path]: !shown }))}
-              className="flex w-full items-center gap-2 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2"
-            >
-              <ChevronRight className={cn("size-3.5 shrink-0 text-text-3 transition-transform", shown && "rotate-90")} />
+            <button type="button" onClick={() => open(f.path)} className="flex w-full items-center gap-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2">
               <FileText className="size-4 shrink-0 text-text-2" />
               <span className="min-w-0 flex-1 truncate text-[13px]">{f.path}</span>
               <span className="shrink-0 text-[11.5px] text-text-3">{bytes(f.bytes)}</span>
             </button>
-            {shown && <MemoryFileText b={b} path={f.path} />}
           </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function MemoryFileText({ b, path }: { b: Bot; path: string }) {
-  const [text, setText] = useState<string | null>(null);
-  useEffect(() => void projectPage<string>(b.id, "memory_read", { path }).then(setText, (e) => setText(String(e))), [b.id, path]);
-  if (text === null) return null;
-  return (
-    <div className="mb-1 ml-[26px] mr-1.5 border-l border-border pl-3 text-[12.5px] [&_h1]:text-[14px] [&_h2]:text-[13px]">
-      {/\.(md|markdown)$/i.test(path) ? <Markdown text={text} /> : <pre className="m-0 whitespace-pre-wrap font-code text-[12px]">{text}</pre>}
-    </div>
+        ))}
+      </ul>
+      <FileDialog file={file} onClose={() => setFile(null)} />
+    </>
   );
 }
 

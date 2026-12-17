@@ -71,6 +71,9 @@ struct Cli {
     max_turns: Option<u64>,
     #[arg(long, value_name = "USD")]
     max_cost: Option<f64>,
+    /// The most context the session may grow to, in tokens; it compacts before passing it.
+    #[arg(long, value_name = "TOKENS")]
+    max_context: Option<u64>,
     /// Enable a plugin, compiled in or from a plugin folder (repeatable). `leeway plugins` lists them.
     #[arg(long = "plugin", value_name = "NAME")]
     plugins: Vec<String>,
@@ -362,6 +365,9 @@ fn flag_layer(cli: &Cli) -> Value {
     }
     if let Some(v) = cli.max_cost {
         put("max_cost_usd", json!(v));
+    }
+    if let Some(v) = cli.max_context {
+        put("max_context_tokens", json!(v));
     }
     if cli.no_project_files {
         put("load_project_files", json!(false));
@@ -1175,7 +1181,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             } else {
                 println!("{summary}");
                 eprintln!("[{}] session {} | {}", status.as_str(), agent.meta.session_id,
-                    agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s).trim_start_matches("[harness] "));
+                    agent.meta.meter.status_line(agent.context_limit(), agent.meta.meter.elapsed_s).trim_start_matches("[harness] "));
             }
             return Ok(if status.ok() { 0 } else { 1 });
         }
@@ -1312,7 +1318,7 @@ fn interactive(mut agent: Agent, draft: Option<String>) -> anyhow::Result<Next> 
                 continue;
             }
             "/status" => {
-                eprintln!("{}", agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s));
+                eprintln!("{}", agent.meta.meter.status_line(agent.context_limit(), agent.meta.meter.elapsed_s));
                 continue;
             }
             "/context" => {

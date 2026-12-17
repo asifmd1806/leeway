@@ -225,6 +225,8 @@ pub struct Inputs<'a> {
     pub items: &'a [Item],
     pub meter: &'a Meter,
     pub memory: &'a [MemoryChange],
+    /// The context cap in force (see [`crate::compaction::cap`]): the report counts free space against it.
+    pub cap: Option<u64>,
 }
 
 /// The report for an open agent: what it has sent, and what its next request would hold.
@@ -247,6 +249,7 @@ pub fn report(agent: &Agent) -> Activity {
         items: &agent.items,
         meter: &agent.meta.meter,
         memory: &agent.meta.memory,
+        cap: agent.context_cap(),
     })
 }
 
@@ -434,10 +437,11 @@ pub fn build(inp: Inputs<'_>) -> Activity {
     ];
     let used: u64 = categories.iter().map(|c| c.tokens).sum();
 
-    let window = inp.config.context_window.filter(|w| *w > 0);
-    let compaction = inp.config.compaction.is_some();
-    let autocompact_buffer = match (&inp.config.compaction, window) {
-        (Some(cc), Some(w)) => cc.threshold(Some(w)).map(|t| w.saturating_sub(t.min(w))),
+    // Under a context cap, the cap is the space the session has, and compaction keeps it.
+    let window = inp.cap.or(inp.config.context_window).filter(|w| *w > 0);
+    let compaction = inp.config.compaction.is_some() || inp.cap.is_some();
+    let autocompact_buffer = match (crate::compaction::compact_at(inp.config, inp.cap), window) {
+        (Some(t), Some(w)) => Some(w.saturating_sub(t.min(w))),
         _ => None,
     };
     let free = window.map(|w| w.saturating_sub(used).saturating_sub(autocompact_buffer.unwrap_or(0)));
@@ -599,6 +603,7 @@ mod tests {
             items: &items,
             meter: &meter,
             memory: &[],
+            cap: None,
         });
         let c = &a.context;
         assert_eq!(c.system_tools.len(), 1);
@@ -644,6 +649,7 @@ mod tests {
             items: &items,
             meter: &Meter::default(),
             memory: &[],
+            cap: None,
         });
         let c = &a.context;
         assert_eq!(c.skills.len(), 1, "{:?}", c.skills);
@@ -670,6 +676,7 @@ mod tests {
             items: &[],
             meter: &Meter::default(),
             memory: &[],
+            cap: None,
         });
         assert_eq!(a.context.window, None);
         assert_eq!(a.context.free, None);

@@ -3,6 +3,10 @@
 //! Off by default, because the model already manages its context by editing its transcript. Turn it on with
 //! `"compaction": {}` in config.json (the defaults below apply), or compact once by hand with `/compact`.
 //!
+//! A context cap (`max_context_tokens` in config.json, or Settings › Session › Max context, kept with the spend
+//! limits) turns it on for every session, compaction config or not: a session compacts before a call would take its
+//! context past [`CAP_SHARE`] of the cap, and the summary and the part kept verbatim are sized to fit under it.
+//!
 //! What is kept: the first message (the context block and the task, verbatim), then the summary, then the most recent
 //! items (up to `keep_recent_chars` characters, starting at a point that does not split a tool call from its result).
 
@@ -34,6 +38,25 @@ impl CompactionConfig {
     pub fn threshold(&self, context_window: Option<u64>) -> Option<u64> {
         self.threshold_tokens.or_else(|| context_window.map(|w| (w as f64 * self.ratio.clamp(0.05, 1.0)) as u64))
     }
+}
+
+/// The share of the context cap at which a capped session compacts, leaving room for the reply and for the error of
+/// estimating a request's size before it is sent.
+pub const CAP_SHARE: f64 = 0.9;
+
+/// The context cap in force: the lowest of the config's `max_context_tokens` and `limit` (the person's, from the
+/// spend book), never above the model's window. None: no cap.
+pub fn cap(config: &crate::Config, limit: Option<u64>) -> Option<u64> {
+    let cap = [config.max_context_tokens, limit].into_iter().flatten().filter(|c| *c > 0).min()?;
+    Some(config.context_window.filter(|w| *w > 0).map_or(cap, |w| cap.min(w)))
+}
+
+/// The context size, in tokens, at which the next call compacts first: automatic compaction's threshold when it is
+/// on, and [`CAP_SHARE`] of `cap` when one is set; the lower wins. None: never.
+pub fn compact_at(config: &crate::Config, cap: Option<u64>) -> Option<u64> {
+    let auto = config.compaction.as_ref().and_then(|cc| cc.threshold(config.context_window));
+    let capped = cap.map(|c| (c as f64 * CAP_SHARE) as u64);
+    [auto, capped].into_iter().flatten().min()
 }
 
 pub const SUMMARY_PROMPT: &str = "You are summarizing the earlier part of an agent's working session so the agent \
@@ -107,16 +130,20 @@ pub struct Compacted {
 }
 
 /// Ask `provider` for a summary of the older items and build the compacted transcript. Returns None when there is
-/// nothing to compact.
+/// nothing to compact. Under a context `cap` (tokens), the part kept verbatim is at most about a quarter of it and
+/// what the summary request sends about three quarters, so neither the request nor the result passes it.
 pub fn compact(
     provider: &dyn Provider,
     config: &crate::Config,
     items: &[Item],
     session_id: &str,
+    cap: Option<u64>,
 ) -> Result<Option<Compacted>, ProviderError> {
     let cc = config.compaction.clone().unwrap_or_default();
-    let Some(split) = split_point(items, cc.keep_recent_chars) else { return Ok(None) };
-    let older = render(&items[1..split], 400_000);
+    // About four characters to a token: a quarter of the cap is `cap` characters, three quarters `3 * cap`.
+    let keep = cap.map_or(cc.keep_recent_chars, |c| cc.keep_recent_chars.min(c as usize));
+    let Some(split) = split_point(items, keep) else { return Ok(None) };
+    let older = render(&items[1..split], cap.map_or(400_000, |c| 400_000.min(3 * c as usize)));
     let ask = vec![Item::user_text(format!(
         "{}\n\n<session_so_far>\n{older}\n</session_so_far>",
         cc.prompt.as_deref().unwrap_or(SUMMARY_PROMPT)
@@ -189,6 +216,45 @@ mod tests {
     }
 
     #[test]
+    fn the_cap_compacts_below_it_and_never_above_the_window() {
+        let mut cfg = crate::Config { max_context_tokens: Some(100_000), ..Default::default() };
+        assert_eq!(compact_at(&cfg, None), None, "no cap and no compaction: never");
+        assert_eq!(cap(&cfg, None), Some(100_000));
+        assert_eq!(cap(&cfg, Some(64_000)), Some(64_000), "the lower cap wins");
+        assert_eq!(compact_at(&cfg, cap(&cfg, None)), Some(90_000));
+        cfg.context_window = Some(32_000);
+        assert_eq!(cap(&cfg, None), Some(32_000), "the model's window is the upper bound");
+        cfg.compaction = Some(CompactionConfig { ratio: 0.5, ..Default::default() });
+        assert_eq!(compact_at(&cfg, cap(&cfg, None)), Some(16_000), "automatic compaction's lower threshold wins");
+        let none = crate::Config::default();
+        assert_eq!(cap(&none, Some(0)), None);
+    }
+
+    #[test]
+    fn a_capped_compaction_keeps_less() {
+        let provider = crate::testing::ScriptedProvider::new(vec![crate::testing::reply("summary")]);
+        let items = vec![
+            Item::user_text("task"),
+            call("a"),
+            result("a", 20_000),
+            Item::user_text("next"),
+            call("b"),
+            result("b", 20_000),
+            Item::user_text("last"),
+            call("c"),
+            result("c", 100),
+        ];
+        let cfg = crate::Config::default();
+        // Uncapped, 40,000 characters stay verbatim: b's result and everything after it.
+        let out = compact(&provider, &cfg, &items, "s", None).unwrap().unwrap();
+        assert_eq!(&out.items[2..], &items[3..]);
+        // Capped at 8,000 tokens, only about 8,000 characters stay: from the last message on.
+        let provider = crate::testing::ScriptedProvider::new(vec![crate::testing::reply("summary")]);
+        let out = compact(&provider, &cfg, &items, "s", Some(8_000)).unwrap().unwrap();
+        assert_eq!(&out.items[2..], &items[6..]);
+    }
+
+    #[test]
     fn compacts_with_a_summary() {
         let provider = crate::testing::ScriptedProvider::new(vec![crate::testing::reply("did a, then b")]);
         let items = vec![
@@ -200,7 +266,7 @@ mod tests {
             result("c", 10),
         ];
         let cfg = crate::Config::default();
-        let out = compact(&provider, &cfg, &items, "s").unwrap().unwrap();
+        let out = compact(&provider, &cfg, &items, "s", None).unwrap().unwrap();
         assert_eq!(out.before, 6);
         assert_eq!(out.items[0], items[0]);
         assert!(out.items[1].text().contains("did a, then b"));

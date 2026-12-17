@@ -45,6 +45,7 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `--workdir` | `workdir` |
 | `--max-turns` | `max_turns` |
 | `--max-cost` | `max_cost_usd` |
+| `--max-context` | `max_context_tokens` |
 | `--no-project-files` | `load_project_files: false` |
 
 `--plugin` adds to the `plugins` list in `config.json` instead of replacing it.

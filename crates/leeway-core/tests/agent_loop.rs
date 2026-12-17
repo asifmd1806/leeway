@@ -110,6 +110,47 @@ fn spend_limits_stop_the_session() {
 }
 
 #[test]
+fn a_context_cap_compacts_before_the_call_that_would_pass_it() {
+    let f = fixture();
+    let (mut a, p, _s) = agent(
+        &f,
+        json!({"max_context_tokens": 3000, "status_line": false}),
+        vec![
+            call("c1", "bash", bash("echo small")),
+            reply("ok"),
+            call("c2", "bash", bash("printf 'x%.0s' $(seq 12000)")),
+            reply("the summary"),
+            reply("done"),
+        ],
+    );
+    assert_eq!(a.context_cap(), Some(3000));
+    assert_eq!(a.run("task").unwrap().0, RunStatus::Done);
+    assert_eq!(a.run("next").unwrap().0, RunStatus::Done);
+    let reqs = p.requests();
+    assert_eq!(reqs.len(), 5, "the second message's big result is summarized before the next call");
+    let last = reqs.last().unwrap();
+    assert!(last[1].text().contains("the summary"), "{:?}", last[1]);
+    assert!(last.len() < reqs[2].len() + 2);
+}
+
+#[test]
+fn a_context_cap_that_cannot_be_kept_stops_the_turn() {
+    use leeway_core::spend::{Limits, SpendBook};
+    let f = fixture();
+    let book = SpendBook::new(f.root.join("spend"));
+    // The person's cap applies with the spend limit off, and the lower of it and config.json's wins.
+    book.save_limits(&Limits { context_tokens: Some(3000), ..Default::default() }).unwrap();
+    let (mut a, p, _s) = agent(&f, json!({"max_context_tokens": 100000}), vec![reply("never")]);
+    a.set_spend_book(book);
+    assert_eq!(a.context_cap(), Some(3000));
+    // A first message bigger than the cap has nothing older to summarize.
+    let (status, why) = a.run(&"x".repeat(14_000)).unwrap();
+    assert_eq!(status, RunStatus::ContextFull, "{why}");
+    assert!(why.contains("limit of 3,000 tokens"), "{why}");
+    assert!(p.requests().is_empty(), "no call goes over the cap");
+}
+
+#[test]
 fn model_edits_its_transcript_mid_turn() {
     let f = fixture();
     // The model's command rewrites transcript.json to just the first message plus a summary note.

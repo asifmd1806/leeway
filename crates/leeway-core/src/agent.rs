@@ -141,6 +141,12 @@ pub struct Agent {
     docs_before: Option<std::collections::HashSet<std::path::PathBuf>>,
     /// The session's trace (see [`crate::trace`]): written only while traces are on.
     trace: crate::trace::Tracer,
+    /// The transcript's size in characters when the last call's reply was added, so the next request's size can be
+    /// estimated from the last one's (see [`Agent::context_estimate`]). 0: unknown (a new agent, or a compaction since).
+    sent_chars: u64,
+    /// The context was compacted for being too big before the last call, so a call still that big means compacting
+    /// can't make it smaller.
+    compacted_for_size: bool,
 }
 
 /// What [`Agent::undo`] did.
@@ -224,6 +230,8 @@ impl Agent {
             plan_idle: 0,
             docs_before: None,
             trace,
+            sent_chars: 0,
+            compacted_for_size: false,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -335,6 +343,19 @@ impl Agent {
     /// the session that started it and all of its threads (one limit covers them all).
     pub fn family_meter(&self) -> Meter {
         family_meter(&self.session.dir, &self.meta)
+    }
+
+    /// The most context this session may grow to, in tokens (see [`crate::compaction::cap`]): the config's
+    /// `max_context_tokens` and the person's limit in the spend book, never above the model's window. Subagents and
+    /// threads have the same book, so the same cap.
+    pub fn context_cap(&self) -> Option<u64> {
+        let limit = self.spend.as_ref().and_then(|b| b.limits().context_tokens);
+        crate::compaction::cap(&self.config, limit)
+    }
+
+    /// The size to show the session's context against: its cap, or the model's window without one.
+    pub fn context_limit(&self) -> Option<u64> {
+        self.context_cap().or(self.config.context_window)
     }
 
     /// Why no more model calls may be made, if a limit is reached: the spend book's limits, or the config's
@@ -987,7 +1008,8 @@ impl Agent {
         self.load_transcript_if_edited("before compaction");
         let _running = self.session.mark_running();
         let t0 = now();
-        let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id);
+        let cap = self.context_cap();
+        let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id, cap);
         let attrs = match &done {
             Ok(Some(c)) => json!({"leeway.items_before": c.before, "leeway.items_after": c.after,
                                   "gen_ai.usage.input_tokens": c.usage.input_tokens, "gen_ai.usage.output_tokens": c.usage.output_tokens}),
@@ -1004,6 +1026,7 @@ impl Agent {
         self.save_transcript(true)?;
         // The next context size is unknown until the next call; don't trigger again on the old number.
         self.meta.meter.last_context_tokens = 0;
+        self.sent_chars = 0;
         self.session.journal("compaction", json!({"items_before": c.before, "items_after": c.after}));
         // The summary may have lost where the threads stand: tell the model again with its next message.
         crate::thread::forget_status_note(&self.session.dir);
@@ -1085,16 +1108,60 @@ impl Agent {
         Ok(named)
     }
 
-    /// Compact when automatic compaction is on and the last context reached the threshold.
-    fn maybe_compact(&mut self) {
-        let Some(cc) = self.config.compaction.clone() else { return };
-        let Some(limit) = cc.threshold(self.config.context_window) else { return };
-        if self.meta.meter.last_context_tokens < limit {
-            return;
+    /// The estimated size of the next request, in tokens: the last request's, plus what the transcript grew by since
+    /// (about four characters to a token). Before the first call and right after a compaction, the transcript alone.
+    fn context_estimate(&self) -> u64 {
+        let now = transcript_chars(&self.items);
+        let last = self.meta.meter.last_context_tokens;
+        match (self.sent_chars, last) {
+            (0, 0) => now / 4,
+            // Opened again: the last request's size, unless the transcript alone is bigger.
+            (0, last) => last.max(now / 4),
+            (sent, last) => (last as i64 + (now as i64 - sent as i64) / 4).max(0) as u64,
         }
-        if let Err(e) = self.compact() {
-            self.notes.push(format!("[harness] automatic compaction failed: {e}"));
+    }
+
+    /// Keep the next request under the context cap, and under automatic compaction's threshold when that is on:
+    /// compact when it would reach either (see [`crate::compaction::compact_at`]). Under a cap, when compacting can't
+    /// bring it under, older tool output is shortened; returns why the turn has to stop when even that isn't enough.
+    fn keep_context(&mut self) -> Option<String> {
+        let cap = self.context_cap();
+        let Some(at) = crate::compaction::compact_at(&self.config, cap) else { return None };
+        if self.context_estimate() < at {
+            self.compacted_for_size = false;
+            return None;
         }
+        // Compacting again right after a compaction that didn't help would only spend more on the same summary.
+        if !std::mem::take(&mut self.compacted_for_size) {
+            match self.compact() {
+                Ok(Some(_)) => {
+                    self.compacted_for_size = true;
+                    return None;
+                }
+                Ok(None) => {}
+                Err(e) => self.notes.push(format!("[harness] automatic compaction failed: {e}")),
+            }
+        }
+        let cap = cap?;
+        if self.context_estimate() < cap {
+            return None;
+        }
+        let trim = crate::context::TrimOldToolOutput { threshold_tokens: 0, keep_recent: 4, keep_chars: 2_000 };
+        if let Some(note) = crate::context::ContextManager::before_call(&trim, &mut self.items, &self.meta.meter) {
+            // Measured afresh from what is left.
+            self.meta.meter.last_context_tokens = 0;
+            self.sent_chars = 0;
+            self.notes.push(note);
+            if self.save_transcript(true).is_ok() && self.context_estimate() < cap {
+                return None;
+            }
+        }
+        self.session.journal("context_cap", json!({"cap": cap, "estimate": self.context_estimate()}));
+        Some(format!(
+            "This session's context is over its limit of {} tokens and could not be made smaller. Raise the limit in \
+             Settings › Session, or start a new session.",
+            meter::group(cap)
+        ))
     }
 
     fn finish(&mut self, status: RunStatus, summary: &str, evals: &[Evaluation]) -> anyhow::Result<()> {
@@ -1214,7 +1281,11 @@ impl Agent {
             }
             self.sandbox_note();
             self.flush_notes();
-            self.maybe_compact();
+            if let Some(why) = self.keep_context() {
+                self.flush_notes();
+                self.save_meta();
+                return Ok((RunStatus::ContextFull, why));
+            }
             self.meta.meter.turn += 1;
             for m in self.registry.context_managers().to_vec() {
                 if let Some(note) = m.before_call(&mut self.items, &self.meta.meter) {
@@ -1286,6 +1357,7 @@ impl Agent {
             empty_replies = 0;
             let keep_reasoning = self.config.keep_reasoning;
             self.items.extend(resp.items.into_iter().filter(|i| keep_reasoning || !matches!(i, Item::Reasoning { .. })));
+            self.sent_chars = transcript_chars(&self.items);
             if let Some(why) = &resp.incomplete {
                 self.notes.push(format!("[harness] the model response was cut off: {why}"));
             }
@@ -1321,7 +1393,7 @@ impl Agent {
             self.remind_plan();
             self.load_transcript_if_edited("mid-turn");
             self.flush_notes();
-            let line = self.meta.meter.status_line(self.config.context_window, self.elapsed());
+            let line = self.meta.meter.status_line(self.context_limit(), self.elapsed());
             if self.config.status_line {
                 self.items.push(Item::note(line.clone()));
             }
@@ -1868,6 +1940,11 @@ fn error_type(status: RunStatus) -> &'static str {
         RunStatus::StoppedMaxTurns | RunStatus::StoppedMaxCost => "stopped",
         _ => "internal",
     }
+}
+
+/// The transcript's size in characters, as the context estimate counts it.
+fn transcript_chars(items: &[Item]) -> u64 {
+    items.iter().map(|i| i.text().chars().count() as u64).sum()
 }
 
 /// A model call's `error.type` in its trace, from the fixed list.

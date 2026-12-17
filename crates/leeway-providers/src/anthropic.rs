@@ -100,13 +100,27 @@ pub fn to_messages(items: &[Item]) -> Vec<Value> {
     out
 }
 
+/// The message that ended the previous call: the user message just before the newest assistant message. A cache
+/// mark there finds what the previous call wrote to the cache even when a turn adds more blocks than the cache looks
+/// back over (20), as a batch of tool results can.
+pub fn previous_call_end(messages: &[Value]) -> Option<usize> {
+    let a = messages.iter().rposition(|m| m["role"] == "assistant")?;
+    a.checked_sub(1).filter(|&u| messages[u]["role"] == "user")
+}
+
 pub fn request_body(req: &Request<'_>) -> Value {
     let c = req.config;
     let mut messages = to_messages(req.items);
-    // Cache the conversation so far: the next call re-reads it at the cached rate.
-    if let Some(last) = messages.last_mut().and_then(|m| m["content"].as_array_mut()).and_then(|b| b.last_mut()) {
-        if last["type"] != "thinking" && last["type"] != "redacted_thinking" {
-            last["cache_control"] = json!({"type": "ephemeral"});
+    // Cache the conversation so far: the next call re-reads it at the cached rate. The system prompt (which, with the
+    // tools before it, starts every call) and the end of the previous call are marked too, so a hit doesn't depend on
+    // how much the newest turn added. That's 3 of the 4 marks a call may carry.
+    let mut ends: Vec<usize> = previous_call_end(&messages).into_iter().collect();
+    ends.extend(messages.len().checked_sub(1));
+    for i in ends {
+        if let Some(last) = messages[i]["content"].as_array_mut().and_then(|b| b.last_mut()) {
+            if last["type"] != "thinking" && last["type"] != "redacted_thinking" {
+                last["cache_control"] = json!({"type": "ephemeral"});
+            }
         }
     }
     let tools: Vec<Value> = req
@@ -359,6 +373,9 @@ mod tests {
         let b = request_body(&req);
         assert_eq!(b["max_tokens"], 32000);
         assert!(b["messages"][2]["content"][1]["cache_control"].is_object());
+        assert!(b["messages"][0]["content"][0]["cache_control"].is_object(), "the end of the previous call");
+        assert!(b["messages"][1]["content"].as_array().unwrap().iter().all(|x| x.get("cache_control").is_none()));
+        assert!(b["system"][0]["cache_control"].is_object());
 
         let r = parse_response(&json!({
             "content": [{"type": "thinking", "thinking": "..", "signature": "sig"},

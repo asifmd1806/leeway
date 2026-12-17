@@ -167,9 +167,14 @@ pub fn request_body(req: &Request<'_>) -> Value {
     let mut messages = to_messages(req.items);
     let mut system = vec![json!({"text": req.system})];
     if caches(&c.model) {
+        // As for Anthropic's own API: after the system prompt, at the end of the previous call and at the end.
         system.push(json!({"cachePoint": {"type": "default"}}));
-        if let Some(blocks) = messages.last_mut().and_then(|m| m["content"].as_array_mut()) {
-            blocks.push(json!({"cachePoint": {"type": "default"}}));
+        let mut ends: Vec<usize> = crate::anthropic::previous_call_end(&messages).into_iter().collect();
+        ends.extend(messages.len().checked_sub(1));
+        for i in ends {
+            if let Some(blocks) = messages[i]["content"].as_array_mut() {
+                blocks.push(json!({"cachePoint": {"type": "default"}}));
+            }
         }
     }
     let mut max_tokens = c.max_output_tokens.unwrap_or(crate::anthropic::DEFAULT_MAX_TOKENS);
@@ -538,6 +543,7 @@ mod tests {
         assert_eq!(b["messages"][2]["content"][0]["toolResult"]["content"][0]["text"], "a.txt");
         assert_eq!(b["messages"][2]["content"][1]["text"], "note");
         assert_eq!(b["messages"][2]["content"][2], json!({"cachePoint": {"type": "default"}}));
+        assert_eq!(b["messages"][0]["content"][1], json!({"cachePoint": {"type": "default"}}), "the end of the previous call");
         assert_eq!(b["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"]["json"], json!({"type": "object"}));
     }
 

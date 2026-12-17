@@ -83,6 +83,10 @@ pub struct Asked {
     pub from: String,
     /// The name of the bot doing the work.
     pub to: String,
+    /// Where the asking bot's chat is, when it is on another computer: its answers go there through the app on the
+    /// person's computer (see [`crate::bot_mail`]), and `session` is that chat's id there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<crate::bot_mail::Route>,
 }
 
 /// The first line of each report in the parent's transcript: `[thread report] <id> <state> <title>`.
@@ -521,7 +525,8 @@ fn one_line(text: &str, max: usize) -> String {
 
 /// What a thread's turn ending sends: its reply as a report, and the start of the reply kept in its meta. `meta` is
 /// the thread's. The report goes to its parent, which it wakes; for a thread another bot asked for, it goes to that
-/// bot's chat instead, which it wakes, and the parent gets it as a note. Returns the session to wake.
+/// bot's chat instead, which it wakes, and the parent gets it as a note; when that bot is on another computer, it goes
+/// to this computer's outbox for the app to take there (see [`crate::bot_mail`]). Returns the session to wake here.
 pub fn report(thread: &Session, meta: &mut Meta, state: State, reply: &str) -> Option<String> {
     let parent = meta.thread_of.clone()?;
     let root = root_of(&thread.dir);
@@ -541,9 +546,18 @@ pub fn report(thread: &Session, meta: &mut Meta, state: State, reply: &str) -> O
         text,
     };
     if let Some(asked) = &meta.asked_by {
+        let topic = title.strip_prefix(&format!("{}: ", asked.from)).unwrap_or(&title);
+        if let Some(route) = &asked.route {
+            // The asking bot is on another computer: the answer goes there through the app.
+            let answer = Delivery { title: format!("{}: {topic}", asked.to), ..d.clone() };
+            let letter = crate::bot_mail::Letter::Report { route: route.clone(), delivery: answer };
+            if crate::bot_mail::post(&letter).is_ok() {
+                let _ = deliver(&parent_dir, &Delivery { kind: "asked".into(), text: one_line(&d.text, 400), ..d });
+                return None;
+            }
+        }
         let asker = root.join(&asked.session);
-        if asker.is_dir() {
-            let topic = title.strip_prefix(&format!("{}: ", asked.from)).unwrap_or(&title);
+        if asked.route.is_none() && asker.is_dir() {
             let answer = Delivery { title: format!("{}: {topic}", asked.to), ..d.clone() };
             if deliver(&asker, &answer).is_ok() {
                 let _ = deliver(&parent_dir, &Delivery { kind: "asked".into(), text: one_line(&d.text, 400), ..d });

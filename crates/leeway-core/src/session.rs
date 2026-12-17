@@ -150,8 +150,21 @@ impl Session {
 
     /// Like [`Session::create`]; an interactive session's prompt ends with [`crate::INTERACTIVE_NOTE`].
     pub fn create_with(root: &Path, cwd: &Path, config: &crate::Config, interactive: bool) -> anyhow::Result<Session> {
-        let id = crate::util::new_session_id();
-        let s = Session { dir: root.join(&id) };
+        Self::create_as(root, &crate::util::new_session_id(), cwd, config, interactive)
+    }
+
+    /// Like [`Session::create_with`], with the id `id`, which another computer chose (a bot's work for a bot there
+    /// is known by the same id on both). Refused when `id` isn't shaped like a session id or is taken.
+    pub fn create_as(root: &Path, id: &str, cwd: &Path, config: &crate::Config, interactive: bool) -> anyhow::Result<Session> {
+        let shaped = (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !shaped {
+            anyhow::bail!("{id:?} isn't a session id");
+        }
+        let s = Session { dir: root.join(id) };
+        if s.dir.exists() {
+            anyhow::bail!("there is already a session {id}");
+        }
+        let id = id.to_string();
         std::fs::create_dir_all(s.outputs_dir())?;
         std::fs::create_dir_all(s.state_dir())?;
         let note = if interactive { crate::INTERACTIVE_NOTE } else { "" };
@@ -530,6 +543,19 @@ pub fn message_text(item: &crate::Item) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_made_with_a_chosen_id_needs_a_free_well_shaped_one() {
+        let root = tempfile::tempdir().unwrap();
+        let config = crate::Config::default();
+        let s = Session::create_as(root.path(), "20261217-053000-abc123", root.path(), &config, true).unwrap();
+        assert_eq!(s.load_meta().unwrap().session_id, "20261217-053000-abc123");
+        assert!(Session::create_as(root.path(), "20261217-053000-abc123", root.path(), &config, true).is_err());
+        for bad in ["../outside", "a/b-c-d-e-f", "short", ""] {
+            assert!(Session::create_as(root.path(), bad, root.path(), &config, true).is_err(), "{bad}");
+        }
+        assert!(!root.path().parent().unwrap().join("outside").exists());
+    }
 
     #[test]
     fn a_rename_is_the_persons_and_keeps_the_place() {

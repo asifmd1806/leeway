@@ -142,7 +142,7 @@ export function TalkBody({ tone }: { tone: Tone }) {
         <TalkPicture tone={tone} size={18} />
         <span className="truncate text-[12px] font-medium">{t.bot?.name}</span>
         <span className="flex-1" />
-        {!turn.reply && <span className={cn("text-[11px]", sub)}>Thinking</span>}
+        {!turn.reply && !turn.done && <span className={cn("text-[11px]", sub)}>Thinking</span>}
         {t.speaking && (
           <button type="button" aria-label="Stop speaking" className={quietButton} onClick={hush}>
             <Volume2 className="size-3" />

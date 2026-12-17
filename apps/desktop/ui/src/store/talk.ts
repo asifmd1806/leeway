@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import { invoke, windowLabel } from "@/lib/transport";
+import { replyTo } from "@/lib/talkReply";
 import type { Bot, HistoryEntry, VoiceHeard } from "@/lib/types";
 
 export type TalkPhase = "off" | "starting" | "listening" | "thinking" | "reply" | "error";
@@ -153,9 +154,8 @@ async function poll(r: NonNullable<typeof run>) {
 interface ChatView {
   history: HistoryEntry[];
   busy: boolean;
+  waiting: boolean; // a tool call waits for the person's approval in the chat
 }
-
-const answers = (v: ChatView) => v.history.filter((e) => e.kind === "assistant" && (e.text || "").trim());
 
 // A reply as the panel shows it: Markdown's marks taken out, as the speaker leaves them out.
 const plain = (text: string) =>
@@ -164,30 +164,45 @@ const plain = (text: string) =>
     .replace(/\*\*|__|`/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
 
+const APPROVAL = "It needs your approval for a step. Open its chat to answer.";
+const NO_ANSWER = "No answer came back. Open its chat to see why.";
+
 // Send turn `index` to the bot's chat, then read its answer back as it is saved, show it and say it.
 async function answer(r: NonNullable<typeof run>, index: number, text: string) {
   const update = (f: (t: TalkTurn) => TalkTurn) =>
     set((s) => (s.turn && s.turn.index === index ? { turn: f(s.turn) } : {}));
+  // A note under this turn, while it is still the panel's last turn.
+  const note = (error: string) => {
+    if (get().turn?.index === index && get().error !== error) set({ error });
+  };
   try {
-    const before = answers(await invoke<ChatView>("read_session", { id: r.chat })).length;
     await invoke("send_to_session", { id: r.chat, text, spoken: true });
     let said = "";
+    let warned = false;
     for (let tries = 0; r.live && tries < 2400; tries++) {
       await new Promise((res) => setTimeout(res, 600));
       if (!r.live || get().turn?.index !== index) return;
       const v = await invoke<ChatView>("read_session", { id: r.chat });
-      const reply = answers(v)
-        .slice(before)
-        .map((e) => (e.text || "").trim())
-        .join("\n\n");
+      const reply = replyTo(v.history, text) ?? "";
       const done = !v.busy && !!reply;
+      if (v.waiting) note(APPROVAL);
+      else if (get().error === APPROVAL) note("");
       if (reply && (reply !== said || done)) {
         said = reply;
         update((t) => ({ ...t, reply: plain(reply), done }));
-        await invoke("voice_speak", { id: `talk:${r.chat}:${r.listen}:${index}`, text: reply, done }).catch(() => undefined);
+        await invoke("voice_speak", { id: `talk:${r.chat}:${r.listen}:${index}`, text: reply, done }).catch((e) => {
+          if (!warned) note(`Couldn't say the answer: ${e}`);
+          warned = true;
+        });
       }
-      if (done || (!v.busy && tries > 10 && !reply)) {
+      if (done) {
         update((t) => ({ ...t, done: true }));
+        return;
+      }
+      if (!v.busy && tries > 10 && !reply) {
+        // The turn ended with no words: it failed, was stopped, or hit a limit. The chat shows why.
+        update((t) => ({ ...t, done: true }));
+        note(NO_ANSWER);
         return;
       }
     }

@@ -1,6 +1,5 @@
-// The side panel's view in a bot's chat, named after the bot: its routines, its memory files and its artifacts in one
-// list. Routines and memory stay at the top; the artifacts take the rest of the panel and scroll. A memory file opens
-// whole in a dialog.
+// The side panel's views of a bot, one tab each, opened from the buttons in its chat's header: its routines, its memory
+// files and its artifacts. A memory file opens whole in a dialog.
 
 import { CalendarClock, FileText, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -15,45 +14,44 @@ import { refreshOthers, useArt } from "@/store/artifacts";
 import { projectPage, type ProjectMemory } from "@/store/projectPage";
 import { describeWhen, nextLabel, openScheduleDialog, refreshSchedules, useSched } from "@/store/schedules";
 
-export function BotOverview({ b }: { b: Bot }) {
-  const mem = useMemory(b);
-  const arts = useArtifacts();
+// Routines, with a row at the end to add one.
+export function BotRoutines({ b }: { b: Bot }) {
   const routines = useRoutines(b);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <Section title="Routines" count={routines.length} add={() => openScheduleDialog(null, b.id, b.id)} className="shrink-0">
-        <RoutineList list={routines} />
-      </Section>
-      <Section title="Memory" count={mem?.files.length} className="shrink-0">
-        <MemoryList b={b} mem={mem} />
-      </Section>
-      {/* Bots keep many artifacts: the list takes the rest of the panel and scrolls with no scroll bar. */}
-      <Section title="Artifacts" count={arts.length} className="flex min-h-[120px] flex-1 flex-col">
-        <div className="scroll-hidden min-h-0 flex-1 overflow-y-auto pb-4">
-          <ArtifactList arts={arts} />
-        </div>
-      </Section>
-    </div>
+    <View>
+      <RoutineList list={routines} />
+      <ul className="m-0 list-none p-0 px-1.5">
+        <li>
+          <button type="button" onClick={() => openScheduleDialog(null, b.id, b.id)} className="flex w-full items-center gap-2.5 rounded-sm px-1.5 py-1.5 text-left text-[13px] text-text-2 hover:bg-surface-2 hover:text-text">
+            <Plus className="size-4 shrink-0" />
+            New routine
+          </button>
+        </li>
+      </ul>
+    </View>
   );
 }
 
-function Section({ title, count, add, className, children }: { title: string; count?: number; add?: () => void; className?: string; children: ReactNode }) {
+export function BotMemoryView({ b }: { b: Bot }) {
+  const mem = useMemory(b);
   return (
-    <section className={cn("pt-3", className)}>
-      <h3 className="m-0 flex shrink-0 items-center gap-1.5 px-3 pb-1 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">
-        <span className="flex-1">
-          {title} {count ? <span className="font-normal">{count}</span> : null}
-        </span>
-        {add && (
-          <button type="button" aria-label={`New ${title.toLowerCase().replace(/s$/, "")}`} onClick={add} className="grid size-5 place-items-center rounded-sm hover:bg-surface-2 hover:text-text [&>svg]:size-3.5">
-            <Plus />
-          </button>
-        )}
-      </h3>
-      {children}
-    </section>
+    <View>
+      <MemoryList b={b} mem={mem} />
+    </View>
   );
 }
+
+// Bots keep many artifacts: the list scrolls with no scroll bar.
+export function BotArtifacts() {
+  const arts = useArtifacts();
+  return (
+    <View>
+      <ArtifactList arts={arts} />
+    </View>
+  );
+}
+
+const View = ({ children }: { children: ReactNode }) => <div className="scroll-hidden h-full overflow-y-auto pb-4 pt-2">{children}</div>;
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="m-0 px-3 py-1.5 text-[12.5px] text-text-3">{children}</p>;
 

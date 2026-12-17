@@ -1,4 +1,4 @@
-import { Atom, Bot as BotIcon, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
+import { Atom, Brain, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -16,7 +16,8 @@ import { Markdown } from "@/lib/markdown";
 import { mediaKind } from "@/lib/media";
 import type { PanelInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
-import { BotOverview } from "@/components/bots/BotOverview";
+import { BotArtifacts, BotMemoryView, BotRoutines } from "@/components/bots/BotViews";
+import { BotTaskGroups } from "@/components/pages/BotTasksPage";
 import { useUi } from "@/store/ui";
 import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
@@ -25,6 +26,7 @@ import { useBrowser } from "@/store/browser";
 import { BrowserView, pageName } from "./browser/BrowserView";
 import {
   APP_VIEWS,
+  BOT_HEADER_VIEWS,
   closeTab,
   openView,
   panelKey,
@@ -81,8 +83,14 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
 // A view's icon: by its kind, or for a list by what its id says it holds.
 function viewIcon(view: string, p: PanelInfo | null): ReactNode {
   switch (view) {
-    case "bot":
-      return <BotIcon />;
+    case "bot-tasks":
+      return <ListChecks />;
+    case "bot-routines":
+      return <CalendarClock />;
+    case "bot-memory":
+      return <Brain />;
+    case "bot-artifacts":
+      return <Images />;
     case "files":
       return <FolderTree />;
     case "artifacts":
@@ -181,7 +189,8 @@ export function WorkbenchPanel() {
   useBrowser((s) => s.enabled); // unless it is turned off in Settings > Browser
   useApp((s) => s.projectId); // a bot's chat has the bot's own view
   useApp((s) => s.bots);
-  const kinds = viewKinds(session);
+  // The bot's routines, memory and artifacts open from its chat's header, not from here.
+  const kinds = viewKinds(session).filter((k) => !BOT_HEADER_VIEWS.includes(k.view));
   // A workbench's own panel reads its data again; a file's diff reads the repository again. (Changes has Refresh in
   // its own menu.)
   const refreshable = active?.kind === "diff" || (active?.kind === "panel" && !APP_VIEWS.includes(active.view.view));
@@ -445,7 +454,7 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "bot") return <BotOverviewView />;
+  if (kind.view.startsWith("bot-")) return <BotViewBody view={kind.view} />;
   if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments" || kind.view === "reports" || kind.view === "vulns" || kind.view === "edit" || kind.view === "media" || kind.view === "exports") {
     return (
       <div className="flex h-full min-h-0 flex-col">
@@ -475,10 +484,14 @@ function ViewBody({ kind }: { kind: ViewKind }) {
   );
 }
 
-// The open bot chat's bot: its routines, memory and artifacts.
-function BotOverviewView() {
+// One of the open bot chat's bot's views: its tasks, routines, memory or artifacts.
+function BotViewBody({ view }: { view: string }) {
   const bot = useApp((s) => s.bots.find((b) => b.id === s.projectId));
-  return bot ? <BotOverview b={bot} /> : null;
+  if (!bot) return null;
+  if (view === "bot-tasks") return <BotTaskGroups b={bot} />;
+  if (view === "bot-routines") return <BotRoutines b={bot} />;
+  if (view === "bot-memory") return <BotMemoryView b={bot} />;
+  return <BotArtifacts />;
 }
 
 // A panel whose data comes from its command.

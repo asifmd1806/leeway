@@ -4,12 +4,13 @@ This page takes you from a fresh checkout to a first run, then shows how to pick
 
 ## Requirements
 
-- Rust 1.87 or newer ([rustup](https://rustup.rs)).
+- Rust 1.91 or newer ([rustup](https://rustup.rs)).
+- Node.js 22 or newer, to build the window that `leeway serve` and the desktop app show.
 - `bash` on the machine that runs the agent. Linux and macOS work as they are.
 - An API key for one of the [providers](providers.md), a ChatGPT plan, an AWS, Google Cloud or Azure sign-in, or a
   local model behind a Chat Completions API.
 
-The desktop app needs more (a system webview); see [Desktop and web apps](desktop.md). The web app
+The desktop app also needs a system webview; see [Desktop and web apps](desktop.md#build-and-run). The web app
 (`leeway serve`) needs nothing more.
 
 ## Build
@@ -17,6 +18,7 @@ The desktop app needs more (a system webview); see [Desktop and web apps](deskto
 ```sh
 git clone https://github.com/asifmd1806/leeway.git
 cd leeway
+(cd apps/desktop/ui && npm ci && npm run build)   # the window, built into leeway serve
 cargo build --release        # binary: target/release/leeway
 cargo test                   # unit and integration tests, no network needed
 ```

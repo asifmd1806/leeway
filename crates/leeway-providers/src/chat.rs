@@ -14,8 +14,7 @@ pub const DEFAULT_BASE: &str = "https://api.openai.com/v1";
 
 pub struct Chat {
     base: String,
-    key_env: String,
-    headers: std::collections::BTreeMap<String, String>,
+    auth: crate::helper::Auth,
     /// The same address through the Responses API, for models that take reasoning effort with tools only there.
     responses: crate::responses::Responses,
 }
@@ -24,14 +23,13 @@ impl Chat {
     pub fn new(c: &Config) -> Chat {
         Chat {
             base: http::base_url(c.api_base.as_ref(), DEFAULT_BASE),
-            key_env: c.api_key_env.clone().unwrap_or_else(|| "OPENAI_API_KEY".into()),
-            headers: c.headers.clone(),
+            auth: crate::helper::Auth::new(c, c.api_key_env.clone().unwrap_or_else(|| "OPENAI_API_KEY".into())),
             responses: crate::responses::Responses::new(c),
         }
     }
 
-    fn auth(&self) -> Vec<(&'static str, String)> {
-        http::api_key(&self.key_env).map(|k| ("Authorization", format!("Bearer {k}"))).into_iter().collect()
+    fn bearer(&self) -> Result<Vec<(&'static str, String)>, ProviderError> {
+        Ok(self.auth.key()?.map(|k| ("Authorization", format!("Bearer {k}"))).into_iter().collect())
     }
 
     fn key(&self, req: &Request<'_>) -> (String, String) {
@@ -363,8 +361,8 @@ impl Provider for Chat {
     }
 
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
-        let extra = http::extra_headers(&self.headers);
-        let headers = http::with_extra(self.auth(), &extra);
+        let extra = self.auth.headers()?;
+        let headers = http::with_extra(self.bearer()?, &extra);
         let url = format!("{}/chat/completions", self.base);
         let timeout = req.config.request_timeout_s;
         let post = |body: &Value| http::post_json(&url, &headers, body, timeout).and_then(|v| parse_response(&v));
@@ -403,8 +401,8 @@ impl Provider for Chat {
     }
 
     fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
-        let extra = http::extra_headers(&self.headers);
-        let headers = http::with_extra(self.auth(), &extra);
+        let extra = self.auth.headers()?;
+        let headers = http::with_extra(self.bearer()?, &extra);
         let url = format!("{}/chat/completions", self.base);
         let timeout = req.config.request_timeout_s;
         let mut body = request_body(req);

@@ -20,16 +20,12 @@ use std::time::{Duration, Instant};
 pub const NAME: &str = "bedrock";
 pub const DEFAULT_MODEL: &str = "global.anthropic.claude-opus-5-5";
 
-enum Auth {
-    Key(String),
-    Sign,
-}
-
 pub struct Bedrock {
     base: String,
     host: String,
     region: String,
-    auth: Auth,
+    /// A Bedrock API key, when there is one; else requests are signed with AWS credentials.
+    auth: crate::helper::Auth,
     config: Config,
     creds: Mutex<Option<(AwsCreds, Instant)>>,
 }
@@ -40,10 +36,7 @@ impl Bedrock {
         let base = http::base_url(c.api_base.as_ref(), &format!("https://bedrock-runtime.{region}.amazonaws.com"));
         let host = base.split_once("://").map(|(_, r)| r).unwrap_or(&base).split('/').next().unwrap_or("").to_string();
         let key_env = cloud::setting(c, "bedrock", "api_key_env", &[]).or_else(|| c.api_key_env.clone()).unwrap_or_else(|| "AWS_BEARER_TOKEN_BEDROCK".into());
-        let auth = match http::api_key(&key_env) {
-            Some(k) => Auth::Key(k),
-            None => Auth::Sign,
-        };
+        let auth = crate::helper::Auth::new(c, key_env);
         Bedrock { base, host, region, auth, config: c.clone(), creds: Mutex::new(None) }
     }
 
@@ -65,9 +58,9 @@ impl Bedrock {
         let path = format!("{path_prefix}/model/{}/{action}", sigv4::uri_encode(model));
         let url = format!("{}/model/{}/{action}", self.base, sigv4::uri_encode(model));
         let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
-        match &self.auth {
-            Auth::Key(k) => headers.push(("Authorization".into(), format!("Bearer {k}"))),
-            Auth::Sign => {
+        match self.auth.key()? {
+            Some(k) => headers.push(("Authorization".into(), format!("Bearer {k}"))),
+            None => {
                 let creds = self.creds()?;
                 let signed = sigv4::sign(
                     &creds,

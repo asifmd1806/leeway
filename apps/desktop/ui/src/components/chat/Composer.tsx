@@ -85,6 +85,9 @@ export function Composer({ side }: { side?: SideBox } = {}) {
     return !!id && s.bots.some((b) => b.id === id);
   });
   const steer = enter === "steer" || bot;
+  // Talking mode is for a bot's own chat: not a project's chats, and not a bot's task threads.
+  const thread = useApp((s) => !!s.threadOf);
+  const talk = bot && !side && !thread;
   const now = (text: string, spoken = false) => (side ? side.sendText(text, spoken) : void sendText(text, spoken));
   // Enter or Send: a new turn when the agent is free; while it works, to the queue or into the turn.
   const submit = () => {
@@ -185,6 +188,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
             busy={busy}
             off={off}
             speak={!side}
+            talk={talk}
             onLive={setLive}
           />
           {live ? null : busy && !draft.trim() ? (

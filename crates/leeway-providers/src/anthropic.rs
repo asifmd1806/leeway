@@ -13,27 +13,25 @@ pub const DEFAULT_MAX_TOKENS: u64 = 32_000;
 
 pub struct Anthropic {
     base: String,
-    key_env: String,
-    headers: std::collections::BTreeMap<String, String>,
+    auth: crate::helper::Auth,
 }
 
 impl Anthropic {
     pub fn new(c: &Config) -> Anthropic {
         Anthropic {
             base: http::base_url(c.api_base.as_ref(), DEFAULT_BASE),
-            key_env: c.api_key_env.clone().unwrap_or_else(|| "ANTHROPIC_API_KEY".into()),
-            headers: c.headers.clone(),
+            auth: crate::helper::Auth::new(c, c.api_key_env.clone().unwrap_or_else(|| "ANTHROPIC_API_KEY".into())),
         }
     }
 
     /// The key, the API version and the person's own headers. A gateway that signs in through its own headers needs
     /// no key.
     fn headers(&self) -> Result<Vec<(String, String)>, ProviderError> {
-        let extra = http::extra_headers(&self.headers);
+        let extra = self.auth.headers()?;
         let mut out = vec![];
-        match http::api_key(&self.key_env) {
+        match self.auth.key()? {
             Some(k) => out.push(("x-api-key".to_string(), k)),
-            None if extra.is_empty() => return Err(ProviderError::Other(format!("no API key: set {}", self.key_env))),
+            None if extra.is_empty() => return Err(ProviderError::Other(format!("no API key: set {}", self.auth.key_env))),
             None => {}
         }
         out.push(("anthropic-version".to_string(), "2023-06-01".to_string()));

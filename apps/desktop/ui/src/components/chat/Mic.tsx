@@ -1,9 +1,10 @@
 // Voice in the message box, left of Send: two buttons that show once Settings > Voice models has voice on and its
-// models in, in the desktop app.
+// models in, in the desktop app. Talking mode shows only in a bot's own chat; dictation shows in every chat.
 // - The microphone is dictation: a press starts listening, the words heard go into the message after what was typed
 //   and grow as they are said, and another press stops it. The message waits for Send.
 // - Talking mode (the sound-wave button) sends for you: when you finish speaking and stay quiet for the wait set in
-//   Settings > Voice models, what you said is sent like Enter, and it goes on listening for the next turn. A turn
+//   Settings > Voice models, a short, soft tone plays and what you said is sent like Enter, and it goes on listening
+//   for the next turn. A turn
 //   finished while the agent is still answering goes into the message box's queue (Composer), sent once the turn
 //   ends while the chat is on screen; in a bot's chat it goes into the turn at once. Another press stops it; words
 //   not yet sent
@@ -115,6 +116,7 @@ export function Mic({
   busy,
   off,
   speak,
+  talk = true,
   onLive,
 }: {
   draft: string;
@@ -124,6 +126,8 @@ export function Mic({
   busy: boolean;
   off: boolean;
   speak?: boolean;
+  /** Whether talking mode is offered here. */
+  talk?: boolean;
   /** Told when listening starts and once it has stopped. */
   onLive?: (on: boolean) => void;
 }) {
@@ -293,7 +297,7 @@ export function Mic({
   return (
     <>
       {button("dictate")}
-      {button("talk")}
+      {(talk || mode === "talk") && button("talk")}
     </>
   );
 }

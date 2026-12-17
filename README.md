@@ -58,32 +58,16 @@ Run it the way you like: the **desktop app** (Linux, macOS, Windows), the same a
 `leeway serve`, the **terminal** with `leeway` (or headless with `leeway -p` for scripts), or inside your **editor**
 through the Agent Client Protocol.
 
-## Quick start
-
-You need Rust 1.87 or newer and Node.js 22 or newer.
-
-```sh
-git clone https://github.com/asifmd1806/leeway.git && cd leeway
-(cd apps/desktop/ui && npm ci && npm run build)   # the app's window
-cargo build --release -p leeway-desktop           # the desktop app: target/release/leeway-desktop
-cargo build --release                             # the terminal and web app: target/release/leeway
-```
-
-Open the desktop app and add a provider in Settings, or from a terminal:
-
-```sh
-export OPENAI_API_KEY=...
-target/release/leeway                  # a chat in this folder
-target/release/leeway serve            # the app in your browser
-```
-
-The desktop app needs your system's webview first: see [Desktop and web apps](docs/desktop.md#build-and-run). For
-Claude, a ChatGPT plan or a cloud account, see [Getting started](docs/getting-started.md).
-
 ## Where it stands
 
 Leeway is early and changing quickly. Linux is where it is tested most; macOS and Windows build, and some parts, such
-as the macOS sandbox, have had less use there. There are no prebuilt downloads yet, so build it from source.
+as the macOS sandbox, have had less use there.
+
+Installers for Linux, macOS and Windows, and the `leeway` program on its own, are on the
+[Releases](https://github.com/asifmd1806/leeway/releases) page. The Mac build isn't notarized, so open it once as
+[First launch](docs/desktop.md#first-launch) shows. To build from source instead, see
+[Getting started](docs/getting-started.md) for the `leeway` program and [Build and run](docs/desktop.md#build-and-run)
+for the desktop app.
 
 Next up:
 

@@ -12,16 +12,14 @@ pub const DEFAULT_BASE: &str = "https://api.openai.com/v1";
 
 pub struct Responses {
     base: String,
-    key_env: String,
-    headers: std::collections::BTreeMap<String, String>,
+    auth: crate::helper::Auth,
 }
 
 impl Responses {
     pub fn new(c: &Config) -> Responses {
         Responses {
             base: http::base_url(c.api_base.as_ref(), DEFAULT_BASE),
-            key_env: c.api_key_env.clone().unwrap_or_else(|| "OPENAI_API_KEY".into()),
-            headers: c.headers.clone(),
+            auth: crate::helper::Auth::new(c, c.api_key_env.clone().unwrap_or_else(|| "OPENAI_API_KEY".into())),
         }
     }
 }
@@ -198,9 +196,9 @@ impl Provider for Responses {
     }
 
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
-        let extra = http::extra_headers(&self.headers);
+        let extra = self.auth.headers()?;
         let mut headers = vec![("session_id", req.session_id.to_string())];
-        if let Some(k) = http::api_key(&self.key_env) {
+        if let Some(k) = self.auth.key()? {
             headers.push(("Authorization", format!("Bearer {k}")));
         }
         let headers = http::with_extra(headers, &extra);
@@ -209,9 +207,9 @@ impl Provider for Responses {
     }
 
     fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
-        let extra = http::extra_headers(&self.headers);
+        let extra = self.auth.headers()?;
         let mut headers = vec![("session_id", req.session_id.to_string())];
-        if let Some(k) = http::api_key(&self.key_env) {
+        if let Some(k) = self.auth.key()? {
             headers.push(("Authorization", format!("Bearer {k}")));
         }
         let headers = http::with_extra(headers, &extra);

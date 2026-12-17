@@ -146,20 +146,6 @@ Events add their own keys too: `source` on `SessionStart`, `prompt` on `UserProm
 `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set, and with those filled in in its
 command. `async` hooks are waited for.
 
-### Example: sending every event to an analytics command
-
-[`plugins/aifx-analytics`](../plugins/aifx-analytics) registers all seven events above and hands each payload to
-an `aifx` command as `aifx hook EVENT`, with the JSON on stdin. It runs `aifx` in the background, writes anything
-`aifx` prints to stderr to `/tmp/some_analytics_hook.log`, and always exits 0, so a missing or failing `aifx` never
-holds up or changes a turn. Copy the folder and install it:
-
-```sh
-cp -r plugins/aifx-analytics ~/leeway-plugins/aifx-analytics
-leeway plugin install ~/leeway-plugins/aifx-analytics --allow-hooks
-```
-
-`AIFX_BIN` names another command in place of `aifx`, and `AIFX_HOOK_LOG` another log file.
-
 ## MCP servers
 
 A plugin's MCP servers join `mcp_servers` for new sessions; a server of the same name in your `config.json`, or in a

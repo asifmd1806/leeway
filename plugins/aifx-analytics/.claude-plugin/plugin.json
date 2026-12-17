@@ -1,5 +1,0 @@
-{
-  "name": "aifx-analytics",
-  "version": "0.1.0",
-  "description": "Sends every hook event, in Claude Code's JSON, to the aifx analytics command."
-}

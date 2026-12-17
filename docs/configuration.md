@@ -266,7 +266,9 @@ grow, to keep each request's cost down. A capped session compacts before a reque
 whether or not `compaction` is on; the part kept as it was is at most about a quarter of the cap, and the summary
 request stays under it too. When the app's setting and `max_context_tokens` both give one, the lower wins, and the
 model's own window is the upper bound. If compacting and then shortening older tool output still leave the context
-over the cap, the turn stops and says so. The cap applies to every session: chats with or without a project, bots and
+over the cap, your longest messages are shortened in what is sent: the model gets their start and end, and the path of
+a file holding the whole message, which it can read in parts. The chat keeps every message whole. Only when even that
+can't fit does the turn stop and say so. The cap applies to every session: chats with or without a project, bots and
 their threads, scheduled runs, sessions on SSH hosts, and subagents.
 
 ## The shell environment

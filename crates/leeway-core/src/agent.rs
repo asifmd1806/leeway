@@ -147,6 +147,9 @@ pub struct Agent {
     /// The context was compacted for being too big before the last call, so a call still that big means compacting
     /// can't make it smaller.
     compacted_for_size: bool,
+    /// Under a context cap, the most characters of each of the person's messages that requests carry, and the cap it
+    /// was worked out for. A message bigger than that is shortened in what is sent; the chat keeps it whole.
+    clip: Option<(u64, usize)>,
 }
 
 /// What [`Agent::undo`] did.
@@ -232,6 +235,7 @@ impl Agent {
             trace,
             sent_chars: 0,
             compacted_for_size: false,
+            clip: None,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -1111,7 +1115,7 @@ impl Agent {
     /// The estimated size of the next request, in tokens: the last request's, plus what the transcript grew by since
     /// (about four characters to a token). Before the first call and right after a compaction, the transcript alone.
     fn context_estimate(&self) -> u64 {
-        let now = transcript_chars(&self.items);
+        let now = self.request_chars();
         let last = self.meta.meter.last_context_tokens;
         match (self.sent_chars, last) {
             (0, 0) => now / 4,
@@ -1156,12 +1160,72 @@ impl Agent {
                 return None;
             }
         }
+        // Last, the person's messages are shortened in what is sent, so one message too big for the cap on its own
+        // doesn't stop the session. The chat keeps every message whole.
+        let budget = (cap as f64 * crate::compaction::CAP_SHARE) as u64;
+        let prompt = self.prompt.chars().count() as u64 / 4;
+        let longest = self.items.iter().filter(|i| i.is_message()).map(|i| message_chars(i, None)).max().unwrap_or(0) as usize;
+        let mut limit = self.message_limit().unwrap_or(longest);
+        while limit > MIN_MESSAGE_CHARS {
+            limit = (limit / 2).max(MIN_MESSAGE_CHARS);
+            if prompt + chars_within(&self.items, Some(limit)) / 4 < budget {
+                self.clip = Some((cap, limit));
+                self.meta.meter.last_context_tokens = 0;
+                self.sent_chars = 0;
+                self.notes.push(format!(
+                    "[harness] A message in this conversation is too long for the session's context limit of {} \
+                     tokens, so only its start and end are sent; the marker in it says where the whole message is \
+                     saved, and you can read parts of that file.",
+                    meter::group(cap)
+                ));
+                self.session.journal("context_clip", json!({"cap": cap, "message_chars": limit}));
+                return None;
+            }
+        }
         self.session.journal("context_cap", json!({"cap": cap, "estimate": self.context_estimate()}));
-        Some(format!(
+        let why = format!(
             "This session's context is over its limit of {} tokens and could not be made smaller. Raise the limit in \
              Settings › Session, or start a new session.",
             meter::group(cap)
-        ))
+        );
+        // Kept in the transcript, so the chat still says why when it is opened again.
+        self.items.push(Item::Note { text: why.clone() });
+        let _ = self.save_transcript(true);
+        Some(why)
+    }
+
+    /// The longest a person's message may be in a request, while the cap it was worked out for still applies.
+    fn message_limit(&self) -> Option<usize> {
+        let cap = self.context_cap()?;
+        self.clip.filter(|(c, _)| *c == cap).map(|(_, limit)| limit)
+    }
+
+    /// Item `i`, a message of the person's, shortened to `limit` characters per text part for a request, or None
+    /// when it fits. The whole message is saved beside the session's tool outputs, and the marker names that file.
+    fn clip_message(&self, i: usize, item: &Item, limit: usize) -> Option<Item> {
+        let Item::User { content } = item else { return None };
+        if !item.is_message() || !content.iter().any(|p| matches!(p, Part::Text { text } if text.chars().count() > limit)) {
+            return None;
+        }
+        let path = self.session.outputs_dir().join(format!("message_{i:04}.txt"));
+        if !path.exists() {
+            let _ = std::fs::create_dir_all(self.session.outputs_dir());
+            let _ = std::fs::write(&path, item.text());
+        }
+        let shown = path.display().to_string();
+        let content = content
+            .iter()
+            .map(|p| match p {
+                Part::Text { text } => Part::Text { text: crate::util::truncate_middle(text, limit, Some(&shown)) },
+                other => other.clone(),
+            })
+            .collect();
+        Some(Item::User { content })
+    }
+
+    /// The transcript's size in characters as requests carry it.
+    fn request_chars(&self) -> u64 {
+        chars_within(&self.items, self.message_limit())
     }
 
     fn finish(&mut self, status: RunStatus, summary: &str, evals: &[Evaluation]) -> anyhow::Result<()> {
@@ -1357,7 +1421,7 @@ impl Agent {
             empty_replies = 0;
             let keep_reasoning = self.config.keep_reasoning;
             self.items.extend(resp.items.into_iter().filter(|i| keep_reasoning || !matches!(i, Item::Reasoning { .. })));
-            self.sent_chars = transcript_chars(&self.items);
+            self.sent_chars = self.request_chars();
             if let Some(why) = &resp.incomplete {
                 self.notes.push(format!("[harness] the model response was cut off: {why}"));
             }
@@ -1613,9 +1677,15 @@ impl Agent {
     /// The transcript with image paths resolved to data. An image that cannot be read becomes a text note.
     fn items_for_request(&self) -> Vec<Item> {
         let max = self.config.image_max_bytes;
+        let limit = self.message_limit();
         self.items
             .iter()
-            .map(|it| match it {
+            .enumerate()
+            .map(|(i, it)| match limit.and_then(|l| self.clip_message(i, it, l)) {
+                Some(short) => short,
+                None => it.clone(),
+            })
+            .map(|it| match &it {
                 Item::User { content } if content.iter().any(|p| matches!(p, Part::Image { data: None, .. })) => {
                     let content = content
                         .iter()
@@ -1943,8 +2013,27 @@ fn error_type(status: RunStatus) -> &'static str {
 }
 
 /// The transcript's size in characters, as the context estimate counts it.
-fn transcript_chars(items: &[Item]) -> u64 {
-    items.iter().map(|i| i.text().chars().count() as u64).sum()
+/// The fewest characters of a message that are sent when messages are shortened for the context cap.
+const MIN_MESSAGE_CHARS: usize = 2_000;
+
+/// The transcript's size in characters, with each of the person's messages counted at most `limit` characters.
+fn chars_within(items: &[Item], limit: Option<usize>) -> u64 {
+    items.iter().map(|i| if i.is_message() { message_chars(i, limit) } else { i.text().chars().count() as u64 }).sum()
+}
+
+/// A message's size in characters, its text parts counted at most `limit` each (plus the marker that says so).
+fn message_chars(item: &Item, limit: Option<usize>) -> u64 {
+    let Item::User { content } = item else { return 0 };
+    content
+        .iter()
+        .map(|p| match p {
+            Part::Text { text } => {
+                let n = text.chars().count();
+                limit.filter(|l| n > *l).map_or(n, |l| l + 120) as u64
+            }
+            Part::Image { .. } => 0,
+        })
+        .sum()
 }
 
 /// A model call's `error.type` in its trace, from the fixed list.

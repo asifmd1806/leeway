@@ -46,6 +46,9 @@ pub enum UiEvent {
     Plan { plan: Option<leeway_core::plan::Plan> },
     /// Files became the session's artifacts (see [`leeway_core::artifact`]).
     Artifacts { added: Vec<leeway_core::artifact::Entry> },
+    /// Hook handlers ran for one event: one row each (see [`leeway_core::hooks::HandlerRun`]), and what they said
+    /// for the person (system messages, failure notices, why the turn stopped).
+    Hook { event: String, runs: Vec<leeway_core::hooks::HandlerRun>, messages: Vec<String> },
     /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode). For a browser
     /// call, `summary` says what it does in words (names in **bold**) and `picture` shows the page with the element
     /// it acts on (see `leeway_browser::browser::Browsers::preview`).
@@ -98,6 +101,9 @@ impl From<&Event> for UiEvent {
             Event::Report { text } => UiEvent::Report { reports: crate::history::reports(text) },
             Event::Plan { plan } => UiEvent::Plan { plan: plan.clone() },
             Event::Artifacts { added } => UiEvent::Artifacts { added: added.clone() },
+            Event::Hook { event, runs, messages } => {
+                UiEvent::Hook { event: event.clone(), runs: runs.clone(), messages: messages.clone() }
+            }
         }
     }
 }

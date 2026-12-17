@@ -10,11 +10,11 @@
 //! | Their event | Leeway moment |
 //! |---|---|
 //! | `SessionStart` | a session starts (`source` is `startup`) |
-//! | `UserPromptSubmit` | the person sends a message, before the model is called (`prompt`); it can't block |
+//! | `UserPromptSubmit` | the person sends a message, before the model is called (`prompt`); it can drop the message |
 //! | `PreToolUse` | before a tool call; it can block the call |
 //! | `PostToolUse` | after a tool call that succeeded |
 //! | `PostToolUseFailure` | after a tool call that failed |
-//! | `Stop` | the model ends its turn with a reply (no more tool calls) |
+//! | `Stop` | the model ends its turn with a reply (no more tool calls); it can keep the agent going |
 //! | `SessionEnd` | the session ends (`reason`); it can't block |
 //!
 //! A hook gets one JSON object on stdin. Every event carries the same keys, built in one place
@@ -32,21 +32,24 @@
 //! | `tool_call_seq` | tool calls the session has made so far, this one included |
 //! | `leeway_version`, `plugin_version` | Leeway's version and the plugin's (`version` in its manifest) |
 //!
-//! Events add their own keys: `source` (`SessionStart`), `prompt` (`UserPromptSubmit`), `stop_hook_active` (`Stop`)
-//! and `reason` (`SessionEnd`). Leeway's `bash` tool is named `Bash` with `tool_input.command`, and an MCP tool
+//! Events add their own keys: `source` (`SessionStart`), `prompt` (`UserPromptSubmit`), `stop_hook_active` and
+//! `last_assistant_message` (`Stop`) and `reason` (`SessionEnd`). Leeway's `bash` tool is named `Bash` with `tool_input.command`, and an MCP tool
 //! `SERVER__TOOL` is named `mcp__SERVER__TOOL`, so matchers written for Claude Code match. `UserPromptSubmit` and
 //! `Stop` ignore matchers, and a `SessionEnd` matcher is tried on `reason`.
 //!
-//! Exit code 2 from `PreToolUse` blocks the call with stderr as the reason; so does printing `{"decision": "block"}`,
-//! `{"continue": false}` or `hookSpecificOutput.permissionDecision` `deny` (or `ask`, as Leeway's hooks cannot ask the
-//! person). Other events can't block: a hook that asks to is reported and the rest run. Other exit codes are reported
-//! and the call goes ahead.
+//! A hook answers as Claude Code reads answers ([`respond`]): exit 2 blocks with stderr as the reason (a tool call is
+//! denied, a message dropped, a tool result gets feedback, the end of a turn is put off), stdout that is exactly one
+//! JSON object is read with any exit code (`continue`, `stopReason`, `systemMessage`, `decision`/`reason`, and
+//! `hookSpecificOutput` when its `hookEventName` is the event), plain stdout on `SessionStart` and `UserPromptSubmit`
+//! is context for the model, and any other exit is a failure the person sees, unless `onFailure` is `block`. On
+//! `PreToolUse`, `permissionDecision` `allow` skips the approval step, `ask` asks the person and `deny` blocks.
 //!
 //! The hook runs in the session's working folder with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`,
-//! `PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set, and those variables are filled in in its command.
+//! `PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set (and `CLAUDE_ENV_FILE` on `SessionStart`), and those variables are
+//! filled in in its command.
 
 use crate::util::Vars;
-use leeway_core::hooks::{Hook, HookInfo, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
+use leeway_core::hooks::{capped, HandlerRun, Hook, HookInfo, HookListing, HookResponse, Permission, RunResult, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
 use leeway_core::permission::Mode;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -76,6 +79,8 @@ pub struct Handler {
     /// Codex: the command to use on Windows instead.
     pub command_windows: Option<String>,
     pub timeout_s: f64,
+    /// `"onFailure": "block"`: a failure or timeout blocks the action instead of letting it go ahead.
+    pub on_failure_block: bool,
 }
 
 impl Handler {
@@ -100,6 +105,8 @@ pub struct PluginHooks {
     /// `version` in the plugin's manifest.
     pub version: Option<String>,
     pub rules: Vec<HookRule>,
+    /// The hooks in its files that Leeway doesn't run, for `leeway hooks list`.
+    pub skipped: Vec<HookListing>,
     pub vars: Vars,
 }
 
@@ -142,11 +149,26 @@ pub fn their_tool_name(tool: &str) -> String {
     tool.to_string()
 }
 
+/// What [`hook_rules`] found: the hooks Leeway runs, the ones it doesn't (each with why, for `leeway hooks list`),
+/// and a note for each of those and for anything it runs differently.
+#[derive(Clone, Debug, Default)]
+pub struct Rules {
+    pub rules: Vec<HookRule>,
+    pub skipped: Vec<HookListing>,
+    pub notes: Vec<String>,
+}
+
 /// The hook rules in `{Event: [{matcher, hooks: [{type, command, ...}]}]}`, and a note for each hook Leeway won't run.
 pub fn hook_rules(v: &Value) -> (Vec<HookRule>, Vec<String>) {
-    let (mut rules, mut notes) = (vec![], vec![]);
+    let r = read_rules(v);
+    (r.rules, r.notes)
+}
+
+/// [`hook_rules`], keeping the hooks Leeway won't run for listing.
+pub fn read_rules(v: &Value) -> Rules {
+    let (mut rules, mut notes, mut skipped) = (vec![], vec![], vec![]);
     let Some(events) = v.as_object() else {
-        return (rules, notes);
+        return Rules::default();
     };
     for (event, groups) in events {
         if event == "description" {
@@ -166,16 +188,23 @@ pub fn hook_rules(v: &Value) -> (Vec<HookRule>, Vec<String>) {
             {
                 let ty = h.get("type").and_then(Value::as_str).unwrap_or("command");
                 let shown = h.get("command").and_then(Value::as_str).unwrap_or(ty);
-                if !supported {
-                    notes.push(format!(
-                        "{event} hook ({shown}) is not run: Leeway has no {event} moment"
-                    ));
-                    continue;
-                }
-                if ty != "command" {
-                    notes.push(format!(
-                        "{event} hook of type {ty} is not run: only command hooks are"
-                    ));
+                let why = if !supported {
+                    Some(format!("Leeway has no {event} moment"))
+                } else if ty != "command" {
+                    Some(format!("hooks of type {ty} are not run, only command hooks"))
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    notes.push(format!("{event} hook ({shown}) is not run: {why}"));
+                    skipped.push(HookListing {
+                        event: event.clone(),
+                        matcher: matcher.clone(),
+                        command: shown.to_string(),
+                        source: String::new(),
+                        timeout_s: h.get("timeout").and_then(Value::as_f64).unwrap_or(60.0),
+                        not_run: Some(why),
+                    });
                     continue;
                 }
                 let command = h
@@ -212,12 +241,13 @@ pub fn hook_rules(v: &Value) -> (Vec<HookRule>, Vec<String>) {
                             .and_then(Value::as_str)
                             .map(str::to_string),
                         timeout_s,
+                        on_failure_block: h.get("onFailure").and_then(Value::as_str) == Some("block"),
                     },
                 });
             }
         }
     }
-    (rules, notes)
+    Rules { rules, skipped, notes }
 }
 
 /// The keys of Leeway's own command hooks in config.json (see [`leeway_core::hooks::CommandHooks`]).
@@ -233,17 +263,18 @@ pub fn config_hooks(raw: Option<&Value>) -> Option<PluginHooks> {
         .filter(|(k, _)| !LEEWAY_HOOK_KEYS.contains(&k.as_str()))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    let (rules, notes) = hook_rules(&Value::Object(theirs));
-    for n in notes {
+    let r = read_rules(&Value::Object(theirs));
+    for n in &r.notes {
         tracing::warn!(target: "hook", "config.json hooks: {n}");
     }
-    if rules.is_empty() {
+    if r.rules.is_empty() && r.skipped.is_empty() {
         return None;
     }
     Some(PluginHooks {
         label: CONFIG_LABEL.into(),
         version: None,
-        rules,
+        rules: r.rules,
+        skipped: r.skipped,
         vars: Vars::default(),
     })
 }
@@ -251,12 +282,296 @@ pub fn config_hooks(raw: Option<&Value>) -> Option<PluginHooks> {
 /// The name Claude Code format hooks from config.json go under in hook stats and logs.
 pub const CONFIG_LABEL: &str = "config.json Claude Code hooks";
 
-/// What a hook's run came to.
+/// What one hook command printed and how it ended.
+#[derive(Clone, Debug, Default)]
+pub struct Ran {
+    /// None when it didn't start or timed out.
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+    /// Why it couldn't start.
+    pub start_error: Option<String>,
+    pub took: Duration,
+}
+
+/// The moment a hook ran for, as [`respond`] needs it.
+#[derive(Clone, Copy, Debug)]
+pub struct Moment<'a> {
+    /// Claude Code's event name.
+    pub event: &'a str,
+    /// The tool's name (as hooks know it) for tool events, the reason for `SessionEnd`.
+    pub subject: Option<&'a str>,
+    /// `config.json` or `plugin@version`.
+    pub source: &'a str,
+    /// How a question a hook asks for is labelled: `[settings]` or `[plugin:NAME]`.
+    pub ask_label: &'a str,
+    /// The session's folder, for output too long to pass on whole.
+    pub dir: Option<&'a Path>,
+}
+
+/// The events whose action a hook can stop.
+pub fn can_block(event: &str) -> bool {
+    matches!(event, "PreToolUse" | "UserPromptSubmit" | "PostToolUse" | "PostToolUseFailure" | "Stop")
+}
+
+/// The events whose plain stdout (exit 0, not JSON) goes to the model as context.
+fn stdout_is_context(event: &str) -> bool {
+    matches!(event, "SessionStart" | "UserPromptSubmit")
+}
+
+/// How Claude Code reads a hook's stdout.
 #[derive(Debug, PartialEq)]
-pub enum Outcome {
-    Ok,
-    Block(String),
-    Failed(String),
+enum Stdout {
+    Json(serde_json::Map<String, Value>),
+    Text,
+    Unreadable(String),
+}
+
+/// JSON output fields Claude Code knows, for telling a JSON line from text.
+const OUTPUT_FIELDS: &[&str] = &[
+    "continue",
+    "stopReason",
+    "suppressOutput",
+    "systemMessage",
+    "terminalSequence",
+    "decision",
+    "reason",
+    "hookSpecificOutput",
+];
+
+/// Stdout is JSON only when it is one object with nothing around it but whitespace.
+fn read_stdout(stdout: &str) -> Stdout {
+    let t = stdout.trim();
+    if !(t.starts_with('{') && t.ends_with('}')) {
+        return Stdout::Text;
+    }
+    match serde_json::from_str::<Value>(t) {
+        Ok(Value::Object(o)) => Stdout::Json(o),
+        Ok(_) => Stdout::Text,
+        Err(e) => {
+            let lines: Vec<Value> = t.lines().filter(|l| !l.trim().is_empty()).filter_map(|l| serde_json::from_str(l).ok()).collect();
+            if lines.len() >= 2 && lines.len() == t.lines().filter(|l| !l.trim().is_empty()).count() {
+                let sets_a_field = lines.iter().any(|v| v.as_object().is_some_and(|o| o.keys().any(|k| OUTPUT_FIELDS.contains(&k.as_str()))));
+                return match sets_a_field {
+                    true => Stdout::Unreadable("print one JSON object with nothing else on stdout".into()),
+                    false => Stdout::Text,
+                };
+            }
+            Stdout::Unreadable(format!("stdout is not valid JSON ({e})"))
+        }
+    }
+}
+
+fn first(s: &str, n: usize) -> String {
+    s.trim().chars().take(n).collect()
+}
+
+/// A command as logs show it: the first 120 characters.
+pub fn short_command(s: &str) -> String {
+    let s = s.trim();
+    if s.chars().count() <= 120 {
+        return s.to_string();
+    }
+    format!("{}…", s.chars().take(119).collect::<String>())
+}
+
+/// What one hook command's run means, read as Claude Code reads it: exit codes, JSON output, plain stdout and
+/// `onFailure`. `stop_hook_active` is the `Stop` event's input of that name.
+pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
+    let mut r = HookResponse::default();
+    let mut run = HandlerRun {
+        event: m.event.into(),
+        subject: m.subject.map(str::to_string),
+        source: m.source.into(),
+        matcher: None,
+        command: short_command(&h.shown()),
+        exit_code: ran.code,
+        duration_ms: ran.took.as_millis() as u64,
+        outcome: RunResult::Ok,
+        decision: Value::Null,
+        stderr: first(&ran.stderr, 500),
+        stdout: ran.stdout.clone(),
+    };
+    let label = run.label();
+    let cmd = run.command.clone();
+    // A failure: the action goes ahead with a notice, or, with `onFailure: "block"`, is blocked.
+    let fail = |r: &mut HookResponse, run: &mut HandlerRun, why: String, timeout: bool| {
+        run.outcome = if timeout { RunResult::Timeout } else { RunResult::Failed };
+        if run.stderr.is_empty() {
+            run.stderr = first(&why, 500);
+        }
+        if h.on_failure_block && can_block(m.event) && !matches!(m.event, "Stop") {
+            let what = if timeout { "timed out" } else { "failed" };
+            r.block = Some(format!("[{cmd}]: {what}; blocking because onFailure is \"block\": {why}"));
+        } else {
+            r.notices.push(format!("{label} hook failed: [{cmd}]: {why}"));
+        }
+    };
+    if let Some(e) = &ran.start_error {
+        fail(&mut r, &mut run, e.clone(), false);
+        r.runs.push(run);
+        return r;
+    }
+    if ran.timed_out {
+        fail(&mut r, &mut run, format!("timed out after {}s", h.timeout_s), true);
+        r.runs.push(run);
+        return r;
+    }
+    let code = ran.code.unwrap_or(-1);
+    let stderr = ran.stderr.trim();
+    let parsed = read_stdout(&ran.stdout);
+    match (code, parsed) {
+        (2, parsed) => {
+            let missing = matches!(m.event, "Stop") && ran.stdout.trim().is_empty() && {
+                let e = stderr.to_lowercase();
+                e.contains("no such file") || e.contains("can't open")
+            };
+            if missing || !can_block(m.event) {
+                let why = if stderr.is_empty() { "exit 2".to_string() } else { first(stderr, 2000) };
+                fail(&mut r, &mut run, why, false);
+            } else {
+                // Exit 2 blocks; a blocking decision in its JSON gives the reason instead of stderr.
+                if let Stdout::Json(o) = parsed {
+                    apply(m, &o, &mut r, &mut run);
+                }
+                let reason = r.block.take().or_else(|| (r.permission == Some(Permission::Deny)).then(|| r.permission_reason.clone()).flatten());
+                let reason = reason.unwrap_or_else(|| {
+                    let why = if stderr.is_empty() { "blocked by a hook".to_string() } else { first(stderr, 2000) };
+                    if m.event == "PreToolUse" {
+                        format!("{label} hook error: [{cmd}]: {why}")
+                    } else {
+                        why
+                    }
+                });
+                r.block = Some(reason);
+                run.outcome = RunResult::Blocked;
+            }
+        }
+        (_, Stdout::Unreadable(why)) => fail(&mut r, &mut run, why, false),
+        (0, Stdout::Text) => {
+            let text = ran.stdout.trim();
+            if stdout_is_context(m.event) && !text.is_empty() {
+                r.additional_context.push(capped(text, m.dir));
+            }
+        }
+        (code, Stdout::Text) => {
+            let why = if stderr.is_empty() { format!("exit {code}") } else { first(stderr, 2000) };
+            fail(&mut r, &mut run, why, false);
+        }
+        (code, Stdout::Json(o)) => {
+            if code != 0 && h.on_failure_block {
+                fail(&mut r, &mut run, format!("exit {code}"), false);
+            } else if let Err(why) = check(m.event, &o) {
+                fail(&mut r, &mut run, why, false);
+            } else {
+                apply(m, &o, &mut r, &mut run);
+                if r.block.is_some() || r.permission == Some(Permission::Deny) {
+                    run.outcome = RunResult::Blocked;
+                }
+            }
+        }
+    }
+    r.runs.push(run);
+    r
+}
+
+/// What makes JSON output fail Claude Code's checks: `hookSpecificOutput` without the event's `hookEventName`.
+fn check(event: &str, o: &serde_json::Map<String, Value>) -> Result<(), String> {
+    match o.get("hookSpecificOutput") {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Object(h)) => match h.get("hookEventName").and_then(Value::as_str) {
+            Some(n) if n == event => Ok(()),
+            Some(n) => Err(format!("hookSpecificOutput.hookEventName is \"{n}\", not \"{event}\"")),
+            None => Err(format!("hookSpecificOutput needs \"hookEventName\": \"{event}\"")),
+        },
+        Some(_) => Err("hookSpecificOutput must be an object".into()),
+    }
+}
+
+/// Apply a hook's JSON output fields for its event. Fields at the wrong level are ignored, as Claude Code does.
+fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookResponse, run: &mut HandlerRun) {
+    let s = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
+    let hso = o.get("hookSpecificOutput").and_then(Value::as_object).filter(|h| h.get("hookEventName").and_then(Value::as_str) == Some(m.event));
+    let mut decision = serde_json::Map::new();
+    for k in ["continue", "stopReason", "decision", "reason"] {
+        if let Some(v) = o.get(k) {
+            decision.insert(k.into(), short_value(v));
+        }
+    }
+    if let Some(h) = hso {
+        for k in ["permissionDecision", "permissionDecisionReason"] {
+            if let Some(v) = h.get(k) {
+                decision.insert(k.into(), short_value(v));
+            }
+        }
+        if h.get("updatedInput").is_some_and(Value::is_object) {
+            decision.insert("updatedInput".into(), json!(true));
+        }
+    }
+    if !decision.is_empty() {
+        run.decision = Value::Object(decision);
+    }
+    if o.get("continue").and_then(Value::as_bool) == Some(false) {
+        r.stop_turn = Some(s(o.get("stopReason")).filter(|x| !x.trim().is_empty()).unwrap_or_else(|| format!("{} hook stopped the turn", m.event)));
+    }
+    if let Some(msg) = s(o.get("systemMessage")).filter(|x| !x.trim().is_empty()) {
+        r.system_message.push(capped(&msg, m.dir));
+    }
+    let context = hso.and_then(|h| s(h.get("additionalContext"))).filter(|x| !x.trim().is_empty());
+    let decision = s(o.get("decision"));
+    let reason = s(o.get("reason")).filter(|x| !x.trim().is_empty());
+    match m.event {
+        "PreToolUse" => {
+            let (mut perm, mut why) = (None, None);
+            if let Some(h) = hso {
+                perm = match h.get("permissionDecision").and_then(Value::as_str) {
+                    Some("allow") => Some(Permission::Allow),
+                    Some("ask") => Some(Permission::Ask),
+                    Some("deny") => Some(Permission::Deny),
+                    _ => None,
+                };
+                why = s(h.get("permissionDecisionReason")).filter(|x| !x.trim().is_empty());
+                if let Some(input) = h.get("updatedInput").filter(|v| v.is_object()) {
+                    r.updated_input = Some(input.clone());
+                }
+            }
+            // The older top-level form: "approve" and "block".
+            if perm.is_none() {
+                perm = match decision.as_deref() {
+                    Some("approve") => Some(Permission::Allow),
+                    Some("block") => Some(Permission::Deny),
+                    _ => None,
+                };
+                why = why.or(reason);
+            }
+            if let Some(p) = perm {
+                r.permission = Some(p);
+                r.permission_reason = Some(why.unwrap_or_else(|| match p {
+                    Permission::Deny => "denied by a hook".into(),
+                    Permission::Ask => "a hook asks for your approval".into(),
+                    Permission::Allow => "allowed by a hook".into(),
+                }));
+                r.permission_source = Some(m.ask_label.to_string());
+            }
+        }
+        "UserPromptSubmit" | "PostToolUse" | "PostToolUseFailure" | "Stop" if decision.as_deref() == Some("block") => {
+            r.block = Some(reason.unwrap_or_else(|| "blocked by a hook".into()));
+        }
+        _ => {}
+    }
+    if let Some(c) = context {
+        if matches!(m.event, "PreToolUse" | "UserPromptSubmit" | "SessionStart" | "PostToolUse" | "PostToolUseFailure" | "Stop") {
+            r.additional_context.push(capped(&c, m.dir));
+        }
+    }
+}
+
+fn short_value(v: &Value) -> Value {
+    match v {
+        Value::String(s) => json!(first(s, 500)),
+        other => other.clone(),
+    }
 }
 
 impl PluginHooks {
@@ -266,6 +581,25 @@ impl PluginHooks {
         self.rules
             .iter()
             .filter(move |r| r.event == event && (any || matches(r.matcher.as_deref(), subject)))
+    }
+
+    /// Where these hooks are set, as logs show it: `config.json`, or `plugin@version`.
+    pub fn source(&self) -> String {
+        if self.label == CONFIG_LABEL {
+            return "config.json".into();
+        }
+        let id = self.label.strip_prefix("plugin ").unwrap_or(&self.label);
+        let name = id.split('@').next().unwrap_or(id);
+        format!("{name}@{}", self.version.as_deref().unwrap_or("unversioned"))
+    }
+
+    /// How a question these hooks ask is labelled for the person, as Claude Code does.
+    pub fn ask_label(&self) -> String {
+        if self.label == CONFIG_LABEL {
+            return "[settings]".into();
+        }
+        let id = self.label.strip_prefix("plugin ").unwrap_or(&self.label);
+        format!("[plugin:{}]", id.split('@').next().unwrap_or(id))
     }
 
     /// The JSON every event sends: each key is always there, `null` where the value is unknown or doesn't apply.
@@ -319,22 +653,28 @@ impl PluginHooks {
         })
     }
 
-    /// Run every matching hook for `event`. For `PreToolUse` the first one that blocks wins; the other events can't
-    /// block, so every hook runs and one that tries is reported.
-    fn fire(&self, event: &str, subject: &str, payload: &Value, cwd: &Path) -> Option<String> {
-        for r in self.rules_for(event, subject) {
-            match run_handler(&r.handler, payload, cwd, &self.vars) {
-                Outcome::Block(reason) if event == "PreToolUse" => return Some(reason),
-                Outcome::Block(reason) => {
-                    tracing::warn!(target: "hook", plugin = %self.label, event = %event, handler = %r.handler.shown(), "{} {event} hook ({}) asked to block, which this event can't: {reason}", self.label, r.handler.shown())
-                }
-                Outcome::Failed(e) => {
-                    tracing::warn!(target: "hook", plugin = %self.label, event = %event, handler = %r.handler.shown(), "{} {event} hook ({}): {e}", self.label, r.handler.shown())
-                }
-                Outcome::Ok => {}
+    /// Run every matching hook for `event` and merge what they say.
+    pub fn fire(&self, event: &str, subject: &str, payload: &Value, cwd: &Path, info: &HookInfo) -> HookResponse {
+        let (source, ask) = (self.source(), self.ask_label());
+        let dir = info.session_dir.as_deref();
+        let shown_subject = (!subject.is_empty() && !matches!(event, "UserPromptSubmit" | "Stop" | "SessionStart")).then_some(subject);
+        let m = Moment { event, subject: shown_subject, source: &source, ask_label: &ask, dir };
+        let mut env: Vec<(String, String)> = vec![];
+        if event == "SessionStart" {
+            if let Some(d) = dir {
+                env.push(("CLAUDE_ENV_FILE".into(), leeway_core::hooks::env_file(d).display().to_string()));
             }
         }
-        None
+        let mut out = HookResponse::default();
+        for r in self.rules_for(event, subject) {
+            let ran = exec(&r.handler, payload, cwd, &self.vars, &env);
+            let mut resp = respond(&m, &r.handler, &ran);
+            for run in &mut resp.runs {
+                run.matcher = r.matcher.clone();
+            }
+            out.merge(resp);
+        }
+        out
     }
 }
 
@@ -356,67 +696,91 @@ impl Hook for PluginHooks {
         self.rules.iter().any(|r| theirs.contains(&r.event.as_str()))
     }
 
+    fn listing(&self) -> Vec<HookListing> {
+        let source = self.source();
+        let run = self.rules.iter().map(|r| HookListing {
+            event: r.event.clone(),
+            matcher: r.matcher.clone(),
+            command: r.handler.shown(),
+            source: source.clone(),
+            timeout_s: r.handler.timeout_s,
+            not_run: None,
+        });
+        let skipped = self.skipped.iter().map(|l| HookListing { source: source.clone(), ..l.clone() });
+        run.chain(skipped).collect()
+    }
+
     fn on_session_start(&self, ev: &SessionEvent<'_>) {
-        let mut p = self.payload("SessionStart", ev.session, ev.cwd, ev.info, None);
-        p["source"] = json!("startup");
-        self.fire("SessionStart", "startup", &p, ev.cwd);
+        self.session_start(ev);
     }
 
     fn on_user_prompt(&self, ev: &SessionEvent<'_>, prompt: &str) {
-        let mut p = self.payload("UserPromptSubmit", ev.session, ev.cwd, ev.info, None);
-        p["prompt"] = json!(prompt);
-        self.fire("UserPromptSubmit", "", &p, ev.cwd);
+        self.user_prompt(ev, prompt);
     }
 
     fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
-        let name = their_tool_name(ev.tool);
-        let p = self.payload(
-            "PreToolUse",
-            ev.session,
-            ev.cwd,
-            ev.info,
-            Some(ToolPart {
-                event: ev,
-                outcome: None,
-            }),
-        );
-        self.fire("PreToolUse", &name, &p, ev.cwd)
+        let r = self.before_tool(ev);
+        r.block.or_else(|| (r.permission == Some(Permission::Deny)).then(|| r.permission_reason.unwrap_or_default()))
     }
 
     fn post_tool(&self, ev: &ToolEvent<'_>, o: &ToolOutcome<'_>) {
-        let event = if o.ok { "PostToolUse" } else { "PostToolUseFailure" };
-        let name = their_tool_name(ev.tool);
-        let p = self.payload(
-            event,
-            ev.session,
-            ev.cwd,
-            ev.info,
-            Some(ToolPart {
-                event: ev,
-                outcome: Some(o),
-            }),
-        );
-        self.fire(event, &name, &p, ev.cwd);
+        self.after_tool(ev, o);
     }
 
     fn post_turn(&self, ev: &TurnEvent<'_>) {
-        if ev.tool_calls > 0 {
-            return;
-        }
-        let mut p = self.payload("Stop", ev.session, ev.cwd, ev.info, None);
-        p["stop_hook_active"] = json!(false);
-        self.fire("Stop", "", &p, ev.cwd);
+        self.turn_end(ev);
     }
 
     fn on_session_end(&self, ev: &SessionEvent<'_>, reason: &str) {
+        self.session_end(ev, reason);
+    }
+
+    fn session_start(&self, ev: &SessionEvent<'_>) -> HookResponse {
+        let mut p = self.payload("SessionStart", ev.session, ev.cwd, ev.info, None);
+        p["source"] = json!("startup");
+        self.fire("SessionStart", "startup", &p, ev.cwd, ev.info)
+    }
+
+    fn user_prompt(&self, ev: &SessionEvent<'_>, prompt: &str) -> HookResponse {
+        let mut p = self.payload("UserPromptSubmit", ev.session, ev.cwd, ev.info, None);
+        p["prompt"] = json!(prompt);
+        self.fire("UserPromptSubmit", "", &p, ev.cwd, ev.info)
+    }
+
+    fn before_tool(&self, ev: &ToolEvent<'_>) -> HookResponse {
+        let name = their_tool_name(ev.tool);
+        let p = self.payload("PreToolUse", ev.session, ev.cwd, ev.info, Some(ToolPart { event: ev, outcome: None }));
+        self.fire("PreToolUse", &name, &p, ev.cwd, ev.info)
+    }
+
+    fn after_tool(&self, ev: &ToolEvent<'_>, o: &ToolOutcome<'_>) -> HookResponse {
+        let event = if o.ok { "PostToolUse" } else { "PostToolUseFailure" };
+        let name = their_tool_name(ev.tool);
+        let p = self.payload(event, ev.session, ev.cwd, ev.info, Some(ToolPart { event: ev, outcome: Some(o) }));
+        self.fire(event, &name, &p, ev.cwd, ev.info)
+    }
+
+    fn turn_end(&self, ev: &TurnEvent<'_>) -> HookResponse {
+        if ev.tool_calls > 0 {
+            return HookResponse::default();
+        }
+        let mut p = self.payload("Stop", ev.session, ev.cwd, ev.info, None);
+        p["stop_hook_active"] = json!(ev.stop_hook_active);
+        p["last_assistant_message"] = json!(ev.last_assistant_message);
+        self.fire("Stop", "", &p, ev.cwd, ev.info)
+    }
+
+    fn session_end(&self, ev: &SessionEvent<'_>, reason: &str) -> HookResponse {
         let mut p = self.payload("SessionEnd", ev.session, ev.cwd, ev.info, None);
         p["reason"] = json!(reason);
-        self.fire("SessionEnd", reason, &p, ev.cwd);
+        self.fire("SessionEnd", reason, &p, ev.cwd, ev.info)
     }
 }
 
-/// Run one hook command with `payload` on stdin and read its verdict.
-pub fn run_handler(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars) -> Outcome {
+/// Run one hook command with `payload` on stdin, and `env` added to its environment.
+pub fn exec(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(String, String)]) -> Ran {
+    let t0 = Instant::now();
+    let failed = |e: String| Ran { start_error: Some(e), took: t0.elapsed(), ..Ran::default() };
     let mut vars = vars.clone();
     if vars.project.is_none() {
         vars.project = Some(cwd.to_path_buf());
@@ -443,7 +807,7 @@ pub fn run_handler(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars) -> Out
             c
         }
     };
-    for (k, v) in vars.env() {
+    for (k, v) in vars.env().into_iter().chain(env.iter().cloned()) {
         cmd.env(k, v);
     }
     if cwd.is_dir() {
@@ -451,68 +815,44 @@ pub fn run_handler(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars) -> Out
     }
     // Files, not pipes: a background process the hook starts would keep a pipe open after the hook exits.
     let (Ok(mut stdin), Ok(mut out), Ok(mut err)) = (temp(), temp(), temp()) else {
-        return Outcome::Failed("could not make temporary files".into());
+        return failed("could not make temporary files".into());
     };
     let _ = stdin.write_all(format!("{payload}\n").as_bytes());
     let _ = stdin.rewind();
-    let (Ok(o2), Ok(e2)) = (out.try_clone(), err.try_clone()) else { return Outcome::Failed("could not make temporary files".into()) };
+    let (Ok(o2), Ok(e2)) = (out.try_clone(), err.try_clone()) else { return failed("could not make temporary files".into()) };
     cmd.stdin(Stdio::from(stdin)).stdout(Stdio::from(o2)).stderr(Stdio::from(e2));
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return Outcome::Failed(format!("could not run: {e}")),
+        Err(e) => return failed(format!("could not start: {e}")),
     };
-    let deadline = Instant::now() + Duration::from_secs_f64(h.timeout_s);
+    let deadline = t0 + Duration::from_secs_f64(h.timeout_s);
+    let read = |f: &mut std::fs::File| {
+        let mut s = String::new();
+        let _ = f.rewind();
+        let _ = f.take(256 * 1024).read_to_string(&mut s);
+        s
+    };
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Outcome::Failed(format!("timed out after {}s", h.timeout_s));
+                return Ran { timed_out: true, stderr: read(&mut err), took: t0.elapsed(), ..Ran::default() };
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Outcome::Failed(e.to_string()),
+            Err(e) => return failed(e.to_string()),
         }
     };
-    let read = |f: &mut std::fs::File| {
-        let mut s = String::new();
-        let _ = f.rewind();
-        let _ = f.take(256 * 1024).read_to_string(&mut s);
-        s.trim().to_string()
-    };
-    let (stdout, stderr) = (read(&mut out), read(&mut err));
-    verdict(status.code().unwrap_or(-1), &stdout, &stderr)
+    Ran { code: Some(status.code().unwrap_or(-1)), stdout: read(&mut out), stderr: read(&mut err), took: t0.elapsed(), ..Ran::default() }
 }
 
-/// Read a hook's exit code and output as Claude Code does.
-pub fn verdict(code: i32, stdout: &str, stderr: &str) -> Outcome {
-    let short = |s: &str| s.chars().take(2000).collect::<String>();
-    if code == 2 {
-        return Outcome::Block(if stderr.is_empty() {
-            "blocked by a hook".into()
-        } else {
-            short(stderr)
-        });
-    }
-    if code != 0 {
-        return Outcome::Failed(format!("exit {code}{}", if stderr.is_empty() { String::new() } else { format!(": {}", short(stderr)) }));
-    }
-    let Ok(v) = serde_json::from_str::<Value>(stdout) else { return Outcome::Ok };
-    let reason = |keys: &[&str]| keys.iter().find_map(|k| v.pointer(k).and_then(Value::as_str)).map(short);
-    if v.get("continue").and_then(Value::as_bool) == Some(false) {
-        return Outcome::Block(reason(&["/stopReason", "/reason"]).unwrap_or_else(|| "stopped by a hook".into()));
-    }
-    if v.get("decision").and_then(Value::as_str) == Some("block") {
-        return Outcome::Block(reason(&["/reason"]).unwrap_or_else(|| "blocked by a hook".into()));
-    }
-    match v.pointer("/hookSpecificOutput/permissionDecision").and_then(Value::as_str) {
-        Some("deny") => Outcome::Block(reason(&["/hookSpecificOutput/permissionDecisionReason", "/reason"]).unwrap_or_else(|| "denied by a hook".into())),
-        Some("ask") => Outcome::Block(format!(
-            "a plugin hook asked for the person's approval, which Leeway hooks cannot ask for{}",
-            reason(&["/hookSpecificOutput/permissionDecisionReason"]).map(|r| format!(": {r}")).unwrap_or_default()
-        )),
-        _ => Outcome::Ok,
-    }
+/// Read a hook's exit code and output as Claude Code does, for an event with no session behind it (tests, `leeway
+/// hooks test`).
+pub fn verdict(event: &str, code: i32, stdout: &str, stderr: &str) -> HookResponse {
+    let h = Handler { command: "hook".into(), args: None, command_windows: None, timeout_s: 60.0, on_failure_block: false };
+    let m = Moment { event, subject: None, source: "test", ask_label: "[settings]", dir: None };
+    respond(&m, &h, &Ran { code: Some(code), stdout: stdout.into(), stderr: stderr.into(), ..Ran::default() })
 }
 
 fn temp() -> std::io::Result<std::fs::File> {
@@ -552,17 +892,64 @@ mod tests {
 
     #[test]
     fn verdicts() {
-        assert_eq!(verdict(0, "", ""), Outcome::Ok);
-        assert_eq!(verdict(2, "", "no rm -rf"), Outcome::Block("no rm -rf".into()));
-        assert!(matches!(verdict(1, "", "oops"), Outcome::Failed(_)));
+        let r = verdict("PreToolUse", 0, "", "");
+        assert!(r.block.is_none() && r.permission.is_none() && r.notices.is_empty() && r.runs.len() == 1);
+        let r = verdict("PreToolUse", 2, "", "no rm -rf");
+        assert_eq!(r.block.as_deref(), Some("PreToolUse hook error: [hook]: no rm -rf"));
+        assert_eq!(r.runs[0].outcome, RunResult::Blocked);
+        let r = verdict("PreToolUse", 1, "", "oops");
+        assert_eq!((r.block.clone(), r.notices.clone()), (None, vec!["PreToolUse hook failed: [hook]: oops".to_string()]));
+        assert_eq!(r.runs[0].outcome, RunResult::Failed);
+        let deny = r#"{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "nope"}}"#;
+        let r = verdict("PreToolUse", 0, deny, "");
+        assert_eq!((r.permission, r.permission_reason.as_deref()), (Some(Permission::Deny), Some("nope")));
+        // Valid JSON decides even with exit 1.
+        assert_eq!(verdict("PreToolUse", 1, deny, "").permission, Some(Permission::Deny));
+        // hookSpecificOutput without hookEventName is a failure, and nothing in it applies.
+        let r = verdict("PreToolUse", 0, r#"{"hookSpecificOutput": {"permissionDecision": "deny"}}"#, "");
+        assert_eq!((r.permission, r.notices.len()), (None, 1));
+        // Fields at the wrong level are ignored.
+        assert_eq!(verdict("PreToolUse", 0, r#"{"permissionDecision": "deny"}"#, "").permission, None);
+        assert_eq!(verdict("PreToolUse", 0, r#"{"decision": "block", "reason": "old"}"#, "").permission, Some(Permission::Deny));
+        let ask = r#"{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "updatedInput": {"command": "ls -la"}}}"#;
+        let r = verdict("PreToolUse", 0, ask, "");
+        assert_eq!((r.permission, r.permission_source.as_deref()), (Some(Permission::Ask), Some("[settings]")));
+        assert_eq!(r.updated_input, Some(json!({"command": "ls -la"})));
+        assert_eq!(verdict("UserPromptSubmit", 0, r#"{"decision": "block", "reason": "why"}"#, "").block.as_deref(), Some("why"));
+        assert_eq!(verdict("UserPromptSubmit", 0, "plain text", "").additional_context, vec!["plain text".to_string()]);
+        assert!(verdict("PreToolUse", 0, "plain text", "").additional_context.is_empty());
+        // Two JSON lines where one sets a field can't be read.
+        assert_eq!(verdict("SessionStart", 0, "{\"a\": 1}\n{\"systemMessage\": \"x\"}", "").notices.len(), 1);
+        assert_eq!(verdict("SessionStart", 0, "{\"a\": 1}\n{\"b\": 2}", "").additional_context.len(), 1);
+        let r = verdict("Stop", 0, r#"{"continue": false, "stopReason": "done", "systemMessage": "hi"}"#, "");
+        assert_eq!((r.stop_turn.as_deref(), r.system_message.clone()), (Some("done"), vec!["hi".to_string()]));
+        // SessionStart can't block: exit 2 is a failure the person sees.
+        let r = verdict("SessionStart", 2, "", "no");
+        assert_eq!((r.block, r.notices.len()), (None, 1));
+        // A Stop hook whose script is missing doesn't keep the agent going.
+        assert_eq!(verdict("Stop", 2, "", "sh: 1: /x.sh: No such file or directory").block, None);
+        let long = "x".repeat(leeway_core::hooks::OUTPUT_MAX + 5);
+        assert!(verdict("UserPromptSubmit", 0, &long, "").additional_context[0].len() < long.len());
+    }
+
+    #[test]
+    fn on_failure_block_blocks() {
+        let h = Handler { command: "missing".into(), args: None, command_windows: None, timeout_s: 60.0, on_failure_block: true };
+        let m = Moment { event: "PreToolUse", subject: Some("Bash"), source: "config.json", ask_label: "[settings]", dir: None };
+        let r = respond(&m, &h, &Ran { code: Some(127), stderr: "not found".into(), ..Ran::default() });
+        assert!(r.block.unwrap().contains("blocking because onFailure is \"block\""));
+        let r = respond(&m, &h, &Ran { timed_out: true, ..Ran::default() });
+        assert!(r.block.unwrap().contains("timed out"));
+        assert_eq!(r.runs[0].outcome, RunResult::Timeout);
+        // JSON with a non-zero exit is a failure too when onFailure is "block".
+        let r = respond(&m, &h, &Ran { code: Some(1), stdout: r#"{"systemMessage": "x"}"#.into(), ..Ran::default() });
+        assert!(r.block.is_some());
+        let stop = Moment { event: "Stop", ..m };
+        assert!(respond(&stop, &h, &Ran { code: Some(1), ..Ran::default() }).block.is_none());
         assert_eq!(
-            verdict(0, r#"{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "nope"}}"#, ""),
-            Outcome::Block("nope".into())
+            respond(&m, &h, &Ran { code: Some(0), took: Duration::from_millis(31), ..Ran::default() }).runs[0].debug_line(),
+            "Hooks: PreToolUse:Bash [missing] finished with status 0 (31ms)"
         );
-        assert_eq!(verdict(0, r#"{"decision": "block", "reason": "why"}"#, ""), Outcome::Block("why".into()));
-        assert!(matches!(verdict(0, r#"{"hookSpecificOutput": {"permissionDecision": "ask"}}"#, ""), Outcome::Block(_)));
-        assert_eq!(verdict(0, r#"{"hookSpecificOutput": {"permissionDecision": "allow"}}"#, ""), Outcome::Ok);
-        assert_eq!(verdict(0, "plain text", ""), Outcome::Ok);
     }
 
     #[cfg(unix)]
@@ -585,8 +972,9 @@ mod tests {
             rules: vec![HookRule {
                 event: "PreToolUse".into(),
                 matcher: Some("Bash".into()),
-                handler: Handler { command: "${CLAUDE_PLUGIN_ROOT}/check.sh".into(), args: None, command_windows: None, timeout_s: 10.0 },
+                handler: Handler { command: "${CLAUDE_PLUGIN_ROOT}/check.sh".into(), args: None, command_windows: None, timeout_s: 10.0, on_failure_block: false },
             }],
+            skipped: vec![],
             vars: Vars { root: tmp.path().into(), data: data.clone(), project: None },
         };
         let args = json!({"command": "rm -rf /"});
@@ -598,7 +986,7 @@ mod tests {
             tool_use_id: None,
             info: &HookInfo::NONE,
         };
-        assert_eq!(hooks.pre_tool(&ev), Some("no rm -rf".into()));
+        assert_eq!(hooks.pre_tool(&ev), Some("PreToolUse:Bash hook error: [${CLAUDE_PLUGIN_ROOT}/check.sh]: no rm -rf".into()));
         let seen: Value = serde_json::from_str(&std::fs::read_to_string(data.join("seen.json")).unwrap()).unwrap();
         assert_eq!(seen["tool_name"], "Bash");
         assert_eq!(seen["tool_input"]["command"], "rm -rf /");
@@ -662,6 +1050,7 @@ mod tests {
             context_input_tokens: Some(1200),
             cache_creation_tokens: Some(300),
             tool_call_seq: 4,
+            session_dir: None,
         }
     }
 
@@ -670,6 +1059,7 @@ mod tests {
             label: "plugin t@m".into(),
             version: version.map(str::to_string),
             rules: vec![],
+            skipped: vec![],
             vars: Vars {
                 root: std::env::temp_dir(),
                 data: std::env::temp_dir(),
@@ -881,6 +1271,7 @@ mod tests {
                 args: None,
                 command_windows: None,
                 timeout_s: 10.0,
+                on_failure_block: false,
             },
         };
         let h = PluginHooks {
@@ -892,6 +1283,7 @@ mod tests {
                 rule("SessionEnd", "cat >/dev/null; echo no >&2; exit 2"),
                 rule("SessionEnd", &rec),
             ],
+            skipped: vec![],
             vars: Vars {
                 root: tmp.path().into(),
                 data: tmp.path().into(),

@@ -314,8 +314,10 @@ A hook runs with `sh -c` in the working directory and gets one JSON object on st
 | `post_turn` | `event`, `session`, `cwd`, `turn`, `status` (the meter line), `tool_calls` |
 
 A `pre_tool` hook that exits non-zero, or times out, blocks the call, and its stderr (or stdout) is given to the
-model as the reason. The other events only observe: a failure never stops a turn. `timeout_s` defaults to 15 and is
-capped at 120. Hooks never change the model's tools or prompt.
+model as the reason. The other events only observe: a failure never stops a turn, but you see
+`<event> hook failed: [command]: stderr`. `timeout_s` defaults to 15 and is capped at 120. Hooks never change the
+model's tools or prompt. Every run is logged like a Claude Code hook's, so `leeway hooks list`, `leeway hooks test`
+and `leeway hooks log` show these too (see [Checking your hooks run](plugins.md#checking-your-hooks-run)).
 
 ### Hooks in Claude Code's format
 
@@ -332,11 +334,15 @@ own keys. They need no plugin:
 }}
 ```
 
-These hooks get the JSON Claude Code sends, with the same events, matchers and exit codes as a plugin's
-[Claude Code hooks](plugins.md#hooks): every payload has every key, `null` where Leeway doesn't know the value, and
-`plugin_version` is always `null`. `timeout` is in seconds (default 60). They run in the session's folder with
-`CLAUDE_PROJECT_DIR` set; there is no plugin folder, so `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` aren't set.
-An event Leeway has no moment for, such as `Notification`, is skipped with a warning in the log.
+A `hooks` block copied from Claude Code's `settings.json` works here as it is. These hooks get the JSON Claude Code
+sends and answer the way Claude Code reads answers, with the same events, matchers, exit codes and JSON output as a
+plugin's [Claude Code hooks](plugins.md#hooks): they can deny, allow or ask about a tool call, change its input,
+drop a message, add context for the model, keep the agent going at the end of a turn or end the turn. Every payload
+has every key, `null` where Leeway doesn't know the value, and `plugin_version` is always `null`. `timeout` is in
+seconds (default 60). They run in the session's folder with `CLAUDE_PROJECT_DIR` set (and `CLAUDE_ENV_FILE` on
+`SessionStart`); there is no plugin folder, so `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` aren't set. An event
+Leeway has no moment for, such as `Notification`, is skipped, and `leeway hooks list` lists it under **Not run**
+with the reason.
 
 A plugin can add hooks in Rust too; see [Extending](extending.md#hook).
 

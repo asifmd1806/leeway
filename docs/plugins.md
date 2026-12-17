@@ -105,19 +105,21 @@ Settings) shows each hook's event, matcher and command; `--deny` (or **Stop hook
 
 Claude Code and Codex hooks run as those harnesses run them, so their scripts work unchanged:
 
-| Their event | When Leeway runs it |
-|-------------|---------------------|
-| `SessionStart` | a session starts |
-| `UserPromptSubmit` | you send a message, before the model is called; it can't block |
-| `PreToolUse` | before a tool call; the hook can block it |
-| `PostToolUse` | after a tool call that succeeded |
-| `PostToolUseFailure` | after a tool call that failed |
-| `Stop` | the model ends its turn with a reply |
-| `SessionEnd` | the session ends; it can't block |
+| Their event | When Leeway runs it | What its answer can do |
+|-------------|---------------------|------------------------|
+| `SessionStart` | a session starts | add context for the model; set variables for later commands |
+| `UserPromptSubmit` | you send a message, before the model is called | drop the message; add context |
+| `PreToolUse` | before a tool call | allow, deny or ask about the call; change its input; add context |
+| `PostToolUse` | after a tool call that succeeded | give the model feedback with the result; add context |
+| `PostToolUseFailure` | after a tool call that failed | the same as `PostToolUse` |
+| `Stop` | the model ends its turn with a reply | keep the agent going |
+| `SessionEnd` | the session ends | nothing; it only observes |
 
 Other events (`Notification`, `SubagentStop`, `PreCompact` and the rest) and hooks of type `prompt`, `agent` or
-`http` are listed as not run. A subagent's task doesn't send `UserPromptSubmit` or `SessionEnd`, since you didn't
-type it.
+`http` aren't run; `leeway hooks list` shows them under **Not run**, with the reason. A subagent's task doesn't send
+`UserPromptSubmit` or `SessionEnd`, since you didn't type it.
+
+### What a hook gets
 
 A hook gets one JSON object on stdin, and every event has every key below. A value Leeway doesn't know, or one that
 doesn't apply to the event, is `null`; no key is left out.
@@ -134,17 +136,73 @@ doesn't apply to the event, is `null`; no key is left out.
 | `tool_call_seq` | tool calls the session has made so far, the current one included |
 | `leeway_version`, `plugin_version` | Leeway's version and the plugin's `version` |
 
-Events add their own keys too: `source` on `SessionStart`, `prompt` on `UserPromptSubmit`, `stop_hook_active` on
-`Stop` and `reason` on `SessionEnd`. Leeway's `bash` tool is named `Bash` with `tool_input.command`, and an MCP tool
-`SERVER__TOOL` is `mcp__SERVER__TOOL`, so matchers such as `Bash` or `mcp__github__.*` match; `UserPromptSubmit` and
-`Stop` ignore matchers, and a `SessionEnd` matcher is matched against `reason`. Exit code 2, `{"decision": "block"}`,
-`{"continue": false}` or a `permissionDecision` of `deny` (or `ask`, since Leeway's hooks can't ask you) blocks a
-`PreToolUse` call, and the model sees the reason. The hook runs in the session's folder with `CLAUDE_PLUGIN_ROOT`,
-`CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set, and with those filled in in its
-command. `async` hooks are waited for.
+Events add their own keys too: `source` on `SessionStart`, `prompt` on `UserPromptSubmit`, `stop_hook_active` and
+`last_assistant_message` on `Stop`, and `reason` on `SessionEnd`. `stop_hook_active` is `true` when the agent is
+already going on because a `Stop` hook asked it to. Leeway's `bash` tool is named `Bash` with `tool_input.command`,
+and an MCP tool `SERVER__TOOL` is `mcp__SERVER__TOOL`, so matchers such as `Bash` or `mcp__github__.*` match;
+`UserPromptSubmit` and `Stop` ignore matchers, and a `SessionEnd` matcher is matched against `reason`.
+
+The hook runs in the session's folder with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA`
+and `CLAUDE_PROJECT_DIR` set, and with those filled in in its command. A `SessionStart` hook also gets
+`CLAUDE_ENV_FILE`: `export NAME=value` lines it writes there are set for every later command the session runs.
+`timeout` is in seconds (default 60). `async` hooks are waited for.
+
+### What a hook answers
+
+A hook answers with its exit code, and with JSON on stdout when it has more to say:
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | success. Stdout is read as JSON if it is exactly one JSON object; otherwise, on `SessionStart` and `UserPromptSubmit`, the text is added as context for the model, and elsewhere it is ignored. |
+| `2` | block: stderr is the reason. It denies a `PreToolUse` call, drops a `UserPromptSubmit` message, goes to the model with the result after `PostToolUse` and `PostToolUseFailure`, and keeps the agent going after `Stop`. On `SessionStart` and `SessionEnd` it is shown as a failure. |
+| anything else | the hook failed: you see `<Event> hook failed: [command]: stderr`, and the session carries on. |
+
+JSON stdout is used with any exit code. These keys work on every event:
+
+| Key | Effect |
+|-----|--------|
+| `continue` | `false` ends the turn now and shows you `stopReason` |
+| `stopReason` | the message shown with `"continue": false` |
+| `systemMessage` | a message shown to you |
+| `suppressOutput` | accepted; Leeway doesn't print hook stdout anyway |
+| `decision`, `reason` | `"block"` with a reason, on `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure` and `Stop`, does what exit 2 does |
+| `hookSpecificOutput` | the event's own answer, below. It must carry `hookEventName` equal to the event, or it is ignored. |
+
+| Event | `hookSpecificOutput` keys |
+|-------|---------------------------|
+| `PreToolUse` | `permissionDecision`: `allow` skips the approval step, `deny` blocks the call even in Bypass, `ask` asks you, labelled with where the hook comes from (`[settings]`, `[plugin:NAME]`); `permissionDecisionReason`; `updatedInput` replaces the call's arguments; `additionalContext` |
+| `UserPromptSubmit`, `SessionStart`, `PostToolUse`, `PostToolUseFailure` | `additionalContext`: text for the model before its next call |
+
+When several hooks answer one event, all of them run and their answers are put together: `deny` wins over `ask`, and
+`ask` over `allow`; any block blocks; every context and message is kept. A `Stop` hook can keep the agent going at
+most 8 times in a row; a tool call starts the count again. Context, `systemMessage` and plain stdout longer than
+10,000 characters are saved to a file in the session's folder, and the model gets the file's path and the first
+2,000 characters. The older `decision` values on `PreToolUse` work too: `approve` is `allow` and `block` is `deny`.
+
+A handler with `"onFailure": "block"` blocks when it fails or times out, instead of letting the action go ahead, on
+`PreToolUse`, `UserPromptSubmit`, `PostToolUse` and `PostToolUseFailure`.
 
 You don't need a plugin to run hooks like these: put them under `hooks` in `config.json`, beside Leeway's own keys,
 and they get the same JSON (see [Configuration](configuration.md#hooks-in-claude-codes-format)).
+
+### Checking your hooks run
+
+- `leeway hooks list` shows every hook a session here would run, by event, with its matcher, command, source
+  (`config.json` or `PLUGIN@VERSION`) and timeout, and the hooks that won't run, with the reason.
+- `leeway hooks test EVENT [--tool NAME] [--input JSON]` runs the hooks of one event with a sample input, without a
+  model call, and prints what each returned and the answer they add up to. `leeway hooks test PreToolUse --tool Bash
+  --input '{"command": "rm -rf build"}'` shows whether your policy hook blocks that command.
+- `leeway hooks log [SESSION]` lists every hook a session ran (the newest session here by default): event, command,
+  time taken, exit code, result (`ok`, `blocked`, `failed`, `timeout`) and what it decided.
+- `--debug-hooks` (or `LEEWAY_DEBUG_HOOKS=1`) prints a line per hook as it runs, in Claude Code's form:
+  `Hooks: PostToolUse:Bash [~/hooks/log.sh] finished with status 0 (31ms)`. The same lines go to the session's
+  `log/hooks-debug.log`.
+- `leeway -p --json` prints a `hook_response` event for each hook that runs.
+- In the apps, a failure or a hook's message shows in the chat as it happens, and **Hook stats** under a reply lists
+  each hook that ran in that turn with its result (see [Reply actions](desktop.md#reply-actions)).
+
+Every run is kept in the session's `log/hooks.jsonl`, one line each, with the event, source, matcher, command, exit
+code, `duration_ms`, outcome, decision and the first 500 characters of stderr.
 
 ## MCP servers
 

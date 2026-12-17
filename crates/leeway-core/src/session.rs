@@ -369,11 +369,49 @@ impl Session {
         }
     }
 
+    /// Keep one hook command's run in the hooks log, and its line in `hooks-debug.log` when hook debugging is on
+    /// (see [`crate::hooks::debug_on`]). Failures are ignored, as for the journal.
+    pub fn log_hook_run(&self, run: &crate::hooks::HandlerRun) {
+        let mut line = serde_json::to_value(run).unwrap_or_default();
+        if let Some(o) = line.as_object_mut() {
+            o.insert("t".into(), json!((now() * 1000.0).round() / 1000.0));
+            o.insert("kind".into(), json!("run"));
+        }
+        let _ = std::fs::create_dir_all(self.log_dir());
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.hooks_log_path()) {
+            let _ = writeln!(f, "{line}");
+        }
+        if crate::hooks::debug_on() {
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.log_dir().join("hooks-debug.log")) {
+                let _ = writeln!(f, "{}", run.debug_line());
+            }
+        }
+    }
+
+    /// Every hook command's run kept in the hooks log, oldest first.
+    pub fn hook_runs(&self) -> Vec<crate::hooks::HandlerRun> {
+        let raw = std::fs::read_to_string(self.hooks_log_path()).unwrap_or_default();
+        raw.lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["kind"] == "run")
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect()
+    }
+
+    /// The hook commands that ran in the turn whose reply has `key`: those logged after the turn before it.
+    pub fn hook_runs_of(&self, key: &str) -> Vec<crate::hooks::HandlerRun> {
+        let raw = std::fs::read_to_string(self.hooks_log_path()).unwrap_or_default();
+        let lines: Vec<Value> = raw.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        let Some(end) = lines.iter().rposition(|v| v["reply"] == key) else { return vec![] };
+        let start = lines[..end].iter().rposition(|v| v.get("reply").is_some()).map(|i| i + 1).unwrap_or(0);
+        lines[start..end].iter().filter(|v| v["kind"] == "run").filter_map(|v| serde_json::from_value(v.clone()).ok()).collect()
+    }
+
     /// The hook stats of the turn whose reply has `key` (see [`reply_key`]), with when they were recorded: the latest,
     /// when the same reply ended more than one turn.
     pub fn hook_stats(&self, key: &str) -> Option<(HookStats, f64)> {
         let raw = std::fs::read_to_string(self.hooks_log_path()).ok()?;
-        raw.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["reply"] == key).map(|v| {
+        raw.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v.get("reply").is_some() && v["reply"] == key).map(|v| {
             let rows = serde_json::from_value(v["hooks"].clone()).unwrap_or_default();
             (HookStats { rows }, v["t"].as_f64().unwrap_or(0.0))
         })

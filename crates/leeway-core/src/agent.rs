@@ -3,7 +3,7 @@
 
 use crate::config::Config;
 use crate::eval::{Evaluation, RunOutcome};
-use crate::hooks::{HookInfo, HookStats, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
+use crate::hooks::{Hook, HookInfo, HookResponse, HookStats, Permission, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
 use crate::item::{self, Item, Part};
 use crate::meter::{self, Meter, Pricing};
 use crate::plugin::Registry;
@@ -56,6 +56,8 @@ pub enum RunStatus {
     ContextFull,
     Interrupted,
     Error,
+    /// A hook ended the turn (`"continue": false`) or dropped the person's message; the summary says why.
+    StoppedByHook,
 }
 
 impl RunStatus {
@@ -68,6 +70,7 @@ impl RunStatus {
             RunStatus::ContextFull => "context_full",
             RunStatus::Interrupted => "interrupted",
             RunStatus::Error => "error",
+            RunStatus::StoppedByHook => "stopped_by_hook",
         }
     }
 
@@ -99,7 +102,14 @@ pub enum Event {
     /// Files became artifacts of the session, saved by the model or picked up after its tool calls (see
     /// [`crate::artifact`]).
     Artifacts { added: Vec<crate::artifact::Entry> },
+    /// Hooks ran for `event` (Claude Code's name): each command's run, and what the person should see (messages
+    /// from hooks, hooks that failed, why a hook stopped the turn or dropped a message).
+    Hook { event: String, runs: Vec<crate::hooks::HandlerRun>, messages: Vec<String> },
 }
+
+/// How many times in a row `Stop` hooks may keep the agent going before it stops anyway. A tool call starts the
+/// count again.
+pub const STOP_CONTINUATIONS_MAX: u32 = 8;
 
 type Observer = Box<dyn FnMut(&Event) + Send>;
 
@@ -154,6 +164,14 @@ pub struct Agent {
     last_usage: Option<crate::provider::Usage>,
     /// The person has sent a message to this agent, so ending it runs the session-end hooks once.
     hooks_live: bool,
+    /// The session's start hooks have run.
+    hooks_started: bool,
+    /// Variables `SessionStart` hooks set through `CLAUDE_ENV_FILE`, for later commands.
+    hook_env: Vec<(String, String)>,
+    /// A hook asked to end the turn (`"continue": false`), for this reason.
+    hook_stop: Option<String>,
+    /// How many times in a row `Stop` hooks kept the agent going.
+    stop_continuations: u32,
 }
 
 impl Drop for Agent {
@@ -248,6 +266,10 @@ impl Agent {
             clip: None,
             last_usage: None,
             hooks_live: false,
+            hooks_started: false,
+            hook_env: vec![],
+            hook_stop: None,
+            stop_continuations: 0,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -560,21 +582,7 @@ impl Agent {
         for e in self.registry.environments().to_vec() {
             e.prepare(&self.workdir).map_err(|err| anyhow::anyhow!("environment {}: {err}", e.name()))?;
         }
-        let sid = self.meta.session_id.clone();
-        let info = self.hook_info();
-        let wd = self.workdir.clone();
-        let ev = SessionEvent {
-            session: &sid,
-            cwd: &wd,
-            info: &info,
-        };
-        for (name, h) in self.registry.named_hooks() {
-            let t0 = Instant::now();
-            h.on_session_start(&ev);
-            if h.handles("on_session_start") {
-                self.hook_done(&name, "on_session_start", t0.elapsed(), false);
-            }
-        }
+        self.start_hooks();
         std::fs::write(self.session.task_path(), task)?;
         if self.meta.title.is_none() {
             self.meta.title = Some(crate::title::fallback(task));
@@ -594,15 +602,23 @@ impl Agent {
     pub fn run(&mut self, task: &str) -> anyhow::Result<(RunStatus, String)> {
         self.hook_stats = HookStats::default();
         if self.items.is_empty() {
+            self.start_hooks();
+        }
+        let context = match task.trim().is_empty() {
+            true => vec![],
+            false => match self.prompt_hooks(task) {
+                Ok(c) => c,
+                Err(why) => return Ok((RunStatus::StoppedByHook, why)),
+            },
+        };
+        if self.items.is_empty() {
             self.begin(task, vec![])?;
         } else if !task.trim().is_empty() {
             self.flush_notes();
             self.items.push(Item::user_text(task));
             self.save_transcript(true)?;
         }
-        if !task.trim().is_empty() {
-            self.prompt_hooks(task);
-        }
+        self.notes.extend(context);
         self.meta.status = "running".into();
         let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(false)?;
@@ -627,6 +643,14 @@ impl Agent {
         if !self.items.is_empty() {
             self.load_transcript_if_edited("between turns");
         }
+        if self.items.is_empty() {
+            self.start_hooks();
+        }
+        // A hook can drop the message before the model or the transcript sees it.
+        let context = match self.prompt_hooks(typed) {
+            Ok(c) => c,
+            Err(why) => return Ok((RunStatus::StoppedByHook, why)),
+        };
         self.checkpoint(text);
         if self.items.is_empty() {
             self.begin(text, images)?;
@@ -648,7 +672,7 @@ impl Agent {
             self.session.journal("user", json!({"text": text}));
             self.save_transcript(true)?;
         }
-        self.prompt_hooks(typed);
+        self.notes.extend(context);
         self.interactive_turn(text)
     }
 
@@ -1348,7 +1372,13 @@ impl Agent {
         let start_turn = self.meta.meter.turn;
         let mut empty_replies = 0;
         self.docs_before = None;
+        self.stop_continuations = 0;
         loop {
+            if let Some(why) = self.hook_stop.take() {
+                self.save_transcript(true)?;
+                self.save_meta();
+                return Ok((RunStatus::StoppedByHook, why));
+            }
             if let Some(max) = self.config.max_turns {
                 if self.meta.meter.turn - start_turn >= max {
                     return Ok((RunStatus::StoppedMaxTurns, format!("max_turns={max} reached")));
@@ -1463,6 +1493,11 @@ impl Agent {
                 if self.cancel.load(Ordering::SeqCst) {
                     return self.interrupted();
                 }
+                if self.hook_stop.is_some() {
+                    // A hook ended the turn: the calls after it don't run.
+                    self.items.push(Item::ToolResult { call_id: call_id.clone(), output: format!("{name}: not run: a hook ended the turn") });
+                    continue;
+                }
                 let output = self.run_tool(k + 1, call_id, name, arguments);
                 self.items.push(Item::ToolResult { call_id: call_id.clone(), output });
                 if name == crate::plan::TOOL {
@@ -1490,24 +1525,50 @@ impl Agent {
             self.save_meta();
             let sid = self.meta.session_id.clone();
             let info = self.hook_info();
-            for (name, h) in self.registry.named_hooks() {
-                let t0 = Instant::now();
-                h.post_turn(&TurnEvent {
-                    session: &sid,
-                    cwd: &self.workdir,
-                    turn: self.meta.meter.turn,
-                    status_line: &line,
-                    tool_calls: calls.len(),
-                    info: &info,
-                });
-                if h.handles("post_turn") {
-                    self.hook_done(&name, "post_turn", t0.elapsed(), false);
-                }
+            let wd = self.workdir.clone();
+            if !calls.is_empty() {
+                self.stop_continuations = 0;
             }
+            let ev = TurnEvent {
+                session: &sid,
+                cwd: &wd,
+                turn: self.meta.meter.turn,
+                status_line: &line,
+                tool_calls: calls.len(),
+                last_assistant_message: &reply,
+                stop_hook_active: self.stop_continuations > 0,
+                info: &info,
+            };
+            let said = self.run_hooks("post_turn", |h| h.turn_end(&ev));
             // A reply cut off by the output limit is not the model's decision to stop: it gets another call.
-            if calls.is_empty() && resp.incomplete.is_none() {
-                return Ok((if interactive { RunStatus::Replied } else { RunStatus::Done }, reply));
+            let stopping = calls.is_empty() && resp.incomplete.is_none();
+            if !stopping {
+                self.hooks_said("Stop", &said, None);
+                continue;
             }
+            let says: Vec<String> = said.additional_context.iter().map(|c| format!("Stop hook says: {c}")).collect();
+            let keep_going = said.stop_turn.is_none() && (said.block.is_some() || !said.additional_context.is_empty());
+            if keep_going && self.stop_continuations < STOP_CONTINUATIONS_MAX {
+                self.stop_continuations += 1;
+                let mut note = String::from("[hook] A Stop hook asks you to keep working before you stop.");
+                if let Some(reason) = &said.block {
+                    note.push_str(&format!("\nStop hook feedback:\n{reason}"));
+                }
+                for c in &said.additional_context {
+                    note.push_str(&format!("\nStop hook additional context:\n{c}"));
+                }
+                self.notes.push(note);
+                self.hooks_said("Stop", &said, says.first().cloned());
+                self.session.journal("stop_hook_continue", json!({"count": self.stop_continuations}));
+                continue;
+            }
+            let capped = keep_going.then(|| {
+                format!("Stop hooks kept the agent going {STOP_CONTINUATIONS_MAX} times in a row, so it stopped.")
+            });
+            self.hooks_said("Stop", &said, capped);
+            // `"continue": false` on Stop only ends the turn, which is happening anyway.
+            self.hook_stop = None;
+            return Ok((if interactive { RunStatus::Replied } else { RunStatus::Done }, reply));
         }
     }
 
@@ -1880,32 +1941,92 @@ impl Agent {
             context_input_tokens: self.last_usage.as_ref().map(|u| u.input_tokens),
             cache_creation_tokens: self.last_usage.as_ref().map(|u| u.cache_write_tokens),
             tool_call_seq: self.meta.meter.tool_calls,
+            session_dir: Some(self.session.dir.clone()),
         }
     }
 
-    /// Tell the hooks the person sent `prompt`, before the model is called. They can't hold the message back.
-    /// A subagent tells them nothing, so its task and end aren't taken for the person's.
-    fn prompt_hooks(&mut self, prompt: &str) {
+    /// Run `call` on every hook, timing each for the turn's hook stats under `method` (one of
+    /// [`crate::hooks::EVENTS`]), and merge what they say.
+    fn run_hooks(&mut self, method: &str, call: impl Fn(&dyn Hook) -> HookResponse) -> HookResponse {
+        let mut out = HookResponse::default();
+        for (name, h) in self.registry.named_hooks() {
+            let t0 = Instant::now();
+            let r = call(h.as_ref());
+            let blocked = r.block.is_some() || r.permission == Some(Permission::Deny);
+            if h.handles(method) || blocked || !r.runs.is_empty() {
+                self.hook_done(&name, method, t0.elapsed(), blocked);
+            }
+            out.merge(r);
+        }
+        out
+    }
+
+    /// Keep what the hooks for `event` did: each command's run goes to the session's hooks log (and the debug log
+    /// when that is on), the person is shown their messages, and a request to end the turn is kept for the loop.
+    fn hooks_said(&mut self, event: &str, r: &HookResponse, extra: Option<String>) {
+        for run in &r.runs {
+            self.session.log_hook_run(run);
+        }
+        let mut messages = r.for_person();
+        if let Some(why) = &r.stop_turn {
+            messages.push(why.clone());
+            if self.hook_stop.is_none() {
+                self.hook_stop = Some(why.clone());
+            }
+        }
+        messages.extend(extra);
+        if !r.runs.is_empty() || !messages.is_empty() {
+            self.session.journal("hooks", json!({"event": event, "runs": r.runs, "messages": messages}));
+            self.observe(Event::Hook { event: event.into(), runs: r.runs.clone(), messages });
+        }
+    }
+
+    /// Run the session's start hooks, once: their context goes to the model with the first message, and the
+    /// variables they set through `CLAUDE_ENV_FILE` to every later command.
+    fn start_hooks(&mut self) {
+        if std::mem::replace(&mut self.hooks_started, true) {
+            return;
+        }
+        let env_file = crate::hooks::env_file(&self.session.dir);
+        let _ = std::fs::remove_file(&env_file);
+        let sid = self.meta.session_id.clone();
+        let info = self.hook_info();
+        let wd = self.workdir.clone();
+        let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
+        let r = self.run_hooks("on_session_start", |h| h.session_start(&ev));
+        self.hooks_said("SessionStart", &r, None);
+        for c in &r.additional_context {
+            self.notes.push(format!("[hook] SessionStart hook additional context:\n{c}"));
+        }
+        self.hook_env = crate::hooks::read_env_file(&env_file);
+        // A start hook can't end a turn that hasn't begun.
+        self.hook_stop = None;
+    }
+
+    /// Tell the hooks the person sent `prompt`, before the model is called. Returns the context they add for the
+    /// model, or why a hook dropped the message. A subagent tells them nothing, so its task and end aren't taken for
+    /// the person's.
+    fn prompt_hooks(&mut self, prompt: &str) -> Result<Vec<String>, String> {
         // A subagent's task comes from the model, not the person, and its session lives inside the caller's.
         if self.trace.joined() {
-            return;
+            return Ok(vec![]);
         }
         self.hooks_live = true;
         let sid = self.meta.session_id.clone();
         let info = self.hook_info();
         let wd = self.workdir.clone();
-        let ev = SessionEvent {
-            session: &sid,
-            cwd: &wd,
-            info: &info,
-        };
-        for (name, h) in self.registry.named_hooks() {
-            let t0 = Instant::now();
-            h.on_user_prompt(&ev, prompt);
-            if h.handles("on_user_prompt") {
-                self.hook_done(&name, "on_user_prompt", t0.elapsed(), false);
-            }
+        let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
+        let r = self.run_hooks("on_user_prompt", |h| h.user_prompt(&ev, prompt));
+        let stop = r.stop_turn.clone();
+        if let Some(why) = r.block.clone().or(stop) {
+            let shown = format!("UserPromptSubmit hook blocked your message: {why}");
+            self.hooks_said("UserPromptSubmit", &r, Some(shown.clone()));
+            self.hook_stop = None;
+            self.session.journal("prompt_blocked", json!({"reason": why}));
+            return Err(shown);
         }
+        self.hooks_said("UserPromptSubmit", &r, None);
+        Ok(r.additional_context.iter().map(|c| format!("[hook] UserPromptSubmit hook additional context:\n{c}")).collect())
     }
 
     /// End the session for the hooks, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`). Runs once,
@@ -1918,18 +2039,10 @@ impl Agent {
         let sid = self.meta.session_id.clone();
         let info = self.hook_info();
         let wd = self.workdir.clone();
-        let ev = SessionEvent {
-            session: &sid,
-            cwd: &wd,
-            info: &info,
-        };
-        for (name, h) in self.registry.named_hooks() {
-            let t0 = Instant::now();
-            h.on_session_end(&ev, reason);
-            if h.handles("on_session_end") {
-                self.hook_done(&name, "on_session_end", t0.elapsed(), false);
-            }
-        }
+        let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
+        let r = self.run_hooks("on_session_end", |h| h.session_end(&ev, reason));
+        self.hooks_said("SessionEnd", &r, None);
+        self.hook_stop = None;
     }
 
     fn run_tool(&mut self, k: usize, call_id: &str, name: &str, arguments: &str) -> String {
@@ -1974,7 +2087,6 @@ impl Agent {
         let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
         self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
         let sid = self.meta.session_id.clone();
-        let hooks = self.registry.named_hooks();
         let wd = self.workdir.clone();
         let info = self.hook_info();
         let ev = ToolEvent {
@@ -1985,24 +2097,37 @@ impl Agent {
             tool_use_id: Some(call_id),
             info: &info,
         };
-        for (hook, h) in &hooks {
-            let t0 = Instant::now();
-            let blocked = h.pre_tool(&ev);
-            if h.handles("pre_tool") || blocked.is_some() {
-                self.hook_done(hook, "pre_tool", t0.elapsed(), blocked.is_some());
+        let said = self.run_hooks("pre_tool", |h| h.before_tool(&ev));
+        self.hooks_said("PreToolUse", &said, None);
+        let mut context: Vec<String> = said.additional_context.iter().map(|c| format!("PreToolUse hook additional context:\n{c}")).collect();
+        let denied = (said.permission == Some(Permission::Deny)).then(|| said.permission_reason.clone().unwrap_or_default());
+        if let Some(reason) = said.block.clone().or(denied) {
+            let mut out = format!("{name}: blocked by hook: {reason}");
+            for c in &context {
+                out.push_str(&format!("\n\n{c}"));
             }
-            if let Some(reason) = blocked {
-                let out = format!("{name}: blocked by hook: {reason}");
-                self.trace.fail("tool_blocked", &reason);
-                self.session.journal("tool_blocked", json!({"tool": name, "reason": reason}));
+            self.trace.fail("tool_blocked", &reason);
+            self.session.journal("tool_blocked", json!({"tool": name, "reason": reason}));
+            self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
+            return out;
+        }
+        let mut args = args;
+        if let Some(new) = said.updated_input.clone() {
+            if let Some(problem) = invalid_arguments(&tool.spec(), &new) {
+                let out = format!("{name}: blocked: a hook changed the arguments to ones the tool can't take ({problem})");
+                self.trace.fail("tool_blocked", &out);
                 self.observe(Event::ToolEnd { name: name.into(), ok: false, output: out.clone() });
                 return out;
             }
+            let logged: Value = serde_json::from_str(&crate::trace::redact(&new.to_string())).unwrap_or_else(|_| new.clone());
+            self.session.journal("tool_input_changed", json!({"tool": name, "args": logged}));
+            args = new;
         }
         let mut env = crate::tool::ToolEnv::default();
         for e in self.registry.environments() {
             env.extend(e.tool_env());
         }
+        env.vars.extend(self.hook_env.iter().cloned());
         let (sandbox, asked) = if tool.runs_commands() {
             match self.confine(name, &args, &env) {
                 Ok(c) => c,
@@ -2017,7 +2142,29 @@ impl Agent {
         } else {
             (None, false)
         };
-        if let Some(reason) = if asked { None } else { self.permission(name, &args, tool.harmless(&args), tool.asks_first(&args, &self.workdir)) } {
+        let decided = match said.permission {
+            // A hook's allow stands in for the approval step; its ask puts the call to the person in any mode.
+            _ if asked => None,
+            Some(Permission::Allow) => None,
+            Some(Permission::Ask) => {
+                let why = format!(
+                    "{} {}",
+                    said.permission_source.as_deref().unwrap_or("[hook]"),
+                    said.permission_reason.as_deref().unwrap_or("A hook asks for your approval.")
+                );
+                match self.registry.gate() {
+                    Some(gate) => {
+                        let t0 = now();
+                        let answer = gate.ask(name, &args, Some(&why));
+                        self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
+                        answer
+                    }
+                    None => Some(format!("a hook asks for the person's approval and nobody can be asked here: {why}")),
+                }
+            }
+            _ => self.permission(name, &args, tool.harmless(&args), tool.asks_first(&args, &self.workdir)),
+        };
+        if let Some(reason) = decided {
             let out = format!("{name}: not run: {reason}");
             self.trace.fail("declined", &reason);
             self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));
@@ -2092,13 +2239,14 @@ impl Agent {
             tool_use_id: Some(call_id),
             info: &info,
         };
-        for (hook, h) in &hooks {
-            let t0 = Instant::now();
-            h.post_tool(&ev, &ToolOutcome { ok, output: &output, duration_s: dur });
-            if h.handles("post_tool") {
-                self.hook_done(hook, "post_tool", t0.elapsed(), false);
-            }
+        let outcome = ToolOutcome { ok, output: &output, duration_s: dur };
+        let after = self.run_hooks("post_tool", |h| h.after_tool(&ev, &outcome));
+        self.hooks_said(if ok { "PostToolUse" } else { "PostToolUseFailure" }, &after, None);
+        let event = if ok { "PostToolUse" } else { "PostToolUseFailure" };
+        if let Some(reason) = &after.block {
+            context.push(format!("{event} hook feedback:\n{reason}"));
         }
+        context.extend(after.additional_context.iter().map(|c| format!("{event} hook additional context:\n{c}")));
         self.session.journal(
             "tool_result",
             json!({"tool": name, "ok": ok, "duration_s": (dur * 10.0).round() / 10.0, "chars": output.chars().count(),
@@ -2111,11 +2259,11 @@ impl Agent {
         self.observe(Event::ToolEnd { name: name.into(), ok, output: output.clone() });
         // The model's copy starts with where the full output is kept, so the path survives any later shortening.
         let header = crate::util::output_header(&output_path);
-        if output.is_empty() {
-            header
-        } else {
-            format!("{header}\n{output}")
+        let mut shown = if output.is_empty() { header } else { format!("{header}\n{output}") };
+        for c in &context {
+            shown.push_str(&format!("\n\n{c}"));
         }
+        shown
     }
 }
 

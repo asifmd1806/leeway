@@ -527,7 +527,7 @@ Light and Dark switch shows the other mode without changing the window. It has:
 
 Changes show as you make them, in the window and the preview. Save keeps them; Cancel puts the old look back.
 
-The look, the transcript view and width, where previews and canvases open, panel widths and tabs, folded groups and
+The look, the transcript view and width, where canvases open, panel widths and tabs, folded groups and
 review layouts are the window's own choices: each window keeps them in its own storage, not in `desktop.json`, so the
 desktop app and the web app each keep theirs. Choices that older versions kept in `desktop.json` are copied into each
 window the first time it starts; the next save sets them aside in the file, under `old_window_choices`, where only a

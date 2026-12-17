@@ -6,7 +6,6 @@ import type { Catalog, CatalogRow, Opened } from "@/lib/types";
 import { ask, byId, showOpened, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { showAfterInstall, useWb } from "@/store/workbench";
-import { PreviewSetting } from "./PanelSettings";
 import { refreshWorkbenchSections } from "./sections";
 
 async function loadCatalog(): Promise<Catalog> {
@@ -125,7 +124,6 @@ export function WorkbenchesPane() {
         </div>
       )}
       {!!errors.length && <p className="m-0 whitespace-pre-wrap rounded-sm border border-border-strong px-2.5 py-2 text-[12.5px]">{errors.join("\n")}</p>}
-      <PreviewSetting />
     </div>
   );
 }

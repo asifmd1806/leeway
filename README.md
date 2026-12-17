@@ -1,85 +1,110 @@
 # Leeway
 
-**An agent harness that gives the model room to work: code, research and security testing, on your own computer or
-your own servers, with any model.**
+**An agent harness that gives the model room to work: bots that run your errands and hand each other work, plus code,
+research and security projects, on your own computer or your own servers, with any model.**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/leeway-review-dark.png">
-  <img alt="Leeway's desktop app: bots and projects in the sidebar, a chat in a Dev project, and the agent's changes reviewed side by side" src="docs/images/leeway-review-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bots-together-dark.png">
+  <img alt="Chief of staff asked Pricing scout and Inbox helper for work; Pricing scout's answer is open beside the chat" src="docs/images/bots-together-light.png">
 </picture>
+
+## Bots that work together
+
+A bot is one place you talk to for one ongoing job: watching competitor prices, sorting your inbox, keeping a reading
+list. Each has its own chat, memory, routines and files, on this computer or on a server.
+
+Your **primary bot** is your chief of staff. Tell it what you need and it does its own part and asks the other bots
+for the rest. Above, Chief of staff asked Pricing scout for the latest prices and Inbox helper for the related mail,
+then wrote the summary from their reports. Each request runs as the other bot, with its own memory and limits, and its
+answer comes back as a report in the asking bot's chat. Bots on different computers send each other work the same way.
+
+Bots talk the way people do: a sentence or two, the answer first. Longer work goes to background tasks that report
+back.
+
+## Everything a bot keeps
+
+<table>
+  <tr>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/bot-tasks-dark.png"><img alt="Pricing scout's open tasks, the first one asked by Chief of staff" src="docs/images/bot-tasks-light.png"></picture></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/bot-routines-dark.png"><img alt="Pricing scout's routines with when each runs next" src="docs/images/bot-routines-light.png"></picture></td>
+  </tr>
+  <tr>
+    <td><b>Tasks.</b> What the bot is working on, what other bots asked it, and what you added.</td>
+    <td><b>Routines.</b> Work on a schedule, such as a daily price check. The bot suggests them; you add them.</td>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/bot-memory-dark.png"><img alt="Pricing scout's memory, with its price table open" src="docs/images/bot-memory-light.png"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/bot-artifacts-dark.png"><img alt="Pricing scout's artifacts: a price chart, a comparison and digests" src="docs/images/bot-artifacts-light.png"></picture></td>
+  </tr>
+  <tr>
+    <td><b>Memory.</b> Your rules and the facts it needs, in plain files it reads every time. Tell it to forget and it does.</td>
+    <td><b>Artifacts.</b> Charts, digests and pages from its chat, tasks and routine runs.</td>
+  </tr>
+</table>
+
+Every routine run is kept with its report, so you can see what the bot found each morning:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/routine-runs-dark.png">
+  <img alt="The Daily Globex check routine and its last five runs" src="docs/images/routine-runs-light.png">
+</picture>
+
+## Talk to it
+
+Press the pill at the top of the window, or ⇧⌘L (Ctrl+Shift+L) from any app, and talk to your primary bot. You see
+your words as they're heard, the bot answers out loud, and every turn lands in the same chat you type in. Speech is
+recognised and spoken on your own computer.
+
+<p align="center">
+  <img alt="Asking Chief of staff out loud to have Inbox helper draft a note, and its spoken reply" src="docs/images/voice.gif" width="600">
+</p>
+
+With Leeway in the background, the panel opens at the top of the screen instead: as a notch over the menu bar on a
+Mac, or a floating panel elsewhere.
 
 ## Why Leeway
 
 Most agent harnesses are bloated with restrictions. They wrap the model in a fixed workflow and a long prompt of
-rules, hand it a narrow set of tools, and summarise its context away behind its back. The model ends up working
-around the harness instead of on your problem.
+rules, hand it a narrow set of tools, and summarise its context away behind its back. Leeway trusts a capable model to
+decide how to work.
 
-Leeway takes the opposite view: a capable model should be trusted to decide how to work.
+- **No fixed workflow.** The core gives the model one tool, `bash`, and a short prompt that describes its situation.
+- **The model owns its context.** The transcript is a file it can edit; nothing is compacted unless you turn it on.
+- **You set the limits.** A sandbox, approvals for destructive steps, spend caps and hooks, each set the way you want.
+- **Any model, your machines.** OpenAI, Anthropic, Bedrock, Vertex AI, Azure OpenAI, OpenRouter, Ollama, or your
+  ChatGPT plan. Projects and bots can live on another computer over SSH and keep running when your laptop
+  disconnects.
+- **Extend anything.** MCP servers, plugin folders, plugins made for Claude Code, Codex and OpenCode, or your own
+  tools in Rust.
 
-- **No fixed workflow.** The core gives the model one tool, `bash`, and a short prompt that describes its situation
-  instead of prescribing steps. It plans for itself.
-- **The model owns its context.** The transcript is a file it can edit. Nothing is compacted behind its back unless
-  you turn compaction on.
-- **It sees what it spends.** After every turn, a status line shows the turn count, context size, tokens and cost.
-- **You set the limits, not the harness.** A sandbox, approval of tool calls, spend caps and command hooks are all
-  there, each set the way you want it.
-- **Any model, your machines.** OpenAI, Anthropic, Amazon Bedrock, Google Vertex AI, Azure OpenAI, OpenRouter, a local
-  model through Ollama, or your ChatGPT plan. Sessions are plain folders on your disk, and a project can live on
-  another computer over SSH, where its chats keep running when your laptop disconnects.
-- **Extend anything.** Add tools with MCP servers or plugin folders, install plugins made for Claude Code, Codex and
-  OpenCode, or write your own in Rust.
+## Projects and workbenches
 
-## Who it's for
+Besides bots, each project picks a **workbench** with its own panels beside the chat:
 
-- **Engineers** who want an agent working in their repositories and on their own servers.
-- **Researchers** who find, read and write papers and run experiments.
-- **Security testers** on authorised engagements, who need the agent kept inside the agreed scope.
-- **Builders** who would rather extend a harness than write one from scratch.
+- **Dev:** the agent works in your repository; review its changes side by side and comment on lines.
+- **Research:** search and read papers, track experiments, and write LaTeX papers.
+- **Security:** set the targets and rules of engagement, record findings and write reports. Calls aimed outside the
+  scope are stopped.
 
-## What you can do
+Every chat can hand work to threads, run on a schedule, share a Chrome tab with you, keep artifacts and undo any
+message with its file changes.
 
-Each project picks a **workbench**, a setup for one kind of work with its own panels beside the chat:
+Run it as the **desktop app** (Linux, macOS, Windows), the same app in your **browser** with `leeway serve`, the
+**terminal** with `leeway` (or `leeway -p` for scripts), or inside your **editor** through the Agent Client Protocol.
 
-- **Dev:** the agent works in your repository; you review its changes side by side and comment on lines.
-- **Research:** search and read papers (with alphaXiv), track experiments, and write LaTeX papers.
-- **Security:** set the targets and rules of engagement, record findings, write reports, and look up known
-  vulnerabilities. Tool calls aimed outside the scope are stopped.
-
-In every project:
-
-- **Threads and subagents:** hand work to background sessions that report back while you keep talking.
-- **Bots:** a project with one ongoing job, its own memory and routines, on this computer or a server.
-- **Schedules:** sessions that run on their own, every morning or every hour.
-- **Browser:** the agent and you share a Chrome tab, live in the side panel.
-- **Artifacts:** screenshots, reports and pages the agent made, kept with the chat.
-- **Undo:** take back any message and the file changes that came after it.
-
-Run it the way you like: the **desktop app** (Linux, macOS, Windows), the same app in your **browser** with
-`leeway serve`, the **terminal** with `leeway` (or headless with `leeway -p` for scripts), or inside your **editor**
-through the Agent Client Protocol.
-
-## Where it stands
-
-Leeway is early and changing quickly. Linux is where it is tested most; macOS and Windows build, and some parts, such
-as the macOS sandbox, have had less use there.
+## Get it
 
 Installers for Linux, macOS and Windows, and the `leeway` program on its own, are on the
 [Releases](https://github.com/asifmd1806/leeway/releases) page. The Mac build isn't notarized, so open it once as
-[First launch](docs/desktop.md#first-launch) shows. To build from source instead, see
-[Getting started](docs/getting-started.md) for the `leeway` program and [Build and run](docs/desktop.md#build-and-run)
-for the desktop app.
-
-Next up:
-
-- The file tree, editor and change review for projects on SSH hosts.
-- A catalogue to install workbenches from, and more views for workbenches to use.
-- More vulnerability sources for the Security workbench.
+[First launch](docs/desktop.md#first-launch) shows. To build from source, see [Getting started](docs/getting-started.md)
+for the `leeway` program and [Build and run](docs/desktop.md#build-and-run) for the desktop app.
 
 ## Learn more
 
+- [Bots](docs/bots.md): working together, tasks, routines, memory and talking to a bot.
 - [Documentation](docs/README.md): every page, for people using Leeway and for people building on it.
-- [Getting started](docs/getting-started.md), [Desktop and web apps](docs/desktop.md), [Workbenches](docs/workbenches.md),
-  [Providers](docs/providers.md).
+- [Getting started](docs/getting-started.md), [Desktop and web apps](docs/desktop.md),
+  [Workbenches](docs/workbenches.md), [Providers](docs/providers.md).
 - [Architecture](docs/architecture.md): how it's designed, and the crates in this repository.
 - [Security](docs/security.md): what Leeway does and does not protect against. Run it in a container or VM when the
   task or the repository is not trusted.

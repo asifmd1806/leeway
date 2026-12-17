@@ -10,11 +10,13 @@
 //   stay in the message. In the main chat, the replies that come while it is on are said out loud, a sentence at a
 //   time as they stream, and stopping it stops them. Talking over a reply stops it too: the speaker's sound is taken
 //   out of what the microphone hears, so what you say is heard as the next turn.
+// While either one is on, it is the only voice button in the box, shown as Stop, and the box hides its Send and Stop
+// until it is pressed (`onLive`); the words heard stay in the message, ready to send.
 // Only one of the two listens at a time, and only one listener has the microphone in the whole app: a press here
 // takes it from the voice panel or another message box, and when one of them takes it, this one lets go (the words
 // already in the message stay).
 
-import { AudioLines, LoaderCircle, Mic as MicIcon } from "lucide-react";
+import { AudioLines, LoaderCircle, Mic as MicIcon, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
@@ -113,6 +115,7 @@ export function Mic({
   busy,
   off,
   speak,
+  onLive,
 }: {
   draft: string;
   put: (text: string) => void;
@@ -121,11 +124,20 @@ export function Mic({
   busy: boolean;
   off: boolean;
   speak?: boolean;
+  /** Told when listening starts and once it has stopped. */
+  onLive?: (on: boolean) => void;
 }) {
   const ready = useVoiceReady();
   const [mode, setMode] = useState<Mode | null>(null);
   const [state, setState] = useState<State>("idle");
   useSpokenReplies(!!speak && mode === "talk");
+  const live = mode !== null;
+  const onLiveRef = useRef(onLive);
+  onLiveRef.current = onLive;
+  useEffect(() => {
+    onLiveRef.current?.(live);
+  }, [live]);
+  useEffect(() => () => onLiveRef.current?.(false), []);
   // What the message held when listening began (sent with the first turn), turns heard but not yet sent, how many
   // turns have been taken in, and the message waiting to be sent once the box shows it.
   const base = useRef("");
@@ -242,6 +254,7 @@ export function Mic({
   if (!ready) return null;
   const button = (want: Mode) => {
     const on = mode === want;
+    if (mode !== null && !on) return null;
     const label = !on
       ? want === "talk"
         ? "Talk"
@@ -262,11 +275,17 @@ export function Mic({
           variant={on ? "outline" : "ghost"}
           aria-label={label}
           aria-pressed={on}
-          disabled={off || (mode !== null && !on) || (on && state === "stopping")}
+          disabled={off || (on && state === "stopping")}
           onClick={() => void press(want)}
           className={cn(!on && "text-text-2", on && state === "listening" && "mic-live")}
         >
-          {on && (state === "loading" || state === "stopping") ? <LoaderCircle className="animate-spin" /> : <Icon />}
+          {on && (state === "loading" || state === "stopping") ? (
+            <LoaderCircle className="animate-spin" />
+          ) : on ? (
+            <Square className="!size-3.5 fill-current" />
+          ) : (
+            <Icon />
+          )}
         </Button>
       </Tip>
     );

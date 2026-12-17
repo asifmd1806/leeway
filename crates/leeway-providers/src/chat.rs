@@ -6,6 +6,8 @@ use crate::sse::{self, Flow};
 use leeway_core::provider::{Delta, Provider, ProviderError, Request, Response, StreamSink, Usage};
 use leeway_core::Config;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 pub const NAME: &str = "openai-chat";
 pub const DEFAULT_BASE: &str = "https://api.openai.com/v1";
@@ -14,6 +16,8 @@ pub struct Chat {
     base: String,
     key_env: String,
     headers: std::collections::BTreeMap<String, String>,
+    /// The same address through the Responses API, for models that take reasoning effort with tools only there.
+    responses: crate::responses::Responses,
 }
 
 impl Chat {
@@ -22,8 +26,68 @@ impl Chat {
             base: http::base_url(c.api_base.as_ref(), DEFAULT_BASE),
             key_env: c.api_key_env.clone().unwrap_or_else(|| "OPENAI_API_KEY".into()),
             headers: c.headers.clone(),
+            responses: crate::responses::Responses::new(c),
         }
     }
+
+    fn auth(&self) -> Vec<(&'static str, String)> {
+        http::api_key(&self.key_env).map(|k| ("Authorization", format!("Bearer {k}"))).into_iter().collect()
+    }
+
+    fn key(&self, req: &Request<'_>) -> (String, String) {
+        (self.base.clone(), req.config.model.clone())
+    }
+}
+
+/// Where a call goes once the API has turned down `reasoning_effort` next to function tools on Chat Completions, as
+/// OpenAI's newer models do (HTTP 400: "use /v1/responses or set reasoning_effort to 'none'").
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Route {
+    /// The Responses API at the same address, which keeps the effort.
+    Responses,
+    /// Chat Completions with `reasoning_effort` set to `none`, where the address has no Responses API.
+    NoEffort,
+}
+
+/// The route found for each address and model, kept for the life of the process so only the first call is refused.
+static ROUTES: Mutex<BTreeMap<(String, String), Route>> = Mutex::new(BTreeMap::new());
+
+fn remembered(key: &(String, String)) -> Option<Route> {
+    ROUTES.lock().ok().and_then(|m| m.get(key).copied())
+}
+
+fn remember(key: (String, String), route: Route) {
+    if let Ok(mut m) = ROUTES.lock() {
+        m.insert(key, route);
+    }
+}
+
+/// Whether a request sends both function tools and `reasoning_effort`, the pair some APIs refuse.
+pub fn sends_effort_with_tools(req: &Request<'_>, body: &Value) -> bool {
+    !req.tools.is_empty() && body.get("reasoning_effort").and_then(Value::as_str).is_some_and(|e| e != "none")
+}
+
+/// Whether an error is the API refusing `reasoning_effort` together with function tools. Gateways pass OpenAI's
+/// message on inside their own, so the text is matched wherever it sits in the body.
+pub fn refuses_effort_with_tools(e: &ProviderError) -> bool {
+    let text = match e {
+        ProviderError::Http { status: 400, body, .. } => body,
+        ProviderError::Other(m) => m,
+        _ => return false,
+    }
+    .to_lowercase();
+    text.contains("reasoning_effort") && text.contains("tools")
+}
+
+/// Turn reasoning off in a Chat Completions body, the setting those APIs accept with tools.
+pub fn without_effort(body: &mut Value) {
+    body["reasoning_effort"] = json!("none");
+}
+
+/// Whether a failed call through the Responses API means the address doesn't offer it (as opposed to a failure
+/// that would hit Chat Completions too, like a rate limit or a dropped connection).
+fn no_responses_api(e: &ProviderError) -> bool {
+    !e.retryable() && !matches!(e, ProviderError::Cancelled)
 }
 
 fn user_content(content: &[Part]) -> Value {
@@ -284,27 +348,81 @@ impl Provider for Chat {
 
     fn complete(&self, req: &Request<'_>) -> Result<Response, ProviderError> {
         let extra = http::extra_headers(&self.headers);
-        let mut headers = vec![];
-        if let Some(k) = http::api_key(&self.key_env) {
-            headers.push(("Authorization", format!("Bearer {k}")));
-        }
-        let headers = http::with_extra(headers, &extra);
+        let headers = http::with_extra(self.auth(), &extra);
         let url = format!("{}/chat/completions", self.base);
-        let v = http::post_json(&url, &headers, &request_body(req), req.config.request_timeout_s)?;
-        parse_response(&v)
+        let timeout = req.config.request_timeout_s;
+        let post = |body: &Value| http::post_json(&url, &headers, body, timeout).and_then(|v| parse_response(&v));
+        let mut body = request_body(req);
+        if !sends_effort_with_tools(req, &body) {
+            return post(&body);
+        }
+        let key = self.key(req);
+        match remembered(&key) {
+            Some(Route::Responses) => return self.responses.complete(req),
+            Some(Route::NoEffort) => {
+                without_effort(&mut body);
+                return post(&body);
+            }
+            None => {}
+        }
+        match post(&body) {
+            Err(e) if refuses_effort_with_tools(&e) => match self.responses.complete(req) {
+                Ok(r) => {
+                    remember(key, Route::Responses);
+                    Ok(r)
+                }
+                Err(r) if no_responses_api(&r) => {
+                    without_effort(&mut body);
+                    let out = post(&body);
+                    if out.is_ok() {
+                        remember(key, Route::NoEffort);
+                    }
+                    out
+                }
+                Err(r) => Err(r),
+            },
+            out => out,
+        }
     }
 
     fn stream(&self, req: &Request<'_>, sink: &mut StreamSink<'_>) -> Result<Response, ProviderError> {
         let extra = http::extra_headers(&self.headers);
-        let mut headers = vec![];
-        if let Some(k) = http::api_key(&self.key_env) {
-            headers.push(("Authorization", format!("Bearer {k}")));
-        }
-        let headers = http::with_extra(headers, &extra);
+        let headers = http::with_extra(self.auth(), &extra);
+        let url = format!("{}/chat/completions", self.base);
+        let timeout = req.config.request_timeout_s;
         let mut body = request_body(req);
         body["stream"] = json!(true);
         body["stream_options"] = json!({"include_usage": true});
-        read_stream(&format!("{}/chat/completions", self.base), &headers, &body, req.config.request_timeout_s, sink)
+        if !sends_effort_with_tools(req, &body) {
+            return read_stream(&url, &headers, &body, timeout, sink);
+        }
+        let key = self.key(req);
+        match remembered(&key) {
+            Some(Route::Responses) => return self.responses.stream(req, sink),
+            Some(Route::NoEffort) => {
+                without_effort(&mut body);
+                return read_stream(&url, &headers, &body, timeout, sink);
+            }
+            None => {}
+        }
+        match read_stream(&url, &headers, &body, timeout, sink) {
+            Err(e) if refuses_effort_with_tools(&e) => match self.responses.stream(req, sink) {
+                Ok(r) => {
+                    remember(key, Route::Responses);
+                    Ok(r)
+                }
+                Err(r) if no_responses_api(&r) => {
+                    without_effort(&mut body);
+                    let out = read_stream(&url, &headers, &body, timeout, sink);
+                    if out.is_ok() {
+                        remember(key, Route::NoEffort);
+                    }
+                    out
+                }
+                Err(r) => Err(r),
+            },
+            out => out,
+        }
     }
 }
 
@@ -364,6 +482,38 @@ mod tests {
         assert_eq!(r.items.len(), 1);
         assert_eq!(r.usage.cached_tokens, 10);
         assert!(r.incomplete.is_none());
+    }
+
+    #[test]
+    fn knows_the_refusal_of_effort_with_tools() {
+        let gateway = "error, status code: 400, status: , message: process error: Function tools with reasoning_effort are \
+            not supported for gpt-6.1-sol in /v1/chat/completions. To use function tools, use /v1/responses or set \
+            reasoning_effort to 'none'.";
+        assert!(refuses_effort_with_tools(&ProviderError::Http { status: 400, body: gateway.into(), retry_after: None }));
+        assert!(refuses_effort_with_tools(&ProviderError::Other(format!("the API reported an error during the stream: {gateway}"))));
+        assert!(!refuses_effort_with_tools(&ProviderError::Http { status: 500, body: gateway.into(), retry_after: None }));
+        assert!(!refuses_effort_with_tools(&ProviderError::Http { status: 400, body: "context too long".into(), retry_after: None }));
+    }
+
+    #[test]
+    fn only_tools_with_an_effort_are_at_risk() {
+        let items = vec![Item::user_text("hi")];
+        let tools = vec![leeway_core::tool::ToolSpec { name: "bash".into(), description: "d".into(), parameters: json!({}) }];
+        let at_risk = |effort: Option<&str>, tools: &[leeway_core::tool::ToolSpec], base: &str| {
+            let cfg = Config { reasoning_effort: effort.map(str::to_string), api_base: Some(base.into()), ..Config::default() };
+            let req = Request { system: "sys", items: &items, tools, config: &cfg, session_id: "s" };
+            sends_effort_with_tools(&req, &request_body(&req))
+        };
+        let openai = "https://api.openai.com/v1";
+        assert!(at_risk(Some("high"), &tools, openai));
+        assert!(!at_risk(Some("high"), &[], openai));
+        assert!(!at_risk(None, &tools, openai));
+        assert!(!at_risk(Some("none"), &tools, openai));
+        // OpenRouter takes its own `reasoning` object with tools.
+        assert!(!at_risk(Some("high"), &tools, "https://openrouter.ai/api/v1"));
+        let mut b = json!({"reasoning_effort": "high"});
+        without_effort(&mut b);
+        assert_eq!(b["reasoning_effort"], "none");
     }
 
     #[test]

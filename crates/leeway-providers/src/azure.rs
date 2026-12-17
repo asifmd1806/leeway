@@ -70,8 +70,17 @@ impl Provider for Azure {
         let url = self.url()?;
         let timeout = req.config.request_timeout_s;
         if self.chat {
-            let body = chat::request_body(req);
-            chat::parse_response(&self.call(|h| http::post_json(&url, h, &body, timeout))?)
+            let mut body = chat::request_body(req);
+            let post = |body: &serde_json::Value| self.call(|h| http::post_json(&url, h, body, timeout)).and_then(|v| chat::parse_response(&v));
+            match post(&body) {
+                // Newer OpenAI models take reasoning effort with tools only on the Responses API, which is this
+                // provider's default; on Chat Completions they ask for effort `none`.
+                Err(e) if chat::sends_effort_with_tools(req, &body) && chat::refuses_effort_with_tools(&e) => {
+                    chat::without_effort(&mut body);
+                    post(&body)
+                }
+                out => out,
+            }
         } else {
             let body = responses::request_body(req);
             responses::parse_response(&self.call(|h| http::post_json(&url, h, &body, timeout))?)
@@ -85,7 +94,13 @@ impl Provider for Azure {
             let mut body = chat::request_body(req);
             body["stream"] = json!(true);
             body["stream_options"] = json!({"include_usage": true});
-            self.call(|h| chat::read_stream(&url, h, &body, timeout, sink))
+            match self.call(|h| chat::read_stream(&url, h, &body, timeout, sink)) {
+                Err(e) if chat::sends_effort_with_tools(req, &body) && chat::refuses_effort_with_tools(&e) => {
+                    chat::without_effort(&mut body);
+                    self.call(|h| chat::read_stream(&url, h, &body, timeout, sink))
+                }
+                out => out,
+            }
         } else {
             let mut body = responses::request_body(req);
             body["stream"] = json!(true);

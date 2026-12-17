@@ -252,11 +252,17 @@ the price, unless `pricing_per_token` is set.
 
 | Key | Applies to | What it does |
 |-----|------------|--------------|
-| `reasoning_effort` (`--effort`) | `openai-responses` | Sent as the request's reasoning effort: `low`, `medium` or `high`. |
+| `reasoning_effort` (`--effort`) | models that reason | Sent as the request's reasoning effort, fitted to the levels the model takes (`low`, `medium`, `high` and so on). |
 | `max_output_tokens` | all but `chatgpt` | Cap on output tokens per call. `anthropic` uses 32,000 when it is unset. |
 | `stream` | all | Default `true`. Show the reply as it arrives. Providers that can't stream answer in one piece. |
 | `keep_reasoning` | providers that return reasoning (`openai-responses`, `anthropic`) | Default `true`. Keep the model's opaque reasoning items in the transcript and send them back on the next call. |
 | `request_extra` | all | Fields merged into every request body, for anything a provider doesn't expose, e.g. `{"temperature": 0.2}`. |
+
+Some models take reasoning effort together with tools only on the Responses API, and refuse the pair on Chat
+Completions. When an `openai-chat` provider gets that refusal, it sends the call to the Responses API at the same
+address, keeping the effort; if the address has no Responses API, it calls Chat Completions again with effort
+`none`. The choice is kept for that address and model until Leeway restarts. `azure-openai` with `"api": "chat"`
+retries with effort `none`.
 
 Reasoning a provider returns is kept in the transcript tagged with that provider's name. If you switch provider on
 a resumed session, the other provider's reasoning items are skipped.

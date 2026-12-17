@@ -927,15 +927,34 @@ export async function deleteOpenSession() {
   const text =
     "The chat, its transcript and its undo history are deleted from this computer for good. Files the agent changed in the working folder stay as they are.";
   if (!(await ask(`Delete “${title}”?`, text, "Delete"))) return;
-  await call("delete_session", { id: s.sessionId });
-  dropDraft(s.sessionId);
-  const project = s.projectId;
-  set({ sessionId: null });
+  const id = s.sessionId;
+  const bot = botOf(id, s.projectId);
+  await call("delete_session", { id });
+  dropDraft(id);
+  closeDeleted();
   toast(`Deleted “${title}”.`);
-  // Carry on in a new chat in the same place, as after closing a tab.
-  if (project && byId(project) && byId(project)?.kind !== "bot") await newChatIn(project);
+  await afterDelete([id]);
+  // Carry on in a new chat in the same place, as after closing a tab. A bot has one chat: it starts a new one.
+  const project = s.projectId;
+  if (bot) await openBot(bot);
+  else if (project && byId(project)) await newChatIn(project);
   else if (get().workdirInput.trim()) await newSession();
-  else void refreshSessions();
+}
+
+// The bot whose one chat `session` is, if it is one.
+function botOf(session: string, project: string | null): string | null {
+  const bot = get().bots.find((b) => b.chat === session)?.id;
+  return bot ?? (project && byId(project)?.kind === "bot" ? project : null);
+}
+
+// Chats were deleted: the lists are read again, and what still pointed at them lets go (a bot's chat, a chat open in
+// the side panel).
+async function afterDelete(ids: string[]) {
+  if (!ids.length) return;
+  void refreshSessions();
+  if (get().bots.some((b) => !!b.chat && ids.includes(b.chat))) await refreshProjects();
+  void refreshNotifications();
+  await (await import("./workbench")).forgetChats(ids);
 }
 
 export async function archiveRow(r: SessionRow) {
@@ -1312,7 +1331,7 @@ export async function deleteRow(r: SessionRow) {
   dropDraft(r.id);
   if (r.id === get().sessionId) closeDeleted();
   toast(`Deleted “${title}”.`);
-  void refreshSessions();
+  await afterDelete([r.id]);
 }
 
 export async function archiveChats(ids: string[], archived: boolean) {
@@ -1334,7 +1353,7 @@ export async function deleteChats(ids: string[]): Promise<string[]> {
   if (out.deleted.includes(get().sessionId || "")) closeDeleted();
   if (out.failed.length) toast(`Deleted ${out.deleted.length}; ${out.failed.length} couldn't be: ${out.failed[0][1]}`, 6000);
   else toast(`Deleted ${plural(out.deleted.length, "chat", "chats")}.`);
-  void refreshSessions();
+  await afterDelete(out.deleted);
   return out.deleted;
 }
 

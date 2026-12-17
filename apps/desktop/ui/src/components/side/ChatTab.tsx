@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { asPerm } from "@/lib/permissions";
 import type { ForkParent, HistoryEntry, ModelChoice, Plan } from "@/lib/types";
 import { call, historyItems, resume, useApp, type Item } from "@/store/app";
+import { invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { useChatTitles } from "@/store/workbench";
 
@@ -54,7 +55,8 @@ export function ChatTab({ id }: { id: string }) {
     let live = true;
     const read = () => {
       const n = ++started.current;
-      return call<SessionView>("read_session", { id })
+      // Read every few seconds: a failure shows in the tab, not as a toast each time.
+      return invoke<SessionView>("read_session", { id })
         .then((v) => {
           if (!live) return;
           setView(v);

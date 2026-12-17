@@ -423,6 +423,14 @@ impl Store {
         }
     }
 
+    /// Drop every item of session `id`, which was deleted: there's nothing left to open, and one still waiting
+    /// to go out would bring the person to a chat that is gone.
+    pub fn forget_session(&mut self, id: &str) -> bool {
+        let before = self.items.len();
+        self.items.retain(|i| i.session != id);
+        self.items.len() != before
+    }
+
     pub fn unread(&self) -> usize {
         self.items.iter().filter(|i| !i.read).count()
     }

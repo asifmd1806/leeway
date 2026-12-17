@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import type { Plan, SessionThreads, ThreadInfo } from "@/lib/types";
 import { call, resume } from "@/store/app";
+import { invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { swapChatTab } from "@/store/workbench";
 
@@ -23,8 +24,9 @@ function useTasks(chat: string): { tasks: ThreadInfo[]; again: () => void } {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
+    // Read every few seconds: a chat that is gone (deleted) is no news to toast each time.
     const read = () =>
-      call<SessionThreads>("session_threads", { id: chat })
+      invoke<SessionThreads>("session_threads", { id: chat })
         .then((r) => live && setTasks([...r.threads].sort((a, b) => b.started - a.started)))
         .catch(() => {});
     void read();

@@ -63,7 +63,8 @@ pub struct Config {
     pub request_max_retries: u32,
     /// Seconds before an HTTP request to the model times out.
     pub request_timeout_s: u64,
-    /// Command hooks: `{"pre_tool": [...], "post_tool": [...], "post_turn": [...], "on_session_start": [...]}`.
+    /// Command hooks: `{"pre_tool": [...], "post_tool": [...], "post_turn": [...], "on_session_start": [...]}`, and
+    /// beside them hooks under Claude Code's event names, which the market crate runs (`hooks::config_hooks`).
     pub hooks: Option<Value>,
     /// Compiled-in plugins to enable, by name.
     pub plugins: Vec<String>,

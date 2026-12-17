@@ -146,6 +146,9 @@ Events add their own keys too: `source` on `SessionStart`, `prompt` on `UserProm
 `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set, and with those filled in in its
 command. `async` hooks are waited for.
 
+You don't need a plugin to run hooks like these: put them under `hooks` in `config.json`, beside Leeway's own keys,
+and they get the same JSON (see [Configuration](configuration.md#hooks-in-claude-codes-format)).
+
 ## MCP servers
 
 A plugin's MCP servers join `mcp_servers` for new sessions; a server of the same name in your `config.json`, or in a

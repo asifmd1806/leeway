@@ -108,10 +108,14 @@ runs every check except macOS.
 
 **When it runs**
 
-Only by hand, from the repository's Actions tab ("Run workflow"); pushes don't start it. Run on `main`, it builds and
-releases; run on another branch, it only builds, and the installers are attached to the run as artifacts.
+- On every push to `main`, so each merged pull request is released. A push that changes only docs, the README,
+  `LICENSE`, `NOTICE`, `.gitignore`, the pull request template or `scripts/` isn't released; the list is
+  `on.push.paths-ignore` in the workflow. To merge without a release, put `[skip ci]` in the merge commit's message.
+- By hand, from the repository's Actions tab ("Run workflow"). Run on `main`, it builds and releases; run on another
+  branch, it only builds, and the installers are attached to the run as artifacts.
 
-If you start several runs on one branch while one is going, the newest runs next and the ones in between are skipped.
+One run goes at a time on a branch. A merge that lands while a run is going waits for it; if several merges wait, only
+the newest runs and the ones in between are skipped, so its release holds all of them.
 
 **What it does**
 

@@ -166,6 +166,10 @@ for a routine that is for a while only, when it ends.
   Runs follow the bot's permission setting (see Settings). Missed times are skipped, and so are times while the bot
   is paused.
 - **Ending:** a routine with an end stops running after it and shows an "ended" tag. Edit it to run it again.
+- **Removing:** **Delete** on the routine's page, or ask the bot in its chat ("stop the nightly check"). The bot
+  removes it with the `remove_routine` tool, by its name; Leeway asks you to confirm first, unless the bot's
+  permission setting is **Always allow**. It removes only its own routines, and its past runs stay in the chat. A bot
+  on an SSH host can't remove its routines from there: delete them on this computer.
 - **Failures:** after 3 failed runs in a row the routine pauses, and the bot tells you in its chat.
 - **Scheduled view:** in the bot's Tasks tab, each routine with how often it repeats and when it runs next. A row opens
   the routine's page, with its runs, **Run now**, **Edit**, **Pause** and **Delete**.

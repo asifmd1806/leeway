@@ -1,9 +1,14 @@
-//! The tool a bot's chat suggests a routine with (see [`crate::schedules`]): `suggest_routine`. The bot doesn't add
-//! routines itself. The call is checked (a name, instructions and a cadence that parses) and the window draws it in
-//! the chat as a Suggested routine card with Add and Dismiss; Add makes the routine, Dismiss is kept in the bot's
-//! `bot.json` so the card stays dismissed.
+//! The tools a bot's chat has for its routines (see [`crate::schedules`]).
+//!
+//! `suggest_routine`: the bot doesn't add routines itself. The call is checked (a name, instructions and a cadence
+//! that parses) and the window draws it in the chat as a Suggested routine card with Add and Dismiss; Add makes the
+//! routine, Dismiss is kept in the bot's `bot.json` so the card stays dismissed.
+//!
+//! `remove_routine`: removes one of the bot's routines by its name, as deleting it on the Scheduled page does. Its
+//! past runs stay in the chat. It can't be undone, so the person is asked first in every permission mode but
+//! Approve all (see [`Tool::asks_first`]).
 
-use crate::schedules::{self, Recurrence, Schedules};
+use crate::schedules::{self, Recurrence, Schedule, Schedules};
 use leeway_core::item::Item;
 use leeway_core::session::Session;
 use leeway_core::tool::{Tool, ToolContext, ToolSpec};
@@ -11,10 +16,18 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 pub const SUGGEST: &str = "suggest_routine";
+pub const REMOVE: &str = "remove_routine";
 
-/// The tool, for a bot's chat (not its threads): a session whose config names a bot persona and may start threads.
-pub fn tool_for(config: &leeway_core::Config) -> Option<Arc<dyn Tool>> {
-    (config.bot.is_some() && config.threads).then(|| config.project.clone()).flatten().map(|bot| Arc::new(Suggest { bot }) as Arc<dyn Tool>)
+/// Tells the window the routines changed, so the Scheduled page and the bot's Routines follow.
+pub type Changed = Arc<dyn Fn() + Send + Sync>;
+
+/// The tools, for a bot's chat (not its threads): a session whose config names a bot persona and may start threads.
+pub fn tools_for(config: &leeway_core::Config, changed: Changed) -> Vec<Arc<dyn Tool>> {
+    let Some(bot) = (config.bot.is_some() && config.threads).then(|| config.project.clone()).flatten() else { return vec![] };
+    vec![
+        Arc::new(Suggest { bot: bot.clone() }),
+        Arc::new(Remove { bot, path: schedules::default_path(), changed }),
+    ]
 }
 
 struct Suggest {
@@ -134,3 +147,103 @@ impl Tool for Suggest {
         Ok(format!("{SHOWN}, \"{name}\", {}{until}. It runs once they press Add.", when.describe()))
     }
 }
+
+/// Removes one of the bot's routines.
+struct Remove {
+    /// The bot's project id.
+    bot: String,
+    /// The schedules file.
+    path: std::path::PathBuf,
+    changed: Changed,
+}
+
+impl Remove {
+    fn name(args: &Value) -> String {
+        args.get("name").and_then(Value::as_str).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The bot's routine named `name` (ignoring case), or why there is none: the names it has.
+    fn find(&self, all: &Schedules, name: &str) -> Result<Schedule, String> {
+        let mine: Vec<&Schedule> = all.schedules.iter().filter(|s| s.bot.as_deref() == Some(self.bot.as_str())).collect();
+        if let Some(s) = mine.iter().find(|s| s.name.eq_ignore_ascii_case(name)) {
+            return Ok((*s).clone());
+        }
+        let names: Vec<String> = mine.iter().map(|s| format!("{:?}", s.name)).collect();
+        Err(match names.len() {
+            0 => "you have no routines".to_string(),
+            _ => format!("you have no routine named {name:?}; yours are {}", names.join(", ")),
+        })
+    }
+
+    /// Whether the bot is an SSH host's copy (see [`leeway_core::bot::Bot::roster`]).
+    fn host_copy(&self) -> bool {
+        leeway_core::project::Projects::load(&leeway_core::project::default_path())
+            .ok()
+            .and_then(|store| store.get(&self.bot).cloned())
+            .and_then(|p| leeway_core::bot::Bot::load(&p).ok())
+            .is_some_and(|b| b.roster.is_some())
+    }
+
+    /// The routine this call names, while it's there.
+    fn target(&self, args: &Value) -> Option<Schedule> {
+        let all = Schedules::load(&self.path).ok()?;
+        self.find(&all, &Self::name(args)).ok()
+    }
+}
+
+impl Tool for Remove {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: REMOVE.into(),
+            description: "Remove one of your routines, by its name, when the person wants it gone. It stops running \
+                for good; its past runs stay in this chat. The app asks the person to confirm before it's removed. To \
+                stop it for a while instead, say they can pause it under your Scheduled."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "The routine's name, as the person sees it under your Scheduled."}
+                },
+                "required": ["name"]
+            }),
+        }
+    }
+
+    /// A name that isn't one of the bot's routines changes nothing: the call only says which names there are.
+    fn reads_only(&self, args: &Value) -> bool {
+        self.target(args).is_none()
+    }
+
+    /// Removing can't be undone, so the person confirms it whatever the Auto mode's check would say.
+    fn asks_first(&self, args: &Value, _workdir: &std::path::Path) -> Option<String> {
+        let s = self.target(args)?;
+        Some(format!("Removes the routine \"{}\" ({}). It won't run again.", s.name, s.when.describe()))
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        if Session::open(ctx.session_dir).and_then(|s| s.load_meta()).is_ok_and(|m| m.thread_of.is_some()) {
+            return Err("only the bot's chat removes routines; say in your report which one should go".into());
+        }
+        let name = Self::name(args);
+        if name.is_empty() {
+            return Err("give the name of the routine to remove".into());
+        }
+        let gone = Schedules::update(&self.path, |all| {
+            let id = self.find(all, &name).map_err(anyhow::Error::msg)?.id;
+            all.remove(&id)
+        });
+        let gone = match gone {
+            Ok(g) => g,
+            // A bot on an SSH host keeps its routines on the person's computer, not here.
+            Err(_) if self.host_copy() => {
+                return Err("your routines are kept on the person's computer, so they can't be removed from here; the \
+                            person can delete it under your Scheduled"
+                    .into())
+            }
+            Err(e) => return Err(format!("{e:#}")),
+        };
+        (self.changed)();
+        Ok(format!("Removed the routine \"{}\". It won't run again; its past runs stay in this chat.", gone.name))
+    }
+}
+

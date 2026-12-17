@@ -1180,8 +1180,20 @@ export async function openBot(id: string) {
   (await import("./workbench")).showBotTab();
 }
 
+// Make bot `id` the primary one: the bot the shortcut and the menu bar talk to. The others stop being it.
+export async function setPrimaryBot(id: string) {
+  try {
+    await call("update_bot", { id, primary: true });
+  } finally {
+    await refreshProjects();
+  }
+}
+
+// When the primary bot goes, the first of the others made becomes it; the question says which.
 export async function removeBot(b: Bot) {
-  if (!(await ask(`Remove ${b.name}?`, "The bot and its routines leave the list. Its home folder, memory and chats stay on this computer.", "Remove"))) return;
+  const next = b.primary ? get().bots.find((o) => o.id !== b.id) : undefined;
+  const text = `The bot and its routines leave the list. Its home folder, memory and chats stay on this computer.${next ? ` ${next.name} becomes the primary bot.` : ""}`;
+  if (!(await ask(`Remove ${b.name}?`, text, "Remove"))) return;
   await call("remove_bot", { id: b.id });
   const page = get().page;
   if ((page?.kind === "bot" || page?.kind === "botTasks") && page.id === b.id) set({ page: { kind: "bots" } });

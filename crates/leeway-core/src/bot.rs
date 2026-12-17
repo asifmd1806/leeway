@@ -99,7 +99,8 @@ pub struct Bot {
     /// Paused: its routines don't run (each due run is recorded as skipped).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
-    /// The primary bot: the one the person talks to for all of them. At most one bot is.
+    /// The primary bot: the one the person talks to for all of them. Once there is a bot, exactly one is (see
+    /// [`settle_primary`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
     /// The other bots, as the app that made this bot's host copy knows them; None: the bots on this computer.
@@ -342,7 +343,8 @@ pub struct BotEdit {
     /// The other bots, for a host copy (see [`Bot::roster`]).
     #[serde(default)]
     pub roster: Option<Vec<Peer>>,
-    /// Make it the primary bot (the others stop being it), or stop it being the primary bot.
+    /// Make it the primary bot (the others stop being it). The primary bot stops being it only when another is made
+    /// primary; a host copy follows its bot.
     #[serde(default)]
     pub primary: Option<bool>,
 }
@@ -367,6 +369,9 @@ pub fn edit(store: &mut Projects, id_or_name: &str, e: BotEdit) -> anyhow::Resul
         bot.roster = Some(roster);
     }
     if let Some(primary) = e.primary {
+        if bot.primary && !primary && bot.roster.is_none() {
+            anyhow::bail!("{} is the primary bot: make another bot primary instead", p.name);
+        }
         bot.primary = primary;
     }
     let model = e.model.map(|m| m.filter(|m| !m.trim().is_empty()));
@@ -430,7 +435,32 @@ pub fn create(store: &mut Projects, draft: BotDraft) -> anyhow::Result<(Project,
         let _ = store.remove(&p.id);
         return Err(e);
     }
+    // The first bot is the primary one.
+    settle_primary(store)?;
+    let bot = Bot::load(&p)?;
     Ok((p, bot))
+}
+
+/// Keep exactly one primary bot among the bots made on this computer (a host copy has a roster and follows its bot):
+/// with none, the first one made becomes it; with more than one, the first stays it. Returns its id; None with no
+/// bots.
+pub fn settle_primary(store: &Projects) -> anyhow::Result<Option<String>> {
+    let mut bots = Vec::new();
+    for p in store.projects.iter().filter(|p| p.is_bot()) {
+        // A bot whose file can't be read is left as it is.
+        let Ok(b) = Bot::load(p) else { continue };
+        if b.roster.is_none() {
+            bots.push((p, b));
+        }
+    }
+    let keep = bots.iter().position(|(_, b)| b.primary).unwrap_or(0);
+    for (i, (p, b)) in bots.iter_mut().enumerate() {
+        if b.primary != (i == keep) {
+            b.primary = i == keep;
+            b.save(p)?;
+        }
+    }
+    Ok(bots.get(keep).map(|(p, _)| p.id.clone()))
 }
 
 /// A bot by id or name; an error for a plain project.
@@ -444,11 +474,13 @@ pub fn find<'a>(store: &'a Projects, id_or_name: &str) -> anyhow::Result<&'a Pro
         .ok_or_else(|| anyhow::anyhow!("no bot {want:?}"))
 }
 
-/// Take a bot off the list and delete its `bot.json`. Its home folder, memory and chats stay.
+/// Take a bot off the list and delete its `bot.json`. Its home folder, memory and chats stay. When it was the primary
+/// bot, the first of the others made becomes it.
 pub fn remove(store: &mut Projects, id_or_name: &str) -> anyhow::Result<Project> {
     let id = find(store, id_or_name)?.id.clone();
     let p = store.remove(&id)?;
     forget(&p);
+    settle_primary(store)?;
     Ok(p)
 }
 

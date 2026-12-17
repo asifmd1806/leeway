@@ -55,10 +55,10 @@ const get = useTalk.getState;
 // The conversation running now: its listen's id, its bot's chat, how many turns are taken in. A new one ends the old.
 let run: { listen: number; chat: string; taken: number; live: boolean } | null = null;
 
-// The bot to talk to: the one asked for, else the primary one, else the only one.
+// The bot to talk to: the one asked for, else the primary one (once there is a bot, one always is).
 export function pickBot(bots: Bot[], id?: string | null): Bot | null {
   if (id) return bots.find((b) => b.id === id) ?? null;
-  return bots.find((b) => b.primary) ?? (bots.length === 1 ? bots[0] : null);
+  return bots.find((b) => b.primary) ?? bots[0] ?? null;
 }
 
 export async function talkTo(id?: string | null) {
@@ -67,7 +67,7 @@ export async function talkTo(id?: string | null) {
   try {
     const bots = await invoke<Bot[]>("list_bots");
     const bot = pickBot(bots, id);
-    if (!bot) throw id ? "That bot is gone" : "Make one of your bots the primary bot to talk to it";
+    if (!bot) throw id ? "That bot is gone" : "Make a bot to talk to";
     set({ bot });
     const chat = await invoke<string>("bot_chat", { id: bot.id });
     // The microphone is this window's panel's: a message box using it, or the other window's panel, lets go.

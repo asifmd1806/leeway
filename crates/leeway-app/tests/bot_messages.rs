@@ -91,11 +91,14 @@ fn a_bot_sends_another_bot_work_and_hears_back() {
     eventually("both greetings", || transcript(&home, &a_chat).contains("Atlas.") && transcript(&home, &s_chat).contains("Scout."));
     eventually("the greetings to end", || call("running_sessions", json!({})).unwrap().as_array().unwrap().is_empty());
 
-    // One primary bot at a time.
+    // The first bot is the primary one, and there is always exactly one.
+    assert_eq!((a["primary"].clone(), s["primary"].clone()), (json!(true), json!(false)));
     for name in ["Atlas", "Scout"] {
         call("update_bot", json!({"id": name, "permissions": "always_allow"})).unwrap();
     }
     call("update_bot", json!({"id": "Scout", "primary": true})).unwrap();
+    assert_eq!(call("get_bot", json!({"id": "Atlas"})).unwrap()["primary"], false);
+    assert!(call("update_bot", json!({"id": "Scout", "primary": false})).is_err());
     assert_eq!(call("update_bot", json!({"id": "Atlas", "primary": true})).unwrap()["primary"], true);
     assert_eq!(call("get_bot", json!({"id": "Scout"})).unwrap()["primary"], false);
 
@@ -130,4 +133,10 @@ fn a_bot_sends_another_bot_work_and_hears_back() {
     eventually("the thread to end", || call("running_sessions", json!({})).unwrap().as_array().unwrap().is_empty());
     let shown = call("resume_session", json!({"id": thread})).unwrap();
     assert_eq!(shown["history"][0], json!({"kind": "from_parent", "text": "Find what our competitors charge.", "from": "Atlas"}));
+
+    // Removing the primary bot makes another one it; with no bots, none is.
+    call("remove_bot", json!({"id": "Atlas"})).unwrap();
+    assert_eq!(call("get_bot", json!({"id": "Scout"})).unwrap()["primary"], true);
+    call("remove_bot", json!({"id": "Scout"})).unwrap();
+    assert_eq!(call("list_bots", json!({})).unwrap(), json!([]));
 }

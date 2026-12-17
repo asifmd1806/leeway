@@ -1354,6 +1354,12 @@ impl Backend {
         let p = self.with_projects(|s| s.remove(id))?;
         if p.is_bot() {
             bot::forget(&p);
+            // When it was the primary bot, the first of the others made becomes it.
+            if let Ok(store) = Projects::load(&project::default_path()) {
+                if let Err(e) = bot::settle_primary(&store) {
+                    tracing::warn!("settling the primary bot: {e:#}");
+                }
+            }
             // Its routines go with it.
             if Schedules::update(&sched::default_path(), |all| Ok(all.remove_bot(&p.id))).unwrap_or(0) > 0 {
                 (self.sink)(json!({"kind": "schedules"}));
@@ -1384,9 +1390,10 @@ impl Backend {
             .collect()
     }
 
-    /// Every bot, in the order they were made.
+    /// Every bot, in the order they were made. Once there is a bot, one is the primary bot.
     pub fn list_bots(&self) -> Res<Vec<BotRow>> {
         let store = Projects::load(&project::default_path()).map_err(err)?;
+        bot::settle_primary(&store).map_err(err)?;
         let bots = store.projects.iter().filter(|p| p.is_bot()).cloned().collect();
         Ok(self.bot_rows(&store, bots))
     }

@@ -102,7 +102,9 @@ With voice on (Settings > Voice models), you can talk to a bot out loud from any
   other bot; pick one to talk to it.
 
 Each turn goes to the bot's one chat, the same conversation you type in, and shows there; the bot says its answer out
-loud as well. Talking to a bot takes over the microphone from the message box.
+loud as well. Only one thing listens at a time: talking to a bot takes the microphone over from a message box or from
+the other voice panel (the window's or the one at the top of the screen), and pressing a message box's microphone
+takes it back and ends the talk.
 
 ## Tasks
 

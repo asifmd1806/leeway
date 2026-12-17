@@ -256,6 +256,7 @@ export interface VoiceStatus {
 // What the microphone has heard so far: `id` counts listens, `text` is every word heard in this one.
 export interface VoiceHeard {
   id: number;
+  owner: string; // who has the microphone: "box:…" (a message box) or "talk:<window>" (a voice panel)
   listening: boolean;
   talk: boolean;
   // Talking mode's finished turns, in order.

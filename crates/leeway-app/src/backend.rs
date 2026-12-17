@@ -4571,13 +4571,14 @@ impl Backend {
                 leeway_voice::delete(&voice_models())?;
                 out(leeway_voice::status(&voice_models(), &prefs))
             }
-            // The microphone, in the message box: start (dictation, or talking mode with `talk`), stop, and what has
-            // been heard so far.
+            // The microphone, for a message box or a window's voice panel (`owner`): start (dictation, or talking
+            // mode with `talk`), stop (listen `id`, when given), and what has been heard so far.
             "voice_listen_start" => {
                 #[cfg(feature = "voice")]
                 {
                     let talk = args.get("talk").and_then(Value::as_bool).unwrap_or(false);
-                    out(leeway_voice::listen::start(&voice_models(), &DesktopSettings::load(&home()).voice, talk)?)
+                    let owner = args.get("owner").and_then(Value::as_str).unwrap_or_default();
+                    out(leeway_voice::listen::start(&voice_models(), &DesktopSettings::load(&home()).voice, talk, owner)?)
                 }
                 #[cfg(not(feature = "voice"))]
                 {
@@ -4587,7 +4588,7 @@ impl Backend {
             "voice_listen_stop" => {
                 #[cfg(feature = "voice")]
                 {
-                    out(leeway_voice::listen::stop())
+                    out(leeway_voice::listen::stop(args.get("id").and_then(Value::as_u64)))
                 }
                 #[cfg(not(feature = "voice"))]
                 {

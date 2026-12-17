@@ -552,7 +552,10 @@ fn lost_servers_reconnect_and_report_when_they_stay_down() {
 #[test]
 fn search_tools_finds_matches_scores_them_and_names_unreachable_servers() {
     isolate();
+    // Its own server name: the other tests run at the same time and write their "fake" server to the same index.
     let mut servers = stdio_servers(json!({"tools": ["echo", "image"]}));
+    let spec = servers.remove("fake").unwrap();
+    servers.insert("finder".into(), spec);
     servers.insert("broken".into(), json!({"command": "/nonexistent/leeway-test-server"}));
     let c = leeway_mcp::connect(&servers, &std::env::temp_dir());
     assert_eq!(c.failures.len(), 1);
@@ -563,8 +566,8 @@ fn search_tools_finds_matches_scores_them_and_names_unreachable_servers() {
     let ctx = Ctx::new();
 
     let out = search.call(&json!({"query": "repeat the text"}), &ctx.get()).unwrap();
-    assert!(out.contains("\n1. fake__echo (MCP server fake), match "), "{out}");
-    assert!(!out.contains("fake__image"), "only good matches: {out}");
+    assert!(out.contains("\n1. finder__echo (MCP server finder), match "), "{out}");
+    assert!(!out.contains("finder__image"), "only good matches: {out}");
     assert!(out.contains("\"text\""), "arguments schema: {out}");
     assert!(out.contains("Couldn't reach the MCP server broken"), "{out}");
 
@@ -573,7 +576,7 @@ fn search_tools_finds_matches_scores_them_and_names_unreachable_servers() {
 
     // The index on disk has the tools of the server that started and the error of the one that didn't.
     let index = leeway_mcp::search::index::load();
-    let names: Vec<&str> = index.servers["fake"].tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    let names: Vec<&str> = index.servers["finder"].tools.iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(names, ["echo", "image"]);
     assert!(index.servers["broken"].error.is_some());
 }

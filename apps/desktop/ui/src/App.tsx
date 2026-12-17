@@ -64,18 +64,17 @@ export function App() {
                 <Pages />
               ) : (
                 <div key="chat" className="enter-fade relative flex min-h-0 min-w-0 flex-1 flex-col">
-                  {/* A chat with no messages yet has its message box a little above the middle, under a welcome. */}
-                  {empty ? (
-                    <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto pb-[12vh]">
-                      <EmptyChat />
-                      <Composer />
-                    </div>
-                  ) : (
-                    <>
-                      <Transcript />
-                      <Composer />
-                    </>
-                  )}
+                  {/* A chat with no messages yet has its message box a little above the middle, under a welcome. The
+                      box stays the same element when the first message arrives, so talking mode goes on listening. */}
+                  <div
+                    className={cn(
+                      "relative flex min-h-0 min-w-0 flex-1 flex-col",
+                      empty && "justify-center overflow-y-auto pb-[12vh]",
+                    )}
+                  >
+                    {empty ? <EmptyChat /> : <Transcript />}
+                    <Composer />
+                  </div>
                   <ActivityDrawer />
                 </div>
               )}

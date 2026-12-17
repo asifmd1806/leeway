@@ -28,7 +28,13 @@
 //! the reply plays stops the reply, and is heard like any other from its first word. The canceller needs about two
 //! seconds of the first reply to learn the room; until then nothing said over a reply counts. Starting to speak while
 //! a reply is still being made stops it too, once it has gone on long enough to be speech and not a noise. Dictation
-//! hears the microphone as silence while a reply plays instead.
+//! hears the microphone as silence while a reply plays instead. Each turn heard to its end plays a short, soft tone
+//! ([`crate::speak::chime`]), so the person knows it went.
+//!
+//! The microphone keeps listening through what the system reports along the way: a glitch (a dropped buffer while
+//! the computer is busy making a reply's sound, or the system moving to another device) is ignored, and a stream the
+//! system ends (the device's rate changed when the speaker opened, or the device went away) is opened again on the
+//! default microphone. Only a microphone that can't be opened again ends the listen, with the reason.
 //!
 //! The models load on the first [`start`] and are dropped when voice is turned off or ten minutes after the last
 //! listen. With `LEEWAY_VOICE_TEST_AUDIO` set to a file of raw 16 kHz mono f32 samples, that file is played in real
@@ -338,7 +344,7 @@ fn run(models: &Path, prefs: &Prefs, stop: &AtomicBool, id: u64, talk: bool) -> 
     let (tx, rx) = channel::<Vec<f32>>();
     // Sound played before now isn't in what the microphone will hear.
     crate::speak::played();
-    let source = Source::open(tx)?;
+    let mut source = Source::open(tx)?;
     let mut engine = match with(|s| s.engine.take()) {
         Some((e, p)) if same_models(&p, prefs) => e,
         _ => {
@@ -349,7 +355,7 @@ fn run(models: &Path, prefs: &Prefs, stop: &AtomicBool, id: u64, talk: bool) -> 
         }
     };
     let wait = talk.then(|| RATE * prefs.wait_secs.clamp(1, 3) as usize);
-    let result = hear(&mut engine, &rx, &source, stop, wait, &set);
+    let result = hear(&mut engine, &rx, &mut source, stop, wait, &set);
     drop(source);
     if prefs.enabled {
         with(|s| s.engine = Some((engine, prefs.clone())));
@@ -360,7 +366,7 @@ fn run(models: &Path, prefs: &Prefs, stop: &AtomicBool, id: u64, talk: bool) -> 
 fn hear(
     engine: &mut Engine,
     rx: &Receiver<Vec<f32>>,
-    source: &Source,
+    source: &mut Source,
     stop: &AtomicBool,
     wait: Option<usize>,
     set: &dyn Fn(&dyn Fn(&mut Listen)),
@@ -388,6 +394,9 @@ fn hear(
     // While a reply is said: how long the person has been heard over it, sure and maybe.
     let mut over = 0usize;
     let mut maybe = 0usize;
+    // When the microphone was last opened again, and why it stopped for good.
+    let mut reopened: VecDeque<Instant> = VecDeque::new();
+    let mut failed: Option<String> = None;
 
     // An utterance with too little speech in it is a noise, and isn't written down.
     let finish = |engine: &mut Engine, utterance: &mut Vec<f32>, voiced: usize| -> Result<(), String> {
@@ -517,6 +526,7 @@ fn hear(
                 let tail = quiet_samples.saturating_sub(RATE / 4).min(recording.len());
                 recording.truncate(recording.len() - tail);
                 let sound = std::mem::take(&mut recording);
+                let went = std::cell::Cell::new(false);
                 set(&|l| {
                     let words = l.done.join(" ");
                     l.done.clear();
@@ -524,8 +534,13 @@ fn hear(
                     if !words.is_empty() {
                         l.sent.push(words);
                         l.recorded.push(sound.clone());
+                        went.set(true);
                     }
                 });
+                // A short, soft tone: the turn is over and goes to the model.
+                if went.get() {
+                    crate::speak::chime();
+                }
                 in_turn = false;
                 turn.clear();
                 quiet_samples = 0;
@@ -535,6 +550,31 @@ fn hear(
         pending.drain(..used);
         if source.ended() {
             ended = true;
+        }
+        match source.fault() {
+            None => {}
+            Some((Fault::Lost, why)) if !ended => {
+                // Opened again at most a few times a minute, so a device that keeps failing ends the listen.
+                reopened.retain(|t| t.elapsed() < REOPEN_WINDOW);
+                if reopened.len() >= REOPEN_MOST {
+                    failed = Some(format!("The microphone stopped: {why}"));
+                    ended = true;
+                } else {
+                    reopened.push_back(Instant::now());
+                    eprintln!("voice: the microphone stopped ({why}), opening it again");
+                    match source.reopen(rx) {
+                        Ok(()) => ear.reopened(source),
+                        Err(e) => {
+                            failed = Some(format!("The microphone stopped: {why}. {e}"));
+                            ended = true;
+                        }
+                    }
+                }
+            }
+            Some((_, why)) => {
+                failed = Some(format!("The microphone stopped: {why}"));
+                ended = true;
+            }
         }
         // The words so far, again, when there is more to hear and the last writing isn't still fresh.
         let since = last_write.elapsed();
@@ -554,7 +594,7 @@ fn hear(
         utterance.extend_from_slice(&pending);
         finish(engine, &mut utterance, voiced)?;
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 /// Turns what the microphone gives into 16 kHz mono with the speaker's sound out of it.
@@ -573,6 +613,12 @@ impl Ear {
     /// Whether the speaker's sound is well out of what is heard: true without echo cancelling, where it is silenced.
     fn learnt(&self) -> bool {
         self.echo.as_ref().is_none_or(|(e, _)| e.learnt())
+    }
+
+    /// The microphone was opened again, maybe at another rate or with other channels.
+    fn reopened(&mut self, source: &Source) {
+        self.resample = Resampler::new(source.rate);
+        self.channels = source.channels;
     }
 
     fn hear(&mut self, chunk: &[f32]) -> Vec<f32> {
@@ -612,19 +658,81 @@ struct Source {
     channels: usize,
     _keep: Box<dyn std::any::Any>,
     ended: Arc<AtomicBool>,
+    /// What the system last reported that stops the stream, and why.
+    fault: Arc<Mutex<Option<(Fault, String)>>>,
+    /// Where the microphone's sound goes, to open it again (none for a test file).
+    tx: Option<Sender<Vec<f32>>>,
 }
+
+/// How many times the microphone is opened again within [`REOPEN_WINDOW`] before the listen ends.
+const REOPEN_MOST: usize = 5;
+const REOPEN_WINDOW: Duration = Duration::from_secs(60);
+/// Tries at opening the microphone again, a little longer apart each time.
+const REOPEN_TRIES: u64 = 4;
 
 impl Source {
     fn ended(&self) -> bool {
         self.ended.load(Ordering::SeqCst)
     }
 
+    /// What stopped the stream since the last call, if anything did.
+    fn fault(&self) -> Option<(Fault, String)> {
+        self.fault.lock().unwrap_or_else(|p| p.into_inner()).take()
+    }
+
     fn open(tx: Sender<Vec<f32>>) -> Result<Source, String> {
         let ended = Arc::new(AtomicBool::new(false));
+        let fault = Arc::new(Mutex::new(None));
         if let Some(path) = std::env::var_os("LEEWAY_VOICE_TEST_AUDIO") {
-            return Ok(Source { rate: RATE as u32, channels: 1, _keep: Box::new(play_file(PathBuf::from(path), tx, ended.clone())?), ended });
+            let keep = Box::new(play_file(PathBuf::from(path), tx, ended.clone())?);
+            return Ok(Source { rate: RATE as u32, channels: 1, _keep: keep, ended, fault, tx: None });
         }
-        mic(tx, ended)
+        let (rate, channels, stream) = mic(tx.clone(), fault.clone())?;
+        Ok(Source { rate, channels, _keep: Box::new(stream), ended, fault, tx: Some(tx) })
+    }
+
+    /// Open the default microphone again, after the system ended its stream. Sound the old stream sent and nothing
+    /// has taken yet is dropped, as it may be at the old rate.
+    fn reopen(&mut self, rx: &Receiver<Vec<f32>>) -> Result<(), String> {
+        let tx = self.tx.clone().ok_or("It can't be opened again")?;
+        self._keep = Box::new(());
+        while rx.try_recv().is_ok() {}
+        let mut last = String::new();
+        for attempt in 1..=REOPEN_TRIES {
+            std::thread::sleep(Duration::from_millis(150 * attempt));
+            self.fault();
+            match mic(tx.clone(), self.fault.clone()) {
+                Ok((rate, channels, stream)) => {
+                    self.rate = rate;
+                    self.channels = channels;
+                    self._keep = Box::new(stream);
+                    return Ok(());
+                }
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+}
+
+/// What an error the system reports on a microphone or speaker stream means for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Fault {
+    /// A moment of sound was dropped or moved (the computer was busy, the system changed device): the stream goes on.
+    Glitch,
+    /// The stream stopped, but the device can be opened again (its rate changed, it went away, it was busy).
+    Lost,
+    /// It can't be used (no permission, no audio system, a setting it doesn't take).
+    Broken,
+}
+
+/// What a stream error of `kind` means (see [`Fault`]).
+pub(crate) fn fault_of(kind: cpal::ErrorKind) -> Fault {
+    use cpal::ErrorKind as K;
+    match kind {
+        K::Xrun | K::DeviceChanged | K::RealtimeDenied => Fault::Glitch,
+        K::StreamInvalidated | K::DeviceNotAvailable | K::DeviceBusy | K::BackendError | K::ResourceExhausted => Fault::Lost,
+        _ => Fault::Broken,
     }
 }
 
@@ -685,17 +793,25 @@ impl Drop for StopOnDrop {
     }
 }
 
-fn mic(tx: Sender<Vec<f32>>, ended: Arc<AtomicBool>) -> Result<Source, String> {
+/// Open the default microphone, sending its sound to `tx`: its rate, its channels and the stream. What the system
+/// reports along the way goes in `fault`, unless it is only a glitch.
+fn mic(tx: Sender<Vec<f32>>, fault: Arc<Mutex<Option<(Fault, String)>>>) -> Result<(u32, usize, cpal::Stream), String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{FromSample, SampleFormat, SizedSample};
 
     let device = cpal::default_host().default_input_device().ok_or("There's no microphone")?;
     let supported = device.default_input_config().map_err(|e| format!("Couldn't open the microphone: {e}"))?;
     let config: cpal::StreamConfig = supported.config();
-    let gone = ended.clone();
     let on_error = move |e: cpal::Error| {
-        eprintln!("voice: the microphone stopped: {e}");
-        gone.store(true, Ordering::SeqCst);
+        let kind = fault_of(e.kind());
+        if kind == Fault::Glitch {
+            return;
+        }
+        let mut f = fault.lock().unwrap_or_else(|p| p.into_inner());
+        // Something that can't be fixed isn't hidden by what comes after it.
+        if f.as_ref().is_none_or(|(k, _)| *k != Fault::Broken) {
+            *f = Some((kind, e.to_string()));
+        }
     };
     fn build<T>(
         device: &cpal::Device,
@@ -728,7 +844,7 @@ fn mic(tx: Sender<Vec<f32>>, ended: Arc<AtomicBool>) -> Result<Source, String> {
     }
     .map_err(|e| format!("Couldn't open the microphone: {e}"))?;
     stream.play().map_err(|e| format!("Couldn't start the microphone: {e}"))?;
-    Ok(Source { rate: config.sample_rate, channels: config.channels as usize, _keep: Box::new(stream), ended })
+    Ok((config.sample_rate, config.channels as usize, stream))
 }
 
 // ---- 16 kHz mono -----------------------------------------------------------------------------------------------
@@ -846,6 +962,20 @@ mod tests {
         }
         assert!(seen.len() > 3, "words show while they are said");
         assert!(sent > 0 || !seen.last().unwrap().is_empty(), "something was heard");
+    }
+
+    #[test]
+    fn glitches_keep_the_microphone_open() {
+        use cpal::ErrorKind as K;
+        // A dropped buffer while a reply's sound is being made, or the system moving to another device, goes on.
+        for k in [K::Xrun, K::DeviceChanged, K::RealtimeDenied] {
+            assert_eq!(fault_of(k), Fault::Glitch, "{k:?}");
+        }
+        // A stream the system ended is opened again.
+        for k in [K::StreamInvalidated, K::DeviceNotAvailable, K::DeviceBusy] {
+            assert_eq!(fault_of(k), Fault::Lost, "{k:?}");
+        }
+        assert_eq!(fault_of(K::PermissionDenied), Fault::Broken);
     }
 
     #[test]

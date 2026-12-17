@@ -3,7 +3,8 @@
 // - The microphone is dictation: a press starts listening, the words heard go into the message after what was typed
 //   and grow as they are said, and another press stops it. The message waits for Send.
 // - Talking mode (the sound-wave button) sends for you: when you finish speaking and stay quiet for the wait set in
-//   Settings > Voice models, what you said is sent like Enter, and it goes on listening for the next turn. A turn
+//   Settings > Voice models, a short, soft tone plays and what you said is sent like Enter, and it goes on listening
+//   for the next turn. A turn
 //   finished while the agent is still answering goes into the message box's queue (Composer), sent once the turn
 //   ends while the chat is on screen; in a bot's chat it goes into the turn at once. Another press stops it; words
 //   not yet sent

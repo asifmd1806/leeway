@@ -7,12 +7,17 @@
 //! for a moment after, [`speaking`] says so. What the speaker played is kept for listening ([`played`]), which takes
 //! it out of what the microphone hears, so the person can talk over a reply.
 //!
+//! [`chime`] plays a short, soft, low tone when a spoken turn is heard to its end and goes to the model. Listening
+//! hears it like a reply (taken out by the echo canceller, too short to count as the person), so it is never a turn.
+//!
 //! Kokoro and the speaker are opened on the first sentence and let go ten minutes after the last, or when voice is
-//! turned off.
+//! turned off. A speaker stream the system ends (its rate changed when the microphone opened on the same headset, or
+//! the device went away) is opened again for the next sound, and what was waiting to play on it is dropped, so a
+//! reply never waits on a speaker that no longer plays.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -35,6 +40,8 @@ struct Queue {
     hushed: Option<String>,
     /// A sentence is being turned into sound.
     making: bool,
+    /// Play the tone for a turn sent, before anything else.
+    chime: bool,
     /// The speaking thread is running.
     worker: bool,
     /// Let go of Kokoro and the speaker now.
@@ -99,6 +106,8 @@ pub(crate) fn pretend_playing(playing: bool) {
 
 /// Counts hushes: a sentence made before the last one is dropped.
 static HUSHES: AtomicU64 = AtomicU64::new(0);
+/// The system ended the speaker's stream: it is opened again before the next sound.
+static SPEAKER_LOST: AtomicBool = AtomicBool::new(false);
 /// When the speaker last played sound, in milliseconds since [`epoch`].
 static LAST_SOUND: AtomicU64 = AtomicU64::new(0);
 
@@ -170,6 +179,41 @@ pub fn play(sound: Vec<f32>) -> Result<(), String> {
     Ok(())
 }
 
+/// Play a short, soft, low tone: a spoken turn was heard to its end and goes to the model. It doesn't stop what is
+/// being said.
+pub fn chime() {
+    let start = with(|q| {
+        q.chime = true;
+        q.unload = false;
+        !std::mem::replace(&mut q.worker, true)
+    });
+    queue().1.notify_all();
+    if start && std::thread::Builder::new().name("leeway-voice-speak".into()).spawn(work).is_err() {
+        with(|q| q.worker = false);
+    }
+}
+
+/// How the tone for a turn sent sounds: a sine this high, this long and this loud (Kokoro's speech peaks near
+/// 0.5), faded in and out so it doesn't click.
+const CHIME_HZ: f32 = 440.0;
+const CHIME_SECS: f32 = 0.09;
+const CHIME_LOUD: f32 = 0.05;
+const CHIME_FADE_SECS: f32 = 0.02;
+
+/// The tone for a turn sent, at 16 kHz.
+fn tone() -> Vec<f32> {
+    let rate = crate::engine::RATE as f32;
+    let n = (rate * CHIME_SECS) as usize;
+    let fade = (rate * CHIME_FADE_SECS) as usize;
+    (0..n)
+        .map(|i| {
+            let edge = i.min(n - 1 - i);
+            let gain = if edge < fade { 0.5 - 0.5 * (std::f32::consts::PI * edge as f32 / fade as f32).cos() } else { 1.0 };
+            CHIME_LOUD * gain * (std::f32::consts::TAU * CHIME_HZ * i as f32 / rate).sin()
+        })
+        .collect()
+}
+
 /// Stop speaking: what is queued is dropped, the sound stops, and the rest of the reply isn't said.
 pub fn hush() {
     HUSHES.fetch_add(1, Ordering::SeqCst);
@@ -220,6 +264,10 @@ fn work() {
                     q.worker = false;
                     return;
                 }
+                if std::mem::take(&mut q.chime) {
+                    q.making = true;
+                    break Next::Chime;
+                }
                 if let Some(clip) = q.clips.pop_front() {
                     q.making = true;
                     break Next::Clip(clip);
@@ -248,6 +296,11 @@ fn work() {
                     eprintln!("voice: couldn't play a recording: {e}");
                 }
             }
+            Next::Chime => {
+                if let Err(e) = play_one(&mut out, &tone(), hushes) {
+                    eprintln!("voice: couldn't play the tone for a turn sent: {e}");
+                }
+            }
         }
         with(|q| q.making = false);
     }
@@ -257,12 +310,22 @@ fn work() {
 enum Next {
     Sentence((String, String, PathBuf)),
     Clip(Vec<f32>),
+    Chime,
 }
 
-fn play_one(out: &mut Option<Speaker>, clip: &[f32], hushes: u64) -> Result<(), String> {
+/// The speaker, opened (again, if the system ended its stream).
+fn open_speaker(out: &mut Option<Speaker>) -> Result<(), String> {
+    if SPEAKER_LOST.swap(false, Ordering::SeqCst) {
+        *out = None;
+    }
     if out.is_none() {
         *out = Some(Speaker::open()?);
     }
+    Ok(())
+}
+
+fn play_one(out: &mut Option<Speaker>, clip: &[f32], hushes: u64) -> Result<(), String> {
+    open_speaker(out)?;
     let Some(out) = out.as_ref() else { return Ok(()) };
     let samples = resample(clip, crate::engine::RATE as u32, out.rate);
     if HUSHES.load(Ordering::SeqCst) == hushes {
@@ -282,9 +345,7 @@ fn say_one(
     if speaker.is_none() {
         *speaker = Some(cutlass_voice::Speaker::load(dir).map_err(|e| format!("the voice model didn't load: {e}"))?);
     }
-    if out.is_none() {
-        *out = Some(Speaker::open()?);
-    }
+    open_speaker(out)?;
     let (Some(speaker), Some(out)) = (speaker.as_mut(), out.as_ref()) else { return Ok(()) };
     let hushed = || HUSHES.load(Ordering::SeqCst) != hushes;
     let samples = match speaker.say(sentence, voice, 1.0, &hushed, &|_| {}) {
@@ -337,7 +398,15 @@ impl Speaker {
         let device = cpal::default_host().default_output_device().ok_or("There's no speaker")?;
         let supported = device.default_output_config().map_err(|e| format!("Couldn't open the speaker: {e}"))?;
         let config: cpal::StreamConfig = supported.config();
-        let on_error = |e: cpal::Error| eprintln!("voice: the speaker stopped: {e}");
+        let on_error = |e: cpal::Error| {
+            if crate::listen::fault_of(e.kind()) == crate::listen::Fault::Glitch {
+                return;
+            }
+            eprintln!("voice: the speaker stopped: {e}");
+            // Nothing plays what is waiting any more; the next sound opens the speaker again.
+            SPEAKER_LOST.store(true, Ordering::SeqCst);
+            sound().lock().unwrap_or_else(|p| p.into_inner()).clear();
+        };
         fn build<T>(
             device: &cpal::Device,
             config: cpal::StreamConfig,
@@ -600,6 +669,17 @@ mod tests {
         eprintln!("first sound after {:?}, all said after {:?}", first, t.elapsed());
         assert!(first.is_some(), "something was said");
         unload();
+    }
+
+    #[test]
+    fn the_tone_is_short_and_soft() {
+        let t = tone();
+        let secs = t.len() as f32 / crate::engine::RATE as f32;
+        assert!(secs < 0.15, "{secs}");
+        let peak = t.iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert!(peak <= CHIME_LOUD && peak > CHIME_LOUD * 0.9, "{peak}");
+        // It fades in and out, so it doesn't click.
+        assert!(t[0].abs() < 1e-4 && t[t.len() - 1].abs() < 1e-3);
     }
 
     #[test]

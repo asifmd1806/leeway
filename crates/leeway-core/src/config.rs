@@ -50,6 +50,9 @@ pub struct Config {
     pub max_turns: Option<u64>,
     /// Stop when the accumulated cost exceeds this; None = unlimited.
     pub max_cost_usd: Option<f64>,
+    /// The most context a session may grow to, in tokens: it compacts before a call would pass it (see
+    /// [`crate::compaction::compact_at`]). The model's window is the upper bound. None = no cap but the window.
+    pub max_context_tokens: Option<u64>,
     /// USD per token: `{"input", "cached_input", "cache_write", "output"}`; None = the built-in price of the model.
     pub pricing_per_token: Option<crate::meter::Pricing>,
     /// The model's context window, shown in the status line; None = not shown.
@@ -176,6 +179,7 @@ impl Default for Config {
             status_line: true,
             max_turns: Some(1000),
             max_cost_usd: None,
+            max_context_tokens: None,
             pricing_per_token: None,
             context_window: None,
             shell_environment_policy: None,

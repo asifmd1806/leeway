@@ -85,7 +85,8 @@ fn list_sessions(
 /// Start a new session in `workdir`, or in a project's working folder. Nothing is written until the first message
 /// is sent.
 #[tauri::command(rename_all = "snake_case")]
-fn new_session(backend: State<'_, Backend>, workdir: Option<String>, project: Option<String>) -> Res<Opened> {
+async fn new_session(backend: State<'_, Backend>, workdir: Option<String>, project: Option<String>) -> Res<Opened> {
+    let _one = opening();
     backend.new_session(workdir.as_deref().unwrap_or(""), project.as_deref())
 }
 
@@ -127,7 +128,7 @@ fn running_sessions(backend: State<'_, Backend>) -> Vec<String> {
 
 /// The person is looking at a session: its news is seen.
 #[tauri::command(rename_all = "snake_case")]
-fn mark_seen(backend: State<'_, Backend>, id: String) -> Res<()> {
+async fn mark_seen(backend: State<'_, Backend>, id: String) -> Res<()> {
     backend.mark_seen(&id)
 }
 
@@ -242,7 +243,8 @@ fn hook_stats(backend: State<'_, Backend>, session_id: String, reply_key: String
 
 /// Fork a session at a reply and open the fork.
 #[tauri::command(rename_all = "snake_case")]
-fn fork_session(backend: State<'_, Backend>, session_id: String, turn: usize, reply_key: String) -> Res<Opened> {
+async fn fork_session(backend: State<'_, Backend>, session_id: String, turn: usize, reply_key: String) -> Res<Opened> {
+    let _one = opening();
     backend.fork_session(&session_id, turn, &reply_key)
 }
 
@@ -275,8 +277,16 @@ fn remove_bookmark(backend: State<'_, Backend>, id: String) -> Res<bool> {
 
 /// Resume a session by id (a unique prefix is enough).
 #[tauri::command]
-fn resume_session(backend: State<'_, Backend>, id: String) -> Res<Opened> {
+async fn resume_session(backend: State<'_, Backend>, id: String) -> Res<Opened> {
+    let _one = opening();
     backend.resume_session(&id)
+}
+
+/// Opening a session runs off the window's thread, so the window never waits on it; one opens at a time, so the
+/// session the person picked last is the one shown.
+fn opening() -> std::sync::MutexGuard<'static, ()> {
+    static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    OPENING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[tauri::command]
@@ -317,7 +327,7 @@ fn set_model(backend: State<'_, Backend>, model: String) -> Res<()> {
 
 /// The open session's instructions, memory, folders and context use, for the activity panel.
 #[tauri::command]
-fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
+async fn session_activity(backend: State<'_, Backend>) -> Res<serde_json::Value> {
     backend.session_activity()
 }
 
@@ -600,7 +610,7 @@ fn compact(backend: State<'_, Backend>) -> Res<()> {
 
 /// The threads a session started, and the session that started it, for a thread.
 #[tauri::command]
-fn session_threads(backend: State<'_, Backend>, id: String) -> Res<SessionThreads> {
+async fn session_threads(backend: State<'_, Backend>, id: String) -> Res<SessionThreads> {
     backend.session_threads(&id)
 }
 

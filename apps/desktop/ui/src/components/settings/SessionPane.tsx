@@ -109,6 +109,7 @@ export function SessionPane() {
         <Check name="suggestions">Suggest my next message, Tab to use it</Check>
       </Setting>
       <SpendLimits />
+      <MaxContext />
       <Artifacts />
       <Setting label="Archive inactive sessions" htmlFor="s-archive">
         <FormSelect<Form>
@@ -177,6 +178,25 @@ function SpendLimits() {
           />
         </div>
       )}
+    </Setting>
+  );
+}
+
+// The most context any session may grow to (leeway-core's compaction.rs): sessions compact before passing it.
+const CONTEXT_SIZES = [32_000, 64_000, 128_000, 200_000, 400_000];
+
+function MaxContext() {
+  const { watch } = useFormContext<Form>();
+  const saved = parseInt(watch("ctx_max") || "0", 10) || 0;
+  const sizes = saved && !CONTEXT_SIZES.includes(saved) ? [...CONTEXT_SIZES, saved].sort((a, b) => a - b) : CONTEXT_SIZES;
+  return (
+    <Setting label="Max context" htmlFor="s-ctx-max">
+      <FormSelect<Form>
+        id="s-ctx-max"
+        name="ctx_max"
+        className="w-[200px] max-w-full self-start"
+        options={[{ value: "0", label: "The model's limit" }, ...sizes.map((n) => ({ value: String(n), label: `${n / 1000}K tokens` }))]}
+      />
     </Setting>
   );
 }

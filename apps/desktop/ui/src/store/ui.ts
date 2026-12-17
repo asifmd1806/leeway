@@ -14,9 +14,9 @@ export interface UiPrefs {
   chat: ChatPrefs;
 }
 
-export const DEFAULT_PANELS: PanelPrefs = { preview: "side", open_canvas: true };
+export const DEFAULT_PANELS: PanelPrefs = { open_canvas: true };
 
-const panelsOf = (p?: Partial<PanelPrefs> | null): PanelPrefs => ({ preview: p?.preview === "tab" ? "tab" : "side", open_canvas: p?.open_canvas !== false });
+const panelsOf = (p?: Partial<PanelPrefs> | null): PanelPrefs => ({ open_canvas: p?.open_canvas !== false });
 
 export const DEFAULT_CHAT: ChatPrefs = { enter: "queue" };
 

@@ -59,6 +59,7 @@ Leeway's directory is `$LEEWAY_HOME` if it is set, otherwise `~/.leeway`. It hol
 | `status_line` | `true` | Append the meter line after every turn. |
 | `max_turns` | `1000` | Loop iterations per run or message; `null` for no limit. |
 | `max_cost_usd` | none | Stop when the cost so far reaches this. Needs a known price. |
+| `max_context_tokens` | none | The most context the session may grow to, in tokens; it compacts before passing it (see [Compaction](#compaction)). |
 | `pricing_per_token` | the model's built-in price | US dollars per token: `input`, `cached_input`, `cache_write`, `output`. |
 | `context_window` | none | The model's context window, shown in the meter. |
 | `shell_environment_policy` | none (full environment) | Which environment variables commands get; see below. |
@@ -257,6 +258,18 @@ not set, the older part of the transcript is replaced with a summary written by 
 `keep_recent_chars` (default 40,000) characters at the end stay as they were. `prompt` replaces the instructions for
 the summary. `/compact` in the CLI and in the desktop and web apps' message box runs it once on demand whether or not
 it is on.
+
+### Context cap
+
+`max_context_tokens`, or **Max context** in the desktop app's Settings > Session, caps how big a session's context may
+grow, to keep each request's cost down. A capped session compacts before a request would take it past 90% of the cap,
+whether or not `compaction` is on; the part kept as it was is at most about a quarter of the cap, and the summary
+request stays under it too. When the app's setting and `max_context_tokens` both give one, the lower wins, and the
+model's own window is the upper bound. If compacting and then shortening older tool output still leave the context
+over the cap, your longest messages are shortened in what is sent: the model gets their start and end, and the path of
+a file holding the whole message, which it can read in parts. The chat keeps every message whole. Only when even that
+can't fit does the turn stop and say so. The cap applies to every session: chats with or without a project, bots and
+their threads, scheduled runs, sessions on SSH hosts, and subagents.
 
 ## The shell environment
 

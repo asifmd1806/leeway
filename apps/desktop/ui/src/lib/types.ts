@@ -48,6 +48,8 @@ export interface SpendLimits {
   enabled: boolean;
   session_usd?: number | null;
   warn_percent: number;
+  // The most context a session may grow to, in tokens; null: the model's window.
+  context_tokens?: number | null;
 }
 
 // Where the open session stands: what it has spent, against its limit.
@@ -314,7 +316,6 @@ export interface ChatPrefs {
 }
 
 export interface PanelPrefs {
-  preview: "side" | "tab";
   open_canvas: boolean; // open the side panel on a canvas the agent writes
 }
 

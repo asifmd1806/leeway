@@ -9,7 +9,7 @@ and a model. Bots know each other and can send each other work.
 The **Bots** button on the left rail opens the Bots page: a card for each bot with its picture, name, purpose, where it
 runs and its workbench, a search box and **New bot**. Bots also show in the sidebar under **Bots**, above the projects,
 and the sidebar's + menu and Ctrl+K both have **New bot**. Clicking a bot card opens its page: its name, purpose, **Open chat**, and its Memory, Library and Settings tabs. The bot's row in the sidebar
-opens its chat, and its arrow folds three views under it: **All**, **Suggested** and **Scheduled**, each opening the chat's Tasks tab on that view (see [Tasks](#tasks)). The row
+opens its chat, with its tasks on the right (see [Tasks](#tasks)). The row
 shows the chat's state as a chat row does: a hand while it waits on you, a spinner while it works, a dot when it said
 something since you last looked.
 
@@ -138,8 +138,7 @@ next step. A bot's chat has no message queue, whatever **Enter while the agent w
 
 A bot's tasks are the threads of its chat: what it handed off itself, its routine runs, requests from other bots and
 tasks you add. They show in the **Tasks** tab of the chat's side panel, which is always there and comes first. The
-chat opens on it however you open it, and it can't be closed. The sidebar's three views under each bot open the chat
-with the Tasks tab on that view.
+chat opens on it however you open it, and it can't be closed.
 
 - **All:** a box at the top starts a task with your words; it runs as a thread of the bot's chat and reports there,
   like the bot's own. Below it, three groups that fold: **Important** (every open task), **Suggested** (the routines

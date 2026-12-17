@@ -107,7 +107,7 @@ the other voice panel (the window's or the one at the top of the screen), and pr
 takes it back and ends the talk.
 
 What you type or say to a bot while it is working goes into its conversation at once and the bot reads it before its
-next step. A bot's chat has no message queue, whatever **Enter while the agent works** is set to.
+next step. A bot's chat has no message queue, whatever **Enter while the agent works** is set to. Each message is saved in the bot's chat as soon as you send it and shows there on its own, whether you typed it in the chat or the side panel or said it in the voice panel.
 
 ## Tasks
 

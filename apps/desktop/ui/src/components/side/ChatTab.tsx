@@ -3,7 +3,7 @@
 // ChatScopeContext), from the conversation as saved so far, read again every few seconds. The box writes to that
 // conversation without opening it; Open makes it the chat in the main view, where its approvals are answered.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TaskHead } from "@/components/bots/TaskHead";
 import { Composer, type SideBox } from "@/components/chat/Composer";
 import { ChatColumn } from "@/components/chat/Transcript";
@@ -31,26 +31,39 @@ interface SessionView {
   plan?: Plan | null;
 }
 
+// A message on its way: shown until a read of the conversation that started after it was saved (`read`, the number of
+// reads started by then) comes back.
+interface Sent {
+  text: string;
+  read: number;
+}
+
 export function ChatTab({ id }: { id: string }) {
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
-  const [sent, setSent] = useState<string | null>(null); // a message on its way, shown until the transcript has it
+  // Messages on their way, each shown until a read of the conversation that came after it was saved.
+  const [sent, setSent] = useState<Sent[]>([]);
   const [switching, setSwitching] = useState(false);
   const [tick, setTick] = useState(0);
   const again = () => setTick((t) => t + 1);
+  const started = useRef(0); // reads of the conversation started so far
+  const [reads, setReads] = useState(0); // the number of the last read that came back
 
   useEffect(() => {
     let live = true;
-    const read = () =>
-      call<SessionView>("read_session", { id })
+    const read = () => {
+      const n = ++started.current;
+      return call<SessionView>("read_session", { id })
         .then((v) => {
           if (!live) return;
           setView(v);
+          setReads((r) => Math.max(r, n));
           setError("");
           if (v.title) useChatTitles.setState((s) => (s.titles[id] === v.title ? s : { titles: { ...s.titles, [id]: v.title! } }));
         })
         .catch((e) => live && setError(String(e)));
+    };
     void read();
     const timer = window.setInterval(read, 2500);
     return () => {
@@ -64,13 +77,13 @@ export function ChatTab({ id }: { id: string }) {
     () => (view ? historyItems(view.history).map((it, i) => ({ ...it, id: i + 1 }) as Item) : []),
     [view?.history.length, view?.id],
   );
-  useEffect(() => setSent(null), [saved.length]);
+  useEffect(() => setSent((list) => (list.some((m) => m.read < reads) ? list.filter((m) => m.read >= reads) : list)), [reads]);
   const items = useMemo(
-    () => (sent ? [...saved, { kind: "user", text: sent, level: "normal", id: saved.length + 1 } as Item] : saved),
+    () => [...saved, ...sent.map((m, i) => ({ kind: "user", text: m.text, level: "normal", id: saved.length + 1 + i }) as Item)],
     [saved, sent],
   );
 
-  const busy = !!view && (view.busy || !!sent);
+  const busy = !!view && (view.busy || sent.length > 0);
   // A bot's task: the side panel shows its own head (see TaskHead) in place of the goal card.
   const botChat = useApp((s) => {
     const parent = view?.thread_of?.id;
@@ -91,7 +104,7 @@ export function ChatTab({ id }: { id: string }) {
         replied: saved.some((i) => i.kind === "assistant" && !!i.text.trim()),
         bare: !!botChat,
         editInPlace: (text, message, newText) =>
-          call("edit_session_message", { id, message, text, new_text: newText }).then(() => (setSent(newText), again())),
+          call("edit_session_message", { id, message, text, new_text: newText }).then(() => landed(show(newText))),
       },
     [view, busy, saved, botChat],
   );
@@ -99,12 +112,22 @@ export function ChatTab({ id }: { id: string }) {
   if (error) return <p className="m-3 text-[12.5px] text-text-3">{error}</p>;
   if (!view || !scope) return null;
 
+  // Show `text` as sent, until the conversation as read again holds it.
+  const show = (text: string) => {
+    const m: Sent = { text, read: Infinity };
+    setSent((list) => [...list, m]);
+    return m;
+  };
+  const landed = (m: Sent) => {
+    m.read = started.current;
+    again();
+  };
   // A message into the conversation: a new turn, or, while one runs, into it.
   const sendText = (text: string, spoken = false, back = false) => {
-    setSent(text);
+    const m = show(text);
     call("send_to_session", { id, text, spoken })
-      .then(again)
-      .catch((e) => (setSent(null), back && setDraft(text), toast(String(e))));
+      .then(() => landed(m))
+      .catch((e) => (setSent((list) => list.filter((x) => x !== m)), back && setDraft(text), toast(String(e))));
   };
   const box: SideBox = {
     session: id,

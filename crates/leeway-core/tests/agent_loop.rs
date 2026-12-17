@@ -783,3 +783,48 @@ fn a_message_sent_during_a_turn_is_answered_first() {
     assert_eq!(first[n - 1].text(), "also tell me the day");
     assert!(a.steer_handle().lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_sent_message_is_kept_with_the_session_until_taken_in() {
+    let f = fixture();
+    let (mut a, p, s) = agent(&f, json!({}), vec![reply("Hi. It's Tuesday.")]);
+    a.sender().send("also tell me the day");
+    a.sender().send("and the date");
+    assert_eq!(s.sent(), vec!["also tell me the day".to_string(), "and the date".to_string()]);
+    a.submit("Say hi", vec![]).unwrap();
+    let first = &p.requests()[0];
+    let n = first.len();
+    assert_eq!(first[n - 2].text(), "also tell me the day");
+    assert_eq!(first[n - 1].text(), "and the date");
+    assert!(s.sent().is_empty());
+    let saved: Vec<String> = s.items().unwrap().iter().map(|i| i.text()).collect();
+    assert!(saved.iter().any(|t| t == "and the date"), "{saved:?}");
+}
+
+#[test]
+fn messages_left_by_a_stopped_program_join_the_conversation() {
+    let f = fixture();
+    let (mut a, _p, s) = agent(&f, json!({}), vec![reply("Hi.")]);
+    a.submit("Say hi", vec![]).unwrap();
+    s.save_sent(&["one".to_string(), "two".to_string()]);
+    drop(a);
+    let cfg = Config::layered(&[json!({})]).unwrap();
+    let reg = Registry::core(&cfg, &f.work);
+    let b = Agent::with_provider(cfg, s.clone(), reg, Box::new(ScriptedProvider::new(vec![]))).unwrap();
+    let texts: Vec<String> = s.items().unwrap().iter().map(|i| i.text()).collect();
+    assert_eq!(&texts[texts.len() - 2..], ["one", "two"]);
+    assert!(s.sent().is_empty());
+    assert!(b.next_sent().is_none());
+}
+
+#[test]
+fn sent_messages_after_a_turn_come_out_one_at_a_time() {
+    let f = fixture();
+    let (a, _p, s) = agent(&f, json!({}), vec![]);
+    a.sender().send("first");
+    a.sender().send("second");
+    assert_eq!(a.next_sent().as_deref(), Some("first"));
+    assert_eq!(s.sent(), vec!["second".to_string()]);
+    assert_eq!(a.next_sent().as_deref(), Some("second"));
+    assert!(s.sent().is_empty());
+}

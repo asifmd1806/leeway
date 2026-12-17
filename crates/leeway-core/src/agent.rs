@@ -27,6 +27,23 @@ pub const COMPACTED_NOTE: &str = "[harness] the earlier conversation was compact
 pub const STEERED_NOTE: &str = "[harness] the person sent the message below while you were working. Answer it first, \
 in a sentence or two, then carry on with the work, changed as the message asks.";
 
+/// Sends messages into a session's running turn and keeps each with the session until the agent takes it in (see
+/// [`Agent::sender`]).
+#[derive(Clone)]
+pub struct Sender {
+    queue: Arc<Mutex<Vec<String>>>,
+    session: Session,
+}
+
+impl Sender {
+    /// Add `text` to the running turn: the model reads it before its next call. Saved with the session at once.
+    pub fn send(&self, text: &str) {
+        let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        q.push(text.to_string());
+        self.session.save_sent(&q);
+    }
+}
+
 /// How a run or turn ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunStatus {
@@ -220,6 +237,17 @@ impl Agent {
                 agent.save_transcript(true)?;
             }
         }
+        // Messages sent while a turn ran in a program that stopped before taking them in join the conversation now,
+        // in the order they were sent, so none is lost. Left alone while a turn runs elsewhere: it takes them.
+        let left = agent.session.sent();
+        if !left.is_empty() && !agent.session.is_running() && item::open_calls(&agent.items).is_empty() {
+            for text in left {
+                agent.session.journal("steer", json!({"text": text}));
+                agent.items.push(Item::user_text(text));
+            }
+            agent.save_transcript(true)?;
+            agent.session.save_sent(&[]);
+        }
         Ok(agent)
     }
 
@@ -237,6 +265,23 @@ impl Agent {
     /// person can redirect the work without stopping it. Messages still queued when the turn ends wait for the next.
     pub fn steer_handle(&self) -> Arc<Mutex<Vec<String>>> {
         self.steer.clone()
+    }
+
+    /// Like [`Agent::steer_handle`], but each message is also kept with the session the moment it is sent (see
+    /// [`Session::sent`]), so it shows in the conversation while it waits and survives the program stopping.
+    pub fn sender(&self) -> Sender {
+        Sender { queue: self.steer.clone(), session: self.session.clone() }
+    }
+
+    /// Take the oldest message sent while the last turn ran, for a turn of its own. None when none waits.
+    pub fn next_sent(&self) -> Option<String> {
+        let mut q = self.steer.lock().unwrap_or_else(|e| e.into_inner());
+        if q.is_empty() {
+            return None;
+        }
+        let text = q.remove(0);
+        self.session.save_sent(&q);
+        Some(text)
     }
 
     /// Tell the model something with the next call (as a harness note).
@@ -1303,25 +1348,22 @@ impl Agent {
         }
     }
 
-    /// Add messages sent while the turn ran (see [`Agent::steer_handle`]).
+    /// Add messages sent while the turn ran (see [`Agent::steer_handle`]). While a tool call is open (one waiting
+    /// for the person's yes) they wait, kept with the session (see [`Session::sent`]).
     fn take_steering(&mut self) {
-        let queued: Vec<String> = match self.steer.lock() {
-            Ok(mut q) => q.drain(..).collect(),
-            Err(_) => return,
-        };
+        let open = !item::open_calls(&self.items).is_empty();
         // Reports from threads that arrived while the turn runs are taken in before the next model call too.
-        if item::open_calls(&self.items).is_empty() && self.meta.thread_of.is_none() && crate::thread::has_reports(&self.session.dir) {
+        if !open && self.meta.thread_of.is_none() && crate::thread::has_reports(&self.session.dir) {
             if let Some(r) = self.take_thread_news() {
                 self.flush_notes();
                 self.add_reports(r);
             }
         }
-        if queued.is_empty() || !item::open_calls(&self.items).is_empty() {
-            if !queued.is_empty() {
-                if let Ok(mut q) = self.steer.lock() {
-                    q.splice(0..0, queued);
-                }
-            }
+        if open {
+            return;
+        }
+        let queued: Vec<String> = self.steer.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+        if queued.is_empty() {
             return;
         }
         self.notes.push(STEERED_NOTE.to_string());
@@ -1330,6 +1372,10 @@ impl Agent {
             self.session.journal("steer", json!({"text": text}));
             self.items.push(Item::user_text(text));
         }
+        // In the transcript before they leave the list of messages on their way, so no reader misses them.
+        let _ = self.save_transcript(false);
+        let q = self.steer.lock().unwrap_or_else(|e| e.into_inner());
+        self.session.save_sent(&q);
     }
 
     /// Try to repair the transcript after a failed call. Returns whether to call again.

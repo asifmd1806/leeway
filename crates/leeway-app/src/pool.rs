@@ -231,10 +231,14 @@ impl Pool {
         let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
         let live = match open.as_ref().filter(|o| o.session_id().as_deref() == Some(session)) {
-            Some(o) => Some((o.tx.clone(), o.shared.clone())),
-            None => bg.get(session).map(|o| (o.tx.clone(), o.shared.clone())),
+            Some(o) => Some((o.tx.clone(), o.shared.clone(), true)),
+            None => bg.get(session).map(|o| (o.tx.clone(), o.shared.clone(), false)),
         };
-        if let Some((tx, shared)) = live {
+        if let Some((tx, shared, shown)) = live {
+            // The window shows this session: what was sent from elsewhere shows there as the person's message.
+            if let (true, Cmd::Send(text) | Cmd::Say(text)) = (shown, &cmd) {
+                (shared.emit)(UiEvent::Sent { text: text.clone() });
+            }
             if shared.busy.swap(true, Ordering::SeqCst) {
                 // A turn is running: a message joins it; a wake isn't needed, the turn takes the inbox in.
                 if let Cmd::Send(text) | Cmd::Say(text) = &cmd {

@@ -562,7 +562,10 @@ export function startWorkbenches() {
   onSessionOpened((o) => {
     // A conversation opened as the main chat leaves the side panel.
     if (o.session_id && get().order.includes(`c:${o.session_id}`)) void closeTab(`c:${o.session_id}`);
+    const fresh = o.session_id !== get().opened?.session_id;
     void opened(o);
+    // A bot's chat, however it was opened, shows the bot's tasks on the right.
+    if (fresh && o.session_id && useApp.getState().bots.some((b) => b.chat === o.session_id)) showBotTab();
   });
   // A tab the person opens is shown; one the agent opens joins the bar.
   onBrowserOpened((tab, focus) => {

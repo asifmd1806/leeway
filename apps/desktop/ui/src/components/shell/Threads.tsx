@@ -59,7 +59,8 @@ export function StateDot({ state }: { state: string }) {
 export function ThreadsButton() {
   const threads = useThreads((s) => s.threads);
   const bot = useInBot();
-  if (!threads.length) return null;
+  // A bot's chat lists its tasks in the side panel's Tasks tab instead.
+  if (!threads.length || bot) return null;
   const waiting = threads.filter((t) => t.state === "waiting").length;
   const working = threads.filter((t) => t.state === "working" || t.state === "starting").length;
   const label = `${bot ? "Tasks" : "Threads"} (${threads.length}${working ? `, ${working} working` : ""}${waiting ? `, ${waiting} waiting on you` : ""})`;

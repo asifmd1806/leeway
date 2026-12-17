@@ -220,7 +220,7 @@ The bot page's **Settings** tab, in sections:
 - **Runs on:** the computer, home folder and workbench, fixed when the bot was made, and, for a bot on a host, **Keep
   running** (when this computer is off).
 - **Permissions:** one setting for the bot's chat, threads and routine runs. **Allow safe, ask otherwise** (the
-  default) works as Auto-approve does: it asks before anything not known to be safe. **Always allow** asks about
+  default) works as Auto-approve does: it asks only before destructive steps. **Always allow** asks about
   nothing, as Bypass does. A change applies to its open chats and threads at once. The message box of the bot's chat
   and threads shows the setting by these names, and its picker offers only these two, for that one session.
 - **Model:** the model its new chats and threads start on, or the default model.

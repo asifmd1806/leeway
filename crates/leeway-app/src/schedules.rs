@@ -284,8 +284,8 @@ impl Recurrence {
     }
 }
 
-/// What a scheduled run may do: `auto` (Auto-approve: the model checks each tool call, and a risky one waits for
-/// the person to allow or decline it) or `bypass` (Approve all: every tool call runs). A session can also
+/// What a scheduled run may do: `auto` (Auto-approve: a destructive tool call waits for the person to allow or
+/// decline it; the rest run) or `bypass` (Approve all: every tool call runs). A session can also
 /// ask before every call, but nobody watches a scheduled run as it goes, so schedules have only these two.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

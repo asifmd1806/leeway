@@ -58,7 +58,7 @@ pub enum Picture {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Permissions {
-    /// Calls flagged safe run; any other asks (Auto-approve).
+    /// Only destructive calls ask (Auto-approve).
     #[default]
     AllowSafe,
     /// Every call runs without asking (Approve all).

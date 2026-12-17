@@ -78,8 +78,8 @@ pub struct Fields {
     /// hour, the minute past the hour, like :15.
     #[arg(long, value_delimiter = ',')]
     pub at: Vec<String>,
-    /// Its runs' permissions: auto (Auto-approve: a model check lets safe tool calls run, and a risky one waits
-    /// for you to allow or decline it in the app; the default) or bypass (every tool call runs).
+    /// Its runs' permissions: auto (Auto-approve: a destructive tool call waits for you to allow or decline it
+    /// in the app, the rest run; the default) or bypass (every tool call runs).
     #[arg(long, value_name = "MODE")]
     pub permissions: Option<String>,
     /// When it stops running: YYYY-MM-DDTHH:MM on this computer's clock (a date alone is the end of that day). An

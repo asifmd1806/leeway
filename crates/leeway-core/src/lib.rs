@@ -40,6 +40,7 @@ pub mod provider;
 pub mod review;
 pub mod sandbox;
 pub mod session;
+pub mod shell_check;
 pub mod shellenv;
 pub mod skills;
 pub mod spend;

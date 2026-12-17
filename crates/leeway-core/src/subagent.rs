@@ -37,6 +37,11 @@ impl SubagentTool {
 }
 
 impl Tool for SubagentTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         let mut parameters = json!({
             "type": "object",

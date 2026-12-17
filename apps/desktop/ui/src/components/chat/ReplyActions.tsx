@@ -162,7 +162,7 @@ function HookRuns({ runs }: { runs: HookRun[] }) {
             </td>
             <td className="break-all font-mono text-[11.5px]">
               {run.command}
-              {run.outcome !== "ok" && run.stderr ? <div className="font-ui text-text-3">{run.stderr.split("\n")[0]}</div> : null}
+              {run.outcome !== "ok" && run.stderr ? <div className="font-ui text-text-3 [word-break:normal] [overflow-wrap:anywhere]">{run.stderr.split("\n")[0]}</div> : null}
             </td>
             <td className="text-right tabular-nums">{run.exit_code ?? "–"}</td>
             <td className="text-right tabular-nums">{ms(run.duration_ms)}</td>

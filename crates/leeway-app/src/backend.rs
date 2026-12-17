@@ -1688,7 +1688,7 @@ impl Backend {
         if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
             return Err("a turn is still running; stop it before deleting the session".into());
         }
-        {
+        let closed = {
             let mut open = self.pool.open.lock().map_err(err)?;
             let is_open = open.as_ref().is_some_and(|o| {
                 o.shared.session_id.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(sid.as_str())
@@ -1701,6 +1701,17 @@ impl Backend {
                 let o = open.take().expect("open");
                 o.shared.interrupt();
                 o.shared.answer(false);
+                Some(o.shared.clone())
+            } else {
+                None
+            }
+        };
+        // A session just opened may still be starting its agent, which writes into the folder; its thread ends once
+        // the start is done and the closed session is let go, and only then is the folder removed.
+        if let Some(shared) = closed {
+            let until = std::time::Instant::now() + Duration::from_secs(60);
+            while !shared.ended.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
             }
         }
         std::fs::remove_dir_all(&session.dir).map_err(|e| format!("could not delete {}: {e}", session.dir.display()))?;

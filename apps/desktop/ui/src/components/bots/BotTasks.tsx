@@ -249,7 +249,7 @@ function Group({ label, count, note, folded, children }: { label: string; count:
           {rows}
           {more > 0 && (
             <li>
-              <button type="button" onClick={() => setAll(true)} className="ml-[34px] rounded-sm px-1.5 py-1.5 text-[12.5px] text-text-2 hover:text-text">
+              <button type="button" onClick={() => setAll(true)} className="ml-7 rounded-sm px-1.5 py-1.5 text-[12.5px] text-text-2 hover:text-text">
                 Show {more} more
               </button>
             </li>

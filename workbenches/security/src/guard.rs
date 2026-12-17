@@ -169,10 +169,24 @@ mod tests {
         std::fs::create_dir_all(s.dir.join(".state")).unwrap();
         s.save_meta(&leeway_core::session::Meta { session_id: "s1".into(), project: Some("p1".into()), ..Default::default() }).unwrap();
         let args = json!({"command": "curl https://payments.northwind.example"});
-        let ev = ToolEvent { session: "s1", cwd: h.path(), tool: "bash", args: &args };
+        let ev = ToolEvent {
+            session: "s1",
+            cwd: h.path(),
+            tool: "bash",
+            args: &args,
+            tool_use_id: None,
+            info: &leeway_core::hooks::HookInfo::NONE,
+        };
         assert!(g.pre_tool(&ev).is_some());
         // A chat without a project: nothing to check.
-        let ev = ToolEvent { session: "s2", cwd: h.path(), tool: "bash", args: &args };
+        let ev = ToolEvent {
+            session: "s2",
+            cwd: h.path(),
+            tool: "bash",
+            args: &args,
+            tool_use_id: None,
+            info: &leeway_core::hooks::HookInfo::NONE,
+        };
         assert_eq!(g.pre_tool(&ev), None);
     }
 }

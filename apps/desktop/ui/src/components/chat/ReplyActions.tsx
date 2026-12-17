@@ -127,9 +127,11 @@ export function ReplyActions({ text, turn, message }: { text: string; turn: numb
 
 const EVENT_NAMES: Record<string, string> = {
   on_session_start: "session start",
+  on_user_prompt: "your message",
   pre_tool: "before a tool",
   post_tool: "after a tool",
   post_turn: "after a model call",
+  on_session_end: "session end",
 };
 
 function HookStats({ sessionId, text }: { sessionId: string; text: string }) {

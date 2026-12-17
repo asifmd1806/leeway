@@ -1,7 +1,7 @@
 //! Tidying what was written down: filler sounds out, and nothing left when no word was said.
 //!
-//! Parakeet writes down hesitations ("Um, so I, uh, think") and, on a burst of noise, often only punctuation (".") or a
-//! hum ("Hmm."). [`tidy`] takes out the fillers (um, uh, uhm, hmm, mm, er, erm, however long they are drawn out), mends
+//! The transcription models write down hesitations ("Um, so I, uh, think") and, on a burst of noise, often only
+//! punctuation (".") or a hum ("Hmm."). [`tidy`] takes out the fillers (um, uh, uhm, hmm, mm, er, erm, however long they are drawn out), mends
 //! the commas, full stops and capitals around them, and gives back nothing when no letter or digit is left. Words that
 //! answer, like "uh-huh" and "mm-hmm", stay, and so does a filler written in capitals ("UM"), which is a name.
 

@@ -23,7 +23,7 @@ import { loadExperiments, useXp, type Experiment } from "./experiments";
 import { loadAssessments, loadEngagement, loadReports, loadVulnStatus } from "./security";
 import { loadEdits, loadExports, loadMedia, showEdit } from "./studio";
 import { loadLibrary, useLib, type Paper } from "./library";
-import { onSessionActivity, onSessionOpened, setRightPanel, showPage, useApp } from "./app";
+import { onSessionActivity, onSessionOpened, openBot, setRightPanel, showPage, useApp, type BotView } from "./app";
 import { refreshReview } from "./compare";
 import { closeDoc, loadRoots, locateFile, openFile, useFiles, type Doc } from "./files";
 import { closeTerminal, openTerminal, useTerm } from "./terminal";
@@ -68,6 +68,7 @@ interface Wb {
   errors: Record<string, string>;
   loading: Record<string, boolean>;
   picked: Record<string, string>; // "workbench/panel" -> the structure shown
+  botTasks: BotView; // which of a bot's tasks its Tasks tab shows
 }
 
 const saved = (): Tabs => load(TABS);
@@ -80,6 +81,7 @@ export const useWb = create<Wb>(() => ({
   errors: {},
   loading: {},
   picked: {},
+  botTasks: "all",
 }));
 
 const get = useWb.getState;
@@ -134,10 +136,13 @@ const BOT_ORDER = ["bot-tasks", "bot-routines", "bot-memory", "bot-artifacts", "
 // The bot's views its chat's header opens, one button each; the + menu and the icon strip leave them out.
 export const BOT_HEADER_VIEWS = ["bot-routines", "bot-memory", "bot-artifacts"];
 const isBotView = (view: string) => view.startsWith("bot-");
+// Whether a chat is a bot's: the bot's own chat, or a chat of the bot's project.
+export const isBotChat = (session: string | null | undefined, project: string | null | undefined) =>
+  useApp.getState().bots.some((b) => (!!session && b.chat === session) || (!!project && b.id === project));
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   const app = useApp.getState();
   const inProject = !!app.projectId;
-  const bot = inProject && app.bots.some((b) => b.id === app.projectId);
+  const bot = isBotChat(app.sessionId, app.projectId);
   const browser = !!useBrowser.getState().owner && useBrowser.getState().enabled;
   const shown = appKinds.filter((k) => (bot || !isBotView(k.view)) && (inProject || k.view !== "schedules") && (browser || k.view !== "browser"));
   if (!bot) return [...shown, ...benchKinds(session)];
@@ -212,6 +217,8 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     else return;
     seen.add(id);
   };
+  // A bot's chat always has its tasks, first.
+  if (kinds.has(BOT_TASKS)) add(BOT_TASKS);
   order.forEach(add);
   docMap.forEach((_, id) => add(id));
   termMap.forEach((_, id) => add(id));
@@ -233,8 +240,10 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const waiting = useBrowser((s) => s.waiting);
   const papers = useLib((s) => s.papers);
   const exps = useXp((s) => s.list);
+  useApp((s) => s.projectId); // a bot's chat has its tasks
+  useApp((s) => s.bots);
   const tabs = tabsOf(order, session, docs, terms, [...own, ...others], pages, waiting, papers || [], exps || []);
-  return { tabs, active: tabs.find((t) => t.id === activeId) || tabs[tabs.length - 1] || null };
+  return { tabs, active: pickActive(tabs, activeId) };
 }
 
 function currentTabs() {
@@ -243,14 +252,27 @@ function currentTabs() {
   return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others], b.list, b.waiting, useLib.getState().papers || [], useXp.getState().list || []);
 }
 
+// The tab shown: the one picked, or in a bot's chat its tasks, or the last one.
+const pickActive = (tabs: Tab[], id: string | null) => tabs.find((t) => t.id === id) || tabs.find((t) => t.id === BOT_TASKS) || tabs[tabs.length - 1] || null;
+
 function activeTab(): Tab | null {
-  const tabs = currentTabs();
-  return tabs.find((t) => t.id === get().active) || tabs[tabs.length - 1] || null;
+  return pickActive(currentTabs(), get().active);
 }
 
-// A bot's chat opens its side panel on the bot's tasks.
-export function showBotTab() {
-  showTab("p:/bot-tasks");
+const BOT_TASKS = "p:/bot-tasks";
+
+// A bot's chat opens its side panel on the bot's tasks, on `view` when given.
+export function showBotTab(view?: BotView) {
+  if (view) set({ botTasks: view });
+  showTab(BOT_TASKS);
+}
+
+export const setBotTasksView = (view: BotView) => set({ botTasks: view });
+
+// A bot's tasks from outside its chat (the sidebar, a routine's page): its chat opens with them on the right.
+export async function openBotTasks(id: string, view: BotView = "all") {
+  await openBot(id);
+  showBotTab(view);
 }
 
 // One of the bot's views from its chat's header: its tab is shown, added only when it isn't open yet.
@@ -271,6 +293,7 @@ export function showTab(id: string) {
 }
 
 export async function closeTab(id: string) {
+  if (id === BOT_TASKS) return; // a bot's chat keeps its tasks
   const tabs = currentTabs();
   const i = tabs.findIndex((t) => t.id === id);
   if (id.startsWith("f:")) await closeDoc(id.slice(2));
@@ -565,7 +588,13 @@ export function startWorkbenches() {
     const fresh = o.session_id !== get().opened?.session_id;
     void opened(o);
     // A bot's chat, however it was opened, shows the bot's tasks on the right.
-    if (fresh && o.session_id && useApp.getState().bots.some((b) => b.chat === o.session_id)) showBotTab();
+    if (fresh && o.session_id && isBotChat(o.session_id, o.project)) showBotTab();
+  });
+  // The bots arrive after the chat opened (the app just started, or a bot was made): its tasks show.
+  useApp.subscribe((s, prev) => {
+    if (s.bots === prev.bots || !s.sessionId) return;
+    const was = prev.bots.some((b) => b.chat === s.sessionId || b.id === s.projectId);
+    if (!was && isBotChat(s.sessionId, s.projectId)) showBotTab();
   });
   // A tab the person opens is shown; one the agent opens joins the bar.
   onBrowserOpened((tab, focus) => {

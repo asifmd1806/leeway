@@ -49,7 +49,7 @@ export function TitleBar() {
   const panel = usePanelShown();
   const session = worker && !page;
   // On a Mac the traffic lights spill past the rail; with no sidebar between, this bar starts past their corner.
-  const lights = useLightsBesideRail() && (!sidebarOpen || (!!page && page.kind !== "botTasks"));
+  const lights = useLightsBesideRail() && (!sidebarOpen || !!page);
   return (
     <header
       data-tauri-drag-region="deep"
@@ -91,7 +91,6 @@ function PageName() {
     const p = s.page;
     if (!p) return "";
     if (p.kind === "project") return s.projects.find((x) => x.id === p.id)?.name || "Project";
-    if (p.kind === "botTasks") return s.bots.find((x) => x.id === p.id)?.name || "Bot";
     return ({ all: "Projects", bots: "Bots", bookmarks: "Bookmarks", review: "Review" } as Record<string, string>)[p.kind] || "";
   });
   return <span className="truncate text-[13px] font-semibold text-text-2">{name}</span>;

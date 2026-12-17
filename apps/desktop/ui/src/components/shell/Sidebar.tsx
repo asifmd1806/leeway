@@ -29,6 +29,8 @@ import {
 } from "@/store/app";
 import { nextLabel, openScheduleDialog, repeatsLabel, runNow, setPaused, stateWord, useSched, waitingRun } from "@/store/schedules";
 import { usePanelWidth } from "@/store/panelWidth";
+import { toast } from "@/store/toast";
+import { openBotTasks, useWb } from "@/store/workbench";
 import { LIGHTS_PAD, useLightsBesideRail } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
 
@@ -533,13 +535,16 @@ const BOT_VIEWS: { view: BotView; label: string; icon: ReactNode }[] = [
   { view: "scheduled", label: "Scheduled", icon: <CalendarClock /> },
 ];
 
+// One of the bot's views of its tasks: its chat opens with that view in the side panel's Tasks tab.
 function BotViewRow({ b, view, label, icon }: { b: BotRowType; view: BotView; label: string; icon: ReactNode }) {
-  const on = useApp((s) => s.page?.kind === "botTasks" && s.page.id === b.id && s.page.view === view);
+  const here = useApp((s) => !s.page && s.right === "workbench" && !!b.chat && s.sessionId === b.chat);
+  const shown = useWb((s) => s.botTasks === view && (!s.active || s.active === "p:/bot-tasks"));
+  const on = here && shown;
   return (
     <button
       type="button"
       aria-current={on ? "page" : undefined}
-      onClick={() => showPage({ kind: "botTasks", id: b.id, view })}
+      onClick={() => void openBotTasks(b.id, view).catch((e) => toast(String(e), 6000))}
       className={cn(
         "flex items-center gap-2 rounded-sm py-[5px] pl-[31px] pr-2 text-left text-text-2 hover:bg-surface-2 hover:text-text [&_svg]:size-[14px] [&_svg]:shrink-0 [&_svg]:text-text-3",
         on && "bg-surface-2 text-text",

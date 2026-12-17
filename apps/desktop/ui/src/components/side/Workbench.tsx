@@ -17,7 +17,7 @@ import { mediaKind } from "@/lib/media";
 import type { PanelInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
 import { BotArtifacts, BotMemoryView, BotRoutines } from "@/components/bots/BotViews";
-import { BotTaskGroups } from "@/components/pages/BotTasksPage";
+import { BotTasks } from "@/components/bots/BotTasks";
 import { useUi } from "@/store/ui";
 import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
@@ -319,6 +319,8 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
           const num = same ? ` ${same + 1}` : "";
           const on = t.id === active?.id;
           const iconOnly = compact && !on;
+          // A bot's chat keeps its tasks: that tab has no close button.
+          const fixed = t.kind === "panel" && t.view.view === "bot-tasks";
           return (
             <Tip key={t.id} label={look.tip}>
               <div
@@ -329,12 +331,12 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
                 tabIndex={0}
                 onClick={() => showTab(t.id)}
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
-                onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
+                onAuxClick={(e) => e.button === 1 && !fixed && void closeTab(t.id)}
                 className={cn(
                   "group/tab relative flex h-7 max-w-[160px] cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
                   // The shown tab keeps its name whole; the others give way first, down to a few letters and an
                   // ellipsis, before the row has to scroll.
-                  on ? "shrink-0 bg-surface-2 pr-1 text-text" : iconOnly ? cn("shrink-0", look.dirty ? "pr-1" : "pr-2") : cn("min-w-[84px] shrink", look.dirty ? "pr-1" : "pr-2"),
+                  on ? cn("shrink-0 bg-surface-2 text-text", fixed ? "pr-2" : "pr-1") : iconOnly ? cn("shrink-0", look.dirty ? "pr-1" : "pr-2") : cn("min-w-[84px] shrink", look.dirty ? "pr-1" : "pr-2"),
                 )}
               >
                 {look.icon}
@@ -342,7 +344,7 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
                   <span className="truncate">{look.label}</span>
                   {num && <span className="shrink-0 whitespace-pre">{num}</span>}
                 </span>
-                <button
+                {fixed ? null : <button
                   type="button"
                   aria-label={`Close ${look.label}${num}`}
                   onClick={(e) => {
@@ -357,7 +359,7 @@ function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; ta
                 >
                   {look.dirty ? <span className="size-1.5 rounded-full bg-text group-hover/tab:hidden" aria-label="unsaved" /> : null}
                   <X className={cn(look.dirty ? "hidden group-hover/tab:block" : "opacity-0 group-hover/tab:opacity-100 group-aria-selected/tab:opacity-100")} />
-                </button>
+                </button>}
               </div>
             </Tip>
           );
@@ -526,9 +528,9 @@ function ViewBody({ kind }: { kind: ViewKind }) {
 
 // One of the open bot chat's bot's views: its tasks, routines, memory or artifacts.
 function BotViewBody({ view }: { view: string }) {
-  const bot = useApp((s) => s.bots.find((b) => b.id === s.projectId));
+  const bot = useApp((s) => s.bots.find((b) => (!!s.sessionId && b.chat === s.sessionId) || b.id === s.projectId));
   if (!bot) return null;
-  if (view === "bot-tasks") return <BotTaskGroups b={bot} />;
+  if (view === "bot-tasks") return <BotTasks b={bot} />;
   if (view === "bot-routines") return <BotRoutines b={bot} />;
   if (view === "bot-memory") return <BotMemoryView b={bot} />;
   return <BotArtifacts />;

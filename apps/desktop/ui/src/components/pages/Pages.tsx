@@ -3,7 +3,6 @@ import { useApp } from "@/store/app";
 import { useSched } from "@/store/schedules";
 import { BookmarksPage } from "./BookmarksPage";
 import { BotPage } from "./BotPage";
-import { BotTasksPage } from "./BotTasksPage";
 import { BotsPage } from "./BotsPage";
 import { ProjectPage } from "./ProjectPage";
 import { ProjectsPage } from "./ProjectsPage";
@@ -24,12 +23,11 @@ export function Pages() {
 function PageBody() {
   const page = useApp((s) => s.page);
   const project = useApp((s) => (s.page?.kind === "project" ? s.projects.find((p) => p.id === (s.page as { id: string }).id) : undefined));
-  const bot = useApp((s) => (s.page?.kind === "bot" || s.page?.kind === "botTasks" ? s.bots.find((b) => b.id === (s.page as { id: string }).id) : undefined));
+  const bot = useApp((s) => (s.page?.kind === "bot" ? s.bots.find((b) => b.id === (s.page as { id: string }).id) : undefined));
   const schedule = useSched((s) => (page?.kind === "schedule" ? s.list.find((x) => x.id === page.id) : undefined));
   const loaded = useSched((s) => s.loaded);
   if (page?.kind === "bots") return <BotsPage />;
   if (page?.kind === "bot") return bot ? <BotPage key={`${bot.id}:${page.tab ?? ""}`} b={bot} tab={page.tab} /> : <BotsPage />;
-  if (page?.kind === "botTasks") return bot ? <BotTasksPage b={bot} view={page.view} /> : <BotsPage />;
   if (page?.kind === "scheduled") return <SchedulesPage />;
   if (page?.kind === "schedule") return schedule ? <SchedulePage s={schedule} /> : loaded ? <SchedulesPage /> : null;
   if (page?.kind === "bookmarks") return <BookmarksPage />;

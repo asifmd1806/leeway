@@ -340,9 +340,10 @@ plugin's [Claude Code hooks](plugins.md#hooks): they can deny, allow or ask abou
 drop a message, add context for the model, keep the agent going at the end of a turn or end the turn. Every payload
 has every key, `null` where Leeway doesn't know the value, and `plugin_version` is always `null`. `timeout` is in
 seconds (default 60). They run in the session's folder with `CLAUDE_PROJECT_DIR` set (and `CLAUDE_ENV_FILE` on
-`SessionStart`); there is no plugin folder, so `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` aren't set. An event
-Leeway has no moment for, such as `Notification`, is skipped, and `leeway hooks list` lists it under **Not run**
-with the reason.
+`SessionStart`); there is no plugin folder, so `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` aren't set. Every event Leeway has
+a moment for runs, compaction, subagents, permission prompts, notifications, failed and stopped turns, `/commands`
+and model switches included (the full list is under [Hooks](plugins.md#hooks)). An event Leeway has no equivalent
+for, such as `FileChanged`, is skipped, and `leeway hooks list` lists it under **Not run** with the reason.
 
 A plugin can add hooks in Rust too; see [Extending](extending.md#hook).
 

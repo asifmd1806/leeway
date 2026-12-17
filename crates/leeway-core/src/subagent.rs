@@ -128,6 +128,7 @@ impl Tool for SubagentTool {
         let mut agent = Agent::with_provider(config, session, self.registry.clone(), provider)
             .map_err(|e| format!("subagent: {e:#}"))?;
         agent.share_cancel(ctx.cancel.clone());
+        agent.as_subagent(def.map(|d| d.name.as_str()).unwrap_or("general-purpose"), ctx.session_dir);
         if let Some(book) = &ctx.budget.book {
             agent.set_spend_book(book.clone());
         }
@@ -149,6 +150,7 @@ impl Tool for SubagentTool {
                     crate::Event::ToolEnd { name, ok, .. } => format!("  {name} {}", if *ok { "ok" } else { "failed" }),
                     crate::Event::Assistant { text } => format!("\n{text}\n"),
                     crate::Event::Retry { reason, .. } => format!("retry: {reason}"),
+                    crate::Event::Hook { event, messages, .. } if !messages.is_empty() => format!("{event} hook: {}", messages.join("; ")),
                     _ => return,
                 };
                 if let Ok(mut f) = log.lock() {

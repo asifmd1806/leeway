@@ -67,7 +67,47 @@ pub const SUPPORTED_EVENTS: &[&str] = &[
     "PostToolUseFailure",
     "Stop",
     "SessionEnd",
+    "PreCompact",
+    "PostCompact",
+    "SubagentStart",
+    "SubagentStop",
+    "PermissionRequest",
+    "PermissionDenied",
+    "Notification",
+    "StopFailure",
+    "Interrupt",
+    "UserPromptExpansion",
+    "PreModelSwitch",
+    "PostModelSwitch",
 ];
+
+/// Claude Code's events that Leeway has no equivalent moment for, and why.
+pub const NO_EQUIVALENT: &[(&str, &str)] = &[
+    ("Setup", "Leeway has no separate setup run"),
+    ("InstructionsLoaded", "Leeway reads its instruction files once, with no event of its own"),
+    ("MessageDisplay", "Leeway shows replies as they stream, with no step that could change them"),
+    ("TaskCreated", "Leeway has no task list for the model to fill in"),
+    ("TaskCompleted", "Leeway has no task list for the model to fill in"),
+    ("TeammateIdle", "Leeway has no agent teams"),
+    ("ConfigChange", "Leeway reads its settings when a session starts and doesn't watch them"),
+    ("CwdChanged", "a Leeway session keeps one folder"),
+    ("FileChanged", "Leeway doesn't watch files"),
+    ("WorktreeCreate", "Leeway doesn't make worktrees for its agents"),
+    ("WorktreeRemove", "Leeway doesn't make worktrees for its agents"),
+    ("Elicitation", "Leeway doesn't take form requests from MCP servers"),
+    ("ElicitationResult", "Leeway doesn't take form requests from MCP servers"),
+    ("DirectoryAdded", "a Leeway session keeps one folder"),
+    ("PreSkillShellCommand", "Leeway skills don't run shell commands when they load"),
+    ("PostToolBatch", "Leeway runs and reports each tool call on its own, with no batch step"),
+];
+
+/// Why Leeway doesn't run `event`'s hooks.
+pub fn not_run_reason(event: &str) -> String {
+    match NO_EQUIVALENT.iter().find(|(e, _)| *e == event) {
+        Some((_, why)) => format!("no equivalent: {why}"),
+        None => format!("no equivalent: Leeway has no {event} moment"),
+    }
+}
 
 /// One command to run for an event.
 #[derive(Clone, Debug, PartialEq)]
@@ -189,7 +229,7 @@ pub fn read_rules(v: &Value) -> Rules {
                 let ty = h.get("type").and_then(Value::as_str).unwrap_or("command");
                 let shown = h.get("command").and_then(Value::as_str).unwrap_or(ty);
                 let why = if !supported {
-                    Some(format!("Leeway has no {event} moment"))
+                    Some(not_run_reason(event))
                 } else if ty != "command" {
                     Some(format!("hooks of type {ty} are not run, only command hooks"))
                 } else {
@@ -312,12 +352,52 @@ pub struct Moment<'a> {
 
 /// The events whose action a hook can stop.
 pub fn can_block(event: &str) -> bool {
-    matches!(event, "PreToolUse" | "UserPromptSubmit" | "PostToolUse" | "PostToolUseFailure" | "Stop")
+    matches!(
+        event,
+        "PreToolUse"
+            | "UserPromptSubmit"
+            | "PostToolUse"
+            | "PostToolUseFailure"
+            | "Stop"
+            | "SubagentStop"
+            | "UserPromptExpansion"
+            | "PreCompact"
+            | "PreModelSwitch"
+    )
 }
 
-/// The events whose plain stdout (exit 0, not JSON) goes to the model as context.
+/// The events whose plain stdout (exit 0, not JSON) goes to the model as context, or for `PreCompact` to the
+/// compaction summary as instructions.
 fn stdout_is_context(event: &str) -> bool {
-    matches!(event, "SessionStart" | "UserPromptSubmit")
+    matches!(event, "SessionStart" | "UserPromptSubmit" | "UserPromptExpansion" | "PostModelSwitch" | "PreCompact")
+}
+
+/// The events whose exit code, stderr and output Claude Code ignores: a run is logged and nothing else.
+/// (`PermissionDenied` reads only `retry` from JSON output.)
+fn output_ignored(event: &str) -> bool {
+    matches!(event, "Notification" | "StopFailure" | "Interrupt" | "PermissionDenied")
+}
+
+/// The events whose `systemMessage` and `continue` Claude Code discards.
+fn discards_messages(event: &str) -> bool {
+    matches!(event, "Notification" | "PreCompact" | "PostCompact" | "StopFailure" | "Interrupt" | "PermissionDenied")
+}
+
+/// The events whose `hookSpecificOutput.additionalContext` reaches the model.
+fn takes_context(event: &str) -> bool {
+    matches!(
+        event,
+        "PreToolUse"
+            | "UserPromptSubmit"
+            | "UserPromptExpansion"
+            | "SessionStart"
+            | "SubagentStart"
+            | "PostToolUse"
+            | "PostToolUseFailure"
+            | "Stop"
+            | "SubagentStop"
+            | "PostModelSwitch"
+    )
 }
 
 /// How Claude Code reads a hook's stdout.
@@ -401,13 +481,33 @@ pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
         if run.stderr.is_empty() {
             run.stderr = first(&why, 500);
         }
-        if h.on_failure_block && can_block(m.event) && !matches!(m.event, "Stop") {
+        let blocks = (h.on_failure_block && can_block(m.event) && !matches!(m.event, "Stop" | "SubagentStop"))
+            || (timeout && m.event == "PreModelSwitch");
+        if blocks {
             let what = if timeout { "timed out" } else { "failed" };
             r.block = Some(format!("[{cmd}]: {what}; blocking because onFailure is \"block\": {why}"));
         } else {
             r.notices.push(format!("{label} hook failed: [{cmd}]: {why}"));
         }
     };
+    if output_ignored(m.event) {
+        // Logged as it ran; nothing reaches the person or the model, apart from `retry` on `PermissionDenied`.
+        if ran.start_error.is_some() || ran.timed_out || ran.code != Some(0) {
+            run.outcome = if ran.timed_out { RunResult::Timeout } else { RunResult::Failed };
+            if run.stderr.is_empty() {
+                run.stderr = first(ran.start_error.as_deref().unwrap_or(""), 500);
+            }
+        }
+        if m.event == "PermissionDenied" {
+            if let Stdout::Json(o) = read_stdout(&ran.stdout) {
+                if check(m.event, &o).is_ok() {
+                    apply(m, &o, &mut r, &mut run);
+                }
+            }
+        }
+        r.runs.push(run);
+        return r;
+    }
     if let Some(e) = &ran.start_error {
         fail(&mut r, &mut run, e.clone(), false);
         r.runs.push(run);
@@ -423,7 +523,7 @@ pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
     let parsed = read_stdout(&ran.stdout);
     match (code, parsed) {
         (2, parsed) => {
-            let missing = matches!(m.event, "Stop") && ran.stdout.trim().is_empty() && {
+            let missing = matches!(m.event, "Stop" | "SubagentStop") && ran.stdout.trim().is_empty() && {
                 let e = stderr.to_lowercase();
                 e.contains("no such file") || e.contains("can't open")
             };
@@ -508,21 +608,36 @@ fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookRespons
         if h.get("updatedInput").is_some_and(Value::is_object) {
             decision.insert("updatedInput".into(), json!(true));
         }
+        if let Some(d) = h.get("decision").and_then(Value::as_object) {
+            let mut shown = serde_json::Map::new();
+            for (k, v) in d {
+                let v = match k.as_str() {
+                    "updatedInput" | "updatedPermissions" => json!(true),
+                    _ => short_value(v),
+                };
+                shown.insert(k.clone(), v);
+            }
+            decision.insert("decision".into(), Value::Object(shown));
+        }
+        if let Some(v) = h.get("retry") {
+            decision.insert("retry".into(), v.clone());
+        }
     }
     if !decision.is_empty() {
         run.decision = Value::Object(decision);
     }
-    if o.get("continue").and_then(Value::as_bool) == Some(false) {
+    let messages = !discards_messages(m.event);
+    if messages && o.get("continue").and_then(Value::as_bool) == Some(false) {
         r.stop_turn = Some(s(o.get("stopReason")).filter(|x| !x.trim().is_empty()).unwrap_or_else(|| format!("{} hook stopped the turn", m.event)));
     }
-    if let Some(msg) = s(o.get("systemMessage")).filter(|x| !x.trim().is_empty()) {
+    if let Some(msg) = s(o.get("systemMessage")).filter(|x| messages && !x.trim().is_empty()) {
         r.system_message.push(capped(&msg, m.dir));
     }
     let context = hso.and_then(|h| s(h.get("additionalContext"))).filter(|x| !x.trim().is_empty());
     let decision = s(o.get("decision"));
     let reason = s(o.get("reason")).filter(|x| !x.trim().is_empty());
     match m.event {
-        "PreToolUse" => {
+        "PreToolUse" | "PreModelSwitch" => {
             let (mut perm, mut why) = (None, None);
             if let Some(h) = hso {
                 perm = match h.get("permissionDecision").and_then(Value::as_str) {
@@ -532,14 +647,14 @@ fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookRespons
                     _ => None,
                 };
                 why = s(h.get("permissionDecisionReason")).filter(|x| !x.trim().is_empty());
-                if let Some(input) = h.get("updatedInput").filter(|v| v.is_object()) {
+                if let Some(input) = h.get("updatedInput").filter(|v| v.is_object() && m.event == "PreToolUse") {
                     r.updated_input = Some(input.clone());
                 }
             }
-            // The older top-level form: "approve" and "block".
+            // The older top-level form: "approve" and "block"; a model switch takes "block" only.
             if perm.is_none() {
                 perm = match decision.as_deref() {
-                    Some("approve") => Some(Permission::Allow),
+                    Some("approve") if m.event == "PreToolUse" => Some(Permission::Allow),
                     Some("block") => Some(Permission::Deny),
                     _ => None,
                 };
@@ -555,13 +670,46 @@ fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookRespons
                 r.permission_source = Some(m.ask_label.to_string());
             }
         }
-        "UserPromptSubmit" | "PostToolUse" | "PostToolUseFailure" | "Stop" if decision.as_deref() == Some("block") => {
+        "PermissionRequest" => {
+            // Exit 2 and a top-level decision aren't read here: only `decision.behavior`.
+            if let Some(d) = hso.and_then(|h| h.get("decision")).and_then(Value::as_object) {
+                match d.get("behavior").and_then(Value::as_str) {
+                    Some("allow") => {
+                        r.permission = Some(Permission::Allow);
+                        r.permission_reason = Some("allowed by a hook".into());
+                        if let Some(input) = d.get("updatedInput").filter(|v| v.is_object()) {
+                            r.updated_input = Some(input.clone());
+                        }
+                    }
+                    Some("deny") => {
+                        let why = s(d.get("message")).filter(|x| !x.trim().is_empty()).unwrap_or_else(|| "denied by a hook".into());
+                        if d.get("interrupt").and_then(Value::as_bool) == Some(true) {
+                            r.stop_turn = Some(why.clone());
+                        }
+                        r.permission = Some(Permission::Deny);
+                        r.permission_reason = Some(why);
+                    }
+                    _ => {}
+                }
+                if r.permission.is_some() {
+                    r.permission_source = Some(m.ask_label.to_string());
+                }
+            }
+        }
+        "PermissionDenied" => {
+            if hso.and_then(|h| h.get("retry")).and_then(Value::as_bool) == Some(true) {
+                r.retry = true;
+            }
+        }
+        "UserPromptSubmit" | "UserPromptExpansion" | "PostToolUse" | "PostToolUseFailure" | "Stop" | "SubagentStop" | "PreCompact"
+            if decision.as_deref() == Some("block") =>
+        {
             r.block = Some(reason.unwrap_or_else(|| "blocked by a hook".into()));
         }
         _ => {}
     }
     if let Some(c) = context {
-        if matches!(m.event, "PreToolUse" | "UserPromptSubmit" | "SessionStart" | "PostToolUse" | "PostToolUseFailure" | "Stop") {
+        if takes_context(m.event) {
             r.additional_context.push(capped(&c, m.dir));
         }
     }
@@ -648,6 +796,8 @@ impl PluginHooks {
             "context_input_tokens": info.context_input_tokens,
             "cache_creation_input_tokens": info.cache_creation_tokens,
             "tool_call_seq": info.tool_call_seq,
+            "agent_id": info.agent_id,
+            "agent_type": info.agent_type,
             "leeway_version": leeway_core::hooks::leeway_version(),
             "plugin_version": self.version,
         })
@@ -657,7 +807,7 @@ impl PluginHooks {
     pub fn fire(&self, event: &str, subject: &str, payload: &Value, cwd: &Path, info: &HookInfo) -> HookResponse {
         let (source, ask) = (self.source(), self.ask_label());
         let dir = info.session_dir.as_deref();
-        let shown_subject = (!subject.is_empty() && !matches!(event, "UserPromptSubmit" | "Stop" | "SessionStart")).then_some(subject);
+        let shown_subject = (!subject.is_empty() && !matches!(event, "UserPromptSubmit" | "Stop" | "SessionStart" | "PreCompact" | "PostCompact")).then_some(subject);
         let m = Moment { event, subject: shown_subject, source: &source, ask_label: &ask, dir };
         let mut env: Vec<(String, String)> = vec![];
         if event == "SessionStart" {
@@ -691,7 +841,7 @@ impl Hook for PluginHooks {
             "post_tool" => &["PostToolUse", "PostToolUseFailure"],
             "post_turn" => &["Stop"],
             "on_session_end" => &["SessionEnd"],
-            _ => &[],
+            other => return self.rules.iter().any(|r| r.event == other),
         };
         self.rules.iter().any(|r| theirs.contains(&r.event.as_str()))
     }
@@ -736,6 +886,10 @@ impl Hook for PluginHooks {
     }
 
     fn session_start(&self, ev: &SessionEvent<'_>) -> HookResponse {
+        // A subagent starts with `SubagentStart`.
+        if ev.info.agent_id.is_some() {
+            return HookResponse::default();
+        }
         let mut p = self.payload("SessionStart", ev.session, ev.cwd, ev.info, None);
         p["source"] = json!("startup");
         self.fire("SessionStart", "startup", &p, ev.cwd, ev.info)
@@ -761,7 +915,8 @@ impl Hook for PluginHooks {
     }
 
     fn turn_end(&self, ev: &TurnEvent<'_>) -> HookResponse {
-        if ev.tool_calls > 0 {
+        // A subagent ends with `SubagentStop`.
+        if ev.tool_calls > 0 || ev.info.agent_id.is_some() {
             return HookResponse::default();
         }
         let mut p = self.payload("Stop", ev.session, ev.cwd, ev.info, None);
@@ -774,6 +929,24 @@ impl Hook for PluginHooks {
         let mut p = self.payload("SessionEnd", ev.session, ev.cwd, ev.info, None);
         p["reason"] = json!(reason);
         self.fire("SessionEnd", reason, &p, ev.cwd, ev.info)
+    }
+
+    fn moment(&self, ev: &SessionEvent<'_>, event: &str, subject: &str, fields: &Value) -> HookResponse {
+        if !SUPPORTED_EVENTS.contains(&event) || !self.rules.iter().any(|r| r.event == event) {
+            return HookResponse::default();
+        }
+        let mut p = self.payload(event, ev.session, ev.cwd, ev.info, None);
+        for (k, v) in fields.as_object().into_iter().flatten() {
+            p[k.as_str()] = match k.as_str() {
+                "tool_name" => json!(v.as_str().map(their_tool_name)),
+                _ => v.clone(),
+            };
+        }
+        let subject = match event {
+            "PermissionRequest" | "PermissionDenied" => their_tool_name(subject),
+            _ => subject.to_string(),
+        };
+        self.fire(event, &subject, &p, ev.cwd, ev.info)
     }
 }
 
@@ -1051,6 +1224,8 @@ mod tests {
             cache_creation_tokens: Some(300),
             tool_call_seq: 4,
             session_dir: None,
+            agent_id: None,
+            agent_type: None,
         }
     }
 

@@ -172,6 +172,33 @@ pub struct Agent {
     hook_stop: Option<String>,
     /// How many times in a row `Stop` hooks kept the agent going.
     stop_continuations: u32,
+    /// Set when this agent is a subagent: who it is to hooks, and the session that started it.
+    subagent: Option<SubagentOf>,
+    /// Why a hook ended the turn, for `Interrupt` hooks (`permission_denied`, or `other` when unset).
+    stop_cause: Option<&'static str>,
+}
+
+/// A tool call on its way to the person (see [`Agent::ask_person`]).
+struct Asking<'a> {
+    name: &'a str,
+    /// Its arguments, which a `PermissionRequest` hook may change.
+    args: &'a mut Value,
+    spec: &'a ToolSpec,
+    call_id: &'a str,
+    /// Whether the Auto mode check flagged it.
+    flagged: bool,
+}
+
+/// A subagent as hooks know it (see [`Agent::as_subagent`]).
+#[derive(Clone, Debug)]
+pub struct SubagentOf {
+    /// Its id: its session's id.
+    pub agent_id: String,
+    /// The agent it runs as, or `general-purpose`.
+    pub agent_type: String,
+    /// The session that started it, and its transcript: hooks see those as theirs.
+    pub parent_session: String,
+    pub parent_transcript: PathBuf,
 }
 
 impl Drop for Agent {
@@ -270,6 +297,8 @@ impl Agent {
             hook_env: vec![],
             hook_stop: None,
             stop_continuations: 0,
+            subagent: None,
+            stop_cause: None,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -335,10 +364,39 @@ impl Agent {
         self.notes.push(text.into());
     }
 
-    /// Switch to another provider, model or other setting mid-session. The new settings are saved as the session's
-    /// own, so a resumed session keeps them.
-    pub fn reconfigure(&mut self, mut config: Config, provider: Box<dyn Provider>) -> anyhow::Result<()> {
+    /// Switch to another provider, model or other setting mid-session, from the app's model picker. The new
+    /// settings are saved as the session's own, so a resumed session keeps them.
+    pub fn reconfigure(&mut self, config: Config, provider: Box<dyn Provider>) -> anyhow::Result<()> {
+        self.reconfigure_from(config, provider, "picker")
+    }
+
+    /// [`Agent::reconfigure`], for a switch asked for from `source` (`picker`, `command` or `sdk`, as hooks are
+    /// told). When the model changes, `PreModelSwitch` hooks may refuse it (an error, and nothing changes) and
+    /// `PostModelSwitch` hooks may add context for the next request.
+    pub fn reconfigure_from(&mut self, mut config: Config, provider: Box<dyn Provider>, source: &str) -> anyhow::Result<()> {
         config.workdir = Some(self.workdir.clone());
+        let (from, to) = (self.config.model.clone(), config.model.clone());
+        let switching = from != to || self.provider.name() != provider.name();
+        let mut fields = Value::Null;
+        if switching {
+            let mut next = config.clone();
+            let pricing = model_details(&mut next);
+            fields = self.switch_fields(&from, &to, source, &next, pricing.as_ref());
+            let r = self.moment_quiet("PreModelSwitch", &to, fields.clone());
+            let refused = match r.permission {
+                Some(Permission::Deny) => Some(r.permission_reason.clone().unwrap_or_default()),
+                // Only Claude Code's interactive /model can ask; everywhere else an ask is a refusal.
+                Some(Permission::Ask) => Some(r.permission_reason.clone().unwrap_or_else(|| "a hook asks to confirm the switch".into())),
+                _ => r.block.clone(),
+            };
+            if let Some(why) = refused {
+                let shown = format!("PreModelSwitch hook blocked the switch to {to}: {why}");
+                self.hooks_said("PreModelSwitch", &r, Some(shown.clone()));
+                self.session.journal("model_switch_blocked", json!({"from": from, "to": to, "reason": why}));
+                anyhow::bail!(shown);
+            }
+            self.hooks_said("PreModelSwitch", &r, None);
+        }
         std::fs::write(self.session.config_path(), serde_json::to_string_pretty(&config)?)?;
         self.session.journal(
             "reconfigure",
@@ -351,7 +409,39 @@ impl Agent {
         crate::artifact::install(&mut self.registry, &config, &self.session.dir);
         self.config = config;
         self.provider = provider;
+        if switching {
+            let r = self.moment("PostModelSwitch", &to, fields);
+            for c in &r.additional_context {
+                self.notes.push(format!("[hook] PostModelSwitch hook additional context:\n{c}"));
+            }
+        }
         Ok(())
+    }
+
+    /// What model switch hooks are told about a switch from `from` to `to`: Claude Code's fields, with what sending
+    /// the conversation to the new model costs worked out from its prices.
+    fn switch_fields(&self, from: &str, to: &str, source: &str, next: &Config, pricing: Option<&Pricing>) -> Value {
+        let tokens = self.meta.meter.last_context_tokens;
+        // A prompt cache lasts about five minutes after the last request.
+        let warm = tokens > 0 && self.meta.replied.is_some_and(|t| now() - t < 300.0);
+        let (rate, how) = match pricing {
+            Some(p) => (
+                p.cache_write.unwrap_or(p.input * 1.25),
+                if next.pricing_per_token.is_some() { "configured" } else { "catalog" },
+            ),
+            None => (3.75e-6, "default"),
+        };
+        json!({
+            "from_model": from,
+            "to_model": to,
+            "requested_model": to,
+            "source": source,
+            "context_tokens": tokens,
+            "prompt_cache_warm": warm,
+            "cache_ttl": "5m",
+            "estimated_cache_write_usd": ((tokens as f64 * rate) * 10_000.0).round() / 10_000.0,
+            "pricing": how,
+        })
     }
 
     /// Stop this agent with `cancel` (a subagent shares the flag of the session that started it).
@@ -647,10 +737,16 @@ impl Agent {
             self.start_hooks();
         }
         // A hook can drop the message before the model or the transcript sees it.
-        let context = match self.prompt_hooks(typed) {
+        let mut context = match self.prompt_hooks(typed) {
             Ok(c) => c,
             Err(why) => return Ok((RunStatus::StoppedByHook, why)),
         };
+        if expanded.is_some() {
+            match self.expansion_hooks(typed) {
+                Ok(c) => context.extend(c),
+                Err(why) => return Ok((RunStatus::StoppedByHook, why)),
+            }
+        }
         self.checkpoint(text);
         if self.items.is_empty() {
             self.begin(text, images)?;
@@ -720,6 +816,9 @@ impl Agent {
         let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(true)?;
         self.meta.status = if status.ok() { "idle".into() } else { status.as_str().into() };
+        if status == RunStatus::Replied {
+            self.notify("idle_prompt", "Leeway", "Leeway is waiting for your input");
+        }
         if status != RunStatus::Interrupted {
             self.meta.replied = Some(now());
         }
@@ -1054,14 +1153,38 @@ impl Agent {
         Ok(Undone { text: cp.text, files, files_note })
     }
 
-    /// Replace the older part of the transcript with a summary the model writes. Returns (items before, after), or
-    /// None when there is too little to compact.
+    /// Replace the older part of the transcript with a summary the model writes, when the person asks. Returns (items
+    /// before, after), or None when there is too little to compact. A `PreCompact` hook that blocks it is an error.
     pub fn compact(&mut self) -> anyhow::Result<Option<(usize, usize)>> {
+        self.compact_as("manual")
+    }
+
+    /// [`Agent::compact`], for `trigger` (`manual` or `auto`, as hooks are told). A `PreCompact` hook can block it
+    /// (an error when manual, nothing done when automatic) or add instructions for the summary.
+    fn compact_as(&mut self, trigger: &str) -> anyhow::Result<Option<(usize, usize)>> {
         self.load_transcript_if_edited("before compaction");
+        let r = self.moment_quiet("PreCompact", trigger, json!({"trigger": trigger, "custom_instructions": null}));
+        if let Some(why) = r.block.clone() {
+            let shown = format!("PreCompact hook blocked compaction: {why}");
+            self.hooks_said("PreCompact", &r, Some(shown.clone()));
+            self.session.journal("compaction_blocked", json!({"trigger": trigger, "reason": why}));
+            return match trigger {
+                "manual" => Err(anyhow::anyhow!(shown)),
+                _ => Ok(None),
+            };
+        }
+        self.hooks_said("PreCompact", &r, None);
         let _running = self.session.mark_running();
         let t0 = now();
         let cap = self.context_cap();
-        let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id, cap);
+        let done = crate::compaction::compact(
+            self.provider.as_ref(),
+            &self.config,
+            &self.items,
+            &self.meta.session_id,
+            cap,
+            &r.additional_context,
+        );
         let attrs = match &done {
             Ok(Some(c)) => json!({"leeway.items_before": c.before, "leeway.items_after": c.after,
                                   "gen_ai.usage.input_tokens": c.usage.input_tokens, "gen_ai.usage.output_tokens": c.usage.output_tokens}),
@@ -1089,6 +1212,7 @@ impl Agent {
         );
         self.observe(Event::Note { text });
         self.save_meta();
+        self.moment("PostCompact", trigger, json!({"trigger": trigger, "compact_summary": c.summary}));
         Ok(Some((c.before, c.after)))
     }
 
@@ -1185,7 +1309,7 @@ impl Agent {
         }
         // Compacting again right after a compaction that didn't help would only spend more on the same summary.
         if !std::mem::take(&mut self.compacted_for_size) {
-            match self.compact() {
+            match self.compact_as("auto") {
                 Ok(Some(_)) => {
                     self.compacted_for_size = true;
                     return None;
@@ -1329,7 +1453,19 @@ impl Agent {
         self.trace.set("gen_ai.request.model", self.config.model.clone());
         self.trace.set("leeway.first_call", self.meta.meter.turn + 1);
         let before = (self.meta.meter.input_tokens, self.meta.meter.output_tokens, self.meta.meter.cost_usd);
+        self.stop_cause = None;
         let result = self.run_turn_steps(interactive);
+        // How the turn ended, for `Interrupt` hooks. A subagent's turn is part of its caller's.
+        if let (Ok((status, _)), None) = (&result, &self.subagent) {
+            let (source, reason) = match status {
+                RunStatus::Interrupted => ("user", "stop"),
+                RunStatus::StoppedByHook => ("system", self.stop_cause.unwrap_or("other")),
+                _ => ("", ""),
+            };
+            if !source.is_empty() {
+                self.moment("Interrupt", source, json!({"source": source, "reason": reason, "via": "client"}));
+            }
+        }
         let m = &self.meta.meter;
         let (calls, input, output, cost) = (m.turn, m.input_tokens - before.0.min(m.input_tokens), m.output_tokens - before.1.min(m.output_tokens), m.cost_usd - before.2);
         self.trace.close_to(depth + 1);
@@ -1433,7 +1569,9 @@ impl Agent {
                         self.session.journal("error", json!({"error": e.to_string()}));
                         self.save_transcript(false)?;
                         self.save_meta();
-                        return Ok((status, format!("the model call failed: {e}")));
+                        let shown = format!("the model call failed: {e}");
+                        self.stop_failure(error_kind(&e), Some(e.to_string()), &shown);
+                        return Ok((status, shown));
                     }
                 },
             };
@@ -1464,10 +1602,9 @@ impl Agent {
                 self.session.journal("empty_reply", json!({"count": empty_replies}));
                 if empty_replies >= 3 {
                     self.save_meta();
-                    return Ok((
-                        RunStatus::Error,
-                        "the model returned no text or tool calls in 3 consecutive responses".into(),
-                    ));
+                    let shown = "the model returned no text or tool calls in 3 consecutive responses";
+                    self.stop_failure("unknown", None, shown);
+                    return Ok((RunStatus::Error, shown.into()));
                 }
                 self.observe(Event::Retry { reason: "the model sent an empty reply".into(), wait_s: 0.2, attempt: empty_replies });
                 std::thread::sleep(Duration::from_millis(200));
@@ -1523,7 +1660,7 @@ impl Agent {
             }
             self.save_transcript(true)?;
             self.save_meta();
-            let sid = self.meta.session_id.clone();
+            let sid = self.hook_session();
             let info = self.hook_info();
             let wd = self.workdir.clone();
             if !calls.is_empty() {
@@ -1539,33 +1676,45 @@ impl Agent {
                 stop_hook_active: self.stop_continuations > 0,
                 info: &info,
             };
-            let said = self.run_hooks("post_turn", |h| h.turn_end(&ev));
+            let mut said = self.run_hooks("post_turn", |h| h.turn_end(&ev));
             // A reply cut off by the output limit is not the model's decision to stop: it gets another call.
             let stopping = calls.is_empty() && resp.incomplete.is_none();
+            // A subagent's end is `SubagentStop`, in place of `Stop`.
+            let stop = if self.subagent.is_some() { "SubagentStop" } else { "Stop" };
+            if let (true, Some(sub)) = (stopping, self.subagent.clone()) {
+                let fields = json!({
+                    "stop_hook_active": self.stop_continuations > 0,
+                    "agent_id": sub.agent_id,
+                    "agent_type": sub.agent_type,
+                    "agent_transcript_path": self.session.transcript_path(),
+                    "last_assistant_message": reply,
+                });
+                said.merge(self.moment_quiet("SubagentStop", &sub.agent_type, fields));
+            }
             if !stopping {
-                self.hooks_said("Stop", &said, None);
+                self.hooks_said(stop, &said, None);
                 continue;
             }
-            let says: Vec<String> = said.additional_context.iter().map(|c| format!("Stop hook says: {c}")).collect();
+            let says: Vec<String> = said.additional_context.iter().map(|c| format!("{stop} hook says: {c}")).collect();
             let keep_going = said.stop_turn.is_none() && (said.block.is_some() || !said.additional_context.is_empty());
             if keep_going && self.stop_continuations < STOP_CONTINUATIONS_MAX {
                 self.stop_continuations += 1;
-                let mut note = String::from("[hook] A Stop hook asks you to keep working before you stop.");
+                let mut note = format!("[hook] A {stop} hook asks you to keep working before you stop.");
                 if let Some(reason) = &said.block {
-                    note.push_str(&format!("\nStop hook feedback:\n{reason}"));
+                    note.push_str(&format!("\n{stop} hook feedback:\n{reason}"));
                 }
                 for c in &said.additional_context {
-                    note.push_str(&format!("\nStop hook additional context:\n{c}"));
+                    note.push_str(&format!("\n{stop} hook additional context:\n{c}"));
                 }
                 self.notes.push(note);
-                self.hooks_said("Stop", &said, says.first().cloned());
+                self.hooks_said(stop, &said, says.first().cloned());
                 self.session.journal("stop_hook_continue", json!({"count": self.stop_continuations}));
                 continue;
             }
             let capped = keep_going.then(|| {
-                format!("Stop hooks kept the agent going {STOP_CONTINUATIONS_MAX} times in a row, so it stopped.")
+                format!("{stop} hooks kept the agent going {STOP_CONTINUATIONS_MAX} times in a row, so it stopped.")
             });
-            self.hooks_said("Stop", &said, capped);
+            self.hooks_said(stop, &said, capped);
             // `"continue": false` on Stop only ends the turn, which is happening anyway.
             self.hook_stop = None;
             return Ok((if interactive { RunStatus::Replied } else { RunStatus::Done }, reply));
@@ -1799,9 +1948,11 @@ impl Agent {
     /// may not run, or None to run it. Only destructive calls wait on the person in the Auto mode: a harmless call, a
     /// command that only reads or builds runs at once, a command that plainly destroys something asks, and anything
     /// else gets a short model check (its cost is counted) that asks only about destructive or one-way steps.
-    fn permission(&mut self, name: &str, args: &Value, harmless: bool, asks_first: Option<String>) -> Option<String> {
+    fn permission(&mut self, call: &mut Asking<'_>, harmless: bool, asks_first: Option<String>) -> Option<String> {
         use crate::permission::Mode;
         use crate::shell_check::Kind;
+        let (name, args) = (call.name, call.args.clone());
+        let args = &args;
         let gate = self.registry.gate()?;
         let mode = gate.mode();
         if mode == Mode::Bypass {
@@ -1818,17 +1969,72 @@ impl Agent {
             _ if mode == Mode::Ask => None,
             _ => match self.check(name, args) {
                 Ok(verdict) if verdict.safe => return None,
-                Ok(verdict) => Some(verdict.reason),
+                Ok(verdict) => {
+                    call.flagged = true;
+                    Some(verdict.reason)
+                }
                 // The check couldn't judge the call. A command whose words show nothing destructive runs; another
                 // tool, whose effects can't be read from its arguments, is put to the person.
                 Err(_) if command.is_some() => return None,
-                Err(why) => Some(why),
+                Err(why) => {
+                    call.flagged = true;
+                    Some(why)
+                }
             },
         };
+        self.ask_person(call, reason.as_deref())
+    }
+
+    /// Put a tool call to the person, as Claude Code does. `PermissionRequest` hooks answer first when they can (and
+    /// may change the call's arguments); otherwise `Notification` hooks hear of it and the person is asked. When the
+    /// Auto mode check had flagged the call and it ends refused, `PermissionDenied` hooks run, and may tell the model
+    /// it may try again. Returns why the call may not run, or None to run it.
+    fn ask_person(&mut self, call: &mut Asking<'_>, reason: Option<&str>) -> Option<String> {
+        let name = call.name;
+        let fields = json!({"tool_name": name, "tool_input": call.args, "permission_suggestions": []});
+        let r = self.moment("PermissionRequest", name, fields);
+        match r.permission {
+            Some(Permission::Allow) => {
+                if let Some(new) = r.updated_input {
+                    if let Some(problem) = invalid_arguments(call.spec, &new) {
+                        return Some(format!(
+                            "a PermissionRequest hook changed the arguments to ones the tool can't take ({problem})"
+                        ));
+                    }
+                    let logged: Value = serde_json::from_str(&crate::trace::redact(&new.to_string())).unwrap_or_else(|_| new.clone());
+                    self.session.journal("tool_input_changed", json!({"tool": name, "args": logged}));
+                    *call.args = new;
+                }
+                self.session.journal("tool_allowed_by_hook", json!({"tool": name}));
+                return None;
+            }
+            Some(Permission::Deny) => {
+                let why = r.permission_reason.unwrap_or_default();
+                if r.stop_turn.is_some() {
+                    self.stop_cause = Some("permission_denied");
+                }
+                return Some(format!("{} {why}", r.permission_source.as_deref().unwrap_or("[hook]")));
+            }
+            _ => {}
+        }
+        let Some(gate) = self.registry.gate() else {
+            return Some("nobody can be asked here".into());
+        };
+        self.notify("permission_prompt", "Permission needed", &format!("Leeway needs your permission to use {name}"));
         let t0 = now();
-        let answer = gate.ask(name, args, reason.as_deref());
+        let answer = gate.ask(name, call.args, reason);
         self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
-        answer
+        let refused = answer?;
+        if !call.flagged {
+            return Some(refused);
+        }
+        let reason = reason.unwrap_or_default();
+        let fields = json!({"tool_name": name, "tool_input": call.args, "tool_use_id": call.call_id, "reason": reason});
+        let r = self.moment("PermissionDenied", name, fields);
+        if r.retry && !reason.starts_with(crate::permission::COULDNT_CHECK) {
+            return Some(format!("{refused}\n\nA PermissionDenied hook says you may try this tool call again."));
+        }
+        Some(refused)
     }
 
     /// The Auto mode's model check of one call: its verdict, or why it couldn't judge the call (starting with
@@ -1896,6 +2102,7 @@ impl Agent {
                 return Err("commands can't leave the sandbox without the person's yes, and nobody can be asked here".into());
             };
             let why = "It asks to run outside the sandbox, with no limits on files or network.";
+            self.notify("permission_prompt", "Permission needed", &format!("Leeway needs your permission to run {name} outside the sandbox"));
             if let Some(reason) = gate.ask(name, args, Some(why)) {
                 return Err(reason);
             }
@@ -1921,6 +2128,7 @@ impl Agent {
                     "The sandbox can't start here ({}). Run commands without it for the rest of this session?",
                     problem.reason
                 );
+                self.notify("permission_prompt", "Permission needed", &format!("Leeway needs your permission to run {name} without the sandbox"));
                 if let Some(reason) = gate.ask(name, args, Some(&why)) {
                     return Err(reason);
                 }
@@ -1934,7 +2142,10 @@ impl Agent {
     /// What hooks get to know about the session now (see [`HookInfo`]).
     pub fn hook_info(&self) -> HookInfo {
         HookInfo {
-            transcript_path: Some(self.session.transcript_path()),
+            transcript_path: Some(match &self.subagent {
+                Some(s) => s.parent_transcript.clone(),
+                None => self.session.transcript_path(),
+            }),
             mode: self.registry.gate().map(|g| g.mode()),
             model: Some(self.config.model.clone()).filter(|m| !m.is_empty()),
             provider: Some(self.provider.name().to_string()).filter(|p| !p.is_empty()),
@@ -1942,7 +2153,64 @@ impl Agent {
             cache_creation_tokens: self.last_usage.as_ref().map(|u| u.cache_write_tokens),
             tool_call_seq: self.meta.meter.tool_calls,
             session_dir: Some(self.session.dir.clone()),
+            agent_id: self.subagent.as_ref().map(|s| s.agent_id.clone()),
+            agent_type: self.subagent.as_ref().map(|s| s.agent_type.clone()),
         }
+    }
+
+    /// Make this agent a subagent of the session `parent_session`, whose folder is `parent_dir`, running as
+    /// `agent_type`. Its hooks then see the parent's session and transcript, with `agent_id` and `agent_type` set, and
+    /// it sends `SubagentStart` and `SubagentStop` in place of the person's events.
+    pub fn as_subagent(&mut self, agent_type: &str, parent_dir: &Path) {
+        let parent_session = parent_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.subagent = Some(SubagentOf {
+            agent_id: self.meta.session_id.clone(),
+            agent_type: agent_type.to_string(),
+            parent_session,
+            parent_transcript: parent_dir.join("transcript.json"),
+        });
+    }
+
+    /// The session id hooks are told: the session's, or for a subagent the session that started it.
+    fn hook_session(&self) -> String {
+        match &self.subagent {
+            Some(s) => s.parent_session.clone(),
+            None => self.meta.session_id.clone(),
+        }
+    }
+
+    /// Run one of Claude Code's other events (see [`crate::hooks::MOMENTS`]) on every hook, keep what the hooks did
+    /// and return their answer.
+    fn moment(&mut self, event: &str, subject: &str, fields: Value) -> HookResponse {
+        let r = self.moment_quiet(event, subject, fields);
+        self.hooks_said(event, &r, None);
+        r
+    }
+
+    /// [`Agent::moment`] without keeping what the hooks did, for a caller that adds its own message.
+    fn moment_quiet(&mut self, event: &str, subject: &str, fields: Value) -> HookResponse {
+        let sid = self.hook_session();
+        let info = self.hook_info();
+        let wd = self.workdir.clone();
+        let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
+        self.run_hooks(event, |h| h.moment(&ev, event, subject, &fields))
+    }
+
+    /// Tell `StopFailure` hooks the turn ended on a failed model call. A subagent's failure is its caller's tool error.
+    fn stop_failure(&mut self, error: &str, details: Option<String>, shown: &str) {
+        if self.subagent.is_some() {
+            return;
+        }
+        let details: Option<String> = details.map(|d| d.chars().take(2000).collect());
+        self.moment("StopFailure", error, json!({"error": error, "error_details": details, "last_assistant_message": shown}));
+    }
+
+    /// Tell `Notification` hooks about something that waits on the person.
+    fn notify(&mut self, kind: &str, title: &str, message: &str) {
+        if self.subagent.is_some() && kind != "permission_prompt" {
+            return;
+        }
+        self.moment("Notification", kind, json!({"notification_type": kind, "title": title, "message": message}));
     }
 
     /// Run `call` on every hook, timing each for the turn's hook stats under `method` (one of
@@ -1989,7 +2257,7 @@ impl Agent {
         }
         let env_file = crate::hooks::env_file(&self.session.dir);
         let _ = std::fs::remove_file(&env_file);
-        let sid = self.meta.session_id.clone();
+        let sid = self.hook_session();
         let info = self.hook_info();
         let wd = self.workdir.clone();
         let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
@@ -1997,6 +2265,12 @@ impl Agent {
         self.hooks_said("SessionStart", &r, None);
         for c in &r.additional_context {
             self.notes.push(format!("[hook] SessionStart hook additional context:\n{c}"));
+        }
+        if let Some(sub) = self.subagent.clone() {
+            let r = self.moment("SubagentStart", &sub.agent_type, json!({"agent_id": sub.agent_id, "agent_type": sub.agent_type}));
+            for c in &r.additional_context {
+                self.notes.push(format!("[hook] SubagentStart hook additional context:\n{c}"));
+            }
         }
         self.hook_env = crate::hooks::read_env_file(&env_file);
         // A start hook can't end a turn that hasn't begun.
@@ -2012,7 +2286,7 @@ impl Agent {
             return Ok(vec![]);
         }
         self.hooks_live = true;
-        let sid = self.meta.session_id.clone();
+        let sid = self.hook_session();
         let info = self.hook_info();
         let wd = self.workdir.clone();
         let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
@@ -2029,6 +2303,30 @@ impl Agent {
         Ok(r.additional_context.iter().map(|c| format!("[hook] UserPromptSubmit hook additional context:\n{c}")).collect())
     }
 
+    /// Tell `UserPromptExpansion` hooks the person's `/command args` is about to become a prompt. Returns the context
+    /// they add for the model, or why a hook stopped the command.
+    fn expansion_hooks(&mut self, typed: &str) -> Result<Vec<String>, String> {
+        let rest = typed.trim().trim_start_matches('/');
+        let (name, args) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let fields = json!({
+            "expansion_type": "slash_command",
+            "command_name": name,
+            "command_args": args.trim(),
+            "command_source": if name.contains(':') { "plugin" } else { "skill" },
+            "prompt": typed,
+        });
+        let r = self.moment_quiet("UserPromptExpansion", name, fields);
+        if let Some(why) = r.block.clone().or(r.stop_turn.clone()) {
+            let shown = format!("UserPromptExpansion hook blocked /{name}: {why}");
+            self.hooks_said("UserPromptExpansion", &r, Some(shown.clone()));
+            self.hook_stop = None;
+            self.session.journal("prompt_blocked", json!({"reason": why, "command": name}));
+            return Err(shown);
+        }
+        self.hooks_said("UserPromptExpansion", &r, None);
+        Ok(r.additional_context.iter().map(|c| format!("[hook] UserPromptExpansion hook additional context:\n{c}")).collect())
+    }
+
     /// End the session for the hooks, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`). Runs once,
     /// and only when the person sent this agent a message; an agent dropped without it ends with `other`.
     pub fn end_session(&mut self, reason: &str) {
@@ -2036,7 +2334,7 @@ impl Agent {
             return;
         }
         self.hooks_live = false;
-        let sid = self.meta.session_id.clone();
+        let sid = self.hook_session();
         let info = self.hook_info();
         let wd = self.workdir.clone();
         let ev = SessionEvent { session: &sid, cwd: &wd, info: &info };
@@ -2086,7 +2384,7 @@ impl Agent {
         }
         let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
         self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
-        let sid = self.meta.session_id.clone();
+        let sid = self.hook_session();
         let wd = self.workdir.clone();
         let info = self.hook_info();
         let ev = ToolEvent {
@@ -2112,6 +2410,7 @@ impl Agent {
             return out;
         }
         let mut args = args;
+        let spec = tool.spec();
         if let Some(new) = said.updated_input.clone() {
             if let Some(problem) = invalid_arguments(&tool.spec(), &new) {
                 let out = format!("{name}: blocked: a hook changed the arguments to ones the tool can't take ({problem})");
@@ -2153,16 +2452,14 @@ impl Agent {
                     said.permission_reason.as_deref().unwrap_or("A hook asks for your approval.")
                 );
                 match self.registry.gate() {
-                    Some(gate) => {
-                        let t0 = now();
-                        let answer = gate.ask(name, &args, Some(&why));
-                        self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
-                        answer
-                    }
+                    Some(_) => self.ask_person(&mut Asking { name, args: &mut args, spec: &spec, call_id, flagged: false }, Some(&why)),
                     None => Some(format!("a hook asks for the person's approval and nobody can be asked here: {why}")),
                 }
             }
-            _ => self.permission(name, &args, tool.harmless(&args), tool.asks_first(&args, &self.workdir)),
+            _ => {
+                let (harmless, asks_first) = (tool.harmless(&args), tool.asks_first(&args, &self.workdir));
+                self.permission(&mut Asking { name, args: &mut args, spec: &spec, call_id, flagged: false }, harmless, asks_first)
+            }
         };
         if let Some(reason) = decided {
             let out = format!("{name}: not run: {reason}");
@@ -2320,6 +2617,24 @@ fn provider_error_type(e: &ProviderError) -> &'static str {
 
 /// The price of the config's model, and its context window filled in when config.json doesn't give one: from
 /// `pricing_per_token`, else the provider's cached model list, the person's entries and Leeway's own notes.
+/// The error type `StopFailure` hooks are told for a failed model call, in Claude Code's names.
+fn error_kind(e: &ProviderError) -> &'static str {
+    let body = e.body().to_lowercase();
+    match e {
+        ProviderError::Http { status: 429, .. } => "rate_limit",
+        ProviderError::Http { status: 401 | 403, .. } => "authentication_failed",
+        ProviderError::Http { status: 402, .. } => "billing_error",
+        ProviderError::Http { status: 404, .. } => "model_not_found",
+        ProviderError::Http { status, .. } if *status >= 500 => "server_error",
+        ProviderError::Http { .. } if body.contains("model") && (body.contains("not found") || body.contains("does not exist")) => {
+            "model_not_found"
+        }
+        ProviderError::Http { status: 400 | 413 | 422, .. } => "invalid_request",
+        ProviderError::Network(_) => "server_error",
+        _ => "unknown",
+    }
+}
+
 fn model_details(config: &mut Config) -> Option<Pricing> {
     let info = crate::catalog::lookup(config, &config.provider, &config.model);
     if config.context_window.is_none() {

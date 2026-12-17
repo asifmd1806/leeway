@@ -59,7 +59,11 @@ fn a_claude_code_settings_hooks_block_runs_unchanged() {
     let hooks_log = a.session.hooks_log_path();
     drop(a);
 
-    let ran: Vec<String> = std::fs::read_to_string(&log).unwrap().lines().map(str::to_string).collect();
+    let all: Vec<String> = std::fs::read_to_string(&log).unwrap().lines().map(str::to_string).collect();
+    // The span export runs in the background (`async`), so it may log at any point after its tool call.
+    let at = all.iter().position(|l| l == "trace-export span").expect("the async hook ran");
+    assert!(at > 2, "{all:?}");
+    let ran: Vec<&String> = all.iter().filter(|l| *l != "trace-export span").collect();
     assert_eq!(
         ran,
         [
@@ -67,7 +71,6 @@ fn a_claude_code_settings_hooks_block_runs_unchanged() {
             "analytics-cli event prompt",
             "analytics-cli event tool-start",
             "analytics-cli event tool-end",
-            "trace-export span",
             "analytics-cli event tool-start",
             "analytics-cli event tool-error",
             "analytics-cli event stop",
@@ -81,6 +84,6 @@ fn a_claude_code_settings_hooks_block_runs_unchanged() {
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .filter(|v| v["kind"] == "run")
         .collect();
-    assert_eq!(rows.len(), ran.len());
+    assert_eq!(rows.len(), all.len());
     assert!(rows.iter().all(|r| r["outcome"] == "ok" && r["exit_code"] == 0), "{rows:?}");
 }

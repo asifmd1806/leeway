@@ -160,7 +160,7 @@ fn test(
         }
         all
     };
-    let got = match event {
+    let mut got = match event {
         "SessionStart" | "on_session_start" => {
             let _ = std::fs::remove_file(leeway_core::hooks::env_file(&dir));
             fire(&|h| h.session_start(&sev))
@@ -205,6 +205,13 @@ fn test(
             }
         },
     };
+    // `async` hooks run in the background in a session; here they are waited for, so what they said is shown.
+    while hooks.iter().any(|h| h.running_in_background(session)) {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    for h in &hooks {
+        got.merge(h.background(session));
+    }
     let env = if matches!(event, "SessionStart" | "on_session_start") {
         leeway_core::hooks::read_env_file(&leeway_core::hooks::env_file(&dir))
     } else {
@@ -222,7 +229,8 @@ fn test(
     }
     for run in &got.runs {
         let matcher = run.matcher.as_deref().filter(|m| !m.is_empty()).map(|m| format!(", matcher {m}")).unwrap_or_default();
-        println!("{} [{}] ({}{matcher})", run.label(), run.command, run.source);
+        let bg = if run.background { ", in the background" } else { "" };
+        println!("{} [{}] ({}{matcher}{bg})", run.label(), run.command, run.source);
         let code = run.exit_code.map(|c| format!("exit {c}")).unwrap_or_else(|| "no exit code".into());
         println!("  {code}, {}ms, {}", run.duration_ms, serde_json::to_value(run.outcome).unwrap_or_default().as_str().unwrap_or(""));
         for (name, text) in [("stdout", &run.stdout), ("stderr", &run.stderr)] {

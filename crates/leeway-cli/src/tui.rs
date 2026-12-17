@@ -263,6 +263,8 @@ impl App {
                     self.push(Kind::Info, m.clone());
                 }
             }
+            Event::HookStatus { text: Some(text) } => self.push(Kind::Info, text.clone()),
+            Event::HookStatus { text: None } => {}
             // Kept files aren't shown in the chat.
             Event::Artifacts { .. } | Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } | Event::Report { .. } | Event::Plan { .. } => {}
         }

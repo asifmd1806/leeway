@@ -105,6 +105,8 @@ pub enum Event {
     /// Hooks ran for `event` (Claude Code's name): each command's run, and what the person should see (messages
     /// from hooks, hooks that failed, why a hook stopped the turn or dropped a message).
     Hook { event: String, runs: Vec<crate::hooks::HandlerRun>, messages: Vec<String> },
+    /// A hook with a `statusMessage` is running: show `text` in place of the usual activity line until a `None`.
+    HookStatus { text: Option<String> },
 }
 
 /// How many times in a row `Stop` hooks may keep the agent going before it stops anyway. A tool call starts the
@@ -164,6 +166,9 @@ pub struct Agent {
     last_usage: Option<crate::provider::Usage>,
     /// The person has sent a message to this agent, so ending it runs the session-end hooks once.
     hooks_live: bool,
+    /// Where hooks send their `statusMessage` while they run (`Some`), and say they are done (`None`), for
+    /// [`Agent::run_hooks`].
+    hook_status: (std::sync::mpsc::Sender<HookSignal>, std::sync::mpsc::Receiver<HookSignal>),
     /// The session's start hooks have run.
     hooks_started: bool,
     /// Variables `SessionStart` hooks set through `CLAUDE_ENV_FILE`, for later commands.
@@ -199,6 +204,18 @@ pub struct SubagentOf {
     /// The session that started it, and its transcript: hooks see those as theirs.
     pub parent_session: String,
     pub parent_transcript: PathBuf,
+}
+
+/// What a running hook tells [`Agent::run_hooks`]: a status line to show (`Some`), or that it is done (`None`).
+type HookSignal = Option<Option<String>>;
+
+/// Tells [`Agent::run_hooks`] that a hook is done, when its thread ends, even by a panic.
+struct DoneSignal(std::sync::mpsc::Sender<HookSignal>);
+
+impl Drop for DoneSignal {
+    fn drop(&mut self) {
+        let _ = self.0.send(None);
+    }
 }
 
 impl Drop for Agent {
@@ -293,6 +310,7 @@ impl Agent {
             clip: None,
             last_usage: None,
             hooks_live: false,
+            hook_status: std::sync::mpsc::channel(),
             hooks_started: false,
             hook_env: vec![],
             hook_stop: None,
@@ -1533,6 +1551,7 @@ impl Agent {
             if std::mem::take(&mut self.plan_unseen) {
                 self.plan_note(", shown again because the conversation before it changed");
             }
+            self.background_hooks();
             self.sandbox_note();
             self.flush_notes();
             if let Some(why) = self.keep_context() {
@@ -2155,6 +2174,13 @@ impl Agent {
             session_dir: Some(self.session.dir.clone()),
             agent_id: self.subagent.as_ref().map(|s| s.agent_id.clone()),
             agent_type: self.subagent.as_ref().map(|s| s.agent_type.clone()),
+            effort: self.config.reasoning_effort.clone().filter(|e| !e.is_empty()),
+            status: Some({
+                let tx = self.hook_status.0.clone();
+                crate::hooks::StatusLine(Arc::new(move |t: Option<&str>| {
+                    let _ = tx.send(Some(t.map(str::to_string)));
+                }))
+            }),
         }
     }
 
@@ -2213,20 +2239,69 @@ impl Agent {
         self.moment("Notification", kind, json!({"notification_type": kind, "title": title, "message": message}));
     }
 
-    /// Run `call` on every hook, timing each for the turn's hook stats under `method` (one of
-    /// [`crate::hooks::EVENTS`]), and merge what they say.
-    fn run_hooks(&mut self, method: &str, call: impl Fn(&dyn Hook) -> HookResponse) -> HookResponse {
+    /// Run `call` on every hook at once, timing each for the turn's hook stats under `method` (one of
+    /// [`crate::hooks::EVENTS`]), and merge what they say in the order the hooks were added. While they run, the
+    /// `statusMessage` of a hook that started is shown (see [`Event::HookStatus`]).
+    fn run_hooks(&mut self, method: &str, call: impl Fn(&dyn Hook) -> HookResponse + Sync) -> HookResponse {
+        let hooks = self.registry.named_hooks();
+        let mut shown = false;
+        // Every hook runs at the same time; meanwhile their status messages are shown as they come.
+        let done: Vec<(HookResponse, Duration)> = std::thread::scope(|s| {
+            let call = &call;
+            let running: Vec<_> = hooks
+                .iter()
+                .map(|(_, h)| {
+                    let done = DoneSignal(self.hook_status.0.clone());
+                    s.spawn(move || {
+                        let _done = done;
+                        let t0 = Instant::now();
+                        let r = call(h.as_ref());
+                        (r, t0.elapsed())
+                    })
+                })
+                .collect();
+            let mut left = running.len();
+            while left > 0 {
+                match self.hook_status.1.recv() {
+                    Ok(Some(text)) => {
+                        shown |= text.is_some();
+                        self.observe(Event::HookStatus { text });
+                    }
+                    Ok(None) => left -= 1,
+                    Err(_) => break,
+                }
+            }
+            running.into_iter().map(|r| r.join().unwrap_or_default()).collect()
+        });
+        if shown {
+            self.observe(Event::HookStatus { text: None });
+        }
         let mut out = HookResponse::default();
-        for (name, h) in self.registry.named_hooks() {
-            let t0 = Instant::now();
-            let r = call(h.as_ref());
+        for ((name, h), (r, took)) in hooks.iter().zip(done) {
             let blocked = r.block.is_some() || r.permission == Some(Permission::Deny);
             if h.handles(method) || blocked || !r.runs.is_empty() {
-                self.hook_done(&name, method, t0.elapsed(), blocked);
+                self.hook_done(name, method, took, blocked);
             }
             out.merge(r);
         }
         out
+    }
+
+    /// Take in what hooks that ran in the background said since the last model call: each run is logged, and their
+    /// context and messages go to the model with its next call.
+    fn background_hooks(&mut self) {
+        let sid = self.hook_session();
+        let mut out = HookResponse::default();
+        for (_, h) in self.registry.named_hooks() {
+            out.merge(h.background(&sid));
+        }
+        if out.runs.is_empty() && out.additional_context.is_empty() {
+            return;
+        }
+        for c in std::mem::take(&mut out.additional_context) {
+            self.notes.push(format!("[hook] {c}"));
+        }
+        self.hooks_said("background", &out, None);
     }
 
     /// Keep what the hooks for `event` did: each command's run goes to the session's hooks log (and the debug log

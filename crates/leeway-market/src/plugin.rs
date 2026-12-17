@@ -48,6 +48,7 @@ impl MarketPlugin {
         vars.project = Some(cwd.to_path_buf());
         let mut out = Map::new();
         for (name, spec) in &self.bundle.mcp_servers {
+            crate::hooks::plugin_server(name, &self.bundle.name);
             let mut v = vars.expand_json(spec);
             if v.get("command").is_some() {
                 let mut env = v.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -95,6 +96,7 @@ impl Plugin for MarketPlugin {
                 rules: self.bundle.hooks.clone(),
                 skipped: self.bundle.skipped_hooks.clone(),
                 vars: self.vars.clone(),
+                ..PluginHooks::default()
             }));
         }
         for f in &self.bundle.instructions {

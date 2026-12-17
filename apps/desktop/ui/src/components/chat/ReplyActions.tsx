@@ -134,7 +134,7 @@ const EVENT_NAMES: Record<string, string> = {
   on_session_end: "session end",
 };
 
-const OUTCOMES: Record<string, string> = { ok: "OK", blocked: "Blocked", failed: "Failed", timeout: "Timed out" };
+const OUTCOMES: Record<string, string> = { ok: "OK", blocked: "Blocked", failed: "Failed", timeout: "Timed out", cancelled: "Cancelled" };
 
 function HookRuns({ runs }: { runs: HookRun[] }) {
   return (
@@ -158,11 +158,11 @@ function HookRuns({ runs }: { runs: HookRun[] }) {
           <tr key={i}>
             <td className="break-words">
               {run.subject ? `${run.event}:${run.subject}` : run.event}
-              <div className="text-text-3">{run.source}</div>
+              <div className="text-text-3">{run.background ? `${run.source}, in the background` : run.source}</div>
             </td>
             <td className="break-all font-mono text-[11.5px]">
               {run.command}
-              {run.outcome !== "ok" && run.stderr ? <div className="font-ui text-text-3">{run.stderr.split("\n")[0]}</div> : null}
+              {run.outcome !== "ok" && run.stderr ? <div className="font-ui text-text-3 [word-break:normal] [overflow-wrap:anywhere]">{run.stderr.split("\n")[0]}</div> : null}
             </td>
             <td className="text-right tabular-nums">{run.exit_code ?? "–"}</td>
             <td className="text-right tabular-nums">{ms(run.duration_ms)}</td>

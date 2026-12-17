@@ -61,7 +61,7 @@ function useMemory(b: Bot) {
   return mem;
 }
 
-function useArtifacts() {
+export function useArtifacts() {
   const list = useArt((s) => s.list);
   const others = useArt((s) => s.others);
   useEffect(() => void refreshOthers(), []);

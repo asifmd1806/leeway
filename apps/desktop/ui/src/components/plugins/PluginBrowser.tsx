@@ -1,8 +1,8 @@
 // The plugins view, in Settings > Plugins (plugins every session gets) and in a project's settings (plugins only that
 // project's sessions get). One list of every plugin the added marketplaces offer, with search, a marketplace filter and
 // All / Installed; Add marketplace and Add plugin on the right. Clicking a plugin opens what it holds (skills,
-// commands, agents, MCP servers, hooks) with its actions. Installing copies files only; a plugin's hooks run nothing
-// until the person reads them and presses Allow hooks.
+// commands, agents, MCP servers, hooks) with its actions. A plugin's hooks run from the install on; Stop hooks
+// turns them off.
 import { MoreHorizontal, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -127,7 +127,7 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
   const install = (spec: string) =>
     run(
       () => pmCall<Report>("install", projectId ? { spec, project: projectId } : { spec }),
-      (r) => `Installed ${r.id}${projectId && project ? ` for ${project.name}` : ""}.${r.hooks_waiting ? " Its hooks stay off until you allow them." : ""}`,
+      (r) => `Installed ${r.id}${projectId && project ? ` for ${project.name}` : ""}.`,
     );
 
   return (

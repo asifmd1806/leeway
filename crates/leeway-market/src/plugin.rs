@@ -1,5 +1,5 @@
-//! An installed plugin as a Leeway [`Plugin`]: its skills, commands and agents as skills, its hooks (once
-//! allowed) and instructions, and its MCP servers for the front end to start.
+//! An installed plugin as a Leeway [`Plugin`]: its skills, commands and agents as skills, its hooks (unless
+//! turned off) and instructions, and its MCP servers for the front end to start.
 
 use crate::bundle::Bundle;
 use crate::hooks::PluginHooks;
@@ -17,7 +17,7 @@ pub struct MarketPlugin {
     pub id: String,
     pub bundle: Bundle,
     pub vars: Vars,
-    /// Whether the person allowed its hooks to run.
+    /// Whether its hooks run (they do unless the person turned them off).
     pub hooks_allowed: bool,
 }
 

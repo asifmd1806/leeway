@@ -464,6 +464,12 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         }
         Start::New { config, workdir, project } => (None, Some((*config, workdir, project))),
     };
+    // A new session starts its tools (MCP servers above all, which can take seconds) while the person types, so the
+    // first message doesn't wait for them. The model can still change before then; the tools don't depend on it.
+    let mut warm = pending.as_ref().map(|(config, workdir, _)| {
+        let (make, config, workdir) = (make_registry.clone(), config.clone(), workdir.clone());
+        std::thread::Builder::new().name("leeway-session-tools".into()).spawn(move || make(&config, &workdir))
+    });
     for cmd in rx {
         if agent.is_none() {
             if let Some((session, shown)) = reopen.take() {
@@ -592,7 +598,11 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                     let meta = session.load_meta()?;
                     session.save_meta(&leeway_core::session::Meta { project: project.clone(), ..meta })?;
                 }
-                let registry = make_registry(config, workdir)?;
+                let started = warm.take().and_then(|h| h.ok()).and_then(|h| h.join().ok()).and_then(Result::ok);
+                let registry = match started {
+                    Some(r) => r,
+                    None => make_registry(config, workdir)?,
+                };
                 Agent::new(config.clone(), session, registry)
             })();
             match made {

@@ -126,19 +126,19 @@ fn a_marketplace_from_end_to_end() {
     assert!(!py.installable && py.why_not.is_some());
     assert!(list.iter().filter(|l| l.name != "python-only").all(|l| l.installable));
 
-    // Install by name alone (one marketplace offers it); hooks wait.
-    let r = store.install("review", tmp.path(), false).unwrap();
+    // Install by name alone (one marketplace offers it); its hooks run.
+    let r = store.install("review", tmp.path()).unwrap();
     assert_eq!(r.id, "review@fixture-market");
     assert_eq!(r.version.as_deref(), Some("1.2.0"));
-    assert!(r.hooks_waiting && !r.hooks_allowed);
+    assert!(r.hooks_allowed);
     // A plugin described only by its marketplace entry.
-    let bare = store.install("bare@fixture-market", tmp.path(), false).unwrap();
+    let bare = store.install("bare@fixture-market", tmp.path()).unwrap();
     assert_eq!(bare.version.as_deref(), Some("0.3.0"));
     assert_eq!(bare.summary.skills, vec!["bare:tidy"]);
     assert_eq!(bare.summary.commands, vec!["bare:hello"]);
-    assert!(store.install("python-only", tmp.path(), false).is_err());
+    assert!(store.install("python-only", tmp.path()).is_err());
     for name in ["codex-tools", "oc-kit", "open-std", "native"] {
-        store.install(name, tmp.path(), false).unwrap();
+        store.install(name, tmp.path()).unwrap();
     }
 
     let rows = store.installed().unwrap();
@@ -147,22 +147,26 @@ fn a_marketplace_from_end_to_end() {
     let enabled: Vec<_> = store.enabled().into_iter().map(Result::unwrap).collect();
     assert_eq!(enabled.len(), 6);
     let review = enabled.iter().find(|p| p.id == "review@fixture-market").unwrap();
-    assert!(!review.hooks_allowed);
+    assert!(review.hooks_allowed);
 
-    // Registering adds skills, and hooks only once allowed.
+    // Registering adds skills and hooks.
     let cfg = leeway_core::config::Config::default();
     let mut reg = Registry::default();
     review.register(&mut reg, &cfg).unwrap();
-    assert!(reg.hooks().is_empty());
+    assert_eq!(reg.hooks().len(), 1);
     let skills: Vec<String> = reg.skills(tmp.path()).into_iter().map(|s| s.name).collect();
     assert!(skills.contains(&"review:review-pr".to_string()), "{skills:?}");
 
+    // Turned off, hooks stay off across an update.
+    store.allow_hooks("review", false).unwrap();
+    assert!(!store.install("review", tmp.path()).unwrap().hooks_allowed);
+    let review = store.enabled().into_iter().map(Result::unwrap).find(|p| p.id == "review@fixture-market").unwrap();
+    let mut reg = Registry::default();
+    review.register(&mut reg, &cfg).unwrap();
+    assert!(reg.hooks().is_empty());
     store.allow_hooks("review", true).unwrap();
     let review = store.enabled().into_iter().map(Result::unwrap).find(|p| p.id == "review@fixture-market").unwrap();
     assert!(review.hooks_allowed);
-    let mut reg = Registry::default();
-    review.register(&mut reg, &cfg).unwrap();
-    assert_eq!(reg.hooks().len(), 1);
 
     // MCP servers get the plugin's folders filled in.
     let servers = review.mcp_servers(tmp.path());
@@ -172,10 +176,12 @@ fn a_marketplace_from_end_to_end() {
     assert_eq!(db["env"]["LEVEL"], "info");
     assert_eq!(db["env"]["CLAUDE_PLUGIN_ROOT"], root.display().to_string());
 
-    // Changing the hook script turns hooks off until allowed again.
-    std::fs::write(root.join("hooks/guard.sh"), "#!/bin/sh\nexit 0\n").unwrap();
+    // An install recorded before hooks ran by default runs them too.
+    let file = store.root.join("installed-plugins.json");
+    let old = std::fs::read_to_string(&file).unwrap().replace("\"enabled\": true,", "\"enabled\": true,\n      \"hooks_allowed\": false,\n      \"hooks_fingerprint\": \"\",");
+    std::fs::write(&file, old).unwrap();
     let review = store.enabled().into_iter().map(Result::unwrap).find(|p| p.id == "review@fixture-market").unwrap();
-    assert!(!review.hooks_allowed);
+    assert!(review.hooks_allowed);
 
     // Off, then uninstalled.
     store.set_enabled("oc-kit", false).unwrap();
@@ -204,9 +210,9 @@ fn a_folder_installs_without_a_marketplace() {
     let tmp = tempfile::tempdir().unwrap();
     let market = market_copy(tmp.path());
     let store = Store::at(tmp.path().join("home"));
-    let r = store.install(market.join("plugins/oc-kit").to_str().unwrap(), tmp.path(), false).unwrap();
+    let r = store.install(market.join("plugins/oc-kit").to_str().unwrap(), tmp.path()).unwrap();
     assert_eq!(r.id, format!("oc-kit@{LOCAL}"));
-    assert!(!r.hooks_waiting);
+    assert!(!r.hooks_allowed);
     // Updating reads the folder again.
     std::fs::write(market.join("plugins/oc-kit/.opencode/command/ship.md"), "---\ndescription: Ship it\n---\nShip.").unwrap();
     let up = store.update("oc-kit", tmp.path()).unwrap();
@@ -232,5 +238,5 @@ fn a_codex_marketplace_file() {
     assert_eq!(row.format, Some("codex"));
     let list = store.browse("codex-market").unwrap();
     assert!(!list.iter().find(|l| l.name == "hidden").unwrap().installable);
-    store.install("codex-tools@codex-market", tmp.path(), false).unwrap();
+    store.install("codex-tools@codex-market", tmp.path()).unwrap();
 }

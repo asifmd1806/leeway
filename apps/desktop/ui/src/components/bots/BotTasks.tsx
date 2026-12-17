@@ -1,22 +1,28 @@
-// A bot's tasks, in the side panel of its chat. A task is a thread of the bot's chat: one its chat started, a routine
-// run, work another bot asked for, or one the person added here.
-// - All: the tasks still open, the routines the bot suggested, and the tasks marked complete, each in a group that folds.
+// A bot's tasks, in the side panel of its chat, under the bot's picture and name. A task is a thread of the bot's chat:
+// one its chat started, a routine run, work another bot asked for, or one the person added from the ⋯ menu.
+// - All: the tasks still open, the routines the bot suggested, and the tasks marked complete, each in a group that folds
+//   and shows its first few rows, then what the bot made.
 // - Suggested: the routines the bot suggested in its chat that the person hasn't added or dismissed.
 // - Scheduled: the bot's routines.
 
-import { ArrowUp, ChevronRight, Circle, CircleCheck, CircleDashed, CircleDot, CircleDotDashed, CircleX, Lightbulb, ListFilter, Plus, Search, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, CircleDotDashed, CircleX, Ellipsis, Lightbulb, ListFilter, Pencil, Plus, Search, Settings, X } from "lucide-react";
+import { Popover } from "radix-ui";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { BotRoutines } from "@/components/bots/BotViews";
+import { BotPicture } from "@/components/bots/BotPicture";
+import { BotRoutines, useArtifacts } from "@/components/bots/BotViews";
+import { PicturePicker } from "@/components/bots/PicturePicker";
+import { ArtifactRow } from "@/components/side/Artifacts";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuCheck, MenuContent, MenuTrigger } from "@/components/ui/menu";
+import { Menu, MenuCheck, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { shortDate } from "@/lib/format";
-import type { Bot, SessionThreads, ThreadInfo } from "@/lib/types";
-import { call, refreshProjects, type BotView } from "@/store/app";
+import type { Bot, BotPictureValue, ProjectArtifact, SessionThreads, ThreadInfo } from "@/lib/types";
+import { call, refreshProjects, showPage, type BotView } from "@/store/app";
+import { useArt } from "@/store/artifacts";
 import { addSuggested, dismissSuggested, refreshSchedules, routineKey, suggestedWhen, useSched, type Suggested } from "@/store/schedules";
 import { toast } from "@/store/toast";
-import { openChatTab, setBotTasksView, useWb } from "@/store/workbench";
+import { openChatTab, setBotTasksView, showBotView, useWb } from "@/store/workbench";
 
 const VIEWS: { id: BotView; label: string }[] = [
   { id: "all", label: "All" },
@@ -25,14 +31,15 @@ const VIEWS: { id: BotView; label: string }[] = [
 ];
 
 // Where a task stands: the word under its title, its icon and whether it's the one thing in color.
-type Stand = { key: string; word: string; icon: typeof Circle; tone: string; spin?: boolean };
+// The ones waiting on the person are in the theme's one color; the rest stay grey.
+type Stand = { key: string; word: string; icon: typeof Circle; tone: string; ring: string; spin?: boolean };
 const STANDS: Stand[] = [
-  { key: "working", word: "Working", icon: CircleDashed, tone: "text-text", spin: true },
-  { key: "waiting", word: "Waiting on you", icon: CircleDot, tone: "text-unseen" },
-  { key: "done", word: "Ready for review", icon: Circle, tone: "text-unseen" },
-  { key: "failed", word: "Failed", icon: CircleX, tone: "text-text" },
-  { key: "stopped", word: "Stopped", icon: CircleDotDashed, tone: "text-text-3" },
-  { key: "complete", word: "Complete", icon: CircleCheck, tone: "text-text-3" },
+  { key: "working", word: "Working", icon: CircleDashed, tone: "text-text", ring: "text-text-2", spin: true },
+  { key: "waiting", word: "Waiting on you", icon: CircleDot, tone: "text-unseen", ring: "text-unseen" },
+  { key: "done", word: "Ready for review", icon: Circle, tone: "text-unseen", ring: "text-unseen" },
+  { key: "failed", word: "Failed", icon: CircleX, tone: "text-text", ring: "text-text" },
+  { key: "stopped", word: "Stopped", icon: CircleDotDashed, tone: "text-text-2", ring: "text-text-3" },
+  { key: "complete", word: "Complete", icon: CircleCheck, tone: "text-text-2", ring: "text-text-3" },
 ];
 const standOf = (t: ThreadInfo): Stand =>
   STANDS.find((s) => s.key === (t.complete ? "complete" : t.state === "starting" ? "working" : t.state)) || STANDS[STANDS.length - 1];
@@ -40,20 +47,24 @@ const standOf = (t: ThreadInfo): Stand =>
 export function BotTasks({ b }: { b: Bot }) {
   const view = useWb((s) => s.botTasks);
   const [searching, setSearching] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const [only, setOnly] = useState<string[]>([]);
   const { tasks, loaded, again } = useTasks(b.chat);
   const suggested = useSuggested(b);
+  const made = useArtifacts();
   const q = query.trim().toLowerCase();
   const match = (title: string) => !q || title.toLowerCase().includes(q);
   const shown = tasks.filter((t) => match(t.title || t.id) && (!only.length || only.includes(standOf(t).key))).sort((x, y) => y.updated - x.updated);
   const open = shown.filter((t) => !t.complete);
   const resolved = shown.filter((t) => t.complete);
   const ideas = (suggested || []).filter((r) => match(r.name));
+  const needYou = open.filter((t) => t.state === "waiting" || t.state === "done").length;
   const toggle = (key: string) => setOnly((o) => (o.includes(key) ? o.filter((k) => k !== key) : [...o, key]));
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-0.5 px-2 pt-2" role="tablist" aria-label="Tasks">
+    <div className="scroll-hidden flex h-full flex-col overflow-y-auto pb-4" aria-live="polite">
+      <Head b={b} searching={searching} search={() => (setSearching(!searching), setQuery(""))} add={() => (setAdding(true), setBotTasksView("all"))} />
+      <div className="flex items-center gap-0.5 px-2 pt-3" role="tablist" aria-label="Tasks">
         {VIEWS.map((v) => (
           <button
             key={v.id}
@@ -61,41 +72,27 @@ export function BotTasks({ b }: { b: Bot }) {
             role="tab"
             aria-selected={view === v.id}
             onClick={() => setBotTasksView(v.id)}
-            className={cn("rounded-full px-2.5 py-[3px] text-[12.5px]", view === v.id ? "bg-surface-2 font-medium text-text" : "text-text-3 hover:text-text")}
+            className={cn("rounded-md px-2.5 py-1 text-[13px]", view === v.id ? "bg-surface-2 font-medium text-text" : "text-text-2 hover:text-text")}
           >
             {v.label}
           </button>
         ))}
-        <span className="ml-auto flex items-center">
-          {view === "all" && (
-            <Menu>
-              <MenuTrigger asChild>
-                <Button variant="ghost" size="act" aria-label="Filter" className={cn("p-[5px] [&_svg]:size-[15px]", only.length && "text-text")}>
-                  <ListFilter />
-                </Button>
-              </MenuTrigger>
-              <MenuContent align="end">
-                {STANDS.map((s) => (
-                  <MenuCheck key={s.key} checked={only.includes(s.key)} onSelect={() => toggle(s.key)}>
-                    {s.word}
-                  </MenuCheck>
-                ))}
-              </MenuContent>
-            </Menu>
-          )}
-          {view !== "scheduled" && (
-            <Button
-              variant="ghost"
-              size="act"
-              aria-label="Search"
-              aria-pressed={searching}
-              className={cn("p-[5px] [&_svg]:size-[15px]", searching && "text-text")}
-              onClick={() => (setSearching(!searching), setQuery(""))}
-            >
-              <Search />
-            </Button>
-          )}
-        </span>
+        {view === "all" && (
+          <Menu>
+            <MenuTrigger asChild>
+              <Button variant="ghost" size="act" aria-label="Filter" className={cn("ml-auto p-[5px] [&_svg]:size-[15px]", only.length && "text-text")}>
+                <ListFilter />
+              </Button>
+            </MenuTrigger>
+            <MenuContent align="end">
+              {STANDS.map((s) => (
+                <MenuCheck key={s.key} checked={only.includes(s.key)} onSelect={() => toggle(s.key)}>
+                  {s.word}
+                </MenuCheck>
+              ))}
+            </MenuContent>
+          </Menu>
+        )}
       </div>
       {searching && view !== "scheduled" && (
         <input
@@ -108,81 +105,200 @@ export function BotTasks({ b }: { b: Bot }) {
           className="mx-3 mt-2 rounded-sm border border-border-strong bg-bg px-2 py-[5px] text-[12.5px] outline-none placeholder:text-text-3 focus:border-text"
         />
       )}
-      <div className="scroll-hidden min-h-0 flex-1 overflow-y-auto pb-4" aria-live="polite">
-        {view === "all" && (
-          <>
-            <AddTask b={b} added={again} />
-            <Group label="Important" count={open.length}>
+      {view === "all" && (
+        <>
+          {adding && <AddTask b={b} added={again} done={() => setAdding(false)} />}
+          {!!open.length && (
+            <Group label="Important" count={open.length} note={needYou ? `${needYou} need you` : ""}>
               {open.map((t) => (
                 <TaskRow key={t.id} t={t} />
               ))}
             </Group>
-            {!!ideas.length && (
-              <Group label="Suggested" count={ideas.length}>
-                {ideas.map((r) => (
-                  <SuggestedRow key={routineKey(r)} b={b} r={r} />
-                ))}
-              </Group>
-            )}
-            {!!resolved.length && (
-              <Group label="Resolved" count={resolved.length} folded>
-                {resolved.map((t) => (
-                  <TaskRow key={t.id} t={t} />
-                ))}
-              </Group>
-            )}
-            {loaded && !tasks.length && <Empty>No tasks yet.</Empty>}
-          </>
-        )}
-        {view === "suggested" && (
-          <div className="pt-2">
-            <ul className="m-0 list-none p-0 px-1.5">
+          )}
+          {!!ideas.length && (
+            <Group label="Suggested" count={ideas.length}>
               {ideas.map((r) => (
                 <SuggestedRow key={routineKey(r)} b={b} r={r} />
               ))}
-            </ul>
-            {suggested && !ideas.length && <Empty>Nothing suggested.</Empty>}
-          </div>
-        )}
-        {view === "scheduled" && <BotRoutines b={b} />}
-      </div>
+            </Group>
+          )}
+          {!!resolved.length && (
+            <Group label="Resolved" count={resolved.length} folded>
+              {resolved.map((t) => (
+                <TaskRow key={t.id} t={t} />
+              ))}
+            </Group>
+          )}
+          {loaded && !tasks.length && <Empty>No tasks yet.</Empty>}
+          {!q && !!made.length && <MadeHere arts={made} />}
+        </>
+      )}
+      {view === "suggested" && (
+        <div className="pt-2">
+          <ul className="m-0 list-none p-0 px-1.5">
+            {ideas.map((r) => (
+              <SuggestedRow key={routineKey(r)} b={b} r={r} />
+            ))}
+          </ul>
+          {suggested && !ideas.length && <Empty>Nothing suggested.</Empty>}
+        </div>
+      )}
+      {view === "scheduled" && (
+        <div className="min-h-0 flex-1">
+          <BotRoutines b={b} />
+        </div>
+      )}
     </div>
   );
 }
 
-// A group that folds, its name and count in a pill.
-function Group({ label, count, folded, children }: { label: string; count: number; folded?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(!folded);
+// The bot itself on top of its tasks: its picture, with a pencil to change it, and its name; search and a menu at
+// the top right.
+function Head({ b, searching, search, add }: { b: Bot; searching: boolean; search: () => void; add: () => void }) {
   return (
-    <section aria-label={label} className="pt-3">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mx-2.5 mb-1 flex items-center gap-1 rounded-full bg-surface-2 py-[2px] pl-1.5 pr-2.5 text-[12px] text-text-2 hover:text-text">
-        <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-        <span className="font-medium">{label}</span>
-        <span className="text-text-3">{count}</span>
-      </button>
-      {open && <ul className="m-0 list-none p-0 px-1.5">{children}</ul>}
+    <div className="relative flex flex-col items-center px-3 pt-4">
+      <span className="absolute right-2 top-2 flex items-center">
+        <Tip label="Search">
+          <Button variant="ghost" size="act" aria-label="Search" aria-pressed={searching} className={cn("p-[5px] [&_svg]:size-4", searching && "text-text")} onClick={search}>
+            <Search />
+          </Button>
+        </Tip>
+        <Menu>
+          <MenuTrigger asChild>
+            <Button variant="ghost" size="act" aria-label={`More for ${b.name}`} className="p-[5px] [&_svg]:size-4">
+              <Ellipsis />
+            </Button>
+          </MenuTrigger>
+          <MenuContent align="end">
+            <MenuItem onSelect={add} disabled={b.offline}>
+              <Plus />
+              New task
+            </MenuItem>
+            <MenuItem onSelect={() => showPage({ kind: "bot", id: b.id, tab: "Settings" })}>
+              <Settings />
+              Bot settings
+            </MenuItem>
+          </MenuContent>
+        </Menu>
+      </span>
+      <PictureEdit b={b} />
+      <h2 className="m-0 mt-2 max-w-full truncate text-[22px] font-semibold tracking-[-.01em] text-text">{b.name}</h2>
+    </div>
+  );
+}
+
+// The bot's picture, large, with a pencil that opens the picture choices; a pick saves at once.
+function PictureEdit({ b }: { b: Bot }) {
+  const [own, setOwn] = useState<BotPictureValue | null>(b.picture.kind === "image" ? b.picture : null);
+  useEffect(() => {
+    if (b.picture.kind === "image") setOwn(b.picture);
+  }, [b.picture]);
+  const save = async (picture: BotPictureValue) => {
+    try {
+      await call("update_bot", { id: b.id, picture });
+    } catch (err) {
+      toast(`Couldn't change the picture: ${String(err)}`, 7000);
+    } finally {
+      await refreshProjects();
+    }
+  };
+  return (
+    <Popover.Root>
+      <span className="relative">
+        <BotPicture name={b.name} picture={b.picture} size="lg" dim={b.paused} />
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label="Change picture"
+            className="absolute -bottom-0.5 -right-0.5 grid size-7 place-items-center rounded-full border border-border-strong bg-bg text-text-2 shadow-pop hover:text-text [&_svg]:size-3.5"
+          >
+            <Pencil />
+          </button>
+        </Popover.Trigger>
+      </span>
+      <Popover.Portal>
+        <Popover.Content align="center" sideOffset={6} collisionPadding={8} className="float z-40 max-w-[300px] rounded-md border border-border-strong bg-bg p-2 shadow-pop">
+          <PicturePicker name={b.name} value={b.picture} own={own} onChange={(p) => void save(p)} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+// The few rows a group shows before "Show more".
+const FIRST = 4;
+
+// A group that folds: its name, a dot and its count, a chevron, and a note after (how many need the person).
+function Group({ label, count, note, folded, children }: { label: string; count: number; note?: string; folded?: boolean; children: ReactNode[] }) {
+  const [open, setOpen] = useState(!folded);
+  const [all, setAll] = useState(false);
+  const rows = all ? children : children.slice(0, FIRST);
+  const more = children.length - rows.length;
+  return (
+    <section aria-label={label} className="pt-4">
+      <div className="mx-3 mb-1 flex items-center gap-2.5 text-[13.5px]">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-text hover:text-text">
+          <span className="font-medium">{label}</span>
+          <span className="text-text-3">· {count}</span>
+          <ChevronDown className={cn("size-3.5 text-text-3 transition-transform", !open && "-rotate-90")} />
+        </button>
+        {note && <span className="text-text-3">{note}</span>}
+      </div>
+      {open && (
+        <ul className="m-0 list-none p-0 px-1.5">
+          {rows}
+          {more > 0 && (
+            <li>
+              <button type="button" onClick={() => setAll(true)} className="ml-7 rounded-sm px-1.5 py-1.5 text-[12.5px] text-text-2 hover:text-text">
+                Show {more} more
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// What the bot made: its latest artifacts, and See all for the rest in their own tab.
+function MadeHere({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
+  const session = useArt((s) => s.session);
+  return (
+    <section aria-label="Made here" className="pt-5">
+      <div className="mx-3 mb-1 flex items-center text-[13.5px]">
+        <span className="font-medium">Made here</span>
+        <button type="button" onClick={() => showBotView("bot-artifacts")} className="ml-auto text-[12.5px] text-text-3 hover:text-text">
+          See all
+        </button>
+      </div>
+      <ul className="m-0 list-none p-0 px-1.5">
+        {arts.slice(0, 3).map((a) => {
+          const other = "chat" in a ? (a as ProjectArtifact) : null;
+          return <ArtifactRow key={`${a.made_by.session}:${a.id}`} a={a} session={other ? a.made_by.session : session || ""} gone={!!other?.gone} chat={other?.chat} />;
+        })}
+      </ul>
     </section>
   );
 }
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="m-0 px-3 py-3 text-[12.5px] text-text-3">{children}</p>;
 
-// One task: its icon, title and time, then where it stands and its latest line. It opens in a tab beside the list.
+// One task: its ring, title and time, then where it stands and its latest line. It opens in a tab beside the list.
 function TaskRow({ t }: { t: ThreadInfo }) {
   const s = standOf(t);
   const line = taskLine(t);
   const Icon = s.icon;
   return (
     <li>
-      <button type="button" onClick={() => openChatTab(t.id, t.title)} className="flex w-full items-start gap-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2">
-        <Icon className={cn("mt-[2px] size-[15px] shrink-0", s.key === "working" ? "text-text-2" : s.tone, s.spin && "animate-[spin_3s_linear_infinite]")} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-baseline gap-2 text-[13px]">
+      <button type="button" onClick={() => openChatTab(t.id, t.title)} className="flex w-full items-start gap-2.5 rounded-sm px-1.5 py-2 text-left hover:bg-surface-2">
+        <Icon strokeWidth={2.25} className={cn("mt-[1px] size-[18px] shrink-0", s.ring, s.spin && "animate-[spin_3s_linear_infinite]")} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-baseline gap-2 text-[13.5px] text-text">
             <span className="truncate">{t.title || t.id}</span>
-            <span className="ml-auto shrink-0 text-[11.5px] text-text-3">{short(t.updated)}</span>
+            <span className="ml-auto shrink-0 text-[12px] text-text-3">{short(t.updated)}</span>
           </span>
-          <span className="truncate text-[11.5px] text-text-3">
-            <span className={cn("font-medium", s.tone)}>{s.word}</span>
+          <span className="truncate text-[12px] text-text-3">
+            <span className={s.tone}>{s.word}</span>
             {line && ` · ${line}`}
           </span>
         </span>
@@ -219,8 +335,8 @@ function SuggestedRow({ b, r }: { b: Bot; r: Suggested }) {
   );
 }
 
-// A box to add a task: it starts at once, as a task of the bot's chat.
-function AddTask({ b, added }: { b: Bot; added: () => void }) {
+// A box to add a task, from the ⋯ menu: it starts at once, as a task of the bot's chat. Escape closes it.
+function AddTask({ b, added, done }: { b: Bot; added: () => void; done: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
@@ -234,6 +350,7 @@ function AddTask({ b, added }: { b: Bot; added: () => void }) {
       await call("add_task", { chat, text: task });
       setText("");
       added();
+      done();
     } catch (err) {
       toast(`Couldn't add the task: ${String(err)}`, 7000);
     } finally {
@@ -242,11 +359,13 @@ function AddTask({ b, added }: { b: Bot; added: () => void }) {
   };
   const label = `Add a task and ${b.name} starts on it`;
   return (
-    <form onSubmit={(e) => void submit(e)} className="mx-2.5 mt-2.5 flex items-center gap-1.5 rounded-md border border-border-strong bg-bg py-1 pl-2 pr-1 focus-within:border-text">
+    <form onSubmit={(e) => void submit(e)} className="mx-2.5 mt-3 flex items-center gap-1.5 rounded-md border border-border-strong bg-bg py-1 pl-2 pr-1 focus-within:border-text">
       <Plus className="size-4 shrink-0 text-text-3" />
       <input
+        autoFocus
         value={text}
         onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && done()}
         placeholder={label}
         aria-label={label}
         disabled={b.offline}

@@ -84,7 +84,9 @@ session too. In the apps, **Edit in place** on an earlier message goes back to t
 and then sends the changed message (see [Message actions](desktop.md#message-actions)).
 
 The file snapshots live in `.state/snapshots.git`, a git store of the session's own; your project's `.git` is never
-touched, and files your project ignores are neither saved nor restored. Snapshots need `git`, and are skipped when
+touched, and files your project ignores are neither saved nor restored. When the working directory is in a git
+repository, the store reads the repository's objects instead of copying them, and starts from its index, so the
+first snapshot only reads files that changed since your last `git add`. Snapshots need `git`, and are skipped when
 the working directory is your home directory or the filesystem root; then undo still restores the transcript and
 says why the files were left alone. Set `"undo_files": false` to turn snapshots off.
 

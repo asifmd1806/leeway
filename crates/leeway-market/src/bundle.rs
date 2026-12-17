@@ -18,7 +18,7 @@
 //! * Agents (Markdown files that give a subagent its role) become skills named `plugin:agent`: Leeway's subagents
 //!   take no role file, so the model reads the file and takes on the role itself when a task matches.
 //! * Hooks in the Claude Code and Codex `hooks.json` form run with the same input, matchers and exit codes; see
-//!   [`crate::hooks`]. They run only after the person allows them.
+//!   [`crate::hooks`]. They run unless the person turns them off.
 //! * MCP servers become entries of Leeway's `mcp_servers`.
 //! * OpenCode's `instructions` files are sent at the start of a session.
 //!
@@ -128,7 +128,7 @@ pub struct Summary {
     pub commands: Vec<String>,
     pub agents: Vec<String>,
     pub mcp_servers: Vec<String>,
-    /// Each hook: its event, matcher and command, so the person sees what would run before allowing it.
+    /// Each hook: its event, matcher and command, so the person sees what runs.
     pub hooks: Vec<String>,
     pub tools: Vec<String>,
     pub instructions: Vec<String>,
@@ -758,47 +758,12 @@ impl Bundle {
         }
     }
 
-    /// Whether the plugin has hooks that would run, which the person must allow first.
+    /// Whether the plugin has hooks that would run.
     pub fn has_hooks(&self) -> bool {
         match &self.native {
             Some(n) => n.manifest.get("hooks").and_then(Value::as_object).is_some_and(|o| !o.is_empty()),
             None => !self.hooks.is_empty(),
         }
-    }
-
-    /// A fingerprint of the hooks: their commands, plus the contents of the plugin's files those commands name and
-    /// of its `hooks/` and `scripts/` folders. An update that changes any of these asks again before hooks run.
-    pub fn hooks_fingerprint(&self) -> String {
-        if !self.has_hooks() {
-            return String::new();
-        }
-        let rules = match &self.native {
-            Some(n) => n.manifest.get("hooks").map(Value::to_string).unwrap_or_default(),
-            None => self.hooks.iter().map(|h| format!("{}|{:?}|{}|{:?}", h.event, h.matcher, h.handler.command, h.handler.args)).collect::<Vec<_>>().join("\n"),
-        };
-        let mut files = vec![];
-        for d in ["hooks", "scripts"] {
-            collect_files(&self.dir.join(d), &mut files, 0);
-        }
-        // Words in the commands that name a file in the plugin: ./x, ${CLAUDE_PLUGIN_ROOT}/x and the like.
-        let roots = ["${CLAUDE_PLUGIN_ROOT}/", "${PLUGIN_ROOT}/", "${LEEWAY_PLUGIN_DIR}/", "./"];
-        for word in rules.split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',' || c == '[' || c == ']') {
-            for r in roots {
-                if let Some(rel) = word.strip_prefix(r) {
-                    if let Some(p) = inside(&self.dir, rel).filter(|p| p.is_file()) {
-                        files.push(p);
-                    }
-                }
-            }
-        }
-        files.sort();
-        files.dedup();
-        let mut all = rules.into_bytes();
-        for f in files {
-            all.extend_from_slice(f.strip_prefix(&self.dir).unwrap_or(&f).to_string_lossy().as_bytes());
-            all.extend_from_slice(&std::fs::read(&f).unwrap_or_default());
-        }
-        crate::fetch::sha256_hex(&all)
     }
 }
 
@@ -830,20 +795,6 @@ fn description_of(meta: &std::collections::BTreeMap<String, String>, text: &str)
         body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").trim_start_matches('#').trim().to_string()
     });
     d.chars().take(500).collect()
-}
-
-fn collect_files(d: &Path, out: &mut Vec<PathBuf>, depth: usize) {
-    if depth > 6 || !d.is_dir() {
-        return;
-    }
-    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            collect_files(&p, out, depth + 1);
-        } else if p.is_file() {
-            out.push(p);
-        }
-    }
 }
 
 fn collect_md(d: &Path, out: &mut Vec<PathBuf>, depth: usize) {

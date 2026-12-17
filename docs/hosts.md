@@ -45,7 +45,7 @@ What works on such a project today:
 - The project's **MCP servers** and **plugins** are kept in step on the host's copy of the project: when a chat
   starts or opens there, and when you change them while the host is connected. A plugin is installed there from the
   same marketplace (added there first if it's missing), so a plugin from a marketplace that is only a folder on this
-  computer isn't added. Hooks are off there until you allow them on that computer. Sign-ins to MCP servers are that
+  computer isn't added. Its hooks run there too; Stop hooks on that computer turns them off. Sign-ins to MCP servers are that
   computer's own.
 - **Your own skills** (`~/.leeway/skills` here) are copied to the host's `~/.leeway/skills` when a chat, a bot or a
   scheduled run starts or opens there, so its chats find them as chats here do. Only skills that changed are sent,

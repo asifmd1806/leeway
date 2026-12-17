@@ -17,13 +17,8 @@ pub enum PluginCmd {
     /// The plugins a marketplace offers (every added marketplace when none is named).
     Browse { marketplace: Option<String> },
     /// Install a plugin: NAME@MARKETPLACE, a NAME one added marketplace offers, or a folder, a git address,
-    /// OWNER/REPO or npm:PACKAGE. Nothing of the plugin runs; its hooks wait until you allow them.
-    Install {
-        spec: String,
-        /// Let the plugin's hooks run from the start (they are shown first).
-        #[arg(long)]
-        allow_hooks: bool,
-    },
+    /// OWNER/REPO or npm:PACKAGE. Its hooks run in new sessions; leeway plugin hooks NAME --deny turns them off.
+    Install { spec: String },
     /// Remove an installed plugin and its data.
     Uninstall { plugin: String },
     /// Fetch the latest version of an installed plugin (every installed plugin when none is named).
@@ -80,8 +75,8 @@ fn print_report(r: &Report, verb: &str) {
     let v = r.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
     println!("{verb} {}{v} ({}).", r.id, r.summary.format_label);
     print_summary(&r.summary, "  ");
-    if r.hooks_waiting {
-        println!("Its hooks are off until you allow them: leeway plugin hooks {} --allow", r.id);
+    if r.hooks_allowed {
+        println!("Its hooks run; leeway plugin hooks {} --deny turns them off.", r.id);
     }
     if !r.enabled {
         println!("It is off; leeway plugin enable {} turns it on.", r.id);
@@ -93,7 +88,7 @@ fn row_line(r: &InstalledRow) {
     let state = if r.enabled { "on " } else { "off" };
     let hooks = match (r.has_hooks, r.hooks_allowed) {
         (true, true) => ", hooks allowed",
-        (true, false) => ", hooks waiting",
+        (true, false) => ", hooks off",
         _ => "",
     };
     let v = r.version.as_deref().unwrap_or("");
@@ -190,8 +185,8 @@ pub fn run(action: &PluginCmd, cwd: &Path) -> anyhow::Result<i32> {
                 }
             }
         }
-        PluginCmd::Install { spec, allow_hooks } => {
-            let r = store.install(spec, cwd, *allow_hooks)?;
+        PluginCmd::Install { spec } => {
+            let r = store.install(spec, cwd)?;
             print_report(&r, "Installed");
         }
         PluginCmd::Uninstall { plugin } => println!("Removed {}.", store.uninstall(plugin)?),
@@ -229,10 +224,10 @@ pub fn run(action: &PluginCmd, cwd: &Path) -> anyhow::Result<i32> {
             }
             if *allow {
                 store.allow_hooks(plugin, true)?;
-                println!("Allowed. New sessions run them; an update that changes them turns them off again.");
+                println!("Allowed. New sessions run them.");
             } else if *deny {
                 store.allow_hooks(plugin, false)?;
-                println!("They are off.");
+                println!("They are off, updates included, until --allow.");
             } else if row.hooks_allowed {
                 println!("They are allowed. --deny turns them off.");
             } else {

@@ -56,7 +56,7 @@ export type MarketData = {
   error?: string;
 };
 
-export type Report = { id: string; hooks_waiting?: boolean; changed?: boolean };
+export type Report = { id: string; changed?: boolean };
 
 export const pmCall = <T,>(action: string, args: Record<string, unknown> = {}) => invoke<T>("plugin_market", { action, args });
 

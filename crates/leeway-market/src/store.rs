@@ -4,7 +4,7 @@
 //! * `marketplaces/NAME/`: a marketplace's copy (a git clone, or its downloaded file). A folder or file on this
 //!   computer is read where it is.
 //! * `installed-plugins.json`: the plugins installed, by id (`name@marketplace`), each with whether it is on and
-//!   whether its hooks are allowed.
+//!   whether its hooks were turned off.
 //! * `installed-plugins/MARKETPLACE/NAME/`: each plugin's files.
 //! * `plugin-data/ID/`: a folder each plugin may keep data in (`CLAUDE_PLUGIN_DATA`).
 //!
@@ -15,9 +15,9 @@
 //! The first time the marketplaces are listed, [`DEFAULT_MARKETPLACE`] is added; once removed it is not added again.
 //!
 //! Plugins installed straight from a folder, a git address or `owner/repo` go under the marketplace name `local`.
-//! Installing copies files and nothing more: no program of the plugin runs. Its hooks stay off until the person
-//! allows them (`leeway plugin hooks NAME --allow`, or Allow hooks in the app's Settings), and an update that
-//! changes them turns them off again.
+//! Installing copies files and nothing more: no program of the plugin runs until a session starts. A plugin's hooks
+//! run in new sessions from the start; the person can turn them off (`leeway plugin hooks NAME --deny`, or Stop
+//! hooks in the app's Settings), and they stay off across updates until allowed again.
 
 use crate::bundle::{Bundle, Summary};
 use crate::fetch;
@@ -67,14 +67,12 @@ pub struct Record {
     pub format: String,
     pub dir: PathBuf,
     pub enabled: bool,
-    #[serde(default)]
-    pub hooks_allowed: bool,
+    /// The person turned its hooks off. Hooks run unless this is set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hooks_off: bool,
     /// Installed from a project's settings: only the projects that list it use it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub project_only: bool,
-    /// The hooks that were allowed, so an update that changes them asks again.
-    #[serde(default)]
-    pub hooks_fingerprint: String,
     pub source: PluginSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
@@ -159,8 +157,6 @@ pub struct Report {
     pub version: Option<String>,
     pub enabled: bool,
     pub hooks_allowed: bool,
-    /// The plugin has hooks that wait for the person to allow them.
-    pub hooks_waiting: bool,
     /// For an update: whether anything changed.
     pub changed: bool,
     pub summary: Summary,
@@ -513,22 +509,22 @@ impl Store {
     }
 
     /// Install a plugin. `spec` is `name@marketplace`, a name only one added marketplace offers, or (with no
-    /// marketplace) a folder, a git address, `owner/repo` or `npm:package[@version]`. `allow_hooks` lets its hooks
-    /// run from the start. Installing again replaces the plugin's files and keeps whether it is on.
-    pub fn install(&self, spec: &str, cwd: &Path, allow_hooks: bool) -> anyhow::Result<Report> {
-        self.install_scoped(spec, cwd, allow_hooks, false)
+    /// marketplace) a folder, a git address, `owner/repo` or `npm:package[@version]`. Its hooks run from the start.
+    /// Installing again replaces the plugin's files and keeps whether it and its hooks are on.
+    pub fn install(&self, spec: &str, cwd: &Path) -> anyhow::Result<Report> {
+        self.install_scoped(spec, cwd, false)
     }
 
     /// [`Store::install`] for one project (`project_only`): a plugin new to Leeway is installed for projects only; one
     /// already installed is left as it is. Without `project_only`, a plugin installed for projects becomes one every
     /// session gets.
-    pub fn install_scoped(&self, spec: &str, cwd: &Path, allow_hooks: bool, project_only: bool) -> anyhow::Result<Report> {
+    pub fn install_scoped(&self, spec: &str, cwd: &Path, project_only: bool) -> anyhow::Result<Report> {
         let spec = spec.trim();
         let known = self.known()?;
         // name@marketplace
         if let Some((name, market)) = spec.rsplit_once('@') {
             if known.contains_key(market) {
-                return self.install_from(name, market, allow_hooks, project_only);
+                return self.install_from(name, market, project_only);
             }
         }
         if valid_name(spec) && !Path::new(spec).exists() {
@@ -541,7 +537,7 @@ impl Store {
                 }
             }
             return match hits.as_slice() {
-                [one] => self.install_from(spec, one, allow_hooks, project_only),
+                [one] => self.install_from(spec, one, project_only),
                 [] if known.is_empty() => anyhow::bail!("no marketplace is added; add one with leeway plugin marketplace add OWNER/REPO, or give a folder or git address"),
                 [] => anyhow::bail!("no added marketplace offers {spec} ({})", known.keys().cloned().collect::<Vec<_>>().join(", ")),
                 many => anyhow::bail!("{spec} is in more than one marketplace; say which: {}", many.iter().map(|m| format!("{spec}@{m}")).collect::<Vec<_>>().join(", ")),
@@ -549,15 +545,15 @@ impl Store {
         }
         let source = direct_source(spec, cwd)?;
         let hint = name_hint(&source);
-        self.install_source(LOCAL, &hint, None, source, None, allow_hooks, project_only)
+        self.install_source(LOCAL, &hint, None, source, None, project_only)
     }
 
-    fn install_from(&self, name: &str, market: &str, allow_hooks: bool, project_only: bool) -> anyhow::Result<Report> {
+    fn install_from(&self, name: &str, market: &str, project_only: bool) -> anyhow::Result<Report> {
         let m = self.marketplace(market)?;
         let e = m.entry(name).ok_or_else(|| anyhow::anyhow!("the {market} marketplace has no plugin called {name}"))?;
         let source = e.source.clone().map_err(|why| anyhow::anyhow!("{name}@{market} can't be installed: {why}"))?;
         let revision = self.known()?.get(market).and_then(|k| k.revision.clone());
-        self.install_source(market, name, Some(&m), source, Some(e.raw.clone()), allow_hooks, project_only).map(|mut r| {
+        self.install_source(market, name, Some(&m), source, Some(e.raw.clone()), project_only).map(|mut r| {
             if r.version.is_none() {
                 r.version = revision.map(|v| v.chars().take(12).collect());
             }
@@ -612,7 +608,6 @@ impl Store {
         m: Option<&Marketplace>,
         source: PluginSource,
         entry: Option<Value>,
-        allow_hooks: bool,
         project_only: bool,
     ) -> anyhow::Result<Report> {
         let scratch = self.scratch()?;
@@ -630,11 +625,9 @@ impl Store {
         std::fs::create_dir_all(dest.parent().expect("has a parent"))?;
         std::fs::rename(&fetched, &dest).or_else(|_| copy_dir(&fetched, &dest))?;
         let bundle = Bundle::read(&dest, entry.as_ref())?;
-        let fingerprint = bundle.hooks_fingerprint();
-        let has_hooks = bundle.has_hooks();
-        // Hooks stay allowed across an update only when they are the same hooks.
-        let kept = before.as_ref().is_some_and(|b| b.hooks_allowed && b.hooks_fingerprint == fingerprint);
-        let hooks_allowed = has_hooks && (allow_hooks || kept);
+        // Hooks run unless the person turned them off, which an update keeps.
+        let hooks_off = before.as_ref().is_some_and(|b| b.hooks_off);
+        let hooks_allowed = bundle.has_hooks() && !hooks_off;
         let version = bundle
             .version
             .clone()
@@ -648,10 +641,9 @@ impl Store {
             format: bundle.format.as_str().to_string(),
             dir: dest,
             enabled: before.as_ref().map(|b| b.enabled || (b.project_only && !project_only)).unwrap_or(true),
-            hooks_allowed,
+            hooks_off,
             // Kept for projects only while every install asks for that.
             project_only: project_only && before.as_ref().is_none_or(|b| b.project_only),
-            hooks_fingerprint: if hooks_allowed { fingerprint } else { String::new() },
             source,
             revision,
             installed_at: before.as_ref().map(|b| b.installed_at).unwrap_or_else(now),
@@ -665,7 +657,6 @@ impl Store {
             version,
             enabled: rec.enabled,
             hooks_allowed,
-            hooks_waiting: has_hooks && !hooks_allowed,
             changed,
             summary: bundle.summary(),
         })
@@ -689,13 +680,13 @@ impl Store {
     }
 
     /// Fetch the latest version of an installed plugin: its marketplace is refreshed first, then the plugin is
-    /// installed again from it. Whether it is on is kept; its hooks stay allowed only if they did not change.
+    /// installed again from it. Whether it and its hooks are on is kept.
     pub fn update(&self, spec: &str, cwd: &Path) -> anyhow::Result<Report> {
         let rec = self.find_installed(spec)?;
         if rec.marketplace == LOCAL {
             let hint = name_hint(&rec.source);
             let _ = cwd;
-            return self.install_source(LOCAL, &hint, None, rec.source.clone(), None, false, rec.project_only);
+            return self.install_source(LOCAL, &hint, None, rec.source.clone(), None, rec.project_only);
         }
         let known = self.known()?;
         let k = known.get(&rec.marketplace).ok_or_else(|| {
@@ -704,7 +695,7 @@ impl Store {
         if !k.source.is_local() {
             self.update_marketplace(&rec.marketplace)?;
         }
-        self.install_from(&rec.name, &rec.marketplace, false, rec.project_only)
+        self.install_from(&rec.name, &rec.marketplace, rec.project_only)
     }
 
     fn change(&self, spec: &str, f: impl FnOnce(&mut Record) -> anyhow::Result<()>) -> anyhow::Result<Record> {
@@ -726,16 +717,13 @@ impl Store {
         })
     }
 
-    /// Allow (or stop) the plugin's hooks. Allowing records which hooks were allowed, so an update that changes
-    /// them turns them off again.
+    /// Let the plugin's hooks run again, or turn them off. They stay as set across updates.
     pub fn allow_hooks(&self, spec: &str, allowed: bool) -> anyhow::Result<Record> {
         self.change(spec, |r| {
-            let b = Bundle::read(&r.dir, None)?;
-            if allowed && !b.has_hooks() {
+            if allowed && !Bundle::read(&r.dir, None)?.has_hooks() {
                 anyhow::bail!("{} has no hooks Leeway runs", r.id());
             }
-            r.hooks_allowed = allowed;
-            r.hooks_fingerprint = if allowed { b.hooks_fingerprint() } else { String::new() };
+            r.hooks_off = !allowed;
             Ok(())
         })
     }
@@ -759,7 +747,7 @@ impl Store {
                     enabled: r.enabled,
                     project_only: r.project_only,
                     has_hooks,
-                    hooks_allowed: r.hooks_allowed,
+                    hooks_allowed: has_hooks && !r.hooks_off,
                     dir: r.dir.display().to_string(),
                     source: r.source.shown(),
                     installed_at: r.installed_at,
@@ -789,8 +777,7 @@ impl Store {
             .filter(|(id, r)| (r.enabled && !r.project_only) || project.contains(id))
             .map(|(id, r)| {
                 let bundle = Bundle::read(&r.dir, None).map_err(|e| format!("plugin {id}: {e:#}"))?;
-                // Hooks run only as they were when allowed.
-                let hooks_allowed = r.hooks_allowed && r.hooks_fingerprint == bundle.hooks_fingerprint();
+                let hooks_allowed = !r.hooks_off;
                 let data = self.data_dir(&id);
                 let _ = std::fs::create_dir_all(&data);
                 Ok(MarketPlugin { vars: Vars { root: r.dir.clone(), data, project: None }, id, bundle, hooks_allowed })
@@ -853,20 +840,20 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let store = Store::at(t.path().join("home"));
         let src = plugin(t.path(), "solo");
-        let r = store.install_scoped(src.to_str().unwrap(), t.path(), false, true).unwrap();
+        let r = store.install_scoped(src.to_str().unwrap(), t.path(), true).unwrap();
         let row = store.installed().unwrap().into_iter().find(|x| x.id == r.id).unwrap();
         assert!(row.project_only);
         assert!(store.for_session(&[]).is_empty());
         assert_eq!(store.for_session(std::slice::from_ref(&r.id)).len(), 1);
 
         // Installed again from Settings, every session gets it.
-        store.install(src.to_str().unwrap(), t.path(), false).unwrap();
+        store.install(src.to_str().unwrap(), t.path()).unwrap();
         let row = store.installed().unwrap().into_iter().find(|x| x.id == r.id).unwrap();
         assert!(!row.project_only && row.enabled);
         assert_eq!(store.for_session(&[]).len(), 1);
 
         // Installing for a project leaves a plugin every session gets as it is.
-        store.install_scoped(src.to_str().unwrap(), t.path(), false, true).unwrap();
+        store.install_scoped(src.to_str().unwrap(), t.path(), true).unwrap();
         assert!(!store.installed().unwrap().into_iter().find(|x| x.id == r.id).unwrap().project_only);
     }
 }

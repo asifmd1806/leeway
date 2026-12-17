@@ -360,7 +360,7 @@ function RoutineRow({ r }: { r: Schedule }) {
         <span className="truncate">{r.name}</span>
         {stateWord(r) && <Tag>{stateWord(r)}</Tag>}
       </span>
-      <span role="cell" className="truncate text-[12.5px] text-text-2">
+      <span role="cell" className="line-clamp-2 text-[12.5px] text-text-2">
         {repeatsLabel(r)}
       </span>
       <span role="cell" className={cn("flex min-w-0 items-center gap-2 text-[12.5px]", last?.asks ? "font-medium text-text" : "text-text-2")}>
@@ -390,10 +390,12 @@ function RoutineRow({ r }: { r: Schedule }) {
               <Pencil />
               Edit
             </MenuItem>
-            <MenuItem onSelect={() => void setPaused(r, !r.paused)}>
-              {r.paused ? <Play /> : <Pause />}
-              {r.paused ? "Resume" : "Pause"}
-            </MenuItem>
+            {!r.ended && (
+              <MenuItem onSelect={() => void setPaused(r, !r.paused)}>
+                {r.paused ? <Play /> : <Pause />}
+                {r.paused ? "Resume" : "Pause"}
+              </MenuItem>
+            )}
             <MenuSep />
             <MenuItem danger onSelect={() => void removeSchedule(r)}>
               <Trash2 />

@@ -617,10 +617,12 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
                 <Pencil />
                 Edit
               </MenuItem>
-              <MenuItem onSelect={() => void setPaused(s, !s.paused)}>
-                {s.paused ? <Play /> : <Pause />}
-                {s.paused ? "Resume" : "Pause"}
-              </MenuItem>
+              {!s.ended && (
+                <MenuItem onSelect={() => void setPaused(s, !s.paused)}>
+                  {s.paused ? <Play /> : <Pause />}
+                  {s.paused ? "Resume" : "Pause"}
+                </MenuItem>
+              )}
             </MenuContent>
           </Menu>
         </span>

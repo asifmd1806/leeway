@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import { clock, runTime } from "@/lib/format";
+import { clock, runTime, shortDate } from "@/lib/format";
 import type { Recurrence, Schedule, ScheduleRun, ScheduleRunner } from "@/lib/types";
 import { toast } from "./toast";
 import { ask, refreshProjects, showPage, useApp } from "./app";
@@ -101,7 +101,7 @@ export const nextLabel = (s: Schedule) => (s.next_run && !s.paused && !s.ended ?
 export const stateWord = (s: Schedule) => (s.ended ? "ended" : s.paused ? "paused" : null);
 
 // How it repeats, with its end while that is still to come: "Every day at 9:00 AM until Wed 31 Dec, 6:00 PM".
-export const repeatsLabel = (s: Schedule) => `${describeWhen(s.when)}${s.ends_at && !s.ended ? ` until ${runTime(s.ends_at, get().timezone || undefined)}` : ""}`;
+export const repeatsLabel = (s: Schedule) => `${describeWhen(s.when)}${s.ends_at && !s.ended ? ` until ${shortDate(s.ends_at, get().timezone || undefined)}` : ""}`;
 
 // The run waiting on you, if one is.
 export const waitingRun = (s: Schedule): ScheduleRun | undefined => s.runs.find((r) => r.status === "running" && r.waiting);

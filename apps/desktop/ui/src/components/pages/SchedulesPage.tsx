@@ -165,7 +165,7 @@ function ScheduleLine({ s }: { s: Schedule }) {
   );
 }
 
-// Run now (or Stop), Pause or Resume, and a menu with Edit and Delete.
+// Run now (or Stop), Pause or Resume (not once it has ended), and a menu with Edit and Delete.
 function ScheduleActions({ s, compact }: { s: Schedule; compact?: boolean }) {
   const now = running(s);
   const quiet = compact ? "opacity-0 focus-visible:opacity-100 group-hover:opacity-100" : "";
@@ -186,18 +186,20 @@ function ScheduleActions({ s, compact }: { s: Schedule; compact?: boolean }) {
           </Button>
         </Tip>
       )}
-      <Tip label={s.paused ? "Resume" : "Pause"}>
-        <Button
-          variant={compact ? "ghost" : "outline"}
-          size={compact ? "icon" : "md"}
-          aria-label={s.paused ? `Resume ${s.name}` : `Pause ${s.name}`}
-          className={cn(compact && "p-[5px]", compact && !s.paused && quiet)}
-          onClick={() => void setPaused(s, !s.paused)}
-        >
-          {s.paused ? <Play /> : <Pause />}
-          {!compact && (s.paused ? "Resume" : "Pause")}
-        </Button>
-      </Tip>
+      {!s.ended && (
+        <Tip label={s.paused ? "Resume" : "Pause"}>
+          <Button
+            variant={compact ? "ghost" : "outline"}
+            size={compact ? "icon" : "md"}
+            aria-label={s.paused ? `Resume ${s.name}` : `Pause ${s.name}`}
+            className={cn(compact && "p-[5px]", compact && !s.paused && quiet)}
+            onClick={() => void setPaused(s, !s.paused)}
+          >
+            {s.paused ? <Play /> : <Pause />}
+            {!compact && (s.paused ? "Resume" : "Pause")}
+          </Button>
+        </Tip>
+      )}
       <Menu>
         <MenuTrigger asChild>
           <Button variant={compact ? "ghost" : "outline"} size="icon" aria-label={`More for ${s.name}`} className={cn(compact && "p-[5px]")}>

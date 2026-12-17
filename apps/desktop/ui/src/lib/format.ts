@@ -19,11 +19,13 @@ export function ago(ts: number): string {
 }
 
 // A day as its month's short name and the day, "Dec 10" (or "10 Dec", by the reader's locale), with the year only
-// when it isn't this one: never all numbers, which read differently from one country to the next.
-export function shortDate(ts: number): string {
+// when it isn't this one: never all numbers, which read differently from one country to the next. On this window's
+// clock, or in the time zone given.
+export function shortDate(ts: number, timeZone?: string): string {
   const d = new Date(ts * 1000);
-  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
+  const yearOf = (t: Date) => t.toLocaleDateString("en-US", { year: "numeric", timeZone });
+  const year = yearOf(d) === yearOf(new Date()) ? undefined : "numeric";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year, timeZone });
 }
 
 // A moment as a date and time, on this window's clock, or in the time zone given (a schedule's runs use the

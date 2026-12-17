@@ -1735,60 +1735,72 @@ impl Agent {
     }
 
     /// Follow the registry's permission gate for one tool call (see [`crate::permission`]). Returns why the call
-    /// may not run, or None to run it. In the Auto mode a short model call judges it first; its cost is counted.
-    fn permission(&mut self, name: &str, args: &Value, reads_only: bool, asks_first: Option<String>) -> Option<String> {
+    /// may not run, or None to run it. Only destructive calls wait on the person in the Auto mode: a harmless call, a
+    /// command that only reads or builds runs at once, a command that plainly destroys something asks, and anything
+    /// else gets a short model check (its cost is counted) that asks only about destructive or one-way steps.
+    fn permission(&mut self, name: &str, args: &Value, harmless: bool, asks_first: Option<String>) -> Option<String> {
         use crate::permission::Mode;
+        use crate::shell_check::Kind;
         let gate = self.registry.gate()?;
-        match gate.mode() {
-            Mode::Bypass => None,
-            _ if asks_first.is_some() => {
-                let t0 = now();
-                let answer = gate.ask(name, args, asks_first.as_deref());
-                self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
-                answer
+        let mode = gate.mode();
+        if mode == Mode::Bypass {
+            return None;
+        }
+        // A bash command, as its words show it (None for every other tool).
+        let command = (name == "bash").then(|| args.get("command").and_then(Value::as_str).unwrap_or("")).map(crate::shell_check::classify);
+        let reason = match (&asks_first, &command) {
+            (Some(why), _) => Some(why.clone()),
+            (None, Some(Kind::Destructive(why))) => Some(why.clone()),
+            _ if harmless => return None,
+            (None, Some(Kind::Reads)) => return None,
+            (None, Some(Kind::Routine)) if mode == Mode::Auto => return None,
+            _ if mode == Mode::Ask => None,
+            _ => match self.check(name, args) {
+                Ok(verdict) if verdict.safe => return None,
+                Ok(verdict) => Some(verdict.reason),
+                // The check couldn't judge the call. A command whose words show nothing destructive runs; another
+                // tool, whose effects can't be read from its arguments, is put to the person.
+                Err(_) if command.is_some() => return None,
+                Err(why) => Some(why),
+            },
+        };
+        let t0 = now();
+        let answer = gate.ask(name, args, reason.as_deref());
+        self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
+        answer
+    }
+
+    /// The Auto mode's model check of one call: its verdict, or why it couldn't judge the call (starting with
+    /// [`crate::permission::COULDNT_CHECK`]).
+    fn check(&mut self, name: &str, args: &Value) -> Result<crate::permission::Verdict, String> {
+        let judged = crate::permission::judge(
+            self.provider.as_ref(),
+            &self.config,
+            &self.items,
+            &self.workdir,
+            name,
+            args,
+            &self.meta.session_id,
+        );
+        let verdict = match judged {
+            Ok((v, usage)) => {
+                let pricing = self.pricing.clone();
+                self.charge(crate::meter::kind::CHECKS, &usage, pricing.as_ref());
+                v
             }
-            Mode::Ask => {
-                let t0 = now();
-                let answer = gate.ask(name, args, None);
-                self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
-                answer
-            }
-            Mode::Auto if reads_only => None,
-            Mode::Auto => {
-                let judged = crate::permission::judge(
-                    self.provider.as_ref(),
-                    &self.config,
-                    &self.items,
-                    &self.workdir,
-                    name,
-                    args,
-                    &self.meta.session_id,
-                );
-                let verdict = match judged {
-                    Ok((v, usage)) => {
-                        let pricing = self.pricing.clone();
-                        self.charge(crate::meter::kind::CHECKS, &usage, pricing.as_ref());
-                        v
-                    }
-                    Err(e) => crate::permission::Verdict {
-                        safe: false,
-                        reason: format!(
-                            "{}the model call failed ({})",
-                            crate::permission::COULDNT_CHECK,
-                            e.to_string().chars().take(200).collect::<String>()
-                        ),
-                    },
-                };
-                self.session.journal("tool_checked", json!({"tool": name, "safe": verdict.safe, "reason": verdict.reason}));
-                if verdict.safe {
-                    None
-                } else {
-                    let t0 = now();
-                    let answer = gate.ask(name, args, Some(&verdict.reason));
-                    self.trace.done("permission.wait", t0, now(), json!({"leeway.allowed": answer.is_none()}));
-                    answer
-                }
-            }
+            Err(e) => crate::permission::Verdict {
+                safe: false,
+                reason: format!(
+                    "{}the model call failed ({})",
+                    crate::permission::COULDNT_CHECK,
+                    e.to_string().chars().take(200).collect::<String>()
+                ),
+            },
+        };
+        self.session.journal("tool_checked", json!({"tool": name, "safe": verdict.safe, "reason": verdict.reason}));
+        match verdict.reason.starts_with(crate::permission::COULDNT_CHECK) {
+            true => Err(verdict.reason),
+            false => Ok(verdict),
         }
     }
 
@@ -2005,7 +2017,7 @@ impl Agent {
         } else {
             (None, false)
         };
-        if let Some(reason) = if asked { None } else { self.permission(name, &args, tool.reads_only(&args), tool.asks_first(&args, &self.workdir)) } {
+        if let Some(reason) = if asked { None } else { self.permission(name, &args, tool.harmless(&args), tool.asks_first(&args, &self.workdir)) } {
             let out = format!("{name}: not run: {reason}");
             self.trace.fail("declined", &reason);
             self.session.journal("tool_declined", json!({"tool": name, "reason": reason}));

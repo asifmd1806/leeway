@@ -3549,7 +3549,7 @@ impl Backend {
         self.command(if spoken { Cmd::Say(text.to_string()) } else { Cmd::Send(text.to_string()) })
     }
 
-    /// The message box's permission picker: `auto` (check each tool call and ask about risky ones), `bypass` (run
+    /// The message box's permission picker: `auto` (ask only before destructive steps), `bypass` (run
     /// every call without asking) or `ask` (ask before each one), for the open session only, from its next tool call
     /// on (a call already waiting still waits for an answer). New sessions follow Settings > Session > Permissions.
     /// Returns the session's mode now.

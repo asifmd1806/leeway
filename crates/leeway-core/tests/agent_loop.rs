@@ -8,6 +8,7 @@ use leeway_core::util::strip_output_header;
 use leeway_core::{Agent, Config, RunStatus};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 struct Fixture {
     _tmp: tempfile::TempDir,
@@ -683,24 +684,38 @@ fn results(p: &ScriptedProvider) -> Vec<String> {
 }
 
 #[test]
-fn auto_mode_runs_safe_calls_and_asks_about_risky_ones() {
+fn auto_mode_asks_only_before_destructive_steps() {
     use leeway_core::permission::Mode;
+    // A plainly destructive command asks without a model check; reading and building run without one.
     let (_f, mut a, p, gate) = gated(Mode::Auto, vec![
         call("c1", "bash", bash("rm -rf build")),
-        reply("ASK: deletes the build folder"),
         call("c2", "bash", bash("echo fine")),
-        reply("SAFE: prints text"),
+        call("c3", "bash", bash("git status && cargo --version 2>&1 | head -1")),
         reply("ok"),
     ]);
     a.run("x").unwrap();
     let r = results(&p);
     assert_eq!(r[0], "bash: not run: the person declined");
     assert!(r[1].starts_with("fine\n"));
-    assert_eq!(*gate.asked.lock().unwrap(), vec![("bash".to_string(), Some("deletes the build folder".to_string()))]);
+    assert_eq!(*gate.asked.lock().unwrap(), vec![("bash".to_string(), Some("It deletes build.".to_string()))]);
+    assert_eq!(p.requests().len(), 4, "no model check was made");
+
+    // A command whose words don't settle it gets the check, which asks only when it finds the call destructive.
+    let (_f, mut a, p, gate) = gated(Mode::Auto, vec![
+        call("c1", "bash", bash("python3 -c 'print(1)'")),
+        reply("SAFE: runs a script"),
+        call("c2", "bash", bash("python3 -c 'print(2)'")),
+        reply("ASK: wipes the user's database"),
+        reply("ok"),
+    ]);
+    a.run("x").unwrap();
+    let r = results(&p);
+    assert_eq!(r[1], "bash: not run: the person declined");
+    assert_eq!(*gate.asked.lock().unwrap(), vec![("bash".to_string(), Some("wipes the user's database".to_string()))]);
 }
 
 #[test]
-fn auto_mode_lets_a_plain_file_edit_through_and_says_when_it_couldnt_check() {
+fn auto_mode_lets_a_plain_file_edit_through_even_when_it_couldnt_check() {
     use leeway_core::permission::{Mode, COULDNT_CHECK};
     // A model that reasons before it answers: the check gets room for that, and the edit runs without asking.
     let (f, mut a, p, gate) = gated(Mode::Auto, vec![
@@ -714,9 +729,19 @@ fn auto_mode_lets_a_plain_file_edit_through_and_says_when_it_couldnt_check() {
     let check = &p.configs.lock().unwrap()[1];
     assert!(check.max_output_tokens.unwrap() >= 4096);
 
-    // The check's model call fails: the person is asked, and the reason says the check couldn't run and why.
-    let (_f, mut a, _p, gate) = gated(Mode::Auto, vec![
+    // The check's model call fails: a command whose words show nothing destructive still runs.
+    let (f, mut a, _p, gate) = gated(Mode::Auto, vec![
         call("c1", "bash", bash("printf 'hello\\n' > notes.md")),
+        Err(ProviderError::Other("no API key".into())),
+        reply("ok"),
+    ]);
+    a.run("x").unwrap();
+    assert!(gate.asked.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(f.work.join("notes.md")).unwrap(), "hello\n");
+
+    // Another tool, whose effects its arguments don't show, is put to the person, saying the check couldn't run.
+    let (_f, mut a, _p, gate) = with_tool(Mode::Auto, Arc::new(Post), vec![
+        call("c1", "post", json!({})),
         Err(ProviderError::Other("no API key".into())),
         reply("ok"),
     ]);
@@ -728,15 +753,76 @@ fn auto_mode_lets_a_plain_file_edit_through_and_says_when_it_couldnt_check() {
 #[test]
 fn ask_and_bypass_modes() {
     use leeway_core::permission::Mode;
-    let (_f, mut a, p, gate) = gated(Mode::Ask, vec![call("c1", "bash", bash("echo hi")), reply("ok")]);
+    // Ask: reads run; a change waits for the person.
+    let (_f, mut a, p, gate) = gated(Mode::Ask, vec![
+        call("c1", "bash", bash("echo hi")),
+        call("c2", "bash", bash("printf x > out.txt")),
+        reply("ok"),
+    ]);
     a.run("x").unwrap();
-    assert_eq!(results(&p)[0], "bash: not run: the person declined");
+    let r = results(&p);
+    assert!(r[0].starts_with("hi\n"));
+    assert_eq!(r[1], "bash: not run: the person declined");
     assert_eq!(gate.asked.lock().unwrap().len(), 1);
 
-    let (_f, mut a, p, gate) = gated(Mode::Bypass, vec![call("c1", "bash", bash("echo hi")), reply("ok")]);
+    let (_f, mut a, p, gate) = gated(Mode::Bypass, vec![call("c1", "bash", bash("rm -f nothing.txt")), reply("ok")]);
     a.run("x").unwrap();
-    assert!(results(&p)[0].starts_with("hi\n"));
+    assert!(!results(&p)[0].contains("not run"), "{:?}", results(&p));
     assert!(gate.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_sessions_own_bookkeeping_never_asks() {
+    use leeway_core::permission::Mode;
+    for mode in [Mode::Auto, Mode::Ask] {
+        let (_f, mut a, p, gate) = with_tool(mode, Arc::new(Bookkeeping), vec![call("c1", "note", json!({})), reply("ok")]);
+        a.run("x").unwrap();
+        assert!(results(&p)[0].starts_with("noted"));
+        assert!(gate.asked.lock().unwrap().is_empty(), "{mode:?}");
+        assert_eq!(p.requests().len(), 2, "no model check was made");
+    }
+}
+
+/// A tool that sends something out: its arguments don't show what it changes.
+struct Post;
+
+impl leeway_core::tool::Tool for Post {
+    fn spec(&self) -> leeway_core::tool::ToolSpec {
+        leeway_core::tool::ToolSpec { name: "post".into(), description: String::new(), parameters: json!({"type": "object"}) }
+    }
+    fn call(&self, _args: &Value, _ctx: &leeway_core::tool::ToolContext<'_>) -> Result<String, String> {
+        Ok("posted".into())
+    }
+}
+
+/// A tool that only keeps the session's own notes.
+struct Bookkeeping;
+
+impl leeway_core::tool::Tool for Bookkeeping {
+    fn spec(&self) -> leeway_core::tool::ToolSpec {
+        leeway_core::tool::ToolSpec { name: "note".into(), description: String::new(), parameters: json!({"type": "object"}) }
+    }
+    fn call(&self, _args: &Value, _ctx: &leeway_core::tool::ToolContext<'_>) -> Result<String, String> {
+        Ok("noted".into())
+    }
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+}
+
+fn with_tool(mode: leeway_core::permission::Mode, tool: Arc<dyn leeway_core::tool::Tool>,
+             script: Vec<Result<leeway_core::Response, ProviderError>>)
+    -> (Fixture, Agent, ScriptedProvider, Arc<TestGate>) {
+    let f = fixture();
+    let cfg = Config::layered(&[json!({"status_line": false})]).unwrap();
+    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
+    let provider = ScriptedProvider::new(script);
+    let gate = Arc::new(TestGate { mode, asked: Default::default() });
+    let mut reg = Registry::core(&cfg, &f.work);
+    reg.set_gate(gate.clone());
+    reg.add_tool(tool);
+    let a = Agent::with_provider(cfg, session, reg, Box::new(provider.clone())).unwrap();
+    (f, a, provider, gate)
 }
 
 fn sandboxed(mode: leeway_core::permission::Mode, script: Vec<Result<leeway_core::Response, ProviderError>>)

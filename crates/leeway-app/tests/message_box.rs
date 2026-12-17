@@ -39,7 +39,7 @@ fn slash_menu_files_and_permission_mode() {
     std::fs::write(work.join("node_modules/pkg/index.js"), "x").unwrap();
 
     let provider = ScriptedProvider::new(vec![
-        tool_call("c1", "bash", json!({"command": "echo one", "description": "first"})),
+        tool_call("c1", "bash", json!({"command": "touch one.txt", "description": "first"})),
         reply("Asked first."),
         tool_call("c2", "bash", json!({"command": "echo two", "description": "second"})),
         reply("Ran it."),

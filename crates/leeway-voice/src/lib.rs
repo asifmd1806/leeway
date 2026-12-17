@@ -72,6 +72,9 @@ const SILERO_REV: &str = "e71cae966052b992a7eca6b17738916ce0eca4ec";
 const PARAKEET_FOLDER: &str = "istupakov--parakeet-tdt-0.6b-v3-onnx";
 #[cfg(test)]
 const PARAKEET_REV: &str = "12905fe4f1766394867ef901b8ef4673a1f4fe2b";
+const COHERE_FOLDER: &str = "LucaR84--cohere-transcribe-2.0-nano-onnx";
+#[cfg(test)]
+const COHERE_REV: &str = "c6bed306f4e53c4327dc23b1803ef89dc8e66e75";
 const SMART_TURN_FOLDER: &str = "pipecat-ai--smart-turn-v3";
 #[cfg(test)]
 const SMART_TURN_REV: &str = "f766f81d3cfdf7737ac64aad813d91bbfd56bf93";
@@ -139,7 +142,7 @@ pub const PARAKEET_V3: VoiceModel = VoiceModel {
     ],
 };
 
-// The parts both of Parakeet's sets share: the features it hears, its words, its settings.
+// The parts both of Parakeet's sets share: the features it hears (Cohere's too), its words, its settings.
 const PARAKEET_FEATURES: ModelFile = ModelFile {
     folder: PARAKEET_FOLDER,
     file: "nemo128.onnx",
@@ -160,6 +163,40 @@ const PARAKEET_CONFIG: ModelFile = ModelFile {
     url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/config.json",
     sha256: "eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c",
     bytes: 221,
+};
+
+/// Cohere Transcribe 2.0 Nano (Apache-2.0), INT8: English and 13 other languages (no Indian ones), with
+/// punctuation. It hears the same features as Parakeet, so it shares Parakeet's file for them.
+pub const COHERE_NANO: VoiceModel = VoiceModel {
+    id: "cohere-transcribe-2.0-nano",
+    job: Job::Transcription,
+    name: "Cohere Transcribe 2.0 Nano",
+    licence: "Apache-2.0",
+    files: &[
+        ModelFile {
+            folder: COHERE_FOLDER,
+            file: "encoder.int8.onnx",
+            url: "https://huggingface.co/LucaR84/cohere-transcribe-2.0-nano-onnx/resolve/c6bed306f4e53c4327dc23b1803ef89dc8e66e75/encoder.int8.onnx",
+            sha256: "c54ec078ea63febdd1f10b20676e7233ce9a73b32340e5a1eeaa670d2c1fe3b4",
+            bytes: 499_908_005,
+        },
+        ModelFile {
+            folder: COHERE_FOLDER,
+            file: "decoder.int8.onnx",
+            url: "https://huggingface.co/LucaR84/cohere-transcribe-2.0-nano-onnx/resolve/c6bed306f4e53c4327dc23b1803ef89dc8e66e75/decoder.int8.onnx",
+            sha256: "879847ba4a013abeb9273975dfe188e2b21339b85266a8d0c18e62a98b3c8bba",
+            bytes: 92_848_685,
+        },
+        ModelFile {
+            folder: COHERE_FOLDER,
+            file: "tokenizer.json",
+            url: "https://huggingface.co/LucaR84/cohere-transcribe-2.0-nano-onnx/resolve/c6bed306f4e53c4327dc23b1803ef89dc8e66e75/tokenizer.json",
+            sha256: "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
+            bytes: 1_816_684,
+        },
+        PARAKEET_FEATURES,
+    ],
+    gpu_files: &[],
 };
 
 /// Pipecat Smart Turn v3.2 (BSD-2-Clause): hears the end of a turn from the sound, in 23 languages.
@@ -197,15 +234,16 @@ pub const KOKORO_82M: VoiceModel = VoiceModel {
 
 // The revision each Hugging Face address is pinned to, for the test that checks every address names it.
 #[cfg(test)]
-const REVISIONS: [(&str, &str); 4] = [
+const REVISIONS: [(&str, &str); 5] = [
     (SILERO_FOLDER, SILERO_REV),
     (PARAKEET_FOLDER, PARAKEET_REV),
+    (COHERE_FOLDER, COHERE_REV),
     (SMART_TURN_FOLDER, SMART_TURN_REV),
     (cutlass_voice::catalog::FOLDER, "f3ff3571791e39611d31c381e3a41a3af07b4987"),
 ];
 
 /// Every model voice knows, the default for each job first.
-pub const MODELS: &[VoiceModel] = &[SILERO_VAD, PARAKEET_V3, SMART_TURN_V3_2, KOKORO_82M];
+pub const MODELS: &[VoiceModel] = &[SILERO_VAD, PARAKEET_V3, COHERE_NANO, SMART_TURN_V3_2, KOKORO_82M];
 
 /// The model with `id`.
 pub fn model(id: &str) -> Option<&'static VoiceModel> {
@@ -667,7 +705,7 @@ mod tests {
             assert!(f.url.contains(&format!("/resolve/{rev}/")), "{} is at another revision", f.url);
             assert!(!f.file.contains('/'), "{} lands in the model's own folder", f.file);
         }
-        assert_eq!(REVISIONS.len(), 4);
+        assert_eq!(REVISIONS.len(), 5);
     }
 
     #[test]
@@ -692,6 +730,14 @@ mod tests {
         assert_eq!(human_bytes(hearing), "646 MB");
         let total: u64 = Prefs::default().files().iter().map(|f| f.bytes).sum();
         assert_eq!(human_bytes(total), "965 MB");
+        // Cohere Transcribe can be picked; it reads its features with Parakeet's file and has no GPU set.
+        let cohere = Prefs { transcription: COHERE_NANO.id.into(), run_on: RunOn::Gpu, ..Prefs::default() };
+        assert_eq!(cohere.picked(Job::Transcription).id, COHERE_NANO.id);
+        assert!(models_for(Job::Transcription).any(|m| m.id == COHERE_NANO.id));
+        let heard: Vec<&str> = cohere.files_for(&[Job::Transcription]).iter().map(|f| f.file).collect();
+        assert_eq!(heard, ["encoder.int8.onnx", "decoder.int8.onnx", "tokenizer.json", "nemo128.onnx"]);
+        let transcribing: u64 = cohere.files_for(&[Job::Transcription]).iter().map(|f| f.bytes).sum();
+        assert_eq!(human_bytes(transcribing), "567 MB");
         // Each set also fetches ONNX Runtime while its library isn't unpacked.
         let dir = tempfile::tempdir().unwrap();
         if let Some(r) = runtime::for_this_computer() {

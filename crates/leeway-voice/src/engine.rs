@@ -1,5 +1,5 @@
-//! The models, run on ONNX Runtime: Silero for voice activity, Parakeet for transcription, Smart Turn for the end of
-//! a turn. Loading them takes a few
+//! The models, run on ONNX Runtime: Silero for voice activity, Parakeet or Cohere Transcribe for transcription, Smart
+//! Turn for the end of a turn. Loading them takes a few
 //! seconds and about a gigabyte of memory, so [`crate::listen`] loads them on the first press of the microphone and
 //! drops them when voice is turned off or has gone unused for a while. ONNX Runtime's library stays loaded once it is
 //! (a process can load it only once); it holds no model.
@@ -11,7 +11,7 @@ use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 
-use crate::{path_of, runtime, Job, Prefs, RunOn, VoiceModel};
+use crate::{path_of, runtime, Job, Prefs, RunOn, VoiceModel, COHERE_NANO};
 
 /// Samples per second every model here takes.
 pub const RATE: usize = 16_000;
@@ -112,7 +112,7 @@ fn coreml_session(env: &Environment, cache: &Path, path: &Path) -> Result<Sessio
 /// The loaded models.
 pub struct Engine {
     pub vad: Vad,
-    pub asr: Parakeet,
+    pub asr: Recognizer,
     pub turn: SmartTurn,
 }
 
@@ -125,7 +125,11 @@ impl Engine {
         let turn_file = if prefs.on_gpu() && !turn.gpu_files.is_empty() { turn.gpu_files[0].file } else { turn.files[0].file };
         Ok(Engine {
             vad: Vad { session: session(env, models, vad, "model.onnx", RunOn::Cpu)?, state: vec![0.0; 256], context: vec![0.0; CONTEXT] },
-            asr: Parakeet::load(env, models, asr, prefs.on_gpu())?,
+            asr: if asr.id == COHERE_NANO.id {
+                Recognizer::Cohere(Cohere::load(env, models, asr, prefs.run_on)?)
+            } else {
+                Recognizer::Parakeet(Parakeet::load(env, models, asr, prefs.on_gpu())?)
+            },
             turn: SmartTurn::new(session(env, models, turn, turn_file, prefs.run_on)?),
         })
     }
@@ -161,6 +165,22 @@ impl Vad {
     pub fn reset(&mut self) {
         self.state.fill(0.0);
         self.context.fill(0.0);
+    }
+}
+
+/// The transcription model picked in the settings.
+pub enum Recognizer {
+    Parakeet(Parakeet),
+    Cohere(Cohere),
+}
+
+impl Recognizer {
+    /// What was said in `audio` (16 kHz, mono).
+    pub fn text(&mut self, audio: &[f32]) -> Result<String, String> {
+        match self {
+            Recognizer::Parakeet(p) => p.text(audio),
+            Recognizer::Cohere(c) => c.text(audio),
+        }
     }
 }
 
@@ -269,6 +289,162 @@ impl Parakeet {
         let text: String = tokens.iter().filter_map(|&t| self.vocab.get(t)).map(String::as_str).filter(|t| !is_special(t)).collect();
         Ok(text.trim().to_string())
     }
+}
+
+/// Cohere Transcribe 2.0 Nano: the features (Parakeet's file), the encoder, and a decoder that writes the text token
+/// by token, keeping what it has seen so far.
+pub struct Cohere {
+    features: Session,
+    encoder: Session,
+    decoder: Session,
+    tokens: Tokens,
+}
+
+/// Utterances shorter than this are written as English: the model can't tell the language from less.
+const KNOWN_LANGUAGE_UNDER: usize = 4 * RATE;
+/// The decoder's layers, heads and width per head, for the empty past it starts from.
+const COHERE_PAST: [i64; 5] = [4, 1, 4, 0, 128];
+
+impl Cohere {
+    fn load(env: &Environment, models: &Path, m: &VoiceModel, run_on: RunOn) -> Result<Cohere, String> {
+        let file = m.files.iter().find(|f| f.file == "tokenizer.json").ok_or("Cohere Transcribe has no tokenizer.json")?;
+        let tokens = Tokens::parse(&std::fs::read_to_string(path_of(models, file)).map_err(|e| e.to_string())?)?;
+        Ok(Cohere {
+            features: session(env, models, m, "nemo128.onnx", RunOn::Cpu)?,
+            encoder: session(env, models, m, "encoder.int8.onnx", run_on)?,
+            // Its inputs grow with every token, which the GPU would compile again each time.
+            decoder: session(env, models, m, "decoder.int8.onnx", RunOn::Cpu)?,
+            tokens,
+        })
+    }
+
+    /// What was said in `audio` (16 kHz, mono).
+    pub fn text(&mut self, audio: &[f32]) -> Result<String, String> {
+        let e = |e: ort::Error| e.to_string();
+        if audio.len() < RATE / 10 {
+            return Ok(String::new());
+        }
+        let n = audio.len() as i64;
+        let out = self
+            .features
+            .run(ort::inputs![
+                "waveforms" => Tensor::from_array(([1i64, n], audio.to_vec())).map_err(e)?,
+                "waveforms_lens" => Tensor::from_array(([1i64], vec![n])).map_err(e)?,
+            ])
+            .map_err(e)?;
+        let (shape, feats) = out["features"].try_extract_tensor::<f32>().map_err(e)?;
+        let (mels, frames) = (shape[1] as usize, shape[2] as usize);
+        let len = (out["features_lens"].try_extract_tensor::<i64>().map_err(e)?.1[0] as usize).min(frames);
+        // Mels by frames in, frames by mels for the encoder.
+        let mut input = Vec::with_capacity(len * mels);
+        for t in 0..len {
+            input.extend((0..mels).map(|m| feats[m * frames + t]));
+        }
+        drop(out);
+        let mut out = self
+            .encoder
+            .run(ort::inputs!["input_features" => Tensor::from_array(([1i64, len as i64, mels as i64], input)).map_err(e)?])
+            .map_err(e)?;
+        let cross_keys = out.remove("cross_keys").ok_or("Cohere Transcribe gave no cross_keys")?;
+        let cross_values = out.remove("cross_values").ok_or("Cohere Transcribe gave no cross_values")?;
+        drop(out);
+
+        let language = if audio.len() < KNOWN_LANGUAGE_UNDER { self.tokens.english } else { self.tokens.any_language };
+        let mut ids: Vec<i64> = self.tokens.prompt.to_vec();
+        ids.push(language);
+        let mut past_keys = Tensor::from_array((COHERE_PAST, Vec::<f32>::new())).map_err(e)?.into_dyn();
+        let mut past_values = Tensor::from_array((COHERE_PAST, Vec::<f32>::new())).map_err(e)?.into_dyn();
+        // Speech runs to a few tokens a second; the cap stops a decoder that repeats itself.
+        let most = (audio.len() * 10 / RATE + 16).min(512);
+        let mut written = vec![];
+        for _ in 0..most {
+            let count = ids.len() as i64;
+            let mut out = self
+                .decoder
+                .run(ort::inputs![
+                    "input_ids" => Tensor::from_array(([1i64, count], std::mem::take(&mut ids))).map_err(e)?,
+                    "past_keys" => &past_keys,
+                    "past_values" => &past_values,
+                    "cross_keys" => &cross_keys,
+                    "cross_values" => &cross_values,
+                ])
+                .map_err(e)?;
+            // The scores for the token after the last one given.
+            let (shape, logits) = out["logits"].try_extract_tensor::<f32>().map_err(e)?;
+            let width = shape[shape.len() - 1] as usize;
+            let next = argmax(&logits[logits.len() - width..]) as i64;
+            if next == self.tokens.end {
+                break;
+            }
+            written.push(next);
+            past_keys = out.remove("present_keys").ok_or("Cohere Transcribe gave no present_keys")?;
+            past_values = out.remove("present_values").ok_or("Cohere Transcribe gave no present_values")?;
+            ids = vec![next];
+        }
+        Ok(self.tokens.text(&written))
+    }
+}
+
+/// Cohere Transcribe's tokens: each id's piece, which are control tokens, and the ids its prompt needs.
+struct Tokens {
+    pieces: Vec<String>,
+    special: Vec<bool>,
+    /// Word start, start of context, start of transcript, with punctuation, verbatim.
+    prompt: [i64; 5],
+    english: i64,
+    any_language: i64,
+    end: i64,
+}
+
+impl Tokens {
+    fn parse(json: &str) -> Result<Tokens, String> {
+        let v: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let vocab = v["model"]["vocab"].as_object().ok_or("tokenizer.json has no vocab")?;
+        let mut named: Vec<(String, usize, bool)> = vocab.iter().filter_map(|(k, id)| Some((k.clone(), id.as_u64()? as usize, false))).collect();
+        for t in v["added_tokens"].as_array().into_iter().flatten() {
+            if let (Some(k), Some(id)) = (t["content"].as_str(), t["id"].as_u64()) {
+                named.push((k.to_string(), id as usize, t["special"].as_bool().unwrap_or(false)));
+            }
+        }
+        let size = named.iter().map(|(_, id, _)| id + 1).max().unwrap_or(0);
+        let (mut pieces, mut special) = (vec![String::new(); size], vec![false; size]);
+        for (k, id, s) in named {
+            special[id] = s || special[id];
+            pieces[id] = k;
+        }
+        let id = |piece: &str| pieces.iter().position(|p| p == piece).map(|i| i as i64).ok_or(format!("tokenizer.json has no {piece}"));
+        Ok(Tokens {
+            prompt: [id("\u{2581}")?, id("<|startofcontext|>")?, id("<|startoftranscript|>")?, id("<|pnc|>")?, id("<|verbatim|>")?],
+            english: id("<|en|>")?,
+            any_language: id("<|unklang|>")?,
+            end: id("<|endoftext|>")?,
+            pieces,
+            special,
+        })
+    }
+
+    /// The text of `ids`: control tokens dropped, ▁ a space, `<0xNN>` a byte.
+    fn text(&self, ids: &[i64]) -> String {
+        let mut bytes = vec![];
+        for &i in ids {
+            let i = i as usize;
+            if i >= self.pieces.len() || self.special[i] || (is_special(&self.pieces[i]) && !is_byte(&self.pieces[i])) {
+                continue;
+            }
+            let p = &self.pieces[i];
+            if is_byte(p) {
+                bytes.push(u8::from_str_radix(&p[3..5], 16).unwrap_or(b' '));
+            } else {
+                bytes.extend_from_slice(p.replace('\u{2581}', " ").as_bytes());
+            }
+        }
+        String::from_utf8_lossy(&bytes).trim().to_string()
+    }
+}
+
+/// A byte the tokenizer has no piece for, as `<0x0A>`.
+fn is_byte(p: &str) -> bool {
+    p.len() == 6 && p.starts_with("<0x") && p.ends_with('>')
 }
 
 /// `feats` (`mels` rows of `frames`) with silent frames added so that the encoder, which keeps one frame in eight,
@@ -466,5 +642,39 @@ mod tests {
         let got = Mel::new().features(&audio);
         let worst = got.iter().zip(&want).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
         assert!(worst < 1e-3, "worst difference {worst}");
+    }
+
+    #[test]
+    fn cohere_tokens_read_as_text() {
+        let json = r#"{
+            "model": {"vocab": {"<unk>": 0, "\u2581": 1, "\u2581Hello": 2, ",": 3, "\u2581world": 4, "<0xC3>": 5, "<0xA9>": 6}},
+            "added_tokens": [
+                {"id": 7, "content": "<|endoftext|>", "special": true},
+                {"id": 8, "content": "<|startofcontext|>", "special": true},
+                {"id": 9, "content": "<|startoftranscript|>", "special": true},
+                {"id": 10, "content": "<|pnc|>", "special": true},
+                {"id": 11, "content": "<|verbatim|>", "special": true},
+                {"id": 12, "content": "<|en|>", "special": true},
+                {"id": 13, "content": "<|unklang|>", "special": true}
+            ]
+        }"#;
+        let t = Tokens::parse(json).unwrap();
+        assert_eq!(t.prompt, [1, 8, 9, 10, 11]);
+        assert_eq!((t.english, t.any_language, t.end), (12, 13, 7));
+        assert_eq!(t.text(&[2, 3, 4, 12, 1, 5, 6, 0]), "Hello, world \u{e9}");
+    }
+
+    /// Writes down a recording with Cohere Transcribe. `LEEWAY_VOICE_MODELS` is a models folder holding ONNX Runtime
+    /// and the model's files, `LEEWAY_VOICE_TEST_AUDIO` the recording (16 kHz mono, little-endian f32) and
+    /// `LEEWAY_VOICE_TEST_TEXT` what was said.
+    #[test]
+    #[ignore = "needs the downloaded models and a recording"]
+    fn cohere_writes_down_a_recording() {
+        let models = std::path::PathBuf::from(std::env::var("LEEWAY_VOICE_MODELS").unwrap());
+        let b = std::fs::read(std::env::var("LEEWAY_VOICE_TEST_AUDIO").unwrap()).unwrap();
+        let audio: Vec<f32> = b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let env = environment(&models).unwrap();
+        let mut c = Cohere::load(env, &models, &COHERE_NANO, RunOn::Cpu).unwrap();
+        assert_eq!(c.text(&audio).unwrap(), std::env::var("LEEWAY_VOICE_TEST_TEXT").unwrap());
     }
 }

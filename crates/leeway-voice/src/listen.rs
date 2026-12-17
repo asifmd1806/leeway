@@ -2,9 +2,9 @@
 //!
 //! [`start`] opens the default microphone and listens on a thread of its own. Sound is turned into 16 kHz mono and
 //! goes through Silero in 32 ms windows. Speech starts an utterance (with the 300 ms before it, so the first word
-//! isn't clipped); while it goes on, Parakeet writes it down again about every half second, so the words show as they
-//! are said. A pause of 0.8 s, or 30 s of speech, ends the utterance: its words are kept and the next one starts
-//! clean, so each run of Parakeet stays short. Silence is never transcribed, and neither is an utterance with less
+//! isn't clipped); while it goes on, the transcription model writes it down again about every half second, so the
+//! words show as they are said. A pause of 0.8 s, or 30 s of speech, ends the utterance: its words are kept and the
+//! next one starts clean, so each run of the model stays short. Silence is never transcribed, and neither is an utterance with less
 //! than a fifth of a second of speech in it (a cough, a knock, a click). What is written down loses its filler sounds
 //! (um, uh, hmm), and an utterance with no word left counts as unheard ([`crate::words::tidy`]). [`stop`] closes the
 //! microphone and writes down what is left; [`poll`] says what has been heard so far.
@@ -53,12 +53,12 @@ const SPEECH: f32 = 0.5;
 const PAUSE: f32 = 0.35;
 /// Sound kept from before speech starts.
 const LEAD_IN: usize = RATE * 3 / 10;
-/// Speech an utterance needs before it is written down: less is a noise (a click, a knock, a breath), and Parakeet
-/// would make a word up for it.
+/// Speech an utterance needs before it is written down: less is a noise (a click, a knock, a breath), and the
+/// transcription model would make a word up for it.
 const MIN_SPEECH: usize = RATE / 5;
 /// A pause this long ends an utterance.
 const END_PAUSE: Duration = Duration::from_millis(800);
-/// The longest utterance Parakeet is given at once.
+/// The longest utterance the transcription model is given at once.
 const LONGEST: usize = RATE * 30;
 /// How often the words of an utterance in progress are written down again, at least.
 const LIVE_EVERY: Duration = Duration::from_millis(500);

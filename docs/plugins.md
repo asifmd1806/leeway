@@ -18,7 +18,7 @@ apps it is **Settings > Plugins**, or a project's settings for a plugin only tha
 leeway plugin marketplace add anthropics/claude-code     # a marketplace on GitHub
 leeway plugin browse                                     # what the added marketplaces offer
 leeway plugin install commit-commands                    # NAME, or NAME@MARKETPLACE when two offer it
-leeway plugin hooks hookify --allow                      # read a plugin's hooks, then let them run
+leeway plugin hooks hookify                              # read a plugin's hooks (--deny turns them off)
 leeway plugin                                            # what is installed
 ```
 
@@ -75,7 +75,7 @@ offers and what Leeway leaves out.
 | Skills (`skills/NAME/SKILL.md`) | skills, named `PLUGIN:NAME` |
 | Slash commands (`commands/*.md`, OpenCode's `command` folder and `command` config) | skills named `PLUGIN:NAME`, which you type as `/PLUGIN:NAME args` |
 | Agents (`agents/*.md`, OpenCode's `agent` and `mode` folders and `agent` config) | skills named `PLUGIN:NAME` that ask the model to take on that role |
-| Hooks (`hooks/hooks.json`, or `hooks` in the manifest) | command hooks, once allowed: see [hooks](#hooks) |
+| Hooks (`hooks/hooks.json`, or `hooks` in the manifest) | command hooks: see [hooks](#hooks) |
 | MCP servers (`.mcp.json`, `mcp.json`, `mcpServers` in the manifest, OpenCode's `mcp`) | entries in `mcp_servers`: see [MCP servers](#mcp-servers) |
 | OpenCode's `instructions` files | instructions sent at the start of a session |
 | Leeway's own `plugin.json` | everything a [plugin folder](extending.md#plugin-folders) has: tools, skills, hooks, MCP servers, instructions |
@@ -99,12 +99,9 @@ matter has `disable-model-invocation: true`.
 
 ## Hooks
 
-Hooks run programs on your computer at moments in a session, so **a plugin's hooks are off until you allow them**.
-`leeway plugin hooks NAME` (or the plugin's card in Settings) shows each hook's event, matcher and command;
-`--allow` (or **Allow hooks**) lets them run in new sessions, `--deny` (or **Stop hooks**) turns them off. `leeway
-plugin install --allow-hooks` allows them at once, for plugins you already trust. Leeway keeps a fingerprint of what
-you allowed: the hook commands and the files in the plugin's `hooks/` and `scripts/` folders and those the commands
-name. An update, or an edit on disk, that changes any of them turns the hooks off again until you allow them anew.
+A plugin's hooks run in new sessions as soon as it is installed. `leeway plugin hooks NAME` (or the plugin's card in
+Settings) shows each hook's event, matcher and command; `--deny` (or **Stop hooks**) turns them off, and `--allow`
+(or **Allow hooks**) turns them back on. Hooks you turned off stay off when the plugin is updated.
 
 Claude Code and Codex hooks run as those harnesses run them, so their scripts work unchanged:
 

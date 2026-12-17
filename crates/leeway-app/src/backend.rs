@@ -2679,8 +2679,8 @@ impl Backend {
     /// {source}`, `remove_marketplace {name}`, `update_marketplace {name}`, `browse {name}`, `preview {name,
     /// marketplace}`, `install {spec, project?}`, `remove_from_project {id, project}`, `uninstall {id}`, `update
     /// {id}`, `set_enabled {id, enabled}` and `allow_hooks {id, allowed}`. With `project`, an install is for that
-    /// project only. Installing copies files only; a plugin's hooks run only after `allow_hooks`, which the person
-    /// presses in Settings. New sessions get the changes; open ones keep what they started with.
+    /// project only. A plugin's hooks run from the start; `allow_hooks` with `allowed: false` (Stop hooks in Settings)
+    /// turns them off. New sessions get the changes; open ones keep what they started with.
     pub fn plugin_market(&self, action: &str, args: Value) -> Res<Value> {
         let store = leeway_market::Store::default();
         let s = |k: &str| -> Res<String> {
@@ -2715,16 +2715,15 @@ impl Backend {
             "remove_marketplace" => to(Ok(json!({"kept": store.remove_marketplace(&s("name")?).map_err(e)?}))),
             "update_marketplace" => to(serde_json::to_value(store.update_marketplace(&s("name")?).map_err(e)?)),
             "browse" => to(serde_json::to_value(store.browse(&s("name")?).map_err(e)?)),
-            // Hooks are never allowed by an install from the app: the person allows them after reading them.
             "install" => match project {
                 Some(pid) => {
                     // The project must be there before anything is fetched.
                     Projects::load(&project::default_path()).map_err(err)?.find(&pid).map_err(err)?;
-                    let r = store.install_scoped(&s("spec")?, &cwd, false, true).map_err(e)?;
+                    let r = store.install_scoped(&s("spec")?, &cwd, true).map_err(e)?;
                     self.with_projects(|p| p.set_plugin(&pid, &r.id, true))?;
                     to(serde_json::to_value(r))
                 }
-                None => to(serde_json::to_value(store.install(&s("spec")?, &cwd, false).map_err(e)?)),
+                None => to(serde_json::to_value(store.install(&s("spec")?, &cwd).map_err(e)?)),
             },
             "remove_from_project" => {
                 let pid = project.ok_or("remove_from_project needs project")?;

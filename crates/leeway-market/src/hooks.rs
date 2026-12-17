@@ -827,5 +827,4 @@ mod tests {
             assert_eq!(g["plugin_version"], "2.0.0");
         }
     }
-
 }

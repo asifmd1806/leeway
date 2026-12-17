@@ -122,6 +122,8 @@ pub struct Shared {
     pub busy: AtomicBool,
     /// A saved session's agent is starting (see [`Start::Open`]): its activity report comes once it has.
     pub starting: AtomicBool,
+    /// The session's thread has finished: its agent has started (or failed to) and been let go.
+    pub ended: AtomicBool,
     /// The latest activity report of the session, for the panel (see [`UiEvent::Activity`]).
     pub activity: Mutex<Option<Value>>,
     /// The session's id, once it has one (a new session gets it with its first message).
@@ -320,7 +322,11 @@ pub fn spawn(start: Start, shared: Arc<Shared>, make_registry: RegistryFn) -> Se
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("leeway-session".into())
-        .spawn(move || run(start, rx, shared, make_registry))
+        .spawn(move || {
+            let done = shared.clone();
+            run(start, rx, shared, make_registry);
+            done.ended.store(true, Ordering::SeqCst);
+        })
         .expect("spawn the session thread");
     tx
 }

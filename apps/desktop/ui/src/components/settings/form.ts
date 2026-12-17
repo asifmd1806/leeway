@@ -17,6 +17,8 @@ export const schema = z.object({
   spend_on: z.boolean(),
   spend_session: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
   spend_warn: z.enum(["50", "75", "80", "90"]),
+  // Settings > Session > Max context, in tokens; "0" is the model's own window.
+  ctx_max: z.string(),
   key: z.string(),
   transcript: z.enum(["focused", "normal", "thinking", "verbose"]),
   width: z.enum(["narrow", "medium", "wide"]),
@@ -73,8 +75,6 @@ export const schema = z.object({
   art_auto: z.boolean(),
   art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
   art_images: z.boolean(),
-  // Settings > Workbenches: where a Markdown file's preview shows.
-  preview: z.enum(["side", "tab"]),
   canvas_open: z.boolean(),
   // Settings > Session > Logs and telemetry.
   log_keep: z.enum(["3", "7", "14", "30", "90"]),
@@ -101,6 +101,7 @@ export function spendFrom(f: Partial<Form>): SpendLimits {
     enabled: !!f.spend_on,
     session_usd: amount(f.spend_session),
     warn_percent: parseInt(f.spend_warn || "80", 10) || 80,
+    context_tokens: parseInt(f.ctx_max || "0", 10) || null,
   };
 }
 
@@ -173,6 +174,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     spend_on: !!s.spend?.enabled,
     spend_session: s.spend?.session_usd != null ? String(s.spend.session_usd) : "",
     spend_warn: warnOf(s.spend?.warn_percent),
+    ctx_max: String(s.spend?.context_tokens || 0),
     key: "",
     transcript: v.transcript,
     width: v.width,
@@ -204,7 +206,6 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     art_auto: s.artifacts?.auto !== false,
     art_copy: String(s.artifacts?.copy_max_mb ?? 100),
     art_images: s.artifacts?.images !== false,
-    preview: ui.panels.preview === "tab" ? "tab" : "side",
     canvas_open: ui.panels.open_canvas !== false,
     enter: chatOf(ui.chat).enter,
     log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days)) ? String(s.logs?.keep_days) : "14") as Form["log_keep"],
@@ -308,7 +309,7 @@ export function uiFrom(f: Partial<Form>): UiPrefs {
 }
 
 export function panelsFrom(f: Partial<Form>): PanelPrefs {
-  return { preview: f.preview === "tab" ? "tab" : "side", open_canvas: f.canvas_open !== false };
+  return { open_canvas: f.canvas_open !== false };
 }
 
 export function artifactsFrom(f: Partial<Form>): ArtifactPrefs {

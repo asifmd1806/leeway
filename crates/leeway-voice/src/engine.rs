@@ -79,13 +79,27 @@ fn on_coreml(env: &Environment, models: &Path, f: &cutlass_download::ModelFile, 
     if FAILED.load(Ordering::Relaxed) {
         return Err("it failed on an earlier model".into());
     }
-    let cache = models.join(crate::COREML_CACHE).join(&f.sha256[..16]);
+    let caches = models.join(crate::COREML_CACHE);
+    forget_old_compiles(&caches);
+    let cache = caches.join(&f.sha256[..16]);
     let made = coreml_session(env, &cache, path);
     if made.is_err() {
         FAILED.store(true, Ordering::Relaxed);
         let _ = std::fs::remove_dir_all(&cache);
     }
     made
+}
+
+/// Deletes what CoreML compiled from model files Leeway no longer uses, such as an encoder an update replaced, since
+/// each is about as big as the model it came from.
+fn forget_old_compiles(caches: &Path) {
+    let Ok(dirs) = std::fs::read_dir(caches) else { return };
+    let kept: Vec<&str> = crate::all_files().iter().map(|f| &f.sha256[..16]).collect();
+    for d in dirs.flatten() {
+        if !kept.contains(&d.file_name().to_string_lossy().as_ref()) {
+            let _ = std::fs::remove_dir_all(d.path());
+        }
+    }
 }
 
 fn coreml_session(env: &Environment, cache: &Path, path: &Path) -> Result<Session, String> {
@@ -108,13 +122,10 @@ impl Engine {
         let vad = prefs.picked(Job::VoiceActivity);
         let asr = prefs.picked(Job::Transcription);
         let turn = prefs.picked(Job::EndOfTurn);
-        let turn_file = match prefs.run_on {
-            RunOn::Gpu if !turn.gpu_files.is_empty() => turn.gpu_files[0].file,
-            _ => turn.files[0].file,
-        };
+        let turn_file = if prefs.on_gpu() && !turn.gpu_files.is_empty() { turn.gpu_files[0].file } else { turn.files[0].file };
         Ok(Engine {
             vad: Vad { session: session(env, models, vad, "model.onnx", RunOn::Cpu)?, state: vec![0.0; 256], context: vec![0.0; CONTEXT] },
-            asr: Parakeet::load(env, models, asr, prefs.run_on)?,
+            asr: Parakeet::load(env, models, asr, prefs.on_gpu())?,
             turn: SmartTurn::new(session(env, models, turn, turn_file, prefs.run_on)?),
         })
     }
@@ -167,15 +178,19 @@ const PAD: usize = RATE / 2;
 const MAX_PER_FRAME: usize = 10;
 
 impl Parakeet {
-    fn load(env: &Environment, models: &Path, m: &VoiceModel, run_on: RunOn) -> Result<Parakeet, String> {
+    fn load(env: &Environment, models: &Path, m: &VoiceModel, on_gpu: bool) -> Result<Parakeet, String> {
         let vocab_file = m.files.iter().find(|f| f.file == "vocab.txt").ok_or("Parakeet has no vocab.txt")?;
         let text = std::fs::read_to_string(path_of(models, vocab_file)).map_err(|e| e.to_string())?;
         // "token id" per line, in id order; ▁ starts a word.
         let vocab = text.lines().map(|l| l.rsplit_once(' ').map_or(l, |(t, _)| t).replace('\u{2581}', " ")).collect();
+        // INT8 on the CPU, FP16 on the GPU: the files the settings downloaded.
+        let files = if on_gpu && !m.gpu_files.is_empty() { m.gpu_files } else { m.files };
+        let run_on = if on_gpu { RunOn::Gpu } else { RunOn::Cpu };
+        let named = |start: &str| files.iter().find(|f| f.file.starts_with(start)).map(|f| f.file).ok_or(format!("Parakeet has no {start}"));
         Ok(Parakeet {
             features: session(env, models, m, "nemo128.onnx", RunOn::Cpu)?,
-            encoder: session(env, models, m, "encoder-model.int8.onnx", run_on)?,
-            decoder: session(env, models, m, "decoder_joint-model.int8.onnx", run_on)?,
+            encoder: session(env, models, m, named("encoder-model.")?, run_on)?,
+            decoder: session(env, models, m, named("decoder_joint-model.")?, run_on)?,
             vocab,
         })
     }

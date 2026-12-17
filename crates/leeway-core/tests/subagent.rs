@@ -127,3 +127,49 @@ fn a_task_handed_to_a_named_agent_runs_by_its_instructions_and_is_recorded() {
     let cfg: Config = serde_json::from_str(&std::fs::read_to_string(child_session.config_path()).unwrap()).unwrap();
     assert_eq!(cfg.model, "small");
 }
+
+/// Counts the person's messages and session ends a hook is told about.
+#[derive(Default)]
+struct Prompts(Mutex<Vec<String>>);
+
+impl leeway_core::hooks::Hook for Prompts {
+    fn on_user_prompt(&self, _ev: &leeway_core::hooks::SessionEvent<'_>, prompt: &str) {
+        self.0.lock().unwrap().push(format!("prompt {prompt}"));
+    }
+    fn on_session_end(&self, _ev: &leeway_core::hooks::SessionEvent<'_>, reason: &str) {
+        self.0.lock().unwrap().push(format!("end {reason}"));
+    }
+}
+
+#[test]
+fn a_subagents_task_is_not_the_persons_message() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cfg = Config::layered(&[json!({"provider": "main", "model": "big"})]).unwrap();
+    let child = ScriptedProvider::new(vec![reply("found it")]);
+    let mut reg = Registry::core(&cfg, &work);
+    let c = child.clone();
+    reg.add_provider(
+        "main",
+        Arc::new(move |_: &Config| -> anyhow::Result<Box<dyn Provider>> {
+            Ok(Box::new(c.clone()))
+        }),
+    );
+    let hook = Arc::new(Prompts::default());
+    reg.add_hook(hook.clone());
+    let parent = ScriptedProvider::new(vec![
+        call("c1", "subagent", json!({"task": "Look around."})),
+        reply("Done."),
+    ]);
+    let session = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
+    let mut agent = Agent::with_provider(cfg, session, reg, Box::new(parent)).unwrap();
+    agent.run("Find it").unwrap();
+    assert_eq!(child.requests().len(), 1, "the subagent ran");
+    drop(agent);
+    assert_eq!(
+        *hook.0.lock().unwrap(),
+        vec!["prompt Find it".to_string(), "end other".to_string()]
+    );
+}

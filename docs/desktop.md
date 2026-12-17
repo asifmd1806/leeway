@@ -215,6 +215,10 @@ Settings > Session has the choices about sessions:
 - **Permissions:** Auto-approve (the default), Approve all or Ask every time, as in the message box's
   picker. Auto-approve's check is one small model call per tool call, counted in the session's cost. New sessions start with it, and open sessions follow it straight away unless you picked their own mode in the message box. Commands run with your permissions in the working folder, inside the sandbox when it's on (Settings › Sandbox; see [Security](security.md#the-sandbox)).
 - **Spend limit:** off by default. See [Spend limit](#spend-limit).
+- **Max context:** the model's limit (the default), or 32K, 64K, 128K, 200K or 400K tokens. Every session compacts
+  before its context would pass it, bots, threads, scheduled runs and sessions on SSH hosts included, and the session
+  bar and the activity drawer count free space against it. It is kept with the spend limit in
+  `~/.leeway/spend/limits.json`. See [Context cap](configuration.md#context-cap).
 - **Archive inactive sessions:** Never (the default), or after 7, 30 or 90 days without activity. Sessions are
   checked when the app starts and when you save Settings. The open session is never archived, and archived sessions
   are kept: tick Show archived chats in the sidebar's ⋯ menu, or pick Archived on a project's page, to see them and
@@ -527,7 +531,7 @@ Light and Dark switch shows the other mode without changing the window. It has:
 
 Changes show as you make them, in the window and the preview. Save keeps them; Cancel puts the old look back.
 
-The look, the transcript view and width, where previews and canvases open, panel widths and tabs, folded groups and
+The look, the transcript view and width, where canvases open, panel widths and tabs, folded groups and
 review layouts are the window's own choices: each window keeps them in its own storage, not in `desktop.json`, so the
 desktop app and the web app each keep theirs. Choices that older versions kept in `desktop.json` are copied into each
 window the first time it starts; the next save sets them aside in the file, under `old_window_choices`, where only a

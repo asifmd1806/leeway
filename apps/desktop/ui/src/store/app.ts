@@ -623,8 +623,9 @@ export function onEvent(ev: BackendEvent) {
       endStream();
       setBusy(false);
       if (!ev.ok) {
-        // A spend limit's summary already says which limit and what to do.
-        const what = ev.status === "interrupted" ? "Stopped." : ev.status === "stopped_max_cost" && ev.summary ? ev.summary : `${ev.status}: ${ev.summary}`;
+        // A spend or context limit's summary already says which limit and what to do.
+        const plain = ev.status === "stopped_max_cost" || ev.status === "context_full";
+        const what = ev.status === "interrupted" ? "Stopped." : plain && ev.summary ? ev.summary : `${ev.status}: ${ev.summary}`;
         addMessage(ev.status === "interrupted" ? "note" : "error", what);
       }
       void seenIfViewing().finally(refreshSessions);

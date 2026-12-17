@@ -438,7 +438,7 @@ fn worker(mut agent: Agent, jobs: Receiver<Job>, out: Sender<Msg>) {
     agent.set_observer(move |ev| {
         let _ = tx.send(Msg::Agent(ev.clone()));
     });
-    let status = |a: &Agent| a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
+    let status = |a: &Agent| a.meta.meter.status_line(a.context_limit(), a.meta.meter.elapsed_s);
     for job in jobs {
         let mut replied = false;
         let msg = match job {
@@ -492,7 +492,7 @@ fn restore() {
 /// `draft` starts in the message box.
 pub fn run(agent: Agent, draft: Option<String>) -> anyhow::Result<crate::Next> {
     let title = format!("{} on {}", agent.config.model, agent.config.provider);
-    let status = agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s);
+    let status = agent.meta.meter.status_line(agent.context_limit(), agent.meta.meter.elapsed_s);
     let session = agent.meta.session_id.clone();
     let transcript = agent.session.transcript_path();
     let this = agent.session.clone();

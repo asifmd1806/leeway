@@ -52,7 +52,6 @@ export function showAfterInstall(name: string) {
 // A tab's id says what it shows:
 //   p:WORKBENCH/PANEL  one of a workbench's panels (p:WORKBENCH/* for a workbench whose layout is `stack`)
 //   f:ROOT:PATH        an open file, by its key in store/files.ts
-//   v:ROOT:PATH        an open Markdown file's preview, in a tab of its own (Settings > Workbenches > Markdown preview)
 //   t:ID               a terminal
 //   d:PATH             one file's diff in the Changes view's comparison
 //   l:ID               a paper from the library
@@ -170,7 +169,6 @@ export function viewTip(k: ViewKind, title = k.title): string {
 export type Tab =
   | { id: string; kind: "panel"; view: ViewKind }
   | { id: string; kind: "file"; doc: Doc }
-  | { id: string; kind: "preview"; doc: Doc }
   | { id: string; kind: "terminal"; term: TerminalInfo }
   | { id: string; kind: "diff"; path: string }
   | { id: string; kind: "artifact"; art: Artifact }
@@ -185,7 +183,6 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
   const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal" && k.view !== "browser").map((k) => [k.id, k]));
   const pageMap = new Map(pages.map((t) => [`b:${t.id}`, t]));
   const docMap = new Map(docs.filter((d) => d.tab).map((d) => [`f:${d.key}`, d]));
-  const allDocs = new Map(docs.map((d) => [d.key, d]));
   const termMap = new Map(terms.map((t) => [`t:${t.id}`, t]));
   const artMap = new Map(arts.map((a) => [`a:${a.id}`, a]));
   const paperMap = new Map(papers.map((p) => [`l:${p.id}`, p]));
@@ -197,7 +194,6 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     if (seen.has(id)) return;
     const view = kinds.get(id);
     const doc = docMap.get(id);
-    const shown = id.startsWith("v:") ? allDocs.get(id.slice(2)) : undefined;
     const term = termMap.get(id);
     const art = artMap.get(id);
     const paper = paperMap.get(id);
@@ -207,7 +203,6 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     else if (id === WAITING_TAB && waiting) out.push({ id, kind: "browser", tab: null });
     else if (view) out.push({ id, kind: "panel", view });
     else if (doc) out.push({ id, kind: "file", doc });
-    else if (shown) out.push({ id, kind: "preview", doc: shown });
     else if (term) out.push({ id, kind: "terminal", term });
     else if (art) out.push({ id, kind: "artifact", art });
     else if (paper) out.push({ id, kind: "paper", paper });
@@ -358,11 +353,6 @@ export async function openMediaTab(root: number | "abs", path: string) {
   const found = locateFile(path);
   if (found) return openFileTab(found.root, found.path);
   toast("That file isn't in this session's folders.");
-}
-
-// Opens an open Markdown file's preview in a tab of its own.
-export function openPreviewTab(key: string) {
-  showTab(`v:${key}`);
 }
 
 // Opens one of the session's artifacts, or one of the project's other chats', in a tab of its own.

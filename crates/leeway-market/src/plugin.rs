@@ -89,7 +89,12 @@ impl Plugin for MarketPlugin {
             r.add_skill_source(Arc::new(BundleSkills { prefix: self.bundle.name.clone(), files: self.bundle.skills.clone() }));
         }
         if self.hooks_allowed && !self.bundle.hooks.is_empty() {
-            r.add_hook(Arc::new(PluginHooks { label: format!("plugin {}", self.id), rules: self.bundle.hooks.clone(), vars: self.vars.clone() }));
+            r.add_hook(Arc::new(PluginHooks {
+                label: format!("plugin {}", self.id),
+                version: self.bundle.version.clone(),
+                rules: self.bundle.hooks.clone(),
+                vars: self.vars.clone(),
+            }));
         }
         for f in &self.bundle.instructions {
             r.add_instructions(&self.id, f.clone());

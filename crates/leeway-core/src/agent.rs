@@ -3,7 +3,7 @@
 
 use crate::config::Config;
 use crate::eval::{Evaluation, RunOutcome};
-use crate::hooks::{HookStats, ToolEvent, ToolOutcome, TurnEvent};
+use crate::hooks::{HookInfo, HookStats, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
 use crate::item::{self, Item, Part};
 use crate::meter::{self, Meter, Pricing};
 use crate::plugin::Registry;
@@ -141,6 +141,25 @@ pub struct Agent {
     docs_before: Option<std::collections::HashSet<std::path::PathBuf>>,
     /// The session's trace (see [`crate::trace`]): written only while traces are on.
     trace: crate::trace::Tracer,
+    /// The transcript's size in characters when the last call's reply was added, so the next request's size can be
+    /// estimated from the last one's (see [`Agent::context_estimate`]). 0: unknown (a new agent, or a compaction since).
+    sent_chars: u64,
+    /// The context was compacted for being too big before the last call, so a call still that big means compacting
+    /// can't make it smaller.
+    compacted_for_size: bool,
+    /// Under a context cap, the most characters of each of the person's messages that requests carry, and the cap it
+    /// was worked out for. A message bigger than that is shortened in what is sent; the chat keeps it whole.
+    clip: Option<(u64, usize)>,
+    /// The usage of the last model call, for hooks (see [`HookInfo`]).
+    last_usage: Option<crate::provider::Usage>,
+    /// The person has sent a message to this agent, so ending it runs the session-end hooks once.
+    hooks_live: bool,
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        self.end_session("other");
+    }
 }
 
 /// What [`Agent::undo`] did.
@@ -224,6 +243,11 @@ impl Agent {
             plan_idle: 0,
             docs_before: None,
             trace,
+            sent_chars: 0,
+            compacted_for_size: false,
+            clip: None,
+            last_usage: None,
+            hooks_live: false,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -335,6 +359,19 @@ impl Agent {
     /// the session that started it and all of its threads (one limit covers them all).
     pub fn family_meter(&self) -> Meter {
         family_meter(&self.session.dir, &self.meta)
+    }
+
+    /// The most context this session may grow to, in tokens (see [`crate::compaction::cap`]): the config's
+    /// `max_context_tokens` and the person's limit in the spend book, never above the model's window. Subagents and
+    /// threads have the same book, so the same cap.
+    pub fn context_cap(&self) -> Option<u64> {
+        let limit = self.spend.as_ref().and_then(|b| b.limits().context_tokens);
+        crate::compaction::cap(&self.config, limit)
+    }
+
+    /// The size to show the session's context against: its cap, or the model's window without one.
+    pub fn context_limit(&self) -> Option<u64> {
+        self.context_cap().or(self.config.context_window)
     }
 
     /// Why no more model calls may be made, if a limit is reached: the spend book's limits, or the config's
@@ -524,12 +561,19 @@ impl Agent {
             e.prepare(&self.workdir).map_err(|err| anyhow::anyhow!("environment {}: {err}", e.name()))?;
         }
         let sid = self.meta.session_id.clone();
+        let info = self.hook_info();
+        let wd = self.workdir.clone();
+        let ev = SessionEvent {
+            session: &sid,
+            cwd: &wd,
+            info: &info,
+        };
         for (name, h) in self.registry.named_hooks() {
             let t0 = Instant::now();
-            h.on_session_start(&sid, &self.workdir);
+            h.on_session_start(&ev);
             if h.handles("on_session_start") {
-                    self.hook_done(&name, "on_session_start", t0.elapsed(), false);
-                }
+                self.hook_done(&name, "on_session_start", t0.elapsed(), false);
+            }
         }
         std::fs::write(self.session.task_path(), task)?;
         if self.meta.title.is_none() {
@@ -556,6 +600,9 @@ impl Agent {
             self.items.push(Item::user_text(task));
             self.save_transcript(true)?;
         }
+        if !task.trim().is_empty() {
+            self.prompt_hooks(task);
+        }
         self.meta.status = "running".into();
         let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(false)?;
@@ -567,6 +614,7 @@ impl Agent {
 
     /// Interactive: add the person's message and run one turn.
     pub fn submit(&mut self, text: &str, images: Vec<Part>) -> anyhow::Result<(RunStatus, String)> {
+        let typed = text;
         // `/skill args` (plugin commands included) becomes an ask to read and follow that skill.
         let expanded = if text.trim_start().starts_with('/') {
             crate::skills::slash_prompt(text, &self.registry.skills(&self.workdir))
@@ -600,6 +648,7 @@ impl Agent {
             self.session.journal("user", json!({"text": text}));
             self.save_transcript(true)?;
         }
+        self.prompt_hooks(typed);
         self.interactive_turn(text)
     }
 
@@ -987,7 +1036,8 @@ impl Agent {
         self.load_transcript_if_edited("before compaction");
         let _running = self.session.mark_running();
         let t0 = now();
-        let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id);
+        let cap = self.context_cap();
+        let done = crate::compaction::compact(self.provider.as_ref(), &self.config, &self.items, &self.meta.session_id, cap);
         let attrs = match &done {
             Ok(Some(c)) => json!({"leeway.items_before": c.before, "leeway.items_after": c.after,
                                   "gen_ai.usage.input_tokens": c.usage.input_tokens, "gen_ai.usage.output_tokens": c.usage.output_tokens}),
@@ -1004,6 +1054,7 @@ impl Agent {
         self.save_transcript(true)?;
         // The next context size is unknown until the next call; don't trigger again on the old number.
         self.meta.meter.last_context_tokens = 0;
+        self.sent_chars = 0;
         self.session.journal("compaction", json!({"items_before": c.before, "items_after": c.after}));
         // The summary may have lost where the threads stand: tell the model again with its next message.
         crate::thread::forget_status_note(&self.session.dir);
@@ -1085,16 +1136,120 @@ impl Agent {
         Ok(named)
     }
 
-    /// Compact when automatic compaction is on and the last context reached the threshold.
-    fn maybe_compact(&mut self) {
-        let Some(cc) = self.config.compaction.clone() else { return };
-        let Some(limit) = cc.threshold(self.config.context_window) else { return };
-        if self.meta.meter.last_context_tokens < limit {
-            return;
+    /// The estimated size of the next request, in tokens: the last request's, plus what the transcript grew by since
+    /// (about four characters to a token). Before the first call and right after a compaction, the transcript alone.
+    fn context_estimate(&self) -> u64 {
+        let now = self.request_chars();
+        let last = self.meta.meter.last_context_tokens;
+        match (self.sent_chars, last) {
+            (0, 0) => now / 4,
+            // Opened again: the last request's size, unless the transcript alone is bigger.
+            (0, last) => last.max(now / 4),
+            (sent, last) => (last as i64 + (now as i64 - sent as i64) / 4).max(0) as u64,
         }
-        if let Err(e) = self.compact() {
-            self.notes.push(format!("[harness] automatic compaction failed: {e}"));
+    }
+
+    /// Keep the next request under the context cap, and under automatic compaction's threshold when that is on:
+    /// compact when it would reach either (see [`crate::compaction::compact_at`]). Under a cap, when compacting can't
+    /// bring it under, older tool output is shortened; returns why the turn has to stop when even that isn't enough.
+    fn keep_context(&mut self) -> Option<String> {
+        let cap = self.context_cap();
+        let Some(at) = crate::compaction::compact_at(&self.config, cap) else { return None };
+        if self.context_estimate() < at {
+            self.compacted_for_size = false;
+            return None;
         }
+        // Compacting again right after a compaction that didn't help would only spend more on the same summary.
+        if !std::mem::take(&mut self.compacted_for_size) {
+            match self.compact() {
+                Ok(Some(_)) => {
+                    self.compacted_for_size = true;
+                    return None;
+                }
+                Ok(None) => {}
+                Err(e) => self.notes.push(format!("[harness] automatic compaction failed: {e}")),
+            }
+        }
+        let cap = cap?;
+        if self.context_estimate() < cap {
+            return None;
+        }
+        let trim = crate::context::TrimOldToolOutput { threshold_tokens: 0, keep_recent: 4, keep_chars: 2_000 };
+        if let Some(note) = crate::context::ContextManager::before_call(&trim, &mut self.items, &self.meta.meter) {
+            // Measured afresh from what is left.
+            self.meta.meter.last_context_tokens = 0;
+            self.sent_chars = 0;
+            self.notes.push(note);
+            if self.save_transcript(true).is_ok() && self.context_estimate() < cap {
+                return None;
+            }
+        }
+        // Last, the person's messages are shortened in what is sent, so one message too big for the cap on its own
+        // doesn't stop the session. The chat keeps every message whole.
+        let budget = (cap as f64 * crate::compaction::CAP_SHARE) as u64;
+        let prompt = self.prompt.chars().count() as u64 / 4;
+        let longest = self.items.iter().filter(|i| i.is_message()).map(|i| message_chars(i, None)).max().unwrap_or(0) as usize;
+        let mut limit = self.message_limit().unwrap_or(longest);
+        while limit > MIN_MESSAGE_CHARS {
+            limit = (limit / 2).max(MIN_MESSAGE_CHARS);
+            if prompt + chars_within(&self.items, Some(limit)) / 4 < budget {
+                self.clip = Some((cap, limit));
+                self.meta.meter.last_context_tokens = 0;
+                self.sent_chars = 0;
+                self.notes.push(format!(
+                    "[harness] A message in this conversation is too long for the session's context limit of {} \
+                     tokens, so only its start and end are sent; the marker in it says where the whole message is \
+                     saved, and you can read parts of that file.",
+                    meter::group(cap)
+                ));
+                self.session.journal("context_clip", json!({"cap": cap, "message_chars": limit}));
+                return None;
+            }
+        }
+        self.session.journal("context_cap", json!({"cap": cap, "estimate": self.context_estimate()}));
+        let why = format!(
+            "This session's context is over its limit of {} tokens and could not be made smaller. Raise the limit in \
+             Settings › Session, or start a new session.",
+            meter::group(cap)
+        );
+        // Kept in the transcript, so the chat still says why when it is opened again.
+        self.items.push(Item::Note { text: why.clone() });
+        let _ = self.save_transcript(true);
+        Some(why)
+    }
+
+    /// The longest a person's message may be in a request, while the cap it was worked out for still applies.
+    fn message_limit(&self) -> Option<usize> {
+        let cap = self.context_cap()?;
+        self.clip.filter(|(c, _)| *c == cap).map(|(_, limit)| limit)
+    }
+
+    /// Item `i`, a message of the person's, shortened to `limit` characters per text part for a request, or None
+    /// when it fits. The whole message is saved beside the session's tool outputs, and the marker names that file.
+    fn clip_message(&self, i: usize, item: &Item, limit: usize) -> Option<Item> {
+        let Item::User { content } = item else { return None };
+        if !item.is_message() || !content.iter().any(|p| matches!(p, Part::Text { text } if text.chars().count() > limit)) {
+            return None;
+        }
+        let path = self.session.outputs_dir().join(format!("message_{i:04}.txt"));
+        if !path.exists() {
+            let _ = std::fs::create_dir_all(self.session.outputs_dir());
+            let _ = std::fs::write(&path, item.text());
+        }
+        let shown = path.display().to_string();
+        let content = content
+            .iter()
+            .map(|p| match p {
+                Part::Text { text } => Part::Text { text: crate::util::truncate_middle(text, limit, Some(&shown)) },
+                other => other.clone(),
+            })
+            .collect();
+        Some(Item::User { content })
+    }
+
+    /// The transcript's size in characters as requests carry it.
+    fn request_chars(&self) -> u64 {
+        chars_within(&self.items, self.message_limit())
     }
 
     fn finish(&mut self, status: RunStatus, summary: &str, evals: &[Evaluation]) -> anyhow::Result<()> {
@@ -1214,7 +1369,11 @@ impl Agent {
             }
             self.sandbox_note();
             self.flush_notes();
-            self.maybe_compact();
+            if let Some(why) = self.keep_context() {
+                self.flush_notes();
+                self.save_meta();
+                return Ok((RunStatus::ContextFull, why));
+            }
             self.meta.meter.turn += 1;
             for m in self.registry.context_managers().to_vec() {
                 if let Some(note) = m.before_call(&mut self.items, &self.meta.meter) {
@@ -1251,6 +1410,7 @@ impl Agent {
             self.edited_pending = false; // the API accepted what was sent
             let pricing = self.pricing.clone();
             self.charge(crate::meter::kind::TURNS, &resp.usage, pricing.as_ref());
+            self.last_usage = Some(resp.usage);
             let reply: String = resp
                 .items
                 .iter()
@@ -1286,6 +1446,7 @@ impl Agent {
             empty_replies = 0;
             let keep_reasoning = self.config.keep_reasoning;
             self.items.extend(resp.items.into_iter().filter(|i| keep_reasoning || !matches!(i, Item::Reasoning { .. })));
+            self.sent_chars = self.request_chars();
             if let Some(why) = &resp.incomplete {
                 self.notes.push(format!("[harness] the model response was cut off: {why}"));
             }
@@ -1302,7 +1463,7 @@ impl Agent {
                 if self.cancel.load(Ordering::SeqCst) {
                     return self.interrupted();
                 }
-                let output = self.run_tool(k + 1, name, arguments);
+                let output = self.run_tool(k + 1, call_id, name, arguments);
                 self.items.push(Item::ToolResult { call_id: call_id.clone(), output });
                 if name == crate::plan::TOOL {
                     self.plan_idle = 0;
@@ -1321,13 +1482,14 @@ impl Agent {
             self.remind_plan();
             self.load_transcript_if_edited("mid-turn");
             self.flush_notes();
-            let line = self.meta.meter.status_line(self.config.context_window, self.elapsed());
+            let line = self.meta.meter.status_line(self.context_limit(), self.elapsed());
             if self.config.status_line {
                 self.items.push(Item::note(line.clone()));
             }
             self.save_transcript(true)?;
             self.save_meta();
             let sid = self.meta.session_id.clone();
+            let info = self.hook_info();
             for (name, h) in self.registry.named_hooks() {
                 let t0 = Instant::now();
                 h.post_turn(&TurnEvent {
@@ -1336,6 +1498,7 @@ impl Agent {
                     turn: self.meta.meter.turn,
                     status_line: &line,
                     tool_calls: calls.len(),
+                    info: &info,
                 });
                 if h.handles("post_turn") {
                     self.hook_done(&name, "post_turn", t0.elapsed(), false);
@@ -1541,9 +1704,15 @@ impl Agent {
     /// The transcript with image paths resolved to data. An image that cannot be read becomes a text note.
     fn items_for_request(&self) -> Vec<Item> {
         let max = self.config.image_max_bytes;
+        let limit = self.message_limit();
         self.items
             .iter()
-            .map(|it| match it {
+            .enumerate()
+            .map(|(i, it)| match limit.and_then(|l| self.clip_message(i, it, l)) {
+                Some(short) => short,
+                None => it.clone(),
+            })
+            .map(|it| match &it {
                 Item::User { content } if content.iter().any(|p| matches!(p, Part::Image { data: None, .. })) => {
                     let content = content
                         .iter()
@@ -1689,7 +1858,69 @@ impl Agent {
         }
     }
 
-    fn run_tool(&mut self, k: usize, name: &str, arguments: &str) -> String {
+    /// What hooks get to know about the session now (see [`HookInfo`]).
+    pub fn hook_info(&self) -> HookInfo {
+        HookInfo {
+            transcript_path: Some(self.session.transcript_path()),
+            mode: self.registry.gate().map(|g| g.mode()),
+            model: Some(self.config.model.clone()).filter(|m| !m.is_empty()),
+            provider: Some(self.provider.name().to_string()).filter(|p| !p.is_empty()),
+            context_input_tokens: self.last_usage.as_ref().map(|u| u.input_tokens),
+            cache_creation_tokens: self.last_usage.as_ref().map(|u| u.cache_write_tokens),
+            tool_call_seq: self.meta.meter.tool_calls,
+        }
+    }
+
+    /// Tell the hooks the person sent `prompt`, before the model is called. They can't hold the message back.
+    /// A subagent tells them nothing, so its task and end aren't taken for the person's.
+    fn prompt_hooks(&mut self, prompt: &str) {
+        // A subagent's task comes from the model, not the person, and its session lives inside the caller's.
+        if self.trace.joined() {
+            return;
+        }
+        self.hooks_live = true;
+        let sid = self.meta.session_id.clone();
+        let info = self.hook_info();
+        let wd = self.workdir.clone();
+        let ev = SessionEvent {
+            session: &sid,
+            cwd: &wd,
+            info: &info,
+        };
+        for (name, h) in self.registry.named_hooks() {
+            let t0 = Instant::now();
+            h.on_user_prompt(&ev, prompt);
+            if h.handles("on_user_prompt") {
+                self.hook_done(&name, "on_user_prompt", t0.elapsed(), false);
+            }
+        }
+    }
+
+    /// End the session for the hooks, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`). Runs once,
+    /// and only when the person sent this agent a message; an agent dropped without it ends with `other`.
+    pub fn end_session(&mut self, reason: &str) {
+        if !self.hooks_live {
+            return;
+        }
+        self.hooks_live = false;
+        let sid = self.meta.session_id.clone();
+        let info = self.hook_info();
+        let wd = self.workdir.clone();
+        let ev = SessionEvent {
+            session: &sid,
+            cwd: &wd,
+            info: &info,
+        };
+        for (name, h) in self.registry.named_hooks() {
+            let t0 = Instant::now();
+            h.on_session_end(&ev, reason);
+            if h.handles("on_session_end") {
+                self.hook_done(&name, "on_session_end", t0.elapsed(), false);
+            }
+        }
+    }
+
+    fn run_tool(&mut self, k: usize, call_id: &str, name: &str, arguments: &str) -> String {
         let depth = self.trace.depth();
         self.trace.open(format!("execute_tool {name}"), crate::trace::INTERNAL);
         self.trace.set("gen_ai.operation.name", "execute_tool");
@@ -1697,14 +1928,14 @@ impl Agent {
         self.trace.set("leeway.turn", self.meta.meter.turn);
         let args: String = crate::trace::redact(arguments).chars().take(crate::trace::ARGS_MAX).collect();
         self.trace.set("gen_ai.tool.call.arguments", args);
-        let out = self.run_tool_steps(k, name, arguments);
+        let out = self.run_tool_steps(k, call_id, name, arguments);
         self.trace.close_to(depth + 1);
         self.trace.set("leeway.output_chars", out.chars().count());
         self.trace.close_to(depth);
         out
     }
 
-    fn run_tool_steps(&mut self, k: usize, name: &str, arguments: &str) -> String {
+    fn run_tool_steps(&mut self, k: usize, call_id: &str, name: &str, arguments: &str) -> String {
         self.meta.meter.tool_calls += 1;
         let args: Value = match serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments }) {
             Ok(v) => v,
@@ -1733,7 +1964,15 @@ impl Agent {
         let sid = self.meta.session_id.clone();
         let hooks = self.registry.named_hooks();
         let wd = self.workdir.clone();
-        let ev = ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args };
+        let info = self.hook_info();
+        let ev = ToolEvent {
+            session: &sid,
+            cwd: &wd,
+            tool: name,
+            args: &args,
+            tool_use_id: Some(call_id),
+            info: &info,
+        };
         for (hook, h) in &hooks {
             let t0 = Instant::now();
             let blocked = h.pre_tool(&ev);
@@ -1832,7 +2071,15 @@ impl Agent {
             let _ = std::fs::write(&output_path, &output);
         }
         let wd = self.workdir.clone();
-        let ev = ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args };
+        let info = self.hook_info();
+        let ev = ToolEvent {
+            session: &sid,
+            cwd: &wd,
+            tool: name,
+            args: &args,
+            tool_use_id: Some(call_id),
+            info: &info,
+        };
         for (hook, h) in &hooks {
             let t0 = Instant::now();
             h.post_tool(&ev, &ToolOutcome { ok, output: &output, duration_s: dur });
@@ -1868,6 +2115,30 @@ fn error_type(status: RunStatus) -> &'static str {
         RunStatus::StoppedMaxTurns | RunStatus::StoppedMaxCost => "stopped",
         _ => "internal",
     }
+}
+
+/// The transcript's size in characters, as the context estimate counts it.
+/// The fewest characters of a message that are sent when messages are shortened for the context cap.
+const MIN_MESSAGE_CHARS: usize = 2_000;
+
+/// The transcript's size in characters, with each of the person's messages counted at most `limit` characters.
+fn chars_within(items: &[Item], limit: Option<usize>) -> u64 {
+    items.iter().map(|i| if i.is_message() { message_chars(i, limit) } else { i.text().chars().count() as u64 }).sum()
+}
+
+/// A message's size in characters, its text parts counted at most `limit` each (plus the marker that says so).
+fn message_chars(item: &Item, limit: Option<usize>) -> u64 {
+    let Item::User { content } = item else { return 0 };
+    content
+        .iter()
+        .map(|p| match p {
+            Part::Text { text } => {
+                let n = text.chars().count();
+                limit.filter(|l| n > *l).map_or(n, |l| l + 120) as u64
+            }
+            Part::Image { .. } => 0,
+        })
+        .sum()
 }
 
 /// A model call's `error.type` in its trace, from the fixed list.

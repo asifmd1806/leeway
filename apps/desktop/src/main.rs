@@ -349,6 +349,20 @@ fn save_activity_file(backend: State<'_, Backend>, memory: Option<String>, path:
     backend.save_activity_file(memory.as_deref(), path.as_deref(), &text)
 }
 
+/// Open a web address from a chat's link in the computer's own browser.
+#[tauri::command]
+fn open_link(url: String) -> Res<()> {
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err("Only web addresses open in the browser.".into());
+    }
+    if !leeway_app::backend::open_url(url) {
+        return Err("Couldn't open the computer's browser.".into());
+    }
+    Ok(())
+}
+
 /// Show one of the open session's folders (working, source, session or memory folder) in the file manager.
 #[tauri::command(rename_all = "snake_case")]
 fn open_folder(backend: State<'_, Backend>, path: String) -> Res<()> {
@@ -1026,6 +1040,7 @@ fn main() {
             terminal_buffer,
             browser_tabs,
             browser_open,
+            open_link,
             browser_adopt,
             browser_close,
             browser_go,

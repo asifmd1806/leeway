@@ -1,16 +1,18 @@
 // Markdown for replies, reasoning, bookmarks and workbench panels, rendered as React elements: nothing the model or a
 // tool writes becomes markup. Links are shown, not followed: a click copies the address, so text from the model can't
-// move the window. Pictures (`![alt](path)`), and recordings and videos written the same way, show in place when they
+// move the window; Open in browser on a link's right-click menu opens it in the browser there is (see openLink). Pictures (`![alt](path)`), and recordings and videos written the same way, show in place when they
 // are files in the open session's folders and the Markdown says where it is (MarkdownFiles); pictures from the web
 // are never fetched, since an address can carry what the agent read to someone else's server. Code is highlighted in the monochrome scheme (keywords bold, comments italic, strings and numbers a
 // step lighter), colored by the palette picked in Settings > Appearance > Code.
 
 import { createContext, memo, useContext, useState, type ReactNode } from "react";
-import { Check, Copy, Image as ImageIcon } from "lucide-react";
+import { ContextMenu } from "radix-ui";
+import { Check, Copy, ExternalLink, Image as ImageIcon } from "lucide-react";
 import { copyText } from "./format";
 import { isAbsolute, joinPath, mediaKind, type MediaKind } from "./media";
 import { fileMediaUrl } from "./transport";
 import { toast } from "../store/toast";
+import { openLink } from "../store/browser";
 
 const KEYWORDS = new Set(
   (
@@ -105,25 +107,52 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
 
 function Link({ text, href }: { text: string; href: string }) {
   if (!/^(https?:|mailto:)/i.test(href)) return <>{text}</>;
-  return (
+  const copy = async () => {
+    await copyText(href);
+    toast("Link address copied.");
+  };
+  const link = (
     <a
       className="link"
       title={`${href}\n(click to copy the address)`}
       tabIndex={0}
-      onClick={async (e) => {
+      onClick={(e) => {
         e.preventDefault();
-        await copyText(href);
-        toast("Link address copied.");
+        void copy();
       }}
-      onKeyDown={async (e) => {
-        if (e.key === "Enter") {
-          await copyText(href);
-          toast("Link address copied.");
-        }
+      onKeyDown={(e) => {
+        if (e.key === "Enter") void copy();
       }}
     >
       {text}
     </a>
+  );
+  if (!/^https?:/i.test(href)) return link;
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild>{link}</ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[180px] flex-col rounded-md border border-border-strong bg-bg p-[5px] font-ui shadow-pop">
+          <LinkItem onSelect={() => void openLink(href)}>
+            <ExternalLink /> Open in browser
+          </LinkItem>
+          <LinkItem onSelect={() => void copy()}>
+            <Copy /> Copy link address
+          </LinkItem>
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
+}
+
+function LinkItem({ children, onSelect }: { children: ReactNode; onSelect: () => void }) {
+  return (
+    <ContextMenu.Item
+      onSelect={onSelect}
+      className="flex cursor-pointer select-none items-center gap-2 rounded-sm px-2.5 py-[7px] text-[13px] font-[450] text-text outline-none data-[highlighted]:bg-surface-2 [&_svg]:size-4"
+    >
+      {children}
+    </ContextMenu.Item>
   );
 }
 

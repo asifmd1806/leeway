@@ -66,8 +66,7 @@ import {
   type RootInfo,
 } from "@/store/files";
 import { maxWidth, setPanelWidth, usePanelWidth } from "@/store/panelWidth";
-import { editKind, openEditView, openFileTab, openMediaTab, openPreviewTab, useWb } from "@/store/workbench";
-import { useUi } from "@/store/ui";
+import { editKind, openEditView, openFileTab, openMediaTab, useWb } from "@/store/workbench";
 import { useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { CodeEditor } from "./CodeEditor";
@@ -455,25 +454,23 @@ export function DocPreview({ doc }: { doc: Doc }) {
   );
 }
 
-// An open file, in its own tab: its name and folder, Save, Revert, a Markdown preview, and the editor. The preview
-// shows beside the editor, or in a tab of its own (Settings > Workbenches > Markdown preview). Pictures, recordings
-// and videos show in a viewer or a player instead of the editor (an SVG drawing, which is text, opens in the editor
-// and previews like Markdown).
+// An open file, in its own tab: its name and folder, Save, Revert, and the editor. The eye swaps the editor for the
+// Markdown preview in the same place, and back. Pictures, recordings and videos show in a viewer or a player instead
+// of the editor (an SVG drawing, which is text, opens in the editor and previews like Markdown).
 // `onClose`: the file is previewed beside the tree, and this closes the preview.
 export function FileView({ doc, onClose }: { doc: Doc; onClose?: () => void }) {
   const roots = useFiles((s) => s.roots) || [];
-  const inTab = useUi((s) => s.panels.preview === "tab");
   const name0 = doc.path.split("/").pop() || doc.path;
   const subs = isSubtitles(name0) && doc.text != null;
   // Subtitles open as their timed lines; Markdown and drawings as text until the person asks for the preview.
   const shown = useFiles((s) => s.preview[doc.key] ?? subs);
-  const preview = shown && !inTab;
   const root = roots.find((r) => r.id === doc.root);
   const dirty = isDirty(doc);
   const name = name0;
   const md = /\.(md|markdown|mdx)$/i.test(name);
   const svg = /\.svg$/i.test(name) && doc.text != null;
   const previewable = (md || svg || subs) && doc.text != null;
+  const preview = previewable && shown;
   const pdf = /\.pdf$/i.test(name) && doc.text == null;
   const media = svg ? null : mediaKind(name);
   const [fit, setFit] = useState(true);
@@ -523,7 +520,7 @@ export function FileView({ doc, onClose }: { doc: Doc; onClose?: () => void }) {
               size="act"
               aria-label={preview ? "Hide the preview" : svg ? "Preview the drawing" : subs ? "Show the timed lines" : "Preview the Markdown"}
               aria-pressed={preview}
-              onClick={() => (inTab ? openPreviewTab(doc.key) : togglePreview(doc.key, shown))}
+              onClick={() => togglePreview(doc.key, shown)}
             >
               {preview ? <EyeOff /> : <Eye />}
             </Button>
@@ -567,26 +564,13 @@ export function FileView({ doc, onClose }: { doc: Doc; onClose?: () => void }) {
           <Note className="p-4">{WHY[doc.reason || ""] || "This file can't be shown here."}</Note>
         ) : paper ? (
           <PaperBody doc={doc} />
-        ) : (
-          // Side by side when the panel is wide; in a narrow panel the preview goes under the editor.
-          <div className="@container h-full min-h-0">
-            <div className="flex h-full min-h-0 flex-col @2xl:flex-row">
-              <div className="min-h-0 min-w-0 flex-1">
-                <CodeEditor
-                  path={doc.path}
-                  value={doc.draft}
-                  onChange={(v) => edit(doc.key, v)}
-                  onSave={() => void save(doc.key)}
-                  label={`Editing ${doc.path}`}
-                />
-              </div>
-              {previewable && preview && (
-                <div aria-label={`Preview of ${name}`} className={cn("min-h-0 min-w-0 flex-1 overflow-auto border-t border-border @2xl:border-t-0 @2xl:border-l", !svg && !subs && "px-4 py-3 font-chat text-chat leading-[var(--leading)]")}>
-                  <DocPreview doc={doc} />
-                </div>
-              )}
-            </div>
+        ) : preview ? (
+          // The preview takes the editor's place while the eye is on.
+          <div aria-label={`Preview of ${name}`} className={cn("h-full min-h-0 overflow-auto", !svg && !subs && "px-4 py-3 font-chat text-chat leading-[var(--leading)]")}>
+            <DocPreview doc={doc} />
           </div>
+        ) : (
+          <CodeEditor path={doc.path} value={doc.draft} onChange={(v) => edit(doc.key, v)} onSave={() => void save(doc.key)} label={`Editing ${doc.path}`} />
         )}
       </div>
     </div>

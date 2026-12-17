@@ -73,8 +73,6 @@ export const schema = z.object({
   art_auto: z.boolean(),
   art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
   art_images: z.boolean(),
-  // Settings > Workbenches: where a Markdown file's preview shows.
-  preview: z.enum(["side", "tab"]),
   canvas_open: z.boolean(),
   // Settings > Session > Logs and telemetry.
   log_keep: z.enum(["3", "7", "14", "30", "90"]),
@@ -204,7 +202,6 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     art_auto: s.artifacts?.auto !== false,
     art_copy: String(s.artifacts?.copy_max_mb ?? 100),
     art_images: s.artifacts?.images !== false,
-    preview: ui.panels.preview === "tab" ? "tab" : "side",
     canvas_open: ui.panels.open_canvas !== false,
     enter: chatOf(ui.chat).enter,
     log_keep: (["3", "7", "14", "30", "90"].includes(String(s.logs?.keep_days)) ? String(s.logs?.keep_days) : "14") as Form["log_keep"],
@@ -308,7 +305,7 @@ export function uiFrom(f: Partial<Form>): UiPrefs {
 }
 
 export function panelsFrom(f: Partial<Form>): PanelPrefs {
-  return { preview: f.preview === "tab" ? "tab" : "side", open_canvas: f.canvas_open !== false };
+  return { open_canvas: f.canvas_open !== false };
 }
 
 export function artifactsFrom(f: Partial<Form>): ArtifactPrefs {

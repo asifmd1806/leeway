@@ -1,4 +1,4 @@
-import { Atom, Brain, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
+import { Atom, Brain, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
@@ -44,7 +44,7 @@ import {
 import { ReviewBar } from "@/components/review/ReviewBar";
 import { ReviewDiff } from "@/components/review/ReviewDiff";
 import type { DiffSpec } from "@/store/review";
-import { DocPreview, FilesView, FileView } from "./files/FilesView";
+import { FilesView, FileView } from "./files/FilesView";
 import { ArtifactsView, ArtifactView, kindIcon } from "./Artifacts";
 import { SchedulesView } from "./Schedules";
 import { PanelFrame } from "./SidePanel";
@@ -158,10 +158,6 @@ function tabLook(t: Tab): { icon: ReactNode; label: string; tip: string; dirty?:
     case "diff": {
       const name = t.path.split("/").pop() || t.path;
       return { icon: <FileDiff />, label: name, tip: `Changes to ${t.path}` };
-    }
-    case "preview": {
-      const name = t.doc.path.split("/").pop() || t.doc.path;
-      return { icon: <Eye />, label: name, tip: `Preview of ${t.doc.path}` };
     }
     case "artifact":
       return { icon: kindIcon(t.art.kind), label: t.art.title, tip: t.art.title };
@@ -465,12 +461,6 @@ function TabBody({ tab }: { tab: Tab }) {
       );
     case "diff":
       return <FileDiffTab path={tab.path} />;
-    case "preview":
-      return (
-        <div className={/\.svg$/i.test(tab.doc.path) ? "h-full overflow-auto" : "h-full overflow-auto px-4 py-3 font-chat text-chat leading-[var(--leading)]"}>
-          <DocPreview doc={tab.doc} />
-        </div>
-      );
     case "terminal":
       return null; // drawn by the terminals layer, so each terminal keeps its screen
     case "artifact":

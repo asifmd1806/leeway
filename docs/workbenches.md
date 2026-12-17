@@ -51,8 +51,7 @@ tab with an editor, and each terminal is a tab (**+ > New
 terminal** opens another; the terminal icon shows the last one). Close a tab with its ×, or a middle click. The open
 views are kept for the next session.
 
-A Markdown file's preview shows beside its editor, or in a tab of its own (Settings > Workbenches > Markdown
-preview).
+A Markdown file's eye button swaps its editor for the preview in the same place; press it again to edit.
 
 The maximise button in the panel's bar makes the panel fill the window and hides the chat, whatever the workbench.
 Press it again, or close the panel, to bring the chat back. The choice is kept for the next time the panel opens.
@@ -302,7 +301,7 @@ a project). Paths never leave those folders, links included.
 - **Editor**: a tab in the panel per open file, line numbers and syntax highlighting in the code palette from Settings >
   Appearance > Code. Tab and Shift+Tab indent, Enter keeps the indent, Ctrl/Cmd+/ comments lines, Ctrl/Cmd+S saves
   and Esc leaves the editor. Markdown files can be previewed, with the pictures they show (paths from the Markdown
-  file's folder), and so can SVG drawings. Subtitles (`.srt`, `.vtt`) open as their timed lines, beside the text. PDFs (up to 64 MB) open in the [PDF viewer](artifacts.md#pdf-viewer).
+  file's folder), and so can SVG drawings. Subtitles (`.srt`, `.vtt`) open as their timed lines, with the eye switching to the text. PDFs (up to 64 MB) open in the [PDF viewer](artifacts.md#pdf-viewer).
   Other files over 4 MB, binary files and files that aren't UTF-8 don't open. `\r\n` line endings are kept.
 - **Pictures, recordings and videos** open in a viewer or a player instead of the editor: PNG, JPEG, GIF, WebP,
   AVIF, BMP, ICO and SVG pictures (fit to the panel or at actual size, with their size in pixels); MP3, WAV, Ogg,

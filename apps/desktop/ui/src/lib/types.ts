@@ -314,7 +314,6 @@ export interface ChatPrefs {
 }
 
 export interface PanelPrefs {
-  preview: "side" | "tab";
   open_canvas: boolean; // open the side panel on a canvas the agent writes
 }
 

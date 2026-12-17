@@ -786,7 +786,8 @@ export interface HookRun {
   command: string;
   exit_code: number | null;
   duration_ms: number;
-  outcome: "ok" | "blocked" | "failed" | "timeout";
+  outcome: "ok" | "blocked" | "failed" | "timeout" | "cancelled";
+  background?: boolean;
   decision?: Record<string, unknown>;
   stderr?: string;
 }
@@ -943,6 +944,7 @@ export type BackendEvent =
       | { kind: "artifacts"; added: Artifact[] }
       | { kind: "note"; text: string; verbose?: boolean }
       | { kind: "hook"; event: string; runs: HookRun[]; messages: string[] }
+      | { kind: "hook_status"; text: string | null }
       | { kind: "retry"; attempt: number; wait_s: number; reason: string }
       | { kind: "transcript_edit"; before: number; after: number }
       | { kind: "meter"; line: string }

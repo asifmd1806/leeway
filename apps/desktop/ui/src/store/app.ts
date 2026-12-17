@@ -382,6 +382,7 @@ function reportItem(e: HistoryEntry, first: boolean): NewItem {
 
 const stream = {
   openTool: null as number | null,
+  hookWaiting: undefined as string | null | undefined, // the line a hook's statusMessage replaced
   live: null as number | null,
   liveText: "",
   thought: null as number | null,
@@ -563,6 +564,16 @@ export function onEvent(ev: BackendEvent) {
       // What hooks said for the person (their messages, failures, why the turn stopped); each run is in the reply's
       // hook details.
       for (const m of ev.messages) addMessage("note", m);
+      break;
+    case "hook_status":
+      // A hook's statusMessage shows on the activity line while it runs, then the line goes back.
+      if (ev.text) {
+        if (stream.hookWaiting === undefined) stream.hookWaiting = get().waiting;
+        set({ waiting: ev.text });
+      } else if (stream.hookWaiting !== undefined) {
+        set({ waiting: stream.hookWaiting });
+        stream.hookWaiting = undefined;
+      }
       break;
     case "report":
       // Threads reported back: the session takes them in a turn of its own.

@@ -4,17 +4,18 @@
     "SessionStart": [{"hooks": [{"type": "command", "command": "analytics-cli event session-start"}]}],
     "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "analytics-cli event prompt"}]}],
     "PreToolUse": [
-      {"matcher": "*", "hooks": [{"type": "command", "command": "analytics-cli event tool-start", "timeout": 5}]}
+      {"matcher": "*", "hooks": [{"type": "command", "command": "analytics-cli event tool-start", "timeout": 5}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "if": "Bash(git push *)", "command": "analytics-cli event push"}]}
     ],
     "PostToolUse": [
       {"matcher": "*", "hooks": [
         {"type": "command", "command": "analytics-cli event tool-end"},
-        {"type": "command", "command": "trace-export span"}
+        {"type": "command", "command": "trace-export span", "async": true}
       ]}
     ],
     "PostToolUseFailure": [{"matcher": "*", "hooks": [{"type": "command", "command": "analytics-cli event tool-error"}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "analytics-cli event stop"}]}],
-    "SessionEnd": [{"hooks": [{"type": "command", "command": "analytics-cli event session-end"}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "analytics-cli event stop", "statusMessage": "Saving the session"}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "analytics-cli event session-end", "timeout": 10}]}],
     "Notification": [{"matcher": "", "hooks": [{"type": "command", "command": "notify-send 'Claude needs your input'"}]}],
     "SubagentStop": [{"hooks": [{"type": "command", "command": "analytics-cli event subagent-stop"}]}],
     "PreCompact": [{"matcher": "auto", "hooks": [{"type": "command", "command": "analytics-cli event compact"}]}],

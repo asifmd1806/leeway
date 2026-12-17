@@ -62,6 +62,37 @@ pub struct HookInfo {
     /// In a subagent: its id and its kind (the agent it runs as, or `general-purpose`). `None` in a session.
     pub agent_id: Option<String>,
     pub agent_type: Option<String>,
+    /// The reasoning effort the session's model runs at (`low`, `high`, ...); `None` when it uses its own default.
+    pub effort: Option<String>,
+    /// Where a hook's `statusMessage` goes while it runs; `None` outside a session.
+    pub status: Option<StatusLine>,
+}
+
+/// Shows the person a line while hooks run (Claude Code's spinner text): `Some(text)` when a hook with a
+/// `statusMessage` starts, `None` when the hooks are done.
+#[derive(Clone)]
+pub struct StatusLine(pub std::sync::Arc<ShowStatus>);
+
+/// Shows a status line, or takes it away with `None`.
+pub type ShowStatus = dyn Fn(Option<&str>) + Send + Sync;
+
+impl StatusLine {
+    pub fn show(&self, text: Option<&str>) {
+        (self.0)(text)
+    }
+}
+
+impl std::fmt::Debug for StatusLine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StatusLine")
+    }
+}
+
+/// Any two are alike: where a line goes says nothing about the session.
+impl PartialEq for StatusLine {
+    fn eq(&self, _: &StatusLine) -> bool {
+        true
+    }
 }
 
 impl HookInfo {
@@ -77,6 +108,8 @@ impl HookInfo {
         session_dir: None,
         agent_id: None,
         agent_type: None,
+        effort: None,
+        status: None,
     };
 }
 
@@ -151,6 +184,8 @@ pub enum RunResult {
     Blocked,
     Failed,
     Timeout,
+    /// It ran in the background and was stopped when the session ended.
+    Cancelled,
 }
 
 /// One hook command's run, as `log/hooks.jsonl`, `leeway hooks log` and the reply's hook details show it.
@@ -171,6 +206,9 @@ pub struct HandlerRun {
     pub exit_code: Option<i32>,
     pub duration_ms: u64,
     pub outcome: RunResult,
+    /// It ran in the background (`async` or `asyncRewake`): the moment didn't wait for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
     /// The decision fields it printed (`decision`, `reason`, `permissionDecision`, `continue`, ...), when any.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub decision: Value,
@@ -195,6 +233,7 @@ impl HandlerRun {
     pub fn debug_line(&self) -> String {
         let how = match (self.outcome, self.exit_code) {
             (RunResult::Timeout, _) => format!("timed out after {}ms", self.duration_ms),
+            (RunResult::Cancelled, _) => format!("cancelled after {}ms", self.duration_ms),
             (_, Some(code)) => format!("finished with status {code} ({}ms)", self.duration_ms),
             (_, None) => format!("failed to start ({}ms)", self.duration_ms),
         };
@@ -444,6 +483,15 @@ pub trait Hook: Send + Sync {
     /// matcher is tried on, and `fields` are the event's own input keys. Only hooks written for Claude Code answer.
     fn moment(&self, _ev: &SessionEvent<'_>, _event: &str, _subject: &str, _fields: &Value) -> HookResponse {
         HookResponse::default()
+    }
+    /// What hooks that ran in the background for `session` said since the last call: their runs, and the context
+    /// and messages for the model's next call (in [`HookResponse::additional_context`]). Asked before each model call.
+    fn background(&self, _session: &str) -> HookResponse {
+        HookResponse::default()
+    }
+    /// Whether any of its hooks still runs in the background for `session`.
+    fn running_in_background(&self, _session: &str) -> bool {
+        false
     }
 }
 

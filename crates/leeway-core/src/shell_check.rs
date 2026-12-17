@@ -49,6 +49,25 @@ pub fn classify(command: &str) -> Kind {
     kind
 }
 
+/// The simple commands of a bash line, each as its words (unquoted), commands inside `$(...)` and backquotes
+/// included. None when the line can't be split, such as when a quote isn't closed.
+pub fn commands(command: &str) -> Option<Vec<Vec<String>>> {
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for c in command.chars() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if !single => escaped = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            _ => {}
+        }
+    }
+    if single || double {
+        return None;
+    }
+    Some(split(command).into_iter().map(|p| p.words).collect())
+}
+
 /// SQL and key-value commands that wipe data, found anywhere in the command (they're usually quoted).
 const SQL: [(&str, &str); 6] = [
     ("drop table", "It drops a database table."),

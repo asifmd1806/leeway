@@ -163,7 +163,8 @@ When a turn finishes, a row of small buttons appears under its last reply:
   "config.json hooks", or the app's own tool approval), when it ran (session start, before or after a tool, after
   each model call), how many times, how long it took in all and at most, and how many tool calls it blocked. Only hooks that
   have something to do for an event are counted. Under it, each hook command that ran is listed with its event,
-  where it comes from, its exit code, how long it took and its result (ok, blocked, failed or timed out), with the
+  where it comes from (and "in the background" for an `async` hook), its exit code, how long it took and its result
+  (ok, blocked, failed, timed out, or cancelled when the session ended before a background hook did), with the
   first line of stderr when it didn't succeed. Turns from before this version have no stats.
 - **Fork** starts a new session holding the conversation up to and including that reply, and opens it. The new
   session is titled "<title> (fork)"; the original session is unchanged. A reply that compaction has folded into a

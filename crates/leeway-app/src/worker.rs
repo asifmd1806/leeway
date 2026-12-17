@@ -49,6 +49,8 @@ pub enum UiEvent {
     /// Hook handlers ran for one event: one row each (see [`leeway_core::hooks::HandlerRun`]), and what they said
     /// for the person (system messages, failure notices, why the turn stopped).
     Hook { event: String, runs: Vec<leeway_core::hooks::HandlerRun>, messages: Vec<String> },
+    /// A hook with a `statusMessage` is running: shown as the activity line until a `None`.
+    HookStatus { text: Option<String> },
     /// A tool call waits for the person. `reason` is the Auto mode's check (None in the Ask mode). For a browser
     /// call, `summary` says what it does in words (names in **bold**) and `picture` shows the page with the element
     /// it acts on (see `leeway_browser::browser::Browsers::preview`).
@@ -104,6 +106,7 @@ impl From<&Event> for UiEvent {
             Event::Hook { event, runs, messages } => {
                 UiEvent::Hook { event: event.clone(), runs: runs.clone(), messages: messages.clone() }
             }
+            Event::HookStatus { text } => UiEvent::HookStatus { text: text.clone() },
         }
     }
 }

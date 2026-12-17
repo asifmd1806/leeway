@@ -1406,6 +1406,7 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             Event::Report { text } => json!({"event": "report", "text": text}),
             Event::Plan { plan } => json!({"event": "plan", "plan": plan}),
             Event::Artifacts { added } => json!({"event": "artifacts", "added": added}),
+            Event::HookStatus { text } => json!({"event": "hook_status", "text": text}),
             Event::Hook { .. } => return,
         };
         println!("{v}");
@@ -1485,7 +1486,9 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
         }
         Event::Delta { .. } => {}
         Event::TranscriptEdit { before, after, .. } => eprintln!("[the model edited its context: {before} -> {after} items]"),
-        Event::Artifacts { .. }
+        Event::HookStatus { text: Some(text) } => eprintln!("[{text}]"),
+        Event::HookStatus { text: None }
+        | Event::Artifacts { .. }
         | Event::Note { .. }
         | Event::ModelCall { .. }
         | Event::Spend { .. }

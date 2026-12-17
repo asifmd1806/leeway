@@ -253,7 +253,12 @@ impl Config {
         for layer in layers {
             if let (Value::Object(base), Value::Object(top)) = (&mut merged, layer) {
                 for (k, v) in top {
-                    base.insert(k.clone(), v.clone());
+                    match (base.get_mut(k), v) {
+                        (Some(Value::Object(had)), Value::Object(more)) if k == "hooks" => merge_hooks(had, more),
+                        _ => {
+                            base.insert(k.clone(), v.clone());
+                        }
+                    }
                 }
             }
         }
@@ -316,10 +321,39 @@ pub fn home() -> PathBuf {
     base.join(".leeway")
 }
 
+/// `hooks` from two layers: Claude Code's events (`PreToolUse`, `Stop`, ...) keep the handlers of both, as Claude Code
+/// runs the hooks of every settings file; Leeway's own keys (`pre_tool`, `post_turn`, ...) take the later layer's.
+fn merge_hooks(had: &mut Map<String, Value>, more: &Map<String, Value>) {
+    for (event, list) in more {
+        let claude = event.starts_with(|c: char| c.is_ascii_uppercase());
+        match (had.get_mut(event), list) {
+            (Some(Value::Array(a)), Value::Array(b)) if claude => a.extend(b.iter().cloned()),
+            _ => {
+                had.insert(event.clone(), list.clone());
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn hooks_from_every_layer_run() {
+        let stop = |c: &str| json!([{"hooks": [{"type": "command", "command": c}]}]);
+        let c = Config::layered(&[
+            json!({"hooks": {"Stop": stop("home.sh"), "post_turn": ["./home.sh"]}}),
+            json!({"hooks": {"Stop": stop("project.sh"), "post_turn": ["./project.sh"], "PreToolUse": stop("check.sh")}}),
+        ])
+        .unwrap();
+        let hooks = serde_json::to_value(&c).unwrap()["hooks"].clone();
+        let commands: Vec<&str> = hooks["Stop"].as_array().unwrap().iter().map(|m| m["hooks"][0]["command"].as_str().unwrap()).collect();
+        assert_eq!(commands, ["home.sh", "project.sh"]);
+        assert_eq!(hooks["post_turn"], json!(["./project.sh"]), "Leeway's own keys: the later layer wins");
+        assert_eq!(hooks["PreToolUse"][0]["hooks"][0]["command"], "check.sh");
+    }
 
     #[test]
     fn layers_override_and_keep_plugin_keys() {

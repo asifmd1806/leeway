@@ -187,6 +187,7 @@ doesn't apply to the event, is `null`; no key is left out.
 | `context_input_tokens`, `cache_creation_input_tokens` | the last model call's input tokens, and those it wrote to the prompt cache |
 | `tool_call_seq` | tool calls the session has made so far, the current one included |
 | `leeway_version`, `plugin_version` | Leeway's version and the plugin's `version` |
+| `effort` | `{"level": "high"}` with the session's reasoning effort, on `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `Stop` and `SubagentStop`; `null` on other events or when no effort is set |
 
 Inside a subagent, `agent_id` (the subagent's own id) and `agent_type` (its definition's name, or
 `general-purpose`) are set on every event, and `session_id` and `transcript_path` are those of the session that
@@ -212,13 +213,61 @@ Events add their own keys too, and a matcher is tried on the value shown:
 | `SessionEnd` | `reason` | `reason` |
 
 `stop_hook_active` is `true` when the agent is already going on because a `Stop` (or `SubagentStop`) hook asked it
-to. Leeway's `bash` tool is named `Bash` with `tool_input.command`, and an MCP tool `SERVER__TOOL` is
-`mcp__SERVER__TOOL`, so matchers such as `Bash` or `mcp__github__.*` match.
+to. Leeway's `bash` tool is named `Bash` with `tool_input.command`, an MCP tool `SERVER__TOOL` is
+`mcp__SERVER__TOOL`, and a tool of an MCP server that came with a plugin is `mcp__plugin_PLUGIN_SERVER__TOOL`, so
+matchers such as `Bash`, `mcp__github__.*` or `mcp__plugin_tracker_.*` match.
+
+A matcher made only of letters, digits, `_`, `-`, spaces, `,` and `|` is an exact name or a list of names split by
+`|` or `,` (`Edit|Write`, `Edit, Write`). Anything else is a regular expression that may match anywhere in the name,
+so `mcp__memory__.*` matches every tool of that server and `mcp__memory` alone matches none. On `StopFailure` only
+letters, digits, `_` and `|` make a plain list. An empty matcher, `*`, or no matcher picks everything, and the events
+marked (ignored) above run every hook whatever its matcher. On `PreModelSwitch` and `PostModelSwitch` the matcher is
+tried on the model's own name, without `[1m]`, a provider's prefix or a date (`anthropic.claude-opus-5-5-20261101-v1:0`
+is `claude-opus-5-5`); a switch to a model that isn't a Claude model runs every hook.
 
 The hook runs in the session's folder with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA`
 and `CLAUDE_PROJECT_DIR` set, and with those filled in in its command. A `SessionStart` hook also gets
 `CLAUDE_ENV_FILE`: `export NAME=value` lines it writes there are set for every later command the session runs.
-`timeout` is in seconds (default 60). `async` hooks are waited for.
+`CLAUDE_EFFORT` is set to the session's reasoning effort when it has one.
+
+### How hooks run
+
+All the hooks that match an event run at the same time, and the event goes on once every one of them has answered.
+A handler written the same way in more than one settings layer (your `config.json` and a session's) runs once; a
+plugin's copy of it runs as well, separately. Each handler takes these keys:
+
+| Key | Meaning |
+|-----|---------|
+| `type` | `command`. Other types are listed under **Not run**. |
+| `command` | what to run. With `args`, the program, run directly with those arguments; without, a shell line. |
+| `args` | a list of arguments; the command then runs without a shell. |
+| `shell` | `bash` (the default) runs the line with `sh` on macOS and Linux and with Git Bash on Windows; `powershell` runs it with PowerShell (`pwsh` on macOS and Linux). On Windows without Git Bash, the line runs in PowerShell. Ignored with `args`. |
+| `timeout` | seconds before the hook is stopped. The default is 600, and 30 on `UserPromptSubmit`, `Interrupt`, `PreModelSwitch` and `PostModelSwitch`. |
+| `if` | one permission rule, such as `Bash(git *)` or `Edit(src/**)`; the hook runs only for tool calls it fits. Read only on `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest` and `PermissionDenied`; on another event a hook with `if` doesn't run and is listed under **Not run**. |
+| `async` | `true` runs the hook in the background: the event doesn't wait for it, and it has no time limit. |
+| `asyncRewake` | `true` runs it in the background within its `timeout`; if it exits with code 2, its stderr (or stdout) goes to the model before its next call. |
+| `statusMessage` | text shown while the hook runs: on the line under the chat in the apps, and as `[text]` in the terminal. |
+| `onFailure` | `"block"` blocks the action when the hook fails or times out (see below). |
+| `once` | read only in skills, so ignored here. |
+
+A hook that times out is stopped and the action goes ahead with a notice, unless it has `"onFailure": "block"` or the
+event is `PreModelSwitch`, whose hooks refuse the switch when they time out.
+
+`SessionEnd` hooks share a short time: each has 1.5 seconds. A `timeout` on a `SessionEnd` hook in `config.json`
+raises it, up to 60 seconds, for the hooks that set their own `timeout`; a hook without one keeps 1.5 seconds, and a
+plugin's `timeout` doesn't raise it. `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` sets the time in milliseconds for all
+of them.
+
+What an `async` hook prints is read when it ends: JSON alone on stdout, or on a line of its own after other output.
+Its `additionalContext` and `systemMessage` go to the model before its next call and aren't shown to you; its
+decisions have no effect, since the action has already gone on. Hooks still running in the background are stopped
+when the session ends, and logged as `cancelled`. On `Interrupt`, `async` is ignored and the hook is waited for.
+
+`if` reads a `Bash` rule the way Claude Code does. A leading `NAME=value` is skipped, and each command of the line is
+tried, those inside `$(...)` and backquotes included, so `Bash(git push *)` fits `npm test && git push origin`. A
+rule with more than the program's name (`git push *`, not `git *`) also fits any line with `$(...)`, backquotes or
+`$NAME`, since what runs can't be known, and a line with an unclosed quote fits every rule. For tools with a path, the
+pattern is a glob from the session's folder, where `src/**` takes everything under `src`.
 
 ### What a hook answers
 
@@ -271,14 +320,17 @@ and they get the same JSON (see [Configuration](configuration.md#hooks-in-claude
 ### Checking your hooks run
 
 - `leeway hooks list` shows every hook a session here would run, by event, with its matcher, command, source
-  (`config.json` or `PLUGIN@VERSION`) and timeout, and the hooks that won't run, with the reason.
+  (`config.json` or `PLUGIN@VERSION`) and timeout, and the hooks that won't run, with the reason: an event Leeway
+  has no moment for, a handler type other than `command`, an unknown `shell`, or `if` on an event without a tool.
 - `leeway hooks test EVENT [--tool NAME] [--input JSON] [--text TEXT]` runs the hooks of one event with a sample
   input, without a model call, and prints what each returned and the answer they add up to. Every event in the table
   above can be tested. `leeway hooks test PreToolUse --tool Bash --input '{"command": "rm -rf build"}'` shows
   whether your policy hook blocks that command; `leeway hooks test Notification --text idle_prompt` runs your
-  notification hooks as a finished turn would.
+  notification hooks as a finished turn would. `async` hooks are waited for here, so what they print is shown,
+  marked "in the background".
 - `leeway hooks log [SESSION]` lists every hook a session ran (the newest session here by default): event, command,
-  time taken, exit code, result (`ok`, `blocked`, `failed`, `timeout`) and what it decided.
+  time taken, exit code, result (`ok`, `blocked`, `failed`, `timeout`, or `cancelled` for a background hook stopped
+  when the session ended) and what it decided.
 - `--debug-hooks` (or `LEEWAY_DEBUG_HOOKS=1`) prints a line per hook as it runs, in Claude Code's form:
   `Hooks: PostToolUse:Bash [~/hooks/log.sh] finished with status 0 (31ms)`. The same lines go to the session's
   `log/hooks-debug.log`.
@@ -287,7 +339,8 @@ and they get the same JSON (see [Configuration](configuration.md#hooks-in-claude
   each hook that ran in that turn with its result (see [Reply actions](desktop.md#reply-actions)).
 
 Every run is kept in the session's `log/hooks.jsonl`, one line each, with the event, source, matcher, command, exit
-code, `duration_ms`, outcome, decision and the first 500 characters of stderr.
+code, `duration_ms`, outcome, decision and the first 500 characters of stderr; a hook that ran in the background has
+`"background": true`.
 
 ## MCP servers
 

@@ -56,6 +56,8 @@ use serde_json::{json, Value};
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The events Leeway has a moment for.
@@ -109,8 +111,29 @@ pub fn not_run_reason(event: &str) -> String {
     }
 }
 
+/// Whether a hook runs in the background, and what then comes of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Background {
+    /// The moment waits for it.
+    #[default]
+    No,
+    /// `async`: the moment goes on at once; its `additionalContext` and `systemMessage` reach the model with the
+    /// next model call. Its `timeout` isn't enforced.
+    Async,
+    /// `asyncRewake`: as `async`, and an exit 2 tells the model what it printed. Its `timeout` is enforced.
+    Rewake,
+}
+
+/// The shell a hook's command runs in (`shell`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    /// `sh` on macOS and Linux, Git Bash on Windows.
+    Bash,
+    PowerShell,
+}
+
 /// One command to run for an event.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Handler {
     /// A shell command, or the program when `args` is given.
     pub command: String,
@@ -118,9 +141,17 @@ pub struct Handler {
     pub args: Option<Vec<String>>,
     /// Codex: the command to use on Windows instead.
     pub command_windows: Option<String>,
-    pub timeout_s: f64,
+    /// `timeout` in seconds, when set; otherwise the event's default ([`default_timeout`]).
+    pub timeout_s: Option<f64>,
     /// `"onFailure": "block"`: a failure or timeout blocks the action instead of letting it go ahead.
     pub on_failure_block: bool,
+    /// `if`: one permission rule (`Bash(git *)`) the tool call must fit for the hook to run (see [`fits_if`]).
+    pub if_rule: Option<String>,
+    /// `statusMessage`: shown to the person while it runs.
+    pub status_message: Option<String>,
+    /// `shell`; `None` for the default.
+    pub shell: Option<Shell>,
+    pub background: Background,
 }
 
 impl Handler {
@@ -130,7 +161,54 @@ impl Handler {
             _ => self.command.clone(),
         }
     }
+
+    /// The same handler, for running it once when it is set in more than one place: the same command, arguments,
+    /// shell and `if`.
+    pub fn same_as(&self, o: &Handler) -> bool {
+        self.command == o.command
+            && self.args == o.args
+            && self.command_windows == o.command_windows
+            && self.shell == o.shell
+            && self.if_rule == o.if_rule
+    }
+
+    /// How long it may run for `event`, before the `SessionEnd` budget (see [`session_end_limit`]).
+    pub fn timeout_for(&self, event: &str) -> f64 {
+        self.timeout_s.unwrap_or_else(|| default_timeout(event))
+    }
 }
+
+/// How long a hook may run for `event` when it sets no `timeout`, in seconds, as Claude Code has it.
+pub fn default_timeout(event: &str) -> f64 {
+    match event {
+        "UserPromptSubmit" | "Interrupt" | "PreModelSwitch" | "PostModelSwitch" => 30.0,
+        "SessionEnd" => session_end_env().unwrap_or(SESSION_END_S),
+        _ => 600.0,
+    }
+}
+
+/// The time `SessionEnd` hooks share, in seconds, unless raised.
+pub const SESSION_END_S: f64 = 1.5;
+
+/// The most a `timeout` on a settings hook raises the `SessionEnd` budget to, in seconds.
+pub const SESSION_END_MAX_S: f64 = 60.0;
+
+/// `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS`, in seconds.
+fn session_end_env() -> Option<f64> {
+    let ms: f64 = std::env::var("CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS").ok()?.trim().parse().ok()?;
+    (ms > 0.0).then_some(ms / 1000.0)
+}
+
+/// How long a `SessionEnd` hook may run: its own `timeout` (or the default) within the budget the hooks share. The
+/// budget is 1.5 s, raised to the highest `timeout` of a hook in config.json (`settings_max`; up to 60 s), or set by
+/// `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` (`env`, in seconds), which also becomes the default.
+pub fn session_end_limit(own: Option<f64>, settings_max: Option<f64>, env: Option<f64>) -> f64 {
+    let budget = env.unwrap_or_else(|| settings_max.map_or(SESSION_END_S, |m| m.clamp(SESSION_END_S, SESSION_END_MAX_S)));
+    own.unwrap_or(env.unwrap_or(SESSION_END_S)).min(budget)
+}
+
+/// The events Claude Code tries a hook's `if` on; on any other a hook with `if` doesn't run.
+pub const IF_EVENTS: &[&str] = &["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct HookRule {
@@ -139,7 +217,8 @@ pub struct HookRule {
     pub handler: Handler,
 }
 
-/// The hooks of one plugin.
+/// The hooks of one plugin, or the ones in config.json.
+#[derive(Default)]
 pub struct PluginHooks {
     pub label: String,
     /// `version` in the plugin's manifest.
@@ -148,6 +227,17 @@ pub struct PluginHooks {
     /// The hooks in its files that Leeway doesn't run, for `leeway hooks list`.
     pub skipped: Vec<HookListing>,
     pub vars: Vars,
+    /// Its hooks running in the background, and what finished ones said.
+    pub running: Arc<Mutex<Running>>,
+}
+
+/// Hooks running in the background (`async`, `asyncRewake`), by session.
+#[derive(Default)]
+pub struct Running {
+    /// Each one still running: its session, and the flag that stops it.
+    now: Vec<(String, Arc<AtomicBool>)>,
+    /// What each finished one said, for its session's next model call.
+    done: Vec<(String, HookResponse)>,
 }
 
 /// Leeway's approval mode as Claude Code's `permission_mode` names it. With no approval gate every call runs.
@@ -168,25 +258,191 @@ pub struct ToolPart<'a> {
 /// Whether `matcher` picks `name`. Empty or `*` picks everything; a list of plain names (`Edit|Write`, `a, b`)
 /// picks those exactly; anything else is a regular expression that may match anywhere in the name.
 pub fn matches(matcher: Option<&str>, name: &str) -> bool {
+    matches_on("", matcher, name)
+}
+
+/// [`matches`] for `event`: on `FileChanged` and `StopFailure` a plain list takes only letters, digits, `_` and `|`,
+/// so a `-`, `,` or space there makes it a regular expression.
+pub fn matches_on(event: &str, matcher: Option<&str>, name: &str) -> bool {
     let m = matcher.unwrap_or("").trim();
     if m.is_empty() || m == "*" {
         return true;
     }
-    if m.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '|' || c == ',' || c.is_whitespace()) {
-        return m.split(['|', ',']).map(str::trim).any(|n| n == name);
+    let narrow = matches!(event, "FileChanged" | "StopFailure");
+    let plain = |c: char| c.is_alphanumeric() || c == '_' || c == '|' || (!narrow && (c == '-' || c == ',' || c.is_whitespace()));
+    if m.chars().all(plain) {
+        let seps: &[char] = if narrow { &['|'] } else { &['|', ','] };
+        return m.split(seps).map(str::trim).any(|n| n == name);
     }
     Regex::new(m).map(|r| r.is_match(name)).unwrap_or(false)
 }
 
-/// The name a Claude Code hook knows a Leeway tool by.
+/// MCP servers that came with a plugin: the server's name in tool names, and the plugin's name.
+static PLUGIN_SERVERS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Note that the MCP server `server` came with the plugin `plugin`, so hooks know its tools as Claude Code names a
+/// plugin's MCP tools: `mcp__plugin_PLUGIN_SERVER__TOOL`.
+pub fn plugin_server(server: &str, plugin: &str) {
+    let server = clean_name(server);
+    let mut all = PLUGIN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(s, _)| *s != server);
+    all.push((server, plugin.to_string()));
+}
+
+/// A name as it appears in a tool's name (see `leeway_mcp::tool::tool_name`).
+fn clean_name(s: &str) -> String {
+    s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+}
+
+/// The name a Claude Code hook knows a Leeway tool by: `Bash` for `bash`, `mcp__SERVER__TOOL` for an MCP tool, and
+/// `mcp__plugin_PLUGIN_SERVER__TOOL` for a tool of a plugin's MCP server.
 pub fn their_tool_name(tool: &str) -> String {
     if tool == "bash" {
         return "Bash".into();
     }
     if tool.contains("__") && !tool.starts_with("mcp__") {
+        let server = tool.split("__").next().unwrap_or("");
+        let plugins = PLUGIN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, plugin)) = plugins.iter().find(|(s, _)| s == server) {
+            return format!("mcp__plugin_{}_{tool}", clean_name(plugin));
+        }
         return format!("mcp__{tool}");
     }
     tool.to_string()
+}
+
+/// The name a model-switch matcher is tried on: a Claude model's own name, without a provider's prefix, a date or
+/// version suffix, or `[1m]`. None for any other model, whose switch runs every hook whatever its matcher.
+pub fn canonical_model(model: &str) -> Option<String> {
+    let mut m = model.trim().trim_end_matches("[1m]").to_ascii_lowercase();
+    let at = m.find("claude-")?;
+    m = m[at..].to_string();
+    for cut in ["@", ":"] {
+        if let Some(i) = m.find(cut) {
+            m.truncate(i);
+        }
+    }
+    let re = Regex::new(r"(-v\d+)$").expect("pattern");
+    m = re.replace(&m, "").into_owned();
+    let date = Regex::new(r"-\d{8}$").expect("pattern");
+    m = date.replace(&m, "").into_owned();
+    Some(m)
+}
+
+/// Whether a tool call fits a hook's `if` rule, as Claude Code reads permission rules: `Tool` or `Tool(pattern)`.
+/// For `Bash` the pattern is tried on each command of the line (`a && b`, `$(...)`, backquotes), after leading
+/// `NAME=value`s; a pattern that names more than the program fits anything with `$(...)`, backquotes or `$NAME`, and
+/// a line that can't be split always fits. For a file path the pattern is a glob from the working folder (`src/**`).
+pub fn fits_if(rule: &str, tool: &str, input: &Value, cwd: &Path) -> bool {
+    let rule = rule.trim();
+    let (name, pattern) = match rule.find('(') {
+        Some(i) if rule.ends_with(')') => (rule[..i].trim(), Some(&rule[i + 1..rule.len() - 1])),
+        _ => (rule, None),
+    };
+    if name != tool {
+        return false;
+    }
+    let Some(pattern) = pattern.map(str::trim).filter(|p| !p.is_empty() && *p != "*") else {
+        return true;
+    };
+    if tool == "Bash" {
+        let Some(command) = input.get("command").and_then(Value::as_str) else {
+            return true;
+        };
+        return fits_bash(pattern, command);
+    }
+    let path = ["file_path", "path", "notebook_path"].iter().find_map(|k| input.get(*k).and_then(Value::as_str));
+    match path {
+        Some(p) => fits_path(pattern, p, cwd),
+        None => true,
+    }
+}
+
+/// `pattern` (`git *`, `npm run test:*`) against a bash line.
+fn fits_bash(pattern: &str, command: &str) -> bool {
+    let Some(commands) = leeway_core::shell_check::commands(command) else {
+        return true;
+    };
+    let pattern = match pattern.strip_suffix(":*") {
+        Some(p) => format!("{p}*"),
+        None => pattern.to_string(),
+    };
+    let more_than_program = pattern.trim_end_matches('*').trim().contains(' ');
+    if more_than_program && (command.contains("$(") || command.contains('`') || has_variable(command)) {
+        return true;
+    }
+    // `git *` also fits a bare `git`.
+    let re = match pattern.strip_suffix(" *") {
+        Some(program) => {
+            let head = glob_regex(program, false);
+            let head = head.as_str().trim_end_matches('$');
+            Regex::new(&format!("{head}(?: .*)?$")).unwrap_or(head_never())
+        }
+        None => glob_regex(&pattern, false),
+    };
+    commands.iter().any(|words| {
+        let words: Vec<&String> = words.iter().skip_while(|w| is_assignment(w)).collect();
+        if words.is_empty() {
+            return false;
+        }
+        let line = words.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(" ");
+        re.is_match(&line)
+    })
+}
+
+fn head_never() -> Regex {
+    Regex::new("^$").expect("pattern")
+}
+
+fn is_assignment(word: &str) -> bool {
+    match word.split_once('=') {
+        Some((name, _)) => !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit()),
+        None => false,
+    }
+}
+
+fn has_variable(command: &str) -> bool {
+    let b = command.as_bytes();
+    b.windows(2).any(|w| w[0] == b'$' && (w[1].is_ascii_alphabetic() || w[1] == b'_' || w[1] == b'{'))
+}
+
+/// A file path against a glob from the working folder: `src/**` is `src` in `cwd` and everything under it, and
+/// `**/src/**` a `src` at any depth.
+fn fits_path(pattern: &str, path: &str, cwd: &Path) -> bool {
+    let p = Path::new(path);
+    let rel = p.strip_prefix(cwd).unwrap_or(p).to_string_lossy().replace('\\', "/");
+    let rel = rel.trim_start_matches("./");
+    let pattern = pattern.trim_start_matches("./");
+    let re = glob_regex(pattern, true);
+    re.is_match(rel) || pattern.strip_suffix("/**").is_some_and(|dir| glob_regex(dir, true).is_match(rel))
+}
+
+/// A glob as a whole-string regular expression. In a path `*` stays within a folder and `**` crosses folders; in a
+/// command `*` matches anything.
+fn glob_regex(glob: &str, path: bool) -> Regex {
+    let mut re = String::from("^");
+    let chars: Vec<char> = glob.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '*' if path && chars.get(i + 1) == Some(&'*') => {
+                i += 1;
+                if chars.get(i + 1) == Some(&'/') {
+                    i += 1;
+                    re.push_str("(?:.*/)?");
+                } else {
+                    re.push_str(".*");
+                }
+            }
+            '*' if path => re.push_str("[^/]*"),
+            '*' => re.push_str(".*"),
+            '?' => re.push_str(if path { "[^/]" } else { "." }),
+            c => re.push_str(&regex::escape(&c.to_string())),
+        }
+        i += 1;
+    }
+    re.push('$');
+    Regex::new(&re).unwrap_or_else(|_| head_never())
 }
 
 /// What [`hook_rules`] found: the hooks Leeway runs, the ones it doesn't (each with why, for `leeway hooks list`),
@@ -228,10 +484,22 @@ pub fn read_rules(v: &Value) -> Rules {
             {
                 let ty = h.get("type").and_then(Value::as_str).unwrap_or("command");
                 let shown = h.get("command").and_then(Value::as_str).unwrap_or(ty);
+                let if_rule = h.get("if").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
+                let shell = match h.get("shell").and_then(Value::as_str) {
+                    None => Ok(None),
+                    Some("bash") => Ok(Some(Shell::Bash)),
+                    Some("powershell") => Ok(Some(Shell::PowerShell)),
+                    Some(other) => Err(other.to_string()),
+                };
+                let timeout_s = h.get("timeout").and_then(Value::as_f64).filter(|t| *t > 0.0).map(|t| t.min(86_400.0));
                 let why = if !supported {
                     Some(not_run_reason(event))
                 } else if ty != "command" {
                     Some(format!("hooks of type {ty} are not run, only command hooks"))
+                } else if if_rule.is_some() && !IF_EVENTS.contains(&event.as_str()) {
+                    Some(format!("a hook with \"if\" runs only on {}", IF_EVENTS.join(", ")))
+                } else if let Err(other) = &shell {
+                    Some(format!("shell \"{other}\" is not \"bash\" or \"powershell\""))
                 } else {
                     None
                 };
@@ -242,7 +510,7 @@ pub fn read_rules(v: &Value) -> Rules {
                         matcher: matcher.clone(),
                         command: shown.to_string(),
                         source: String::new(),
-                        timeout_s: h.get("timeout").and_then(Value::as_f64).unwrap_or(60.0),
+                        timeout_s: timeout_s.unwrap_or_else(|| default_timeout(event)),
                         not_run: Some(why),
                     });
                     continue;
@@ -262,14 +530,12 @@ pub fn read_rules(v: &Value) -> Rules {
                         .map(str::to_string)
                         .collect()
                 });
-                let timeout_s = h
-                    .get("timeout")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(60.0)
-                    .clamp(1.0, 600.0);
-                if h.get("async").and_then(Value::as_bool) == Some(true) {
-                    notes.push(format!("{event} hook ({command}) asks to run in the background; Leeway waits for it"));
-                }
+                let on = |k: &str| h.get(k).and_then(Value::as_bool) == Some(true);
+                let background = match (on("asyncRewake"), on("async")) {
+                    (true, _) => Background::Rewake,
+                    (false, true) => Background::Async,
+                    _ => Background::No,
+                };
                 rules.push(HookRule {
                     event: event.clone(),
                     matcher: matcher.clone(),
@@ -282,6 +548,10 @@ pub fn read_rules(v: &Value) -> Rules {
                             .map(str::to_string),
                         timeout_s,
                         on_failure_block: h.get("onFailure").and_then(Value::as_str) == Some("block"),
+                        if_rule,
+                        status_message: h.get("statusMessage").and_then(Value::as_str).map(str::to_string).filter(|m| !m.trim().is_empty()),
+                        shell: shell.unwrap_or(None),
+                        background,
                     },
                 });
             }
@@ -315,7 +585,7 @@ pub fn config_hooks(raw: Option<&Value>) -> Option<PluginHooks> {
         version: None,
         rules: r.rules,
         skipped: r.skipped,
-        vars: Vars::default(),
+        ..PluginHooks::default()
     })
 }
 
@@ -325,11 +595,15 @@ pub const CONFIG_LABEL: &str = "config.json Claude Code hooks";
 /// What one hook command printed and how it ended.
 #[derive(Clone, Debug, Default)]
 pub struct Ran {
-    /// None when it didn't start or timed out.
+    /// None when it didn't start, timed out or was stopped.
     pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
     pub timed_out: bool,
+    /// It ran in the background and was stopped when the session ended.
+    pub cancelled: bool,
+    /// How long it was allowed, in seconds; 0 for no limit.
+    pub limit_s: f64,
     /// Why it couldn't start.
     pub start_error: Option<String>,
     pub took: Duration,
@@ -472,6 +746,7 @@ pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
         decision: Value::Null,
         stderr: first(&ran.stderr, 500),
         stdout: ran.stdout.clone(),
+        background: false,
     };
     let label = run.label();
     let cmd = run.command.clone();
@@ -514,7 +789,7 @@ pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
         return r;
     }
     if ran.timed_out {
-        fail(&mut r, &mut run, format!("timed out after {}s", h.timeout_s), true);
+        fail(&mut r, &mut run, format!("timed out after {}s", ran.limit_s), true);
         r.runs.push(run);
         return r;
     }
@@ -724,11 +999,17 @@ fn short_value(v: &Value) -> Value {
 
 impl PluginHooks {
     fn rules_for<'a>(&'a self, event: &'a str, subject: &'a str) -> impl Iterator<Item = &'a HookRule> + 'a {
-        // Claude Code ignores matchers on these events.
-        let any = matches!(event, "UserPromptSubmit" | "Stop");
+        // Claude Code ignores matchers on these events, and runs every model-switch hook when the model isn't one
+        // whose name it knows.
+        let any = matches!(event, "UserPromptSubmit" | "Stop")
+            || (matches!(event, "PreModelSwitch" | "PostModelSwitch") && canonical_model(subject).is_none());
+        let subject = match event {
+            "PreModelSwitch" | "PostModelSwitch" => canonical_model(subject).unwrap_or_default(),
+            _ => subject.to_string(),
+        };
         self.rules
             .iter()
-            .filter(move |r| r.event == event && (any || matches(r.matcher.as_deref(), subject)))
+            .filter(move |r| r.event == event && (any || matches_on(event, r.matcher.as_deref(), &subject)))
     }
 
     /// Where these hooks are set, as logs show it: `config.json`, or `plugin@version`.
@@ -763,6 +1044,13 @@ impl PluginHooks {
             (Value::Null, Value::Null, Value::Null);
         let (mut tool_response, mut error, mut duration_ms) =
             (Value::Null, Value::Null, Value::Null);
+        // The effort level, on the events of a turn's work, as Claude Code sends it.
+        let effort = match (&info.effort, event) {
+            (Some(level), "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "PermissionRequest" | "PermissionDenied" | "Stop" | "SubagentStop") => {
+                json!({"level": level})
+            }
+            _ => Value::Null,
+        };
         if let Some(t) = tool {
             tool_name = json!(their_tool_name(t.event.tool));
             tool_input = t.event.args.clone();
@@ -798,12 +1086,15 @@ impl PluginHooks {
             "tool_call_seq": info.tool_call_seq,
             "agent_id": info.agent_id,
             "agent_type": info.agent_type,
+            "effort": effort,
             "leeway_version": leeway_core::hooks::leeway_version(),
             "plugin_version": self.version,
         })
     }
 
-    /// Run every matching hook for `event` and merge what they say.
+    /// Run every matching hook for `event` at once and merge what they say, in the order they are set. A handler set
+    /// more than once runs once; one with `if` runs only when the tool call fits it; `async` and `asyncRewake`
+    /// handlers start in the background and the moment goes on without them (see [`PluginHooks::background`]).
     pub fn fire(&self, event: &str, subject: &str, payload: &Value, cwd: &Path, info: &HookInfo) -> HookResponse {
         let (source, ask) = (self.source(), self.ask_label());
         let dir = info.session_dir.as_deref();
@@ -815,9 +1106,49 @@ impl PluginHooks {
                 env.push(("CLAUDE_ENV_FILE".into(), leeway_core::hooks::env_file(d).display().to_string()));
             }
         }
-        let mut out = HookResponse::default();
+        if let Some(e) = &info.effort {
+            env.push(("CLAUDE_EFFORT".into(), e.clone()));
+        }
+        let tool = payload.get("tool_name").and_then(Value::as_str).unwrap_or("");
+        let input = payload.get("tool_input").unwrap_or(&Value::Null);
+        let mut chosen: Vec<&HookRule> = vec![];
         for r in self.rules_for(event, subject) {
-            let ran = exec(&r.handler, payload, cwd, &self.vars, &env);
+            if let Some(rule) = &r.handler.if_rule {
+                if !IF_EVENTS.contains(&event) || !fits_if(rule, tool, input, cwd) {
+                    continue;
+                }
+            }
+            if chosen.iter().any(|c| c.handler.same_as(&r.handler)) {
+                continue;
+            }
+            chosen.push(r);
+        }
+        let limit = |h: &Handler| self.limit(event, h);
+        // Claude Code waits for every hook on `Interrupt`.
+        let waits = |r: &&&HookRule| r.handler.background == Background::No || event == "Interrupt";
+        for r in chosen.iter().filter(|r| !waits(r)) {
+            self.start_background(r, &m, payload, cwd, &env, limit(&r.handler));
+        }
+        let now: Vec<&HookRule> = chosen.iter().filter(waits).copied().collect();
+        if let Some(status) = &info.status {
+            for r in &now {
+                if let Some(text) = &r.handler.status_message {
+                    status.show(Some(text));
+                }
+            }
+        }
+        let rans: Vec<Ran> = std::thread::scope(|s| {
+            let started: Vec<_> = now
+                .iter()
+                .map(|r| {
+                    let (env, limit) = (&env, limit(&r.handler));
+                    s.spawn(move || run_command(&r.handler, payload, cwd, &self.vars, env, Some(limit), None))
+                })
+                .collect();
+            started.into_iter().map(|t| t.join().unwrap_or_default()).collect()
+        });
+        let mut out = HookResponse::default();
+        for (r, ran) in now.iter().zip(rans) {
             let mut resp = respond(&m, &r.handler, &ran);
             for run in &mut resp.runs {
                 run.matcher = r.matcher.clone();
@@ -826,6 +1157,126 @@ impl PluginHooks {
         }
         out
     }
+
+    /// How long `h` may run for `event`. `SessionEnd` hooks share a budget that only config.json's hooks raise.
+    pub fn limit(&self, event: &str, h: &Handler) -> f64 {
+        if event != "SessionEnd" {
+            return h.timeout_for(event);
+        }
+        let settings_max = (self.label == CONFIG_LABEL)
+            .then(|| self.rules.iter().filter(|r| r.event == "SessionEnd").filter_map(|r| r.handler.timeout_s).reduce(f64::max))
+            .flatten();
+        session_end_limit(h.timeout_s, settings_max, session_end_env())
+    }
+
+    /// Start `r` in the background: what it says is kept for its session's next model call.
+    fn start_background(&self, r: &HookRule, m: &Moment<'_>, payload: &Value, cwd: &Path, env: &[(String, String)], limit: f64) {
+        let session = payload.get("session_id").and_then(Value::as_str).unwrap_or("").to_string();
+        let stop = Arc::new(AtomicBool::new(false));
+        self.running.lock().unwrap_or_else(|e| e.into_inner()).now.push((session.clone(), stop.clone()));
+        let (r, payload, cwd, env, vars, running) =
+            (r.clone(), payload.clone(), cwd.to_path_buf(), env.to_vec(), self.vars.clone(), self.running.clone());
+        let (event, subject, source, ask, dir) =
+            (m.event.to_string(), m.subject.map(str::to_string), m.source.to_string(), m.ask_label.to_string(), m.dir.map(Path::to_path_buf));
+        // `async` runs to the end; `asyncRewake` keeps its `timeout`.
+        let limit = (r.handler.background == Background::Rewake).then_some(limit);
+        std::thread::spawn(move || {
+            let ran = run_command(&r.handler, &payload, &cwd, &vars, &env, limit, Some(&stop));
+            let m = Moment { event: &event, subject: subject.as_deref(), source: &source, ask_label: &ask, dir: dir.as_deref() };
+            let mut said = respond_background(&m, &r.handler, &ran);
+            for run in &mut said.runs {
+                run.matcher = r.matcher.clone();
+            }
+            let mut all = running.lock().unwrap_or_else(|e| e.into_inner());
+            all.now.retain(|(_, f)| !Arc::ptr_eq(f, &stop));
+            all.done.push((session, said));
+        });
+    }
+
+    /// What hooks that ran in the background for `session` said since this was last asked.
+    pub fn finished(&self, session: &str) -> HookResponse {
+        let mut all = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out = HookResponse::default();
+        let mut kept = vec![];
+        for (s, r) in std::mem::take(&mut all.done) {
+            if s == session {
+                out.merge(r);
+            } else {
+                kept.push((s, r));
+            }
+        }
+        all.done = kept;
+        out
+    }
+
+    /// Stop the hooks still running in the background for `session`, and wait a moment for them to end. Returns
+    /// their runs, and those of any that finished since the last model call.
+    pub fn stop_background(&self, session: &str) -> Vec<HandlerRun> {
+        let stopping: Vec<Arc<AtomicBool>> = {
+            let all = self.running.lock().unwrap_or_else(|e| e.into_inner());
+            all.now.iter().filter(|(s, _)| s == session).map(|(_, f)| f.clone()).collect()
+        };
+        for f in &stopping {
+            f.store(true, Ordering::SeqCst);
+        }
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until {
+            let left = self.running.lock().unwrap_or_else(|e| e.into_inner()).now.iter().any(|(_, f)| stopping.iter().any(|s| Arc::ptr_eq(s, f)));
+            if !left {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.finished(session).runs
+    }
+}
+
+/// What a hook that ran in the background said: its run, and for the model's next call the `additionalContext` and
+/// `systemMessage` of its JSON (alone on stdout, or on a line of its own). Its decisions have no effect. An
+/// `asyncRewake` hook that exits 2 also tells the model its stderr, or its stdout when stderr is empty.
+pub fn respond_background(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
+    let json = json_line(&ran.stdout);
+    let r = respond(m, h, &Ran { stdout: json.clone().unwrap_or_default(), ..ran.clone() });
+    let mut out = HookResponse::default();
+    for mut run in r.runs {
+        run.background = true;
+        run.stdout = ran.stdout.clone();
+        if ran.cancelled {
+            run.outcome = RunResult::Cancelled;
+        } else if run.outcome == RunResult::Blocked {
+            run.outcome = RunResult::Ok;
+        }
+        out.runs.push(run);
+    }
+    if ran.cancelled || ran.timed_out {
+        return out;
+    }
+    if json.is_some() {
+        for c in r.additional_context {
+            out.additional_context.push(format!("{} hook additional context:\n{c}", m.event));
+        }
+        for s in r.system_message {
+            out.additional_context.push(format!("{} hook message:\n{s}", m.event));
+        }
+    }
+    if h.background == Background::Rewake && ran.code == Some(2) {
+        let text = if ran.stderr.trim().is_empty() { ran.stdout.trim() } else { ran.stderr.trim() };
+        out.additional_context.push(format!("{} hook [{}] running in the background exited with code 2:\n{}", m.event, short_command(&h.shown()), capped(text, m.dir)));
+    }
+    out
+}
+
+/// A background hook's JSON answer: all of stdout when that is one object, else the last line that is one.
+fn json_line(stdout: &str) -> Option<String> {
+    if let Stdout::Json(_) = read_stdout(stdout) {
+        return Some(stdout.trim().to_string());
+    }
+    stdout
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| l.starts_with('{') && matches!(serde_json::from_str::<Value>(l), Ok(Value::Object(_))))
+        .map(str::to_string)
 }
 
 impl Hook for PluginHooks {
@@ -853,7 +1304,7 @@ impl Hook for PluginHooks {
             matcher: r.matcher.clone(),
             command: r.handler.shown(),
             source: source.clone(),
-            timeout_s: r.handler.timeout_s,
+            timeout_s: self.limit(&r.event, &r.handler),
             not_run: None,
         });
         let skipped = self.skipped.iter().map(|l| HookListing { source: source.clone(), ..l.clone() });
@@ -928,7 +1379,18 @@ impl Hook for PluginHooks {
     fn session_end(&self, ev: &SessionEvent<'_>, reason: &str) -> HookResponse {
         let mut p = self.payload("SessionEnd", ev.session, ev.cwd, ev.info, None);
         p["reason"] = json!(reason);
-        self.fire("SessionEnd", reason, &p, ev.cwd, ev.info)
+        let mut r = self.fire("SessionEnd", reason, &p, ev.cwd, ev.info);
+        // What runs in the background ends with the session.
+        r.runs.extend(self.stop_background(ev.session));
+        r
+    }
+
+    fn background(&self, session: &str) -> HookResponse {
+        self.finished(session)
+    }
+
+    fn running_in_background(&self, session: &str) -> bool {
+        self.running.lock().unwrap_or_else(|e| e.into_inner()).now.iter().any(|(s, _)| s == session)
     }
 
     fn moment(&self, ev: &SessionEvent<'_>, event: &str, subject: &str, fields: &Value) -> HookResponse {
@@ -950,36 +1412,23 @@ impl Hook for PluginHooks {
     }
 }
 
-/// Run one hook command with `payload` on stdin, and `env` added to its environment.
-pub fn exec(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(String, String)]) -> Ran {
+/// Run one hook command with `payload` on stdin, and `env` added to its environment, for at most `limit` seconds
+/// (the handler's `timeout`, or 600, when `None`).
+pub fn exec(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(String, String)], limit: Option<f64>) -> Ran {
+    let limit = limit.or(h.timeout_s).unwrap_or(600.0);
+    run_command(h, payload, cwd, vars, env, Some(limit), None)
+}
+
+/// [`exec`] with no limit when `limit` is `None`, stopped when `stop` is set.
+fn run_command(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(String, String)], limit: Option<f64>, stop: Option<&AtomicBool>) -> Ran {
     let t0 = Instant::now();
-    let failed = |e: String| Ran { start_error: Some(e), took: t0.elapsed(), ..Ran::default() };
+    let limit_s = limit.unwrap_or(0.0);
+    let failed = |e: String| Ran { start_error: Some(e), took: t0.elapsed(), limit_s, ..Ran::default() };
     let mut vars = vars.clone();
     if vars.project.is_none() {
         vars.project = Some(cwd.to_path_buf());
     }
-    let mut cmd = match (&h.args, &h.command_windows) {
-        (Some(args), _) => {
-            let mut c = Command::new(vars.expand(&h.command));
-            c.args(args.iter().map(|a| vars.expand(a)));
-            c
-        }
-        (None, Some(win)) if cfg!(windows) => {
-            let mut c = Command::new("cmd");
-            c.arg("/C").arg(vars.expand(win));
-            c
-        }
-        (None, _) if cfg!(windows) => {
-            let mut c = Command::new("cmd");
-            c.arg("/C").arg(vars.expand(&h.command));
-            c
-        }
-        (None, _) => {
-            let mut c = Command::new("sh");
-            c.arg("-c").arg(vars.expand(&h.command));
-            c
-        }
-    };
+    let mut cmd = command(h, &vars);
     for (k, v) in vars.env().into_iter().chain(env.iter().cloned()) {
         cmd.env(k, v);
     }
@@ -998,7 +1447,7 @@ pub fn exec(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(Strin
         Ok(c) => c,
         Err(e) => return failed(format!("could not start: {e}")),
     };
-    let deadline = t0 + Duration::from_secs_f64(h.timeout_s);
+    let deadline = limit.map(|l| t0 + Duration::from_secs_f64(l));
     let read = |f: &mut std::fs::File| {
         let mut s = String::new();
         let _ = f.rewind();
@@ -1008,22 +1457,86 @@ pub fn exec(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(Strin
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
-            Ok(None) if Instant::now() >= deadline => {
+            Ok(None) if deadline.is_some_and(|d| Instant::now() >= d) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Ran { timed_out: true, stderr: read(&mut err), took: t0.elapsed(), ..Ran::default() };
+                return Ran { timed_out: true, stderr: read(&mut err), took: t0.elapsed(), limit_s, ..Ran::default() };
+            }
+            Ok(None) if stop.is_some_and(|s| s.load(Ordering::SeqCst)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ran { cancelled: true, stdout: read(&mut out), stderr: read(&mut err), took: t0.elapsed(), limit_s, ..Ran::default() };
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             Err(e) => return failed(e.to_string()),
         }
     };
-    Ran { code: Some(status.code().unwrap_or(-1)), stdout: read(&mut out), stderr: read(&mut err), took: t0.elapsed(), ..Ran::default() }
+    Ran { code: Some(status.code().unwrap_or(-1)), stdout: read(&mut out), stderr: read(&mut err), took: t0.elapsed(), limit_s, ..Ran::default() }
+}
+
+/// The process a hook runs as: its program with `args` and no shell; otherwise its command in the shell it names, or
+/// by default `sh` (on Windows Git Bash, or PowerShell when that isn't there, or `cmd` for a Codex
+/// `commandWindows`).
+fn command(h: &Handler, vars: &Vars) -> Command {
+    if let Some(args) = &h.args {
+        let mut c = Command::new(vars.expand(&h.command));
+        c.args(args.iter().map(|a| vars.expand(a)));
+        return c;
+    }
+    let powershell = |line: String| {
+        let mut c = Command::new(if cfg!(windows) { "powershell" } else { "pwsh" });
+        c.args(["-NoProfile", "-NonInteractive", "-Command"]).arg(line);
+        c
+    };
+    match (h.shell, &h.command_windows) {
+        (Some(Shell::PowerShell), _) => powershell(vars.expand(&h.command)),
+        (None, Some(win)) if cfg!(windows) => {
+            let mut c = Command::new("cmd");
+            c.arg("/C").arg(vars.expand(win));
+            c
+        }
+        (shell, _) if cfg!(windows) => match git_bash() {
+            Some(bash) => {
+                let mut c = Command::new(bash);
+                c.arg("-c").arg(vars.expand(&h.command));
+                c
+            }
+            None if shell == Some(Shell::Bash) => {
+                let mut c = Command::new("bash.exe");
+                c.arg("-c").arg(vars.expand(&h.command));
+                c
+            }
+            None => powershell(vars.expand(&h.command)),
+        },
+        _ => {
+            let mut c = Command::new("sh");
+            c.arg("-c").arg(vars.expand(&h.command));
+            c
+        }
+    }
+}
+
+/// Git Bash on Windows: `CLAUDE_CODE_GIT_BASH_PATH`, or the `bash.exe` beside the `git` on PATH, or the usual install.
+fn git_bash() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH").map(PathBuf::from).filter(|p| p.is_file()) {
+        return Some(p);
+    }
+    let from_git = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path).find_map(|d| {
+            let git = d.join("git.exe");
+            git.is_file().then(|| d.parent().map(|root| root.join("bin").join("bash.exe"))).flatten().filter(|b| b.is_file())
+        })
+    });
+    from_git.or_else(|| {
+        let p = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into())).join("Git").join("bin").join("bash.exe");
+        p.is_file().then_some(p)
+    })
 }
 
 /// Read a hook's exit code and output as Claude Code does, for an event with no session behind it (tests, `leeway
 /// hooks test`).
 pub fn verdict(event: &str, code: i32, stdout: &str, stderr: &str) -> HookResponse {
-    let h = Handler { command: "hook".into(), args: None, command_windows: None, timeout_s: 60.0, on_failure_block: false };
+    let h = Handler { command: "hook".into(), ..Handler::default() };
     let m = Moment { event, subject: None, source: "test", ask_label: "[settings]", dir: None };
     respond(&m, &h, &Ran { code: Some(code), stdout: stdout.into(), stderr: stderr.into(), ..Ran::default() })
 }
@@ -1107,7 +1620,7 @@ mod tests {
 
     #[test]
     fn on_failure_block_blocks() {
-        let h = Handler { command: "missing".into(), args: None, command_windows: None, timeout_s: 60.0, on_failure_block: true };
+        let h = Handler { command: "missing".into(), args: None, command_windows: None, timeout_s: Some(60.0), on_failure_block: true, ..Handler::default() };
         let m = Moment { event: "PreToolUse", subject: Some("Bash"), source: "config.json", ask_label: "[settings]", dir: None };
         let r = respond(&m, &h, &Ran { code: Some(127), stderr: "not found".into(), ..Ran::default() });
         assert!(r.block.unwrap().contains("blocking because onFailure is \"block\""));
@@ -1145,10 +1658,11 @@ mod tests {
             rules: vec![HookRule {
                 event: "PreToolUse".into(),
                 matcher: Some("Bash".into()),
-                handler: Handler { command: "${CLAUDE_PLUGIN_ROOT}/check.sh".into(), args: None, command_windows: None, timeout_s: 10.0, on_failure_block: false },
+                handler: Handler { command: "${CLAUDE_PLUGIN_ROOT}/check.sh".into(), args: None, command_windows: None, timeout_s: Some(10.0), on_failure_block: false, ..Handler::default() },
             }],
             skipped: vec![],
             vars: Vars { root: tmp.path().into(), data: data.clone(), project: None },
+            ..PluginHooks::default()
         };
         let args = json!({"command": "rm -rf /"});
         let ev = ToolEvent {
@@ -1226,6 +1740,8 @@ mod tests {
             session_dir: None,
             agent_id: None,
             agent_type: None,
+            effort: None,
+            status: None,
         }
     }
 
@@ -1240,6 +1756,7 @@ mod tests {
                 data: std::env::temp_dir(),
                 project: None,
             },
+            ..PluginHooks::default()
         }
     }
 
@@ -1445,8 +1962,9 @@ mod tests {
                 command: cmd.into(),
                 args: None,
                 command_windows: None,
-                timeout_s: 10.0,
+                timeout_s: Some(10.0),
                 on_failure_block: false,
+                ..Handler::default()
             },
         };
         let h = PluginHooks {
@@ -1464,6 +1982,7 @@ mod tests {
                 data: tmp.path().into(),
                 project: None,
             },
+            ..PluginHooks::default()
         };
         assert!(h.handles("on_user_prompt") && h.handles("on_session_end"));
         let ev = SessionEvent {

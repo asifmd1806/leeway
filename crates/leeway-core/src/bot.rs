@@ -160,7 +160,7 @@ pub struct Persona {
     pub purpose: String,
     /// The other bots, as (name, purpose).
     pub others: Vec<(String, String)>,
-    /// Those of `others` on another computer, by name: they can't be sent work from here.
+    /// Those of `others` on another computer, by name: work for them goes through the app (see [`crate::bot_mail`]).
     pub elsewhere: Vec<String>,
     /// The primary bot: the person brings it anything (see [`Bot::primary`]).
     pub primary: bool,
@@ -230,8 +230,8 @@ pub fn prompt_block(b: &Persona, thread: bool) -> String {
     if !b.others.is_empty() {
         s.push_str(&format!(
             "\nThe other bots, each with its own memory. To have one of them do something, send it the request with \
-             {MESSAGE_BOT}: it does the work as itself and its answer comes back here as a report. A bot on another \
-             computer can't be sent work from here; suggest the person ask it.\n"
+             {MESSAGE_BOT}: it does the work as itself and its answer comes back here as a report. Work for a bot on \
+             another computer goes there through the app on the person's computer, so its answer can take longer.\n"
         ));
         for (name, purpose) in &b.others {
             let away = if b.elsewhere.contains(name) { " (on another computer)" } else { "" };

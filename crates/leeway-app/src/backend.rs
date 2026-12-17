@@ -906,6 +906,11 @@ impl Backend {
                     }
                     return;
                 }
+                // A bot on the host wrote to its outbox: the post office takes it (see crate::bot_post).
+                if kind == "bot_mail" {
+                    crate::bot_post::poke();
+                    return;
+                }
                 if kind == "terminal_output" || kind == "terminal_exit" {
                     if let Some(ev) = terms.localize(key, ev) {
                         sink(ev);
@@ -916,6 +921,15 @@ impl Backend {
                     on_host.localize(key, &mut ev);
                     sink(ev);
                 }
+            });
+        }
+        // A letter for a bot on another computer was written: the app's post office takes it now; on a host, the
+        // app hears of it (see crate::bot_post).
+        {
+            let sink = backend.sink.clone();
+            leeway_core::bot_mail::on_posted(move || match crate::bot_post::running() {
+                Some(_) => crate::bot_post::poke(),
+                None => sink(json!({"kind": "bot_mail"})),
             });
         }
         let _ = backend.archive_inactive(settings.session.archive_after_days);
@@ -4741,6 +4755,26 @@ impl Backend {
             "waiting_on_you" => out(self.waiting_on_you()?),
             "notifications" => out(self.notifications()?),
             "notifications_take" => out(self.notifications_take()?),
+            // Work between bots on different computers, which the app carries (see crate::bot_post).
+            "bot_mail_take" => out(leeway_core::bot_mail::take()),
+            "bot_mail_request" => {
+                #[derive(Deserialize)]
+                struct A {
+                    request: leeway_core::bot_mail::Request,
+                    route: leeway_core::bot_mail::Route,
+                }
+                let a: A = arg(&args)?;
+                out(crate::bot_messages::take_request(&self.registry, &*self.thread_host(), &a.request, a.route)?)
+            }
+            "bot_mail_deliver" => {
+                #[derive(Deserialize)]
+                struct A {
+                    session: String,
+                    delivery: leeway_core::thread::Delivery,
+                }
+                let a: A = arg(&args)?;
+                out(crate::bot_messages::deliver_report(&*self.thread_host(), &a.session, &a.delivery)?)
+            }
             "notifications_read" => {
                 #[derive(Deserialize)]
                 struct Ids {
@@ -5244,6 +5278,8 @@ impl Backend {
 
     pub fn start_scheduler(&self, kind: &str) {
         self.scheduler_as(kind).start();
+        // This program is the app: it carries work between bots on different computers.
+        crate::bot_post::start(self.hosts.clone(), self.on_host.clone(), self.registry.clone(), self.pool.thread_host());
     }
 
     /// This program's scheduler, made as `kind` the first time; it reaches SSH hosts through the app's connections.

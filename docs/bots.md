@@ -74,8 +74,26 @@ other bot's chat gets a note of it with its next turn. A follow-up to the same w
 asking bot's chat the request shows as one row, **Asked** and the bot, with **Open**; the thread also shows in the
 other bot's **Tasks** list.
 
-A bot sends work only to bots on the same computer. Bots on another computer are listed as such, and the bot
-suggests you ask them.
+### Bots on different computers
+
+Bots on this computer and bots on your SSH hosts send each other work the same way, in every direction: from here to
+a host, from a host to here, and from one host to another. Leeway on this computer carries it: the request becomes a
+thread of the other bot's chat on its own computer, and the report comes back to the asking bot's chat on its
+computer. A follow-up to the same work goes to the same thread there. The asking bot's list marks the bots on another
+computer, so it knows their answers can take a little longer.
+
+- **A host that isn't connected:** a bot on this computer that asks a bot on that host hears at once that nothing was
+  sent, and tells you. A bot on a host writes its request down on the host; it goes out when Leeway on this computer
+  connects to that host. If the bot it names doesn't exist or its chat hasn't started, the asking bot gets a report
+  saying so.
+- **Answers for a host that isn't connected:** a report for a bot on such a host is kept on this computer and handed
+  over when the host connects, for up to a week.
+- **Leeway closed:** work between computers waits until you open Leeway again. Bots on a host keep running what they
+  already started.
+
+Each computer keeps what is waiting to go out in `~/.leeway/bot-mail.jsonl`, and this computer keeps the reports
+waiting for a host in `~/.leeway/bot-mail-held.json`. A host is given this computer's settings and keys only in
+memory, as for its chats.
 
 One bot can be the **primary bot** (**Primary bot** in its Settings; turning it on for one bot turns it off for the
 others). It is the one to talk to for all of them: it does what fits its own purpose and sends the rest to the bot

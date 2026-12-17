@@ -27,6 +27,7 @@ pub use leeway_workbench_shared::files;
 pub mod history;
 pub mod recommend;
 pub mod bot_messages;
+pub mod bot_post;
 pub mod host_runs;
 pub mod hostd;
 pub mod keeper;

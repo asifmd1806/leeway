@@ -1529,6 +1529,6 @@ export async function start() {
   void loadBookmarks();
   void loadTerminals();
   void refreshSchedules();
-  const noKey = !info.chatgpt?.signed_in && !info.providers.some((p) => p.key !== "missing");
+  const noKey = !info.chatgpt?.signed_in && !info.providers.some((p) => p.key !== "missing" || !!p.key_command);
   if (noKey) addMessage("note", "No API key found. Open Settings to choose a provider and add a key, or sign in with ChatGPT.");
 }

@@ -22,6 +22,7 @@ pub mod bedrock;
 pub mod chat;
 pub mod chatgpt;
 pub mod cloud;
+pub mod helper;
 pub mod http;
 pub mod models;
 pub mod responses;
@@ -50,7 +51,17 @@ struct Factory {
     /// Where its model list is asked for, when that isn't the address + `/models`.
     models_url: Option<String>,
     headers: std::collections::BTreeMap<String, String>,
+    /// Commands that print its key and headers, and how long their output is reused.
+    commands: Commands,
     meta: ProviderMeta,
+}
+
+/// A provider's `api_key_command`, `headers_command` and `key_command_ttl_s`.
+#[derive(Clone, Default)]
+struct Commands {
+    key: Option<String>,
+    headers: Option<String>,
+    ttl_s: Option<u64>,
 }
 
 impl Factory {
@@ -68,7 +79,48 @@ impl Factory {
         if c.headers.is_empty() {
             c.headers = self.headers.clone();
         }
+        c.api_key_command = self.commands.key.clone();
+        c.headers_command = self.commands.headers.clone();
+        c.key_command_ttl_s = self.commands.ttl_s;
         c
+    }
+}
+
+/// A provider whose key or headers a command prints. When the API turns them down (HTTP 401 or 403), what the
+/// command printed is dropped and the call made once more, so the command runs again: an expired token is renewed
+/// rather than reported.
+struct Renewing {
+    inner: Box<dyn Provider>,
+    auth: helper::Auth,
+}
+
+impl Provider for Renewing {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn complete(&self, req: &leeway_core::provider::Request<'_>) -> Result<leeway_core::provider::Response, leeway_core::provider::ProviderError> {
+        match self.inner.complete(req) {
+            Err(e) if helper::refused(&e) => {
+                self.auth.forget();
+                self.inner.complete(req)
+            }
+            r => r,
+        }
+    }
+
+    fn stream(
+        &self,
+        req: &leeway_core::provider::Request<'_>,
+        sink: &mut leeway_core::provider::StreamSink<'_>,
+    ) -> Result<leeway_core::provider::Response, leeway_core::provider::ProviderError> {
+        match self.inner.stream(req, sink) {
+            Err(e) if helper::refused(&e) => {
+                self.auth.forget();
+                self.inner.stream(req, sink)
+            }
+            r => r,
+        }
     }
 }
 
@@ -80,7 +132,9 @@ impl ProviderFactory for Factory {
             let info = catalog::lookup(&c, &c.provider, &c.model);
             c.reasoning_effort = catalog::fit_effort(&info, c.reasoning_effort.as_deref());
         }
-        (self.make)(&c)
+        let auth = helper::Auth::new(&c, "");
+        let inner = (self.make)(&c)?;
+        Ok(if auth.runs_commands() { Box::new(Renewing { inner, auth }) } else { inner })
     }
     fn default_model(&self) -> Option<&str> {
         self.meta.default_model.as_deref()
@@ -89,9 +143,15 @@ impl ProviderFactory for Factory {
         ProviderMeta { name: name.to_string(), ..self.meta.clone() }
     }
     fn list_models(&self, config: &Config) -> Result<Vec<ModelInfo>, String> {
-        match self.list {
-            Some(list) => list(&self.config(config)),
-            None => Err("this provider's API doesn't list its models".into()),
+        let Some(list) = self.list else { return Err("this provider's API doesn't list its models".into()) };
+        let c = self.config(config);
+        let auth = helper::Auth::new(&c, "");
+        match list(&c) {
+            Err(e) if auth.runs_commands() && (e.starts_with("HTTP 401") || e.starts_with("HTTP 403")) => {
+                auth.forget();
+                list(&c)
+            }
+            r => r,
         }
     }
 }
@@ -119,7 +179,7 @@ fn builtin(kind: &str, label: &str, make: Make, list: Option<List>, base: Option
         note: (!note.is_empty()).then(|| note.to_string()),
         custom: false,
     };
-    (kind.to_string(), Factory { make, list, api_base: None, key_env: None, models_url: None, headers: Default::default(), meta })
+    (kind.to_string(), Factory { make, list, api_base: None, key_env: None, models_url: None, headers: Default::default(), commands: Commands::default(), meta })
 }
 
 fn list_responses(c: &Config) -> Result<Vec<ModelInfo>, String> {
@@ -188,7 +248,7 @@ fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_
         note: None,
         custom,
     };
-    Factory { make: base.make, list: base.list, api_base, key_env, models_url: None, headers: base.headers.clone(), meta }
+    Factory { make: base.make, list: base.list, api_base, key_env, models_url: None, headers: base.headers.clone(), commands: base.commands.clone(), meta }
 }
 
 /// Every provider this plugin registers for `config`: the built-ins, the presets, then those under `providers` in
@@ -223,6 +283,9 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
                 if e.models_url.is_some() {
                     f.models_url = e.models_url.clone();
                 }
+                if e.api_key_command.is_some() || e.headers_command.is_some() {
+                    f.commands = commands_of(&e);
+                }
                 if let Some(d) = &e.default_model {
                     f.meta.default_model = Some(d.clone());
                 }
@@ -237,10 +300,15 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
         f.meta.note = Some(format!("Defined in config.json; speaks {}.", base.meta.kind));
         f.headers = e.headers.clone();
         f.models_url = e.models_url.clone();
+        f.commands = commands_of(&e);
         out.retain(|(n, _)| n != &e.name);
         out.push((e.name.clone(), f));
     }
     out
+}
+
+fn commands_of(e: &catalog::ProviderEntry) -> Commands {
+    Commands { key: e.api_key_command.clone(), headers: e.headers_command.clone(), ttl_s: e.key_command_ttl_s }
 }
 
 /// Registers the built-in providers, the presets for well-known services, and the providers config.json defines.

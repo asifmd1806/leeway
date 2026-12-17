@@ -79,7 +79,7 @@ function signInText(p: ProviderInfo) {
 // How it signs in, in a few words, for the list and a provider's page.
 function shortStatus(p: ProviderInfo, info: AppInfo): { ready: boolean; text: string } {
   const key = info.keys?.[p.key_env || ""] || p.key || "missing";
-  const keyText = key === "saved" ? "Key saved" : key === "environment" ? "Key in env" : null;
+  const keyText = p.key_command ? "Key command" : key === "saved" ? "Key saved" : key === "environment" ? "Key in env" : null;
   switch (p.auth) {
     case "account":
       return info.chatgpt?.signed_in ? { ready: true, text: "Signed in" } : { ready: false, text: "Not signed in" };
@@ -388,7 +388,8 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
   const [kind, setKind] = useState<string>(p?.kind || "openai-chat");
   const [base, setBase] = useState(p?.api_base || "");
   const [key, setKey] = useState("");
-  const [useEnv, setUseEnv] = useState(false);
+  const [keyMode, setKeyMode] = useState<"paste" | "env" | "command">(p?.key_command ? "command" : "paste");
+  const [command, setCommand] = useState(p?.key_command || "");
   const [env, setEnv] = useState(p?.key_env || "");
   const [headers, setHeaders] = useState<HeaderRow[]>(() =>
     Object.entries(p?.headers || {}).map(([n, v]) => ({ name: n, value: v, secret: v.startsWith("$LEEWAY_"), saved: v.startsWith("$LEEWAY_") })),
@@ -412,7 +413,9 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
       if (!p) entry.type = kind;
     } else if (label.trim() && label.trim() !== providerName(p)) entry.label = label.trim();
     if (base.trim() !== (p?.api_base || "")) entry.api_base = base.trim() || null;
-    if (useEnv && env.trim() && env.trim() !== p?.key_env) entry.api_key_env = env.trim();
+    if (keyMode === "env" && env.trim() && env.trim() !== p?.key_env) entry.api_key_env = env.trim();
+    if (keyMode === "command") entry.api_key_command = command.trim() || null;
+    else if (p?.key_command) entry.api_key_command = null;
     const h: Record<string, string> = {};
     const secrets: Record<string, string> = {};
     for (const r of headers) {
@@ -425,7 +428,7 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
     if (canList) entry.list_models = discover ? null : false;
     if (ownListUrl) entry.models_url = modelsUrl.trim() || null;
     // Editing names the provider it changes, so it isn't taken for a new one with a name already in use.
-    return { name: id, original: p?.name, entry, key: useEnv ? undefined : key.trim() || undefined, secret_headers: secrets };
+    return { name: id, original: p?.name, entry, key: keyMode === "paste" ? key.trim() || undefined : undefined, secret_headers: secrets };
   };
 
   const runTest = async () => {
@@ -441,6 +444,7 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
   const save = async () => {
     if (!id) return setError("Give it a name.");
     if (custom && !base.trim()) return setError("Give the base URL it's reached at.");
+    if (keyMode === "command" && !command.trim()) return setError("Give the command that prints the key.");
     setBusy(true);
     setError(null);
     try {
@@ -497,25 +501,40 @@ function ProviderForm({ name, info }: { name: string | null; info: AppInfo }) {
           <AccountLine info={info} />
         ) : (
           <Row label="API key" htmlFor="pf-key">
-            <div className="flex items-center gap-2">
-              {useEnv ? (
-                <input id="pf-key" className="field min-w-0 flex-1 font-code text-[12.5px] text-text" placeholder="ACME_LLM_KEY" value={env} onChange={(e) => setEnv(e.target.value)} spellCheck={false} aria-label="Environment variable that holds the key" />
-              ) : (
-                <input
-                  id="pf-key"
-                  className="field min-w-0 flex-1 text-text"
-                  type="password"
-                  autoComplete="off"
-                  placeholder={keyState === "saved" ? "Saved in Leeway. Paste a new key to replace it" : keyState === "environment" ? `Taken from ${p?.key_env}. Paste one to save it here` : "Paste a key, or leave empty"}
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                />
-              )}
-              <Button size="sm" onClick={() => setUseEnv(!useEnv)}>
-                {useEnv ? "Paste a key instead" : "Use an environment variable"}
-              </Button>
-            </div>
-            {p?.auth === "cloud" && <span className="text-[12px] text-text-3">Without a key it uses your cloud sign-in.</span>}
+            <Segmented
+              label="Where the key comes from"
+              value={keyMode}
+              onChange={setKeyMode}
+              options={[
+                { value: "paste", label: "Paste" },
+                { value: "env", label: "Environment variable" },
+                { value: "command", label: "Command" },
+              ]}
+            />
+            {keyMode === "env" ? (
+              <input id="pf-key" className="field w-full font-code text-[12.5px] text-text" placeholder="ACME_LLM_KEY" value={env} onChange={(e) => setEnv(e.target.value)} spellCheck={false} aria-label="Environment variable that holds the key" />
+            ) : keyMode === "command" ? (
+              <input
+                id="pf-key"
+                className="field w-full font-code text-[12.5px] text-text [font-variant-ligatures:none]"
+                placeholder="acme-cli auth print-token"
+                value={command}
+                onChange={(e) => setCommand(e.target.value)}
+                spellCheck={false}
+                aria-label="Command that prints the key"
+              />
+            ) : (
+              <input
+                id="pf-key"
+                className="field w-full text-text"
+                type="password"
+                autoComplete="off"
+                placeholder={keyState === "saved" ? "Saved in Leeway. Paste a new key to replace it" : keyState === "environment" ? `Taken from ${p?.key_env}. Paste one to save it here` : "Paste a key, or leave empty"}
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+              />
+            )}
+            {p?.auth === "cloud" && keyMode !== "command" && <span className="text-[12px] text-text-3">Without a key it uses your cloud sign-in.</span>}
           </Row>
         )}
         {!account && (

@@ -427,9 +427,55 @@ pub(crate) fn settings_for_host(keys: &BTreeMap<String, String>) -> Res<Value> {
     let settings = DesktopSettings::load(&home());
     let mut config = read_home_config()?;
     config.remove("memory_dir");
+    let mut keys = keys.clone();
+    run_commands_for_host(&mut config, &mut keys);
     let limits = SpendBook::default_book().limits();
     let workbenches = leeway_workbench::all_settings();
     Ok(json!({"settings": settings, "config": config, "keys": keys, "limits": limits, "workbenches": workbenches}))
+}
+
+/// Run the providers' key and header commands (`api_key_command`, `headers_command`) here, where the person is to
+/// approve a sign-in, and hand the host what they printed instead: the key as a saved key, header values as saved
+/// keys that the provider's `headers` name. The host is handed them again, from a new run once they are older than the
+/// provider's `key_command_ttl_s`, each time a chat starts or opens there. A command that fails here stays in the
+/// config, so the host runs it and its error shows in the chat.
+fn run_commands_for_host(config: &mut serde_json::Map<String, Value>, keys: &mut BTreeMap<String, String>) {
+    use leeway_providers::helper;
+    let Some(Value::Object(providers)) = config.get_mut("providers") else { return };
+    for (name, entry) in providers.iter_mut() {
+        let Some(e) = entry.as_object_mut() else { continue };
+        let command = |e: &serde_json::Map<String, Value>, k: &str| {
+            e.get(k).and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty()).map(str::to_string)
+        };
+        let ttl = e.get("key_command_ttl_s").and_then(Value::as_u64).map(Duration::from_secs).unwrap_or(helper::DEFAULT_TTL);
+        if let Some(cmd) = command(e, "api_key_command") {
+            match helper::output(&cmd, ttl) {
+                Ok(key) => {
+                    let var = format!("LEEWAY_{}_COMMAND_KEY", env_part(name));
+                    keys.insert(var.clone(), key);
+                    e.remove("api_key_command");
+                    e.insert("api_key_env".into(), json!(var));
+                }
+                Err(err) => tracing::warn!(target: "hosts", "{name}: the key command failed here: {err}"),
+            }
+        }
+        if let Some(cmd) = command(e, "headers_command") {
+            match helper::output(&cmd, ttl).and_then(|t| helper::parse_headers(&t)) {
+                Ok(list) => {
+                    let mut headers = e.get("headers").and_then(Value::as_object).cloned().unwrap_or_default();
+                    for (i, (h, v)) in list.into_iter().enumerate() {
+                        let var = format!("LEEWAY_{}_COMMAND_HEADER_{i}", env_part(name));
+                        keys.insert(var.clone(), v);
+                        headers.retain(|k, _| !k.eq_ignore_ascii_case(&h));
+                        headers.insert(h, json!(format!("${var}")));
+                    }
+                    e.insert("headers".into(), Value::Object(headers));
+                    e.remove("headers_command");
+                }
+                Err(err) => tracing::warn!(target: "hosts", "{name}: the headers command failed here: {err}"),
+            }
+        }
+    }
 }
 
 /// Install workbench `name`, one that ships with Leeway, on the host behind `relay` when it isn't installed there, so

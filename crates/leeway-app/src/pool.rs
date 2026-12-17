@@ -116,6 +116,7 @@ impl Pool {
     pub fn registry_fn(&self, shared: Arc<Shared>) -> RegistryFn {
         let base = self.registry.clone();
         let me = self.me.clone();
+        let sink = self.sink.clone();
         Arc::new(move |config: &Config, cwd: &Path| {
             let mut r = base(config, cwd, Use::Session)?;
             // The browser works in project chats: each project has its own sign-ins (see leeway-browser).
@@ -124,8 +125,9 @@ impl Pool {
                     r.add_tool(t);
                 }
             }
-            // A bot's chat suggests routines; the window shows each as a card (see crate::routines).
-            if let Some(t) = crate::routines::tool_for(config) {
+            // A bot's chat suggests routines, which the window shows as cards, and removes them (see crate::routines).
+            let sink = sink.clone();
+            for t in crate::routines::tools_for(config, Arc::new(move || sink(json!({"kind": "schedules"})))) {
                 r.add_tool(t);
             }
             // A bot's chat can send the other bots work (see crate::bot_messages).

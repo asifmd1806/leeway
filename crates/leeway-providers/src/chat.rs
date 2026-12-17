@@ -180,6 +180,22 @@ pub fn request_body(req: &Request<'_>) -> Value {
     body
 }
 
+/// Prompt caching on the services that take a hint for it. All of them cache a repeated start of a request by
+/// themselves; `prompt_cache_key` (OpenAI, xAI, OpenRouter) sends a session's calls to the same cache, which raises
+/// the hit rate, and OpenRouter caches Claude only when asked, by a `cache_control` at the top. Other addresses get
+/// nothing extra, since some refuse fields they don't know. A field set in `request_extra` is left as it is.
+pub fn add_cache_fields(base: &str, req: &Request<'_>, body: &mut Value) {
+    let host = base.split("://").nth(1).unwrap_or(base).split(['/', ':']).next().unwrap_or("").to_ascii_lowercase();
+    let on = |h: &str| host == h || host.ends_with(&format!(".{h}"));
+    let Some(o) = body.as_object_mut() else { return };
+    if !req.session_id.is_empty() && (on("api.openai.com") || on("api.x.ai") || on("openrouter.ai")) {
+        o.entry("prompt_cache_key").or_insert_with(|| json!(req.session_id));
+    }
+    if on("openrouter.ai") && req.config.model.starts_with("anthropic/") {
+        o.entry("cache_control").or_insert_with(|| json!({"type": "ephemeral"}));
+    }
+}
+
 pub fn parse_response(v: &Value) -> Result<Response, ProviderError> {
     let choice = v.get("choices").and_then(|c| c.get(0)).ok_or_else(|| {
         ProviderError::Other(format!("the response has no choices: {}", v.to_string().chars().take(500).collect::<String>()))
@@ -351,6 +367,7 @@ impl Provider for Chat {
         let timeout = req.config.request_timeout_s;
         let post = |body: &Value| http::post_json(&url, &headers, body, timeout).and_then(|v| parse_response(&v));
         let mut body = request_body(req);
+        add_cache_fields(&self.base, req, &mut body);
         if !sends_effort_with_tools(req, &body) {
             return post(&body);
         }
@@ -389,6 +406,7 @@ impl Provider for Chat {
         let url = format!("{}/chat/completions", self.base);
         let timeout = req.config.request_timeout_s;
         let mut body = request_body(req);
+        add_cache_fields(&self.base, req, &mut body);
         body["stream"] = json!(true);
         body["stream_options"] = json!({"include_usage": true});
         if !sends_effort_with_tools(req, &body) {
@@ -531,5 +549,29 @@ mod tests {
         let b = body(Some("https://openrouter.ai/api/v1"));
         assert_eq!(b["reasoning"], json!({"effort": "low"}));
         assert!(b.get("reasoning_effort").is_none());
+    }
+
+    #[test]
+    fn cache_hints_only_where_taken() {
+        let items = vec![Item::user_text("hi")];
+        let body = |base: &str, model: &str, extra: Option<Value>| {
+            let cfg = Config { model: model.into(), request_extra: extra, ..Config::default() };
+            let req = Request { system: "sys", items: &items, tools: &[], config: &cfg, session_id: "sess-1" };
+            let mut b = request_body(&req);
+            add_cache_fields(base, &req, &mut b);
+            b
+        };
+        for base in ["https://api.openai.com/v1", "https://api.x.ai/v1", "https://openrouter.ai/api/v1"] {
+            assert_eq!(body(base, "m", None)["prompt_cache_key"], "sess-1", "{base}");
+        }
+        let b = body("https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4.5", None);
+        assert_eq!(b["cache_control"], json!({"type": "ephemeral"}));
+        assert!(body("https://openrouter.ai/api/v1", "openai/gpt-5", None).get("cache_control").is_none());
+        for base in ["https://api.deepseek.com/v1", "http://localhost:11434/v1", "https://llm.work/v1", "https://x.openrouter.ai.evil.example/v1"] {
+            let b = body(base, "anthropic/claude", None);
+            assert!(b.get("prompt_cache_key").is_none() && b.get("cache_control").is_none(), "{base}");
+        }
+        let b = body("https://api.openai.com/v1", "m", Some(json!({"prompt_cache_key": "mine"})));
+        assert_eq!(b["prompt_cache_key"], "mine");
     }
 }

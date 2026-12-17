@@ -62,7 +62,8 @@ export function Row({ label, htmlFor, children }: { label: string; htmlFor?: str
 }
 
 // A text box that saves when it loses focus or on Enter, if it changed.
-function Field({ id, value, list, label, busy, wide, onSave }: { id: string; value: string; list?: string; label?: string; busy: boolean; wide?: boolean; onSave: (v: string) => void }) {
+// With `grow` it takes the rest of its row, so a long name such as a fal model shows in full; hovering shows it too.
+function Field({ id, value, list, label, busy, wide, grow, onSave }: { id: string; value: string; list?: string; label?: string; busy: boolean; wide?: boolean; grow?: boolean; onSave: (v: string) => void }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const save = () => text.trim() !== value && onSave(text.trim());
@@ -74,7 +75,8 @@ function Field({ id, value, list, label, busy, wide, onSave }: { id: string; val
       spellCheck={false}
       autoComplete="off"
       disabled={busy}
-      className={`field ${wide ? "w-[300px]" : "w-[200px]"} max-w-full py-[5px] text-[12.5px] text-text`}
+      title={grow ? text : undefined}
+      className={`field ${grow ? "w-[200px] min-w-0 flex-1" : wide ? "w-[300px]" : "w-[200px]"} max-w-full py-[5px] text-[12.5px] text-text`}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={save}
@@ -96,7 +98,7 @@ export function KindRow({ k, label, busy, run }: { k: MediaKind; label?: string;
     <Row label={label ?? k.label} htmlFor={`studio-media-${k.id}`}>
       {k.provider && (
         <>
-          <Field id={`studio-model-${k.id}`} label={`${k.label} model`} value={k.model} list={list} busy={busy} onSave={(m) => pick(k.provider, m, k.voice ?? "")} />
+          <Field id={`studio-model-${k.id}`} label={`${k.label} model`} value={k.model} list={list} busy={busy} grow onSave={(m) => pick(k.provider, m, k.voice ?? "")} />
           <datalist id={list}>
             {k.models.map((m) => (
               <option key={m} value={m} />
@@ -107,7 +109,7 @@ export function KindRow({ k, label, busy, run }: { k: MediaKind; label?: string;
       <Select<string>
         id={`studio-media-${k.id}`}
         size="sm"
-        className="w-[160px] max-w-full"
+        className="w-[160px] max-w-full shrink-0"
         value={k.provider}
         disabled={busy}
         placeholder="None"

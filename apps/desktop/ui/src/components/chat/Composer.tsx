@@ -107,6 +107,8 @@ export function Composer({ side }: { side?: SideBox } = {}) {
     if (focus && !side) ref.current?.focus();
   }, [focus]);
   const menu = useSuggest(ref, draft, put);
+  // While the microphone or talking mode is on, its Stop is the box's only button, and Enter doesn't send.
+  const [live, setLive] = useState(false);
 
   const off = !worker;
   return (
@@ -117,7 +119,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
           className="relative flex items-end gap-1.5 rounded-[22px] border border-border-strong bg-bg p-1.5 shadow-pop transition-colors focus-within:border-text-3"
           onSubmit={(e) => {
             e.preventDefault();
-            submit();
+            if (!live) submit();
           }}
         >
           <PlusMenu menu={menu} box={ref} off={off} draft={draft} />
@@ -155,7 +157,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
                   e.preventDefault();
                   const edit = mod ? null : onEnter(t.value, t.selectionStart, t.selectionEnd);
                   if (edit) apply(t, edit);
-                  else submit();
+                  else if (!live) submit();
                 } else if (e.key === "Tab" && !mod && !e.altKey) {
                   const edit = onTab(t.value, t.selectionStart, t.selectionEnd, e.shiftKey);
                   if (edit) {
@@ -183,8 +185,9 @@ export function Composer({ side }: { side?: SideBox } = {}) {
             busy={busy}
             off={off}
             speak={!side}
+            onLive={setLive}
           />
-          {busy && !draft.trim() ? (
+          {live ? null : busy && !draft.trim() ? (
             <Tip label="Stop this turn">
               <Button size="round" aria-label="Stop" onClick={() => (side ? side.stop() : void interrupt())}>
                 <Square className="!size-3.5 fill-current" />

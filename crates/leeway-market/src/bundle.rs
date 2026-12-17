@@ -26,7 +26,7 @@
 //! JavaScript plugins and tools, Codex apps, hook events Leeway has no moment for) is listed in [`Bundle::notes`]
 //! rather than failing the install.
 
-use crate::hooks::{HookRule, Handler, SUPPORTED_EVENTS};
+use crate::hooks::{hook_rules, HookRule};
 use crate::util::{inside, read_json, valid_name};
 use leeway_core::manifest::DirPlugin;
 use leeway_core::skills::front_matter;
@@ -684,46 +684,10 @@ impl Bundle {
             Some(_) if v.as_object().is_some_and(|o| o.len() <= 2 && o.keys().all(|k| k == "hooks" || k == "description")) => &v["hooks"],
             _ => v,
         };
-        let Some(events) = v.as_object() else { return };
-        for (event, groups) in events {
-            if event == "description" {
-                continue;
-            }
-            let supported = SUPPORTED_EVENTS.contains(&event.as_str());
-            for group in groups.as_array().into_iter().flatten() {
-                let matcher = group.get("matcher").and_then(Value::as_str).map(str::to_string);
-                for h in group.get("hooks").and_then(Value::as_array).into_iter().flatten() {
-                    let ty = h.get("type").and_then(Value::as_str).unwrap_or("command");
-                    let shown = h.get("command").and_then(Value::as_str).unwrap_or(ty);
-                    if !supported {
-                        note(&mut self.notes, "hooks", format!("{event} hook ({shown}) is not run: Leeway has no {event} moment"));
-                        continue;
-                    }
-                    if ty != "command" {
-                        note(&mut self.notes, "hooks", format!("{event} hook of type {ty} is not run: only command hooks are"));
-                        continue;
-                    }
-                    let command = h.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
-                    if command.is_empty() {
-                        continue;
-                    }
-                    let args = h.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
-                    let timeout_s = h.get("timeout").and_then(Value::as_f64).unwrap_or(60.0).clamp(1.0, 600.0);
-                    if h.get("async").and_then(Value::as_bool) == Some(true) {
-                        note(&mut self.notes, "hooks", format!("{event} hook ({command}) asks to run in the background; Leeway waits for it"));
-                    }
-                    self.hooks.push(HookRule {
-                        event: event.clone(),
-                        matcher: matcher.clone(),
-                        handler: Handler {
-                            command,
-                            args,
-                            command_windows: h.get("commandWindows").and_then(Value::as_str).map(str::to_string),
-                            timeout_s,
-                        },
-                    });
-                }
-            }
+        let (rules, notes) = hook_rules(v);
+        self.hooks.extend(rules);
+        for n in notes {
+            note(&mut self.notes, "hooks", n);
         }
     }
 

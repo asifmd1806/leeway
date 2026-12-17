@@ -142,16 +142,18 @@ tasks you add. The sidebar's three views under each bot show them:
 ## Routines
 
 A routine is work a bot does on a schedule, such as "every Monday at 9 AM, sum up what competitors shipped". It is a
-[scheduled session](scheduled.md) that belongs to a bot: a title, instructions and when it repeats (times only).
+[scheduled session](scheduled.md) that belongs to a bot: a title, instructions, when it repeats (times only) and,
+for a routine that is for a while only, when it ends.
 
 - **Making one:** **New routine** in the bot's Scheduled view asks for the title and instructions, then when it repeats. The bot can
   also suggest one in its chat with the `suggest_routine` tool: a **Suggested routine** card shows the title, how often
-  it repeats and the instructions, with **Add** and **Dismiss**. Nothing runs until you press Add. A dismissed card
+  it repeats, its end if the bot gave one, and the instructions, with **Add** and **Dismiss**. Nothing runs until you press Add. A dismissed card
   folds to one line and stays dismissed. The bot can't add a routine itself.
 - **Runs:** each run is a thread of the bot's chat, titled with the routine's name and the date. Nobody is watching it,
   so it does the work and ends with a short report; the report goes to the bot's chat, which tells you what matters.
   Runs follow the bot's permission setting (see Settings). Missed times are skipped, and so are times while the bot
   is paused.
+- **Ending:** a routine with an end stops running after it and shows an "ended" tag. Edit it to run it again.
 - **Failures:** after 3 failed runs in a row the routine pauses, and the bot tells you in its chat.
 - **Scheduled view:** under the bot in the sidebar, each routine with how often it repeats and when it last ran and how. A row opens
   the routine's page, with its runs; **Run now**, **Edit**, **Pause** and **Delete** are on the row.

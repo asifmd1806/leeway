@@ -27,7 +27,7 @@ import {
   useApp,
   type BotView,
 } from "@/store/app";
-import { describeWhen, nextLabel, openScheduleDialog, runNow, setPaused, useSched, waitingRun } from "@/store/schedules";
+import { nextLabel, openScheduleDialog, repeatsLabel, runNow, setPaused, stateWord, useSched, waitingRun } from "@/store/schedules";
 import { usePanelWidth } from "@/store/panelWidth";
 import { LIGHTS_PAD, useLightsBesideRail } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
@@ -582,12 +582,12 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
         </button>
         <button
           type="button"
-          title={`${s.name}\n${describeWhen(s.when)}${s.paused ? " (paused)" : next ? `, next ${next}` : ""}${asks ? "\nA run needs you" : ""}`}
+          title={`${s.name}\n${repeatsLabel(s)}${stateWord(s) ? ` (${stateWord(s)})` : next ? `, next ${next}` : ""}${asks ? "\nA run needs you" : ""}`}
           onClick={() => showPage({ kind: "schedule", id: s.id })}
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
         >
-          <CalendarClock className={cn("size-[14px] shrink-0", s.paused ? "text-text-3" : "text-text-2")} />
-          <span className={cn("min-w-0 flex-1 truncate font-medium", s.paused && "text-text-2")}>{s.name}</span>
+          <CalendarClock className={cn("size-[14px] shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")} />
+          <span className={cn("min-w-0 flex-1 truncate font-medium", stateWord(s) && "text-text-2")}>{s.name}</span>
           {asks ? (
             <span className="shrink-0 rounded-full border border-text px-1.5 text-[10.5px] font-semibold leading-[15px]">needs you</span>
           ) : (
@@ -629,7 +629,7 @@ function ScheduleGroup({ s, runs, search }: { s: Schedule; runs: SessionRow[]; s
         {rows.map((c) => (
           <ChatRow key={c.id} row={c} indent label={runLabel(c, s, tz)} />
         ))}
-        {!runs.length && !search && <Hint>{s.paused ? "Paused. No runs yet." : next ? `First run ${next}.` : "No runs yet."}</Hint>}
+        {!runs.length && !search && <Hint>{s.ended ? "Ended. No runs." : s.paused ? "Paused. No runs yet." : next ? `First run ${next}.` : "No runs yet."}</Hint>}
         {!search && runs.length > FIRST && (
           <button type="button" className="py-1 pl-[46px] pr-2 text-left text-[12px] text-text-3 hover:text-text" onClick={() => setMore(!more)}>
             {more ? "Show fewer" : `Show ${runs.length - FIRST} more`}

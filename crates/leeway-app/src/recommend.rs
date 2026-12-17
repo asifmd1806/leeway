@@ -155,7 +155,7 @@ pub fn parse(answer: &str, chats: &[Chat]) -> Result<Option<Suggestion>, String>
         };
     };
     let v: Value = serde_json::from_str(&t[a..=b]).map_err(|_| "the model's suggestion couldn't be read".to_string())?;
-    let (name, instructions, when) = crate::routines::checked(&v)?;
+    let (name, instructions, when, _) = crate::routines::checked(&v)?;
     if matches!(when, Recurrence::Interval { .. }) {
         return Err("the model suggested a cadence the dialog can't show".into());
     }

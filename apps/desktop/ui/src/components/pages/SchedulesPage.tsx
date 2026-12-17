@@ -16,8 +16,10 @@ import {
   recommendSchedule,
   refreshSchedules,
   removeSchedule,
+  repeatsLabel,
   runNow,
   setPaused,
+  stateWord,
   statusWord,
   stopRun,
   useSched,
@@ -49,7 +51,7 @@ export function SchedulesPage() {
   const loaded = useSched((s) => s.loaded);
   useEffect(() => void refreshSchedules(), []);
   const bots = useApp((s) => s.bots);
-  const paused = list.filter((s) => s.paused).length;
+  const paused = list.filter((s) => s.paused && !s.ended).length;
   const plain = list.filter((s) => !s.bot);
   // Routines, under their bot, in the order the bots are listed.
   const routines = bots.map((b) => ({ bot: b, list: list.filter((s) => s.bot === b.id) })).filter((g) => g.list.length);
@@ -141,16 +143,16 @@ function ScheduleLine({ s }: { s: Schedule }) {
       }}
       className="group flex cursor-pointer items-center gap-3 px-3.5 py-3 hover:bg-side"
     >
-      <CalendarClock className={cn("size-[18px] shrink-0", s.paused ? "text-text-3" : "text-text-2")} />
+      <CalendarClock className={cn("size-[18px] shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn("flex min-w-0 items-center gap-1.5 font-medium", s.paused && "text-text-2")}>
+        <span className={cn("flex min-w-0 items-center gap-1.5 font-medium", stateWord(s) && "text-text-2")}>
           <span className="truncate">{s.name}</span>
-          {s.paused && <Tag>paused</Tag>}
+          {stateWord(s) && <Tag>{stateWord(s)}</Tag>}
           {now && <Tag className="border-text text-text">{asks ? "needs you" : "running"}</Tag>}
         </span>
         {s.description && <span className="truncate text-[12.5px] text-text-2">{s.description}</span>}
         <span className="text-[11.5px] text-text-3">
-          {describeWhen(s.when)}
+          {repeatsLabel(s)}
           {project && !s.bot ? ` · ${project.name}` : ""}
           {next ? ` · next ${next}` : ""}
           {last && last.status !== "running" ? ` · last ${statusWord(last).toLowerCase()} ${ago(last.finished || last.started)}` : ""}
@@ -235,14 +237,14 @@ export function SchedulePage({ s }: { s: Schedule }) {
           title={
             <span className="flex flex-wrap items-center gap-2">
               {s.name}
-              {s.paused && <Tag>paused</Tag>}
+              {stateWord(s) && <Tag>{stateWord(s)}</Tag>}
             </span>
           }
           sub={
             s.bot ? undefined : (
               <p className="m-0 text-[12.5px] text-text-3">
-                {describeWhen(s.when)}
-                {s.paused ? " (paused)" : next ? ` · next ${next}` : ""}
+                {repeatsLabel(s)}
+                {stateWord(s) ? ` (${stateWord(s)})` : next ? ` · next ${next}` : ""}
               </p>
             )
           }
@@ -280,7 +282,7 @@ function RunList({ s }: { s: Schedule }) {
   return (
     <ul className="m-0 list-none overflow-hidden rounded-md border border-border p-0 [&>li+li]:border-t [&>li+li]:border-border">
       {!runs.length && (
-        <li className="px-3.5 py-6 text-center text-text-3">{s.paused ? "No runs yet. It's paused." : `No runs yet. ${next ? `The first is ${next}.` : ""}`}</li>
+        <li className="px-3.5 py-6 text-center text-text-3">{s.ended ? "No runs. It has ended." : s.paused ? "No runs yet. It's paused." : `No runs yet. ${next ? `The first is ${next}.` : ""}`}</li>
       )}
       {runs.map((r) => (
         <RunLine key={r.id || r.started} s={s} r={r} />
@@ -295,6 +297,7 @@ const ROUTINE_TABS = ["Instructions", "Runs"] as const;
 function RoutineBody({ s }: { s: Schedule }) {
   const [tab, setTab] = useState<(typeof ROUTINE_TABS)[number]>(() => (waitingRun(s) ? "Runs" : "Instructions"));
   const next = nextLabel(s);
+  const tz = useSched((st) => st.timezone) || undefined;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_240px] items-start gap-6 max-[900px]:grid-cols-1">
       <section className="flex min-w-0 flex-col gap-3">
@@ -325,7 +328,8 @@ function RoutineBody({ s }: { s: Schedule }) {
       </section>
       <aside aria-label="When it runs" className="flex flex-col gap-3 rounded-md border border-border bg-side px-4 py-3.5 max-[900px]:order-first">
         <Detail label="Repeats">{describeWhen(s.when)}</Detail>
-        <Detail label="Next">{s.paused ? "Paused" : next || "Not set"}</Detail>
+        {s.ends_at ? <Detail label={s.ended ? "Ended" : "Ends"}>{runTime(s.ends_at, tz)}</Detail> : null}
+        <Detail label="Next">{s.ended ? "None" : s.paused ? "Paused" : next || "Not set"}</Detail>
       </aside>
     </div>
   );
@@ -409,7 +413,7 @@ function ScheduleDetails({ s }: { s: Schedule }) {
       </div>
       {s.description && <Detail label="What it's for">{s.description}</Detail>}
       <Detail label="When">
-        {describeWhen(s.when)}
+        {repeatsLabel(s)}
         <div className="text-[12px] text-text-3">On this computer's clock. Times Leeway misses are skipped.</div>
       </Detail>
       {s.bot ? (

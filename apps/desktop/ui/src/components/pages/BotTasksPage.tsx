@@ -12,7 +12,9 @@ import type { Bot, Schedule, SessionThreads, ThreadInfo } from "@/lib/types";
 import { call, openBot, refreshProjects, showPage, type BotView } from "@/store/app";
 import {
   addSuggested,
-  describeWhen,
+  repeatsLabel,
+  stateWord,
+  suggestedWhen,
   dismissSuggested,
   openScheduleDialog,
   refreshSchedules,
@@ -261,7 +263,7 @@ function SuggestedRoutines({ b }: { b: Bot }) {
 function SuggestedCard({ b, r }: { b: Bot; r: Suggested }) {
   const when = useMemo(() => {
     try {
-      return describeWhen(r.when);
+      return suggestedWhen(r);
     } catch {
       return "";
     }
@@ -356,10 +358,10 @@ function RoutineRow({ r }: { r: Schedule }) {
     >
       <span role="cell" className="flex min-w-0 items-center gap-2 font-medium">
         <span className="truncate">{r.name}</span>
-        {r.paused && <Tag>paused</Tag>}
+        {stateWord(r) && <Tag>{stateWord(r)}</Tag>}
       </span>
       <span role="cell" className="truncate text-[12.5px] text-text-2">
-        {describeWhen(r.when)}
+        {repeatsLabel(r)}
       </span>
       <span role="cell" className={cn("flex min-w-0 items-center gap-2 text-[12.5px]", last?.asks ? "font-medium text-text" : "text-text-2")}>
         {last ? (

@@ -586,6 +586,10 @@ export interface Schedule {
   when: Recurrence;
   permissions: SchedulePermissions;
   paused: boolean;
+  /** When it stops running (Unix seconds); none runs until it's deleted. */
+  ends_at?: number | null;
+  /** Its end has passed, or no run of its cadence is left before it. */
+  ended?: boolean;
   created: number;
   updated: number;
   next_run?: number | null;

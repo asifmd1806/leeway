@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { showPage, useApp } from "@/store/app";
-import { describeWhen, nextLabel, openScheduleDialog, refreshSchedules, useSched, waitingRun } from "@/store/schedules";
+import { nextLabel, openScheduleDialog, refreshSchedules, repeatsLabel, stateWord, useSched, waitingRun } from "@/store/schedules";
 
 export function SchedulesView() {
   const project = useApp((s) => s.projectId);
@@ -40,15 +40,15 @@ export function SchedulesView() {
                     onClick={() => showPage({ kind: "schedule", id: s.id })}
                     className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-surface"
                   >
-                    <CalendarClock className={cn("mt-px size-4 shrink-0", s.paused ? "text-text-3" : "text-text-2")} />
+                    <CalendarClock className={cn("mt-px size-4 shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")} />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex min-w-0 items-center gap-1.5 font-medium">
                         <span className="truncate">{s.name}</span>
-                        {s.paused && <Tag>paused</Tag>}
+                        {stateWord(s) && <Tag>{stateWord(s)}</Tag>}
                         {running && <Tag className="border-text text-text">{asks ? "needs you" : "running"}</Tag>}
                       </span>
                       <span className="text-[11.5px] text-text-3">
-                        {describeWhen(s.when)}
+                        {repeatsLabel(s)}
                         {next ? ` · next ${next}` : ""}
                       </span>
                     </span>

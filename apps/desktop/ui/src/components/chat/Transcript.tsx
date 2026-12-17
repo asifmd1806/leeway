@@ -154,6 +154,8 @@ export function Transcript() {
 
 // How far from the end the chat must be scrolled before the jump-to-latest button shows.
 const FAR_FROM_END = 240;
+// A long saved chat that was just opened draws its last blocks first, so it shows at once, and the rest right after.
+const FIRST_DRAWN = 40;
 
 // A conversation's transcript: the open session's in the main view, and another one's in a side panel tab (inside a
 // ChatScopeContext), drawn the same way: the goal card, messages, steps, cards and the actions under them. `head`
@@ -202,6 +204,35 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
     el.classList.add("enter-fade");
   }, [historyEnd]);
 
+  // The saved history drawn in full: until then (a long one just opened, no bookmark to find in it), only its end.
+  const [drawn, setDrawn] = useState(0);
+  const partial = !flash && drawn !== historyEnd && blocks.length > FIRST_DRAWN;
+  const shown = partial ? blocks.slice(-FIRST_DRAWN) : blocks;
+  const fromEnd = useRef<number | null>(null);
+  useEffect(() => {
+    if (!partial) return;
+    // After the next frame is painted.
+    let t = 0;
+    const f = requestAnimationFrame(() => {
+      t = window.setTimeout(() => {
+        const el = scroller.current;
+        fromEnd.current = el ? el.scrollHeight - el.scrollTop : null;
+        setDrawn(historyEnd);
+      }, 0);
+    });
+    return () => {
+      cancelAnimationFrame(f);
+      window.clearTimeout(t);
+    };
+  }, [partial, historyEnd]);
+  // The earlier part lands above what is on screen, which stays where it was.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (partial || fromEnd.current === null || !el) return;
+    el.scrollTop = el.scrollHeight - fromEnd.current;
+    fromEnd.current = null;
+  }, [partial]);
+
   useLayoutEffect(() => follow.jump(), [scrollDown, detail]);
 
   // A bookmark opened: bring its reply into view and flash it.
@@ -230,7 +261,7 @@ export function ChatColumn({ items, busy, waiting, thread, scrollDown, flash, hi
         className="flex flex-1 flex-col gap-[18px] overflow-y-auto px-6 pb-3 pt-7 font-chat text-chat leading-[var(--leading)] [&>*]:w-full [&>*]:max-w-[calc(var(--measure)*var(--size-chat))] [&>*]:self-center"
       >
         <MarkdownFiles.Provider value={CHAT_FILES}>
-        {blocks.map((b) =>
+        {shown.map((b) =>
           b.kind === "group" ? (
             <div key={`g${b.id}`} className={cn(b.id > floor && "enter")}>
               <StepsGroup tools={b.tools} />

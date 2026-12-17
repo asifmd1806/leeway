@@ -94,6 +94,7 @@ impl Pool {
             suggest: self.suggest.clone(),
             titles: self.titles.clone(),
             busy: AtomicBool::new(false),
+            starting: AtomicBool::new(false),
             activity: Mutex::new(None),
             session_id: Mutex::new(None),
             asking: Mutex::new(None),

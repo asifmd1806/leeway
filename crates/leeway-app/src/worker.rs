@@ -120,6 +120,8 @@ pub struct Shared {
     pub titles: Arc<AtomicBool>,
     /// A turn is running.
     pub busy: AtomicBool,
+    /// A saved session's agent is starting (see [`Start::Open`]): its activity report comes once it has.
+    pub starting: AtomicBool,
     /// The latest activity report of the session, for the panel (see [`UiEvent::Activity`]).
     pub activity: Mutex<Option<Value>>,
     /// The session's id, once it has one (a new session gets it with its first message).
@@ -260,6 +262,11 @@ pub enum Start {
     New { config: Box<Config>, workdir: PathBuf, project: Option<String> },
     /// An existing session, already opened.
     Resume(Box<Agent>),
+    /// An existing session the window shows from its saved transcript while its agent starts here, on the session's
+    /// own thread: its tools, MCP servers and model can take seconds, and the window shouldn't wait for them.
+    /// `shown` is how many items the window was given; when starting the agent changes them (calls left without a
+    /// result, messages a stopped program never took in), the window gets the new history.
+    Open { session: Session, config: Box<Config>, shown: usize },
 }
 
 pub enum Cmd {
@@ -320,11 +327,19 @@ pub fn spawn(start: Start, shared: Arc<Shared>, make_registry: RegistryFn) -> Se
 
 /// Open an existing session as the CLI's `--resume` does: the person's config.json, then the session's own.
 pub fn open_agent(session: Session, make_registry: &RegistryFn) -> anyhow::Result<Agent> {
+    let (config, workdir) = resume_config(&session)?;
+    let registry = make_registry(&config, &workdir)?;
+    Agent::new(config, session, registry)
+}
+
+/// The settings an existing session opens with, and the folder it works in: the person's config.json, then the
+/// session's own, then its project's MCP servers and plugins as they are now (so a change to them reaches its
+/// sessions). Reads files only; nothing is started.
+pub fn resume_config(session: &Session) -> anyhow::Result<(Config, PathBuf)> {
     let home = Config::read_layer(&leeway_core::config::home().join("config.json"))?;
     let own = Config::read_layer(&session.config_path())?;
     let mut config = Config::layered(&[home, own])?;
     let meta = session.load_meta()?;
-    // The project's MCP servers and plugins as they are now, so a change to them reaches its sessions.
     if let Some(id) = meta.project.as_deref() {
         let store = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
         if let Some(p) = store.get(id) {
@@ -332,8 +347,27 @@ pub fn open_agent(session: Session, make_registry: &RegistryFn) -> anyhow::Resul
         }
     }
     let workdir = config.workdir.clone().unwrap_or(meta.cwd);
-    let registry = make_registry(&config, &workdir)?;
-    Agent::new(config, session, registry)
+    Ok((config, workdir))
+}
+
+/// Start the agent of a session the window already shows (see [`Start::Open`]): the window hears of a history the
+/// start changed, and of a start that failed. The session is kept for another try when the next message comes.
+fn open_shown(session: &Session, shown: usize, shared: &Arc<Shared>, make_registry: &RegistryFn) -> Option<Agent> {
+    match open_agent(session.clone(), make_registry) {
+        Ok(mut a) => {
+            attach(&mut a, shared);
+            if a.items.len() != shown {
+                let (entries, meter) = snapshot(&a);
+                (shared.emit)(UiEvent::History { entries, meter });
+            }
+            publish_activity(&a, shared);
+            Some(a)
+        }
+        Err(e) => {
+            (shared.emit)(UiEvent::Error { message: format!("could not open the session: {e:#}") });
+            None
+        }
+    }
 }
 
 /// What the chat shows for an opened agent: its entries and its meter.
@@ -400,15 +434,36 @@ fn attach(agent: &mut Agent, shared: &Arc<Shared>) {
 
 fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: RegistryFn) {
     let emit = shared.emit.clone();
+    // A session shown before its agent started, whose start failed: tried again with the next message.
+    let mut reopen: Option<(Session, usize)> = None;
     let (mut agent, mut pending) = match start {
         Start::Resume(mut a) => {
             attach(&mut a, &shared);
             publish_activity(&a, &shared);
             (Some(*a), None)
         }
+        Start::Open { session, shown, .. } => {
+            let a = open_shown(&session, shown, &shared, &make_registry);
+            shared.starting.store(false, Ordering::SeqCst);
+            if a.is_none() {
+                reopen = Some((session, shown));
+            }
+            (a, None)
+        }
         Start::New { config, workdir, project } => (None, Some((*config, workdir, project))),
     };
     for cmd in rx {
+        if agent.is_none() {
+            if let Some((session, shown)) = reopen.take() {
+                agent = open_shown(&session, shown, &shared, &make_registry);
+                if agent.is_none() {
+                    reopen = Some((session, shown));
+                    shared.busy.store(false, Ordering::SeqCst);
+                    after(&shared);
+                    continue;
+                }
+            }
+        }
         let (text, spoken) = match cmd {
             Cmd::Send(text) => (text, false),
             Cmd::Say(text) => (text, true),

@@ -1719,6 +1719,7 @@ impl Backend {
         let config = Box::new(match &st {
             Start::New { config, .. } => (**config).clone(),
             Start::Resume(agent) => agent.config.clone(),
+            Start::Open { config, .. } => (**config).clone(),
         });
         opened.worker = id;
         // A bot's chats follow the bot's permission setting.
@@ -1727,6 +1728,7 @@ impl Backend {
         }
         opened.permission = shared.mode().as_str().to_string();
         *shared.session_id.lock().map_err(err)? = opened.session_id.clone();
+        shared.starting.store(matches!(st, Start::Open { .. }), Ordering::SeqCst);
         let tx = worker::spawn(st, shared.clone(), make);
         self.shown_here();
         self.pool.show(Open {
@@ -1853,9 +1855,13 @@ impl Backend {
         if let Some(r) = self.open_host_call("session_activity", json!({})) {
             return on_host::typed(r);
         }
-        let open = self.pool.open.lock().map_err(err)?;
-        let open = open.as_ref().ok_or("no session is open")?;
-        let a = open.shared.activity.lock().map_err(err)?;
+        let shared = self.pool.open.lock().map_err(err)?.as_ref().ok_or("no session is open")?.shared.clone();
+        // A session just opened has its report once its agent has started.
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        while shared.starting.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let a = shared.activity.lock().map_err(err)?;
         Ok(a.clone().unwrap_or(Value::Null))
     }
 
@@ -2804,36 +2810,49 @@ impl Backend {
                 }
             }
         }
-        self.install(|make| {
-            let agent = worker::open_agent(session, make).map_err(|e| format!("{e:#}"))?;
-            let (history, meter) = worker::snapshot(&agent);
-            let sid = &agent.meta.session_id;
+        // The window shows the saved conversation at once; the agent (its tools, MCP servers and model) starts on the
+        // session's own thread, and a message sent meanwhile waits for it there.
+        self.install(|_| {
+            let (config, workdir) = worker::resume_config(&session).map_err(|e| format!("{e:#}"))?;
+            let meta = session.load_meta().map_err(err)?;
+            let items = session.items().map_err(err)?;
+            let (mut history, last) = crate::history::entries(&items);
+            // What starting the agent adds, shown now so the window needn't be told again: a result for each call a
+            // stopped program left without one, and the messages it never took in.
+            let mut shown = items.len() + leeway_core::item::open_calls(&items).len();
+            if !session.is_running() {
+                let sent = session.sent();
+                shown += sent.len();
+                history.extend(sent.into_iter().map(|text| Entry::User { text }));
+            }
+            let window = config.context_window.or_else(|| catalog::lookup(&config, &config.provider, &config.model).context_window);
+            let sid = &meta.session_id;
             let opened = Opened {
                 worker: 0,
-                session_id: Some(agent.meta.session_id.clone()),
-                title: agent.meta.title.clone(),
-                workdir: agent.workdir().display().to_string(),
-                provider: agent.config.provider.clone(),
-                model: agent.config.model.clone(),
+                session_id: Some(sid.clone()),
+                title: meta.title.clone(),
+                workdir: workdir.display().to_string(),
+                provider: config.provider.clone(),
+                model: config.model.clone(),
                 history,
-                meter,
-                transcript: Some(agent.session.transcript_path().display().to_string()),
-                project: agent.meta.project.clone(),
-                title_by: agent.meta.title_by,
+                meter: last.unwrap_or_else(|| meta.meter.status_line(window, meta.meter.elapsed_s)),
+                transcript: Some(session.transcript_path().display().to_string()),
+                project: meta.project.clone(),
+                title_by: meta.title_by,
                 pinned: store.is_pinned(sid),
                 archived: store.is_archived(sid),
                 view: store.view_of(sid).map(str::to_string),
-                workbenches: catalog().active(&agent.config),
-                models: self.model_choices(&agent.config.provider, &agent.config.model, agent.workdir()),
-                source_dirs: agent.config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
+                workbenches: catalog().active(&config),
+                models: self.model_choices(&config.provider, &config.model, &workdir),
+                source_dirs: config.source_dirs.iter().map(|d| d.display().to_string()).collect(),
                 permission: String::new(),
-                forked_from: ForkParent::of(agent.meta.forked_from.as_deref()),
-                thread_of: ForkParent::of(agent.meta.thread_of.as_deref()),
+                forked_from: ForkParent::of(meta.forked_from.as_deref()),
+                thread_of: ForkParent::of(meta.thread_of.as_deref()),
                 busy: false,
                 asking: None,
-                plan: agent.plan(),
+                plan: leeway_core::plan::Plan::load(&session.dir),
             };
-            Ok((Start::Resume(Box::new(agent)), opened))
+            Ok((Start::Open { session, config: Box::new(config), shown }, opened))
         })
     }
 

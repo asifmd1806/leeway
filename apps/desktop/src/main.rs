@@ -4,6 +4,8 @@
 
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod macnotify;
 mod shellpath;
 mod talk;
 
@@ -810,6 +812,10 @@ async fn browser_choose_files(app: AppHandle, tab: String, multiple: bool) -> Re
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Res<()> {
     use tauri_plugin_notification::NotificationExt;
+    #[cfg(target_os = "macos")]
+    if macnotify::show(&title, &body) {
+        return Ok(());
+    }
     app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
 }
 
@@ -921,6 +927,9 @@ fn main() {
         })
         .setup(move |app| {
             let _ = handle.set(app.handle().clone());
+            // Asks once to send notifications, which lists Leeway under System Settings > Notifications.
+            #[cfg(target_os = "macos")]
+            macnotify::setup();
             // The menu bar's menu of bots and the island that talks to them while Leeway is in the background.
             talk::setup(app)?;
             Ok(())

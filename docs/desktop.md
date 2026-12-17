@@ -655,6 +655,12 @@ xattr -dr com.apple.quarantine /Applications/Leeway.app
 To ship builds that open without this, sign with a Developer ID and notarize; the workflow file lists the secrets
 Tauri reads for that.
 
+### Notifications on macOS
+
+Leeway.app asks to send notifications the first time it opens, and is then listed under System Settings >
+Notifications, where you can change how they show. Run the app from Leeway.app for this: the bare binary from
+`cargo run` or `cargo build` has no bundle, so its notifications show under Terminal.
+
 ### Keys and PATH on macOS
 
 An app opened from Finder doesn't see variables set in your shell profile, so an `OPENAI_API_KEY` exported in

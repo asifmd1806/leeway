@@ -287,6 +287,11 @@ export function showTab(id: string) {
   schedulePoll();
 }
 
+// Chats were deleted: their tabs close, so nothing goes on reading a chat that is gone.
+export async function forgetChats(ids: string[]) {
+  for (const id of ids) if (get().order.includes(`c:${id}`)) await closeTab(`c:${id}`);
+}
+
 export async function closeTab(id: string) {
   if (id === BOT_TASKS) return; // a bot's chat keeps its tasks
   const tabs = currentTabs();

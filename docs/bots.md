@@ -30,7 +30,8 @@ Bots don't show on the projects page or in the Projects part of the sidebar.
 A bot has one conversation, which never needs a new chat. It starts as soon as the bot is made: the bot reads its
 purpose and greets you with what it understood its job to be, a few things you can ask it, and the one thing it needs
 to know to start, if any. That first ask from the app shows only in the Verbose view. A bot made with `leeway bot add`
-greets you the first time you open it in the app. If its chat is deleted, opening the bot starts a new one.
+greets you the first time you open it in the app. When the bot's chat is deleted, the bot gets a new one with a new
+greeting: at once if the chat was open, else the next time you open the bot.
 
 A bot's chat, its tasks and its routines' runs open in the Focused [transcript view](desktop.md#transcript-view): your
 messages and the bot's final replies only. Pick another view in the chat's ⋯ menu or with Ctrl+O.

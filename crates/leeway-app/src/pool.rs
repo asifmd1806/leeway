@@ -56,6 +56,10 @@ pub(crate) struct Pool {
     /// Permission modes picked in the side panel for sessions with no worker yet: the next worker started for one
     /// takes it.
     picked: Mutex<HashMap<String, Mode>>,
+    /// Workers let go (another session was shown, or a background one went idle) whose threads may not have ended
+    /// yet: a session opened a moment ago may still be starting its agent, which writes into the session's folder.
+    /// Kept so deleting the session can wait for them (see [`Pool::let_go`]); dropped once ended.
+    closing: Mutex<Vec<Arc<Shared>>>,
     me: Weak<Pool>,
 }
 
@@ -71,6 +75,7 @@ impl Pool {
             registry,
             sink,
             picked: Mutex::new(HashMap::new()),
+            closing: Mutex::new(Vec::new()),
             me: me.clone(),
         })
     }
@@ -172,6 +177,7 @@ impl Pool {
                 _ => {
                     old.shared.interrupt();
                     old.shared.answer(false);
+                    self.closing(old.shared.clone());
                 }
             }
         }
@@ -351,11 +357,55 @@ impl Pool {
         let ended = {
             let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
             let idle = bg.iter().find(|(_, o)| o.id == id && !o.busy()).map(|(sid, _)| sid.clone());
-            idle.and_then(|sid| bg.remove(&sid)).is_some()
+            let gone = idle.and_then(|sid| bg.remove(&sid));
+            if let Some(o) = &gone {
+                self.closing(o.shared.clone());
+            }
+            gone.is_some()
         };
         if ended {
             self.changed();
         }
+    }
+
+    /// Keep a let-go worker until its thread ends (see [`Pool::closing`]).
+    fn closing(&self, shared: Arc<Shared>) {
+        let mut list = self.closing.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|s| !s.ended.load(Ordering::SeqCst));
+        if !shared.ended.load(Ordering::SeqCst) {
+            list.push(shared);
+        }
+    }
+
+    /// Let go of every worker of `session`, to delete it: the one shown in the window, a background one, and those
+    /// let go before whose threads are still ending. Returns them all, for the caller to wait until each has ended;
+    /// an error, with nothing let go, when a turn is running in one.
+    pub fn let_go(&self, session: &str) -> Result<Vec<Arc<Shared>>, String> {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        let shown = open.as_ref().filter(|o| o.session_id().as_deref() == Some(session));
+        if shown.is_some_and(Open::busy) || bg.get(session).is_some_and(Open::busy) {
+            return Err("a turn is still running; stop it before deleting the session".into());
+        }
+        let mut out: Vec<Arc<Shared>> = Vec::new();
+        let was_shown = shown.is_some();
+        for o in [if was_shown { open.take() } else { None }, bg.remove(session)].into_iter().flatten() {
+            o.shared.interrupt();
+            o.shared.answer(false);
+            out.push(o.shared.clone());
+        }
+        let in_bg = out.len() > usize::from(was_shown);
+        drop(bg);
+        drop(open);
+        self.picked.lock().unwrap_or_else(|e| e.into_inner()).remove(session);
+        let mut list = self.closing.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|s| !s.ended.load(Ordering::SeqCst));
+        out.extend(list.iter().filter(|s| s.session_id.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(session)).cloned());
+        drop(list);
+        if in_bg {
+            self.changed();
+        }
+        Ok(out)
     }
 
     /// Tell the window that a background session started or ended, for its thread lists and counts. (A tool call

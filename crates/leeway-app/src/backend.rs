@@ -1383,11 +1383,15 @@ impl Backend {
             .into_iter()
             .map(|row| {
                 let b = bot::Bot::load(&row.project).unwrap_or_default();
+                // A chat deleted here, or with its folder gone, is no chat: the window would keep asking for it.
+                // (One on an SSH host is the host's to know.)
+                let local = row.project.workdir.is_local();
+                let chat = b.chat.filter(|sid| !local || Session::find_exact(&Session::root(), sid).is_some());
                 BotRow {
                     row,
                     picture: b.picture,
                     purpose: b.purpose,
-                    chat: b.chat,
+                    chat,
                     dismissed: b.dismissed,
                     permissions: b.permissions,
                     paused: b.paused,
@@ -1688,35 +1692,20 @@ impl Backend {
     /// is running; it is closed first. The window asks before calling this.
     pub fn delete_session(&self, id: &str) -> Res<()> {
         if let Some(key) = self.session_on_host(id) {
-            return on_host::typed(self.host_call(&key, "delete_session", json!({"id": id})));
+            self.host_call(&key, "delete_session", json!({"id": id}))?;
+            self.forget_bot_chat(id.trim());
+            self.forget_notifications(id.trim());
+            return Ok(());
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
-        if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
-            return Err("a turn is still running; stop it before deleting the session".into());
-        }
-        let closed = {
-            let mut open = self.pool.open.lock().map_err(err)?;
-            let is_open = open.as_ref().is_some_and(|o| {
-                o.shared.session_id.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(sid.as_str())
-            });
-            if is_open {
-                let o = open.as_ref().expect("open");
-                if o.shared.busy.load(Ordering::SeqCst) {
-                    return Err("a turn is still running; stop it before deleting the session".into());
-                }
-                let o = open.take().expect("open");
-                o.shared.interrupt();
-                o.shared.answer(false);
-                Some(o.shared.clone())
-            } else {
-                None
-            }
-        };
-        // A session just opened may still be starting its agent, which writes into the folder; its thread ends once
-        // the start is done and the closed session is let go, and only then is the folder removed.
-        if let Some(shared) = closed {
-            let until = std::time::Instant::now() + Duration::from_secs(60);
+        // Every worker of the session is let go first: the one shown, one in the background (a bot's chat after a
+        // routine's report woke it, say) and those let go a moment ago whose threads are still ending. A session
+        // just opened may still be starting its agent, which writes into the folder; only once each thread has
+        // ended is the folder removed.
+        let workers = self.pool.let_go(&sid)?;
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        for shared in &workers {
             while !shared.ended.load(Ordering::SeqCst) && std::time::Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -1725,7 +1714,36 @@ impl Backend {
         self.with_projects(|s| {
             s.forget_session(&sid);
             Ok(())
-        })
+        })?;
+        self.forget_bot_chat(&sid);
+        self.forget_notifications(&sid);
+        Ok(())
+    }
+
+    /// Drop the bots' notifications from a deleted session (see [`crate::notifications::Store::forget_session`]).
+    fn forget_notifications(&self, sid: &str) {
+        let path = crate::notifications::default_path();
+        if !path.exists() {
+            return;
+        }
+        if let Err(e) = crate::notifications::Store::update(&path, |s| Ok(s.forget_session(sid))) {
+            tracing::warn!("could not drop the deleted chat's notifications: {e:#}");
+        }
+    }
+
+    /// A deleted session was a bot's one chat: the bot has no chat now, so the window stops asking for the old one,
+    /// and the bot gets a new chat the next time it is opened (see [`Backend::bot_chat`]).
+    fn forget_bot_chat(&self, sid: &str) {
+        let Ok(store) = Projects::load(&project::default_path()) else { return };
+        for p in store.projects.iter().filter(|p| p.is_bot()) {
+            let Ok(mut b) = bot::Bot::load(p) else { continue };
+            if b.chat.as_deref() == Some(sid) {
+                b.chat = None;
+                if let Err(e) = b.save(p) {
+                    tracing::warn!(bot = %p.id, "could not forget the bot's deleted chat: {e:#}");
+                }
+            }
+        }
     }
 
     /// Open a session in the window: `start` gets the registry its worker uses. The session open before keeps

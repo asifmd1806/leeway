@@ -19,6 +19,7 @@ import { cn } from "@/lib/cn";
 import { shortDate } from "@/lib/format";
 import type { Bot, BotPictureValue, ProjectArtifact, SessionThreads, ThreadInfo } from "@/lib/types";
 import { call, refreshProjects, showPage, type BotView } from "@/store/app";
+import { invoke } from "@/lib/transport";
 import { useArt } from "@/store/artifacts";
 import { addSuggested, dismissSuggested, refreshSchedules, routineKey, suggestedWhen, useSched, type Suggested } from "@/store/schedules";
 import { toast } from "@/store/toast";
@@ -345,8 +346,9 @@ function AddTask({ b, added, done }: { b: Bot; added: () => void; done: () => vo
     if (!task || busy) return;
     setBusy(true);
     try {
-      const chat = b.chat || (await call<string>("bot_chat", { id: b.id }));
-      if (!b.chat) void refreshProjects();
+      // The bot's chat as it is now: a new one when the one listed was deleted.
+      const chat = await call<string>("bot_chat", { id: b.id });
+      if (chat !== b.chat) void refreshProjects();
       await call("add_task", { chat, text: task });
       setText("");
       added();
@@ -390,8 +392,9 @@ function useTasks(chat: string | null | undefined): { tasks: ThreadInfo[]; loade
       return;
     }
     let live = true;
+    // Read every few seconds: a chat that is gone (deleted) is no news to toast each time.
     const read = () =>
-      call<SessionThreads>("session_threads", { id: chat })
+      invoke<SessionThreads>("session_threads", { id: chat })
         .then((r) => live && (setTasks(r.threads), setLoaded(true)))
         .catch(() => live && setLoaded(true));
     void read();
@@ -412,7 +415,7 @@ function useSuggested(b: Bot): Suggested[] | null {
   useEffect(() => {
     if (!b.chat) return setList([]);
     let live = true;
-    call<Suggested[]>("chat_suggestions", { chat: b.chat })
+    invoke<Suggested[]>("chat_suggestions", { chat: b.chat })
       .then((r) => live && setList(r))
       .catch(() => live && setList([]));
     return () => {

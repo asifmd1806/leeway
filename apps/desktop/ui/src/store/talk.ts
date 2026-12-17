@@ -53,7 +53,7 @@ const set = useTalk.setState;
 const get = useTalk.getState;
 
 // The conversation running now: its listen's id, its bot's chat, how many turns are taken in. A new one ends the old.
-let run: { listen: number; chat: string; taken: number; live: boolean } | null = null;
+let run: { listen: number; bot: string; chat: string; taken: number; live: boolean } | null = null;
 
 // The bot to talk to: the one asked for, else the primary one (once there is a bot, one always is).
 export function pickBot(bots: Bot[], id?: string | null): Bot | null {
@@ -72,7 +72,7 @@ export async function talkTo(id?: string | null) {
     const chat = await invoke<string>("bot_chat", { id: bot.id });
     // The microphone is this window's panel's: a message box using it, or the other window's panel, lets go.
     const h = await invoke<VoiceHeard>("voice_listen_start", { talk: true, owner: `talk:${windowLabel()}` });
-    run = { listen: h.id, chat, taken: h.sent.length, live: true };
+    run = { listen: h.id, bot: bot.id, chat, taken: h.sent.length, live: true };
     set({ phase: h.loading ? "starting" : "listening", since: Date.now() });
     void poll(run);
   } catch (e) {
@@ -176,7 +176,13 @@ async function answer(r: NonNullable<typeof run>, index: number, text: string) {
     if (get().turn?.index === index && get().error !== error) set({ error });
   };
   try {
-    await invoke("send_to_session", { id: r.chat, text, spoken: true });
+    await invoke("send_to_session", { id: r.chat, text, spoken: true }).catch(async (e) => {
+      // The bot's chat was deleted while the panel was open: the bot has a new one, which this turn goes to.
+      const chat = await invoke<string>("bot_chat", { id: r.bot });
+      if (chat === r.chat) throw e;
+      r.chat = chat;
+      await invoke("send_to_session", { id: r.chat, text, spoken: true });
+    });
     let said = "";
     let warned = false;
     for (let tries = 0; r.live && tries < 2400; tries++) {

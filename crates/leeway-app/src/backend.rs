@@ -2825,7 +2825,9 @@ impl Backend {
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let meta = session.load_meta().map_err(err)?;
         let items = session.items().map_err(err)?;
-        let (history, _) = crate::history::entries(&items);
+        let (mut history, _) = crate::history::entries(&items);
+        // Messages sent while the turn runs show at the end until the agent takes them in.
+        history.extend(session.sent().into_iter().map(|text| Entry::User { text }));
         let busy = self.pool.live(&meta.session_id).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) || session.is_running();
         // Its model as saved with it (a switch is saved at once), or the settings it was made with.
         let saved: Value = std::fs::read(session.config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -3032,7 +3034,9 @@ impl Backend {
     fn live_opened(&self, session: &Session, o: &Open, store: &Projects) -> Res<Opened> {
         let meta = session.load_meta().map_err(err)?;
         let items = session.items().map_err(err)?;
-        let (history, last) = crate::history::entries(&items);
+        let (mut history, last) = crate::history::entries(&items);
+        // Messages sent while the turn runs show at the end until the agent takes them in.
+        history.extend(session.sent().into_iter().map(|text| Entry::User { text }));
         let config = &o.config;
         let sid = &meta.session_id;
         Ok(Opened {

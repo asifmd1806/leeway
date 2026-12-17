@@ -16,6 +16,8 @@
 //! .state/threads.json   the threads the session started, for a session that starts threads (see [`crate::thread`])
 //! .state/inbox.jsonl    what its threads sent it and it hasn't read yet (see [`crate::thread`])
 //! .state/plan.json      the steps of the work, kept by the model (see [`crate::plan`])
+//! .state/sent.json      messages the person sent while a turn ran that the transcript doesn't hold yet (see
+//!                       [`Session::sent`])
 //! .state/transcript.last_good.json   the last transcript the API accepted
 //! ```
 
@@ -211,6 +213,30 @@ impl Session {
     }
     pub fn waiting_path(&self) -> PathBuf {
         self.state_dir().join("waiting")
+    }
+    pub fn sent_path(&self) -> PathBuf {
+        self.state_dir().join("sent.json")
+    }
+
+    /// Messages the person sent while a turn ran that the transcript doesn't hold yet, oldest first. The agent takes
+    /// them in before its next model call (see [`crate::agent::Agent::steer_handle`]); until then they are kept
+    /// here, so every window shows them and none is lost if the program stops first.
+    pub fn sent(&self) -> Vec<String> {
+        std::fs::read(self.sent_path()).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
+    }
+
+    /// Keep `texts` as the messages still on their way (see [`Session::sent`]); none removes the file.
+    pub fn save_sent(&self, texts: &[String]) {
+        let path = self.sent_path();
+        if texts.is_empty() {
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+        let Ok(raw) = serde_json::to_vec(texts) else { return };
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        if std::fs::write(&tmp, raw).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 
     /// A tool call of this session waits for the person's yes: say so in `.state/waiting`, so any window (and any

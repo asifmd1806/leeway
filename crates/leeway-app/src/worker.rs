@@ -27,6 +27,9 @@ pub enum UiEvent {
     ModelCall { turn: u64 },
     Delta { text: String, reasoning: bool },
     Assistant { text: String },
+    /// The person's message, sent into the open session from somewhere other than its message box (the voice
+    /// panel, a side panel): the window shows it as theirs.
+    Sent { text: String },
     ToolStart { name: String, args: Value, output_path: String },
     ToolEnd { name: String, ok: bool, output: String },
     /// `verbose`: a note the harness wrote for the model, shown only in the Verbose view.
@@ -124,8 +127,9 @@ pub struct Shared {
     /// The tool call waiting for approval, as the window's approval prompt shows it, for a window that opens the
     /// session while it waits.
     pub asking: Mutex<Option<Value>>,
-    /// The running agent's steering queue: a message sent while a turn runs is added before its next model call.
-    pub steer: Mutex<Option<Arc<Mutex<Vec<String>>>>>,
+    /// The running agent's steering queue: a message sent while a turn runs is added before its next model call,
+    /// and kept with the session until then (see [`leeway_core::session::Session::sent`]).
+    pub steer: Mutex<Option<leeway_core::agent::Sender>>,
     /// Called on the session's thread after each command, once the session is idle (the thread pool lets a
     /// background session go then).
     pub after: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
@@ -155,7 +159,7 @@ impl Shared {
     pub fn steer(&self, text: &str) -> bool {
         match self.steer.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             Some(q) => {
-                q.lock().unwrap_or_else(|e| e.into_inner()).push(text.to_string());
+                q.send(text);
                 true
             }
             None => false,
@@ -390,7 +394,7 @@ fn attach(agent: &mut Agent, shared: &Arc<Shared>) {
     agent.set_spend_book(leeway_core::spend::SpendBook::default_book());
     agent.set_observer(move |ev| emit(UiEvent::from(ev)));
     *shared.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.cancel_handle());
-    *shared.steer.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.steer_handle());
+    *shared.steer.lock().unwrap_or_else(|e| e.into_inner()) = Some(agent.sender());
     (shared.emit)(UiEvent::Spend { spend: agent.spend_report() });
 }
 
@@ -579,10 +583,10 @@ fn ended(a: &mut Agent, shared: &Shared, status: leeway_core::RunStatus, summary
 /// next turn, and reports that came in since wake the session, so nothing sent is left waiting.
 fn follow_up(a: &mut Agent, shared: &Shared) {
     for _ in 0..20 {
-        let left: Vec<String> = a.steer_handle().lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
-        let ran = if !left.is_empty() {
+        // One message per turn, each as it was sent: the rest are taken in before that turn's first model call.
+        let ran = if let Some(text) = a.next_sent() {
             shared.busy.store(true, Ordering::SeqCst);
-            a.submit(&left.join("\n\n"), vec![]).map(Some)
+            a.submit(&text, vec![]).map(Some)
         } else {
             shared.busy.store(true, Ordering::SeqCst);
             a.wake()

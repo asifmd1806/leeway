@@ -1,5 +1,5 @@
-import { Atom, Bot as BotIcon, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Atom, Brain, Clapperboard, Download, Beaker, MessageSquare, ClipboardCheck, CalendarClock, BookOpen, Crosshair, Eye, File, FileAudio, FileImage, FileVideoCamera, Images, FileDiff, FileText, FlaskConical, FolderTree, Globe, GitBranch, GitCompareArrows, LayoutPanelLeft, Library, List, ListChecks, Plus, RotateCw, ShieldAlert, SquareTerminal, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileDiffTab } from "@/components/review/FileDiffTab";
 import { ChangesView } from "@/components/review/ChangesView";
 import { TERMINAL_KEY, TerminalsLayer } from "@/components/terminal/Terminals";
@@ -16,7 +16,8 @@ import { Markdown } from "@/lib/markdown";
 import { mediaKind } from "@/lib/media";
 import type { PanelInfo } from "@/lib/types";
 import { fillInput, useApp } from "@/store/app";
-import { BotOverview } from "@/components/bots/BotOverview";
+import { BotArtifacts, BotMemoryView, BotRoutines } from "@/components/bots/BotViews";
+import { BotTaskGroups } from "@/components/pages/BotTasksPage";
 import { useUi } from "@/store/ui";
 import { isDirty } from "@/store/files";
 import { openReview } from "@/store/compare";
@@ -25,6 +26,7 @@ import { useBrowser } from "@/store/browser";
 import { BrowserView, pageName } from "./browser/BrowserView";
 import {
   APP_VIEWS,
+  BOT_HEADER_VIEWS,
   closeTab,
   openView,
   panelKey,
@@ -81,8 +83,14 @@ export function Facts({ rows, mono }: { rows: [string, ReactNode][]; mono?: bool
 // A view's icon: by its kind, or for a list by what its id says it holds.
 function viewIcon(view: string, p: PanelInfo | null): ReactNode {
   switch (view) {
-    case "bot":
-      return <BotIcon />;
+    case "bot-tasks":
+      return <ListChecks />;
+    case "bot-routines":
+      return <CalendarClock />;
+    case "bot-memory":
+      return <Brain />;
+    case "bot-artifacts":
+      return <Images />;
     case "files":
       return <FolderTree />;
     case "artifacts":
@@ -181,7 +189,8 @@ export function WorkbenchPanel() {
   useBrowser((s) => s.enabled); // unless it is turned off in Settings > Browser
   useApp((s) => s.projectId); // a bot's chat has the bot's own view
   useApp((s) => s.bots);
-  const kinds = viewKinds(session);
+  // The bot's routines, memory and artifacts open from its chat's header, not from here.
+  const kinds = viewKinds(session).filter((k) => !BOT_HEADER_VIEWS.includes(k.view));
   // A workbench's own panel reads its data again; a file's diff reads the repository again. (Changes has Refresh in
   // its own menu.)
   const refreshable = active?.kind === "diff" || (active?.kind === "panel" && !APP_VIEWS.includes(active.view.view));
@@ -234,9 +243,10 @@ function FadeOnChange({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-// The open views, one tab each, in the bar, and the + right after the last tab. Tabs narrow to fit before the row
-// scrolls sideways, the ones not shown down to their icon (the shown one keeps some of its name); two tabs with the same name (two terminals in one folder) get a number after the second.
-// Middle-click closes one.
+// The open views, one tab each, in the bar, and the + right after the last tab. When the names don't all fit, the tabs
+// not shown keep only their icon (the name is in their tip) and the shown one keeps its name; the row scrolls sideways
+// only when even that doesn't fit. Two tabs with the same name (two terminals in one folder) get a number after the
+// second. Middle-click closes one.
 function TabStrip({ tabs, active, add }: { tabs: Tab[]; active: Tab | null; add: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   useChatTitles((s) => s.titles); // a conversation's tab takes its name once it is read
@@ -246,75 +256,114 @@ function TabStrip({ tabs, active, add }: { tabs: Tab[]; active: Tab | null; add:
     row.current?.querySelector(`[data-tab="${CSS.escape(active.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active?.id]);
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-0.5">
+    <div className="relative flex min-w-0 flex-1 items-center gap-0.5">
       {!!tabs.length && <Tabs row={row} tabs={tabs} active={active} />}
       <div className="shrink-0">{add}</div>
     </div>
   );
 }
 
+// A tab's name as its tab shows it, with the number a second tab of the same name gets.
+function tabName(t: Tab, i: number, tabs: Tab[]): string {
+  const label = tabLook(t).label;
+  const same = tabs.slice(0, i).filter((o) => o.kind === t.kind && tabLook(o).label === label).length;
+  return same ? `${label} ${same + 1}` : label;
+}
+
 function Tabs({ row, tabs, active }: { row: RefObject<HTMLDivElement | null>; tabs: Tab[]; active: Tab | null }) {
+  const names = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const labels = tabs.map(tabName);
+  // The tabs with every name whole are drawn out of sight; when they are wider than the room the bar leaves (all but
+  // the + after them), the tabs not shown give up their names.
+  useLayoutEffect(() => {
+    const strip = row.current?.parentElement;
+    const whole = names.current;
+    if (!strip || !whole) return;
+    const check = () => {
+      const add = strip.lastElementChild as HTMLElement | null;
+      setCompact(whole.offsetWidth > strip.clientWidth - (add?.offsetWidth ?? 0) - 2);
+    };
+    check();
+    const seen = new ResizeObserver(check);
+    seen.observe(strip);
+    return () => seen.disconnect();
+  }, [labels.join("\n"), active?.id]);
   return (
-    <div
-      ref={row}
-      role="tablist"
-      aria-label="Open views"
-      className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
-      // The row scrolls when the tabs don't fit even shortened; a mouse wheel scrolls it sideways.
-      onWheel={(e) => {
-        const el = e.currentTarget;
-        if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
-      }}
-    >
-      {tabs.map((t, i) => {
-        const look = tabLook(t);
-        const same = tabs.slice(0, i).filter((o) => o.kind === t.kind && tabLook(o).label === look.label).length;
-        const num = same ? ` ${same + 1}` : "";
-        const on = t.id === active?.id;
-        return (
-          <Tip key={t.id} label={look.tip}>
-            <div
-              data-tab={t.id}
-              role="tab"
-              aria-selected={on}
-              aria-label={look.label + num}
-              tabIndex={0}
-              onClick={() => showTab(t.id)}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
-              onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
-              className={cn(
-                "group/tab relative flex h-7 max-w-[160px] cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
-                // The shown tab keeps its name whole; the others give way first, down to a few letters and an
-                // ellipsis, before the row has to scroll.
-                on ? "shrink-0 bg-surface-2 pr-1 text-text" : cn("min-w-[84px] shrink", look.dirty ? "pr-1" : "pr-2"),
-              )}
-            >
-              {look.icon}
-              <span className={cn("flex min-w-0", t.kind === "terminal" && t.term.exited !== undefined && "text-text-3 line-through decoration-text-3/60")}>
-                <span className="truncate">{look.label}</span>
-                {num && <span className="shrink-0 whitespace-pre">{num}</span>}
-              </span>
-              <button
-                type="button"
-                aria-label={`Close ${look.label}${num}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void closeTab(t.id);
-                }}
-                // A tab that isn't shown keeps no room for its close button: it shows over the name's end on hover.
+    <>
+      <div aria-hidden className="pointer-events-none invisible absolute inset-0 overflow-hidden">
+        <div ref={names} className="flex w-max gap-0.5">
+          {tabs.map((t, i) => (
+            <div key={t.id} className={cn("flex h-7 items-center gap-1.5 whitespace-nowrap pl-2 text-[12.5px] font-medium [&>svg]:size-3.5", t.id === active?.id ? "pr-1" : "pr-2")}>
+              {tabLook(t).icon}
+              <span>{labels[i]}</span>
+              {t.id === active?.id && <span className="size-4" />}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div
+        ref={row}
+        role="tablist"
+        aria-label="Open views"
+        className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+        // The row scrolls when the tabs don't fit even shortened; a mouse wheel scrolls it sideways.
+        onWheel={(e) => {
+          const el = e.currentTarget;
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
+        }}
+      >
+        {tabs.map((t, i) => {
+          const look = tabLook(t);
+          const same = tabs.slice(0, i).filter((o) => o.kind === t.kind && tabLook(o).label === look.label).length;
+          const num = same ? ` ${same + 1}` : "";
+          const on = t.id === active?.id;
+          const iconOnly = compact && !on;
+          return (
+            <Tip key={t.id} label={look.tip}>
+              <div
+                data-tab={t.id}
+                role="tab"
+                aria-selected={on}
+                aria-label={look.label + num}
+                tabIndex={0}
+                onClick={() => showTab(t.id)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showTab(t.id)}
+                onAuxClick={(e) => e.button === 1 && void closeTab(t.id)}
                 className={cn(
-                  "size-4 shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface hover:text-text [&_svg]:size-3",
-                  on || look.dirty ? "grid" : "absolute right-1 hidden bg-surface-2 group-hover/tab:grid group-focus-visible/tab:grid",
+                  "group/tab relative flex h-7 max-w-[160px] cursor-pointer select-none items-center gap-1.5 rounded-sm pl-2 text-[12.5px] font-medium text-text-2 hover:bg-surface-2 [&>svg]:size-3.5 [&>svg]:shrink-0",
+                  // The shown tab keeps its name whole; the others give way first, down to a few letters and an
+                  // ellipsis, before the row has to scroll.
+                  on ? "shrink-0 bg-surface-2 pr-1 text-text" : iconOnly ? cn("shrink-0", look.dirty ? "pr-1" : "pr-2") : cn("min-w-[84px] shrink", look.dirty ? "pr-1" : "pr-2"),
                 )}
               >
-                {look.dirty ? <span className="size-1.5 rounded-full bg-text group-hover/tab:hidden" aria-label="unsaved" /> : null}
-                <X className={cn(look.dirty ? "hidden group-hover/tab:block" : "opacity-0 group-hover/tab:opacity-100 group-aria-selected/tab:opacity-100")} />
-              </button>
-            </div>
-          </Tip>
-        );
-      })}
-    </div>
+                {look.icon}
+                <span className={cn("flex min-w-0", iconOnly && "hidden", t.kind === "terminal" && t.term.exited !== undefined && "text-text-3 line-through decoration-text-3/60")}>
+                  <span className="truncate">{look.label}</span>
+                  {num && <span className="shrink-0 whitespace-pre">{num}</span>}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Close ${look.label}${num}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void closeTab(t.id);
+                  }}
+                  // A tab that isn't shown keeps no room for its close button: it shows over the name's end on hover.
+                  className={cn(
+                    "size-4 shrink-0 place-items-center rounded-sm text-text-3 hover:bg-surface hover:text-text [&_svg]:size-3",
+                    on || look.dirty ? "grid" : iconOnly ? "hidden" : "absolute right-1 hidden bg-surface-2 group-hover/tab:grid group-focus-visible/tab:grid",
+                  )}
+                >
+                  {look.dirty ? <span className="size-1.5 rounded-full bg-text group-hover/tab:hidden" aria-label="unsaved" /> : null}
+                  <X className={cn(look.dirty ? "hidden group-hover/tab:block" : "opacity-0 group-hover/tab:opacity-100 group-aria-selected/tab:opacity-100")} />
+                </button>
+              </div>
+            </Tip>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -445,7 +494,7 @@ function ViewBody({ kind }: { kind: ViewKind }) {
       {w.title} needs {missing.join(", ")}, which is not on this computer's PATH, so its panels may fail.
     </p>
   );
-  if (kind.view === "bot") return <BotOverviewView />;
+  if (kind.view.startsWith("bot-")) return <BotViewBody view={kind.view} />;
   if (kind.view === "files" || kind.view === "review" || kind.view === "artifacts" || kind.view === "schedules" || kind.view === "library" || kind.view === "experiments" || kind.view === "engagement" || kind.view === "assessments" || kind.view === "reports" || kind.view === "vulns" || kind.view === "edit" || kind.view === "media" || kind.view === "exports") {
     return (
       <div className="flex h-full min-h-0 flex-col">
@@ -475,10 +524,14 @@ function ViewBody({ kind }: { kind: ViewKind }) {
   );
 }
 
-// The open bot chat's bot: its routines, memory and artifacts.
-function BotOverviewView() {
+// One of the open bot chat's bot's views: its tasks, routines, memory or artifacts.
+function BotViewBody({ view }: { view: string }) {
   const bot = useApp((s) => s.bots.find((b) => b.id === s.projectId));
-  return bot ? <BotOverview b={bot} /> : null;
+  if (!bot) return null;
+  if (view === "bot-tasks") return <BotTaskGroups b={bot} />;
+  if (view === "bot-routines") return <BotRoutines b={bot} />;
+  if (view === "bot-memory") return <BotMemoryView b={bot} />;
+  return <BotArtifacts />;
 }
 
 // A panel whose data comes from its command.

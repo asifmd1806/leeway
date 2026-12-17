@@ -1,6 +1,6 @@
-import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Ellipsis, GitFork, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Activity, Archive, ArchiveRestore, BookmarkCheck, Bookmark as BookmarkIcon, Brain, CalendarClock, Ellipsis, GitFork, Images, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { LIGHTS_PAD, ownWindowButtons, useLightsBesideRail, WindowButtons } from "@/components/shell/WindowButtons";
 import { SpendMeter } from "@/components/shell/SpendMeter";
 import { ThreadOf, ThreadsButton, WaitingPill } from "@/components/shell/Threads";
@@ -29,6 +29,7 @@ import {
   useDefaultDetail,
   useDetail,
 } from "@/store/app";
+import { showBotView, usePanelTabs } from "@/store/workbench";
 
 
 // The bar over the main column, part of the window's own title bar (each column has its piece: the rail its mark, the
@@ -76,6 +77,7 @@ export function TitleBar() {
         )}
       </div>
       <WaitingPill />
+      {session ? <BotViewButtons /> : null}
       {session ? <SpendMeter /> : null}
       {session ? <PanelButtons /> : null}
       {ownWindowButtons() && !panel ? <WindowButtons /> : null}
@@ -165,6 +167,35 @@ const snippet = (t: string, n = 160) => {
   const one = markdownToText(t).replace(/\s+/g, " ").trim();
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
+
+// In a bot's chat: its routines, memory and artifacts, one button each. A button shows that view's tab in the side
+// panel, opening the tab only when it isn't open yet; the chat stays as it is.
+const BOT_VIEWS: { view: string; label: string; icon: ReactNode }[] = [
+  { view: "bot-routines", label: "Routines", icon: <CalendarClock /> },
+  { view: "bot-memory", label: "Memory", icon: <Brain /> },
+  { view: "bot-artifacts", label: "Artifacts", icon: <Images /> },
+];
+function BotViewButtons() {
+  const bot = useApp((s) => s.bots.some((b) => b.id === s.projectId));
+  const panel = usePanelShown();
+  const right = useApp((s) => s.right);
+  const { active } = usePanelTabs();
+  if (!bot) return null;
+  return (
+    <div className="flex items-center gap-0.5">
+      {BOT_VIEWS.map((v) => {
+        const on = panel && right === "workbench" && active?.id === `p:/${v.view}`;
+        return (
+          <Tip key={v.view} label={v.label}>
+            <Button variant="ghost" size="icon" aria-label={v.label} aria-pressed={on} onClick={() => showBotView(v.view)} className={cn(on && "bg-surface-2 text-text")}>
+              {v.icon}
+            </Button>
+          </Tip>
+        );
+      })}
+    </div>
+  );
+}
 
 // The session's Activity drawer, and the side panel's button while that panel isn't open (its tabs take over
 // then).

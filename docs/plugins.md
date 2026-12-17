@@ -111,19 +111,40 @@ Claude Code and Codex hooks run as those harnesses run them, so their scripts wo
 | Their event | When Leeway runs it |
 |-------------|---------------------|
 | `SessionStart` | a session starts |
+| `UserPromptSubmit` | you send a message, before the model is called; it can't block |
 | `PreToolUse` | before a tool call; the hook can block it |
 | `PostToolUse` | after a tool call that succeeded |
 | `PostToolUseFailure` | after a tool call that failed |
 | `Stop` | the model ends its turn with a reply |
+| `SessionEnd` | the session ends; it can't block |
 
-Other events (`UserPromptSubmit`, `Notification`, `SubagentStop`, `PreCompact` and the rest) and hooks of type
-`prompt`, `agent` or `http` are listed as not run. A hook gets the usual JSON on stdin (`session_id`, `cwd`,
-`hook_event_name`, `tool_name`, `tool_input`, `tool_response`); Leeway's `bash` tool is named `Bash` with
-`tool_input.command`, and an MCP tool `SERVER__TOOL` is `mcp__SERVER__TOOL`, so matchers such as `Bash` or
-`mcp__github__.*` match. Exit code 2, `{"decision": "block"}`, `{"continue": false}` or a `permissionDecision` of
-`deny` (or `ask`, since Leeway's hooks can't ask you) blocks a `PreToolUse` call, and the model sees the reason. The
-hook runs in the session's folder with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA` and
-`CLAUDE_PROJECT_DIR` set, and with those filled in in its command. `async` hooks are waited for.
+Other events (`Notification`, `SubagentStop`, `PreCompact` and the rest) and hooks of type `prompt`, `agent` or
+`http` are listed as not run. A subagent's task doesn't send `UserPromptSubmit` or `SessionEnd`, since you didn't
+type it.
+
+A hook gets one JSON object on stdin, and every event has every key below. A value Leeway doesn't know, or one that
+doesn't apply to the event, is `null`; no key is left out.
+
+| Key | Value |
+|-----|-------|
+| `session_id`, `cwd`, `hook_event_name`, `transcript_path` | the session, its folder, the event, its `transcript.json` |
+| `permission_mode` | the chat's approval mode: Ask is `default`, Auto is `acceptEdits`, Bypass (or none) is `bypassPermissions` |
+| `tool_name`, `tool_input`, `tool_use_id` | the tool call, on tool events |
+| `tool_response` (`output`, `success`) or `error` | how the call ended, on `PostToolUse` and `PostToolUseFailure` |
+| `duration_ms` | how long the call ran, on `PostToolUse` and `PostToolUseFailure` |
+| `model`, `provider` | the session's model and provider |
+| `context_input_tokens`, `cache_creation_input_tokens` | the last model call's input tokens, and those it wrote to the prompt cache |
+| `tool_call_seq` | tool calls the session has made so far, the current one included |
+| `leeway_version`, `plugin_version` | Leeway's version and the plugin's `version` |
+
+Events add their own keys too: `source` on `SessionStart`, `prompt` on `UserPromptSubmit`, `stop_hook_active` on
+`Stop` and `reason` on `SessionEnd`. Leeway's `bash` tool is named `Bash` with `tool_input.command`, and an MCP tool
+`SERVER__TOOL` is `mcp__SERVER__TOOL`, so matchers such as `Bash` or `mcp__github__.*` match; `UserPromptSubmit` and
+`Stop` ignore matchers, and a `SessionEnd` matcher is matched against `reason`. Exit code 2, `{"decision": "block"}`,
+`{"continue": false}` or a `permissionDecision` of `deny` (or `ask`, since Leeway's hooks can't ask you) blocks a
+`PreToolUse` call, and the model sees the reason. The hook runs in the session's folder with `CLAUDE_PLUGIN_ROOT`,
+`CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set, and with those filled in in its
+command. `async` hooks are waited for.
 
 ## MCP servers
 

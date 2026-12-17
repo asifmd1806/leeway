@@ -12,7 +12,12 @@
 //! ```
 //!
 //! A command hook gets one JSON event object on stdin. A non-zero exit from `pre_tool` blocks the call and its
-//! stderr (or stdout) goes to the model as the reason; the other events are observational and never fail a turn.
+//! stderr (or stdout) goes to the model as the reason; the other events are observational and never fail a turn,
+//! though a failure is shown to the person.
+//!
+//! Each moment also has a method that returns a [`HookResponse`], the answer of a Claude Code hook: block, decide a
+//! tool call's permission, change its input, add context, show a message or end the turn. Those methods call the
+//! older ones by default. Every hook command that runs is a [`HandlerRun`], kept in the session's `log/hooks.jsonl`.
 //!
 //! The moments, in order:
 //!
@@ -51,6 +56,9 @@ pub struct HookInfo {
     pub cache_creation_tokens: Option<u64>,
     /// Tool calls the session has made so far, the one an event is about included.
     pub tool_call_seq: u64,
+    /// The session's folder, where hooks keep the variables a `SessionStart` hook sets (see [`env_file`]) and
+    /// output too long to pass on whole. `None` outside a session.
+    pub session_dir: Option<PathBuf>,
 }
 
 impl HookInfo {
@@ -63,6 +71,7 @@ impl HookInfo {
         context_input_tokens: None,
         cache_creation_tokens: None,
         tool_call_seq: 0,
+        session_dir: None,
     };
 }
 
@@ -109,10 +118,264 @@ pub struct TurnEvent<'a> {
     pub turn: u64,
     pub status_line: &'a str,
     pub tool_calls: usize,
+    /// The model's reply in this turn ("" when it only called tools).
+    pub last_assistant_message: &'a str,
+    /// The turn goes on because a hook kept it going at the end of the last one (see [`HookResponse::block`]).
+    pub stop_hook_active: bool,
     pub info: &'a HookInfo,
 }
 
-/// Every method has a default, so a hook implements only what it needs.
+/// What a hook asks for a tool call. Later variants win when hooks disagree: deny over ask over allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    /// Run the call without asking the person (blocks and the sandbox still apply).
+    Allow,
+    /// Put the call to the person, whatever the approval mode.
+    Ask,
+    /// Don't run the call, even in Bypass.
+    Deny,
+}
+
+/// How one hook command's run ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunResult {
+    #[default]
+    Ok,
+    Blocked,
+    Failed,
+    Timeout,
+}
+
+/// One hook command's run, as `log/hooks.jsonl`, `leeway hooks log` and the reply's hook details show it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HandlerRun {
+    /// The event, by Claude Code's name (`PreToolUse`).
+    pub event: String,
+    /// What the event was about: the tool's name for tool events, the reason for `SessionEnd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// Where the hook is set: `config.json`, or `plugin@version`.
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matcher: Option<String>,
+    /// The command, shortened.
+    pub command: String,
+    /// None when it didn't start or timed out.
+    pub exit_code: Option<i32>,
+    pub duration_ms: u64,
+    pub outcome: RunResult,
+    /// The decision fields it printed (`decision`, `reason`, `permissionDecision`, `continue`, ...), when any.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub decision: Value,
+    /// The start of its stderr, or why it failed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stderr: String,
+    /// Its whole stdout, for `leeway hooks test`; not kept in the log.
+    #[serde(skip)]
+    pub stdout: String,
+}
+
+impl HandlerRun {
+    /// `PreToolUse:Bash`, or the event alone.
+    pub fn label(&self) -> String {
+        match &self.subject {
+            Some(s) if !s.is_empty() => format!("{}:{s}", self.event),
+            _ => self.event.clone(),
+        }
+    }
+
+    /// The line Claude Code writes to its debug log for a run.
+    pub fn debug_line(&self) -> String {
+        let how = match (self.outcome, self.exit_code) {
+            (RunResult::Timeout, _) => format!("timed out after {}ms", self.duration_ms),
+            (_, Some(code)) => format!("finished with status {code} ({}ms)", self.duration_ms),
+            (_, None) => format!("failed to start ({}ms)", self.duration_ms),
+        };
+        format!("Hooks: {} [{}] {how}", self.label(), self.command)
+    }
+
+    /// The `hook_response` line `leeway -p --json` prints for a run.
+    pub fn response_event(&self) -> Value {
+        serde_json::json!({
+            "event": "hook_response",
+            "hook_event": self.event,
+            "hook_name": self.label(),
+            "source": self.source,
+            "matcher": self.matcher,
+            "command": self.command,
+            "exit_code": self.exit_code,
+            "duration_ms": self.duration_ms,
+            "outcome": self.outcome,
+            "decision": self.decision,
+            "stdout": self.stdout,
+            "stderr": self.stderr,
+        })
+    }
+}
+
+/// The longest a piece of hook output (context, a message) is passed on, in characters.
+pub const OUTPUT_MAX: usize = 10_000;
+
+/// What the hooks for one moment came to, merged across every hook that ran.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HookResponse {
+    /// Stop what the moment is about, for this reason: block a tool call, drop the person's message, or (at the end
+    /// of a turn) keep the agent going with the reason as its next instruction. After a tool call, the reason goes to
+    /// the model with the result.
+    pub block: Option<String>,
+    /// What a hook decided about a tool call, why, and which hook (`[settings]`, `[plugin:NAME]`).
+    pub permission: Option<Permission>,
+    pub permission_reason: Option<String>,
+    pub permission_source: Option<String>,
+    /// The tool call's arguments to use instead of the model's.
+    pub updated_input: Option<Value>,
+    /// Text for the model, added before its next call.
+    pub additional_context: Vec<String>,
+    /// Messages for the person.
+    pub system_message: Vec<String>,
+    /// End the turn now and show the person this reason (`"continue": false`).
+    pub stop_turn: Option<String>,
+    /// What went wrong running a hook, for the person ("PreToolUse hook failed: ...").
+    pub notices: Vec<String>,
+    /// Each hook command that ran.
+    pub runs: Vec<HandlerRun>,
+}
+
+impl HookResponse {
+    pub fn blocked(reason: impl Into<String>) -> HookResponse {
+        HookResponse { block: Some(reason.into()), ..HookResponse::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == HookResponse::default()
+    }
+
+    /// Add what another hook said: the first block and stop win, the strongest permission wins (deny over ask over
+    /// allow), the last changed arguments win, and the lists add up.
+    pub fn merge(&mut self, other: HookResponse) {
+        if self.block.is_none() {
+            self.block = other.block;
+        }
+        if other.permission.is_some() && other.permission > self.permission {
+            self.permission = other.permission;
+            self.permission_reason = other.permission_reason;
+            self.permission_source = other.permission_source;
+        }
+        if other.updated_input.is_some() {
+            self.updated_input = other.updated_input;
+        }
+        self.additional_context.extend(other.additional_context);
+        self.system_message.extend(other.system_message);
+        if self.stop_turn.is_none() {
+            self.stop_turn = other.stop_turn;
+        }
+        self.notices.extend(other.notices);
+        self.runs.extend(other.runs);
+    }
+
+    /// What the person should see: messages, then failures, then why the turn stopped.
+    pub fn for_person(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.system_message.clone();
+        v.extend(self.notices.iter().cloned());
+        v
+    }
+}
+
+/// How much of an over-long hook output is passed on with the path of the file that holds all of it.
+pub const PREVIEW_CHARS: usize = 2_000;
+
+/// `s` when it fits in [`OUTPUT_MAX`] characters. Longer, it is saved whole to a file in `dir` (the session's
+/// folder) and replaced with that file's path and its first [`PREVIEW_CHARS`] characters, as Claude Code does.
+pub fn capped(s: &str, dir: Option<&Path>) -> String {
+    let n = s.chars().count();
+    if n <= OUTPUT_MAX {
+        return s.to_string();
+    }
+    let preview: String = s.chars().take(PREVIEW_CHARS).collect();
+    let saved = dir.and_then(|d| {
+        let folder = d.join("hook-output");
+        std::fs::create_dir_all(&folder).ok()?;
+        let path = folder.join(format!("{}-{}.txt", crate::util::now() as u64, reply_key(s)));
+        std::fs::write(&path, s).ok().map(|_| path)
+    });
+    match saved {
+        Some(p) => format!("Hook output ({n} characters) saved to {}. First {PREVIEW_CHARS} characters:\n{preview}", p.display()),
+        None => format!("{preview}\n[hook output cut: {} more characters]", n - PREVIEW_CHARS),
+    }
+}
+
+/// Whether hook runs go to the debug log too (`--debug-hooks`, or `LEEWAY_DEBUG_HOOKS=1`), one line each in Claude
+/// Code's form (see [`HandlerRun::debug_line`]).
+pub fn debug_on() -> bool {
+    std::env::var("LEEWAY_DEBUG_HOOKS").map(|v| !v.is_empty() && v != "0" && v != "false").unwrap_or(false)
+}
+
+/// The file a `SessionStart` hook writes `export NAME=value` lines to (`CLAUDE_ENV_FILE`); later commands the
+/// session runs get those variables.
+pub fn env_file(session_dir: &Path) -> PathBuf {
+    session_dir.join("hooks-env.sh")
+}
+
+/// The variables a sourced env file sets or changes, read by running it in `sh`. Empty when it sets none or can't
+/// be read.
+pub fn read_env_file(path: &Path) -> Vec<(String, String)> {
+    if !path.is_file() || std::fs::metadata(path).map(|m| m.len() == 0).unwrap_or(true) {
+        return vec![];
+    }
+    if cfg!(windows) {
+        return parse_exports(&std::fs::read_to_string(path).unwrap_or_default());
+    }
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg(". \"$1\" >/dev/null 2>&1; env -0")
+        .arg("sh")
+        .arg(path)
+        .stdin(Stdio::null())
+        .output();
+    let Ok(out) = out else { return vec![] };
+    let before: std::collections::HashMap<String, String> = std::env::vars().collect();
+    String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter_map(|kv| kv.split_once('='))
+        .filter(|(k, v)| !k.is_empty() && *k != "_" && *k != "SHLVL" && *k != "PWD" && *k != "OLDPWD" && before.get(*k).map(String::as_str) != Some(*v))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// `export NAME=value` lines, without running them.
+fn parse_exports(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|l| {
+            let l = l.trim().strip_prefix("export ").unwrap_or(l.trim());
+            let (k, v) = l.split_once('=')?;
+            let v = v.trim();
+            let v = v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|v| v.strip_suffix('\''))).unwrap_or(v);
+            (!k.trim().is_empty() && !k.contains(' ')).then(|| (k.trim().to_string(), v.to_string()))
+        })
+        .collect()
+}
+
+/// One configured hook command, as `leeway hooks list` shows it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HookListing {
+    /// The event as it is written in the config (`PreToolUse`, or Leeway's own `pre_tool`).
+    pub event: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matcher: Option<String>,
+    pub command: String,
+    /// Where it is set: `config.json`, or `plugin@version`.
+    pub source: String,
+    pub timeout_s: f64,
+    /// Why Leeway doesn't run it, when it doesn't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_run: Option<String>,
+}
+
+/// Every method has a default, so a hook implements only what it needs. The methods that return a [`HookResponse`]
+/// are the ones the agent calls; by default they run the older methods, so a hook written against those works
+/// unchanged.
 pub trait Hook: Send + Sync {
     /// The name shown in a turn's hook stats. Left empty, the registry names the hook after the plugin that added it.
     fn name(&self) -> String {
@@ -121,6 +384,10 @@ pub trait Hook: Send + Sync {
     /// Whether the hook does anything for `event` (one of [`EVENTS`]); hook stats leave out the events it doesn't.
     fn handles(&self, _event: &str) -> bool {
         true
+    }
+    /// The commands the hook would run, for `leeway hooks list`. Hooks written in Rust have none to show.
+    fn listing(&self) -> Vec<HookListing> {
+        vec![]
     }
     fn on_session_start(&self, _ev: &SessionEvent<'_>) {}
     /// The person sent `prompt`; the model has not been called yet. Observational: it can't block the message.
@@ -134,6 +401,37 @@ pub trait Hook: Send + Sync {
     /// The session ended, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`, as Claude Code names
     /// them). Observational.
     fn on_session_end(&self, _ev: &SessionEvent<'_>, _reason: &str) {}
+
+    /// A session starts. Context it returns goes to the model with the first message.
+    fn session_start(&self, ev: &SessionEvent<'_>) -> HookResponse {
+        self.on_session_start(ev);
+        HookResponse::default()
+    }
+    /// The person sent `prompt`. A block drops the message before the model sees it.
+    fn user_prompt(&self, ev: &SessionEvent<'_>, prompt: &str) -> HookResponse {
+        self.on_user_prompt(ev, prompt);
+        HookResponse::default()
+    }
+    /// Before a tool call: block it, decide its permission, or change its arguments.
+    fn before_tool(&self, ev: &ToolEvent<'_>) -> HookResponse {
+        self.pre_tool(ev).map(HookResponse::blocked).unwrap_or_default()
+    }
+    /// After a tool call. A block's reason goes to the model with the result.
+    fn after_tool(&self, ev: &ToolEvent<'_>, outcome: &ToolOutcome<'_>) -> HookResponse {
+        self.post_tool(ev, outcome);
+        HookResponse::default()
+    }
+    /// After each model call and its tool calls. When the model has stopped (no tool calls), a block keeps it going
+    /// with the reason as its next instruction.
+    fn turn_end(&self, ev: &TurnEvent<'_>) -> HookResponse {
+        self.post_turn(ev);
+        HookResponse::default()
+    }
+    /// The session ended.
+    fn session_end(&self, ev: &SessionEvent<'_>, reason: &str) -> HookResponse {
+        self.on_session_end(ev, reason);
+        HookResponse::default()
+    }
 }
 
 pub const DEFAULT_TIMEOUT_S: f64 = 15.0;
@@ -202,33 +500,102 @@ pub fn run_commands(specs: &[CommandSpec], payload: &Value, cwd: &Path, blocking
     let body = format!("{}\n", payload);
     for spec in specs {
         match run_one(spec, body.as_bytes(), cwd) {
-            Ok((0, _)) => {}
-            Ok((code, reason)) if blocking => {
-                return Some(if reason.is_empty() { format!("hook exited with status {code}") } else { reason });
+            Ok(r) if r.code == 0 => {}
+            Ok(r) if blocking => {
+                let reason = r.reason();
+                return Some(if reason.is_empty() { format!("hook exited with status {}", r.code) } else { reason });
             }
-            Err(e) if blocking => return Some(e),
+            Err((e, _)) if blocking => return Some(e),
             _ => {}
         }
     }
     None
 }
 
-fn run_one(spec: &CommandSpec, stdin_body: &[u8], cwd: &Path) -> Result<(i32, String), String> {
+/// [`run_commands`], with a [`HandlerRun`] row for each command (`event` is Leeway's own key, `pre_tool`).
+fn run_logged(specs: &[CommandSpec], payload: &Value, cwd: &Path, blocking: bool, event: &str, subject: Option<&str>) -> HookResponse {
+    let body = format!("{}\n", payload);
+    let mut r = HookResponse::default();
+    for spec in specs {
+        let start = Instant::now();
+        let got = run_one(spec, body.as_bytes(), cwd);
+        let mut run = HandlerRun {
+            event: event.to_string(),
+            subject: subject.map(str::to_string),
+            source: "config.json".into(),
+            command: spec.command.chars().take(120).collect(),
+            duration_ms: start.elapsed().as_millis() as u64,
+            ..HandlerRun::default()
+        };
+        let failed = match got {
+            Ok(out) => {
+                run.exit_code = Some(out.code);
+                run.stderr = out.stderr.chars().take(500).collect();
+                run.stdout = out.stdout.clone();
+                (out.code != 0).then(|| {
+                    let reason = out.reason();
+                    if reason.is_empty() { format!("hook exited with status {}", out.code) } else { reason }
+                })
+            }
+            Err((e, timed_out)) => {
+                run.outcome = if timed_out { RunResult::Timeout } else { RunResult::Failed };
+                run.stderr = e.clone();
+                Some(e)
+            }
+        };
+        if let Some(why) = failed {
+            if blocking && r.block.is_none() {
+                if run.outcome == RunResult::Ok {
+                    run.outcome = RunResult::Blocked;
+                }
+                r.block = Some(why);
+            } else {
+                if run.outcome == RunResult::Ok {
+                    run.outcome = RunResult::Failed;
+                }
+                r.notices.push(format!("{} hook failed: [{}]: {why}", run.label(), run.command));
+            }
+        }
+        r.runs.push(run);
+        if blocking && r.block.is_some() {
+            break;
+        }
+    }
+    r
+}
+
+struct CommandOutput {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+impl CommandOutput {
+    /// Why it failed: its stderr, else its stdout.
+    fn reason(&self) -> String {
+        let s = if self.stderr.trim().is_empty() { &self.stdout } else { &self.stderr };
+        s.trim().chars().take(1000).collect()
+    }
+}
+
+/// How the command ended, or why it didn't run and whether that was a timeout.
+fn run_one(spec: &CommandSpec, stdin_body: &[u8], cwd: &Path) -> Result<CommandOutput, (String, bool)> {
+    let fail = |e: String| (e, false);
     // Files, not pipes: a background process the hook starts would keep a pipe open after the hook exits.
-    let mut stdin = tempfile_in()?;
-    stdin.write_all(stdin_body).map_err(|e| e.to_string())?;
-    stdin.rewind().map_err(|e| e.to_string())?;
-    let mut out = tempfile_in()?;
-    let mut err = tempfile_in()?;
+    let mut stdin = tempfile_in().map_err(fail)?;
+    stdin.write_all(stdin_body).map_err(|e| fail(e.to_string()))?;
+    stdin.rewind().map_err(|e| fail(e.to_string()))?;
+    let mut out = tempfile_in().map_err(fail)?;
+    let mut err = tempfile_in().map_err(fail)?;
     let mut cmd = Command::new("sh");
     cmd.arg("-c").arg(&spec.command);
     cmd.stdin(Stdio::from(stdin))
-        .stdout(Stdio::from(out.try_clone().map_err(|e| e.to_string())?))
-        .stderr(Stdio::from(err.try_clone().map_err(|e| e.to_string())?));
+        .stdout(Stdio::from(out.try_clone().map_err(|e| fail(e.to_string()))?))
+        .stderr(Stdio::from(err.try_clone().map_err(|e| fail(e.to_string()))?));
     if cwd.is_dir() {
         cmd.current_dir(cwd);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("hook could not run ({e})"))?;
+    let mut child = cmd.spawn().map_err(|e| fail(format!("hook could not run ({e})")))?;
     let deadline = Instant::now() + Duration::from_secs_f64(spec.timeout_s);
     let status = loop {
         match child.try_wait() {
@@ -236,24 +603,19 @@ fn run_one(spec: &CommandSpec, stdin_body: &[u8], cwd: &Path) -> Result<(i32, St
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("hook timed out after {}s", spec.timeout_s));
+                return Err((format!("hook timed out after {}s", spec.timeout_s), true));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Err(format!("hook could not run ({e})")),
+            Err(e) => return Err(fail(format!("hook could not run ({e})"))),
         }
     };
-    let code = status.code().unwrap_or(-1);
-    let mut reason = String::new();
-    for f in [&mut err, &mut out] {
+    let read = |f: &mut std::fs::File| {
         let mut s = String::new();
         let _ = f.rewind();
         let _ = f.take(64 * 1024).read_to_string(&mut s);
-        if !s.trim().is_empty() {
-            reason = s.trim().chars().take(1000).collect();
-            break;
-        }
-    }
-    Ok((code, reason))
+        s
+    };
+    Ok(CommandOutput { code: status.code().unwrap_or(-1), stdout: read(&mut out), stderr: read(&mut err) })
 }
 
 fn tempfile_in() -> Result<std::fs::File, String> {
@@ -277,6 +639,27 @@ impl Hook for CommandHooks {
         self.label.clone()
     }
 
+    fn listing(&self) -> Vec<HookListing> {
+        let all = [
+            ("on_session_start", &self.on_session_start),
+            ("pre_tool", &self.pre_tool),
+            ("post_tool", &self.post_tool),
+            ("post_turn", &self.post_turn),
+        ];
+        all.iter()
+            .flat_map(|(event, specs)| {
+                specs.iter().map(move |c| HookListing {
+                    event: event.to_string(),
+                    matcher: None,
+                    command: c.command.clone(),
+                    source: "config.json".into(),
+                    timeout_s: c.timeout_s,
+                    not_run: None,
+                })
+            })
+            .collect()
+    }
+
     fn handles(&self, event: &str) -> bool {
         match event {
             "on_session_start" => !self.on_session_start.is_empty(),
@@ -288,25 +671,41 @@ impl Hook for CommandHooks {
     }
 
     fn on_session_start(&self, ev: &SessionEvent<'_>) {
-        let p = json!({"event": "on_session_start", "session": ev.session, "cwd": ev.cwd});
-        run_commands(&self.on_session_start, &p, ev.cwd, false);
+        self.session_start(ev);
     }
 
     fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
-        let p = json!({"event": "pre_tool", "session": ev.session, "cwd": ev.cwd, "tool": ev.tool, "args": ev.args});
-        run_commands(&self.pre_tool, &p, ev.cwd, true)
+        self.before_tool(ev).block
     }
 
     fn post_tool(&self, ev: &ToolEvent<'_>, o: &ToolOutcome<'_>) {
-        let p = json!({"event": "post_tool", "session": ev.session, "cwd": ev.cwd, "tool": ev.tool, "args": ev.args,
-                       "ok": o.ok, "duration_s": (o.duration_s * 1000.0).round() / 1000.0});
-        run_commands(&self.post_tool, &p, ev.cwd, false);
+        self.after_tool(ev, o);
     }
 
     fn post_turn(&self, ev: &TurnEvent<'_>) {
+        self.turn_end(ev);
+    }
+
+    fn session_start(&self, ev: &SessionEvent<'_>) -> HookResponse {
+        let p = json!({"event": "on_session_start", "session": ev.session, "cwd": ev.cwd});
+        run_logged(&self.on_session_start, &p, ev.cwd, false, "on_session_start", None)
+    }
+
+    fn before_tool(&self, ev: &ToolEvent<'_>) -> HookResponse {
+        let p = json!({"event": "pre_tool", "session": ev.session, "cwd": ev.cwd, "tool": ev.tool, "args": ev.args});
+        run_logged(&self.pre_tool, &p, ev.cwd, true, "pre_tool", Some(ev.tool))
+    }
+
+    fn after_tool(&self, ev: &ToolEvent<'_>, o: &ToolOutcome<'_>) -> HookResponse {
+        let p = json!({"event": "post_tool", "session": ev.session, "cwd": ev.cwd, "tool": ev.tool, "args": ev.args,
+                       "ok": o.ok, "duration_s": (o.duration_s * 1000.0).round() / 1000.0});
+        run_logged(&self.post_tool, &p, ev.cwd, false, "post_tool", Some(ev.tool))
+    }
+
+    fn turn_end(&self, ev: &TurnEvent<'_>) -> HookResponse {
         let p = json!({"event": "post_turn", "session": ev.session, "cwd": ev.cwd, "turn": ev.turn,
                        "status": ev.status_line, "tool_calls": ev.tool_calls});
-        run_commands(&self.post_turn, &p, ev.cwd, false);
+        run_logged(&self.post_turn, &p, ev.cwd, false, "post_turn", None)
     }
 }
 

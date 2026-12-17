@@ -5,7 +5,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago, copyText, markdownToText, ms, plural, replyKey } from "@/lib/format";
-import type { HookStats as Stats } from "@/lib/types";
+import type { HookRun, HookStats as Stats } from "@/lib/types";
 import { bookmarkId, call, forkAt, toggleBookmark, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import { useScoped, useSideScope } from "./scope";
@@ -134,6 +134,46 @@ const EVENT_NAMES: Record<string, string> = {
   on_session_end: "session end",
 };
 
+const OUTCOMES: Record<string, string> = { ok: "OK", blocked: "Blocked", failed: "Failed", timeout: "Timed out" };
+
+function HookRuns({ runs }: { runs: HookRun[] }) {
+  return (
+    <table className="mt-1 w-full table-fixed border-collapse [&_td]:border-b [&_td]:border-border [&_td]:py-1 [&_td]:pr-2.5 [&_td]:align-top [&_th]:border-b [&_th]:border-border [&_th]:py-1 [&_th]:pr-2.5 [&_th]:text-left [&_th]:text-[11.5px] [&_th]:font-[550] [&_th]:text-text-3 [&_tr:last-child_td]:border-b-0">
+      <colgroup>
+        <col className="w-[34%]" />
+        <col />
+        <col className="w-[64px]" />
+        <col className="w-[64px]" />
+        <col className="w-[76px]" />
+      </colgroup>
+      <thead>
+        <tr>
+          {["Event", "Command", "Exit", "Time", "Result"].map((h) => (
+            <th key={h}>{h}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {runs.map((run, i) => (
+          <tr key={i}>
+            <td className="break-words">
+              {run.subject ? `${run.event}:${run.subject}` : run.event}
+              <div className="text-text-3">{run.source}</div>
+            </td>
+            <td className="break-all font-mono text-[11.5px]">
+              {run.command}
+              {run.outcome !== "ok" && run.stderr ? <div className="font-ui text-text-3">{run.stderr.split("\n")[0]}</div> : null}
+            </td>
+            <td className="text-right tabular-nums">{run.exit_code ?? "–"}</td>
+            <td className="text-right tabular-nums">{ms(run.duration_ms)}</td>
+            <td className={run.outcome === "ok" ? "text-text-3" : "font-[550]"}>{OUTCOMES[run.outcome] || run.outcome}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function HookStats({ sessionId, text }: { sessionId: string; text: string }) {
   const [r, setR] = useState<Stats | null>(null);
   useEffect(() => {
@@ -185,6 +225,7 @@ function HookStats({ sessionId, text }: { sessionId: string; text: string }) {
               <p className="m-0 text-text-3">
                 {plural(runs, "run", "runs")}, {ms(total)} in all.
               </p>
+              {r.runs?.length ? <HookRuns runs={r.runs} /> : null}
             </>
           )}
         </>

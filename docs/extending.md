@@ -214,6 +214,31 @@ impl Hook for NoRm {
 Returning `Some(reason)` from `pre_tool` blocks the call and gives the model the reason. Hooks never change the
 model's tools or prompt. Shell-command hooks from config.json are the same trait, built by `CommandHooks`.
 
+A hook that wants to answer as a Claude Code hook can implement the `HookResponse` methods instead: `session_start`,
+`user_prompt`, `before_tool`, `after_tool`, `turn_end` and `session_end`. A `HookResponse` can block (a tool call, the
+person's message, or the end of a turn, which keeps the agent going with the reason), decide a tool call
+(`permission`: `Allow` skips the approval step, `Ask` asks the person, `Deny` blocks), replace its arguments
+(`updated_input`), add context for the model, show the person messages, end the turn (`stop_turn`) and report
+failures (`notices`). The answers of every hook on an event are merged: `Deny` wins over `Ask` and `Ask` over
+`Allow`. Each of these methods by default calls the older one above, so existing hooks need no change.
+
+```rust
+use leeway_core::hooks::{Hook, HookResponse, Permission, ToolEvent};
+
+impl Hook for NoRm {
+    fn before_tool(&self, ev: &ToolEvent<'_>) -> HookResponse {
+        let cmd = ev.args["command"].as_str().unwrap_or("");
+        if cmd.contains("rm -rf") {
+            return HookResponse { permission: Some(Permission::Ask), permission_reason: Some("deletes files".into()), ..Default::default() };
+        }
+        HookResponse::default()
+    }
+}
+```
+
+`listing()` returns the hook's commands for `leeway hooks list`, as `HookListing` rows; a hook with none isn't
+listed.
+
 The agent times every hook and keeps the stats of each turn in the session's `log/hooks.jsonl`, which the apps show
 under each reply (see [Reply actions](desktop.md#reply-actions)). Two optional methods make those stats readable:
 `name()` labels the hook (a hook a plugin registers without a name is listed under the plugin's name), and

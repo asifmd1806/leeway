@@ -8,6 +8,7 @@ mod plugin_cmd;
 mod schedule_cmd;
 mod secrets_cmd;
 mod skills_cmd;
+mod hooks_cmd;
 mod tools_cmd;
 mod trace_cmd;
 mod tui;
@@ -86,6 +87,10 @@ struct Cli {
     /// Write debug lines to the app log (~/.leeway/logs) too, not only info, warnings and errors.
     #[arg(long, global = true)]
     debug: bool,
+    /// Print a line for every hook run (`Hooks: PostToolUse:Bash [cmd] finished with status 0 (31ms)`) and keep them
+    /// in the session's log/hooks-debug.log; the same as LEEWAY_DEBUG_HOOKS=1.
+    #[arg(long, global = true)]
+    debug_hooks: bool,
     #[command(subcommand)]
     command: Option<Cmd>,
 }
@@ -228,6 +233,12 @@ enum Cmd {
     Tools {
         #[command(subcommand)]
         action: Option<tools_cmd::ToolsCmd>,
+    },
+    /// The hooks a session here would run (`list`), a dry run of one event's hooks with a sample input and no model
+    /// (`test`), and what a session's hooks did (`log`).
+    Hooks {
+        #[command(subcommand)]
+        action: hooks_cmd::HooksCmd,
     },
     /// The MCP servers in mcp_servers: start each and list its tools; or sign in to one.
     Mcp {
@@ -839,6 +850,10 @@ fn main() {
     leeway_core::sandbox::sb::net::relay_if_asked();
     leeway_app::secrets::askpass_if_asked();
     let cli = Cli::parse();
+    if cli.debug_hooks {
+        // Read where the hooks run (the agent and the session's log), here and in any process this one starts.
+        std::env::set_var("LEEWAY_DEBUG_HOOKS", "1");
+    }
     let app = match &cli.command {
         Some(Cmd::Serve { .. }) => "serve",
         Some(Cmd::Relay) => "relay",
@@ -883,6 +898,7 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
                 | Cmd::Plugins
                 | Cmd::Skills { .. }
                 | Cmd::Sandbox
+                | Cmd::Hooks { .. }
         )
     );
     if !quiet {
@@ -1047,6 +1063,11 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
             return tools_cmd::run(action.as_ref(), &r, &cfg, &cwd, mcp_servers(&cfg, &cwd, &cli.plugins));
+        }
+        Some(Cmd::Hooks { action }) => {
+            let cfg = new_config(&cli)?;
+            let r = registry(&cfg, &cwd, &cli.plugins)?;
+            return hooks_cmd::run(action, &r, &cwd, &root);
         }
         Some(Cmd::Mcp { action }) => {
             let cfg = new_config(&cli)?;
@@ -1349,6 +1370,28 @@ struct Shown {
 }
 
 fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
+    if let Event::Hook { runs, messages, .. } = ev {
+        if st.streaming {
+            if interactive {
+                println!();
+            } else {
+                eprintln!();
+            }
+            st.streaming = false;
+        }
+        for run in runs {
+            if json_mode {
+                println!("{}", run.response_event());
+            }
+            if leeway_core::hooks::debug_on() {
+                eprintln!("{}", run.debug_line());
+            }
+        }
+        for m in messages {
+            eprintln!("[{m}]");
+        }
+        return;
+    }
     if json_mode {
         let v = match ev {
             Event::ModelCall { turn } => json!({"event": "model_call", "turn": turn}),
@@ -1363,6 +1406,7 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
             Event::Report { text } => json!({"event": "report", "text": text}),
             Event::Plan { plan } => json!({"event": "plan", "plan": plan}),
             Event::Artifacts { added } => json!({"event": "artifacts", "added": added}),
+            Event::Hook { .. } => return,
         };
         println!("{v}");
         return;
@@ -1441,7 +1485,13 @@ fn show(ev: &Event, json_mode: bool, interactive: bool, st: &mut Shown) {
         }
         Event::Delta { .. } => {}
         Event::TranscriptEdit { before, after, .. } => eprintln!("[the model edited its context: {before} -> {after} items]"),
-        Event::Artifacts { .. } | Event::Note { .. } | Event::ModelCall { .. } | Event::Spend { .. } | Event::Report { .. } | Event::Plan { .. } => {}
+        Event::Artifacts { .. }
+        | Event::Note { .. }
+        | Event::ModelCall { .. }
+        | Event::Spend { .. }
+        | Event::Report { .. }
+        | Event::Plan { .. }
+        | Event::Hook { .. } => {}
     }
 }
 

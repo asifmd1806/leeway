@@ -774,6 +774,21 @@ export interface HookStats {
   found: boolean;
   recorded?: number;
   rows: { hook: string; event: string; runs: number; total_ms: number; max_ms: number; blocked: number }[];
+  runs?: HookRun[];
+}
+
+// One hook command's run (leeway_core::hooks::HandlerRun).
+export interface HookRun {
+  event: string;
+  subject?: string;
+  source: string;
+  matcher?: string;
+  command: string;
+  exit_code: number | null;
+  duration_ms: number;
+  outcome: "ok" | "blocked" | "failed" | "timeout";
+  decision?: Record<string, unknown>;
+  stderr?: string;
 }
 
 // ---- activity (leeway_core::activity) ------------------------------------------------------------------------------
@@ -927,6 +942,7 @@ export type BackendEvent =
       | { kind: "plan"; plan: Plan | null }
       | { kind: "artifacts"; added: Artifact[] }
       | { kind: "note"; text: string; verbose?: boolean }
+      | { kind: "hook"; event: string; runs: HookRun[]; messages: string[] }
       | { kind: "retry"; attempt: number; wait_s: number; reason: string }
       | { kind: "transcript_edit"; before: number; after: number }
       | { kind: "meter"; line: string }

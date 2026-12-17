@@ -26,7 +26,8 @@
 //! JavaScript plugins and tools, Codex apps, hook events Leeway has no moment for) is listed in [`Bundle::notes`]
 //! rather than failing the install.
 
-use crate::hooks::{hook_rules, HookRule};
+use crate::hooks::{read_rules, HookRule};
+use leeway_core::hooks::HookListing;
 use crate::util::{inside, read_json, valid_name};
 use leeway_core::manifest::DirPlugin;
 use leeway_core::skills::front_matter;
@@ -110,6 +111,8 @@ pub struct Bundle {
     /// MCP servers in Leeway's `mcp_servers` form, before variables are filled in.
     pub mcp_servers: Map<String, Value>,
     pub hooks: Vec<HookRule>,
+    /// Hooks in its files that Leeway doesn't run, each with why.
+    pub skipped_hooks: Vec<HookListing>,
     pub instructions: Vec<PathBuf>,
     pub notes: Vec<Note>,
     /// A Leeway plugin folder, loaded by Leeway's own loader.
@@ -274,6 +277,7 @@ impl Bundle {
             skills: vec![],
             mcp_servers: Map::new(),
             hooks: vec![],
+            skipped_hooks: vec![],
             instructions: vec![],
             notes: vec![],
             native: None,
@@ -684,9 +688,10 @@ impl Bundle {
             Some(_) if v.as_object().is_some_and(|o| o.len() <= 2 && o.keys().all(|k| k == "hooks" || k == "description")) => &v["hooks"],
             _ => v,
         };
-        let (rules, notes) = hook_rules(v);
-        self.hooks.extend(rules);
-        for n in notes {
+        let r = read_rules(v);
+        self.hooks.extend(r.rules);
+        self.skipped_hooks.extend(r.skipped);
+        for n in r.notes {
             note(&mut self.notes, "hooks", n);
         }
     }

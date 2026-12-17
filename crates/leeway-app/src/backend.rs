@@ -392,6 +392,9 @@ pub struct HookStatsReply {
     /// When they were recorded (Unix seconds).
     pub recorded: Option<f64>,
     pub rows: Vec<HookStat>,
+    /// Each hook command that ran in the turn, with how it ended and what it decided.
+    #[serde(default)]
+    pub runs: Vec<leeway_core::hooks::HandlerRun>,
 }
 
 /// A bookmark as the window lists it: the bookmark, and its session's title and project if the session is there.
@@ -4087,8 +4090,10 @@ impl Backend {
         }
         let session = Session::find(&Session::root(), session_id.trim()).map_err(err)?;
         Ok(match session.hook_stats(reply_key.trim()) {
-            Some((stats, at)) => HookStatsReply { found: true, recorded: Some(at), rows: stats.rows },
-            None => HookStatsReply { found: false, recorded: None, rows: vec![] },
+            Some((stats, at)) => {
+                HookStatsReply { found: true, recorded: Some(at), rows: stats.rows, runs: session.hook_runs_of(reply_key.trim()) }
+            }
+            None => HookStatsReply { found: false, recorded: None, rows: vec![], runs: vec![] },
         })
     }
 

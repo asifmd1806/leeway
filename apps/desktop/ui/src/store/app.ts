@@ -559,6 +559,11 @@ export function onEvent(ev: BackendEvent) {
     case "note":
       addMessage("note", ev.text, ev.verbose ? "verbose" : "normal");
       break;
+    case "hook":
+      // What hooks said for the person (their messages, failures, why the turn stopped); each run is in the reply's
+      // hook details.
+      for (const m of ev.messages) addMessage("note", m);
+      break;
     case "report":
       // Threads reported back: the session takes them in a turn of its own.
       endStream();

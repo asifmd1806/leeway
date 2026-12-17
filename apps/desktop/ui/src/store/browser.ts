@@ -184,6 +184,19 @@ export async function openBrowser(url?: string): Promise<string | null> {
   }
 }
 
+/** Opens a link from a chat in the browser there is: a tab of Leeway's browser in a project's chat while the browser is
+ * on, else the computer's own browser. */
+export async function openLink(url: string) {
+  const s = get();
+  if (s.enabled && s.owner && s.project) {
+    await openBrowser(url);
+  } else if (WEB) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  } else {
+    await invoke("open_link", { url }).catch((e) => toast(String(e), 6000));
+  }
+}
+
 export async function closeBrowser(tab: string) {
   if (tab === WAITING_TAB) return set({ waiting: false });
   last.delete(tab);

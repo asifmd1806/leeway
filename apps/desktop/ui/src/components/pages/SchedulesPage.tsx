@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { ago, plural, runTime } from "@/lib/format";
 import type { Schedule, ScheduleRun } from "@/lib/types";
 import { resume, showPage, useApp } from "@/store/app";
+import { openBotTasks } from "@/store/workbench";
 import {
   answerRun,
   describeWhen,
@@ -73,7 +74,7 @@ export function SchedulesPage() {
           {plain.length > 0 && <ScheduleList list={plain} />}
           {routines.map((g) => (
             <section key={g.bot.id} aria-label={`${g.bot.name}'s routines`} className="flex flex-col gap-2">
-              <button type="button" className="self-start text-left" onClick={() => showPage({ kind: "botTasks", id: g.bot.id, view: "scheduled" })}>
+              <button type="button" className="self-start text-left" onClick={() => void openBotTasks(g.bot.id, "scheduled")}>
                 <Caption>{g.bot.name}</Caption>
               </button>
               <ScheduleList list={g.list} />
@@ -231,7 +232,7 @@ export function SchedulePage({ s }: { s: Schedule }) {
     <div className="flex-1 overflow-y-auto px-8 pb-10 pt-7 max-[700px]:px-4" aria-live="polite">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-[18px]">
         {bot ? (
-          <BackButton onClick={() => showPage({ kind: "botTasks", id: bot.id, view: "scheduled" })}>{bot.name}</BackButton>
+          <BackButton onClick={() => void openBotTasks(bot.id, "scheduled")}>{bot.name}</BackButton>
         ) : (
           <BackButton onClick={() => showPage({ kind: "scheduled" })}>All schedules</BackButton>
         )}

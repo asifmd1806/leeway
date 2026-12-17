@@ -186,6 +186,11 @@ pub fn install(registry: &mut crate::plugin::Registry, config: &crate::Config) {
 struct PlanTool;
 
 impl Tool for PlanTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: TOOL.into(),

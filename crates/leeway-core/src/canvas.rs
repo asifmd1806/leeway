@@ -632,6 +632,11 @@ pub fn block_schema() -> Value {
 struct WriteTool;
 
 impl Tool for WriteTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: WRITE.into(),
@@ -712,6 +717,11 @@ impl Tool for WriteTool {
 struct EditTool;
 
 impl Tool for EditTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: EDIT.into(),
@@ -782,6 +792,11 @@ impl Tool for EditTool {
 struct ReadTool;
 
 impl Tool for ReadTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: READ.into(),

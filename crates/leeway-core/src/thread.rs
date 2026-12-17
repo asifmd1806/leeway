@@ -693,6 +693,11 @@ fn own_link(ctx: &ToolContext<'_>, id: &str) -> Result<Link, String> {
 }
 
 impl Tool for StartTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: START.into(),
@@ -753,6 +758,11 @@ impl StartTool {
 }
 
 impl Tool for MessageTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: MESSAGE.into(),
@@ -787,6 +797,11 @@ impl Tool for MessageTool {
 }
 
 impl Tool for ListTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: LIST.into(),
@@ -824,6 +839,11 @@ impl Tool for ListTool {
 }
 
 impl Tool for ReadTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: READ.into(),

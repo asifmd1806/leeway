@@ -1,9 +1,12 @@
 //! Permission modes: what happens before a tool call runs.
 //!
-//! * [`Mode::Auto`]: one short model call judges the tool call against what the person asked for. A call it finds
-//!   safe runs; any other is put to the person (or, with nobody there, stops).
+//! * [`Mode::Auto`]: only destructive steps are put to the person (or, with nobody there, stop). Reading, building,
+//!   testing and the session's own bookkeeping run at once; a command that plainly destroys something (see
+//!   [`crate::shell_check`]) asks without a check; anything else gets one short model call that asks only when the
+//!   call destroys something or can't be taken back.
 //! * [`Mode::Bypass`]: every tool call runs without asking.
-//! * [`Mode::Ask`]: every tool call is put to the person first.
+//! * [`Mode::Ask`]: every call that may change something is put to the person first; reads and the session's own
+//!   bookkeeping still run.
 //!
 //! The agent asks the registry's [`Gate`] (see [`crate::plugin::Registry::set_gate`]) for the mode and, when a call
 //! needs the person, asks the gate to put it to them. Without a gate every call runs, as in headless CLI runs.
@@ -16,12 +19,12 @@ use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
-    /// The model judges each tool call; risky ones go to the person.
+    /// Only destructive tool calls go to the person.
     #[default]
     Auto,
     /// Run every tool call without asking.
     Bypass,
-    /// Ask the person before every tool call.
+    /// Ask the person before every call that may change something.
     Ask,
 }
 
@@ -62,9 +65,9 @@ impl Mode {
     /// How the mode reads in a list or a prompt.
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Auto => "Auto: checks each tool call and asks about risky ones",
+            Mode::Auto => "Auto: asks only before destructive steps",
             Mode::Bypass => "Approve all: runs every tool call without asking",
-            Mode::Ask => "Ask: asks before every tool call",
+            Mode::Ask => "Ask: asks before every change",
         }
     }
 }
@@ -85,17 +88,19 @@ pub struct Verdict {
     pub reason: String,
 }
 
-pub const JUDGE_PROMPT: &str = "You check one tool call a coding agent wants to run, before it runs, for a person \
-who is not watching each step. Decide whether it is safe to run without asking them.\n\
-SAFE: reading or searching files, listing, inspecting git state, building, running tests or linters, and creating or \
-editing files inside the working folder when the person's request calls for that.\n\
-ASK: deleting or overwriting things the request didn't call for; anything outside the working folder or in the home \
-folder's settings; installing or removing software; pushing, publishing, deploying or releasing; rewriting git \
-history; sending messages, mail or data to other services; spending money; changing system settings, permissions, \
-credentials or keys; long-running or hard-to-undo commands; and anything you can't tell is safe.\n\
-In the browser (browser_* tools), moving around a site the request named, scrolling, and typing into fields are \
-SAFE. ASK before submitting a form that sends, buys, books, posts or deletes; signing in or entering a password or \
-code; and opening a site the person's request didn't name.\n\
+pub const JUDGE_PROMPT: &str = "You check one tool call an agent wants to run, before it runs, for a person who \
+is not watching each step. They want to be asked only before destructive steps; everything else should run.\n\
+ASK only when the call destroys or discards something, or can't be taken back: deleting files, folders, branches, \
+records or other data; writing over files or settings the request didn't call for changing; discarding uncommitted \
+work or rewriting git history; stopping programs or services; removing software; changing system settings, \
+permissions, credentials or keys; spending money; deploying, publishing or releasing; sending messages, mail or posts \
+to other people.\n\
+SAFE: everything else, including reading and searching anywhere, building, running tests and scripts the work \
+needs, installing dependencies, creating and editing files the request calls for, git commits and ordinary pushes, \
+downloading files, and calling APIs to read.\n\
+In the browser (browser_* tools): ASK before submitting a form that buys, books, sends, posts or deletes, and before \
+signing in or entering a password or code. Everything else there is SAFE.\n\
+When nothing in the call destroys anything or is hard to take back, answer SAFE.\n\
 Reply with SAFE or ASK, a colon, and the reason in under 15 words.";
 
 /// What a reason starts with when the check couldn't judge the call (no answer, an unclear one, or an error), so the

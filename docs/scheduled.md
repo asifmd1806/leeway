@@ -13,7 +13,7 @@ what the agent did, and carry on talking to it.
 | Project | The project the run works in (its folders, workbench and model). Without one, it runs in your home folder, with no workbench. |
 | Model | `provider/model`, or Default for the model in Settings. |
 | Repeat | Hourly at a minute past the hour, daily at a time, weekly on the days you pick at a time, or monthly on the dates you pick at a time (a date past the month's end runs on its last day). From the command line a schedule can also have several times a day, or run every so many minutes. |
-| Permissions | **Auto-approve** has the model check each tool call against the instructions: safe calls run, and a risky one waits. The run is marked "Needs you" until you allow or decline the call on the schedule's page, then carries on. **Approve all** runs every tool call. (A session can also ask before every call; a schedule can't, since nobody watches its run.) |
+| Permissions | **Auto-approve** runs everything but destructive steps (deleting, discarding or wiping something, or a step that can't be taken back), which wait. The run is marked "Needs you" until you allow or decline the call on the schedule's page, then carries on. **Approve all** runs every tool call. (A session can also ask before every call; a schedule can't, since nobody watches its run.) |
 
 Times are on the computer's own clock, and follow it through daylight-saving changes.
 

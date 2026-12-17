@@ -114,13 +114,19 @@ pub trait Tool: Send + Sync {
     fn runs_commands(&self) -> bool {
         false
     }
-    /// Whether this call only reads (a page, a list) and changes nothing anywhere. The Auto mode runs such calls
-    /// without checking them first; the Ask mode still asks.
+    /// Whether this call only reads (a page, a list) and changes nothing anywhere. Every mode runs such calls without
+    /// asking.
     fn reads_only(&self, _args: &Value) -> bool {
         false
     }
-    /// Why this call is put to the person whatever the Auto mode's check would say (writing over a file that is
-    /// there), or None. Only the Bypass mode runs it without asking.
+    /// Whether this call can't lose anything of the person's: it only reads, or only changes the session's own
+    /// bookkeeping in Leeway (its plan, threads, canvases, artifacts), whose own tool calls are gated in turn. Every
+    /// mode runs such calls without asking.
+    fn harmless(&self, args: &Value) -> bool {
+        self.reads_only(args)
+    }
+    /// Why this call is destructive whatever the Auto mode's check would say (writing over a file that is there), or
+    /// None. Only the Bypass mode runs it without asking.
     fn asks_first(&self, _args: &Value, _workdir: &std::path::Path) -> Option<String> {
         None
     }

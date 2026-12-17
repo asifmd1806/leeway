@@ -588,7 +588,7 @@ Install what Tauri needs on your system first ([full list](https://tauri.app/sta
 
   ```sh
   sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
-                   libayatana-appindicator3-dev librsvg2-dev libasound2-dev
+                   libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libasound2-dev
   ```
 
 - **macOS:** the Xcode command line tools (`xcode-select --install`).
@@ -603,10 +603,11 @@ web app, run `leeway serve --port 4870 --no-browser` in one terminal and `npm ru
 
 ## Installers
 
-To make installers, install the Tauri CLI and bundle from the app's directory:
+To make installers, install the Tauri CLI, build the front end, and bundle from the app's directory:
 
 ```sh
 cargo install tauri-cli --version "^2" --locked
+(cd apps/desktop/ui && npm ci && npm run build)
 cd apps/desktop && cargo tauri build
 ```
 
@@ -628,6 +629,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # Rust, if you 
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 cargo install tauri-cli --version "^2" --locked
 
+(cd apps/desktop/ui && npm ci && npm run build)           # the window's front end
 cargo run -p leeway-desktop                               # try it straight away
 cd apps/desktop && cargo tauri build --target universal-apple-darwin --bundles app,dmg
 open ../../target/universal-apple-darwin/release/bundle/dmg   # Leeway_0.1.0_universal.dmg is here
@@ -638,8 +640,9 @@ The universal build runs on Apple silicon and Intel Macs. For one architecture o
 
 ### On GitHub
 
-Every push to `main` that changes the app or the crates builds installers for Linux, macOS (universal `.dmg`) and
-Windows and publishes them as a GitHub Release. See [Builds and releases](development.md#builds-and-releases).
+The "Desktop app build and release" workflow, started by hand from the Actions tab on `main`, builds installers for
+Linux, macOS (universal `.dmg`) and Windows and publishes them as a GitHub Release. See
+[Builds and releases](development.md#builds-and-releases).
 
 ### First launch
 

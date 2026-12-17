@@ -557,7 +557,7 @@ pub fn clear_cache(provider: &str) {
 /// ```
 ///
 /// Without `type`, the entry adjusts the provider with that name: its models, and any of its label, address, key
-/// variable, headers and default model.
+/// variable, headers, key and header commands and default model.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProviderEntry {
     pub name: String,
@@ -577,6 +577,12 @@ pub struct ProviderEntry {
     pub headers: std::collections::BTreeMap<String, String>,
     /// The models offered in the model picker; None leaves the picker as it was (the default model only).
     pub picker: Option<Vec<String>>,
+    /// A command that prints its API key, run when a call needs the key.
+    pub api_key_command: Option<String>,
+    /// A command that prints extra headers, as a JSON object or `Name: value` lines.
+    pub headers_command: Option<String>,
+    /// Seconds a command's output is reused before it runs again.
+    pub key_command_ttl_s: Option<u64>,
 }
 
 fn str_of(v: &Value, k: &str) -> Option<String> {
@@ -668,6 +674,9 @@ pub fn provider_entries(config: &Config) -> Vec<ProviderEntry> {
                             .collect()
                     })
                     .unwrap_or_default(),
+                api_key_command: str_of(&v, "api_key_command"),
+                headers_command: str_of(&v, "headers_command"),
+                key_command_ttl_s: v.get("key_command_ttl_s").and_then(Value::as_u64),
                 picker: v.get("picker").and_then(Value::as_array).map(|a| {
                     let mut ids: Vec<String> = vec![];
                     for id in a.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {

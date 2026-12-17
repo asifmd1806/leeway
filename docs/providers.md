@@ -211,6 +211,40 @@ inside a value, is read from the key saved in the app under NAME, else the envir
 variable is unset is left out. A header of the same name as one Leeway sends (such as `Authorization`) replaces it.
 A top-level `headers` in `config.json` applies to the session's own provider instead.
 
+### Keys from a command
+
+When a key or token comes from a sign-in that has to be renewed, give the command that prints it instead of a saved
+key:
+
+```json
+{
+  "providers": {
+    "work-gateway": {
+      "type": "openai-chat",
+      "api_base": "https://llm.example.com/v1",
+      "api_key_command": "acme-cli auth print-token",
+      "headers_command": "acme-cli auth print-headers",
+      "key_command_ttl_s": 3600
+    }
+  }
+}
+```
+
+`api_key_command` is run when the provider first needs a key, and what it prints (surrounding spaces trimmed) is
+used as the key. `headers_command` prints extra headers, either as a JSON object of strings or as `Name: value`
+lines; they're added to `headers` and replace any of the same name. Each command's output is reused for
+`key_command_ttl_s` seconds (an hour when unset; `0` runs it before every request). When the provider answers 401
+or 403, Leeway forgets the output, runs the command again and repeats the request once. Either works on a provider
+of your own or on one of the services above (an entry without a `type`).
+
+Commands run in your shell (`sh -c`, `cmd /C` on Windows) with no input, so a command that needs you to approve a
+sign-in should do it in the browser or a system dialog; the request waits for it for up to five minutes. A command
+that exits with an error, prints nothing or takes longer shows as the provider's error, with what it printed. In the
+desktop app, Settings > Providers > a provider > API key has a Command choice for `api_key_command`.
+
+On an SSH host, the desktop app runs these commands on your computer and gives the host what they printed when a
+chat starts or opens there, so the sign-in happens where you are.
+
 `picker` lists the models the desktop app's model picker offers for the provider. Without it the picker offers the
 provider's default model once it has a key; an empty list leaves the provider out of the picker.
 

@@ -160,6 +160,8 @@ pub struct ProviderInfo {
     pub auth: String,
     pub key_env: String,
     pub key: &'static str,
+    /// The command that prints its key (config.json's `api_key_command`), when it has one.
+    pub key_command: Option<String>,
     /// The address it sends requests to, when it has a fixed one.
     pub api_base: Option<String>,
     /// Where its model list is asked for, when the person set an address of its own (config.json's `models_url`).
@@ -553,9 +555,9 @@ fn write_home_config(c: &serde_json::Map<String, Value>) -> Res<()> {
 }
 
 /// Settings > Providers: a provider to add or change. `entry` holds the config.json fields to set (`type`, `label`,
-/// `api_base`, `api_key_env`, `headers`, `list_models`, `models`, `picker`, `default_model`); a null or empty value
-/// removes one. `key` is saved in the app as the provider's key; `secret_headers` are header values kept in the app's
-/// key store, with config.json naming them as `$NAME`.
+/// `api_base`, `api_key_env`, `api_key_command`, `headers`, `list_models`, `models`, `picker`, `default_model`); a null
+/// or empty value removes one. `key` is saved in the app as the provider's key; `secret_headers` are header values kept
+/// in the app's key store, with config.json naming them as `$NAME`.
 #[derive(Deserialize, Default)]
 pub struct ProviderEdit {
     pub name: String,
@@ -989,6 +991,7 @@ impl Backend {
                     discover,
                     headers: entry.map(|e| e.headers.clone()).unwrap_or_default(),
                     models_url: entry.and_then(|e| e.models_url.clone()),
+                    key_command: entry.and_then(|e| e.api_key_command.clone()),
                     picker: entry.and_then(|e| e.picker.clone()),
                     own_models: entry
                         .map(|e| {

@@ -315,8 +315,9 @@ fn list_url(config: &Config, base: &str) -> String {
 /// An OpenAI-compatible API's models. `default_base` and `default_key_env` are the provider's own.
 pub fn list_openai(config: &Config, default_base: &str, default_key_env: &str) -> Result<Vec<ModelInfo>, String> {
     let base = http::base_url(config.api_base.as_ref(), default_base);
-    let key = http::api_key(config.api_key_env.as_deref().unwrap_or(default_key_env));
-    let extra = http::extra_headers(&config.headers);
+    let auth = crate::helper::Auth::new(config, config.api_key_env.as_deref().unwrap_or(default_key_env));
+    let key = auth.key().map_err(|e| e.to_string())?;
+    let extra = auth.headers().map_err(|e| e.to_string())?;
     let headers = http::with_extra(bearer(key), &extra);
     let openai = base.contains("api.openai.com");
     let mut list: Vec<ModelInfo> = vec![];
@@ -366,9 +367,10 @@ fn next_page(list: &str, next: &str) -> Option<String> {
 pub fn list_anthropic(config: &Config) -> Result<Vec<ModelInfo>, String> {
     let base = http::base_url(config.api_base.as_ref(), crate::anthropic::DEFAULT_BASE);
     let env = config.api_key_env.as_deref().unwrap_or("ANTHROPIC_API_KEY");
-    let extra = http::extra_headers(&config.headers);
+    let auth = crate::helper::Auth::new(config, env);
+    let extra = auth.headers().map_err(|e| e.to_string())?;
     let mut headers = vec![("anthropic-version", "2023-06-01".to_string())];
-    match http::api_key(env) {
+    match auth.key().map_err(|e| e.to_string())? {
         Some(key) => headers.insert(0, ("x-api-key", key)),
         None if extra.is_empty() => return Err(format!("{env} is not set")),
         None => {}
@@ -400,7 +402,7 @@ pub fn list_bedrock(config: &Config) -> Result<Vec<ModelInfo>, String> {
     let key_env = cloud::setting(config, "bedrock", "api_key_env", &[])
         .or_else(|| config.api_key_env.clone())
         .unwrap_or_else(|| "AWS_BEARER_TOKEN_BEDROCK".into());
-    let key = http::api_key(&key_env);
+    let key = crate::helper::Auth::new(config, key_env).key().map_err(|e| e.to_string())?;
     let creds = if key.is_none() { Some(cloud::aws_creds(config)?.0) } else { None };
     let fetch = |path: &str, query: &str| -> Result<Value, String> {
         let url = format!("https://{host}{path}?{query}");

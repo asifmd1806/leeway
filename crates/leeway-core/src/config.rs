@@ -36,6 +36,19 @@ pub struct Config {
     /// variable. A provider's own `headers` in `providers` apply when this is empty.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
+    /// A command that prints the provider's API key, run when a call needs the key (see
+    /// `leeway_providers::helper`). Set from the provider's own `api_key_command` in `providers`, never saved with the
+    /// session.
+    #[serde(skip)]
+    pub api_key_command: Option<String>,
+    /// A command that prints extra HTTP headers for the provider, as a JSON object or `Name: value` lines. Set from
+    /// the provider's own `headers_command` in `providers`, never saved with the session.
+    #[serde(skip)]
+    pub headers_command: Option<String>,
+    /// Seconds a command's key or headers are reused before it runs again; None = an hour. Set from the provider's
+    /// own `key_command_ttl_s` in `providers`.
+    #[serde(skip)]
+    pub key_command_ttl_s: Option<u64>,
     /// cwd of bash and the base for relative paths; None = the directory the session was started in.
     pub workdir: Option<PathBuf>,
     /// Default seconds before a bash command is killed (the model may pass `timeout_s` per call).
@@ -173,6 +186,9 @@ impl Default for Config {
             keep_reasoning: true,
             request_extra: None,
             headers: BTreeMap::new(),
+            api_key_command: None,
+            headers_command: None,
+            key_command_ttl_s: None,
             workdir: None,
             bash_timeout_s: 120,
             tool_output_max_chars: 40_000,

@@ -15,6 +15,7 @@ const KEY_WORDS: Record<string, string> = { saved: "saved in Leeway", environmen
 
 // Whether a provider can be used as things stand, and the words for it.
 export function providerStatus(p: ProviderInfo, info: AppInfo): { ready: boolean; text: string } {
+  if (p.key_command) return { ready: true, text: "Key from a command" };
   switch (p.auth) {
     case "account":
       return info.chatgpt?.signed_in

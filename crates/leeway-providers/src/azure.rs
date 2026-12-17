@@ -18,9 +18,8 @@ pub const DEFAULT_MODEL: &str = "gpt-6-astra";
 pub struct Azure {
     base: Option<String>,
     chat: bool,
-    key_env: String,
+    auth: crate::helper::Auth,
     tokens: TokenCache,
-    headers: std::collections::BTreeMap<String, String>,
 }
 
 /// The v1 base URL for an Azure endpoint, whether or not it already ends with `/openai/v1`.
@@ -37,7 +36,7 @@ impl Azure {
         let key_env = cloud::setting(c, "azure", "api_key_env", &[])
             .or_else(|| c.api_key_env.clone())
             .unwrap_or_else(|| "AZURE_OPENAI_API_KEY".into());
-        Azure { base: endpoint.map(|e| v1_base(&e)), chat: api == "chat", key_env, tokens: TokenCache::default(), headers: c.headers.clone() }
+        Azure { base: endpoint.map(|e| v1_base(&e)), chat: api == "chat", auth: crate::helper::Auth::new(c, key_env), tokens: TokenCache::default() }
     }
 
     fn url(&self) -> Result<String, ProviderError> {
@@ -53,8 +52,8 @@ impl Azure {
 
     /// Call with the API key if there is one, else with an Entra ID token.
     fn call<T>(&self, mut f: impl FnMut(&[(&str, String)]) -> Result<T, ProviderError>) -> Result<T, ProviderError> {
-        let extra = http::extra_headers(&self.headers);
-        match http::api_key(&self.key_env) {
+        let extra = self.auth.headers()?;
+        match self.auth.key()? {
             Some(k) => f(&http::with_extra(vec![("api-key", k)], &extra)),
             None => self.tokens.with(cloud::azure_token, |t| f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra))),
         }

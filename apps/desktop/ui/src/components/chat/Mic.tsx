@@ -5,7 +5,8 @@
 // - Talking mode (the sound-wave button) sends for you: when you finish speaking and stay quiet for the wait set in
 //   Settings > Voice models, what you said is sent like Enter, and it goes on listening for the next turn. A turn
 //   finished while the agent is still answering goes into the message box's queue (Composer), sent once the turn
-//   ends while the chat is on screen. Another press stops it; words not yet sent
+//   ends while the chat is on screen; in a bot's chat it goes into the turn at once. Another press stops it; words
+//   not yet sent
 //   stay in the message. In the main chat, the replies that come while it is on are said out loud, a sentence at a
 //   time as they stream, and stopping it stops them. Talking over a reply stops it too: the speaker's sound is taken
 //   out of what the microphone hears, so what you say is heard as the next turn.

@@ -42,7 +42,8 @@ import { SuggestList, useSuggest, type Suggest } from "./Suggest";
 // > Enter while the agent works: add the message to the conversation's queue (store/queue.ts), shown above the bar, or
 // send it into the running turn at once. Each queued message can be edited where it stands, sent into the turn with
 // its own button, or taken out; when the turn ends, the first is sent. A turn said in talking mode while the agent
-// works goes into the queue too. The queue moves only while its conversation is on screen.
+// works goes into the queue too. The queue moves only while its conversation is on screen. A bot's chats have no
+// queue: whatever is typed or said there while the bot works goes into the turn at once.
 // In a side panel tab the same box writes to that tab's conversation: `side` gives its draft, model and permission
 // mode, and what Send, Stop and the pickers do there.
 export interface SideBox {
@@ -78,6 +79,12 @@ export function Composer({ side }: { side?: SideBox } = {}) {
   const go = side ? side.send : () => void send();
   const key = useApp((s) => (side ? side.session : mainQueueKey(s)));
   const enter = useUi((s) => s.chat.enter);
+  // A bot's chats never queue: what is said to a bot goes into its conversation at once.
+  const bot = useApp((s) => {
+    const id = side ? side.project : s.projectId;
+    return !!id && s.bots.some((b) => b.id === id);
+  });
+  const steer = enter === "steer" || bot;
   const now = (text: string, spoken = false) => (side ? side.sendText(text, spoken) : void sendText(text, spoken));
   // Enter or Send: a new turn when the agent is free; while it works, to the queue or into the turn.
   const submit = () => {
@@ -86,7 +93,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
     if (!text) return;
     if (side) side.setDraft("");
     else takeDraft();
-    if (enter === "steer" && !isCommand(text)) now(text);
+    if (steer && !isCommand(text)) now(text);
     else enqueue(key, text);
   };
 
@@ -172,7 +179,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
             draft={draft}
             put={put}
             send={side ? side.send : () => void send(true)}
-            queue={(text) => enqueue(key, text, true)}
+            queue={(text) => (steer ? now(text, true) : enqueue(key, text, true))}
             busy={busy}
             off={off}
             speak={!side}

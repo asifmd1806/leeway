@@ -106,6 +106,9 @@ loud as well. Only one thing listens at a time: talking to a bot takes the micro
 the other voice panel (the window's or the one at the top of the screen), and pressing a message box's microphone
 takes it back and ends the talk.
 
+What you type or say to a bot while it is working goes into its conversation at once and the bot reads it before its
+next step. A bot's chat has no message queue, whatever **Enter while the agent works** is set to.
+
 ## Tasks
 
 A bot's tasks are the threads of its chat: what it handed off itself, its routine runs, requests from other bots and

@@ -71,7 +71,7 @@ const SILERO_FOLDER: &str = "onnx-community--silero-vad";
 const SILERO_REV: &str = "e71cae966052b992a7eca6b17738916ce0eca4ec";
 const PARAKEET_FOLDER: &str = "istupakov--parakeet-tdt-0.6b-v3-onnx";
 #[cfg(test)]
-const PARAKEET_REV: &str = "36f28a2de19134f6ff12d6fe9da639041b92ae7f";
+const PARAKEET_REV: &str = "12905fe4f1766394867ef901b8ef4673a1f4fe2b";
 const SMART_TURN_FOLDER: &str = "pipecat-ai--smart-turn-v3";
 #[cfg(test)]
 const SMART_TURN_REV: &str = "f766f81d3cfdf7737ac64aad813d91bbfd56bf93";
@@ -92,7 +92,8 @@ pub const SILERO_VAD: VoiceModel = VoiceModel {
     gpu_files: &[],
 };
 
-/// Parakeet TDT 0.6B v3, INT8 (CC-BY-4.0): English and 24 European languages, found by itself, with punctuation.
+/// Parakeet TDT 0.6B v3 (CC-BY-4.0): English and 24 European languages, found by itself, with punctuation. INT8 on
+/// the CPU, which runs FP16 many times slower; FP16 on the GPU.
 pub const PARAKEET_V3: VoiceModel = VoiceModel {
     id: "parakeet-tdt-0.6b-v3",
     job: Job::Transcription,
@@ -102,40 +103,63 @@ pub const PARAKEET_V3: VoiceModel = VoiceModel {
         ModelFile {
             folder: PARAKEET_FOLDER,
             file: "encoder-model.int8.onnx",
-            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/36f28a2de19134f6ff12d6fe9da639041b92ae7f/encoder-model.int8.onnx",
-            sha256: "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09",
-            bytes: 652_183_999,
+            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/encoder-model.int8.onnx",
+            sha256: "e8d4ad9e39f32d3fa75d7b688bd125fb9e4e471f84ef633254d8407982c80642",
+            bytes: 636_386_400,
         },
         ModelFile {
             folder: PARAKEET_FOLDER,
             file: "decoder_joint-model.int8.onnx",
-            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/36f28a2de19134f6ff12d6fe9da639041b92ae7f/decoder_joint-model.int8.onnx",
-            sha256: "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70",
-            bytes: 18_202_004,
+            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/decoder_joint-model.int8.onnx",
+            sha256: "f47653b884df8e3ff8fb8153140398c2e3cbc76ef90d1265e2051041e6822c2c",
+            bytes: 30_045_854,
         },
-        ModelFile {
-            folder: PARAKEET_FOLDER,
-            file: "nemo128.onnx",
-            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/36f28a2de19134f6ff12d6fe9da639041b92ae7f/nemo128.onnx",
-            sha256: "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f",
-            bytes: 139_764,
-        },
-        ModelFile {
-            folder: PARAKEET_FOLDER,
-            file: "vocab.txt",
-            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/36f28a2de19134f6ff12d6fe9da639041b92ae7f/vocab.txt",
-            sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
-            bytes: 93_939,
-        },
-        ModelFile {
-            folder: PARAKEET_FOLDER,
-            file: "config.json",
-            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/36f28a2de19134f6ff12d6fe9da639041b92ae7f/config.json",
-            sha256: "7bca5613d27a6afbd685bc7fed04a216e75370c5e62db1d14dbd97bbdc8b29cd",
-            bytes: 131,
-        },
+        PARAKEET_FEATURES,
+        PARAKEET_VOCAB,
+        PARAKEET_CONFIG,
     ],
-    gpu_files: &[],
+    gpu_files: &[
+        ModelFile {
+            folder: PARAKEET_FOLDER,
+            file: "encoder-model.fp16.onnx",
+            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/encoder-model.fp16.onnx",
+            sha256: "ad144c3745d9f87b6832e8e6cff0dc39f38d6f46e75989cc4c1229e8df235bd9",
+            bytes: 1_393_389_769,
+        },
+        ModelFile {
+            folder: PARAKEET_FOLDER,
+            file: "decoder_joint-model.fp16.onnx",
+            url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/decoder_joint-model.fp16.onnx",
+            sha256: "71908bef686a06e9be1c75479cc9137bd577709ad1384bd197e432c1dc1da583",
+            bytes: 72_520_894,
+        },
+        PARAKEET_FEATURES,
+        PARAKEET_VOCAB,
+        PARAKEET_CONFIG,
+    ],
+};
+
+// The parts both of Parakeet's sets share: the features it hears, its words, its settings.
+const PARAKEET_FEATURES: ModelFile = ModelFile {
+    folder: PARAKEET_FOLDER,
+    file: "nemo128.onnx",
+    url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/nemo128.onnx",
+    sha256: "52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07",
+    bytes: 138_778,
+};
+const PARAKEET_VOCAB: ModelFile = ModelFile {
+    folder: PARAKEET_FOLDER,
+    file: "vocab.txt",
+    url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/vocab.txt",
+    sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+    bytes: 93_939,
+};
+const PARAKEET_CONFIG: ModelFile = ModelFile {
+    folder: PARAKEET_FOLDER,
+    file: "config.json",
+    url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/config.json",
+    sha256: "eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c",
+    bytes: 221,
 };
 
 /// Pipecat Smart Turn v3.2 (BSD-2-Clause): hears the end of a turn from the sound, in 23 languages.
@@ -292,6 +316,12 @@ impl Prefs {
         self
     }
 
+    /// Whether the models run on the GPU: picked, and on a Mac, the one place they can (CoreML). Elsewhere the
+    /// downloaded ONNX Runtime has only the CPU, so the CPU's files are the ones to fetch.
+    pub fn on_gpu(&self) -> bool {
+        self.run_on == RunOn::Gpu && cfg!(target_os = "macos")
+    }
+
     /// The files these settings need on disk.
     pub fn files(&self) -> Vec<&'static ModelFile> {
         let mut out = self.files_for(&Job::ALL);
@@ -304,7 +334,7 @@ impl Prefs {
         jobs.iter()
             .flat_map(|j| {
                 let m = self.picked(*j);
-                if self.run_on == RunOn::Gpu && !m.gpu_files.is_empty() {
+                if self.on_gpu() && !m.gpu_files.is_empty() {
                     m.gpu_files.iter()
                 } else {
                     m.files.iter()
@@ -647,14 +677,21 @@ mod tests {
         assert_eq!(p.clone().normalized().transcription, PARAKEET_V3.id);
         let cpu: Vec<&str> = p.files().iter().map(|f| f.file).collect();
         assert!(cpu.contains(&"smart-turn-v3.2-cpu.onnx"));
-        let gpu = Prefs { run_on: RunOn::Gpu, ..p }.files();
-        assert!(gpu.iter().any(|f| f.file == "smart-turn-v3.2-gpu.onnx"));
-        assert!(!gpu.iter().any(|f| f.file == "smart-turn-v3.2-cpu.onnx"));
-        // About 650 MB to listen on the CPU, and 320 MB more to speak.
+        assert!(cpu.contains(&"encoder-model.int8.onnx") && !cpu.contains(&"encoder-model.fp16.onnx"));
+        // The GPU's files on a Mac, where CoreML runs them; elsewhere the CPU runs every model, so the CPU's files.
+        let gpu: Vec<&str> = Prefs { run_on: RunOn::Gpu, ..p }.files().iter().map(|f| f.file).collect();
+        let mac = cfg!(target_os = "macos");
+        assert_eq!(gpu.contains(&"smart-turn-v3.2-gpu.onnx"), mac);
+        assert_eq!(gpu.contains(&"smart-turn-v3.2-cpu.onnx"), !mac);
+        assert_eq!(gpu.contains(&"encoder-model.fp16.onnx"), mac);
+        assert_eq!(gpu.contains(&"decoder_joint-model.fp16.onnx"), mac);
+        assert_eq!(gpu.contains(&"encoder-model.int8.onnx"), !mac);
+        assert!(gpu.contains(&"nemo128.onnx") && gpu.contains(&"vocab.txt"));
+        // About 646 MB to listen on the CPU, and 320 MB more to speak.
         let hearing: u64 = Prefs::default().files_for(&Job::HEARING).iter().map(|f| f.bytes).sum();
-        assert_eq!(human_bytes(hearing), "650 MB");
+        assert_eq!(human_bytes(hearing), "646 MB");
         let total: u64 = Prefs::default().files().iter().map(|f| f.bytes).sum();
-        assert_eq!(human_bytes(total), "969 MB");
+        assert_eq!(human_bytes(total), "965 MB");
         // Each set also fetches ONNX Runtime while its library isn't unpacked.
         let dir = tempfile::tempdir().unwrap();
         if let Some(r) = runtime::for_this_computer() {

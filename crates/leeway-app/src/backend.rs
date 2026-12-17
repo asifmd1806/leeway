@@ -56,11 +56,15 @@ const TEXT_SHOW_MAX: u64 = 1 << 20;
 /// for a session, the tools of its MCP servers.
 pub type BaseRegistry = Arc<dyn Fn(&Config, &Path, Use) -> anyhow::Result<Registry> + Send + Sync>;
 
-/// The usual registry: core parts, the built-in providers, the enabled plugins (compiled-in ones from `catalog`,
-/// then plugin folders) and, for a session, the tools of the MCP servers in `mcp_servers` and in plugin folders.
+/// The usual registry: core parts, hooks in Claude Code's format from config.json, the built-in providers, the
+/// enabled plugins (compiled-in ones from `catalog`, then plugin folders) and, for a session, the tools of the MCP
+/// servers in `mcp_servers` and in plugin folders.
 pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry {
     Arc::new(move |config: &Config, cwd: &Path, purpose: Use| {
         let mut r = Registry::core(config, cwd);
+        if let Some(h) = leeway_market::hooks::config_hooks(config.hooks.as_ref()) {
+            r.add_hook(Arc::new(h));
+        }
         r.install(&leeway_providers::BuiltinProviders, config)?;
         let cat = catalog();
         let mut servers = config.session_mcp_servers();

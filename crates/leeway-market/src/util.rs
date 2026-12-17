@@ -177,7 +177,8 @@ pub fn run(mut cmd: Command, limit: Duration) -> anyhow::Result<(i32, String, St
     Ok((status.code().unwrap_or(-1), t_out.join().unwrap_or_default(), t_err.join().unwrap_or_default()))
 }
 
-/// What a plugin's settings may name: its folder, its data folder and the project folder.
+/// What a plugin's settings may name: its folder, its data folder and the project folder. Hooks that aren't a
+/// plugin's (from config.json) leave `root` and `data` empty, and get only the project folder.
 #[derive(Clone, Debug, Default)]
 pub struct Vars {
     pub root: PathBuf,
@@ -190,13 +191,17 @@ impl Vars {
     pub fn env(&self) -> Vec<(String, String)> {
         let root = self.root.display().to_string();
         let data = self.data.display().to_string();
-        let mut v = vec![
-            ("CLAUDE_PLUGIN_ROOT".to_string(), root.clone()),
-            ("CLAUDE_PLUGIN_DATA".to_string(), data.clone()),
-            ("PLUGIN_ROOT".to_string(), root.clone()),
-            ("PLUGIN_DATA".to_string(), data),
-            ("LEEWAY_PLUGIN_DIR".to_string(), root),
-        ];
+        let mut v = if root.is_empty() {
+            vec![]
+        } else {
+            vec![
+                ("CLAUDE_PLUGIN_ROOT".to_string(), root.clone()),
+                ("CLAUDE_PLUGIN_DATA".to_string(), data.clone()),
+                ("PLUGIN_ROOT".to_string(), root.clone()),
+                ("PLUGIN_DATA".to_string(), data),
+                ("LEEWAY_PLUGIN_DIR".to_string(), root),
+            ]
+        };
         if let Some(p) = &self.project {
             v.push(("CLAUDE_PROJECT_DIR".to_string(), p.display().to_string()));
         }
@@ -242,8 +247,12 @@ impl Vars {
 
     fn value(&self, name: &str) -> Option<String> {
         match name {
-            "CLAUDE_PLUGIN_ROOT" | "PLUGIN_ROOT" => Some(self.root.display().to_string()),
-            "CLAUDE_PLUGIN_DATA" | "PLUGIN_DATA" => Some(self.data.display().to_string()),
+            "CLAUDE_PLUGIN_ROOT" | "PLUGIN_ROOT" if !self.root.as_os_str().is_empty() => {
+                Some(self.root.display().to_string())
+            }
+            "CLAUDE_PLUGIN_DATA" | "PLUGIN_DATA" if !self.data.as_os_str().is_empty() => {
+                Some(self.data.display().to_string())
+            }
             "CLAUDE_PROJECT_DIR" => self.project.as_ref().map(|p| p.display().to_string()),
             n if !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => std::env::var(n).ok(),
             _ => None,

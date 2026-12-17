@@ -393,10 +393,14 @@ fn enabled_plugins(config: &Config, extra: &[String]) -> Vec<String> {
     wanted
 }
 
-/// Registry with the core parts, the built-in providers and the enabled plugins: compiled-in ones first, then
-/// plugin folders (`~/.leeway/plugins/NAME`), then the session's workbenches (`~/.leeway/workbenches/NAME`).
+/// Registry with the core parts, hooks in Claude Code's format from config.json, the built-in providers and the
+/// enabled plugins: compiled-in ones first, then plugin folders (`~/.leeway/plugins/NAME`), then the session's
+/// workbenches (`~/.leeway/workbenches/NAME`).
 fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Registry> {
     let mut r = Registry::core(config, cwd);
+    if let Some(h) = leeway_market::hooks::config_hooks(config.hooks.as_ref()) {
+        r.add_hook(Arc::new(h));
+    }
     r.install(&leeway_providers::BuiltinProviders, config)?;
     let cat = catalog();
     for name in enabled_plugins(config, extra) {

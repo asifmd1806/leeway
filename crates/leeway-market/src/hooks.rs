@@ -1,5 +1,7 @@
 //! Hooks written for Claude Code and Codex (`hooks/hooks.json`), run by Leeway with the input, matchers and exit
-//! codes those harnesses use, so a plugin's hook scripts work unchanged.
+//! codes those harnesses use, so a plugin's hook scripts work unchanged. The same hooks can sit in config.json's
+//! `hooks` under Claude Code's event names, with no plugin ([`config_hooks`]); those get `plugin_version` null and no
+//! plugin variables.
 //!
 //! ```json
 //! {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/check.sh"}]}]}}
@@ -139,6 +141,115 @@ pub fn their_tool_name(tool: &str) -> String {
     }
     tool.to_string()
 }
+
+/// The hook rules in `{Event: [{matcher, hooks: [{type, command, ...}]}]}`, and a note for each hook Leeway won't run.
+pub fn hook_rules(v: &Value) -> (Vec<HookRule>, Vec<String>) {
+    let (mut rules, mut notes) = (vec![], vec![]);
+    let Some(events) = v.as_object() else {
+        return (rules, notes);
+    };
+    for (event, groups) in events {
+        if event == "description" {
+            continue;
+        }
+        let supported = SUPPORTED_EVENTS.contains(&event.as_str());
+        for group in groups.as_array().into_iter().flatten() {
+            let matcher = group
+                .get("matcher")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            for h in group
+                .get("hooks")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let ty = h.get("type").and_then(Value::as_str).unwrap_or("command");
+                let shown = h.get("command").and_then(Value::as_str).unwrap_or(ty);
+                if !supported {
+                    notes.push(format!(
+                        "{event} hook ({shown}) is not run: Leeway has no {event} moment"
+                    ));
+                    continue;
+                }
+                if ty != "command" {
+                    notes.push(format!(
+                        "{event} hook of type {ty} is not run: only command hooks are"
+                    ));
+                    continue;
+                }
+                let command = h
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if command.is_empty() {
+                    continue;
+                }
+                let args = h.get("args").and_then(Value::as_array).map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                });
+                let timeout_s = h
+                    .get("timeout")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(60.0)
+                    .clamp(1.0, 600.0);
+                if h.get("async").and_then(Value::as_bool) == Some(true) {
+                    notes.push(format!("{event} hook ({command}) asks to run in the background; Leeway waits for it"));
+                }
+                rules.push(HookRule {
+                    event: event.clone(),
+                    matcher: matcher.clone(),
+                    handler: Handler {
+                        command,
+                        args,
+                        command_windows: h
+                            .get("commandWindows")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        timeout_s,
+                    },
+                });
+            }
+        }
+    }
+    (rules, notes)
+}
+
+/// The keys of Leeway's own command hooks in config.json (see [`leeway_core::hooks::CommandHooks`]).
+const LEEWAY_HOOK_KEYS: &[&str] = &["on_session_start", "pre_tool", "post_tool", "post_turn"];
+
+/// The hooks written in Claude Code's format in config.json's `hooks`, beside Leeway's own keys, which are left to
+/// [`leeway_core::hooks::CommandHooks`]. They get the same JSON and exit codes as a plugin's hooks, with no plugin
+/// variables and `plugin_version` null. None when there are none.
+pub fn config_hooks(raw: Option<&Value>) -> Option<PluginHooks> {
+    let theirs: serde_json::Map<String, Value> = raw?
+        .as_object()?
+        .iter()
+        .filter(|(k, _)| !LEEWAY_HOOK_KEYS.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let (rules, notes) = hook_rules(&Value::Object(theirs));
+    for n in notes {
+        tracing::warn!(target: "hook", "config.json hooks: {n}");
+    }
+    if rules.is_empty() {
+        return None;
+    }
+    Some(PluginHooks {
+        label: CONFIG_LABEL.into(),
+        version: None,
+        rules,
+        vars: Vars::default(),
+    })
+}
+
+/// The name Claude Code format hooks from config.json go under in hook stats and logs.
+pub const CONFIG_LABEL: &str = "config.json Claude Code hooks";
 
 /// What a hook's run came to.
 #[derive(Debug, PartialEq)]
@@ -377,7 +488,11 @@ pub fn run_handler(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars) -> Out
 pub fn verdict(code: i32, stdout: &str, stderr: &str) -> Outcome {
     let short = |s: &str| s.chars().take(2000).collect::<String>();
     if code == 2 {
-        return Outcome::Block(if stderr.is_empty() { "blocked by a plugin hook".into() } else { short(stderr) });
+        return Outcome::Block(if stderr.is_empty() {
+            "blocked by a hook".into()
+        } else {
+            short(stderr)
+        });
     }
     if code != 0 {
         return Outcome::Failed(format!("exit {code}{}", if stderr.is_empty() { String::new() } else { format!(": {}", short(stderr)) }));
@@ -385,13 +500,13 @@ pub fn verdict(code: i32, stdout: &str, stderr: &str) -> Outcome {
     let Ok(v) = serde_json::from_str::<Value>(stdout) else { return Outcome::Ok };
     let reason = |keys: &[&str]| keys.iter().find_map(|k| v.pointer(k).and_then(Value::as_str)).map(short);
     if v.get("continue").and_then(Value::as_bool) == Some(false) {
-        return Outcome::Block(reason(&["/stopReason", "/reason"]).unwrap_or_else(|| "stopped by a plugin hook".into()));
+        return Outcome::Block(reason(&["/stopReason", "/reason"]).unwrap_or_else(|| "stopped by a hook".into()));
     }
     if v.get("decision").and_then(Value::as_str) == Some("block") {
-        return Outcome::Block(reason(&["/reason"]).unwrap_or_else(|| "blocked by a plugin hook".into()));
+        return Outcome::Block(reason(&["/reason"]).unwrap_or_else(|| "blocked by a hook".into()));
     }
     match v.pointer("/hookSpecificOutput/permissionDecision").and_then(Value::as_str) {
-        Some("deny") => Outcome::Block(reason(&["/hookSpecificOutput/permissionDecisionReason", "/reason"]).unwrap_or_else(|| "denied by a plugin hook".into())),
+        Some("deny") => Outcome::Block(reason(&["/hookSpecificOutput/permissionDecisionReason", "/reason"]).unwrap_or_else(|| "denied by a hook".into())),
         Some("ask") => Outcome::Block(format!(
             "a plugin hook asked for the person's approval, which Leeway hooks cannot ask for{}",
             reason(&["/hookSpecificOutput/permissionDecisionReason"]).map(|r| format!(": {r}")).unwrap_or_default()
@@ -725,15 +840,6 @@ mod tests {
             }),
         );
         assert!(p["tool_use_id"].is_null() && p["duration_ms"].is_null());
-    }
-
-    #[cfg(unix)]
-    fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let p = dir.join(name);
-        std::fs::write(&p, body).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p
     }
 
     /// Wait for `n` lines in `file`, written by programs a hook left running in the background.

@@ -95,9 +95,16 @@ Each computer keeps what is waiting to go out in `~/.leeway/bot-mail.jsonl`, and
 waiting for a host in `~/.leeway/bot-mail-held.json`. A host is given this computer's settings and keys only in
 memory, as for its chats.
 
-One bot can be the **primary bot** (**Primary bot** in its Settings; turning it on for one bot turns it off for the
-others). It is the one to talk to for all of them: it does what fits its own purpose and sends the rest to the bot
-it fits. It comes first on the Bots page, with a "primary" tag.
+Once you have a bot, one bot is always the **primary bot**: your chief of staff, the one the shortcut and the menu
+bar talk to. The first bot you make becomes it. Pick another with **Primary bot** at the top of the Bots page (shown
+once there are two bots) or **Primary bot** in that bot's Settings; the one that was primary stops being it. The
+primary bot's own switch can't be turned off: pick another bot instead. When you remove the primary bot, the first of
+the others you made becomes it, and the question before removing says which. With no bots, there is none, and the
+shortcut has no one to talk to.
+
+The primary bot is the one to talk to for all of them: it does what fits its own purpose and sends the rest to the bot
+it fits. It comes first on the Bots page, with a "primary" tag. Pausing it stops only its routines; you can still talk
+to it.
 
 ## Talking to a bot
 

@@ -35,7 +35,7 @@ export function BotSettings({ b }: { b: Bot }) {
           <PurposeField b={b} save={save} />
         </Row>
         <Row label="Primary bot">
-          <Switch on={!!b.primary} onChange={() => void save({ primary: !b.primary })} label="Primary bot" tip="" />
+          <Switch on={!!b.primary} disabled={!!b.primary} onChange={() => void save({ primary: true })} label="Primary bot" tip="" />
         </Row>
       </Section>
       <Section title="Runs on">

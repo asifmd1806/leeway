@@ -45,7 +45,9 @@ If whatever ran it closes partway, the run is marked as stopped once a scheduler
 The rail's **Scheduled** button opens the list of schedules, with each one's next run, and a note when nothing is
 running them. From there you can make, edit, pause, resume, run now or remove a schedule, and stop a run that is going.
 Making or editing one takes two steps: the task (title, description, instructions, project, model and permissions),
-then the cadence, with the next few run times shown as you pick.
+then the cadence, with the next few run times shown as you pick. **Ends** on the cadence step is **Never** or **On** a
+date and time: nothing runs after it, and the schedule shows as ended. Edit it to set a later end, or Never, and it
+runs again.
 **Recommend schedule** asks the model for one schedule drawn from your recent chats (the last 12 you started, not
 scheduled runs, threads or bots' chats), leaving out what an existing schedule already covers. It opens in the same
 dialog, filled in, and nothing is made until you press **Create schedule**. The call goes to the cheapest selected model
@@ -62,6 +64,7 @@ leeway schedule add --name nightly --instructions "Run the tests and summarise f
 leeway schedule list
 leeway schedule show nightly
 leeway schedule edit nightly --every weekdays --at 09:00,17:00
+leeway schedule edit nightly --ends 2027-01-31T18:00   # --ends "" takes the end away
 leeway schedule run nightly        # runs it now and waits
 leeway schedule pause nightly
 leeway schedule remove nightly

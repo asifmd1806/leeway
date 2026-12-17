@@ -749,11 +749,16 @@ pub fn project_config(registry: &BaseRegistry, project: Option<&Project>, model:
 }
 
 /// The message a run starts with: a line on what this is, then the schedule's instructions.
+/// ", until Wed 31 Dec, 18:00" for a schedule with an end, else nothing.
+fn until(s: &Schedule) -> String {
+    s.ends_at.map(|e| format!(", until {}", local_label(e, &s.tz()))).unwrap_or_default()
+}
+
 pub fn prompt_for(s: &Schedule, trigger: &str, due: f64) -> String {
     if s.bot.is_some() {
         let why = match trigger {
             "manual" => "started by hand".to_string(),
-            _ => format!("it runs {}", s.when.describe()),
+            _ => format!("it runs {}{}", s.when.describe(), until(s)),
         };
         return format!(
             "[Routine \"{}\", {}: {why}. Nobody is watching this run, so don't wait for answers: do the work, then end \
@@ -765,7 +770,7 @@ pub fn prompt_for(s: &Schedule, trigger: &str, due: f64) -> String {
     }
     let why = match trigger {
         "manual" => "started by hand with Run now".to_string(),
-        _ => format!("it runs {}", s.when.describe()),
+        _ => format!("it runs {}{}", s.when.describe(), until(s)),
     };
     let perms = match s.permissions.mode() {
         Mode::Bypass => "",
@@ -945,6 +950,7 @@ mod tests {
             timezone: "UTC".into(),
             permissions: Permissions::default(),
             paused: false,
+            ends_at: None,
             created: 0.0,
             updated: 0.0,
             next_run: None,

@@ -18,10 +18,14 @@
 //!     "when": {"every": "weekly", "days": ["mon", "wed", "fri"], "times": ["09:00"]},
 //!     "permissions": {"mode": "auto"},
 //!     "paused": false,
+//!     "ends_at": 1767205800.0,
 //!     "next_run": 1765337400.0,
 //!     "runs": [{"session": "20261210-090000-4d5e6f", "status": "done", "...": "..."}]
 //! }]}
 //! ```
+//!
+//! `ends_at` (Unix seconds, optional) is when it stops: no run is due after it, and once it passes the schedule has
+//! ended. It stays in the list with its runs until it is deleted, and setting a later end (or none) starts it again.
 //!
 //! A **routine** is a schedule that belongs to a bot (`"bot": ID`, the bot's project id): it runs in the bot's project,
 //! each run is a thread of the bot's chat that reports there, and it pauses after [`PAUSE_AFTER_FAILURES`] failed runs
@@ -409,6 +413,9 @@ pub struct Schedule {
     pub permissions: Permissions,
     #[serde(default)]
     pub paused: bool,
+    /// When it stops running (Unix seconds): a time due after it doesn't run. None runs until it is deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<f64>,
     pub created: f64,
     pub updated: f64,
     /// When it runs next (Unix seconds); None while paused.
@@ -430,12 +437,17 @@ impl Schedule {
         TimeZone::get(&self.timezone).unwrap_or_else(|_| TimeZone::system())
     }
 
-    /// The run after `after`, unless paused.
+    /// The run after `after`, unless paused or it would be after the end.
     pub fn next_after(&self, after: f64) -> Option<f64> {
         if self.paused {
             return None;
         }
-        self.when.next_after(&self.tz(), after)
+        self.when.next_after(&self.tz(), after).filter(|n| self.ends_at.is_none_or(|e| *n <= e))
+    }
+
+    /// Whether it has ended at `at`: its end has passed, or no time of its cadence comes before it.
+    pub fn ended(&self, at: f64) -> bool {
+        self.ends_at.is_some_and(|e| at > e || self.when.next_after(&self.tz(), at).is_none_or(|n| n > e))
     }
 
     /// The run under way, if one is.
@@ -483,6 +495,9 @@ pub struct Draft {
     pub when: Option<Recurrence>,
     pub permissions: Option<Permissions>,
     pub paused: Option<bool>,
+    /// When it stops: `YYYY-MM-DDTHH:MM` on its clock (a date alone is the end of that day), or a time with an
+    /// offset. An empty string takes the end away, so it runs until it is deleted.
+    pub ends: Option<String>,
 }
 
 /// The computer's time zone, by its IANA name (UTC when the system doesn't say).
@@ -654,6 +669,7 @@ impl Schedules {
             timezone: String::new(),
             permissions: Permissions::default(),
             paused: false,
+            ends_at: None,
             created: at,
             updated: at,
             next_run: None,
@@ -691,10 +707,10 @@ impl Schedules {
             }
         }
         let s = self.schedules.iter_mut().find(|s| s.id == id).expect("found");
-        let before = (s.when.clone(), s.timezone.clone(), s.paused);
+        let before = (s.when.clone(), s.timezone.clone(), s.paused, s.ends_at);
         apply(s, d)?;
         s.updated = now();
-        if (s.when.clone(), s.timezone.clone(), s.paused) != before || s.next_run.is_none() {
+        if (s.when.clone(), s.timezone.clone(), s.paused, s.ends_at) != before || s.next_run.is_none() {
             s.next_run = s.next_after(now());
         }
         Ok(s.clone())
@@ -806,7 +822,29 @@ fn apply(s: &mut Schedule, d: Draft) -> anyhow::Result<()> {
     if let Some(p) = d.paused {
         s.paused = p;
     }
+    if let Some(e) = d.ends {
+        let e = e.trim();
+        let ends = if e.is_empty() { None } else { Some(parse_end(e, &s.tz())?) };
+        if ends != s.ends_at && ends.is_some_and(|e| e <= now()) {
+            anyhow::bail!("that end time has passed; pick a later one");
+        }
+        s.ends_at = ends;
+    }
     Ok(())
+}
+
+/// An end time as Unix seconds: `YYYY-MM-DDTHH:MM` (or with a space) on `tz`'s clock, a date alone for the end of that
+/// day, or a time with an offset like `2026-12-31T18:00+05:30`.
+pub fn parse_end(text: &str, tz: &TimeZone) -> anyhow::Result<f64> {
+    let t = text.trim();
+    if let Ok(ts) = t.parse::<Timestamp>() {
+        return Ok(ts.as_second() as f64);
+    }
+    let end_of_day = |d: Date| d.to_datetime(Time::new(23, 59, 59, 0).expect("a time"));
+    let date_only = !t.contains(['T', 't', ' ']);
+    let civil = if date_only { t.parse::<Date>().ok().map(end_of_day) } else { t.replacen(' ', "T", 1).parse::<jiff::civil::DateTime>().ok() }
+        .ok_or_else(|| anyhow::anyhow!("{t:?} is not an end time; write it as YYYY-MM-DDTHH:MM, like 2026-12-31T18:00"))?;
+    Ok(civil.to_zoned_datetime(tz.clone())?.timestamp().as_second() as f64)
 }
 
 /// `at` in `tz`, for people: `Wed 10 Dec, 09:00`.
@@ -932,6 +970,51 @@ mod tests {
     }
 
     #[test]
+    fn an_end_time_stops_its_runs() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("schedules.json");
+        let tz = TimeZone::get("Asia/Kolkata").unwrap();
+        assert_eq!(parse_end("2026-12-20T18:00", &tz).unwrap(), ts("2026-12-20T18:00", "Asia/Kolkata"));
+        assert_eq!(parse_end("2026-12-20 18:00", &tz).unwrap(), ts("2026-12-20T18:00", "Asia/Kolkata"));
+        assert_eq!(parse_end("2026-12-20", &tz).unwrap(), ts("2026-12-20T23:59:59", "Asia/Kolkata"));
+        assert_eq!(parse_end("2026-12-20T12:30Z", &tz).unwrap(), ts("2026-12-20T18:00", "Asia/Kolkata"));
+        assert!(parse_end("next week", &tz).is_err());
+
+        let draft = Draft {
+            name: Some("Launch watch".into()),
+            instructions: Some("Check the launch".into()),
+            when: Some(Recurrence::Daily { times: vec!["09:00".into()] }),
+            ends: Some("2001-01-01T00:00".into()),
+            ..Draft::default()
+        };
+        assert!(Schedules::update(&path, |all| all.create(draft.clone())).is_err(), "an end that has passed");
+
+        // Ends in three days: runs up to then, none after.
+        let end = now() + 3.0 * 86400.0;
+        let end_text = Timestamp::from_second(end as i64).unwrap().to_string();
+        let s = Schedules::update(&path, |all| all.create(Draft { ends: Some(end_text), ..draft })).unwrap();
+        assert_eq!(s.ends_at, Some(end.floor()));
+        assert!(!s.ended(now()));
+        assert!(s.next_run.is_some_and(|n| n <= end));
+        assert_eq!(s.next_after(end), None);
+        assert!(s.ended(end + 1.0));
+
+        // A schedule with no times left before its end has ended, though the end hasn't come.
+        let soon = Schedule { ends_at: Some(s.next_run.unwrap() - 1.0), ..s.clone() };
+        assert!(soon.ended(now()) && soon.next_after(now()).is_none());
+
+        // Taking the end away runs it again; an edit that leaves it alone keeps it.
+        let kept = Schedules::update(&path, |all| all.edit(&s.id, Draft { description: Some("x".into()), ..Draft::default() })).unwrap();
+        assert_eq!(kept.ends_at, s.ends_at);
+        let open = Schedules::update(&path, |all| all.edit(&s.id, Draft { ends: Some(String::new()), ..Draft::default() })).unwrap();
+        assert_eq!(open.ends_at, None);
+        assert!(open.next_run.is_some() && !open.ended(end + 1.0));
+        // A file without the key reads as no end.
+        let json = serde_json::to_value(&open).unwrap();
+        assert!(json.get("ends_at").is_none());
+    }
+
+    #[test]
     fn orphaned_runs_are_settled() {
         let mut all = Schedules::default();
         let gone = Runner { id: "app-1-0".into(), kind: "app".into(), pid: 1, started: 0.0, beat: now() - 1000.0 };
@@ -948,6 +1031,7 @@ mod tests {
             timezone: "UTC".into(),
             permissions: Permissions::default(),
             paused: false,
+            ends_at: None,
             created: 0.0,
             updated: 0.0,
             next_run: None,

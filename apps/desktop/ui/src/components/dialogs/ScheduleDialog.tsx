@@ -16,7 +16,7 @@ import { useKept } from "@/lib/kept";
 // A scheduled session, in two steps. The task: its title, what it is for, the message each run starts with, its
 // project (none runs it in the home folder), its model (none takes the one in Settings) and its permissions. Then the
 // cadence: hourly at a minute past the hour, daily at a time, weekly on some days at a time, or monthly on some dates
-// at a time, all on this computer's clock.
+// at a time, all on this computer's clock, and optionally an end after which it stops.
 
 type Repeat = "hourly" | "daily" | "weekly" | "monthly";
 type Step = 1 | 2;
@@ -49,7 +49,16 @@ interface Form {
   days: string[];
   dates: number[];
   mode: SchedulePermissions["mode"];
+  /** It stops at endDate (YYYY-MM-DD) and endTime (HH:MM), on this computer's clock. */
+  endsOn: boolean;
+  endDate: string;
+  endTime: string;
 }
+
+const dateOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const timeOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+// The end as the backend takes it: YYYY-MM-DDTHH:MM, or "" for none.
+const endsText = (f: Form) => (f.endsOn && f.endDate ? `${f.endDate}T${f.endTime}` : "");
 
 function formOf(s: Schedule | null, project: string | null | undefined, draft?: ScheduleDraft): Form {
   const w = s?.when || draft?.when;
@@ -66,7 +75,17 @@ function formOf(s: Schedule | null, project: string | null | undefined, draft?: 
     days: w?.every === "weekly" ? w.days : WEEKDAYS,
     dates: w?.every === "monthly" ? w.days : [1],
     mode: s?.permissions.mode === "bypass" ? "bypass" : "auto",
+    ...endOf(s, w && "times" in w && w.times.length ? w.times[0] : "09:00"),
   };
+}
+
+// The form's end: the schedule's, or a week from today at its time, ready for when "On" is picked.
+function endOf(s: Schedule | null, time: string): Pick<Form, "endsOn" | "endDate" | "endTime"> {
+  if (s?.ends_at) {
+    const d = new Date(s.ends_at * 1000);
+    return { endsOn: true, endDate: dateOf(d), endTime: timeOf(d) };
+  }
+  return { endsOn: false, endDate: dateOf(new Date(Date.now() + 7 * 86400_000)), endTime: time };
 }
 
 function whenOf(f: Form): Recurrence {
@@ -84,8 +103,16 @@ function whenOf(f: Form): Recurrence {
 
 // What stops each step from going on, if anything.
 const taskProblem = (f: Form) => (!f.name.trim() ? "Give the schedule a title." : !f.instructions.trim() ? "Write the instructions each run starts with." : null);
-const cadenceProblem = (f: Form) =>
-  f.repeat === "weekly" && !f.days.length ? "Pick at least one day of the week." : f.repeat === "monthly" && !f.dates.length ? "Pick at least one date." : null;
+const cadenceProblem = (f: Form, keptEnd: string) =>
+  f.repeat === "weekly" && !f.days.length
+    ? "Pick at least one day of the week."
+    : f.repeat === "monthly" && !f.dates.length
+      ? "Pick at least one date."
+      : f.endsOn && !f.endDate
+        ? "Pick the date it ends."
+        : endsText(f) && endsText(f) !== keptEnd && new Date(endsText(f)).getTime() <= Date.now()
+          ? "That end has passed. Pick a later one."
+          : null;
 
 export function ScheduleDialog() {
   const live = useSched((s) => s.dialog);
@@ -193,18 +220,21 @@ function ScheduleForm({
   const info = useApp((st) => st.info);
   const tz = useSched((st) => st.timezone) || undefined;
   const [f, setF] = useState<Form>(() => formOf(s, project, suggested));
+  // The end it opened with: sent again only if it changed, so an ended schedule can still be renamed.
+  const [keptEnd] = useState(() => endsText(formOf(s, project, suggested)));
   const put = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const [error, setError] = useState<string | null>(null);
   const [next, setNext] = useState<number[] | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const when = useMemo(() => whenOf(f), [f]);
-  const problem = cadenceProblem(f);
+  const problem = cadenceProblem(f, keptEnd);
+  const ends = endsText(f);
 
   // The next runs, as the cadence is edited.
   useEffect(() => {
     if (step !== 2 || problem) return;
     const t = setTimeout(() => {
-      sched<{ next: number[] }>("preview", { when })
+      sched<{ next: number[] }>("preview", { when, ends })
         .then((p) => {
           setNext(p.next);
           setPreviewError(null);
@@ -215,7 +245,7 @@ function ScheduleForm({
         });
     }, 150);
     return () => clearTimeout(t);
-  }, [when, step, problem]);
+  }, [when, ends, step, problem]);
 
   const go = (to: Step) => {
     const stop = to === 2 ? taskProblem(f) : null;
@@ -239,9 +269,11 @@ function ScheduleForm({
       return;
     }
     setError(null);
+    const end = ends !== keptEnd ? { ends } : {};
     const draft = bot
-      ? { name: f.name, instructions: f.instructions, when, ...(s ? {} : { bot }) }
+      ? { name: f.name, instructions: f.instructions, when, ...end, ...(s ? {} : { bot }) }
       : {
+          ...end,
           name: f.name,
           description: f.description,
           instructions: f.instructions,
@@ -403,12 +435,35 @@ function ScheduleForm({
             </Field>
           )}
 
+          <Field label="Ends">
+            <div className="flex flex-wrap items-center gap-3">
+              <Segmented<"never" | "on">
+                label="Ends"
+                value={f.endsOn ? "on" : "never"}
+                onChange={(v) => put("endsOn", v === "on")}
+                options={[
+                  { value: "never", label: "Never" },
+                  { value: "on", label: "On" },
+                ]}
+              />
+              {f.endsOn && (
+                <div className="flex items-center gap-1.5">
+                  <input type="date" aria-label="End date" className="field w-[160px] tabular-nums" value={f.endDate} min={dateOf(new Date())} onChange={(e) => put("endDate", e.target.value)} />
+                  <TimePicker value={f.endTime} onChange={(v) => put("endTime", v)} />
+                </div>
+              )}
+            </div>
+          </Field>
+
           <div className="rounded-md bg-surface px-3.5 py-3 text-[12.5px]" aria-live="polite">
             {problem || previewError ? (
               <span className="text-text-2">{problem || previewError}</span>
             ) : (
               <>
-                <div className="font-semibold">{describeWhen(when)}</div>
+                <div className="font-semibold">
+                  {describeWhen(when)}
+                  {ends ? ` until ${runTime(new Date(ends).getTime() / 1000)}` : ""}
+                </div>
                 <div className="mt-0.5 text-text-2">{next ? (next.length ? `Next: ${next.map((n) => runTime(n, tz)).join(", ")}` : "It won't run again.") : " "}</div>
               </>
             )}

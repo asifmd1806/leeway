@@ -22,8 +22,8 @@ struct Suggest {
     bot: String,
 }
 
-/// The routine a call suggests, checked: its name, instructions and cadence.
-pub fn checked(args: &Value) -> Result<(String, String, Recurrence), String> {
+/// The routine a call suggests, checked: its name, instructions, cadence and end, if it has one (Unix seconds).
+pub fn checked(args: &Value) -> Result<(String, String, Recurrence, Option<f64>), String> {
     let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
     let name = text("name").split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() || name.chars().count() > 100 {
@@ -36,7 +36,11 @@ pub fn checked(args: &Value) -> Result<(String, String, Recurrence), String> {
     let when: Recurrence = serde_json::from_value(args.get("when").cloned().unwrap_or(Value::Null))
         .map_err(|e| format!("`when` isn't a cadence: {e}"))?;
     let when = when.normalized().map_err(|e| format!("{e:#}"))?;
-    Ok((name, instructions, when))
+    let ends = match text("ends") {
+        e if e.is_empty() => None,
+        e => Some(schedules::parse_end(&e, &jiff::tz::TimeZone::system()).map_err(|e| format!("`ends`: {e:#}"))?),
+    };
+    Ok((name, instructions, when, ends))
 }
 
 /// The routines `items` (a bot chat's transcript) suggested and showed to the person, newest first, each once: the
@@ -57,11 +61,15 @@ pub fn suggested(items: &[Item]) -> Vec<Value> {
             continue;
         }
         let Ok(args) = serde_json::from_str::<Value>(arguments) else { continue };
-        let Ok((_, _, when)) = checked(&args) else { continue };
+        let Ok((_, _, when, _)) = checked(&args) else { continue };
         let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        let (name, instructions) = (text("name"), text("instructions"));
+        let (name, instructions, ends) = (text("name"), text("instructions"), text("ends"));
         if seen.insert(format!("{name}\n{instructions}")) {
-            out.push(json!({"name": name, "instructions": instructions, "when": when}));
+            let mut r = json!({"name": name, "instructions": instructions, "when": when});
+            if !ends.trim().is_empty() {
+                r["ends"] = json!(ends.trim());
+            }
+            out.push(r);
         }
     }
     out
@@ -77,6 +85,7 @@ impl Tool for Suggest {
             description: "Suggest a routine: work you do on a schedule without being asked, each run a thread of this \
                 chat that reports here. The person sees it as a card with Add and Dismiss, and it runs only once they \
                 press Add, so don't ask again in words. Suggest one when the person wants something done regularly. \
+                Give it an end when the work is for a while only (until a launch, through a trip, for two weeks). \
                 Times are on this computer's clock."
                 .into(),
             parameters: json!({
@@ -95,7 +104,8 @@ impl Tool for Suggest {
                             "minutes": {"type": "integer"}
                         },
                         "required": ["every"]
-                    }
+                    },
+                    "ends": {"type": "string", "description": "When it stops running, YYYY-MM-DDTHH:MM on this computer's clock, like \"2026-12-31T18:00\" (a date alone is the end of that day). Leave it out to run until it's removed."}
                 },
                 "required": ["name", "instructions", "when"]
             }),
@@ -111,14 +121,16 @@ impl Tool for Suggest {
         if Session::open(ctx.session_dir).and_then(|s| s.load_meta()).is_ok_and(|m| m.thread_of.is_some()) {
             return Err("only the bot's chat suggests routines; say in your report what should repeat".into());
         }
-        let (name, _, when) = checked(args)?;
+        let (name, _, when, ends) = checked(args)?;
+        if ends.is_some_and(|e| e <= leeway_core::util::now()) {
+            return Err("that end time has passed; pick a later one".into());
+        }
         let all = Schedules::load(&schedules::default_path()).map_err(|e| format!("{e:#}"))?;
         if all.schedules.iter().any(|s| s.bot.as_deref() == Some(self.bot.as_str()) && s.name.eq_ignore_ascii_case(&name)) {
             return Err(format!("there is already a routine named {name:?}; the person can change it under your Scheduled"));
         }
-        Ok(format!(
-            "{SHOWN}, \"{name}\", {}. It runs once they press Add.",
-            when.describe()
-        ))
+        let tz = jiff::tz::TimeZone::system();
+        let until = ends.map(|e| format!(", until {}", schedules::local_label(e, &tz))).unwrap_or_default();
+        Ok(format!("{SHOWN}, \"{name}\", {}{until}. It runs once they press Add.", when.describe()))
     }
 }

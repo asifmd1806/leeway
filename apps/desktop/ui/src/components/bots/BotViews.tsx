@@ -12,7 +12,7 @@ import type { Bot, ProjectArtifact } from "@/lib/types";
 import { showPage } from "@/store/app";
 import { refreshOthers, useArt } from "@/store/artifacts";
 import { projectPage, type ProjectMemory } from "@/store/projectPage";
-import { describeWhen, nextLabel, openScheduleDialog, refreshSchedules, useSched } from "@/store/schedules";
+import { nextLabel, openScheduleDialog, refreshSchedules, repeatsLabel, stateWord, useSched } from "@/store/schedules";
 
 // Routines, with a row at the end to add one.
 export function BotRoutines({ b }: { b: Bot }) {
@@ -128,14 +128,14 @@ function RoutineList({ list }: { list: ReturnType<typeof useRoutines> }) {
         return (
           <li key={s.id}>
             <button type="button" onClick={() => showPage({ kind: "schedule", id: s.id })} className="flex w-full items-start gap-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2">
-              <CalendarClock className={cn("mt-px size-4 shrink-0", s.paused ? "text-text-3" : "text-text-2")} />
+              <CalendarClock className={cn("mt-px size-4 shrink-0", stateWord(s) ? "text-text-3" : "text-text-2")} />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex min-w-0 items-center gap-1.5 text-[13px]">
                   <span className="truncate">{s.name}</span>
-                  {s.paused && <Tag>paused</Tag>}
+                  {stateWord(s) && <Tag>{stateWord(s)}</Tag>}
                 </span>
                 <span className="truncate text-[11.5px] text-text-3">
-                  {describeWhen(s.when)}
+                  {repeatsLabel(s)}
                   {next ? ` · next ${next}` : ""}
                 </span>
               </span>

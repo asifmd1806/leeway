@@ -82,6 +82,10 @@ pub struct Fields {
     /// for you to allow or decline it in the app; the default) or bypass (every tool call runs).
     #[arg(long, value_name = "MODE")]
     pub permissions: Option<String>,
+    /// When it stops running: YYYY-MM-DDTHH:MM on this computer's clock (a date alone is the end of that day). An
+    /// empty value takes the end away.
+    #[arg(long, value_name = "TIME")]
+    pub ends: Option<String>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -188,7 +192,19 @@ impl Fields {
             when,
             permissions,
             paused: None,
+            ends: self.ends.clone(),
         })
+    }
+}
+
+/// When it runs next, or why it won't.
+fn next_label(s: &Schedule) -> String {
+    if s.ended(leeway_core::util::now()) {
+        "ended".into()
+    } else if s.paused {
+        "paused".into()
+    } else {
+        s.next_run.map(|n| local_label(n, &s.tz())).unwrap_or_else(|| "never".into())
     }
 }
 
@@ -210,10 +226,10 @@ fn print_schedule(s: &Schedule, runs: usize) {
         (None, None) => "your home folder".into(),
     };
     println!("  Runs:        {}", s.when.describe());
-    println!(
-        "  Next:        {}",
-        if s.paused { "paused".into() } else { s.next_run.map(|n| local_label(n, &s.tz())).unwrap_or_else(|| "never".into()) }
-    );
+    if let Some(e) = s.ends_at {
+        println!("  Ends:        {}", local_label(e, &s.tz()));
+    }
+    println!("  Next:        {}", next_label(s));
     println!("  In:          {place}");
     println!("  Model:       {}", s.model.as_deref().unwrap_or("the one new sessions use"));
     println!("  Permissions: {}", s.permissions.describe());
@@ -259,7 +275,11 @@ pub fn run(cmd: &ScheduleCmd, registry: impl FnOnce() -> BaseRegistry) -> anyhow
                 println!("No schedules yet. Make one with `leeway schedule add`, or on the app's Scheduled page.");
             }
             for s in &all.schedules {
-                let next = if s.paused { "paused".to_string() } else { s.next_run.map(|n| format!("next {}", local_label(n, &s.tz()))).unwrap_or_default() };
+                let next = match next_label(s) {
+                    l if s.next_run.is_some() && !s.paused && l != "ended" => format!("next {l}"),
+                    l if l == "never" => String::new(),
+                    l => l,
+                };
                 println!("{:<24} {:<32} {:<26} {}", s.name, s.when.describe(), next, last_status(s));
             }
             if !all.schedules.is_empty() && all.live_runners().is_empty() {
@@ -276,7 +296,8 @@ pub fn run(cmd: &ScheduleCmd, registry: impl FnOnce() -> BaseRegistry) -> anyhow
         ScheduleCmd::Add { fields } => {
             let d = fields.draft(None)?;
             let s = Schedules::update(&path, |all| all.create(d))?;
-            println!("Made {}: it runs {}.", s.name, s.when.describe());
+            let until = s.ends_at.map(|e| format!(", until {}", local_label(e, &s.tz()))).unwrap_or_default();
+            println!("Made {}: it runs {}{until}.", s.name, s.when.describe());
             if let Some(n) = s.next_run {
                 println!("Its first run is {}.", local_label(n, &s.tz()));
             }

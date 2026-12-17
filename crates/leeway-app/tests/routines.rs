@@ -65,6 +65,12 @@ fn routines_run_as_threads_of_the_bot_chat() {
     assert!(plain["bot"].is_null());
     assert!(s("edit", json!({"key": plain["id"], "draft": {"bot": "Scout"}})).unwrap_err().contains("when it is made"));
     s("remove", json!({"key": plain["id"]})).unwrap();
+    // One for a while only: it carries its end.
+    let temp = json!({"name": "Launch week", "instructions": "x", "bot": "Scout", "when": {"every": "daily", "times": ["09:00"]},
+                      "ends": "2099-01-01T09:00"});
+    let temp = s("create", json!({"draft": temp})).unwrap();
+    assert!(temp["ends_at"].as_f64().is_some() && temp["ended"] == false);
+    s("remove", json!({"key": temp["id"]})).unwrap();
     let id = made["id"].as_str().unwrap().to_string();
 
     // Run it now: the run is a thread of the bot's chat, and its report wakes the chat, which passes it on.
@@ -139,4 +145,12 @@ fn a_suggested_routine_is_checked() {
     assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": {"every": "interval", "minutes": 1}})).is_err());
     assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": " ", "when": {"every": "hourly", "minute": 0}})).is_err());
     assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": {"every": "fortnightly"}})).is_err());
+
+    // A routine for a while only: it ends at a time on this computer's clock.
+    let daily = json!({"every": "daily", "times": ["09:00"]});
+    let ends = leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": daily, "ends": "2027-01-15T18:00"})).unwrap().3;
+    let tz = jiff::tz::TimeZone::system();
+    assert_eq!(ends, Some(leeway_app::schedules::parse_end("2027-01-15T18:00", &tz).unwrap()));
+    assert_eq!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": daily})).unwrap().3, None);
+    assert!(leeway_app::routines::checked(&json!({"name": "x", "instructions": "y", "when": daily, "ends": "soon"})).is_err());
 }

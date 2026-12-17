@@ -11,7 +11,7 @@ import { describeArgs, extraArgs, replyKey } from "@/lib/format";
 import { Markdown, MarkdownFiles, PlainText, type MdFiles } from "@/lib/markdown";
 import type { Detail } from "@/lib/types";
 import { answerApproval, editInFork, editInPlace, useApp, useDetail, type Item, type ReasoningItem, type ReportItem, type TextItem, type ToolItem } from "@/store/app";
-import { addSuggested, describeWhen, dismissSuggested, routineKey, useSched, type Suggested } from "@/store/schedules";
+import { addSuggested, dismissSuggested, routineKey, suggestedWhen, useSched, type Suggested } from "@/store/schedules";
 import { useThreads } from "@/store/threads";
 import { threadWord, useInBot } from "@/components/bots/words";
 import { openChatTab, openMediaTab } from "@/store/workbench";
@@ -403,7 +403,7 @@ function SuggestedRoutine({ tool, detail }: { tool: ToolItem; detail: Detail }) 
   const r = tool.args as Suggested | null;
   const when = useMemo(() => {
     try {
-      return r?.when ? describeWhen(r.when) : "";
+      return r?.when ? suggestedWhen(r) : "";
     } catch {
       return "";
     }

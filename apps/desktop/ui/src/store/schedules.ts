@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import { clock, runTime } from "@/lib/format";
+import { clock, runTime, shortDate } from "@/lib/format";
 import type { Recurrence, Schedule, ScheduleRun, ScheduleRunner } from "@/lib/types";
 import { toast } from "./toast";
 import { ask, refreshProjects, showPage, useApp } from "./app";
@@ -95,7 +95,13 @@ export async function answerRun(s: Schedule, run: string, allow: boolean) {
 }
 
 // When a schedule runs next, on the computer's clock, or null.
-export const nextLabel = (s: Schedule) => (s.next_run && !s.paused ? runTime(s.next_run, get().timezone || undefined) : null);
+export const nextLabel = (s: Schedule) => (s.next_run && !s.paused && !s.ended ? runTime(s.next_run, get().timezone || undefined) : null);
+
+// Why a schedule isn't running, for its tag: "ended" or "paused".
+export const stateWord = (s: Schedule) => (s.ended ? "ended" : s.paused ? "paused" : null);
+
+// How it repeats, with its end while that is still to come: "Every day at 9:00 AM until Wed 31 Dec, 6:00 PM".
+export const repeatsLabel = (s: Schedule) => `${describeWhen(s.when)}${s.ends_at && !s.ended ? ` until ${shortDate(s.ends_at, get().timezone || undefined)}` : ""}`;
 
 // The run waiting on you, if one is.
 export const waitingRun = (s: Schedule): ScheduleRun | undefined => s.runs.find((r) => r.status === "running" && r.waiting);
@@ -172,6 +178,15 @@ export interface Suggested {
   name: string;
   instructions: string;
   when: Recurrence;
+  /** When it stops, YYYY-MM-DDTHH:MM on this computer's clock. */
+  ends?: string;
+}
+
+// A suggested routine's cadence in words, with its end.
+export function suggestedWhen(r: Suggested): string {
+  const when = describeWhen(r.when);
+  const end = r.ends ? new Date(r.ends.length === 10 ? `${r.ends}T23:59` : r.ends) : null;
+  return end && !Number.isNaN(end.getTime()) ? `${when} until ${runTime(end.getTime() / 1000)}` : when;
 }
 
 // Which suggestion a dismissal is for: the same name and instructions are the same suggestion.
@@ -182,7 +197,7 @@ export function routineKey(r: Suggested): string {
 }
 
 export async function addSuggested(bot: string, r: Suggested) {
-  const row = await act(`Couldn't add ${r.name}`, () => sched<Schedule>("create", { draft: { name: r.name, instructions: r.instructions, when: r.when, bot } }));
+  const row = await act(`Couldn't add ${r.name}`, () => sched<Schedule>("create", { draft: { name: r.name, instructions: r.instructions, when: r.when, ends: r.ends || "", bot } }));
   if (row) toast(`Added ${row.name}.`);
 }
 

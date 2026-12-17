@@ -5256,6 +5256,8 @@ pub struct ScheduleRow {
     pub describe: String,
     /// Its permission mode in words.
     pub allows: String,
+    /// Its end time has passed, or no run of its cadence is left before it.
+    pub ended: bool,
 }
 
 impl ScheduleRow {
@@ -5263,6 +5265,7 @@ impl ScheduleRow {
         ScheduleRow {
             describe: s.when.describe(),
             allows: s.permissions.describe(),
+            ended: s.ended(leeway_core::util::now()),
             schedule: s.clone(),
         }
     }
@@ -5545,7 +5548,7 @@ impl Backend {
 
     /// The Scheduled page's actions: `list`, `create`, `edit`, `remove`, `pause`, `resume`, `run_now`, `stop`,
     /// `answer` (allow or decline the tool call a run is waiting on), `preview` (the next runs of a recurrence
-    /// being edited, as Unix seconds) and `recommend` (a schedule suggested from recent chats; nothing is made).
+    /// being edited, before its `ends` if given, as Unix seconds) and `recommend` (a schedule suggested from recent chats; nothing is made).
     pub fn schedules(&self, action: &str, args: Value) -> Res<Value> {
         let path = sched::default_path();
         let e = |e: anyhow::Error| format!("{e:#}");
@@ -5590,14 +5593,18 @@ impl Backend {
                 let when: sched::Recurrence = serde_json::from_value(args.get("when").cloned().unwrap_or(Value::Null)).map_err(|e| format!("bad recurrence: {e}"))?;
                 let when = when.normalized().map_err(e)?;
                 let tz = jiff::tz::TimeZone::system();
+                let ends = match args.get("ends").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {
+                    Some(t) => Some(sched::parse_end(t, &tz).map_err(e)?),
+                    None => None,
+                };
                 let mut at = leeway_core::util::now();
                 let mut next = vec![];
                 while next.len() < 3 {
-                    let Some(n) = when.next_after(&tz, at) else { break };
+                    let Some(n) = when.next_after(&tz, at).filter(|n| ends.is_none_or(|e| *n <= e)) else { break };
                     next.push(n);
                     at = n;
                 }
-                Ok(json!({"describe": when.describe(), "next": next}))
+                Ok(json!({"describe": when.describe(), "next": next, "ends": ends}))
             }
             "recommend" => {
                 let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty());

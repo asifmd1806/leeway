@@ -49,6 +49,11 @@ fn topic(message: &str) -> String {
 }
 
 impl Tool for MessageBot {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: MESSAGE_BOT.into(),

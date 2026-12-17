@@ -20,8 +20,8 @@
 //! [`Scheduler::wake_through`]), or waits in the chat's inbox for its next turn otherwise. A routine pauses after
 //! [`schedules::PAUSE_AFTER_FAILURES`] failed runs in a row, and the chat is told.
 //!
-//! A run follows its schedule's permission mode through a [`RunGate`]. In Auto-approve, a tool call the model's
-//! check finds risky waits, recorded on the run in `schedules.json`, until the person allows or declines it in the
+//! A run follows its schedule's permission mode through a [`RunGate`]. In Auto-approve, a destructive tool call
+//! waits, recorded on the run in `schedules.json`, until the person allows or declines it in the
 //! app (any window, whichever program runs it); then the run carries on.
 
 use crate::backend::{session_config, BaseRegistry, Sink, Use};
@@ -561,8 +561,8 @@ impl Scheduler {
     }
 }
 
-/// A scheduled run's permission gate: its schedule's mode. A tool call that needs the person (one the Auto-approve
-/// check finds risky) waits: the run records it as `waiting` in `schedules.json`, and carries on once the person
+/// A scheduled run's permission gate: its schedule's mode. A tool call that needs the person (a destructive one in
+/// Auto-approve) waits: the run records it as `waiting` in `schedules.json`, and carries on once the person
 /// allows or declines it (see [`answer`]), or stops if the run is stopped meanwhile.
 pub struct RunGate {
     mode: Mode,
@@ -774,7 +774,7 @@ pub fn prompt_for(s: &Schedule, trigger: &str, due: f64) -> String {
     };
     let perms = match s.permissions.mode() {
         Mode::Bypass => "",
-        _ => " A tool call that looks risky waits until the person allows or declines it.",
+        _ => " A destructive tool call (deleting, discarding or wiping something) waits until the person allows or declines it.",
     };
     format!(
         "[Scheduled run of \"{}\", {}: {why}. Nobody is watching this run, so don't wait for answers: do the work, \

@@ -57,9 +57,9 @@ const VERBOSE = (
 
 // Labels and controls only: where a choice needs a word of explanation, it is in the choice itself.
 const PERM_LINES: Record<string, string> = {
-  auto: "A model checks each tool call and asks about risky ones",
+  auto: "Asks only before destructive steps",
   bypass: "Every tool call runs without asking",
-  ask: "Waits for you at every command or file change",
+  ask: "Waits for you at every change",
 };
 
 export function SessionPane() {

@@ -69,7 +69,7 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
         reply("Noted."),
     ]);
     let thread = ScriptedProvider::new(vec![
-        call("t1", "bash", json!({"command": "echo 3"})),
+        call("t1", "bash", json!({"command": "touch seen.txt && echo 3"})),
         reply("There are 3 files."),
         reply("Yes, all three are text files."),
     ]);
@@ -91,30 +91,25 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     call("save_settings", json!({"settings": {"session": {"titles": false, "suggestions": false}}, "keys": {}})).unwrap();
     let opened = call("new_session", json!({"workdir": work})).unwrap();
     let parent_worker = opened["worker"].as_u64().unwrap();
-    // Every tool call asks first; the thread takes the session's pick.
+    // Every change asks first; the thread takes the session's pick. Starting the thread is the session's own
+    // bookkeeping, so it runs without asking.
     call("set_permission", json!({"mode": "ask"})).unwrap();
     call("send_message", json!({"text": "How many files are there?"})).unwrap();
 
-    // The parent asks to start the thread, and the person allows it.
-    let mut pid = None;
-    let ev = until(&rx, "the parent's approval", |e| {
-        if e["kind"] == "session" {
+    // The parent's turn ends; the thread asks to run its command: it waits on the person, in the background.
+    let (mut pid, mut ended, mut asked) = (None, false, None);
+    until(&rx, "the parent's first turn and the thread's approval", |e| {
+        if e["kind"] == "session" && pid.is_none() {
             pid = e["id"].as_str().map(str::to_string);
         }
-        e["kind"] == "approval" && e["worker"] == parent_worker
-    });
-    assert_eq!(ev["tool"], "start_thread");
-    assert!(call("answer_approval", json!({"worker": parent_worker, "allow": true})).unwrap().as_bool().unwrap());
-    let pid = pid.expect("the parent's id");
-    // Its turn ends; the thread asks to run its command: it waits on the person, in the background.
-    let (mut ended, mut asked) = (false, None);
-    until(&rx, "the parent's first turn and the thread's approval", |e| {
+        assert!(!(e["kind"] == "approval" && e["worker"] == parent_worker), "starting a thread asked: {e:?}");
         ended |= e["kind"] == "turn_end" && e["worker"] == parent_worker;
         if e["kind"] == "approval" && e["worker"] != parent_worker {
             asked = Some(e.clone());
         }
         ended && asked.is_some()
     });
+    let pid = pid.expect("the parent's id");
     let ev = asked.unwrap();
     assert_eq!(ev["tool"], "bash");
     let thread_worker = ev["worker"].as_u64().unwrap();
@@ -123,7 +118,7 @@ fn a_thread_runs_in_the_background_waits_on_the_person_and_reports_back() {
     let waiting = waiting.as_array().unwrap();
     assert_eq!(waiting.len(), 1, "{waiting:?}");
     assert_eq!(waiting[0]["tool"], "bash");
-    assert_eq!(waiting[0]["what"], "echo 3");
+    assert_eq!(waiting[0]["what"], "touch seen.txt && echo 3");
     assert_eq!(waiting[0]["title"], "Count the files");
     assert_eq!(waiting[0]["thread_of"]["id"], pid.as_str());
     let tid = waiting[0]["session"].as_str().unwrap().to_string();

@@ -614,6 +614,11 @@ pub fn message(threads: &[(Thread, Place)], diff: &DiffRef) -> String {
 pub struct ReviewTool;
 
 impl Tool for ReviewTool {
+    /// Only the session's own bookkeeping in Leeway: nothing of the person's can be lost (see [`Tool::harmless`]).
+    fn harmless(&self, _args: &Value) -> bool {
+        true
+    }
+
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: TOOL.into(),

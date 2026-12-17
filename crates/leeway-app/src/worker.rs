@@ -3,7 +3,7 @@
 //!
 //! The app also registers an [`AppHook`] into the session's registry, using the same `Hook` extension point any
 //! plugin can, to report the meter after every model turn, and an [`AppGate`] as the registry's permission gate:
-//! a tool call that needs the person (every call in the Ask mode, risky ones in the Auto mode) waits until they
+//! a tool call that needs the person (every change in the Ask mode, destructive ones in the Auto mode) waits until they
 //! allow or decline it in the window.
 
 use crate::history::Entry;

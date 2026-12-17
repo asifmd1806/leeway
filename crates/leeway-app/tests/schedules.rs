@@ -28,13 +28,11 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     std::env::set_var("HOME", &work);
     std::env::set_var("USERPROFILE", &work);
 
-    // First run, Auto-approve: a command the check finds safe runs; a risky one waits for the person, who declines
-    // it; another waits and is allowed. Second run, Approve all: nothing is checked.
+    // First run, Auto-approve: a command that only reads runs; a destructive one waits for the person, who declines
+    // it; one the check finds destructive waits and is allowed. Second run, Approve all: nothing is checked.
     let model = ScriptedProvider::new(vec![
         call("c1", "bash", json!({"command": "echo checked", "description": "Say checked"})),
-        reply("SAFE: prints text"),
         call("c2", "bash", json!({"command": "rm keep.txt", "description": "Remove keep.txt"})),
-        reply("ASK: deletes a file the instructions didn't ask to remove"),
         call("c3", "bash", json!({"command": "touch made.txt", "description": "Make made.txt"})),
         reply("ASK: writes a new file"),
         reply("Checked the folder."),
@@ -103,17 +101,17 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
         }
     };
 
-    // Run now. The safe command runs; the risky one waits for the person.
+    // Run now. The reading command runs; the destructive one waits for the person.
     s("run_now", json!({"key": id})).unwrap();
     assert!(s("run_now", json!({"key": id})).unwrap_err().contains("already running"));
     let run = wait_for(&rx, "the first question", &|r| !r["waiting"].is_null());
     assert_eq!(run["status"], "running");
     assert_eq!(run["trigger"], "manual");
     assert_eq!(run["waiting"]["what"], "Remove keep.txt", "{run}");
-    assert_eq!(run["waiting"]["reason"], "deletes a file the instructions didn't ask to remove");
+    assert_eq!(run["waiting"]["reason"], "It deletes keep.txt.");
     let rid = run["id"].as_str().unwrap().to_string();
     s("answer", json!({"key": id, "run": rid, "allow": false})).unwrap();
-    // It carries on to the next risky call, which the person allows.
+    // It carries on to the next call the check asks about, which the person allows.
     let run = wait_for(&rx, "the second question", &|r| r["waiting"]["what"] == "Make made.txt");
     assert_eq!(run["waiting"]["reason"], "writes a new file");
     s("answer", json!({"key": id, "run": rid, "allow": true})).unwrap();
@@ -147,7 +145,7 @@ fn a_schedule_runs_in_a_session_that_follows_its_permission_mode() {
     // It opens like any other session once it's done.
     b.call("resume_session", json!({"id": session})).unwrap();
 
-    // Edit to Approve all: the same risky command runs without a question.
+    // Edit to Approve all: the same destructive command runs without a question.
     let edited = s("edit", json!({"key": id, "draft": {"when": {"every": "monthly", "day": 31, "times": ["07:00"]}, "permissions": {"mode": "bypass"}}})).unwrap();
     assert_eq!(edited["describe"], "monthly on the 31st (or the month's last day) at 07:00");
     assert_eq!(edited["allows"], "Approve all");

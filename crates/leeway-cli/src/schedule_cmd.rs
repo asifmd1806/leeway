@@ -410,6 +410,9 @@ fn sh(program: &str, args: &[&str]) -> anyhow::Result<()> {
 /// are due as system notifications, from a thread of their own. The window shows them when there is one.
 fn show_notifications_without_window() {
     use leeway_app::notifications::{default_path, Store};
+    // On a Mac they show as the desktop app's when it's installed, so they're allowed and listed with its own.
+    #[cfg(target_os = "macos")]
+    let _ = notify_rust::set_application("dev.leeway.desktop");
     let _ = std::thread::Builder::new().name("leeway-notifications".into()).spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(5));
         let path = default_path();

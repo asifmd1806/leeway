@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
-import { ArrowDown, ArrowUp, Bot, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, GitFork, Layers, Lightbulb, ListChecks, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Bot, CalendarClock, ChevronRight, Ellipsis, Folder, FolderKanban, FolderPlus, GitFork, Layers, Pause, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { openBotDialog } from "@/components/pages/BotsPage";
@@ -25,12 +25,9 @@ import {
   showPage,
   toggleCollapsed,
   useApp,
-  type BotView,
 } from "@/store/app";
 import { nextLabel, openScheduleDialog, repeatsLabel, runNow, setPaused, stateWord, useSched, waitingRun } from "@/store/schedules";
 import { usePanelWidth } from "@/store/panelWidth";
-import { toast } from "@/store/toast";
-import { openBotTasks, useWb } from "@/store/workbench";
 import { LIGHTS_PAD, useLightsBesideRail } from "./WindowButtons";
 import { ChatMenu, InlineName, StatusMark, useRowMenu } from "./SessionRow";
 
@@ -179,7 +176,7 @@ export function Sidebar() {
               }
             >
               {liveBots.map((b) => (
-                <BotGroup key={b.id} b={b} search={!!q} />
+                <BotGroup key={b.id} b={b} />
               ))}
             </Group>
           )}
@@ -496,63 +493,18 @@ function ProjectGroup({ p, chats, search }: { p: Project; chats: SessionRow[]; s
   );
 }
 
-// A bot: its picture and name, which open its chat, and under them its tasks: all of them, what it suggested and what
-// is scheduled.
-function BotGroup({ b, search }: { b: BotRowType; search: boolean }) {
-  const key = `bot:${b.id}`;
-  const shut = useApp((s) => !!s.collapsed[key]) && !search;
+// A bot: its picture and name, which open its chat with its tasks on the right.
+function BotGroup({ b }: { b: BotRowType }) {
   const current = useApp((s) => !s.page && s.projectId === b.id);
   return (
-    <div className="flex flex-col gap-px">
-      <div className={cn("flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2", current && "bg-surface-2")}>
-        <button
-          type="button"
-          aria-expanded={!shut}
-          aria-label={`${shut ? "Show" : "Hide"} ${b.name}'s tasks`}
-          onClick={() => toggleCollapsed(key)}
-          className="flex shrink-0 items-center text-text-3 hover:text-text"
-        >
-          <ChevronRight className={cn("size-3 transition-transform", !shut && "rotate-90")} />
-        </button>
-        <button type="button" title={b.purpose} onClick={() => void openBot(b.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          <BotPicture name={b.name} picture={b.picture} size="sm" dim={b.paused} />
-          <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
-          {b.chat && <BotStatus chat={b.chat} />}
-        </button>
-      </div>
-      <Reveal open={!shut} className="flex flex-col gap-px">
-        {BOT_VIEWS.map((v) => (
-          <BotViewRow key={v.view} b={b} view={v.view} label={v.label} icon={v.icon} />
-        ))}
-      </Reveal>
+    <div className={cn("flex items-center gap-1.5 rounded-sm py-[5px] pl-1.5 pr-1 hover:bg-surface-2", current && "bg-surface-2")}>
+      <span className="w-3 shrink-0" />
+      <button type="button" title={b.purpose} onClick={() => void openBot(b.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        <BotPicture name={b.name} picture={b.picture} size="sm" dim={b.paused} />
+        <span className="min-w-0 flex-1 truncate font-medium">{b.name}</span>
+        {b.chat && <BotStatus chat={b.chat} />}
+      </button>
     </div>
-  );
-}
-
-const BOT_VIEWS: { view: BotView; label: string; icon: ReactNode }[] = [
-  { view: "all", label: "All", icon: <ListChecks /> },
-  { view: "suggested", label: "Suggested", icon: <Lightbulb /> },
-  { view: "scheduled", label: "Scheduled", icon: <CalendarClock /> },
-];
-
-// One of the bot's views of its tasks: its chat opens with that view in the side panel's Tasks tab.
-function BotViewRow({ b, view, label, icon }: { b: BotRowType; view: BotView; label: string; icon: ReactNode }) {
-  const here = useApp((s) => !s.page && s.right === "workbench" && !!b.chat && s.sessionId === b.chat);
-  const shown = useWb((s) => s.botTasks === view && (!s.active || s.active === "p:/bot-tasks"));
-  const on = here && shown;
-  return (
-    <button
-      type="button"
-      aria-current={on ? "page" : undefined}
-      onClick={() => void openBotTasks(b.id, view).catch((e) => toast(String(e), 6000))}
-      className={cn(
-        "flex items-center gap-2 rounded-sm py-[5px] pl-[31px] pr-2 text-left text-text-2 hover:bg-surface-2 hover:text-text [&_svg]:size-[14px] [&_svg]:shrink-0 [&_svg]:text-text-3",
-        on && "bg-surface-2 text-text",
-      )}
-    >
-      {icon}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-    </button>
   );
 }
 

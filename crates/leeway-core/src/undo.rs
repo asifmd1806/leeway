@@ -140,14 +140,84 @@ impl Snapshots {
             // The project's own ignore files apply; leeway's own state never goes in.
             std::fs::create_dir_all(self.git_dir.join("info"))?;
             std::fs::write(self.git_dir.join("info").join("exclude"), ".git\n")?;
+            self.seed_from_project();
         }
         Ok(())
+    }
+
+    /// When the working directory is in a git repository, start the store from it: the repository's objects are
+    /// borrowed (read through `objects/info/alternates`, never copied or changed), and when the working directory is
+    /// the repository's top its index is copied too, so the first snapshot only reads files changed since the
+    /// project's last `git add` instead of compressing the whole folder. Files the project's git never saw are stored
+    /// here as before. Git keeps every object its commits and index use, so the borrowed ones stay. On anything
+    /// unexpected the store starts empty and the first snapshot just takes longer.
+    fn seed_from_project(&self) {
+        let project = |args: &[&str]| -> Option<String> {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&self.workdir)
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .env_remove("GIT_OBJECT_DIRECTORY")
+                .output()
+                .ok()?;
+            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        };
+        let Some(out) = project(&["rev-parse", "--show-toplevel", "--git-path", "objects", "--git-path", "index"]) else {
+            return;
+        };
+        let lines: Vec<&str> = out.lines().collect();
+        let [top, objects, index] = lines[..] else { return };
+        let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let abs = |p: &str| {
+            let p = Path::new(p);
+            if p.is_absolute() { p.to_path_buf() } else { self.workdir.join(p) }
+        };
+        let objects = canon(&abs(objects));
+        if !objects.is_dir() {
+            return;
+        }
+        let alternates = self.git_dir.join("objects").join("info").join("alternates");
+        if std::fs::create_dir_all(alternates.parent().unwrap())
+            .and_then(|_| std::fs::write(&alternates, format!("{}\n", objects.display())))
+            .is_err()
+        {
+            return;
+        }
+        if canon(Path::new(top)) != canon(&self.workdir) {
+            return; // the index's paths start from another folder
+        }
+        // A split or sparse index can't be read on its own, or would hide files that aren't on disk.
+        let index = abs(index);
+        let split = index.parent().is_some_and(|d| {
+            std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with("sharedindex."))
+        });
+        let sparse = project(&["config", "--bool", "core.sparseCheckout"]).as_deref() == Some("true");
+        if index.is_file() && !split && !sparse {
+            let copy = self.git_dir.join("index");
+            if std::fs::copy(&index, &copy).is_err() || self.git(&["ls-files", "--stage", "--", ":(top)/.leeway-no-such-path"]).is_err() {
+                let _ = std::fs::remove_file(&copy);
+            }
+        }
+    }
+
+    /// Stage the whole working directory. An index the store can't use is dropped and staging starts over.
+    fn add_all(&self) -> anyhow::Result<()> {
+        match self.git(&["add", "-A", "--ignore-errors", "."]) {
+            Err(_) if self.git_dir.join("index").is_file() => {
+                std::fs::remove_file(self.git_dir.join("index"))?;
+                self.git(&["add", "-A", "--ignore-errors", "."]).map(drop)
+            }
+            r => r.map(drop),
+        }
     }
 
     /// Save the working directory; returns the snapshot's commit id.
     pub fn take(&self, message: &str) -> anyhow::Result<String> {
         self.ensure()?;
-        self.git(&["add", "-A", "--ignore-errors", "."])?;
+        self.add_all()?;
         let tree = self.git(&["write-tree"])?;
         let parent = self.git(&["rev-parse", "-q", "--verify", "refs/leeway/snapshots"]).ok();
         let mut args = vec!["commit-tree", tree.as_str(), "-m", message];
@@ -172,7 +242,7 @@ impl Snapshots {
     /// Paths that differ between `commit` and the working directory now.
     pub fn changed_since(&self, commit: &str) -> anyhow::Result<Vec<String>> {
         self.ensure()?;
-        self.git(&["add", "-A", "--ignore-errors", "."])?;
+        self.add_all()?;
         let out = self.git(&["diff", "--cached", "--name-only", commit])?;
         Ok(out.lines().map(str::to_string).filter(|l| !l.is_empty()).collect())
     }
@@ -222,5 +292,60 @@ mod tests {
         assert!(!w.join("new.txt").exists());
         assert!(!w.join("sub/deep.txt").exists());
         assert_eq!(std::fs::read_to_string(w.join("ignored.txt")).unwrap(), "b", "ignored files are left alone");
+    }
+
+    #[test]
+    fn snapshots_borrow_the_projects_git() {
+        if unsuitable(Path::new("/tmp")).as_deref() == Some("git is not installed") {
+            return;
+        }
+        let state = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let w = work.path();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .arg("-C")
+                .arg(w)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_INDEX_FILE")
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(w.join("a.txt"), "committed").unwrap();
+        std::fs::create_dir_all(w.join("sub")).unwrap();
+        std::fs::write(w.join("sub/b.txt"), "also committed").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "one"]);
+        std::fs::write(w.join("a.txt"), "changed").unwrap();
+        std::fs::write(w.join("new.txt"), "new").unwrap();
+
+        let s = Snapshots::new(state.path(), w);
+        let snap = s.take("before message 1").unwrap();
+        let store = state.path().join("snapshots.git");
+        assert!(store.join("objects/info/alternates").is_file());
+        assert!(store.join("index").is_file());
+        std::fs::write(w.join("a.txt"), "later").unwrap();
+        std::fs::remove_file(w.join("sub/b.txt")).unwrap();
+        std::fs::remove_file(w.join("new.txt")).unwrap();
+        s.restore(&snap).unwrap();
+        assert_eq!(std::fs::read_to_string(w.join("a.txt")).unwrap(), "changed");
+        assert_eq!(std::fs::read_to_string(w.join("sub/b.txt")).unwrap(), "also committed");
+        assert_eq!(std::fs::read_to_string(w.join("new.txt")).unwrap(), "new");
+
+        // A folder inside the repository borrows the objects but not the index, whose paths start higher up.
+        let state2 = tempfile::tempdir().unwrap();
+        let s2 = Snapshots::new(state2.path(), &w.join("sub"));
+        let snap2 = s2.take("before message 1").unwrap();
+        let store2 = state2.path().join("snapshots.git");
+        assert!(store2.join("objects/info/alternates").is_file());
+        std::fs::write(w.join("sub/b.txt"), "edited").unwrap();
+        s2.restore(&snap2).unwrap();
+        assert_eq!(std::fs::read_to_string(w.join("sub/b.txt")).unwrap(), "also committed");
     }
 }

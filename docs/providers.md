@@ -328,6 +328,21 @@ token, for whatever model the session uses):
 
 Cached input and cache writes are charged at their own rates, so prompt caching shows in the cost.
 
+## Prompt caching
+
+Every call starts with the same system prompt and tools, and the conversation only grows at the end, so each call
+can reuse what the one before it sent. Leeway asks for that wherever the API takes a request for it:
+
+| Provider | What Leeway sends |
+| --- | --- |
+| Anthropic, and Claude on Vertex AI | cache marks after the system prompt, at the end of the previous call and at the end |
+| Bedrock (Claude and Nova) | cache points in the same three places |
+| OpenAI (Responses and Chat Completions), ChatGPT plan, Azure (Responses), xAI | `prompt_cache_key` set to the session's id, so a session's calls reach the same cache |
+| OpenRouter | `prompt_cache_key`, and for `anthropic/` models a top-level `cache_control` |
+| Gemini, DeepSeek and others | nothing: they cache repeated input by themselves |
+
+A field you set yourself in `request_extra` is kept as you set it.
+
 Some APIs say what a call cost, and then that figure is used instead of the price: OpenRouter (`usage.cost`, plus the
 upstream cost when you use your own key there) and xAI (`usage.cost_in_usd_ticks`). Calls on a ChatGPT sign-in are
 counted as $0, since your plan covers them. Every other provider reports tokens only, and the cost is worked out

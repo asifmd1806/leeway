@@ -17,6 +17,8 @@ export const schema = z.object({
   spend_on: z.boolean(),
   spend_session: z.string().refine((v) => v.trim() === "" || (Number.isFinite(Number(v)) && Number(v) > 0), "Enter an amount in US dollars, or leave it empty for no limit."),
   spend_warn: z.enum(["50", "75", "80", "90"]),
+  // Settings > Session > Max context, in tokens; "0" is the model's own window.
+  ctx_max: z.string(),
   key: z.string(),
   transcript: z.enum(["focused", "normal", "thinking", "verbose"]),
   width: z.enum(["narrow", "medium", "wide"]),
@@ -99,6 +101,7 @@ export function spendFrom(f: Partial<Form>): SpendLimits {
     enabled: !!f.spend_on,
     session_usd: amount(f.spend_session),
     warn_percent: parseInt(f.spend_warn || "80", 10) || 80,
+    context_tokens: parseInt(f.ctx_max || "0", 10) || null,
   };
 }
 
@@ -171,6 +174,7 @@ export function fromInfo(info: AppInfo, ui: UiPrefs): Form {
     spend_on: !!s.spend?.enabled,
     spend_session: s.spend?.session_usd != null ? String(s.spend.session_usd) : "",
     spend_warn: warnOf(s.spend?.warn_percent),
+    ctx_max: String(s.spend?.context_tokens || 0),
     key: "",
     transcript: v.transcript,
     width: v.width,

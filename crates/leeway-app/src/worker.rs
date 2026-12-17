@@ -339,7 +339,7 @@ pub fn open_agent(session: Session, make_registry: &RegistryFn) -> anyhow::Resul
 /// What the chat shows for an opened agent: its entries and its meter.
 pub fn snapshot(agent: &Agent) -> (Vec<Entry>, String) {
     let (entries, last) = crate::history::entries(&agent.items);
-    let meter = last.unwrap_or_else(|| agent.meta.meter.status_line(agent.config.context_window, agent.meta.meter.elapsed_s));
+    let meter = last.unwrap_or_else(|| agent.meta.meter.status_line(agent.context_limit(), agent.meta.meter.elapsed_s));
     (entries, meter)
 }
 
@@ -566,7 +566,7 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
 
 /// Tell the window a turn ended, and do what follows a turn: the title, a suggested next message.
 fn ended(a: &mut Agent, shared: &Shared, status: leeway_core::RunStatus, summary: String) {
-    let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
+    let meter = a.meta.meter.status_line(a.context_limit(), a.meta.meter.elapsed_s);
     (shared.emit)(UiEvent::TurnEnd { status: status.as_str().into(), ok: status.ok(), summary, meter });
     shared.busy.store(false, Ordering::SeqCst);
     publish_activity(a, shared);
@@ -631,7 +631,7 @@ fn name(a: &mut Agent, shared: &Shared) {
 /// Ask for a likely next message. A failure only skips the suggestion: it is a nicety, not part of the turn.
 fn suggest(a: &mut Agent, shared: &Shared) {
     if let Ok(Some(text)) = a.suggest_next() {
-        let meter = a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s);
+        let meter = a.meta.meter.status_line(a.context_limit(), a.meta.meter.elapsed_s);
         (shared.emit)(UiEvent::Suggestion { text, meter });
     }
 }
@@ -643,7 +643,7 @@ fn idle(agent: &Option<Agent>, shared: &Shared) {
     }
     let meter = agent
         .as_ref()
-        .map(|a| a.meta.meter.status_line(a.config.context_window, a.meta.meter.elapsed_s))
+        .map(|a| a.meta.meter.status_line(a.context_limit(), a.meta.meter.elapsed_s))
         .unwrap_or_default();
     shared.busy.store(false, Ordering::SeqCst);
     (shared.emit)(UiEvent::Idle { meter });

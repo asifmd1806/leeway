@@ -1834,6 +1834,7 @@ impl Backend {
             items: &[],
             meter: &meter,
             memory: &[],
+            cap: leeway_core::compaction::cap(config, SpendBook::default_book().limits().context_tokens),
         });
         let servers = mcp_servers(config, dir).len();
         if servers > 0 {
@@ -3068,7 +3069,7 @@ impl Backend {
             provider: config.provider.clone(),
             model: config.model.clone(),
             history,
-            meter: last.unwrap_or_else(|| meta.meter.status_line(config.context_window, meta.meter.elapsed_s)),
+            meter: last.unwrap_or_else(|| meta.meter.status_line(leeway_core::compaction::cap(config, SpendBook::default_book().limits().context_tokens).or(config.context_window), meta.meter.elapsed_s)),
             transcript: Some(session.transcript_path().display().to_string()),
             project: meta.project.clone(),
             title_by: meta.title_by,

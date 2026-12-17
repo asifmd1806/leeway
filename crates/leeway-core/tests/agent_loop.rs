@@ -110,6 +110,71 @@ fn spend_limits_stop_the_session() {
 }
 
 #[test]
+fn a_context_cap_compacts_before_the_call_that_would_pass_it() {
+    let f = fixture();
+    let (mut a, p, _s) = agent(
+        &f,
+        json!({"max_context_tokens": 3000, "status_line": false}),
+        vec![
+            call("c1", "bash", bash("echo small")),
+            reply("ok"),
+            call("c2", "bash", bash("printf 'x%.0s' $(seq 12000)")),
+            reply("the summary"),
+            reply("done"),
+        ],
+    );
+    assert_eq!(a.context_cap(), Some(3000));
+    assert_eq!(a.run("task").unwrap().0, RunStatus::Done);
+    assert_eq!(a.run("next").unwrap().0, RunStatus::Done);
+    let reqs = p.requests();
+    assert_eq!(reqs.len(), 5, "the second message's big result is summarized before the next call");
+    let last = reqs.last().unwrap();
+    assert!(last[1].text().contains("the summary"), "{:?}", last[1]);
+    assert!(last.len() < reqs[2].len() + 2);
+}
+
+#[test]
+fn a_message_too_big_for_the_cap_is_shortened_in_what_is_sent() {
+    use leeway_core::spend::{Limits, SpendBook};
+    let f = fixture();
+    let book = SpendBook::new(f.root.join("spend"));
+    // The person's cap applies with the spend limit off, and the lower of it and config.json's wins.
+    book.save_limits(&Limits { context_tokens: Some(3000), ..Default::default() }).unwrap();
+    let (mut a, p, _s) = agent(&f, json!({"max_context_tokens": 100000}), vec![reply("got it"), reply("still here")]);
+    a.set_spend_book(book);
+    assert_eq!(a.context_cap(), Some(3000));
+    // A first message bigger than the cap has nothing older to summarize: its middle is left out of the request.
+    let big = format!("START{}END", "x".repeat(14_000));
+    let (status, why) = a.run(&big).unwrap();
+    assert!(status.ok(), "{why}");
+    let sent = p.requests().pop().unwrap();
+    let text = sent[0].text();
+    assert!(text.len() < 8_000 && text.contains("START") && text.ends_with("xEND"), "{}", text.len());
+    let marker = text.lines().find(|l| l.contains("chars truncated; full output: ")).unwrap();
+    let path = marker.split("full output: ").nth(1).unwrap().trim_end_matches("]…");
+    assert!(std::fs::read_to_string(path).unwrap().ends_with(&big), "the whole message is kept for the model to read");
+    // The chat keeps it whole, and the session takes the next message.
+    assert!(a.items[0].text().ends_with(&big));
+    let (status, why) = a.run("and this?").unwrap();
+    assert!(status.ok(), "{why}");
+    assert_eq!(p.requests().len(), 2);
+}
+
+#[test]
+fn a_context_cap_that_cannot_be_kept_stops_the_turn() {
+    let f = fixture();
+    let (mut a, p, s) = agent(&f, json!({"max_context_tokens": 600}), vec![reply("never")]);
+    // Even shortened, the message and the instructions don't fit in 600 tokens.
+    let (status, why) = a.run(&"x".repeat(14_000)).unwrap();
+    assert_eq!(status, RunStatus::ContextFull, "{why}");
+    assert!(why.contains("limit of 600 tokens"), "{why}");
+    assert!(p.requests().is_empty(), "no call goes over the cap");
+    // The transcript says why, so the chat shows it when opened again.
+    let saved = s.items().unwrap();
+    assert!(saved.iter().any(|i| matches!(i, Item::Note { text } if text == &why)), "{saved:#?}");
+}
+
+#[test]
 fn model_edits_its_transcript_mid_turn() {
     let f = fixture();
     // The model's command rewrites transcript.json to just the first message plus a summary note.

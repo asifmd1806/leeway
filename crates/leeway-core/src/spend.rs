@@ -29,11 +29,14 @@ pub struct Limits {
     pub session_usd: Option<f64>,
     /// Warn when this share of a limit is spent.
     pub warn_percent: u8,
+    /// The most context one session may grow to, in tokens (Settings › Session › Max context). Applies whether or
+    /// not the spend limit is on; None: the model's window.
+    pub context_tokens: Option<u64>,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { enabled: false, session_usd: None, warn_percent: DEFAULT_WARN_PERCENT }
+        Limits { enabled: false, session_usd: None, warn_percent: DEFAULT_WARN_PERCENT, context_tokens: None }
     }
 }
 
@@ -45,6 +48,9 @@ impl Limits {
         }
         if !(1..=99).contains(&self.warn_percent) {
             self.warn_percent = DEFAULT_WARN_PERCENT;
+        }
+        if self.context_tokens == Some(0) {
+            self.context_tokens = None;
         }
         self
     }
@@ -254,8 +260,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let book = SpendBook::new(tmp.path().join("spend"));
         assert_eq!(book.limits(), Limits::default());
-        book.save_limits(&Limits { enabled: true, session_usd: Some(-1.0), warn_percent: 0 }).unwrap();
-        assert_eq!(book.limits(), Limits { enabled: true, session_usd: None, warn_percent: 80 });
+        book.save_limits(&Limits { enabled: true, session_usd: Some(-1.0), warn_percent: 0, context_tokens: Some(0) }).unwrap();
+        assert_eq!(book.limits(), Limits { enabled: true, session_usd: None, warn_percent: 80, context_tokens: None });
+        // The context cap stands apart from the spend limit's switch.
+        book.save_limits(&Limits { context_tokens: Some(64_000), ..Default::default() }).unwrap();
+        assert_eq!(book.limits().context_tokens, Some(64_000));
         // A daily limit saved by an earlier version is ignored.
         std::fs::write(book.limits_path(), r#"{"enabled": true, "session_usd": 2.0, "daily_usd": 1.0}"#).unwrap();
         let r = book.report(&Meter { cost_usd: 1.0, ..Default::default() });

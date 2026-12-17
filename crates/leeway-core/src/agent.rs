@@ -3,7 +3,7 @@
 
 use crate::config::Config;
 use crate::eval::{Evaluation, RunOutcome};
-use crate::hooks::{HookStats, ToolEvent, ToolOutcome, TurnEvent};
+use crate::hooks::{HookInfo, HookStats, SessionEvent, ToolEvent, ToolOutcome, TurnEvent};
 use crate::item::{self, Item, Part};
 use crate::meter::{self, Meter, Pricing};
 use crate::plugin::Registry;
@@ -150,6 +150,16 @@ pub struct Agent {
     /// Under a context cap, the most characters of each of the person's messages that requests carry, and the cap it
     /// was worked out for. A message bigger than that is shortened in what is sent; the chat keeps it whole.
     clip: Option<(u64, usize)>,
+    /// The usage of the last model call, for hooks (see [`HookInfo`]).
+    last_usage: Option<crate::provider::Usage>,
+    /// The person has sent a message to this agent, so ending it runs the session-end hooks once.
+    hooks_live: bool,
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        self.end_session("other");
+    }
 }
 
 /// What [`Agent::undo`] did.
@@ -236,6 +246,8 @@ impl Agent {
             sent_chars: 0,
             compacted_for_size: false,
             clip: None,
+            last_usage: None,
+            hooks_live: false,
         };
         agent.load_transcript()?;
         if !agent.items.is_empty() {
@@ -549,12 +561,19 @@ impl Agent {
             e.prepare(&self.workdir).map_err(|err| anyhow::anyhow!("environment {}: {err}", e.name()))?;
         }
         let sid = self.meta.session_id.clone();
+        let info = self.hook_info();
+        let wd = self.workdir.clone();
+        let ev = SessionEvent {
+            session: &sid,
+            cwd: &wd,
+            info: &info,
+        };
         for (name, h) in self.registry.named_hooks() {
             let t0 = Instant::now();
-            h.on_session_start(&sid, &self.workdir);
+            h.on_session_start(&ev);
             if h.handles("on_session_start") {
-                    self.hook_done(&name, "on_session_start", t0.elapsed(), false);
-                }
+                self.hook_done(&name, "on_session_start", t0.elapsed(), false);
+            }
         }
         std::fs::write(self.session.task_path(), task)?;
         if self.meta.title.is_none() {
@@ -581,6 +600,9 @@ impl Agent {
             self.items.push(Item::user_text(task));
             self.save_transcript(true)?;
         }
+        if !task.trim().is_empty() {
+            self.prompt_hooks(task);
+        }
         self.meta.status = "running".into();
         let _running = self.session.mark_running();
         let (status, summary) = self.run_turn(false)?;
@@ -592,6 +614,7 @@ impl Agent {
 
     /// Interactive: add the person's message and run one turn.
     pub fn submit(&mut self, text: &str, images: Vec<Part>) -> anyhow::Result<(RunStatus, String)> {
+        let typed = text;
         // `/skill args` (plugin commands included) becomes an ask to read and follow that skill.
         let expanded = if text.trim_start().starts_with('/') {
             crate::skills::slash_prompt(text, &self.registry.skills(&self.workdir))
@@ -625,6 +648,7 @@ impl Agent {
             self.session.journal("user", json!({"text": text}));
             self.save_transcript(true)?;
         }
+        self.prompt_hooks(typed);
         self.interactive_turn(text)
     }
 
@@ -1386,6 +1410,7 @@ impl Agent {
             self.edited_pending = false; // the API accepted what was sent
             let pricing = self.pricing.clone();
             self.charge(crate::meter::kind::TURNS, &resp.usage, pricing.as_ref());
+            self.last_usage = Some(resp.usage);
             let reply: String = resp
                 .items
                 .iter()
@@ -1438,7 +1463,7 @@ impl Agent {
                 if self.cancel.load(Ordering::SeqCst) {
                     return self.interrupted();
                 }
-                let output = self.run_tool(k + 1, name, arguments);
+                let output = self.run_tool(k + 1, call_id, name, arguments);
                 self.items.push(Item::ToolResult { call_id: call_id.clone(), output });
                 if name == crate::plan::TOOL {
                     self.plan_idle = 0;
@@ -1464,6 +1489,7 @@ impl Agent {
             self.save_transcript(true)?;
             self.save_meta();
             let sid = self.meta.session_id.clone();
+            let info = self.hook_info();
             for (name, h) in self.registry.named_hooks() {
                 let t0 = Instant::now();
                 h.post_turn(&TurnEvent {
@@ -1472,6 +1498,7 @@ impl Agent {
                     turn: self.meta.meter.turn,
                     status_line: &line,
                     tool_calls: calls.len(),
+                    info: &info,
                 });
                 if h.handles("post_turn") {
                     self.hook_done(&name, "post_turn", t0.elapsed(), false);
@@ -1831,7 +1858,69 @@ impl Agent {
         }
     }
 
-    fn run_tool(&mut self, k: usize, name: &str, arguments: &str) -> String {
+    /// What hooks get to know about the session now (see [`HookInfo`]).
+    pub fn hook_info(&self) -> HookInfo {
+        HookInfo {
+            transcript_path: Some(self.session.transcript_path()),
+            mode: self.registry.gate().map(|g| g.mode()),
+            model: Some(self.config.model.clone()).filter(|m| !m.is_empty()),
+            provider: Some(self.provider.name().to_string()).filter(|p| !p.is_empty()),
+            context_input_tokens: self.last_usage.as_ref().map(|u| u.input_tokens),
+            cache_creation_tokens: self.last_usage.as_ref().map(|u| u.cache_write_tokens),
+            tool_call_seq: self.meta.meter.tool_calls,
+        }
+    }
+
+    /// Tell the hooks the person sent `prompt`, before the model is called. They can't hold the message back.
+    /// A subagent tells them nothing, so its task and end aren't taken for the person's.
+    fn prompt_hooks(&mut self, prompt: &str) {
+        // A subagent's task comes from the model, not the person, and its session lives inside the caller's.
+        if self.trace.joined() {
+            return;
+        }
+        self.hooks_live = true;
+        let sid = self.meta.session_id.clone();
+        let info = self.hook_info();
+        let wd = self.workdir.clone();
+        let ev = SessionEvent {
+            session: &sid,
+            cwd: &wd,
+            info: &info,
+        };
+        for (name, h) in self.registry.named_hooks() {
+            let t0 = Instant::now();
+            h.on_user_prompt(&ev, prompt);
+            if h.handles("on_user_prompt") {
+                self.hook_done(&name, "on_user_prompt", t0.elapsed(), false);
+            }
+        }
+    }
+
+    /// End the session for the hooks, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`). Runs once,
+    /// and only when the person sent this agent a message; an agent dropped without it ends with `other`.
+    pub fn end_session(&mut self, reason: &str) {
+        if !self.hooks_live {
+            return;
+        }
+        self.hooks_live = false;
+        let sid = self.meta.session_id.clone();
+        let info = self.hook_info();
+        let wd = self.workdir.clone();
+        let ev = SessionEvent {
+            session: &sid,
+            cwd: &wd,
+            info: &info,
+        };
+        for (name, h) in self.registry.named_hooks() {
+            let t0 = Instant::now();
+            h.on_session_end(&ev, reason);
+            if h.handles("on_session_end") {
+                self.hook_done(&name, "on_session_end", t0.elapsed(), false);
+            }
+        }
+    }
+
+    fn run_tool(&mut self, k: usize, call_id: &str, name: &str, arguments: &str) -> String {
         let depth = self.trace.depth();
         self.trace.open(format!("execute_tool {name}"), crate::trace::INTERNAL);
         self.trace.set("gen_ai.operation.name", "execute_tool");
@@ -1839,14 +1928,14 @@ impl Agent {
         self.trace.set("leeway.turn", self.meta.meter.turn);
         let args: String = crate::trace::redact(arguments).chars().take(crate::trace::ARGS_MAX).collect();
         self.trace.set("gen_ai.tool.call.arguments", args);
-        let out = self.run_tool_steps(k, name, arguments);
+        let out = self.run_tool_steps(k, call_id, name, arguments);
         self.trace.close_to(depth + 1);
         self.trace.set("leeway.output_chars", out.chars().count());
         self.trace.close_to(depth);
         out
     }
 
-    fn run_tool_steps(&mut self, k: usize, name: &str, arguments: &str) -> String {
+    fn run_tool_steps(&mut self, k: usize, call_id: &str, name: &str, arguments: &str) -> String {
         self.meta.meter.tool_calls += 1;
         let args: Value = match serde_json::from_str(if arguments.trim().is_empty() { "{}" } else { arguments }) {
             Ok(v) => v,
@@ -1875,7 +1964,15 @@ impl Agent {
         let sid = self.meta.session_id.clone();
         let hooks = self.registry.named_hooks();
         let wd = self.workdir.clone();
-        let ev = ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args };
+        let info = self.hook_info();
+        let ev = ToolEvent {
+            session: &sid,
+            cwd: &wd,
+            tool: name,
+            args: &args,
+            tool_use_id: Some(call_id),
+            info: &info,
+        };
         for (hook, h) in &hooks {
             let t0 = Instant::now();
             let blocked = h.pre_tool(&ev);
@@ -1974,7 +2071,15 @@ impl Agent {
             let _ = std::fs::write(&output_path, &output);
         }
         let wd = self.workdir.clone();
-        let ev = ToolEvent { session: &sid, cwd: &wd, tool: name, args: &args };
+        let info = self.hook_info();
+        let ev = ToolEvent {
+            session: &sid,
+            cwd: &wd,
+            tool: name,
+            args: &args,
+            tool_use_id: Some(call_id),
+            info: &info,
+        };
         for (hook, h) in &hooks {
             let t0 = Instant::now();
             h.post_tool(&ev, &ToolOutcome { ok, output: &output, duration_s: dur });

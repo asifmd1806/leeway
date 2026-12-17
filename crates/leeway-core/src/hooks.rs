@@ -13,6 +13,20 @@
 //!
 //! A command hook gets one JSON event object on stdin. A non-zero exit from `pre_tool` blocks the call and its
 //! stderr (or stdout) goes to the model as the reason; the other events are observational and never fail a turn.
+//!
+//! The moments, in order:
+//!
+//! | Method | When |
+//! |---|---|
+//! | [`Hook::on_session_start`] | a new session starts, before its first message is sent |
+//! | [`Hook::on_user_prompt`] | the person sends a message, before the model is called |
+//! | [`Hook::pre_tool`] | before a tool call; it can block the call |
+//! | [`Hook::post_tool`] | after a tool call, with how it ended and how long it took |
+//! | [`Hook::post_turn`] | after each model call and the tool calls it asked for |
+//! | [`Hook::on_session_end`] | the session ends (see [`crate::agent::Agent::end_session`]) |
+//!
+//! Every event carries a [`HookInfo`]: the session's transcript, approval mode, model, provider, the last model call's
+//! token counts and how many tool calls the session has made. A field Leeway doesn't know is `None`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -21,6 +35,52 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// What a hook may want to know about the session at the moment it runs. `None` where Leeway doesn't know it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HookInfo {
+    /// The session's transcript.json.
+    pub transcript_path: Option<PathBuf>,
+    /// The approval mode tool calls follow ([`crate::permission::Mode`]); `None` when no gate is set, so every call
+    /// runs without asking.
+    pub mode: Option<crate::permission::Mode>,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    /// Input tokens of the last model call, cached ones included; `None` before the first call.
+    pub context_input_tokens: Option<u64>,
+    /// Input tokens the last model call wrote to the provider's prompt cache; `None` before the first call.
+    pub cache_creation_tokens: Option<u64>,
+    /// Tool calls the session has made so far, the one an event is about included.
+    pub tool_call_seq: u64,
+}
+
+impl HookInfo {
+    /// Nothing known: for hooks run outside a session, and for tests.
+    pub const NONE: HookInfo = HookInfo {
+        transcript_path: None,
+        mode: None,
+        model: None,
+        provider: None,
+        context_input_tokens: None,
+        cache_creation_tokens: None,
+        tool_call_seq: 0,
+    };
+}
+
+/// Leeway's version: the release it was built as, or the crate's version for a build from source.
+pub fn leeway_version() -> &'static str {
+    option_env!("LEEWAY_RELEASE")
+        .filter(|v| !v.is_empty())
+        .unwrap_or(crate::VERSION)
+}
+
+/// A session starting, ending, or getting a message from the person.
+#[derive(Clone, Debug)]
+pub struct SessionEvent<'a> {
+    pub session: &'a str,
+    pub cwd: &'a Path,
+    pub info: &'a HookInfo,
+}
+
 /// A tool call about to run, or just finished.
 #[derive(Clone, Debug)]
 pub struct ToolEvent<'a> {
@@ -28,6 +88,9 @@ pub struct ToolEvent<'a> {
     pub cwd: &'a Path,
     pub tool: &'a str,
     pub args: &'a Value,
+    /// The id the model gave the call.
+    pub tool_use_id: Option<&'a str>,
+    pub info: &'a HookInfo,
 }
 
 /// How a tool call ended.
@@ -46,6 +109,7 @@ pub struct TurnEvent<'a> {
     pub turn: u64,
     pub status_line: &'a str,
     pub tool_calls: usize,
+    pub info: &'a HookInfo,
 }
 
 /// Every method has a default, so a hook implements only what it needs.
@@ -58,13 +122,18 @@ pub trait Hook: Send + Sync {
     fn handles(&self, _event: &str) -> bool {
         true
     }
-    fn on_session_start(&self, _session: &str, _cwd: &Path) {}
+    fn on_session_start(&self, _ev: &SessionEvent<'_>) {}
+    /// The person sent `prompt`; the model has not been called yet. Observational: it can't block the message.
+    fn on_user_prompt(&self, _ev: &SessionEvent<'_>, _prompt: &str) {}
     /// Return `Some(reason)` to block the call; the reason is shown to the model.
     fn pre_tool(&self, _ev: &ToolEvent<'_>) -> Option<String> {
         None
     }
     fn post_tool(&self, _ev: &ToolEvent<'_>, _outcome: &ToolOutcome<'_>) {}
     fn post_turn(&self, _ev: &TurnEvent<'_>) {}
+    /// The session ended, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`, as Claude Code names
+    /// them). Observational.
+    fn on_session_end(&self, _ev: &SessionEvent<'_>, _reason: &str) {}
 }
 
 pub const DEFAULT_TIMEOUT_S: f64 = 15.0;
@@ -218,9 +287,9 @@ impl Hook for CommandHooks {
         }
     }
 
-    fn on_session_start(&self, session: &str, cwd: &Path) {
-        let p = json!({"event": "on_session_start", "session": session, "cwd": cwd});
-        run_commands(&self.on_session_start, &p, cwd, false);
+    fn on_session_start(&self, ev: &SessionEvent<'_>) {
+        let p = json!({"event": "on_session_start", "session": ev.session, "cwd": ev.cwd});
+        run_commands(&self.on_session_start, &p, ev.cwd, false);
     }
 
     fn pre_tool(&self, ev: &ToolEvent<'_>) -> Option<String> {
@@ -244,7 +313,14 @@ impl Hook for CommandHooks {
 // ---- stats ----------------------------------------------------------------------------------------------------------
 
 /// The hook events, as they are named in hook stats and in `config.json`.
-pub const EVENTS: [&str; 4] = ["on_session_start", "pre_tool", "post_tool", "post_turn"];
+pub const EVENTS: [&str; 6] = [
+    "on_session_start",
+    "on_user_prompt",
+    "pre_tool",
+    "post_tool",
+    "post_turn",
+    "on_session_end",
+];
 
 /// What one hook did for one event during a turn: how often it ran, for how long, and how many tool calls it blocked.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

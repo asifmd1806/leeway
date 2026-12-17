@@ -404,7 +404,7 @@ fn enabled_plugins(config: &Config, extra: &[String]) -> Vec<String> {
     wanted
 }
 
-/// Registry with the core parts, hooks in Claude Code's format from config.json, the built-in providers and the
+/// Registry with the core parts, event hooks from config.json, the built-in providers and the
 /// enabled plugins: compiled-in ones first, then plugin folders (`~/.leeway/plugins/NAME`), then the session's
 /// workbenches (`~/.leeway/workbenches/NAME`).
 fn registry(config: &Config, cwd: &Path, extra: &[String]) -> anyhow::Result<Registry> {

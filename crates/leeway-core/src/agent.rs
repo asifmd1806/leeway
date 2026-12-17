@@ -102,7 +102,7 @@ pub enum Event {
     /// Files became artifacts of the session, saved by the model or picked up after its tool calls (see
     /// [`crate::artifact`]).
     Artifacts { added: Vec<crate::artifact::Entry> },
-    /// Hooks ran for `event` (Claude Code's name): each command's run, and what the person should see (messages
+    /// Hooks ran for `event`: each command's run, and what the person should see (messages
     /// from hooks, hooks that failed, why a hook stopped the turn or dropped a message).
     Hook { event: String, runs: Vec<crate::hooks::HandlerRun>, messages: Vec<String> },
     /// A hook with a `statusMessage` is running: show `text` in place of the usual activity line until a `None`.
@@ -171,7 +171,7 @@ pub struct Agent {
     hook_status: (std::sync::mpsc::Sender<HookSignal>, std::sync::mpsc::Receiver<HookSignal>),
     /// The session's start hooks have run.
     hooks_started: bool,
-    /// Variables `SessionStart` hooks set through `CLAUDE_ENV_FILE`, for later commands.
+    /// Variables `SessionStart` hooks set through `LEEWAY_ENV_FILE`, for later commands.
     hook_env: Vec<(String, String)>,
     /// A hook asked to end the turn (`"continue": false`), for this reason.
     hook_stop: Option<String>,
@@ -403,7 +403,7 @@ impl Agent {
             let r = self.moment_quiet("PreModelSwitch", &to, fields.clone());
             let refused = match r.permission {
                 Some(Permission::Deny) => Some(r.permission_reason.clone().unwrap_or_default()),
-                // Only Claude Code's interactive /model can ask; everywhere else an ask is a refusal.
+                // A switch can't wait on a question, so an ask is a refusal.
                 Some(Permission::Ask) => Some(r.permission_reason.clone().unwrap_or_else(|| "a hook asks to confirm the switch".into())),
                 _ => r.block.clone(),
             };
@@ -436,7 +436,7 @@ impl Agent {
         Ok(())
     }
 
-    /// What model switch hooks are told about a switch from `from` to `to`: Claude Code's fields, with what sending
+    /// What model switch hooks are told about a switch from `from` to `to`: the event's fields, with what sending
     /// the conversation to the new model costs worked out from its prices.
     fn switch_fields(&self, from: &str, to: &str, source: &str, next: &Config, pricing: Option<&Pricing>) -> Value {
         let tokens = self.meta.meter.last_context_tokens;
@@ -2004,7 +2004,7 @@ impl Agent {
         self.ask_person(call, reason.as_deref())
     }
 
-    /// Put a tool call to the person, as Claude Code does. `PermissionRequest` hooks answer first when they can (and
+    /// Put a tool call to the person. `PermissionRequest` hooks answer first when they can (and
     /// may change the call's arguments); otherwise `Notification` hooks hear of it and the person is asked. When the
     /// Auto mode check had flagged the call and it ends refused, `PermissionDenied` hooks run, and may tell the model
     /// it may try again. Returns why the call may not run, or None to run it.
@@ -2205,7 +2205,7 @@ impl Agent {
         }
     }
 
-    /// Run one of Claude Code's other events (see [`crate::hooks::MOMENTS`]) on every hook, keep what the hooks did
+    /// Run one of the other events (see [`crate::hooks::MOMENTS`]) on every hook, keep what the hooks did
     /// and return their answer.
     fn moment(&mut self, event: &str, subject: &str, fields: Value) -> HookResponse {
         let r = self.moment_quiet(event, subject, fields);
@@ -2325,7 +2325,7 @@ impl Agent {
     }
 
     /// Run the session's start hooks, once: their context goes to the model with the first message, and the
-    /// variables they set through `CLAUDE_ENV_FILE` to every later command.
+    /// variables they set through `LEEWAY_ENV_FILE` to every later command.
     fn start_hooks(&mut self) {
         if std::mem::replace(&mut self.hooks_started, true) {
             return;
@@ -2692,7 +2692,7 @@ fn provider_error_type(e: &ProviderError) -> &'static str {
 
 /// The price of the config's model, and its context window filled in when config.json doesn't give one: from
 /// `pricing_per_token`, else the provider's cached model list, the person's entries and Leeway's own notes.
-/// The error type `StopFailure` hooks are told for a failed model call, in Claude Code's names.
+/// The error type `StopFailure` hooks are told for a failed model call.
 fn error_kind(e: &ProviderError) -> &'static str {
     let body = e.body().to_lowercase();
     match e {

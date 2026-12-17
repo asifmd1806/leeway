@@ -1,6 +1,5 @@
-//! A `hooks` block as it sits in a Claude Code settings.json (analytics, tracing and notification commands, a `*`
-//! matcher group, events that don't come up in this session, and events Leeway has no equivalent for), copied
-//! unchanged into config.json and run through a session.
+//! A real-world `hooks` block (analytics, tracing and notification commands, a `*` matcher group, events that don't
+//! come up in this session, and events Leeway doesn't run), in config.json and run through a session.
 //! Its own test binary: it puts stand-in commands on PATH.
 
 #![cfg(unix)]
@@ -22,7 +21,7 @@ fn stand_in(bin: &Path, name: &str, log: &Path) {
 }
 
 #[test]
-fn a_claude_code_settings_hooks_block_runs_unchanged() {
+fn a_real_world_hooks_block_runs_unchanged() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -33,7 +32,7 @@ fn a_claude_code_settings_hooks_block_runs_unchanged() {
     std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
     std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
 
-    let settings: Value = serde_json::from_str(include_str!("fixtures/claude-settings-hooks.json")).unwrap();
+    let settings: Value = serde_json::from_str(include_str!("fixtures/settings-hooks.json")).unwrap();
     let cfg = Config::layered(&[json!({"hooks": settings["hooks"], "status_line": false})]).unwrap();
     let hooks = leeway_market::hooks::config_hooks(cfg.hooks.as_ref()).unwrap();
     let not_run: Vec<(String, String)> = leeway_core::hooks::Hook::listing(&hooks)
@@ -74,7 +73,7 @@ fn a_claude_code_settings_hooks_block_runs_unchanged() {
             "analytics-cli event tool-start",
             "analytics-cli event tool-error",
             "analytics-cli event stop",
-            "notify-send Claude needs your input",
+            "notify-send Leeway needs your input",
             "analytics-cli event session-end",
         ]
     );

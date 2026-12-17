@@ -1,4 +1,4 @@
-//! What Claude Code format hooks in config.json can decide, through a whole session: blocking, permissions, changed
+//! What hooks in config.json can decide, through a whole session: blocking, permissions, changed
 //! input, context for the model, keeping the agent going, ending the turn, and how each run is logged.
 
 #![cfg(unix)]
@@ -240,7 +240,7 @@ fn a_prompt_hook_blocks_with_json_and_adds_context_with_plain_stdout() {
 #[test]
 fn session_start_context_and_env_file_reach_later_calls() {
     let tmp = tempfile::tempdir().unwrap();
-    let h = script(tmp.path(), "start.sh", "cat >/dev/null\necho 'export HOOK_TEST_VALUE=from-hook' >> \"$CLAUDE_ENV_FILE\"\necho 'Use the staging database.'");
+    let h = script(tmp.path(), "start.sh", "cat >/dev/null\necho 'export HOOK_TEST_VALUE=from-hook' >> \"$LEEWAY_ENV_FILE\"\necho 'Use the staging database.'");
     let mut r = session(
         tmp.path(),
         hooks(vec![on("SessionStart", None, &[&h])]),

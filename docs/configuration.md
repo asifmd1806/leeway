@@ -2,8 +2,8 @@
 
 ## Where settings come from
 
-Settings are layered, and each layer overrides the one before it, key by key (hooks under Claude Code's event names
-add up instead; see [Hooks in Claude Code's format](#hooks-in-claude-codes-format)):
+Settings are layered, and each layer overrides the one before it, key by key (event hooks
+add up instead; see [Event hooks](#event-hooks)):
 
 1. built-in defaults;
 2. `~/.leeway/config.json`, your own defaults;
@@ -317,12 +317,12 @@ A hook runs with `sh -c` in the working directory and gets one JSON object on st
 A `pre_tool` hook that exits non-zero, or times out, blocks the call, and its stderr (or stdout) is given to the
 model as the reason. The other events only observe: a failure never stops a turn, but you see
 `<event> hook failed: [command]: stderr`. `timeout_s` defaults to 15 and is capped at 120. Hooks never change the
-model's tools or prompt. Every run is logged like a Claude Code hook's, so `leeway hooks list`, `leeway hooks test`
+model's tools or prompt. Every run is logged like an event hook's, so `leeway hooks list`, `leeway hooks test`
 and `leeway hooks log` show these too (see [Checking your hooks run](plugins.md#checking-your-hooks-run)).
 
-### Hooks in Claude Code's format
+### Event hooks
 
-The same `hooks` object also takes hooks written for Claude Code, under Claude Code's event names, next to Leeway's
+The same `hooks` object also takes event hooks, under event names such as `PreToolUse` and `Stop`, next to Leeway's
 own keys. They need no plugin:
 
 ```json
@@ -335,22 +335,21 @@ own keys. They need no plugin:
 }}
 ```
 
-A `hooks` block copied from Claude Code's `settings.json` works here as it is. These hooks get the JSON Claude Code
-sends and answer the way Claude Code reads answers, with the same events, matchers, exit codes and JSON output as a
-plugin's [Claude Code hooks](plugins.md#hooks): they can deny, allow or ask about a tool call, change its input,
-drop a message, add context for the model, keep the agent going at the end of a turn or end the turn. Every payload
-has every key, `null` where Leeway doesn't know the value, and `plugin_version` is always `null`. Handlers take
-Claude Code's keys (`timeout`, `async`, `asyncRewake`, `if`, `shell`, `statusMessage`, `onFailure`), with the same
-defaults (see [How hooks run](plugins.md#how-hooks-run)). They run in the session's folder with `CLAUDE_PROJECT_DIR` set (and `CLAUDE_ENV_FILE` on
-`SessionStart`); there is no plugin folder, so `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` aren't set. Every event Leeway has
-a moment for runs, compaction, subagents, permission prompts, notifications, failed and stopped turns, `/commands`
-and model switches included (the full list is under [Hooks](plugins.md#hooks)). An event Leeway has no equivalent
-for, such as `FileChanged`, is skipped, and `leeway hooks list` lists it under **Not run** with the reason.
+These hooks get the same JSON and answer the same way as a plugin's [hooks](plugins.md#hooks), with the same events,
+matchers, exit codes and JSON output: they can deny, allow or ask about a tool call, change its input, drop a message,
+add context for the model, keep the agent going at the end of a turn or end the turn. Every payload has every key,
+`null` where Leeway doesn't know the value, and `plugin_version` is always `null`. Handlers take the same keys
+(`timeout`, `async`, `asyncRewake`, `if`, `shell`, `statusMessage`, `onFailure`), with the same defaults (see
+[How hooks run](plugins.md#how-hooks-run)). They run in the session's folder with `LEEWAY_PROJECT_DIR` set (and
+`LEEWAY_ENV_FILE` on `SessionStart`); there is no plugin folder, so `PLUGIN_ROOT` and `PLUGIN_DATA` aren't set.
+Every event Leeway has a moment for runs, compaction, subagents, permission prompts, notifications, failed and
+stopped turns, `/commands` and model switches included (the full list is under [Hooks](plugins.md#hooks)). An event
+name Leeway has no moment for, such as `FileChanged`, is skipped, and `leeway hooks list` lists it under **Not run**
+with the reason.
 
-Unlike other settings, these hooks add up across layers: the hooks under Claude Code's event names in
-`~/.leeway/config.json` and in a resumed session's `config.json` all run, as Claude Code runs the hooks of every
-settings file, and a handler written the same way in more than one runs once. Leeway's own keys (`pre_tool`,
-`post_turn` and the rest) are taken from the last file that sets them.
+Unlike other settings, event hooks add up across layers: the event hooks in `~/.leeway/config.json` and in a resumed
+session's `config.json` all run, and a handler written the same way in more than one runs once. Leeway's own keys
+(`pre_tool`, `post_turn` and the rest) are taken from the last file that sets them.
 
 A plugin can add hooks in Rust too; see [Extending](extending.md#hook).
 

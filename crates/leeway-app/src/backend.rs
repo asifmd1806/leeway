@@ -56,7 +56,7 @@ const TEXT_SHOW_MAX: u64 = 1 << 20;
 /// for a session, the tools of its MCP servers.
 pub type BaseRegistry = Arc<dyn Fn(&Config, &Path, Use) -> anyhow::Result<Registry> + Send + Sync>;
 
-/// The usual registry: core parts, hooks in Claude Code's format from config.json, the built-in providers, the
+/// The usual registry: core parts, event hooks from config.json, the built-in providers, the
 /// enabled plugins (compiled-in ones from `catalog`, then plugin folders) and, for a session, the tools of the MCP
 /// servers in `mcp_servers` and in plugin folders.
 pub fn standard_registry(catalog: fn() -> Vec<Box<dyn Plugin>>) -> BaseRegistry {

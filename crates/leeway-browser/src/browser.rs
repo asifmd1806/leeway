@@ -33,6 +33,8 @@ pub const IDLE_CLOSE: Duration = Duration::from_secs(10 * 60);
 pub const LOAD_WAIT: Duration = Duration::from_secs(20);
 /// At most this many tabs per chat.
 pub const MAX_TABS: usize = 12;
+/// How long a new tab waits for Chrome to attach it before Leeway attaches it itself.
+const ATTACH_WAIT: Duration = Duration::from_secs(3);
 
 /// Who a tab is for: the chat, its project (whose profile it uses) and the folders `file://` may read.
 #[derive(Clone, Debug, Default)]
@@ -355,21 +357,42 @@ impl Browsers {
         Ok(self.tab(&tab.id).unwrap_or(tab))
     }
 
-    /// Open a blank page in `chrome` and wait for Chrome to attach it: its target and CDP session.
+    /// Open a blank page in `chrome` and get its target and CDP session: the one Chrome attaches on its own, or, if
+    /// that doesn't come soon, one Leeway attaches itself.
     fn new_target(&self, chrome: &Chrome) -> Result<(String, String)> {
         let created = chrome.conn.call(None, "Target.createTarget", json!({"url": "about:blank"})).map_err(|e| anyhow!(e))?;
         let target = created["targetId"].as_str().ok_or_else(|| anyhow!("Chrome didn't open a tab"))?.to_string();
-        // Chrome attaches the new page on its own; wait for that.
-        let deadline = Instant::now() + Duration::from_secs(10);
+        if let Some(cdp) = self.wait_pending(&target, ATTACH_WAIT) {
+            return Ok((target, cdp));
+        }
+        let attached = chrome.conn.call(None, "Target.attachToTarget", json!({"targetId": target, "flatten": true}));
+        // Chrome's own attach may have landed meanwhile: use that one and let the other go.
+        if let Some(cdp) = self.wait_pending(&target, Duration::ZERO) {
+            if let Some(extra) = attached.as_ref().ok().and_then(|a| a["sessionId"].as_str()) {
+                chrome.conn.post(None, "Target.detachFromTarget", json!({"sessionId": extra}));
+            }
+            return Ok((target, cdp));
+        }
+        let cdp = match attached {
+            Ok(a) => a["sessionId"].as_str().map(str::to_string).ok_or_else(|| anyhow!("Chrome opened a tab but Leeway couldn't connect to it"))?,
+            Err(e) => bail!("Chrome opened a tab but Leeway couldn't connect to it: {e}"),
+        };
+        prepare(&chrome.conn, &cdp, "page");
+        Ok((target, cdp))
+    }
+
+    /// The CDP session Chrome attached to `target` on its own, waiting up to `wait` for it.
+    fn wait_pending(&self, target: &str, wait: Duration) -> Option<String> {
+        let deadline = Instant::now() + wait;
         let mut st = self.lock();
         loop {
-            if let Some((_, cdp)) = st.pending.remove(&target) {
-                return Ok((target, cdp));
+            if let Some((_, cdp)) = st.pending.remove(target) {
+                return Some(cdp);
             }
-            if Instant::now() > deadline {
-                bail!("Chrome opened a tab but didn't hand it over");
+            if Instant::now() >= deadline {
+                return None;
             }
-            st = self.changed.wait_timeout(st, Duration::from_millis(100)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+            st = self.changed.wait_timeout(st, Duration::from_millis(50)).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
         }
     }
 
@@ -774,28 +797,13 @@ impl Browsers {
             // Attached while Chrome is still starting (its own first page): let it run.
             return;
         };
-        let s = Some(cdp.as_str());
-        match kind {
-            "page" | "iframe" => {
-                // Every request this page makes passes the site list, then frames and workers inside it attach too.
-                let _ = conn.call(s, "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}));
-                let _ = conn.call(s, "Page.enable", json!({}));
-                // A file picker the page opens comes to Leeway instead of a dialog nobody sees (see `files`).
-                if kind == "page" {
-                    let _ = conn.call(s, "Page.setInterceptFileChooserDialog", json!({"enabled": true}));
-                }
-                // For the console and network tools.
-                let _ = conn.call(s, "Runtime.enable", json!({}));
-                let _ = conn.call(s, "Log.enable", json!({}));
-                let _ = conn.call(s, "Network.enable", json!({}));
-                let _ = conn.call(s, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}));
-            }
-            "worker" | "shared_worker" | "service_worker" => {
-                let _ = conn.call(s, "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}));
-            }
-            _ => {}
+        // A page Leeway attached to itself already (see `new_target`): this second session isn't needed.
+        if kind == "page" && self.tab_of_target(&target).and_then(|id| self.tab(&id)).is_some_and(|t| t.cdp != cdp) {
+            conn.post(Some(&cdp), "Runtime.runIfWaitingForDebugger", json!({}));
+            conn.post(None, "Target.detachFromTarget", json!({"sessionId": cdp}));
+            return;
         }
-        let _ = conn.call(s, "Runtime.runIfWaitingForDebugger", json!({}));
+        prepare(&conn, &cdp, kind);
         if kind != "page" {
             if let Some(owner) = parent.and_then(|ps| self.tab_of_cdp(ps)) {
                 self.lock().inner.insert(cdp, owner);
@@ -927,6 +935,36 @@ impl Browsers {
 
 }
 
+/// Set up a page, frame or worker Chrome attached, then let it run (it waits until then): its requests pass the
+/// site list, frames and workers inside a page attach too, a file picker comes to Leeway instead of a dialog nobody
+/// sees, and the console and network tools hear it.
+///
+/// Only the two steps Chrome handles itself are waited for, so they're in place before the page runs. The rest go
+/// without waiting: the page takes its commands in order, so they all apply before it runs, and a page that answers
+/// late doesn't hold up the events of every other tab.
+fn prepare(conn: &Conn, cdp: &str, kind: &str) {
+    let s = Some(cdp);
+    let wait = Duration::from_secs(5);
+    match kind {
+        "page" | "iframe" => {
+            let _ = conn.call_timeout(s, "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}), wait);
+            let _ = conn.call_timeout(s, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}), wait);
+            conn.post(s, "Page.enable", json!({}));
+            if kind == "page" {
+                conn.post(s, "Page.setInterceptFileChooserDialog", json!({"enabled": true}));
+            }
+            conn.post(s, "Runtime.enable", json!({}));
+            conn.post(s, "Log.enable", json!({}));
+            conn.post(s, "Network.enable", json!({}));
+        }
+        "worker" | "shared_worker" | "service_worker" => {
+            let _ = conn.call_timeout(s, "Fetch.enable", json!({"patterns": [{"urlPattern": "*"}]}), wait);
+        }
+        _ => {}
+    }
+    conn.post(s, "Runtime.runIfWaitingForDebugger", json!({}));
+}
+
 fn stop(c: &Chrome) {
     let _ = c.conn.call_timeout(None, "Browser.close", json!({}), Duration::from_secs(3));
     if let Ok(mut child) = c.child.lock() {
@@ -944,6 +982,78 @@ fn stop(c: &Chrome) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pretend Chrome for `new_target`: it opens target T1, answers the commands Chrome handles itself, never
+    /// answers the ones a page handles (as a page that's slow to answer), and attaches the new page on its own only
+    /// if `attaches`. Every command sent is kept, as "method session".
+    fn fake_chrome(attaches: bool) -> (&'static Browsers, Arc<Chrome>, Arc<Mutex<Vec<String>>>) {
+        use crate::cdp::{Receiver, Sender};
+        struct Out {
+            tx: std::sync::mpsc::Sender<String>,
+            sent: Arc<Mutex<Vec<String>>>,
+            attaches: bool,
+        }
+        impl Sender for Out {
+            fn send(&mut self, message: &str) -> std::io::Result<()> {
+                let v: Value = serde_json::from_str(message).unwrap();
+                let (id, method) = (v["id"].as_u64().unwrap(), v["method"].as_str().unwrap().to_string());
+                self.sent.lock().unwrap().push(format!("{method} {}", v["sessionId"].as_str().unwrap_or("-")));
+                let result = match method.as_str() {
+                    "Target.createTarget" => {
+                        if self.attaches {
+                            let ev = json!({"method": "Target.attachedToTarget", "params": {"sessionId": "S1", "targetInfo": {"type": "page", "targetId": "T1"}, "waitingForDebugger": true}});
+                            let _ = self.tx.send(ev.to_string());
+                        }
+                        json!({"targetId": "T1"})
+                    }
+                    "Target.attachToTarget" => json!({"sessionId": "S2"}),
+                    "Fetch.enable" | "Target.setAutoAttach" | "Target.detachFromTarget" => json!({}),
+                    _ => return Ok(()),
+                };
+                let _ = self.tx.send(json!({"id": id, "result": result}).to_string());
+                Ok(())
+            }
+        }
+        struct In(std::sync::mpsc::Receiver<String>);
+        impl Receiver for In {
+            fn recv(&mut self) -> std::io::Result<Option<String>> {
+                Ok(self.0.recv().ok())
+            }
+        }
+        let b: &'static Browsers = Box::leak(Box::new(Browsers { state: Mutex::new(State::default()), changed: Condvar::new(), sink: Mutex::new(None) }));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let out = Out { tx, sent: sent.clone(), attaches };
+        let conn = Conn::start(Box::new(out), Box::new(In(rx)), Box::new(move |ev| b.on_event("k", ev)), Box::new(|| {}));
+        let child = std::process::Command::new("true").spawn().unwrap();
+        let chrome = Arc::new(Chrome { gen: 1, conn, child: Mutex::new(child), initial: Mutex::new(vec![]), idle_since: Mutex::new(None) });
+        b.lock().chromes.insert("k".into(), chrome.clone());
+        (b, chrome, sent)
+    }
+
+    #[test]
+    fn a_new_tab_is_handed_over_even_when_the_page_answers_late() {
+        let (b, chrome, sent) = fake_chrome(true);
+        let start = Instant::now();
+        assert_eq!(b.new_target(&chrome).unwrap(), ("T1".to_string(), "S1".to_string()));
+        assert!(start.elapsed() < Duration::from_secs(2), "took {:?}", start.elapsed());
+        let sent = sent.lock().unwrap().clone();
+        let at = |m: &str| sent.iter().position(|x| x == m).unwrap_or_else(|| panic!("{m} not sent: {sent:?}"));
+        // The site list is in place before the page runs.
+        assert!(at("Fetch.enable S1") < at("Runtime.runIfWaitingForDebugger S1"));
+        assert!(at("Target.setAutoAttach S1") < at("Runtime.runIfWaitingForDebugger S1"));
+        assert!(!sent.iter().any(|x| x.starts_with("Target.attachToTarget")));
+    }
+
+    #[test]
+    fn a_new_tab_chrome_doesnt_attach_is_attached_by_leeway() {
+        let (b, chrome, sent) = fake_chrome(false);
+        assert_eq!(b.new_target(&chrome).unwrap(), ("T1".to_string(), "S2".to_string()));
+        let sent = sent.lock().unwrap().clone();
+        let at = |m: &str| sent.iter().position(|x| x == m).unwrap_or_else(|| panic!("{m} not sent: {sent:?}"));
+        assert!(at("Target.attachToTarget -") < at("Fetch.enable S2"));
+        assert!(at("Fetch.enable S2") < at("Runtime.runIfWaitingForDebugger S2"));
+    }
 
     #[test]
     fn addresses_get_a_scheme() {

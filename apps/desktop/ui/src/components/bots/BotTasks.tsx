@@ -205,10 +205,10 @@ function SuggestedRow({ b, r }: { b: Bot; r: Suggested }) {
       <Lightbulb className="mt-[2px] size-[15px] shrink-0 text-text-2" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[13px]">{r.name}</span>
-        {when && <span className="truncate text-[11.5px] text-text-3">{when}</span>}
+        {when && <span className="text-[11.5px] text-text-3">{when}</span>}
       </span>
       <Tip label="Dismiss">
-        <Button variant="ghost" size="act" aria-label={`Dismiss ${r.name}`} className="invisible p-[3px] group-hover:visible focus-visible:visible" onClick={() => void dismissSuggested(b.id, r)}>
+        <Button variant="ghost" size="act" aria-label={`Dismiss ${r.name}`} className="hidden p-[3px] focus-visible:inline-flex group-hover:inline-flex" onClick={() => void dismissSuggested(b.id, r)}>
           <X />
         </Button>
       </Tip>

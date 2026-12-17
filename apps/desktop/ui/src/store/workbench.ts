@@ -114,7 +114,10 @@ export const APP_BENCH: WorkbenchInfo = {
   name: "",
   title: "Leeway",
   panels: [
-    { id: "bot", title: "Bot", view: "bot" },
+    { id: "bot-tasks", title: "Tasks", view: "bot-tasks" },
+    { id: "bot-routines", title: "Routines", view: "bot-routines" },
+    { id: "bot-memory", title: "Memory", view: "bot-memory" },
+    { id: "bot-artifacts", title: "Artifacts", view: "bot-artifacts" },
     { id: "files", title: "Files", view: "files" },
     { id: "artifacts", title: "Artifacts", view: "artifacts" },
     { id: "terminal", title: "Terminal", view: "terminal" },
@@ -125,21 +128,20 @@ export const APP_BENCH: WorkbenchInfo = {
 const appKinds: ViewKind[] = APP_BENCH.panels.map((p) => ({ id: `p:/${p.id}`, workbench: APP_BENCH, panel: p, title: p.title, view: p.view }));
 
 // What a session's panel offers: the app's Files, Artifacts, Terminal and (in a project's chat) Scheduled tasks and
-// Browser, then its workbench's views. A bot's chat starts with the bot's own view, named after it (its routines,
-// memory and artifacts in one list), then Files, Terminal and Browser.
-const BOT_ORDER = ["bot", "files", "terminal", "browser"];
+// Browser, then its workbench's views. A bot's chat has the bot's tasks, grouped by where they stand, and its routines,
+// memory and artifacts, then Files, Terminal and Browser.
+const BOT_ORDER = ["bot-tasks", "bot-routines", "bot-memory", "bot-artifacts", "files", "terminal", "browser"];
+// The bot's views its chat's header opens, one button each; the + menu and the icon strip leave them out.
+export const BOT_HEADER_VIEWS = ["bot-routines", "bot-memory", "bot-artifacts"];
+const isBotView = (view: string) => view.startsWith("bot-");
 export function viewKinds(session: WorkbenchInfo[]): ViewKind[] {
   const app = useApp.getState();
   const inProject = !!app.projectId;
   const bot = inProject && app.bots.some((b) => b.id === app.projectId);
   const browser = !!useBrowser.getState().owner && useBrowser.getState().enabled;
-  const shown = appKinds.filter((k) => (bot || k.view !== "bot") && (inProject || k.view !== "schedules") && (browser || k.view !== "browser"));
+  const shown = appKinds.filter((k) => (bot || !isBotView(k.view)) && (inProject || k.view !== "schedules") && (browser || k.view !== "browser"));
   if (!bot) return [...shown, ...benchKinds(session)];
-  const name = app.bots.find((b) => b.id === app.projectId)?.name || "Bot";
-  const ordered = shown
-    .filter((k) => BOT_ORDER.includes(k.view))
-    .sort((a, b) => BOT_ORDER.indexOf(a.view) - BOT_ORDER.indexOf(b.view))
-    .map((k) => (k.view === "bot" ? { ...k, title: name } : k));
+  const ordered = shown.filter((k) => BOT_ORDER.includes(k.view)).sort((a, b) => BOT_ORDER.indexOf(a.view) - BOT_ORDER.indexOf(b.view));
   return [...ordered, ...benchKinds(session)];
 }
 
@@ -246,9 +248,14 @@ function activeTab(): Tab | null {
   return tabs.find((t) => t.id === get().active) || tabs[tabs.length - 1] || null;
 }
 
-// A bot's chat opens its side panel on the bot's own view.
+// A bot's chat opens its side panel on the bot's tasks.
 export function showBotTab() {
-  showTab("p:/bot");
+  showTab("p:/bot-tasks");
+}
+
+// One of the bot's views from its chat's header: its tab is shown, added only when it isn't open yet.
+export function showBotView(view: string) {
+  showTab(`p:/${view}`);
 }
 
 // Shows a tab, adding it after the others when it is new.
@@ -462,7 +469,7 @@ const panelShown = () => useApp.getState().right === "workbench";
 
 // Views the app fills itself, from its own commands (`ViewKind::app_drawn` in the leeway-workbench crate): the
 // backend has nothing to run for their panels.
-export const APP_VIEWS = ["bot", "files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns", "edit", "media", "exports"];
+export const APP_VIEWS = ["bot-tasks", "bot-routines", "bot-memory", "bot-artifacts", "files", "artifacts", "review", "terminal", "schedules", "browser", "library", "experiments", "engagement", "assessments", "reports", "vulns", "edit", "media", "exports"];
 
 // The workbench panels the shown tab draws: one, or every panel of a stacked workbench.
 function shownPanels(): { w: WorkbenchInfo; panels: PanelInfo[] } | null {
@@ -555,7 +562,10 @@ export function startWorkbenches() {
   onSessionOpened((o) => {
     // A conversation opened as the main chat leaves the side panel.
     if (o.session_id && get().order.includes(`c:${o.session_id}`)) void closeTab(`c:${o.session_id}`);
+    const fresh = o.session_id !== get().opened?.session_id;
     void opened(o);
+    // A bot's chat, however it was opened, shows the bot's tasks on the right.
+    if (fresh && o.session_id && useApp.getState().bots.some((b) => b.chat === o.session_id)) showBotTab();
   });
   // A tab the person opens is shown; one the agent opens joins the bar.
   onBrowserOpened((tab, focus) => {

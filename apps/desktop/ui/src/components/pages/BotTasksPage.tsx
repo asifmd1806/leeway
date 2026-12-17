@@ -82,15 +82,13 @@ const GROUPS: { key: string; label: string; states: string[] }[] = [
 ];
 const groupOf = (t: ThreadInfo) => (t.complete ? "complete" : GROUPS.find((g) => g.states.includes(t.state))?.key);
 
+// The groups that have tasks, newest first in each.
+const useGrouped = (tasks: ThreadInfo[]) =>
+  useMemo(() => GROUPS.map((g) => ({ ...g, list: tasks.filter((t) => groupOf(t) === g.key).sort((x, y) => y.updated - x.updated) })).filter((g) => g.list.length), [tasks]);
+
 function AllTasks({ b }: { b: Bot }) {
   const { tasks, loaded, again } = useTasks(b.chat);
-  const groups = useMemo(
-    () =>
-      GROUPS.map((g) => ({ ...g, list: tasks.filter((t) => groupOf(t) === g.key).sort((x, y) => y.updated - x.updated) })).filter(
-        (g) => g.list.length,
-      ),
-    [tasks],
-  );
+  const groups = useGrouped(tasks);
   return (
     <>
       <PageHead title="All tasks" />
@@ -111,6 +109,55 @@ function AllTasks({ b }: { b: Bot }) {
     </>
   );
 }
+
+// The same groups in the side panel of the bot's chat, which opens on them. A task opens in a tab beside them.
+export function BotTaskGroups({ b }: { b: Bot }) {
+  const { tasks, loaded } = useTasks(b.chat);
+  const groups = useGrouped(tasks);
+  return (
+    <div className="scroll-hidden h-full overflow-y-auto pb-4" aria-live="polite">
+      {groups.map((g) => (
+        <section key={g.key} aria-label={g.label} className="pt-3">
+          <h3 className="m-0 px-3 pb-1 text-[11px] font-semibold uppercase tracking-[.07em] text-text-3">
+            {g.label} <span className="font-normal">{g.list.length}</span>
+          </h3>
+          <ul className="m-0 list-none p-0 px-1.5">
+            {g.list.map((t) => (
+              <li key={t.id}>
+                <PanelTask t={t} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {loaded && !tasks.length && <p className="m-0 px-3 py-3 text-[12.5px] text-text-3">No tasks yet.</p>}
+    </div>
+  );
+}
+
+function PanelTask({ t }: { t: ThreadInfo }) {
+  const line = taskLine(t);
+  return (
+    <button type="button" onClick={() => openChatTab(t.id, t.title)} className="flex w-full items-start gap-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2">
+      <span className="mt-[6px] flex">
+        <StateDot state={t.state} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-baseline gap-2 text-[13px]">
+          <span className="truncate">{t.title || t.id}</span>
+          <span className="ml-auto shrink-0 text-[11.5px] text-text-3">{ago(t.updated)}</span>
+        </span>
+        {line && <span className="truncate text-[11.5px] text-text-3">{line}</span>}
+      </span>
+      <span className="sr-only">{threadState(t.state)}</span>
+    </button>
+  );
+}
+
+const taskLine = (t: ThreadInfo) => {
+  const working = t.state === "working" || t.state === "starting";
+  return t.waiting ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}` : working && t.plan?.now ? `Now: ${t.plan.now}` : t.last ? oneLine(t.last) : "";
+};
 
 // A box to add a task: it starts at once, as a task of the bot's chat.
 function AddTask({ b, added }: { b: Bot; added: () => void }) {
@@ -153,8 +200,7 @@ function AddTask({ b, added }: { b: Bot; added: () => void }) {
 
 // One task: where it stands and its latest line. It opens beside the bot's chat.
 function TaskRow({ b, t }: { b: Bot; t: ThreadInfo }) {
-  const working = t.state === "working" || t.state === "starting";
-  const line = t.waiting ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}` : working && t.plan?.now ? `Now: ${t.plan.now}` : t.last ? oneLine(t.last) : "";
+  const line = taskLine(t);
   const open = async () => {
     await openBot(b.id);
     openChatTab(t.id, t.title);

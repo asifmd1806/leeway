@@ -1171,7 +1171,7 @@ export async function openBot(id: string) {
   if (!chat) return;
   if (!get().bots.some((b) => b.id === id && b.chat === chat)) await refreshProjects();
   await resume(chat);
-  // Its side panel opens on the bot's own view: its routines, memory and artifacts.
+  // Its side panel opens on the bot's tasks, grouped by where they stand.
   (await import("./workbench")).showBotTab();
 }
 

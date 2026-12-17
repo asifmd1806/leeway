@@ -979,3 +979,209 @@ fn sent_messages_after_a_turn_come_out_one_at_a_time() {
     assert_eq!(a.next_sent().as_deref(), Some("second"));
     assert!(s.sent().is_empty());
 }
+
+/// One moment a hook saw: the event, its detail, what it was told, the tool call's id and how many model calls ran
+/// before it.
+type Seen = (String, String, leeway_core::hooks::HookInfo, Option<String>, usize);
+
+/// Every moment a hook sees, with what it was told then.
+#[derive(Default)]
+struct Recorder {
+    seen: std::sync::Mutex<Vec<Seen>>,
+    provider: std::sync::Mutex<Option<ScriptedProvider>>,
+}
+
+impl Recorder {
+    fn note(
+        &self,
+        event: &str,
+        detail: &str,
+        info: &leeway_core::hooks::HookInfo,
+        tool_use_id: Option<&str>,
+    ) {
+        let calls = self
+            .provider
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_or(0, |p| p.requests().len());
+        self.seen.lock().unwrap().push((
+            event.into(),
+            detail.into(),
+            info.clone(),
+            tool_use_id.map(str::to_string),
+            calls,
+        ));
+    }
+    fn events(&self) -> Vec<String> {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.0.clone())
+            .collect()
+    }
+    fn first(
+        &self,
+        event: &str,
+    ) -> (
+        String,
+        String,
+        leeway_core::hooks::HookInfo,
+        Option<String>,
+        usize,
+    ) {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|s| s.0 == event)
+            .cloned()
+            .unwrap()
+    }
+}
+
+impl leeway_core::hooks::Hook for Recorder {
+    fn name(&self) -> String {
+        "recorder".into()
+    }
+    fn on_session_start(&self, ev: &leeway_core::hooks::SessionEvent<'_>) {
+        self.note("start", "", ev.info, None);
+    }
+    fn on_user_prompt(&self, ev: &leeway_core::hooks::SessionEvent<'_>, prompt: &str) {
+        self.note("prompt", prompt, ev.info, None);
+    }
+    fn pre_tool(&self, ev: &leeway_core::hooks::ToolEvent<'_>) -> Option<String> {
+        self.note("pre_tool", ev.tool, ev.info, ev.tool_use_id);
+        None
+    }
+    fn post_tool(
+        &self,
+        ev: &leeway_core::hooks::ToolEvent<'_>,
+        o: &leeway_core::hooks::ToolOutcome<'_>,
+    ) {
+        assert!(o.duration_s >= 0.0);
+        self.note("post_tool", ev.tool, ev.info, ev.tool_use_id);
+    }
+    fn post_turn(&self, ev: &leeway_core::hooks::TurnEvent<'_>) {
+        self.note("post_turn", "", ev.info, None);
+    }
+    fn on_session_end(&self, ev: &leeway_core::hooks::SessionEvent<'_>, reason: &str) {
+        self.note("end", reason, ev.info, None);
+    }
+}
+
+fn recorded(
+    mode: Option<leeway_core::permission::Mode>,
+    script: Vec<Result<leeway_core::Response, ProviderError>>,
+) -> (
+    Fixture,
+    Agent,
+    ScriptedProvider,
+    Session,
+    std::sync::Arc<Recorder>,
+) {
+    let f = fixture();
+    let cfg =
+        Config::layered(&[json!({"status_line": false, "model": "claude-opus-5-5"})]).unwrap();
+    let session = Session::create(&f.root, &f.work, &cfg).unwrap();
+    let provider = ScriptedProvider::new(script);
+    let rec = std::sync::Arc::new(Recorder::default());
+    *rec.provider.lock().unwrap() = Some(provider.clone());
+    let mut reg = Registry::core(&cfg, &f.work);
+    reg.add_hook(rec.clone());
+    if let Some(mode) = mode {
+        reg.set_gate(std::sync::Arc::new(TestGate {
+            mode,
+            asked: Default::default(),
+        }));
+    }
+    let a = Agent::with_provider(cfg, session.clone(), reg, Box::new(provider.clone())).unwrap();
+    (f, a, provider, session, rec)
+}
+
+#[test]
+fn hooks_see_every_moment_with_the_sessions_details() {
+    use leeway_core::permission::Mode;
+    let (_f, mut a, p, s, rec) = recorded(
+        Some(Mode::Bypass),
+        vec![call("c1", "bash", bash("true")), reply("Done.")],
+    );
+    a.submit("hello", vec![]).unwrap();
+    p.push(vec![reply("Again.")]);
+    a.submit("again", vec![]).unwrap();
+    a.end_session("prompt_input_exit");
+    a.end_session("other");
+    assert_eq!(
+        rec.events(),
+        vec![
+            "start",
+            "prompt",
+            "pre_tool",
+            "post_tool",
+            "post_turn",
+            "post_turn",
+            "prompt",
+            "post_turn",
+            "end"
+        ]
+    );
+    // The person's message reaches the hooks before the model is called.
+    let (_, text, info, _, calls) = rec.first("prompt");
+    assert_eq!((text.as_str(), calls), ("hello", 0));
+    assert_eq!(
+        (info.context_input_tokens, info.cache_creation_tokens),
+        (None, None),
+        "no model call yet"
+    );
+    let again = rec
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.0 == "prompt")
+        .nth(1)
+        .cloned()
+        .unwrap();
+    assert_eq!((again.1.as_str(), again.4), ("again", 2));
+    assert_eq!(
+        (again.2.context_input_tokens, again.2.cache_creation_tokens),
+        (Some(1000), Some(0))
+    );
+    // Tool events carry the model's call id and count the session's tool calls.
+    for event in ["pre_tool", "post_tool"] {
+        let (_, tool, info, id, _) = rec.first(event);
+        assert_eq!(
+            (tool.as_str(), id.as_deref(), info.tool_call_seq),
+            ("bash", Some("c1"), 1)
+        );
+        assert_eq!(info.transcript_path, Some(s.transcript_path()));
+        assert_eq!(info.mode, Some(Mode::Bypass));
+        assert_eq!(info.model.as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(info.provider.as_deref(), Some("scripted"));
+    }
+    assert_eq!(rec.first("start").2.tool_call_seq, 0);
+    let (_, reason, info, _, _) = rec.first("end");
+    assert_eq!(
+        (reason.as_str(), info.tool_call_seq),
+        ("prompt_input_exit", 1)
+    );
+    // Ended once; dropping the agent doesn't end it again.
+    drop(a);
+    assert_eq!(rec.events().iter().filter(|e| *e == "end").count(), 1);
+}
+
+#[test]
+fn a_dropped_agent_ends_its_session_once() {
+    let (_f, mut a, _p, _s, rec) = recorded(None, vec![reply("ok")]);
+    a.run("go").unwrap();
+    assert_eq!(rec.first("prompt").1, "go");
+    assert_eq!(rec.first("prompt").2.mode, None, "no gate: every call runs");
+    drop(a);
+    assert_eq!(rec.first("end").1, "other");
+    assert_eq!(rec.events().iter().filter(|e| *e == "end").count(), 1);
+    // An agent the person never wrote to has no session to end.
+    let (_f, a, _p, _s, rec) = recorded(None, vec![]);
+    drop(a);
+    assert!(rec.events().is_empty());
+}

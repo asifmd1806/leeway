@@ -829,7 +829,7 @@ impl Server {
             Some(make) => Ok(make()),
             None => agent.registry.provider(&cfg),
         };
-        let r = built.and_then(|p| agent.reconfigure(cfg, p));
+        let r = built.and_then(|p| agent.reconfigure_from(cfg, p, "sdk"));
         let mut sel = live.selection.lock().expect("lock");
         if r.is_err() {
             sel.provider = agent.config.provider.clone();

@@ -20,8 +20,10 @@ pub enum HooksCmd {
     /// Fire the hooks of one EVENT with a sample input, without a model: each hook's exit code, stdout and stderr,
     /// then what they came to together.
     Test {
-        /// SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, Stop or SessionEnd (Leeway's
-        /// own on_session_start, pre_tool, post_tool and post_turn work too).
+        /// Any event Leeway runs: SessionStart, UserPromptSubmit, UserPromptExpansion, PreToolUse,
+        /// PermissionRequest, PermissionDenied, PostToolUse, PostToolUseFailure, Notification, SubagentStart,
+        /// SubagentStop, Stop, StopFailure, Interrupt, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch or
+        /// SessionEnd (Leeway's own on_session_start, pre_tool, post_tool and post_turn work too).
         event: String,
         /// The tool, by Claude Code's name (tool events; default Bash).
         #[arg(long)]
@@ -29,7 +31,10 @@ pub enum HooksCmd {
         /// The tool's input as JSON (tool events; default {"command": "echo hello"} for Bash).
         #[arg(long)]
         input: Option<String>,
-        /// The message (UserPromptSubmit), the reply (Stop) or the reason (SessionEnd).
+        /// What the event is about: the message (UserPromptSubmit), the /command (UserPromptExpansion), the reply
+        /// (Stop, SubagentStop), the reason (SessionEnd, PermissionDenied), the notification type (Notification), the
+        /// agent (SubagentStart, SubagentStop), the error type (StopFailure), the source (Interrupt), the trigger
+        /// (PreCompact, PostCompact) or the model switched to (PreModelSwitch, PostModelSwitch).
         #[arg(long)]
         text: Option<String>,
         /// Print JSON.
@@ -50,13 +55,25 @@ const ORDER: &[&str] = &[
     "SessionStart",
     "on_session_start",
     "UserPromptSubmit",
+    "UserPromptExpansion",
     "PreToolUse",
     "pre_tool",
+    "PermissionRequest",
+    "PermissionDenied",
+    "Notification",
     "PostToolUse",
     "PostToolUseFailure",
     "post_tool",
+    "SubagentStart",
+    "SubagentStop",
     "Stop",
     "post_turn",
+    "StopFailure",
+    "Interrupt",
+    "PreCompact",
+    "PostCompact",
+    "PreModelSwitch",
+    "PostModelSwitch",
     "SessionEnd",
 ];
 
@@ -170,13 +187,23 @@ fn test(
             fire(&|h| h.turn_end(&ev))
         }
         "SessionEnd" | "on_session_end" => fire(&|h| h.session_end(&sev, text.unwrap_or("other"))),
-        _ => {
-            eprintln!(
-                "leeway: unknown hook event {event:?}; try SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, \
-                 PostToolUseFailure, Stop or SessionEnd"
-            );
-            return Ok(2);
-        }
+        other => match sample(other, text, tool_name, &args) {
+            Some((subject, fields)) => {
+                // A subagent's events are told who it is.
+                let agent = fields.get("agent_type").and_then(Value::as_str).map(str::to_string);
+                let info = HookInfo {
+                    agent_id: agent.as_ref().map(|_| "agent-test".to_string()),
+                    agent_type: agent,
+                    ..info.clone()
+                };
+                let ev = SessionEvent { session, cwd, info: &info };
+                fire(&|h| h.moment(&ev, other, &subject, &fields))
+            }
+            None => {
+                eprintln!("leeway: unknown hook event {event:?}; `leeway hooks test --help` lists the events");
+                return Ok(2);
+            }
+        },
     };
     let env = if matches!(event, "SessionStart" | "on_session_start") {
         leeway_core::hooks::read_env_file(&leeway_core::hooks::env_file(&dir))
@@ -226,6 +253,71 @@ fn test(
     Ok(0)
 }
 
+/// What `leeway hooks test` sends one of Claude Code's other events: what its matcher is tried on, and its input.
+fn sample(event: &str, text: Option<&str>, tool: &str, args: &Value) -> Option<(String, Value)> {
+    let t = |default: &str| text.unwrap_or(default).to_string();
+    let (subject, fields) = match event {
+        "UserPromptExpansion" => {
+            let typed = t("/review 42");
+            let rest = typed.trim().trim_start_matches('/');
+            let (name, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            let source = if name.contains(':') { "plugin" } else { "skill" };
+            let fields = json!({"expansion_type": "slash_command", "command_name": name, "command_args": rest.trim(),
+                                "command_source": source, "prompt": typed});
+            (name.to_string(), fields)
+        }
+        "PermissionRequest" => (tool.into(), json!({"tool_name": tool, "tool_input": args, "permission_suggestions": []})),
+        "PermissionDenied" => {
+            let fields = json!({"tool_name": tool, "tool_input": args, "tool_use_id": "toolu_test",
+                                "reason": t("It deletes files.")});
+            (tool.into(), fields)
+        }
+        "Notification" => {
+            let kind = t("permission_prompt");
+            let message = match kind.as_str() {
+                "idle_prompt" => "Leeway is waiting for your input".to_string(),
+                _ => format!("Leeway needs your permission to use {tool}"),
+            };
+            (kind.clone(), json!({"notification_type": kind, "title": "Leeway", "message": message}))
+        }
+        "SubagentStart" => {
+            let kind = t("general-purpose");
+            (kind.clone(), json!({"agent_id": "agent-test", "agent_type": kind}))
+        }
+        "SubagentStop" => {
+            let fields = json!({"stop_hook_active": false, "agent_id": "agent-test", "agent_type": "general-purpose",
+                                "agent_transcript_path": null, "last_assistant_message": t("Done.")});
+            ("general-purpose".into(), fields)
+        }
+        "StopFailure" => {
+            let kind = t("rate_limit");
+            let fields = json!({"error": kind, "error_details": null, "last_assistant_message": "the model call failed"});
+            (kind, fields)
+        }
+        "Interrupt" => {
+            let source = t("user");
+            (source.clone(), json!({"source": source, "reason": "stop", "via": "client"}))
+        }
+        "PreCompact" => {
+            let trigger = t("manual");
+            (trigger.clone(), json!({"trigger": trigger, "custom_instructions": null}))
+        }
+        "PostCompact" => {
+            let trigger = t("manual");
+            (trigger.clone(), json!({"trigger": trigger, "compact_summary": "A summary of the conversation so far."}))
+        }
+        "PreModelSwitch" | "PostModelSwitch" => {
+            let to = t("test-model");
+            let fields = json!({"from_model": "current-model", "to_model": to, "requested_model": to, "source": "picker",
+                                "context_tokens": 0, "prompt_cache_warm": false, "cache_ttl": "5m",
+                                "estimated_cache_write_usd": 0.0, "pricing": "default"});
+            (to, fields)
+        }
+        _ => return None,
+    };
+    Some((subject, fields))
+}
+
 /// What the hooks came to together, with only the parts that are set.
 fn summary(r: &HookResponse, env: &[(String, String)]) -> Value {
     let mut o = serde_json::Map::new();
@@ -249,6 +341,9 @@ fn summary(r: &HookResponse, env: &[(String, String)]) -> Value {
     }
     if let Some(s) = &r.stop_turn {
         o.insert("stop_turn".into(), json!(s));
+    }
+    if r.retry {
+        o.insert("retry".into(), json!(true));
     }
     if !r.notices.is_empty() {
         o.insert("notices".into(), json!(r.notices.join("\n")));
@@ -312,4 +407,18 @@ fn log(root: &Path, cwd: &Path, id: Option<&str>, json_out: bool) -> anyhow::Res
 fn utc_clock(t: f64) -> String {
     let s = t as u64 % 86_400;
     format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_other_event_has_a_sample_input() {
+        for (event, _) in leeway_core::hooks::MOMENTS {
+            let (subject, fields) = sample(event, None, "Bash", &json!({"command": "ls"})).unwrap_or_else(|| panic!("{event}"));
+            assert!(!subject.is_empty() && fields.is_object(), "{event}");
+        }
+        assert!(sample("TeammateIdle", None, "Bash", &json!({})).is_none());
+    }
 }

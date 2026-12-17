@@ -38,15 +38,15 @@ fn claude_code_plugin() {
     let cmd = b.skills.iter().find(|f| f.name == "review-pr").unwrap();
     assert!(cmd.description.contains("Review a pull request") && cmd.description.contains("PR number"), "{}", cmd.description);
     assert!(b.skills.iter().find(|f| f.name == "security-reviewer").unwrap().description.starts_with("A role to take on"));
-    // The PreToolUse and UserPromptSubmit command hooks run; the others are reported.
+    // The command hooks of events Leeway runs are kept; the others are reported.
     assert_eq!(
         b.hooks.iter().map(|h| h.event.as_str()).collect::<Vec<_>>(),
-        vec!["PreToolUse", "UserPromptSubmit"]
+        vec!["Notification", "PreToolUse", "UserPromptSubmit"]
     );
     assert!(b.has_hooks());
     let n = notes(&b);
-    assert!(n.contains("Notification"), "{n}");
-    assert!(!n.contains("UserPromptSubmit"), "{n}");
+    assert!(n.contains("FileChanged"), "{n}");
+    assert!(!n.contains("UserPromptSubmit") && !n.contains("Notification"), "{n}");
     assert!(n.contains("type prompt"), "{n}");
     assert!(n.contains("lspServers"), "{n}");
     assert!(n.contains("userConfig"), "{n}");

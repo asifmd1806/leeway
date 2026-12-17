@@ -59,6 +59,9 @@ pub struct HookInfo {
     /// The session's folder, where hooks keep the variables a `SessionStart` hook sets (see [`env_file`]) and
     /// output too long to pass on whole. `None` outside a session.
     pub session_dir: Option<PathBuf>,
+    /// In a subagent: its id and its kind (the agent it runs as, or `general-purpose`). `None` in a session.
+    pub agent_id: Option<String>,
+    pub agent_type: Option<String>,
 }
 
 impl HookInfo {
@@ -72,6 +75,8 @@ impl HookInfo {
         cache_creation_tokens: None,
         tool_call_seq: 0,
         session_dir: None,
+        agent_id: None,
+        agent_type: None,
     };
 }
 
@@ -239,6 +244,8 @@ pub struct HookResponse {
     pub stop_turn: Option<String>,
     /// What went wrong running a hook, for the person ("PreToolUse hook failed: ...").
     pub notices: Vec<String>,
+    /// A hook told the model it may try a refused call again (`PermissionDenied`'s `retry`).
+    pub retry: bool,
     /// Each hook command that ran.
     pub runs: Vec<HandlerRun>,
 }
@@ -272,6 +279,7 @@ impl HookResponse {
             self.stop_turn = other.stop_turn;
         }
         self.notices.extend(other.notices);
+        self.retry |= other.retry;
         self.runs.extend(other.runs);
     }
 
@@ -432,7 +440,29 @@ pub trait Hook: Send + Sync {
         self.on_session_end(ev, reason);
         HookResponse::default()
     }
+    /// One of Claude Code's other events (see [`MOMENTS`]), under its own name: `subject` is what the event's
+    /// matcher is tried on, and `fields` are the event's own input keys. Only hooks written for Claude Code answer.
+    fn moment(&self, _ev: &SessionEvent<'_>, _event: &str, _subject: &str, _fields: &Value) -> HookResponse {
+        HookResponse::default()
+    }
 }
+
+/// Claude Code's events beyond the ones with a method of their own, each run by [`Hook::moment`], with when Leeway
+/// runs it.
+pub const MOMENTS: &[(&str, &str)] = &[
+    ("PreCompact", "before the transcript is compacted"),
+    ("PostCompact", "after the transcript is compacted"),
+    ("SubagentStart", "a subagent starts"),
+    ("SubagentStop", "a subagent ends its turn with a reply"),
+    ("PermissionRequest", "Leeway is about to ask you about a tool call"),
+    ("PermissionDenied", "a call the Auto mode check flagged is refused"),
+    ("Notification", "Leeway asks you about a tool call, or a turn ends waiting for you"),
+    ("StopFailure", "a turn ends because a model call failed"),
+    ("Interrupt", "you stop a turn, or a hook ends it"),
+    ("UserPromptExpansion", "a /command you typed becomes the skill's prompt"),
+    ("PreModelSwitch", "before the session's model or provider changes"),
+    ("PostModelSwitch", "after the session's model or provider changed"),
+];
 
 pub const DEFAULT_TIMEOUT_S: f64 = 15.0;
 pub const MAX_TIMEOUT_S: f64 = 120.0;

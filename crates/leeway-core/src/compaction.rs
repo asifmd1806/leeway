@@ -127,25 +127,34 @@ pub struct Compacted {
     pub before: usize,
     pub after: usize,
     pub usage: Usage,
+    /// The summary the model wrote.
+    pub summary: String,
 }
 
 /// Ask `provider` for a summary of the older items and build the compacted transcript. Returns None when there is
 /// nothing to compact. Under a context `cap` (tokens), the part kept verbatim is at most about a quarter of it and
 /// what the summary request sends about three quarters, so neither the request nor the result passes it.
+/// `instructions` (from `PreCompact` hooks) are added to the request for the summary.
 pub fn compact(
     provider: &dyn Provider,
     config: &crate::Config,
     items: &[Item],
     session_id: &str,
     cap: Option<u64>,
+    instructions: &[String],
 ) -> Result<Option<Compacted>, ProviderError> {
     let cc = config.compaction.clone().unwrap_or_default();
     // About four characters to a token: a quarter of the cap is `cap` characters, three quarters `3 * cap`.
     let keep = cap.map_or(cc.keep_recent_chars, |c| cc.keep_recent_chars.min(c as usize));
     let Some(split) = split_point(items, keep) else { return Ok(None) };
     let older = render(&items[1..split], cap.map_or(400_000, |c| 400_000.min(3 * c as usize)));
+    let extra: String = instructions
+        .iter()
+        .filter(|i| !i.trim().is_empty())
+        .map(|i| format!("\n\nAlso follow these instructions for the summary:\n{}", i.trim()))
+        .collect();
     let ask = vec![Item::user_text(format!(
-        "{}\n\n<session_so_far>\n{older}\n</session_so_far>",
+        "{}{extra}\n\n<session_so_far>\n{older}\n</session_so_far>",
         cc.prompt.as_deref().unwrap_or(SUMMARY_PROMPT)
     ))];
     // The summary call needs no tools and no streaming; keep the person's model and limits.
@@ -173,7 +182,7 @@ pub fn compact(
     }
     let mut out = vec![items[0].clone(), Item::user_text(format!("{SUMMARY_HEADER}\n\n{}", summary.trim()))];
     out.extend_from_slice(&items[split..]);
-    Ok(Some(Compacted { before: items.len(), after: out.len(), items: out, usage: resp.usage }))
+    Ok(Some(Compacted { before: items.len(), after: out.len(), items: out, usage: resp.usage, summary: summary.trim().to_string() }))
 }
 
 #[cfg(test)]
@@ -246,11 +255,11 @@ mod tests {
         ];
         let cfg = crate::Config::default();
         // Uncapped, 40,000 characters stay verbatim: b's result and everything after it.
-        let out = compact(&provider, &cfg, &items, "s", None).unwrap().unwrap();
+        let out = compact(&provider, &cfg, &items, "s", None, &[]).unwrap().unwrap();
         assert_eq!(&out.items[2..], &items[3..]);
         // Capped at 8,000 tokens, only about 8,000 characters stay: from the last message on.
         let provider = crate::testing::ScriptedProvider::new(vec![crate::testing::reply("summary")]);
-        let out = compact(&provider, &cfg, &items, "s", Some(8_000)).unwrap().unwrap();
+        let out = compact(&provider, &cfg, &items, "s", Some(8_000), &[]).unwrap().unwrap();
         assert_eq!(&out.items[2..], &items[6..]);
     }
 
@@ -266,7 +275,7 @@ mod tests {
             result("c", 10),
         ];
         let cfg = crate::Config::default();
-        let out = compact(&provider, &cfg, &items, "s", None).unwrap().unwrap();
+        let out = compact(&provider, &cfg, &items, "s", None, &[]).unwrap().unwrap();
         assert_eq!(out.before, 6);
         assert_eq!(out.items[0], items[0]);
         assert!(out.items[1].text().contains("did a, then b"));

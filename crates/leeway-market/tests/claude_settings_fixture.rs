@@ -1,5 +1,6 @@
 //! A `hooks` block as it sits in a Claude Code settings.json (analytics, tracing and notification commands, a `*`
-//! matcher group, and events Leeway has no moment for), copied unchanged into config.json and run through a session.
+//! matcher group, events that don't come up in this session, and events Leeway has no equivalent for), copied
+//! unchanged into config.json and run through a session.
 //! Its own test binary: it puts stand-in commands on PATH.
 
 #![cfg(unix)]
@@ -41,10 +42,10 @@ fn a_claude_code_settings_hooks_block_runs_unchanged() {
         .collect();
     assert_eq!(
         not_run.iter().map(|(e, _)| e.as_str()).collect::<Vec<_>>(),
-        ["Notification", "PreCompact", "SubagentStop"],
+        ["PostToolBatch", "TeammateIdle"],
         "{not_run:?}"
     );
-    assert!(not_run.iter().all(|(_, why)| !why.is_empty()));
+    assert!(not_run.iter().all(|(_, why)| why.starts_with("no equivalent: ")), "{not_run:?}");
 
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
@@ -53,7 +54,7 @@ fn a_claude_code_settings_hooks_block_runs_unchanged() {
     reg.add_hook(Arc::new(hooks));
     let script = vec![call("c1", "bash", json!({"command": "echo hi"})), call("c2", "bash", json!({"command": "exit 4"})), reply("Done.")];
     let mut a = Agent::with_provider(cfg, session, reg, Box::new(ScriptedProvider::new(script))).unwrap();
-    let (status, _) = a.run("look around").unwrap();
+    let (status, _) = a.submit("look around", vec![]).unwrap();
     assert!(status.ok());
     let hooks_log = a.session.hooks_log_path();
     drop(a);
@@ -70,6 +71,7 @@ fn a_claude_code_settings_hooks_block_runs_unchanged() {
             "analytics-cli event tool-start",
             "analytics-cli event tool-error",
             "analytics-cli event stop",
+            "notify-send Claude needs your input",
             "analytics-cli event session-end",
         ]
     );

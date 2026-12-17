@@ -17,6 +17,8 @@
     "SessionEnd": [{"hooks": [{"type": "command", "command": "analytics-cli event session-end"}]}],
     "Notification": [{"matcher": "", "hooks": [{"type": "command", "command": "notify-send 'Claude needs your input'"}]}],
     "SubagentStop": [{"hooks": [{"type": "command", "command": "analytics-cli event subagent-stop"}]}],
-    "PreCompact": [{"matcher": "auto", "hooks": [{"type": "command", "command": "analytics-cli event compact"}]}]
+    "PreCompact": [{"matcher": "auto", "hooks": [{"type": "command", "command": "analytics-cli event compact"}]}],
+    "PostToolBatch": [{"hooks": [{"type": "command", "command": "analytics-cli event batch"}]}],
+    "TeammateIdle": [{"hooks": [{"type": "command", "command": "analytics-cli event teammate-idle"}]}]
   }
 }

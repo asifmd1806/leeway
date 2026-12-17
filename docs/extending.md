@@ -236,6 +236,14 @@ impl Hook for NoRm {
 }
 ```
 
+Claude Code's other events (`PreCompact`, `SubagentStart`, `PermissionRequest`, `Notification` and the rest of
+`leeway_core::hooks::MOMENTS`) come to one method, `moment(ev, event, subject, fields)`: `event` is the event's
+name, `subject` is what its matcher is tried on, and `fields` holds the event's own input keys. Its `HookResponse`
+is read as that event reads an answer: `block` blocks a compaction, a `/command` or a model switch, or keeps a
+subagent going; `permission` and `updated_input` answer a `PermissionRequest`; `retry` answers a
+`PermissionDenied`; `additional_context` adds context where the event takes it. The default does nothing.
+`HookInfo` carries `agent_id` and `agent_type` when the hook runs inside a subagent.
+
 `listing()` returns the hook's commands for `leeway hooks list`, as `HookListing` rows; a hook with none isn't
 listed.
 
@@ -243,7 +251,7 @@ The agent times every hook and keeps the stats of each turn in the session's `lo
 under each reply (see [Reply actions](desktop.md#reply-actions)). Two optional methods make those stats readable:
 `name()` labels the hook (a hook a plugin registers without a name is listed under the plugin's name), and
 `handles(event)` says whether the hook does anything for an event (`"on_session_start"`, `"pre_tool"`,
-`"post_tool"`, `"post_turn"`), so a hook that only watches tool calls isn't counted after every turn. Both have
+`"post_tool"`, `"post_turn"`, or one of Claude Code's other events by name), so a hook that only watches tool calls isn't counted after every turn. Both have
 defaults, so existing hooks need no change.
 
 ```rust

@@ -178,13 +178,13 @@ fn only_leeways_own_keys_make_no_claude_code_hooks() {
     let h = leeway_market::hooks::config_hooks(Some(&json!({
         "pre_tool": ["./check.sh"],
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "./cc.sh"}]}],
-        "Notification": [{"hooks": [{"type": "command", "command": "./n.sh"}]}]
+        "TeammateIdle": [{"hooks": [{"type": "command", "command": "./n.sh"}]}]
     })))
     .unwrap();
     assert_eq!(
         h.rules.len(),
         1,
-        "Notification has no Leeway moment, and pre_tool is Leeway's own"
+        "TeammateIdle has no Leeway moment, and pre_tool is Leeway's own"
     );
     assert_eq!(h.rules[0].handler.command, "./cc.sh");
     assert_eq!(h.version, None);

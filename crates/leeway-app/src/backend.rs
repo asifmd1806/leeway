@@ -2714,7 +2714,6 @@ impl Backend {
         let project = args.get("project").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
         match action {
             "list" => {
-                let default_error = store.ensure_default(&cwd).err().map(|x| format!("{x:#}"));
                 let marketplaces = store.marketplaces().map_err(e)?;
                 // Every plugin of every marketplace, for one list to search.
                 let mut available = vec![];
@@ -2727,8 +2726,6 @@ impl Backend {
                     "marketplaces": marketplaces,
                     "installed": store.installed().map_err(e)?,
                     "available": available,
-                    "default_marketplace": leeway_market::store::DEFAULT_MARKETPLACE,
-                    "default_error": default_error,
                 })))
             }
             "preview" => to(serde_json::to_value(store.preview(&s("name")?, &s("marketplace")?).map_err(e)?)),

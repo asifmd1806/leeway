@@ -74,8 +74,7 @@ decide how to work.
 - **Any model, your machines.** OpenAI, Anthropic, Bedrock, Vertex AI, Azure OpenAI, OpenRouter, Ollama, or your
   ChatGPT plan. Projects and bots can live on another computer over SSH and keep running when your laptop
   disconnects.
-- **Extend anything.** MCP servers, plugin folders, plugins made for Claude Code, Codex and OpenCode, or your own
-  tools in Rust.
+- **Extend anything.** MCP servers, plugin folders, plugins installed from marketplaces, or your own tools in Rust.
 
 ## Projects and workbenches
 

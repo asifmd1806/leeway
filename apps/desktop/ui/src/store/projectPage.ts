@@ -73,7 +73,6 @@ export interface PluginRow {
   error?: string | null;
   summary?: {
     description: string;
-    format_label: string;
     skills: string[];
     commands: string[];
     agents: string[];

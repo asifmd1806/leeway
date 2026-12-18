@@ -65,8 +65,8 @@ Each flag maps to a [configuration](configuration.md) key and overrides it for t
 | `leeway skills` | The skills a session started here would be told about, or, if there are none, the directories searched. |
 | `leeway skills search WORDS [--threshold N] [--limit N] [--all] [--json]` | Finds the skills that fit WORDS, ranked as the `find_skills` tool ranks them, with where each comes from, a match score, its description and its file; prints "No skill found." and exits 1 when none scores `tool_search_threshold` or more. `--all` shows every skill's score. See [Finding a skill](configuration.md#finding-a-skill). |
 | `leeway plugins` | The plugins compiled into this binary, the plugin folders found, each marked when it is on, and the plugins installed from marketplaces. |
-| `leeway plugin [list]` | The plugins installed from marketplaces or folders (see [Plugins from other harnesses](plugins.md)): on or off, version, format, and whether their hooks are on. |
-| `leeway plugin marketplace add SOURCE` | Adds a marketplace: GitHub `owner/repo` (with `@ref`), a git address, a folder, a `marketplace.json` file or its https address. Reads Claude Code, Codex and Cursor marketplaces. |
+| `leeway plugin [list]` | The plugins installed from marketplaces or folders (see [Plugins and marketplaces](plugins.md)): on or off, version, and whether their hooks are on. |
+| `leeway plugin marketplace add SOURCE` | Adds a marketplace: GitHub `owner/repo` (with `@ref`), a git address, a folder, a `marketplace.json` file or its https address. |
 | `leeway plugin marketplace [list\|update [NAME]\|remove NAME]` | Lists the marketplaces added, fetches a fresh copy of one or all, or forgets one (its installed plugins stay). |
 | `leeway plugin browse [MARKETPLACE]` | The plugins a marketplace offers, which are installed, and why any can't be. |
 | `leeway plugin install SPEC` | Installs `NAME@MARKETPLACE`, a `NAME` one marketplace offers, or a folder, `owner/repo`, git address or `npm:PACKAGE` without a marketplace. Its hooks run in new sessions until turned off. |

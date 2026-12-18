@@ -1,4 +1,4 @@
-//! `leeway plugin`: marketplaces, and plugins made for Claude Code, Codex, OpenCode (or Leeway) installed from them.
+//! `leeway plugin`: marketplaces, and the plugins installed from them.
 
 use clap::Subcommand;
 use leeway_market::store::{InstalledRow, Report};
@@ -73,7 +73,7 @@ fn print_summary(s: &Summary, indent: &str) {
 
 fn print_report(r: &Report, verb: &str) {
     let v = r.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
-    println!("{verb} {}{v} ({}).", r.id, r.summary.format_label);
+    println!("{verb} {}{v}.", r.id);
     print_summary(&r.summary, "  ");
     if r.hooks_allowed {
         println!("Its hooks run; leeway plugin hooks {} --deny turns them off.", r.id);
@@ -87,13 +87,13 @@ fn print_report(r: &Report, verb: &str) {
 fn row_line(r: &InstalledRow) {
     let state = if r.enabled { "on " } else { "off" };
     let hooks = match (r.has_hooks, r.hooks_allowed) {
-        (true, true) => ", hooks allowed",
-        (true, false) => ", hooks off",
+        (true, true) => "  (hooks allowed)",
+        (true, false) => "  (hooks off)",
         _ => "",
     };
     let v = r.version.as_deref().unwrap_or("");
     let desc = r.summary.as_ref().map(|s| s.description.as_str()).unwrap_or("");
-    println!("  {state} {:<28} {v:<10} {desc}  ({}{hooks})", r.id, r.summary.as_ref().map(|s| s.format_label).unwrap_or(&r.format));
+    println!("  {state} {:<28} {v:<10} {desc}{hooks}", r.id);
     if let Some(e) = &r.error {
         println!("      unreadable: {e}");
     }
@@ -122,8 +122,7 @@ pub fn run(action: &PluginCmd, cwd: &Path) -> anyhow::Result<i32> {
                     println!("No marketplace is added; leeway plugin marketplace add OWNER/REPO adds one.");
                 }
                 for m in rows {
-                    let fmt = m.format.unwrap_or("?");
-                    println!("{:<24} {} plugins, {} installed  ({fmt}, {})", m.name, m.plugins, m.installed, m.source);
+                    println!("{:<24} {} plugins, {} installed  ({})", m.name, m.plugins, m.installed, m.source);
                     if !m.description.is_empty() {
                         println!("  {}", m.description);
                     }

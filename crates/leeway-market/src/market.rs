@@ -1,6 +1,5 @@
-//! Marketplaces: a list of plugins and where to get each one. Leeway reads the Claude Code form
-//! (`.claude-plugin/marketplace.json`), the Codex form (`.agents/plugins/marketplace.json`) and Cursor's
-//! (`.cursor-plugin/marketplace.json`):
+//! Marketplaces: a list of plugins and where to get each one, in a `marketplace.json` at the root of a folder or
+//! repository (or a file given by itself):
 //!
 //! ```json
 //! {
@@ -17,11 +16,9 @@
 //! ```
 //!
 //! A plugin's `source` is a path inside the marketplace (`./x`, or a bare name under `metadata.pluginRoot`), or one
-//! of `github` (`repo`, `ref`, `sha`), `url` (a git address; `ref`, `sha`, and Codex's `path`), `git-subdir` (`url`,
-//! `path`, `ref`, `sha`), `npm` (`package`, `version`, `registry`; fetched with `npm pack --ignore-scripts`, so no
-//! package script runs), `archive` (an https zip, `url` and `sha256`) and Codex's `local` (`path`). The `command`
-//! kind, which runs a program to fetch the plugin, is listed but not installed. Codex's `policy.installation:
-//! NOT_AVAILABLE` hides an entry from installing.
+//! of `github` (`repo`, `ref`, `sha`), `url` (a git address; `ref`, `sha`, `path`), `git-subdir` (`url`, `path`,
+//! `ref`, `sha`), `npm` (`package`, `version`, `registry`; fetched with `npm pack --ignore-scripts`, so no package
+//! script runs) and `archive` (an https zip, `url` and `sha256`).
 
 use crate::util::{inside, read_json, valid_name};
 use serde::{Deserialize, Serialize};
@@ -191,17 +188,13 @@ impl PluginSource {
                 let root = plugin_root.unwrap_or(".").trim_end_matches('/');
                 Ok(PluginSource::Local { path: format!("{root}/{p}") })
             }
-            Value::Object(_) => match s("source").or_else(|| s("type")).as_deref() {
+            Value::Object(_) => match s("source").as_deref() {
                 Some("github") => {
                     let repo = s("repo").ok_or("a github source needs \"repo\"")?;
                     Ok(PluginSource::Github { repo, git_ref: s("ref"), sha: s("sha") })
                 }
                 Some("url") | Some("git") => {
                     let url = s("url").ok_or("a url source needs \"url\"")?;
-                    // Codex accepts owner/repo here.
-                    if github_repo(&url) {
-                        return Ok(PluginSource::Github { repo: url, git_ref: s("ref"), sha: s("sha") });
-                    }
                     Ok(PluginSource::Git { url, git_ref: s("ref"), sha: s("sha"), path: s("path") })
                 }
                 Some("git-subdir") => {
@@ -223,12 +216,6 @@ impl PluginSource {
                     }
                     Ok(PluginSource::Archive { url, sha256: s("sha256") })
                 }
-                Some("local") | Some("path") | Some("directory") => {
-                    let path = s("path").ok_or("a local source needs \"path\"")?;
-                    Ok(PluginSource::Local { path })
-                }
-                Some("command") => Err("this plugin is fetched by running a program, which Leeway does not do".into()),
-                Some("pip") => Err("pip sources are not supported".into()),
                 Some(other) => Err(format!("source kind {other:?} is not supported")),
                 None => Err("the source has no \"source\" kind".into()),
             },
@@ -273,51 +260,31 @@ pub struct Marketplace {
     pub name: String,
     pub description: String,
     pub owner: Option<String>,
-    /// `claude-code`, `codex` or `cursor`: which harness's file this is.
-    pub format: &'static str,
     /// The folder relative plugin paths are read from.
     pub root: PathBuf,
     pub file: PathBuf,
     pub plugins: Vec<Entry>,
 }
 
-/// The marketplace files a folder may hold, in the order they are tried.
-pub const MARKET_FILES: &[(&str, &str)] = &[
-    (".claude-plugin/marketplace.json", "claude-code"),
-    (".agents/plugins/marketplace.json", "codex"),
-    (".cursor-plugin/marketplace.json", "cursor"),
-];
+/// The marketplace file at the root of a folder.
+pub const MARKET_FILE: &str = "marketplace.json";
 
 impl Marketplace {
     /// The marketplace in a folder.
     pub fn find(dir: &Path) -> anyhow::Result<Marketplace> {
-        for (rel, format) in MARKET_FILES {
-            let f = dir.join(rel);
-            if f.is_file() {
-                return Marketplace::read(&f, dir, format);
-            }
+        let f = dir.join(MARKET_FILE);
+        if !f.is_file() {
+            anyhow::bail!("{} has no {MARKET_FILE}", dir.display());
         }
-        let tried: Vec<&str> = MARKET_FILES.iter().map(|(r, _)| *r).collect();
-        anyhow::bail!("{} has no marketplace file ({})", dir.display(), tried.join(", "))
+        Marketplace::read(&f, dir)
     }
 
-    /// A marketplace file given by itself: its plugins' relative paths are read from the folder that holds
-    /// `.claude-plugin/` (or `.agents/plugins/`), or else the file's own folder.
+    /// A marketplace file given by itself: its plugins' relative paths are read from the file's own folder.
     pub fn from_file(file: &Path) -> anyhow::Result<Marketplace> {
-        let parent = file.parent().unwrap_or(Path::new("."));
-        let pname = |p: &Path| p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
-        let (root, format) = match pname(parent).as_str() {
-            ".claude-plugin" => (parent.parent().unwrap_or(parent).to_path_buf(), "claude-code"),
-            ".cursor-plugin" => (parent.parent().unwrap_or(parent).to_path_buf(), "cursor"),
-            "plugins" if parent.parent().map(pname).as_deref() == Some(".agents") => {
-                (parent.parent().and_then(Path::parent).unwrap_or(parent).to_path_buf(), "codex")
-            }
-            _ => (parent.to_path_buf(), "claude-code"),
-        };
-        Marketplace::read(file, &root, format)
+        Marketplace::read(file, file.parent().unwrap_or(Path::new(".")))
     }
 
-    pub fn read(file: &Path, root: &Path, format: &'static str) -> anyhow::Result<Marketplace> {
+    pub fn read(file: &Path, root: &Path) -> anyhow::Result<Marketplace> {
         let v = read_json(file)?;
         let name = v.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
         if !valid_name(&name) {
@@ -326,7 +293,6 @@ impl Marketplace {
         let description = v
             .get("description")
             .or_else(|| v.pointer("/metadata/description"))
-            .or_else(|| v.pointer("/interface/displayName"))
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
@@ -340,9 +306,6 @@ impl Marketplace {
                 continue;
             }
             let mut source = PluginSource::parse(p.get("source").unwrap_or(&Value::Null), plugin_root);
-            if p.pointer("/policy/installation").and_then(Value::as_str) == Some("NOT_AVAILABLE") {
-                source = Err("the marketplace marks this plugin as not available".into());
-            }
             if let Ok(PluginSource::Local { path }) = &source {
                 if inside(root, path).is_none() {
                     source = Err(format!("{path} is outside the marketplace"));
@@ -351,14 +314,14 @@ impl Marketplace {
             let text = |k: &str| p.get(k).and_then(Value::as_str).map(str::to_string);
             plugins.push(Entry {
                 name: pname.to_string(),
-                description: text("description").or_else(|| p.pointer("/interface/shortDescription").and_then(Value::as_str).map(str::to_string)).unwrap_or_default(),
+                description: text("description").unwrap_or_default(),
                 version: text("version"),
                 category: text("category"),
                 source,
                 raw: p.clone(),
             });
         }
-        Ok(Marketplace { name, description, owner, format, root: root.to_path_buf(), file: file.to_path_buf(), plugins })
+        Ok(Marketplace { name, description, owner, root: root.to_path_buf(), file: file.to_path_buf(), plugins })
     }
 
     pub fn entry(&self, name: &str) -> Option<&Entry> {
@@ -375,7 +338,7 @@ mod tests {
     fn parses_what_people_type() {
         let cwd = tempfile::tempdir().unwrap();
         let p = |s: &str| MarketSource::parse(s, cwd.path()).unwrap();
-        assert_eq!(p("anthropics/claude-code"), MarketSource::Github { repo: "anthropics/claude-code".into(), git_ref: None });
+        assert_eq!(p("acme/tools"), MarketSource::Github { repo: "acme/tools".into(), git_ref: None });
         assert_eq!(p("acme/tools@v2"), MarketSource::Github { repo: "acme/tools".into(), git_ref: Some("v2".into()) });
         assert_eq!(p("acme/tools#main"), MarketSource::Github { repo: "acme/tools".into(), git_ref: Some("main".into()) });
         assert_eq!(p("https://github.com/acme/tools"), MarketSource::Git { url: "https://github.com/acme/tools".into(), git_ref: None });
@@ -397,34 +360,32 @@ mod tests {
             p(json!({"source": "github", "repo": "a/b", "ref": "v1"})),
             Ok(PluginSource::Github { repo: "a/b".into(), git_ref: Some("v1".into()), sha: None })
         );
-        assert_eq!(p(json!({"source": "url", "url": "a/b"})), Ok(PluginSource::Github { repo: "a/b".into(), git_ref: None, sha: None }));
+        assert!(matches!(p(json!({"source": "url", "url": "https://g/x.git", "path": "p"})), Ok(PluginSource::Git { path: Some(_), .. })));
         assert!(matches!(p(json!({"source": "git-subdir", "url": "https://g/x.git", "path": "p"})), Ok(PluginSource::Git { path: Some(_), .. })));
         assert!(matches!(p(json!({"source": "npm", "package": "@a/b"})), Ok(PluginSource::Npm { .. })));
-        assert!(matches!(p(json!({"source": "local", "path": "./p"})), Ok(PluginSource::Local { .. })));
         assert!(p(json!({"source": "command", "command": "x"})).is_err());
         assert!(p(json!({"source": "archive", "url": "http://x/a.zip"})).is_err());
     }
 
     #[test]
-    fn reads_claude_and_codex_marketplaces() {
+    fn reads_a_marketplace_file() {
         let t = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(t.path().join(".agents/plugins")).unwrap();
         std::fs::write(
-            t.path().join(".agents/plugins/marketplace.json"),
-            json!({"name": "cx", "interface": {"displayName": "Codex tools"}, "plugins": [
-                {"name": "a", "source": {"source": "local", "path": "./plugins/a"}},
-                {"name": "b", "source": "./plugins/b", "policy": {"installation": "NOT_AVAILABLE"}},
+            t.path().join("marketplace.json"),
+            json!({"name": "team", "metadata": {"description": "Team tools"}, "plugins": [
+                {"name": "a", "source": "./plugins/a"},
                 {"name": "c", "source": "../escape"}
             ]})
             .to_string(),
         )
         .unwrap();
         let m = Marketplace::find(t.path()).unwrap();
-        assert_eq!((m.name.as_str(), m.format, m.description.as_str()), ("cx", "codex", "Codex tools"));
+        assert_eq!((m.name.as_str(), m.description.as_str()), ("team", "Team tools"));
         assert!(m.entry("a").unwrap().source.is_ok());
-        assert!(m.entry("b").unwrap().source.is_err());
         assert!(m.entry("c").unwrap().source.is_err());
-        let from_file = Marketplace::from_file(&t.path().join(".agents/plugins/marketplace.json")).unwrap();
+        let from_file = Marketplace::from_file(&t.path().join("marketplace.json")).unwrap();
         assert_eq!(from_file.root, t.path());
+        std::fs::create_dir_all(t.path().join("other")).unwrap();
+        assert!(Marketplace::find(&t.path().join("other")).is_err());
     }
 }

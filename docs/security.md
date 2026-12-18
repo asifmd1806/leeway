@@ -34,7 +34,7 @@ repository's `AGENTS.md`, skills and file contents all reach the model, and any 
 - **Cap the spend.** `max_cost_usd` and `max_turns` stop a run that goes on too long.
 - **Read a plugin's hooks.** A plugin's hooks run in new sessions once it is installed; Stop hooks (or `leeway
   plugin hooks NAME --deny`) turns them off, and they stay off across updates (see
-  [Plugins from other harnesses](plugins.md#hooks)). Its skills, commands and MCP servers do reach new sessions, and
+  [Plugins and marketplaces](plugins.md#hooks)). Its skills, commands and MCP servers do reach new sessions, and
   an MCP server is a program that runs when the session starts, so install from marketplaces you trust.
 - **Leave out project files.** `--no-project-files` keeps a repository's `AGENTS.md`, skills and plugin folders out.
   Plugin folders and MCP servers run programs; enable only those you trust.

@@ -22,7 +22,6 @@ export type Summary = {
   name?: string;
   version?: string | null;
   description?: string;
-  format_label?: string;
   skills?: string[];
   commands?: string[];
   agents?: string[];
@@ -38,7 +37,6 @@ export type InstalledRow = {
   name: string;
   marketplace: string;
   version?: string | null;
-  format: string;
   enabled: boolean;
   project_only?: boolean;
   has_hooks: boolean;
@@ -51,8 +49,6 @@ export type MarketData = {
   marketplaces: MarketRow[];
   installed: InstalledRow[];
   available: Listing[];
-  default_marketplace?: string;
-  default_error?: string | null;
   error?: string;
 };
 

@@ -1,0 +1,11 @@
+{
+  "name": "fixture-market",
+  "owner": {"name": "Leeway tests"},
+  "metadata": {"description": "Small plugins for Leeway's tests"},
+  "plugins": [
+    {"name": "review", "source": "./plugins/review", "description": "Review helpers", "category": "development"},
+    {"name": "native", "source": "./plugins/native"},
+    {"name": "bare", "source": "./plugins/bare", "description": "Described only here", "version": "0.3.0"},
+    {"name": "python-only", "source": {"source": "pip", "package": "something"}}
+  ]
+}

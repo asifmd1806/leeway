@@ -1,6 +1,6 @@
 {
   "hooks": {
-    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh", "timeout": 10}]}],
+    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "${PLUGIN_ROOT}/hooks/guard.sh", "timeout": 10}]}],
     "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "echo hi"}]}],
     "Notification": [{"hooks": [{"type": "command", "command": "echo note"}]}],
     "FileChanged": [{"hooks": [{"type": "command", "command": "echo changed"}]}],

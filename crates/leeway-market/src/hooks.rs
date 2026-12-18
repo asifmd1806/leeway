@@ -560,7 +560,7 @@ pub fn read_rules(v: &Value) -> Rules {
 }
 
 /// The keys of Leeway's own command hooks in config.json (see [`leeway_core::hooks::CommandHooks`]).
-const LEEWAY_HOOK_KEYS: &[&str] = &["on_session_start", "pre_tool", "post_tool", "post_turn"];
+pub const LEEWAY_HOOK_KEYS: &[&str] = &["on_session_start", "pre_tool", "post_tool", "post_turn"];
 
 /// The event hooks in config.json's `hooks`, beside the older `pre_tool`/`post_turn` keys, which are left to
 /// [`leeway_core::hooks::CommandHooks`]. They get the same JSON and exit codes as a plugin's hooks, with no plugin

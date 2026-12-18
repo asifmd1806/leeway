@@ -34,7 +34,7 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 | `leeway-core` | `crates/leeway-core` | The `Agent` loop, `Session`, `Config`, the meter, the `bash` tool, command hooks, skill discovery, plugin folders, the project store, undo checkpoints, compaction, the memory folder (`memory`), the activity report (`activity`), review comments on diffs (`review`), every extension trait, the `Registry`, and `ScriptedProvider` for tests. No network code. |
 | `leeway-providers` | `crates/leeway-providers` | The built-in providers as one plugin (`BuiltinProviders`), the cloud and ChatGPT sign-ins, the HTTP client and streaming, proxies and in-memory keys. |
 | `leeway-mcp` | `crates/leeway-mcp` | The MCP client: starts or reaches servers, wraps their tools as Leeway tools, signs in to remote servers (`auth`), and serves code mode's `mcp` command (`code`). |
-| `leeway-market` | `crates/leeway-market` | Plugin marketplaces and plugins written for Claude Code, Codex, Cursor, OpenCode and the Agent Plugins format: reads their marketplaces and manifests, fetches plugins (git, https, `npm pack --ignore-scripts`), keeps what is installed under `~/.leeway`, runs their command hooks, and registers each installed plugin as a `Plugin`. |
+| `leeway-market` | `crates/leeway-market` | Plugin marketplaces and installed plugins: reads `marketplace.json` and `plugin.json`, fetches plugins (git, https, `npm pack --ignore-scripts`), keeps what is installed under `~/.leeway`, runs their command hooks, and registers each installed plugin as a `Plugin`. |
 | `leeway-host` | `crates/leeway-host` | Where things run: this computer or another one over SSH (`Host`, `Place`). Commands, file reads, writes and listings in a folder, and terminals in a PTY (feature `pty`). Used by the app's terminals; see [Hosts](hosts.md). |
 | `leeway-workbench` | `crates/leeway-workbench` | The `Workbench` trait every workbench implements, the views its panels fill (`view`), folder workbenches (`folder`) and the `Catalog` that installs, lists and loads workbenches. See [Workbenches](workbenches.md). |
 | `leeway-workbench-shared` | `crates/leeway-workbench-shared` | The backend of the Files view every session's side panel has (`files`). |
@@ -57,7 +57,7 @@ The front ends are thin: each builds a `Registry`, creates or opens a `Session`,
 crates/leeway-core        the agent loop, sessions, config, undo, plugin folders and every extension trait
 crates/leeway-providers   OpenAI, Anthropic, ChatGPT sign-in, Bedrock, Vertex AI and Azure OpenAI
 crates/leeway-mcp         the MCP client
-crates/leeway-market      plugin marketplaces, and Claude Code, Codex and OpenCode plugins
+crates/leeway-market      plugin marketplaces and installed plugins
 crates/leeway-host        where things run: this computer or another one over SSH
 crates/leeway-sandbox     the sandbox for the agent's commands (Seatbelt on macOS, bubblewrap on Linux)
 crates/leeway-secrets     where API keys and sign-ins are kept, encrypted

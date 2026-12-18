@@ -75,7 +75,7 @@ fn hooks_in_config_get_the_same_json() {
         group(
             Some("Bash"),
             &format!(
-                "cat >/dev/null; printenv CLAUDE_PLUGIN_ROOT >> '{0}' || echo none >> '{0}'",
+                "cat >/dev/null; printenv PLUGIN_ROOT >> '{0}' || echo none >> '{0}'",
                 env.display()
             ),
         ),

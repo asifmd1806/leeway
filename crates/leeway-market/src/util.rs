@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Parse JSON that may have `//` and `/* */` comments and trailing commas (OpenCode's `opencode.jsonc`).
+/// Parse JSON that may have `//` and `/* */` comments and trailing commas.
 pub fn parse_jsonc(text: &str) -> anyhow::Result<Value> {
     let mut out = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
@@ -187,7 +187,7 @@ pub struct Vars {
 }
 
 impl Vars {
-    /// The environment variables a plugin's programs get, under every name the three harnesses use.
+    /// The environment variables a plugin's programs get.
     pub fn env(&self) -> Vec<(String, String)> {
         let root = self.root.display().to_string();
         let data = self.data.display().to_string();
@@ -195,8 +195,6 @@ impl Vars {
             vec![]
         } else {
             vec![
-                ("CLAUDE_PLUGIN_ROOT".to_string(), root.clone()),
-                ("CLAUDE_PLUGIN_DATA".to_string(), data.clone()),
                 ("PLUGIN_ROOT".to_string(), root.clone()),
                 ("PLUGIN_DATA".to_string(), data),
                 ("LEEWAY_PLUGIN_DIR".to_string(), root),
@@ -208,20 +206,14 @@ impl Vars {
         v
     }
 
-    /// Fill in `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_ROOT}`, `${PLUGIN_DATA}`,
-    /// `${LEEWAY_PROJECT_DIR}`, `${VAR}` and `${VAR:-default}` from the environment, and OpenCode's `{env:VAR}`.
-    /// A variable that is not set is left as written, except that `${VAR:-default}` becomes the default.
+    /// Fill in `${PLUGIN_ROOT}`, `${PLUGIN_DATA}`, `${LEEWAY_PROJECT_DIR}`, `${VAR}` and `${VAR:-default}` from the
+    /// environment. A variable that is not set is left as written, except that `${VAR:-default}` becomes the default.
     pub fn expand(&self, s: &str) -> String {
         let mut out = String::with_capacity(s.len());
         let mut rest = s;
-        while let Some(i) = rest.find("${").or_else(|| rest.find("{env:")) {
-            // Take whichever form comes first.
-            let j = rest.find("${").unwrap_or(usize::MAX);
-            let k = rest.find("{env:").unwrap_or(usize::MAX);
-            let i = i.min(j).min(k);
+        while let Some(i) = rest.find("${") {
             out.push_str(&rest[..i]);
-            let opencode = k == i;
-            let start = i + if opencode { 5 } else { 2 };
+            let start = i + 2;
             let Some(end) = rest[start..].find('}') else {
                 out.push_str(&rest[i..]);
                 return out;
@@ -229,8 +221,8 @@ impl Vars {
             let inner = &rest[start..start + end];
             let whole = &rest[i..start + end + 1];
             let (name, default) = match inner.split_once(":-") {
-                Some((n, d)) if !opencode => (n, Some(d)),
-                _ => (inner, None),
+                Some((n, d)) => (n, Some(d)),
+                None => (inner, None),
             };
             match self.value(name) {
                 Some(v) => out.push_str(&v),
@@ -247,10 +239,10 @@ impl Vars {
 
     fn value(&self, name: &str) -> Option<String> {
         match name {
-            "CLAUDE_PLUGIN_ROOT" | "PLUGIN_ROOT" if !self.root.as_os_str().is_empty() => {
+            "PLUGIN_ROOT" if !self.root.as_os_str().is_empty() => {
                 Some(self.root.display().to_string())
             }
-            "CLAUDE_PLUGIN_DATA" | "PLUGIN_DATA" if !self.data.as_os_str().is_empty() => {
+            "PLUGIN_DATA" if !self.data.as_os_str().is_empty() => {
                 Some(self.data.display().to_string())
             }
             "LEEWAY_PROJECT_DIR" => self.project.as_ref().map(|p| p.display().to_string()),
@@ -300,8 +292,8 @@ mod tests {
     fn variables() {
         let v = Vars { root: "/p".into(), data: "/d".into(), project: Some("/w".into()) };
         std::env::set_var("LEEWAY_MARKET_TEST_VAR", "yes");
-        assert_eq!(v.expand("${CLAUDE_PLUGIN_ROOT}/s --data ${PLUGIN_DATA}"), "/p/s --data /d");
-        assert_eq!(v.expand("${LEEWAY_MARKET_TEST_VAR} {env:LEEWAY_MARKET_TEST_VAR}"), "yes yes");
+        assert_eq!(v.expand("${PLUGIN_ROOT}/s --data ${PLUGIN_DATA}"), "/p/s --data /d");
+        assert_eq!(v.expand("${LEEWAY_MARKET_TEST_VAR} {env:LEEWAY_MARKET_TEST_VAR}"), "yes {env:LEEWAY_MARKET_TEST_VAR}");
         assert_eq!(v.expand("${LEEWAY_MARKET_UNSET:-dflt} ${LEEWAY_MARKET_UNSET}"), "dflt ${LEEWAY_MARKET_UNSET}");
         assert_eq!(v.expand("${user_config.key}"), "${user_config.key}");
         assert_eq!(v.expand("${LEEWAY_PROJECT_DIR}"), "/w");

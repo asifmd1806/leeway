@@ -478,6 +478,68 @@ fn run_commands_for_host(config: &mut serde_json::Map<String, Value>, keys: &mut
     }
 }
 
+/// How often [`refresh_host_keys`] looks whether the providers' commands print something new.
+const REFRESH_EVERY: Duration = Duration::from_secs(60);
+/// How long it waits after a command failed before running it again, so a sign-in that wasn't approved doesn't ask
+/// every minute.
+const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(600);
+
+/// Keep connected hosts' copies of the keys that providers' commands print up to date, in the background: while a
+/// host is connected and a provider has a key or headers command, its output is read every minute (a command runs
+/// again only once its output is older than `key_command_ttl_s`), and when that gives a new key, every connected host
+/// is handed the settings again, so its chats, running ones included, go on with the new key.
+pub(super) fn refresh_host_keys(hosts: crate::remote::Hosts, keys: Arc<Mutex<crate::settings::KeyStore>>) {
+    std::thread::spawn(move || {
+        let mut last: Option<BTreeMap<String, String>> = None;
+        loop {
+            std::thread::sleep(REFRESH_EVERY);
+            let relays = hosts.relays();
+            if relays.is_empty() || !has_commands(&read_home_config().unwrap_or_default()) {
+                continue;
+            }
+            let Ok(saved) = keys.lock().map(|k| k.keys().clone()) else { continue };
+            let Ok(args) = settings_for_host(&saved) else { continue };
+            let printed = command_keys(&args);
+            // A command that failed is left in what the host is handed (see run_commands_for_host).
+            let failed = providers_have_commands(&args["config"]["providers"]);
+            // The first look only notes what the hosts were handed when their chats started or opened.
+            if last.is_some() && last.as_ref() != Some(&printed) {
+                for (key, relay) in relays {
+                    if let Err(e) = relay.call("use_settings", args.clone(), WAIT) {
+                        tracing::warn!(target: "hosts", "{key} didn't take the new keys: {e}");
+                    }
+                }
+            }
+            last = Some(printed);
+            if failed {
+                std::thread::sleep(RETRY_AFTER_FAILURE);
+            }
+        }
+    });
+}
+
+/// Whether config.json's `providers` give any provider a key or headers command.
+fn has_commands(config: &serde_json::Map<String, Value>) -> bool {
+    config.get("providers").is_some_and(providers_have_commands)
+}
+
+fn providers_have_commands(providers: &Value) -> bool {
+    providers.as_object().into_iter().flat_map(|m| m.values()).any(|e| {
+        ["api_key_command", "headers_command"].iter().any(|k| e[*k].as_str().is_some_and(|c| !c.trim().is_empty()))
+    })
+}
+
+/// The keys in what a host is handed that came from providers' commands.
+fn command_keys(args: &Value) -> BTreeMap<String, String> {
+    args["keys"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| k.contains("_COMMAND_"))
+        .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
+        .collect()
+}
+
 /// Install workbench `name`, one that ships with Leeway, on the host behind `relay` when it isn't installed there, so
 /// that the host's chats in a project that uses it have its tools and skills.
 pub(crate) fn ensure_workbench(relay: &Relay, name: &str) -> Res<()> {
@@ -656,4 +718,38 @@ pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
 /// A host's answer as the type this backend's own command returns.
 pub(super) fn typed<T: serde::de::DeserializeOwned>(r: Res<Value>) -> Res<T> {
     serde_json::from_value(r?).map_err(err)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_get_what_the_commands_print_and_not_the_commands() {
+        let mut config = json!({"providers": {
+            "work-gateway": {"type": "openai-chat", "api_key_command": "printf host-key-3f9a",
+                             "headers_command": "printf 'X-Team: search'", "headers": {"x-team": "old"}},
+            "broken": {"type": "openai-chat", "api_key_command": "exit 4"}
+        }})
+        .as_object()
+        .unwrap()
+        .clone();
+        let mut keys = BTreeMap::new();
+        run_commands_for_host(&mut config, &mut keys);
+        let gw = &config["providers"]["work-gateway"];
+        assert!(gw.get("api_key_command").is_none() && gw.get("headers_command").is_none());
+        assert_eq!(gw["api_key_env"], "LEEWAY_WORK_GATEWAY_COMMAND_KEY");
+        assert_eq!(gw["headers"], json!({"X-Team": "$LEEWAY_WORK_GATEWAY_COMMAND_HEADER_0"}));
+        // A command that failed stays, so the host runs it and shows why.
+        assert_eq!(config["providers"]["broken"]["api_key_command"], "exit 4");
+        assert!(providers_have_commands(&config["providers"]));
+        let args = json!({"keys": keys});
+        assert_eq!(
+            command_keys(&args),
+            BTreeMap::from([
+                ("LEEWAY_WORK_GATEWAY_COMMAND_HEADER_0".to_string(), "search".to_string()),
+                ("LEEWAY_WORK_GATEWAY_COMMAND_KEY".to_string(), "host-key-3f9a".to_string()),
+            ])
+        );
+    }
 }

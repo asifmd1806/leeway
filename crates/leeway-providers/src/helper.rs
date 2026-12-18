@@ -155,6 +155,7 @@ pub fn parse_headers(text: &str) -> Result<Vec<(String, String)>, String> {
 #[derive(Clone, Debug, Default)]
 pub struct Auth {
     pub key_env: String,
+    provider: String,
     key_command: Option<String>,
     headers: BTreeMap<String, String>,
     headers_command: Option<String>,
@@ -170,11 +171,26 @@ impl Auth {
     pub fn new(c: &Config, key_env: impl Into<String>) -> Auth {
         Auth {
             key_env: key_env.into(),
+            provider: c.provider.trim().to_string(),
             key_command: non_empty(&c.api_key_command),
             headers: c.headers.clone(),
             headers_command: non_empty(&c.headers_command),
             ttl: c.key_command_ttl_s.map(Duration::from_secs).unwrap_or(DEFAULT_TTL),
         }
+    }
+
+    /// " for NAME", naming the provider in an error, when it is known.
+    fn for_provider(&self) -> String {
+        if self.provider.is_empty() {
+            String::new()
+        } else {
+            format!(" for {}", self.provider)
+        }
+    }
+
+    /// Whether the key comes from a command.
+    pub fn key_from_command(&self) -> bool {
+        self.key_command.is_some()
     }
 
     /// Whether the key or the headers come from a command.
@@ -185,7 +201,7 @@ impl Auth {
     /// The API key: the key command's output, else the key saved or in the environment under `key_env`.
     pub fn key(&self) -> Result<Option<String>, ProviderError> {
         match &self.key_command {
-            Some(cmd) => output(cmd, self.ttl).map(Some).map_err(|e| ProviderError::Other(format!("couldn't get the API key: {e}"))),
+            Some(cmd) => output(cmd, self.ttl).map(Some).map_err(|e| ProviderError::Other(format!("couldn't get the API key{}: {e}", self.for_provider()))),
             None => Ok(http::api_key(&self.key_env)),
         }
     }
@@ -195,7 +211,7 @@ impl Auth {
     pub fn headers(&self) -> Result<Vec<(String, String)>, ProviderError> {
         let mut out = http::extra_headers(&self.headers);
         if let Some(cmd) = &self.headers_command {
-            let fail = |e: String| ProviderError::Other(format!("couldn't get the headers: {e}"));
+            let fail = |e: String| ProviderError::Other(format!("couldn't get the headers{}: {e}", self.for_provider()));
             let text = output(cmd, self.ttl).map_err(fail)?;
             for (k, v) in parse_headers(&text).map_err(|e| fail(format!("`{cmd}`: {e}")))? {
                 out.retain(|(h, _)| !h.eq_ignore_ascii_case(&k));
@@ -211,6 +227,15 @@ impl Auth {
             forget(cmd);
         }
     }
+}
+
+/// Whether `key` looks like a signed token (a JWT, such as a Microsoft Entra ID or other OAuth access token) rather
+/// than a plain API key.
+pub fn is_token(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('.').collect();
+    parts.len() == 3
+        && key.starts_with("eyJ")
+        && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'='))
 }
 
 /// Whether an error is the API turning the key or headers down.
@@ -264,6 +289,14 @@ mod tests {
         assert_eq!(auth.headers().unwrap(), vec![("x-team".to_string(), "from-command".to_string())]);
         c.api_key_command = Some("exit 1".into());
         let e = Auth::new(&c, "X").key().unwrap_err().to_string();
-        assert!(e.starts_with("couldn't get the API key: `exit 1` failed"), "{e}");
+        assert!(e.starts_with(&format!("couldn't get the API key for {}: `exit 1` failed", c.provider)), "{e}");
+    }
+
+    #[test]
+    fn tokens_are_told_from_keys() {
+        assert!(is_token("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln-_bmF0"));
+        assert!(!is_token("0123456789abcdef0123456789abcdef"));
+        assert!(!is_token("sk-proj-abc.def"));
+        assert!(!is_token("eyJ.."));
     }
 }

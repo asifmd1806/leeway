@@ -1,7 +1,8 @@
 //! Azure OpenAI (Azure AI Foundry), through its v1 API. The model is the name of a deployment.
 //!
 //! Sign-in is an API key (AZURE_OPENAI_API_KEY, sent as `api-key`) or, without one, a Microsoft Entra ID token from a
-//! service principal (AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET) or the Azure CLI (`az login`).
+//! service principal (AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET) or the Azure CLI (`az login`). A key
+//! command's output is sent as `api-key`, or as a bearer token when it is one.
 //!
 //! Settings: `"azure": {"endpoint": "https://NAME.openai.azure.com", "api": "responses"}` in config.json, or
 //! AZURE_OPENAI_ENDPOINT. `api` is `responses` (the default) or `chat`.
@@ -54,6 +55,8 @@ impl Azure {
     fn call<T>(&self, mut f: impl FnMut(&[(&str, String)]) -> Result<T, ProviderError>) -> Result<T, ProviderError> {
         let extra = self.auth.headers()?;
         match self.auth.key()? {
+            // A command that prints an Entra ID token, rather than an API key, gets it sent as one.
+            Some(k) if crate::helper::is_token(&k) => f(&http::with_extra(vec![("Authorization", format!("Bearer {k}"))], &extra)),
             Some(k) => f(&http::with_extra(vec![("api-key", k)], &extra)),
             None => self.tokens.with(cloud::azure_token, |t| f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra))),
         }

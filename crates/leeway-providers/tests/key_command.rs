@@ -138,3 +138,67 @@ fn the_model_list_fetches_the_key_again_too() {
     let paths: Vec<String> = log.lock().unwrap().drain(..).map(|(p, a, _)| format!("{p} {a}")).collect();
     assert_eq!(paths, ["/v1/models Bearer key-1", "/v1/models Bearer key-2"]);
 }
+
+/// A built-in provider's config with an entry of `providers` that changes it in place, and its own settings.
+fn builtin_config(provider: &str, model: &str, entry: serde_json::Value, extra: serde_json::Value) -> Config {
+    let mut top = json!({"providers": {provider: entry}});
+    top.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    let mut c = Config::layered(&[top]).unwrap();
+    c.provider = provider.into();
+    c.model = model.into();
+    c.request_max_retries = 0;
+    c.stream = false;
+    c
+}
+
+fn ask(cfg: &Config) -> Result<String, String> {
+    let p = registry(cfg).provider(cfg).map_err(|e| e.to_string())?;
+    let items = vec![Item::user_text("hi")];
+    let req = Request { system: "sys", items: &items, tools: &[], config: cfg, session_id: "s" };
+    match p.complete(&req) {
+        Ok(r) => match &r.items[..] {
+            [Item::Assistant { text }] => Ok(text.clone()),
+            other => Err(format!("{other:?}")),
+        },
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[test]
+fn vertex_takes_its_access_token_from_the_command() {
+    let (base, log) = serve("vertex-token");
+    let host = base.trim_end_matches("/v1").to_string();
+    let cfg = builtin_config(
+        "vertex",
+        "gemini-x",
+        json!({"api_base": host, "api_key_command": "printf vertex-token", "headers_command": "printf '{\"X-Team\": \"maps\"}'"}),
+        json!({"vertex": {"project": "demo", "region": "us-east5"}}),
+    );
+    assert_eq!(ask(&cfg).unwrap(), "hello");
+    let seen = log.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].0.ends_with("/v1/projects/demo/locations/us-east5/endpoints/openapi/chat/completions"), "{seen:?}");
+    assert_eq!((seen[0].1.as_str(), seen[0].2.as_str()), ("Bearer vertex-token", "maps"));
+}
+
+#[test]
+fn azure_sends_a_printed_entra_token_as_a_bearer_token() {
+    let token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl";
+    let (base, log) = serve(token);
+    let cfg = builtin_config(
+        "azure-openai",
+        "my-deployment",
+        json!({"api_key_command": format!("printf {token}")}),
+        json!({"azure": {"endpoint": base.trim_end_matches("/v1"), "api": "chat"}}),
+    );
+    assert_eq!(ask(&cfg).unwrap(), "hello");
+    assert_eq!(log.lock().unwrap()[0].1, format!("Bearer {token}"));
+}
+
+#[test]
+fn an_error_names_the_provider_and_what_the_command_printed() {
+    let (base, _log) = serve("key-1");
+    let cfg = registry_config(&base, json!({"api_key_command": "echo 'token expired, run the login again' >&2; exit 3"}));
+    let e = ask(&cfg).unwrap_err();
+    assert!(e.contains("couldn't get the API key for gateway") && e.contains("token expired, run the login again"), "{e}");
+}

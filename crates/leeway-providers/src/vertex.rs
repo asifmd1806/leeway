@@ -1,5 +1,5 @@
 //! Google Cloud Vertex AI, signed in with Google credentials (`gcloud auth application-default login`, a service
-//! account key, or the metadata server on Google Cloud). No API key.
+//! account key, or the metadata server on Google Cloud), or with the access token a key command prints.
 //!
 //! Claude models (`claude-…`) go through Vertex's Anthropic endpoint, which takes the Messages API body. Other models,
 //! such as Gemini, go through Vertex's OpenAI-compatible Chat Completions endpoint.
@@ -21,6 +21,7 @@ pub struct Vertex {
     /// `https://HOST/v1/projects/P/locations/R`, or an error to report when a call is made.
     location: Result<String, String>,
     tokens: TokenCache,
+    auth: crate::helper::Auth,
 }
 
 /// The Vertex AI host for a region.
@@ -68,7 +69,7 @@ impl Vertex {
                          or run `gcloud config set project …`"
                 .into()),
         };
-        Vertex { location, tokens: TokenCache::default() }
+        Vertex { location, tokens: TokenCache::default(), auth: crate::helper::Auth::new(c, "") }
     }
 
     fn location(&self) -> Result<&str, ProviderError> {
@@ -83,6 +84,15 @@ impl Vertex {
     fn chat_url(&self) -> Result<String, ProviderError> {
         Ok(format!("{}/endpoints/openapi/chat/completions", self.location()?))
     }
+
+    /// Call with the access token the key command prints, else with Google credentials, and the extra headers.
+    fn call<T>(&self, mut f: impl FnMut(&[(&str, String)]) -> Result<T, ProviderError>) -> Result<T, ProviderError> {
+        let extra = self.auth.headers()?;
+        match self.auth.key()?.filter(|_| self.auth.key_from_command()) {
+            Some(t) => f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra)),
+            None => self.tokens.with(cloud::google_token, |t| f(&http::with_extra(vec![("Authorization", format!("Bearer {t}"))], &extra))),
+        }
+    }
 }
 
 impl Provider for Vertex {
@@ -94,11 +104,11 @@ impl Provider for Vertex {
         let timeout = req.config.request_timeout_s;
         if is_claude(&req.config.model) {
             let (url, body) = (self.claude_url(&req.config.model, false)?, claude_body(req));
-            let v = self.tokens.with(cloud::google_token, |t| http::post_json(&url, &[("Authorization", format!("Bearer {t}"))], &body, timeout))?;
+            let v = self.call(|h| http::post_json(&url, h, &body, timeout))?;
             anthropic::parse_response(&v)
         } else {
             let (url, body) = (self.chat_url()?, chat_body(req));
-            let v = self.tokens.with(cloud::google_token, |t| http::post_json(&url, &[("Authorization", format!("Bearer {t}"))], &body, timeout))?;
+            let v = self.call(|h| http::post_json(&url, h, &body, timeout))?;
             chat::parse_response(&v)
         }
     }
@@ -109,15 +119,13 @@ impl Provider for Vertex {
             let url = self.claude_url(&req.config.model, true)?;
             let mut body = claude_body(req);
             body["stream"] = json!(true);
-            self.tokens.with(cloud::google_token, |t| {
-                anthropic::read_stream(&url, &[("Authorization", format!("Bearer {t}"))], &body, timeout, sink)
-            })
+            self.call(|h| anthropic::read_stream(&url, h, &body, timeout, sink))
         } else {
             let url = self.chat_url()?;
             let mut body = chat_body(req);
             body["stream"] = json!(true);
             body["stream_options"] = json!({"include_usage": true});
-            self.tokens.with(cloud::google_token, |t| chat::read_stream(&url, &[("Authorization", format!("Bearer {t}"))], &body, timeout, sink))
+            self.call(|h| chat::read_stream(&url, h, &body, timeout, sink))
         }
     }
 }

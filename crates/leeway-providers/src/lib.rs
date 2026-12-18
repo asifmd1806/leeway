@@ -307,6 +307,25 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
     out
 }
 
+/// How provider `name` is reached, as its calls reach it: `config` with the provider's own address, key variable,
+/// headers and key and headers commands filled in, and the API it speaks (a built-in provider name such as
+/// `openai-chat` or `azure-openai`). An Azure OpenAI address is its v1 API's. None for a provider there isn't.
+pub fn reach(config: &Config, name: &str) -> Option<(Config, String)> {
+    let (_, f) = all(config).into_iter().find(|(n, _)| n == name)?;
+    let mut c = config.clone();
+    c.provider = name.to_string();
+    c.api_base = None;
+    c.api_key_env = None;
+    c.models_url = None;
+    c.headers = Default::default();
+    let mut c = f.config(&c);
+    if f.meta.kind == "azure-openai" {
+        let endpoint = c.api_base.clone().or_else(|| cloud::setting(&c, "azure", "endpoint", &["AZURE_OPENAI_ENDPOINT"]));
+        c.api_base = endpoint.map(|e| azure::v1_base(&e));
+    }
+    Some((c, f.meta.kind.clone()))
+}
+
 fn commands_of(e: &catalog::ProviderEntry) -> Commands {
     Commands { key: e.api_key_command.clone(), headers: e.headers_command.clone(), ttl_s: e.key_command_ttl_s }
 }
@@ -397,5 +416,25 @@ mod tests {
         assert!(!vertex.lists_models && !vertex.featured.is_empty());
         let e = r.provider_factory("vertex").unwrap().list_models(&Config::default()).unwrap_err();
         assert!(e.contains("doesn't list"));
+    }
+
+    #[test]
+    fn a_providers_own_settings_are_found() {
+        let config = Config::layered(&[json!({"providers": {
+            "corp": {"type": "openai-responses", "api_base": "https://llm.corp.example/openai/v1", "api_key_command": "corp-token",
+                     "headers": {"OpenAI-Project": "proj-1"}},
+            "az": {"type": "azure-openai", "api_base": "https://res.openai.azure.com"}
+        }})])
+        .unwrap();
+        let (c, kind) = reach(&config, "corp").unwrap();
+        assert_eq!(kind, "openai-responses");
+        assert_eq!(c.api_base.as_deref(), Some("https://llm.corp.example/openai/v1"));
+        assert_eq!(c.api_key_command.as_deref(), Some("corp-token"));
+        assert_eq!(c.headers.get("OpenAI-Project").map(String::as_str), Some("proj-1"));
+        let (c, kind) = reach(&config, "az").unwrap();
+        assert_eq!((kind.as_str(), c.api_base.as_deref()), ("azure-openai", Some("https://res.openai.azure.com/openai/v1")));
+        let (c, _) = reach(&config, "gemini").unwrap();
+        assert_eq!(c.api_key_env.as_deref(), Some("GEMINI_API_KEY"));
+        assert!(reach(&config, "nowhere").is_none());
     }
 }

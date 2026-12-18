@@ -316,8 +316,9 @@ pub enum VoiceCmd {
     Typed { text: String, show: bool },
     /// What the model said back.
     Said(String),
-    /// Run a tool the model called: its result goes back on `reply`.
-    Tool { call_id: String, name: String, arguments: String, reply: Sender<String> },
+    /// Run a tool the model called: its result goes back on `reply`. Tasks and subagents it starts run on `text`, the
+    /// model the session used before voice mode, since the speech model only talks.
+    Tool { call_id: String, name: String, arguments: String, text: Switch, reply: Sender<String> },
     /// Voice mode ends: the session goes back to model `back`, the one it used before.
     End { back: Option<Switch> },
 }
@@ -742,9 +743,12 @@ fn voice(agent: Option<&mut Agent>, shared: &Shared, cmd: VoiceCmd) {
                 emit(UiEvent::Error { message: format!("{e:#}") });
             }
         }
-        VoiceCmd::Tool { call_id, name, arguments, reply } => {
+        VoiceCmd::Tool { call_id, name, arguments, text, reply } => {
             shared.busy.store(true, Ordering::SeqCst);
+            let speech = a.config.clone();
+            a.config = switched(&speech, &text);
             let output = a.run_voice_tool(&call_id, &name, &arguments);
+            a.config = speech;
             shared.busy.store(false, Ordering::SeqCst);
             let _ = reply.send(output);
         }

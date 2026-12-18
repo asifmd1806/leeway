@@ -10,6 +10,10 @@
 //! results go back with [`Live::tool_result`]. [`Live::status`] says how it is going, for the voice panel.
 //!
 //! The connection goes through `proxy` when one is given (an `http://` address, as the providers use).
+//!
+//! When the connection drops, or the provider ends the session because it ran its longest, a new one carries the
+//! conversation on: it gets what was said so far, and the microphone stays open. It tries a few times before giving
+//! up. When the provider refuses the key or the model, the conversation ends with an error that says which.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -23,7 +27,7 @@ use serde_json::Value;
 use tungstenite::{Message, WebSocket};
 
 use crate::audio::{self, Ear, Fault, Mic, Speaker};
-use crate::proto::{self, Got, Setup};
+use crate::proto::{self, Endpoint, Got, Refused, Setup};
 use crate::Kind;
 
 /// What the conversation hands back.
@@ -54,6 +58,8 @@ pub struct Status {
     pub speaking: bool,
     pub ended: bool,
     pub error: Option<String>,
+    /// What the provider turned down, when it refused the conversation.
+    pub refused: Option<Refused>,
 }
 
 enum Do {
@@ -76,18 +82,32 @@ const POLL: Duration = Duration::from_millis(10);
 /// How long a reply waits for the person's words to be written down, so the record keeps the conversation's order.
 const WORDS_WAIT: Duration = Duration::from_secs(4);
 
-/// Start a conversation: `key` is the provider's API key.
-pub fn start(setup: Setup, key: String, proxy: Option<String>, events: Sender<Event>) -> Live {
+/// How many times in a row a dropped connection is tried again.
+const TRIES: u32 = 3;
+/// A connection that stayed up this long counts as working: the tries start over when it drops.
+const STEADY: Duration = Duration::from_secs(30);
+
+/// Where each connection goes, asked again for every one (a key from a command may have changed).
+pub type Connect = Box<dyn FnMut() -> Result<Endpoint, String> + Send>;
+
+/// Start a conversation: `connect` says where to connect, with the provider's key and headers.
+pub fn start(setup: Setup, connect: Connect, proxy: Option<String>, events: Sender<Event>) -> Live {
     let status = Arc::new(Mutex::new(Status { connecting: true, ..Status::default() }));
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel();
     let (st, halt) = (status.clone(), stop.clone());
     std::thread::spawn(move || {
+        let mut setup = setup;
+        let mut connect = connect;
         let mut talk = Talk::new(setup.kind, st.clone(), events);
-        let end = talk.run(&setup, &key, proxy.as_deref(), &rx, &halt);
+        let end = talk.run(&mut setup, &mut connect, proxy.as_deref(), &rx, &halt);
         audio::hush();
         talk.flush();
-        let error = end.err();
+        let (error, refused) = match end {
+            Ok(()) => (None, None),
+            Err(Fail::Dropped(e)) => (Some(e), None),
+            Err(Fail::Over(e, r)) => (Some(e), r),
+        };
         {
             let mut s = st.lock().unwrap_or_else(|p| p.into_inner());
             s.ended = true;
@@ -95,6 +115,7 @@ pub fn start(setup: Setup, key: String, proxy: Option<String>, events: Sender<Ev
             s.speaking = false;
             s.level = 0.0;
             s.error = error.clone();
+            s.refused = refused;
         }
         let _ = talk.events.send(Event::Ended(error));
     });
@@ -141,9 +162,35 @@ impl Drop for Live {
 
 type Socket = WebSocket<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>;
 
+/// Why a connection stopped.
+#[derive(Debug, PartialEq)]
+enum Fail {
+    /// It dropped: a new one can carry the conversation on.
+    Dropped(String),
+    /// The conversation can't go on, and what the provider turned down if it refused it.
+    Over(String, Option<Refused>),
+}
+
+impl Fail {
+    fn over(e: impl Into<String>) -> Fail {
+        Fail::Over(e.into(), None)
+    }
+}
+
+/// The microphone, open for the whole conversation.
+struct Hearing {
+    mic: Mic,
+    ear: Ear,
+    rx: Receiver<Vec<f32>>,
+    up: Vec<f32>,
+}
+
 /// The conversation's thread.
 struct Talk {
     kind: Kind,
+    /// The provider's name and the model, for errors.
+    provider: String,
+    model: String,
     status: Arc<Mutex<Status>>,
     events: Sender<Event>,
     /// The person's words in the turn so far, and the reply's.
@@ -158,13 +205,22 @@ struct Talk {
     /// Tools called and not answered yet, and whether the response that called them is over (OpenAI).
     tools_out: usize,
     answer_after_tools: bool,
+    /// The tools this connection's model called: results for an earlier connection's have nowhere to go.
+    calls: Vec<String>,
     speaker: Option<Speaker>,
+    /// What was said in this conversation, for a new connection to carry on from: the words, and whether the
+    /// person said them.
+    said_so_far: Vec<(bool, String)>,
+    /// The provider is ending the session: a new one takes over once the reply is done.
+    moving: bool,
 }
 
 impl Talk {
     fn new(kind: Kind, status: Arc<Mutex<Status>>, events: Sender<Event>) -> Talk {
         Talk {
             kind,
+            provider: String::new(),
+            model: String::new(),
             status,
             events,
             heard: String::new(),
@@ -175,7 +231,10 @@ impl Talk {
             item_samples: 0,
             tools_out: 0,
             answer_after_tools: false,
+            calls: vec![],
             speaker: None,
+            said_so_far: vec![],
+            moving: false,
         }
     }
 
@@ -183,91 +242,174 @@ impl Talk {
         f(&mut self.status.lock().unwrap_or_else(|p| p.into_inner()));
     }
 
-    fn run(&mut self, setup: &Setup, key: &str, proxy: Option<&str>, rx: &Receiver<Do>, stop: &AtomicBool) -> Result<(), String> {
-        let mut ws = connect(&proto::url(self.kind, &setup.model, key), &proto::headers(self.kind, key), proxy)?;
+    /// Talk until `stop`, connecting again when a connection drops.
+    fn run(&mut self, setup: &mut Setup, connect: &mut Connect, proxy: Option<&str>, rx: &Receiver<Do>, stop: &AtomicBool) -> Result<(), Fail> {
+        self.provider = setup.provider.clone();
+        self.model = setup.model.clone();
+        let history = setup.history.clone();
+        let mut hearing: Option<Hearing> = None;
+        let mut tries = 0;
+        loop {
+            setup.history = history.iter().chain(&self.said_so_far).cloned().collect();
+            let at = connect().map_err(Fail::over)?;
+            let begun = Instant::now();
+            let end = match self.open(setup, &at, proxy, stop)? {
+                Some(mut ws) => {
+                    let end = self.talk(&mut ws, &mut hearing, rx, stop);
+                    let _ = ws.close(None);
+                    let _ = ws.flush();
+                    end
+                }
+                None => return Ok(()),
+            };
+            let why = match end {
+                Err(Fail::Dropped(why)) if hearing.is_some() => why,
+                end => return end,
+            };
+            if begun.elapsed() > STEADY {
+                tries = 0;
+            }
+            tries += 1;
+            if tries > TRIES {
+                return Err(Fail::over(format!("{why}. Connecting again didn't work.")));
+            }
+            self.connection_dropped();
+            // A moment before trying again, longer each time.
+            let wait = Instant::now();
+            while wait.elapsed() < Duration::from_millis(500 * (1 << (tries - 1))) {
+                if stop.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                std::thread::sleep(POLL);
+            }
+        }
+    }
+
+    /// Connect and send the settings; `None` when the conversation was stopped meanwhile.
+    fn open(&mut self, setup: &Setup, at: &Endpoint, proxy: Option<&str>, stop: &AtomicBool) -> Result<Option<Socket>, Fail> {
+        let mut ws = connect(&at.url, &at.headers, proxy, &setup.provider, &setup.model)?;
         send(&mut ws, &proto::start(setup))?;
         // The model takes the settings.
         let begun = Instant::now();
-        'ready: loop {
+        loop {
             if stop.load(Ordering::SeqCst) {
-                return Ok(());
+                return Ok(None);
             }
             if begun.elapsed() > CONNECT {
-                return Err("The model didn't answer".into());
+                return Err(Fail::Dropped(format!("{} didn't answer", setup.provider)));
             }
-            for msg in receive(&mut ws)? {
+            for msg in receive(&mut ws, &setup.provider, &setup.model)? {
                 for got in proto::read(self.kind, &msg) {
                     match got {
-                        Got::Ready => break 'ready,
-                        Got::Error(e) => return Err(e),
+                        Got::Ready => {
+                            ws.get_ref().sock.set_read_timeout(Some(POLL)).map_err(|e| Fail::Dropped(e.to_string()))?;
+                            return Ok(Some(ws));
+                        }
+                        Got::Error(e) => return Err(refusal(&setup.provider, &setup.model, None, &e)),
                         _ => {}
                     }
                 }
             }
         }
-        ws.get_ref().sock.set_read_timeout(Some(POLL)).map_err(|e| e.to_string())?;
+    }
 
-        let (mic_tx, mic_rx) = channel();
-        let mut mic = Mic::open(mic_tx)?;
+    /// The conversation over one connection.
+    fn talk(&mut self, ws: &mut Socket, hearing: &mut Option<Hearing>, rx: &Receiver<Do>, stop: &AtomicBool) -> Result<(), Fail> {
         let in_rate = proto::in_rate(self.kind);
-        let mut ear = Ear::new(&mic, in_rate);
+        let h = match hearing {
+            Some(h) => {
+                // What the microphone heard while connecting again is too old to send.
+                while h.rx.try_recv().is_ok() {}
+                h.up.clear();
+                h
+            }
+            None => {
+                let (tx, rx) = channel();
+                let mic = Mic::open(tx).map_err(Fail::over)?;
+                let ear = Ear::new(&mic, in_rate);
+                hearing.insert(Hearing { mic, ear, rx, up: Vec::with_capacity(in_rate as usize / 5) })
+            }
+        };
         let piece = in_rate as usize / 10;
-        let mut up: Vec<f32> = Vec::with_capacity(piece * 2);
         self.set(|s| s.connecting = false);
 
         while !stop.load(Ordering::SeqCst) {
             // What the microphone heard.
-            while let Ok(chunk) = mic_rx.try_recv() {
-                let heard = ear.hear(&chunk);
+            while let Ok(chunk) = h.rx.try_recv() {
+                let heard = h.ear.hear(&chunk);
                 let level = audio::loudness(&heard);
                 self.set(|s| s.level = level);
-                up.extend(heard);
+                h.up.extend(heard);
             }
-            match mic.fault() {
+            match h.mic.fault() {
                 Some((Fault::Lost, _)) => {
-                    mic.reopen(&mic_rx).map_err(|e| format!("The microphone stopped: {e}"))?;
-                    ear.reopened(&mic);
+                    h.mic.reopen(&h.rx).map_err(|e| Fail::over(format!("The microphone stopped: {e}")))?;
+                    h.ear.reopened(&h.mic);
                 }
-                Some((_, why)) => return Err(format!("The microphone stopped: {why}")),
+                Some((_, why)) => return Err(Fail::over(format!("The microphone stopped: {why}"))),
                 None => {}
             }
-            if up.len() >= piece {
-                send(&mut ws, &proto::audio(self.kind, &audio::to_pcm(&up)))?;
-                up.clear();
+            if h.up.len() >= piece {
+                send(ws, &proto::audio(self.kind, &audio::to_pcm(&h.up)))?;
+                h.up.clear();
             }
             // What the app sends.
             while let Ok(cmd) = rx.try_recv() {
                 match cmd {
                     Do::ToolResult { call_id, name, output } => {
-                        send(&mut ws, &proto::tool_result(self.kind, &call_id, &name, &output))?;
+                        // A tool called on a connection that dropped: the new one never asked for it.
+                        let Some(at) = self.calls.iter().position(|c| *c == call_id) else { continue };
+                        self.calls.remove(at);
+                        send(ws, &proto::tool_result(self.kind, &call_id, &name, &output))?;
                         self.tools_out = self.tools_out.saturating_sub(1);
-                        self.answer_if_ready(&mut ws)?;
+                        self.answer_if_ready(ws)?;
                     }
                     Do::Typed(text) => {
-                        self.interrupt(&mut ws)?;
+                        self.interrupt(ws)?;
                         for m in proto::typed(self.kind, &text) {
-                            send(&mut ws, &m)?;
+                            send(ws, &m)?;
                         }
                     }
-                    Do::Hush => self.interrupt(&mut ws)?,
+                    Do::Hush => self.interrupt(ws)?,
                 }
             }
             // What the model sends.
-            for msg in receive(&mut ws)? {
+            let (provider, model) = (self.provider.clone(), self.model.clone());
+            for msg in receive(ws, &provider, &model)? {
                 for got in proto::read(self.kind, &msg) {
-                    self.got(&mut ws, got)?;
+                    self.got(ws, got)?;
                 }
             }
             if self.waiting_words.is_some_and(|t| t.elapsed() > WORDS_WAIT) {
                 self.release();
             }
+            // The provider is ending the session: a new one takes over between replies.
+            if self.moving && !audio::playing() && self.tools_out == 0 && self.said.is_empty() {
+                return Err(Fail::Dropped(format!("{provider} ended the session")));
+            }
         }
-        let _ = ws.close(None);
-        let _ = ws.flush();
         Ok(())
     }
 
-    fn got(&mut self, ws: &mut Socket, got: Got) -> Result<(), String> {
+    /// A connection dropped: what was said on it is kept, and the next starts fresh.
+    fn connection_dropped(&mut self) {
+        audio::hush();
+        self.flush();
+        self.item.clear();
+        self.item_samples = 0;
+        self.tools_out = 0;
+        self.answer_after_tools = false;
+        self.calls.clear();
+        self.moving = false;
+        self.set(|s| {
+            s.connecting = true;
+            s.hearing.clear();
+            s.saying.clear();
+            s.level = 0.0;
+        });
+    }
+
+    fn got(&mut self, ws: &mut Socket, got: Got) -> Result<(), Fail> {
         match got {
             Got::Ready => {}
             Got::Audio { item, pcm } => {
@@ -279,7 +421,7 @@ impl Talk {
                     self.item_samples = 0;
                 }
                 self.item_samples += pcm.len();
-                let speaker = Speaker::ready(&mut self.speaker)?;
+                let speaker = Speaker::ready(&mut self.speaker).map_err(Fail::over)?;
                 speaker.play(&audio::from_pcm(&pcm), proto::OUT_RATE);
             }
             Got::Started => self.interrupt(ws)?,
@@ -325,6 +467,7 @@ impl Talk {
                     self.words_done();
                 }
                 self.tools_out += 1;
+                self.calls.push(call_id.clone());
                 self.emit(Event::Tool { call_id, name, arguments });
             }
             Got::Done { tools } => {
@@ -334,14 +477,14 @@ impl Talk {
                 }
             }
             Got::TurnDone => self.words_done(),
-            Got::Error(e) => return Err(e),
-            Got::Ending => {}
+            Got::Error(e) => return Err(refusal(&self.provider, &self.model, None, &e)),
+            Got::Ending => self.moving = true,
         }
         Ok(())
     }
 
     /// The person talked over the reply: it stops, and the model hears how much of it was played.
-    fn interrupt(&mut self, ws: &mut Socket) -> Result<(), String> {
+    fn interrupt(&mut self, ws: &mut Socket) -> Result<(), Fail> {
         if !audio::playing() {
             return Ok(());
         }
@@ -356,7 +499,7 @@ impl Talk {
     }
 
     /// Every tool the model called is answered, and its response is over: it goes on (OpenAI).
-    fn answer_if_ready(&mut self, ws: &mut Socket) -> Result<(), String> {
+    fn answer_if_ready(&mut self, ws: &mut Socket) -> Result<(), Fail> {
         if self.answer_after_tools && self.tools_out == 0 {
             self.answer_after_tools = false;
             if let Some(m) = proto::respond(self.kind) {
@@ -381,8 +524,13 @@ impl Talk {
                 return;
             }
         }
-        if matches!(e, Event::Heard(_)) {
-            self.set(|s| s.hearing.clear());
+        match &e {
+            Event::Heard(t) => {
+                self.said_so_far.push((true, t.clone()));
+                self.set(|s| s.hearing.clear());
+            }
+            Event::Said(t) => self.said_so_far.push((false, t.clone())),
+            _ => {}
         }
         let _ = self.events.send(e);
     }
@@ -419,27 +567,39 @@ impl Talk {
 
 // ---- The connection --------------------------------------------------------------------------------------------
 
-fn send(ws: &mut Socket, v: &Value) -> Result<(), String> {
-    ws.send(Message::text(v.to_string())).map_err(|e| format!("The connection to the model broke: {e}"))
+fn send(ws: &mut Socket, v: &Value) -> Result<(), Fail> {
+    ws.send(Message::text(v.to_string())).map_err(|e| Fail::Dropped(format!("The connection to the model broke: {e}")))
+}
+
+/// The provider refused the conversation: why, in words that say what it turned down.
+fn refusal(provider: &str, model: &str, status: Option<u16>, said: &str) -> Fail {
+    let (refused, text) = proto::explain(provider, model, status, said);
+    Fail::Over(text, Some(refused))
 }
 
 /// The messages the model sent since the last call, waiting at most one short read for them.
-fn receive(ws: &mut Socket) -> Result<Vec<Value>, String> {
+fn receive(ws: &mut Socket, provider: &str, model: &str) -> Result<Vec<Value>, Fail> {
+    use tungstenite::protocol::frame::coding::CloseCode;
     let mut out = vec![];
     loop {
         match ws.read() {
             Ok(Message::Text(t)) => out.extend(serde_json::from_str::<Value>(t.as_str()).ok()),
             Ok(Message::Binary(b)) => out.extend(serde_json::from_slice::<Value>(&b).ok()),
             Ok(Message::Close(frame)) => {
-                let why = frame.map(|f| f.reason.to_string()).filter(|r| !r.trim().is_empty());
-                return Err(why.unwrap_or_else(|| "The model ended the conversation".into()));
+                return Err(match frame {
+                    // Closed with a reason (Gemini says why it refused the settings this way).
+                    Some(f) if !matches!(f.code, CloseCode::Normal | CloseCode::Away) && !f.reason.trim().is_empty() => {
+                        refusal(provider, model, None, &f.reason)
+                    }
+                    _ => Fail::Dropped(format!("{provider} closed the connection")),
+                });
             }
             Ok(_) => {}
             Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Ok(out),
             Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
-                return Err("The model ended the conversation".into())
+                return Err(Fail::Dropped(format!("{provider} closed the connection")))
             }
-            Err(e) => return Err(format!("The connection to the model broke: {e}")),
+            Err(e) => return Err(Fail::Dropped(format!("The connection to the model broke: {e}"))),
         }
         // The microphone's sound goes up between them.
         if out.len() >= 32 {
@@ -449,41 +609,46 @@ fn receive(ws: &mut Socket) -> Result<Vec<Value>, String> {
 }
 
 /// Open `url` (wss) with `headers`, through `proxy` when one is given.
-fn connect(url: &str, headers: &[(String, String)], proxy: Option<&str>) -> Result<Socket, String> {
+/// Refusals say what was turned down; a connection that couldn't be made can be tried again.
+fn connect(url: &str, headers: &[(String, String)], proxy: Option<&str>, provider: &str, model: &str) -> Result<Socket, Fail> {
     use tungstenite::client::IntoClientRequest;
     use tungstenite::http::{HeaderName, HeaderValue};
 
-    let rest = url.strip_prefix("wss://").ok_or("Only secure connections are used")?;
+    let rest = url.strip_prefix("wss://").ok_or_else(|| Fail::over("Only secure connections are used"))?;
     let authority = rest.split(['/', '?']).next().unwrap_or_default();
     let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) => (h.to_string(), p.parse::<u16>().map_err(|_| "Bad port")?),
+        Some((h, p)) => (h.to_string(), p.parse::<u16>().map_err(|_| Fail::over(format!("Bad port in {authority}")))?),
         None => (authority.to_string(), 443),
     };
-    let tcp = open(&host, port, proxy)?;
-    tcp.set_read_timeout(Some(CONNECT)).map_err(|e| e.to_string())?;
-    tcp.set_write_timeout(Some(CONNECT)).map_err(|e| e.to_string())?;
+    let tcp = open(&host, port, proxy).map_err(Fail::Dropped)?;
+    tcp.set_read_timeout(Some(CONNECT)).map_err(|e| Fail::Dropped(e.to_string()))?;
+    tcp.set_write_timeout(Some(CONNECT)).map_err(|e| Fail::Dropped(e.to_string()))?;
     let _ = tcp.set_nodelay(true);
 
-    let name = rustls::pki_types::ServerName::try_from(host.clone()).map_err(|e| format!("Bad host name: {e}"))?;
-    let conn = rustls::ClientConnection::new(tls(), name).map_err(|e| format!("Couldn't start a secure connection: {e}"))?;
+    let name = rustls::pki_types::ServerName::try_from(host.clone()).map_err(|e| Fail::over(format!("Bad host name: {e}")))?;
+    let conn = rustls::ClientConnection::new(tls(), name).map_err(|e| Fail::over(format!("Couldn't start a secure connection: {e}")))?;
     let stream = rustls::StreamOwned::new(conn, tcp);
 
-    let mut req = url.into_client_request().map_err(|e| format!("Bad address: {e}"))?;
+    let mut req = url.into_client_request().map_err(|e| Fail::over(format!("Bad address: {e}")))?;
     for (k, v) in headers {
-        let k = HeaderName::try_from(k.as_str()).map_err(|e| e.to_string())?;
-        let v = HeaderValue::try_from(v.as_str()).map_err(|e| e.to_string())?;
-        req.headers_mut().insert(k, v);
+        let bad = |e: String| Fail::over(format!("The provider's header {k} can't be sent: {e}"));
+        let name = HeaderName::try_from(k.as_str()).map_err(|e| bad(e.to_string()))?;
+        let value = HeaderValue::try_from(v.as_str()).map_err(|e| bad(e.to_string()))?;
+        req.headers_mut().insert(name, value);
     }
     let (ws, _) = tungstenite::client::client(req, stream).map_err(|e| match e {
         tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) => {
             let body = r.body().as_ref().map(|b| String::from_utf8_lossy(b).to_string()).unwrap_or_default();
             let why = serde_json::from_str::<Value>(&body)
                 .ok()
-                .and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(str::to_string))
-                .unwrap_or_default();
-            format!("The model refused the connection ({}){}", r.status(), if why.is_empty() { String::new() } else { format!(": {why}") })
+                .and_then(|v| {
+                    let e = v.get("error")?;
+                    e.get("message").or(Some(e)).and_then(Value::as_str).map(str::to_string)
+                })
+                .unwrap_or_else(|| body.chars().take(300).collect());
+            refusal(provider, model, Some(r.status().as_u16()), &why)
         }
-        e => format!("Couldn't connect to the model: {e}"),
+        e => Fail::Dropped(format!("Couldn't connect to {provider}: {e}")),
     })?;
     Ok(ws)
 }
@@ -598,5 +763,32 @@ mod tests {
         t.emit_now(Event::Heard("  ".into()));
         t.flush();
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_new_connection_carries_the_conversation_on() {
+        let (mut t, rx) = talk(Kind::OpenAi);
+        t.emit_now(Event::Heard("Book a table for Friday".into()));
+        t.said.push_str("For how many");
+        t.tools_out = 1;
+        t.calls.push("c1".into());
+        t.moving = true;
+        t.connection_dropped();
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![
+            Event::Heard("Book a table for Friday".into()),
+            Event::Said("For how many".into())
+        ]);
+        assert_eq!(t.said_so_far, vec![(true, "Book a table for Friday".to_string()), (false, "For how many".to_string())]);
+        assert!(t.calls.is_empty() && t.tools_out == 0 && !t.moving);
+        assert!(t.status.lock().unwrap().connecting);
+    }
+
+    #[test]
+    fn a_closed_connection_says_why() {
+        assert_eq!(Fail::over("x"), Fail::Over("x".into(), None));
+        match refusal("Gemini", "m", None, "API key not valid. Please pass a valid API key.") {
+            Fail::Over(text, Some(Refused::Key)) => assert!(text.starts_with("Gemini turned down the API key")),
+            f => panic!("{f:?}"),
+        }
     }
 }

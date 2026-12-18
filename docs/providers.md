@@ -211,6 +211,9 @@ inside a value, is read from the key saved in the app under NAME, else the envir
 variable is unset is left out. A header of the same name as one Leeway sends (such as `Authorization`) replaces it.
 A top-level `headers` in `config.json` applies to the session's own provider instead.
 
+Voice mode talks to a provider's speech-to-speech models with the same address, key and headers; see
+[Speech-to-speech models from your providers](bots.md#speech-to-speech-models-from-your-providers).
+
 ### Keys from a command
 
 When a provider's key is a short-lived token that a command gives you (a login tool, a script, a secrets manager),

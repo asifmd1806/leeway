@@ -801,9 +801,16 @@ impl Agent {
     // In voice mode a speech-to-speech model hears the person and answers out loud itself, over its own live
     // connection. The session keeps the record: what was heard, what was said, and the tools it ran, as in any chat.
 
-    /// The instructions a speech-to-speech model gets: the session's own, then how to speak.
+    /// The instructions a speech-to-speech model gets: the session's own, the context a session starts with (its
+    /// environment, instructions files, memory and skills, read now), then how to speak. The context is cut to keep
+    /// room in the model's smaller window for the conversation.
     pub fn voice_instructions(&self) -> String {
-        format!("{}\n\n{}", self.prompt, crate::spoken::voice_note())
+        const MOST: usize = 24_000;
+        let mut context = self.context_block();
+        if context.chars().count() > MOST {
+            context = context.chars().take(MOST).collect::<String>() + "\n…[cut short]";
+        }
+        format!("{}\n\n{}\n\n{}", self.prompt, context.trim(), crate::spoken::voice_note())
     }
 
     /// The conversation so far as a speech-to-speech model carries it on: each message's words, and whether the

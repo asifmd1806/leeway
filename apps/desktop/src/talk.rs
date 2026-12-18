@@ -1,12 +1,13 @@
-//! Talking to a bot from anywhere: the menu bar's menu, the shortcut for the primary bot, and the island at the top
-//! of the screen that listens and answers while Leeway is in the background.
+//! Talking to a bot from anywhere: the menu bar's menu, the shortcut for the primary bot, and the island, the small
+//! window over the whole screen that listens and answers, over Leeway and every other app.
 //!
 //! The window hands over its bots for the menu and the shortcut from Settings > Voice with [`talk_setup`].
-//! Picking a bot in the menu, or pressing the shortcut, starts listening to it: in the window's own panel when Leeway
-//! is in front, otherwise in the island, a small window on the screen under the pointer. Settings > Voice
+//! Picking a bot in the menu, pressing the shortcut, or starting voice mode in the window ([`talk_start`]) opens the
+//! island on the screen under the pointer. Settings > Voice
 //! picks how it looks (joined to the edge like the notch, a rounded panel, or a dot) and where it opens (top centre,
 //! top right, or bottom centre above the taskbar or dock). The island draws itself (the window's page with the
-//! island's label) and asks to be resized with [`island_fit`] as it grows, and to go away with [`island_hide`].
+//! island's label) and asks to be resized with [`island_fit`] as it grows, and to go away with [`island_hide`]. It
+//! tells the main window how the talk goes through "leeway://talk-state", for the window's Talk buttons.
 
 use serde::Deserialize;
 use serde_json::json;
@@ -20,8 +21,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 /// The island's window.
 pub const ISLAND: &str = "island";
 const TRAY: &str = "talk";
-/// What the window's own panel and the island listen for: the bot to talk to (null for the primary one).
-const TO_WINDOW: &str = "leeway://talk-window";
+/// What the island listens for: the bot to talk to (null for the primary one), and its look and place.
 const TO_ISLAND: &str = "leeway://talk-island";
 
 /// The shortcut registered now.
@@ -120,16 +120,15 @@ pub async fn island_hide(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Start listening to `bot` (the primary one when none): in the window's panel when Leeway is in front, otherwise in
-/// the island.
+/// Start talking to `bot` (the primary one when none) in the island, from the window's Talk buttons.
+#[tauri::command]
+pub async fn talk_start(app: AppHandle, bot: Option<String>) -> Result<(), String> {
+    talk(&app, bot);
+    Ok(())
+}
+
+/// Start listening to `bot` (the primary one when none) in the island, over whatever is on the screen.
 pub fn talk(app: &AppHandle, bot: Option<String>) {
-    let front = app.get_webview_window("main").is_some_and(|w| {
-        w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false) && w.is_focused().unwrap_or(false)
-    });
-    if front {
-        let _ = app.emit_to("main", TO_WINDOW, json!({ "bot": bot }));
-        return;
-    }
     let (style, place_at) = panel();
     if let Some(w) = app.get_webview_window(ISLAND) {
         let (width, height) = w

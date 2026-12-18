@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
-use talk::{island_fit, island_hide, talk_setup, talk_shortcut};
+use talk::{island_fit, island_hide, talk_setup, talk_shortcut, talk_start};
 
 /// The event every session update arrives on in the window.
 const EVENT: &str = "leeway://event";
@@ -1086,6 +1086,7 @@ fn main() {
             voice_hush,
             talk_setup,
             talk_shortcut,
+            talk_start,
             island_fit,
             island_hide
         ])

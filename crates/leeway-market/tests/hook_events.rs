@@ -1,4 +1,4 @@
-//! The Claude Code events beyond the tool, prompt and session ones: compaction, subagents, permission prompts,
+//! The hook events beyond the tool, prompt and session ones: compaction, subagents, permission prompts,
 //! notifications, failed turns, interruptions, slash commands and model switches. Each hook here is a small shell
 //! script that keeps what it was sent and prints its answer.
 

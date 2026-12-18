@@ -214,7 +214,7 @@ impl Hook for NoRm {
 Returning `Some(reason)` from `pre_tool` blocks the call and gives the model the reason. Hooks never change the
 model's tools or prompt. Shell-command hooks from config.json are the same trait, built by `CommandHooks`.
 
-A hook that wants to answer as a Claude Code hook can implement the `HookResponse` methods instead: `session_start`,
+A hook that wants to answer as an event hook can implement the `HookResponse` methods instead: `session_start`,
 `user_prompt`, `before_tool`, `after_tool`, `turn_end` and `session_end`. A `HookResponse` can block (a tool call, the
 person's message, or the end of a turn, which keeps the agent going with the reason), decide a tool call
 (`permission`: `Allow` skips the approval step, `Ask` asks the person, `Deny` blocks), replace its arguments
@@ -236,7 +236,7 @@ impl Hook for NoRm {
 }
 ```
 
-Claude Code's other events (`PreCompact`, `SubagentStart`, `PermissionRequest`, `Notification` and the rest of
+The other events (`PreCompact`, `SubagentStart`, `PermissionRequest`, `Notification` and the rest of
 `leeway_core::hooks::MOMENTS`) come to one method, `moment(ev, event, subject, fields)`: `event` is the event's
 name, `subject` is what its matcher is tried on, and `fields` holds the event's own input keys. Its `HookResponse`
 is read as that event reads an answer: `block` blocks a compaction, a `/command` or a model switch, or keeps a
@@ -251,7 +251,7 @@ The agent times every hook and keeps the stats of each turn in the session's `lo
 under each reply (see [Reply actions](desktop.md#reply-actions)). Two optional methods make those stats readable:
 `name()` labels the hook (a hook a plugin registers without a name is listed under the plugin's name), and
 `handles(event)` says whether the hook does anything for an event (`"on_session_start"`, `"pre_tool"`,
-`"post_tool"`, `"post_turn"`, or one of Claude Code's other events by name), so a hook that only watches tool calls isn't counted after every turn. Both have
+`"post_tool"`, `"post_turn"`, or another event by name), so a hook that only watches tool calls isn't counted after every turn. Both have
 defaults, so existing hooks need no change.
 
 ```rust

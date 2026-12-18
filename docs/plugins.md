@@ -103,9 +103,9 @@ A plugin's hooks run in new sessions as soon as it is installed. `leeway plugin 
 Settings) shows each hook's event, matcher and command; `--deny` (or **Stop hooks**) turns them off, and `--allow`
 (or **Allow hooks**) turns them back on. Hooks you turned off stay off when the plugin is updated.
 
-Claude Code and Codex hooks run as those harnesses run them, so their scripts work unchanged:
+Leeway runs hooks on these events:
 
-| Their event | When Leeway runs it | What its answer can do |
+| Event | When Leeway runs it | What its answer can do |
 |-------------|---------------------|------------------------|
 | `SessionStart` | a session starts | add context for the model; set variables for later commands |
 | `UserPromptSubmit` | you send a message, before the model is called | drop the message; add context |
@@ -131,7 +131,7 @@ Inside a subagent, tool hooks (`PreToolUse`, `PermissionRequest` and the rest) r
 subagent; `SubagentStop` runs in place of `Stop`. A subagent's task doesn't send `SessionStart`,
 `UserPromptSubmit`, `Stop` or `SessionEnd`, since you didn't type it.
 
-These events have no equivalent in Leeway, so their hooks aren't run; `leeway hooks list` shows them under **Not
+These event names are known but have no moment in Leeway, so their hooks aren't run; `leeway hooks list` shows them under **Not
 run** with the reason:
 
 | Event | Why |
@@ -151,11 +151,10 @@ run** with the reason:
 
 Hooks of type `prompt`, `agent` or `http` aren't run either, and are listed the same way.
 
-### How Leeway's moments differ from Claude Code's
+### Notes on some events
 
 - `PermissionDenied`: Leeway's Auto mode check never refuses a call by itself; a call it flags is put to you. So
-  the hook runs when you refuse a call the check flagged, and `reason` is what the check said. In Claude Code it runs
-  only when the classifier refuses a call, never after a dialog.
+  the hook runs when you refuse a call the check flagged, and `reason` is what the check said.
 - `PermissionRequest`: `updatedPermissions` is read but not applied, since Leeway doesn't keep permission rules from
   a hook. `permission_suggestions` is always an empty list.
 - `Notification`: `idle_prompt` runs as soon as a turn ends with a reply waiting for you, not after a minute idle.
@@ -223,12 +222,12 @@ so `mcp__memory__.*` matches every tool of that server and `mcp__memory` alone m
 letters, digits, `_` and `|` make a plain list. An empty matcher, `*`, or no matcher picks everything, and the events
 marked (ignored) above run every hook whatever its matcher. On `PreModelSwitch` and `PostModelSwitch` the matcher is
 tried on the model's own name, without `[1m]`, a provider's prefix or a date (`anthropic.claude-opus-5-5-20261101-v1:0`
-is `claude-opus-5-5`); a switch to a model that isn't a Claude model runs every hook.
+is `claude-opus-5-5`); a switch to a model whose name has no such form runs every hook.
 
 The hook runs in the session's folder with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`, `PLUGIN_DATA`
-and `CLAUDE_PROJECT_DIR` set, and with those filled in in its command. A `SessionStart` hook also gets
-`CLAUDE_ENV_FILE`: `export NAME=value` lines it writes there are set for every later command the session runs.
-`CLAUDE_EFFORT` is set to the session's reasoning effort when it has one.
+and `LEEWAY_PROJECT_DIR` set, and with those filled in in its command. A `SessionStart` hook also gets
+`LEEWAY_ENV_FILE`: `export NAME=value` lines it writes there are set for every later command the session runs.
+`LEEWAY_EFFORT` is set to the session's reasoning effort when it has one.
 
 ### How hooks run
 
@@ -255,7 +254,7 @@ event is `PreModelSwitch`, whose hooks refuse the switch when they time out.
 
 `SessionEnd` hooks share a short time: each has 1.5 seconds. A `timeout` on a `SessionEnd` hook in `config.json`
 raises it, up to 60 seconds, for the hooks that set their own `timeout`; a hook without one keeps 1.5 seconds, and a
-plugin's `timeout` doesn't raise it. `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` sets the time in milliseconds for all
+plugin's `timeout` doesn't raise it. `LEEWAY_SESSIONEND_HOOKS_TIMEOUT_MS` sets the time in milliseconds for all
 of them.
 
 What an `async` hook prints is read when it ends: JSON alone on stdout, or on a line of its own after other output.
@@ -263,7 +262,7 @@ Its `additionalContext` and `systemMessage` go to the model before its next call
 decisions have no effect, since the action has already gone on. Hooks still running in the background are stopped
 when the session ends, and logged as `cancelled`. On `Interrupt`, `async` is ignored and the hook is waited for.
 
-`if` reads a `Bash` rule the way Claude Code does. A leading `NAME=value` is skipped, and each command of the line is
+`if` reads a `Bash` rule by its commands. A leading `NAME=value` is skipped, and each command of the line is
 tried, those inside `$(...)` and backquotes included, so `Bash(git push *)` fits `npm test && git push origin`. A
 rule with more than the program's name (`git push *`, not `git *`) also fits any line with `$(...)`, backquotes or
 `$NAME`, since what runs can't be known, and a line with an unclosed quote fits every rule. For tools with a path, the
@@ -315,7 +314,7 @@ A handler with `"onFailure": "block"` blocks when it fails or times out, instead
 `PreModelSwitch`. A `PreModelSwitch` hook that times out refuses the switch even without it.
 
 You don't need a plugin to run hooks like these: put them under `hooks` in `config.json`, beside Leeway's own keys,
-and they get the same JSON (see [Configuration](configuration.md#hooks-in-claude-codes-format)).
+and they get the same JSON (see [Configuration](configuration.md#event-hooks)).
 
 ### Checking your hooks run
 
@@ -331,7 +330,7 @@ and they get the same JSON (see [Configuration](configuration.md#hooks-in-claude
 - `leeway hooks log [SESSION]` lists every hook a session ran (the newest session here by default): event, command,
   time taken, exit code, result (`ok`, `blocked`, `failed`, `timeout`, or `cancelled` for a background hook stopped
   when the session ended) and what it decided.
-- `--debug-hooks` (or `LEEWAY_DEBUG_HOOKS=1`) prints a line per hook as it runs, in Claude Code's form:
+- `--debug-hooks` (or `LEEWAY_DEBUG_HOOKS=1`) prints a line per hook as it runs:
   `Hooks: PostToolUse:Bash [~/hooks/log.sh] finished with status 0 (31ms)`. The same lines go to the session's
   `log/hooks-debug.log`.
 - `leeway -p --json` prints a `hook_response` event for each hook that runs.

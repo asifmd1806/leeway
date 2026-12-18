@@ -25,7 +25,7 @@ pub enum HooksCmd {
         /// SubagentStop, Stop, StopFailure, Interrupt, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch or
         /// SessionEnd (Leeway's own on_session_start, pre_tool, post_tool and post_turn work too).
         event: String,
-        /// The tool, by Claude Code's name (tool events; default Bash).
+        /// The tool, by its hook name (tool events; default Bash).
         #[arg(long)]
         tool: Option<String>,
         /// The tool's input as JSON (tool events; default {"command": "echo hello"} for Bash).
@@ -122,7 +122,7 @@ fn list(r: &Registry, json_out: bool) -> i32 {
     0
 }
 
-/// Leeway's name for a tool Claude Code calls `name`.
+/// Leeway's name for a tool hooks call `name`.
 fn our_tool_name(name: &str) -> String {
     if name == "Bash" {
         return "bash".into();
@@ -261,7 +261,7 @@ fn test(
     Ok(0)
 }
 
-/// What `leeway hooks test` sends one of Claude Code's other events: what its matcher is tried on, and its input.
+/// What `leeway hooks test` sends one of the other events: what its matcher is tried on, and its input.
 fn sample(event: &str, text: Option<&str>, tool: &str, args: &Value) -> Option<(String, Value)> {
     let t = |default: &str| text.unwrap_or(default).to_string();
     let (subject, fields) = match event {

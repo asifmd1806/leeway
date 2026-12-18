@@ -1,4 +1,4 @@
-//! Hooks written in Claude Code's format in config.json, run through a whole session.
+//! Hooks in config.json, run through a whole session.
 
 #![cfg(unix)]
 
@@ -53,7 +53,7 @@ fn group(matcher: Option<&str>, command: &str) -> Value {
 }
 
 #[test]
-fn claude_code_hooks_in_config_get_the_same_json() {
+fn hooks_in_config_get_the_same_json() {
     let tmp = tempfile::tempdir().unwrap();
     let seen = tmp.path().join("seen.jsonl");
     let native = tmp.path().join("native.txt");
@@ -169,7 +169,7 @@ fn a_config_pre_tool_hook_can_block() {
 }
 
 #[test]
-fn only_leeways_own_keys_make_no_claude_code_hooks() {
+fn only_leeways_own_keys_make_no_event_hooks() {
     assert!(leeway_market::hooks::config_hooks(Some(
         &json!({"pre_tool": ["./check.sh"], "post_turn": ["./n.sh"]})
     ))

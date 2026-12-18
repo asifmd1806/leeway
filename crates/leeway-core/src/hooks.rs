@@ -15,7 +15,7 @@
 //! stderr (or stdout) goes to the model as the reason; the other events are observational and never fail a turn,
 //! though a failure is shown to the person.
 //!
-//! Each moment also has a method that returns a [`HookResponse`], the answer of a Claude Code hook: block, decide a
+//! Each moment also has a method that returns a [`HookResponse`], the answer of a hook: block, decide a
 //! tool call's permission, change its input, add context, show a message or end the turn. Those methods call the
 //! older ones by default. Every hook command that runs is a [`HandlerRun`], kept in the session's `log/hooks.jsonl`.
 //!
@@ -68,7 +68,7 @@ pub struct HookInfo {
     pub status: Option<StatusLine>,
 }
 
-/// Shows the person a line while hooks run (Claude Code's spinner text): `Some(text)` when a hook with a
+/// Shows the person a line while hooks run: `Some(text)` when a hook with a
 /// `statusMessage` starts, `None` when the hooks are done.
 #[derive(Clone)]
 pub struct StatusLine(pub std::sync::Arc<ShowStatus>);
@@ -191,7 +191,7 @@ pub enum RunResult {
 /// One hook command's run, as `log/hooks.jsonl`, `leeway hooks log` and the reply's hook details show it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HandlerRun {
-    /// The event, by Claude Code's name (`PreToolUse`).
+    /// The event's name (`PreToolUse`).
     pub event: String,
     /// What the event was about: the tool's name for tool events, the reason for `SessionEnd`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -229,7 +229,7 @@ impl HandlerRun {
         }
     }
 
-    /// The line Claude Code writes to its debug log for a run.
+    /// The line written to the debug log for a run.
     pub fn debug_line(&self) -> String {
         let how = match (self.outcome, self.exit_code) {
             (RunResult::Timeout, _) => format!("timed out after {}ms", self.duration_ms),
@@ -334,7 +334,7 @@ impl HookResponse {
 pub const PREVIEW_CHARS: usize = 2_000;
 
 /// `s` when it fits in [`OUTPUT_MAX`] characters. Longer, it is saved whole to a file in `dir` (the session's
-/// folder) and replaced with that file's path and its first [`PREVIEW_CHARS`] characters, as Claude Code does.
+/// folder) and replaced with that file's path and its first [`PREVIEW_CHARS`] characters.
 pub fn capped(s: &str, dir: Option<&Path>) -> String {
     let n = s.chars().count();
     if n <= OUTPUT_MAX {
@@ -353,13 +353,13 @@ pub fn capped(s: &str, dir: Option<&Path>) -> String {
     }
 }
 
-/// Whether hook runs go to the debug log too (`--debug-hooks`, or `LEEWAY_DEBUG_HOOKS=1`), one line each in Claude
-/// Code's form (see [`HandlerRun::debug_line`]).
+/// Whether hook runs go to the debug log too (`--debug-hooks`, or `LEEWAY_DEBUG_HOOKS=1`), one line each (see
+/// [`HandlerRun::debug_line`]).
 pub fn debug_on() -> bool {
     std::env::var("LEEWAY_DEBUG_HOOKS").map(|v| !v.is_empty() && v != "0" && v != "false").unwrap_or(false)
 }
 
-/// The file a `SessionStart` hook writes `export NAME=value` lines to (`CLAUDE_ENV_FILE`); later commands the
+/// The file a `SessionStart` hook writes `export NAME=value` lines to (`LEEWAY_ENV_FILE`); later commands the
 /// session runs get those variables.
 pub fn env_file(session_dir: &Path) -> PathBuf {
     session_dir.join("hooks-env.sh")
@@ -445,8 +445,8 @@ pub trait Hook: Send + Sync {
     }
     fn post_tool(&self, _ev: &ToolEvent<'_>, _outcome: &ToolOutcome<'_>) {}
     fn post_turn(&self, _ev: &TurnEvent<'_>) {}
-    /// The session ended, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`, as Claude Code names
-    /// them). Observational.
+    /// The session ended, for `reason` (`clear`, `logout`, `prompt_input_exit` or `other`).
+    /// Observational.
     fn on_session_end(&self, _ev: &SessionEvent<'_>, _reason: &str) {}
 
     /// A session starts. Context it returns goes to the model with the first message.
@@ -479,8 +479,8 @@ pub trait Hook: Send + Sync {
         self.on_session_end(ev, reason);
         HookResponse::default()
     }
-    /// One of Claude Code's other events (see [`MOMENTS`]), under its own name: `subject` is what the event's
-    /// matcher is tried on, and `fields` are the event's own input keys. Only hooks written for Claude Code answer.
+    /// One of the other events (see [`MOMENTS`]), under its own name: `subject` is what the event's
+    /// matcher is tried on, and `fields` are the event's own input keys. Only event hooks answer.
     fn moment(&self, _ev: &SessionEvent<'_>, _event: &str, _subject: &str, _fields: &Value) -> HookResponse {
         HookResponse::default()
     }
@@ -495,7 +495,7 @@ pub trait Hook: Send + Sync {
     }
 }
 
-/// Claude Code's events beyond the ones with a method of their own, each run by [`Hook::moment`], with when Leeway
+/// The events beyond the ones with a method of their own, each run by [`Hook::moment`], with when Leeway
 /// runs it.
 pub const MOMENTS: &[(&str, &str)] = &[
     ("PreCompact", "before the transcript is compacted"),

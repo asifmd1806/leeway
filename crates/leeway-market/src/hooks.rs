@@ -1,13 +1,12 @@
-//! Hooks written for Claude Code and Codex (`hooks/hooks.json`), run by Leeway with the input, matchers and exit
-//! codes those harnesses use, so a plugin's hook scripts work unchanged. The same hooks can sit in config.json's
-//! `hooks` under Claude Code's event names, with no plugin ([`config_hooks`]); those get `plugin_version` null and no
-//! plugin variables.
+//! Event hooks: commands that run at Leeway's moments, given the event as JSON on stdin and answering through their
+//! exit code and output. They come from a plugin's `hooks/hooks.json`, or from config.json's `hooks` under event names
+//! with no plugin ([`config_hooks`]); those get `plugin_version` null and no plugin variables.
 //!
 //! ```json
-//! {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/check.sh"}]}]}}
+//! {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "${PLUGIN_ROOT}/check.sh"}]}]}}
 //! ```
 //!
-//! | Their event | Leeway moment |
+//! | Event | Leeway moment |
 //! |---|---|
 //! | `SessionStart` | a session starts (`source` is `startup`) |
 //! | `UserPromptSubmit` | the person sends a message, before the model is called (`prompt`); it can drop the message |
@@ -23,7 +22,7 @@
 //! | Key | Value |
 //! |---|---|
 //! | `session_id`, `cwd`, `hook_event_name`, `transcript_path` | the session, its folder, the event, its transcript.json |
-//! | `permission_mode` | Leeway's approval mode as Claude Code names it: Ask is `default`, Auto is `acceptEdits`, Bypass (or no approval gate) is `bypassPermissions` |
+//! | `permission_mode` | Leeway's approval mode: Ask is `default`, Auto is `acceptEdits`, Bypass (or no approval gate) is `bypassPermissions` |
 //! | `tool_name`, `tool_input`, `tool_use_id` | the tool call (tool events) |
 //! | `tool_response` or `error` | how the call ended (`PostToolUse`, `PostToolUseFailure`) |
 //! | `duration_ms` | how long the call ran (post-tool events) |
@@ -34,18 +33,18 @@
 //!
 //! Events add their own keys: `source` (`SessionStart`), `prompt` (`UserPromptSubmit`), `stop_hook_active` and
 //! `last_assistant_message` (`Stop`) and `reason` (`SessionEnd`). Leeway's `bash` tool is named `Bash` with `tool_input.command`, and an MCP tool
-//! `SERVER__TOOL` is named `mcp__SERVER__TOOL`, so matchers written for Claude Code match. `UserPromptSubmit` and
+//! `SERVER__TOOL` is named `mcp__SERVER__TOOL`. `UserPromptSubmit` and
 //! `Stop` ignore matchers, and a `SessionEnd` matcher is tried on `reason`.
 //!
-//! A hook answers as Claude Code reads answers ([`respond`]): exit 2 blocks with stderr as the reason (a tool call is
+//! How a hook's answer is read ([`respond`]): exit 2 blocks with stderr as the reason (a tool call is
 //! denied, a message dropped, a tool result gets feedback, the end of a turn is put off), stdout that is exactly one
 //! JSON object is read with any exit code (`continue`, `stopReason`, `systemMessage`, `decision`/`reason`, and
 //! `hookSpecificOutput` when its `hookEventName` is the event), plain stdout on `SessionStart` and `UserPromptSubmit`
 //! is context for the model, and any other exit is a failure the person sees, unless `onFailure` is `block`. On
 //! `PreToolUse`, `permissionDecision` `allow` skips the approval step, `ask` asks the person and `deny` blocks.
 //!
-//! The hook runs in the session's working folder with `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, `PLUGIN_ROOT`,
-//! `PLUGIN_DATA` and `CLAUDE_PROJECT_DIR` set (and `CLAUDE_ENV_FILE` on `SessionStart`), and those variables are
+//! The hook runs in the session's working folder with `PLUGIN_ROOT`,
+//! `PLUGIN_DATA` and `LEEWAY_PROJECT_DIR` set (and `LEEWAY_ENV_FILE` on `SessionStart`), and those variables are
 //! filled in in its command.
 
 use crate::util::Vars;
@@ -83,7 +82,7 @@ pub const SUPPORTED_EVENTS: &[&str] = &[
     "PostModelSwitch",
 ];
 
-/// Claude Code's events that Leeway has no equivalent moment for, and why.
+/// Events that Leeway has no moment for, and why.
 pub const NO_EQUIVALENT: &[(&str, &str)] = &[
     ("Setup", "Leeway has no separate setup run"),
     ("InstructionsLoaded", "Leeway reads its instruction files once, with no event of its own"),
@@ -139,7 +138,7 @@ pub struct Handler {
     pub command: String,
     /// Run `command` directly with these arguments, with no shell.
     pub args: Option<Vec<String>>,
-    /// Codex: the command to use on Windows instead.
+    /// The command to use on Windows instead (`commandWindows`).
     pub command_windows: Option<String>,
     /// `timeout` in seconds, when set; otherwise the event's default ([`default_timeout`]).
     pub timeout_s: Option<f64>,
@@ -178,7 +177,7 @@ impl Handler {
     }
 }
 
-/// How long a hook may run for `event` when it sets no `timeout`, in seconds, as Claude Code has it.
+/// How long a hook may run for `event` when it sets no `timeout`, in seconds.
 pub fn default_timeout(event: &str) -> f64 {
     match event {
         "UserPromptSubmit" | "Interrupt" | "PreModelSwitch" | "PostModelSwitch" => 30.0,
@@ -193,21 +192,21 @@ pub const SESSION_END_S: f64 = 1.5;
 /// The most a `timeout` on a settings hook raises the `SessionEnd` budget to, in seconds.
 pub const SESSION_END_MAX_S: f64 = 60.0;
 
-/// `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS`, in seconds.
+/// `LEEWAY_SESSIONEND_HOOKS_TIMEOUT_MS`, in seconds.
 fn session_end_env() -> Option<f64> {
-    let ms: f64 = std::env::var("CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS").ok()?.trim().parse().ok()?;
+    let ms: f64 = std::env::var("LEEWAY_SESSIONEND_HOOKS_TIMEOUT_MS").ok()?.trim().parse().ok()?;
     (ms > 0.0).then_some(ms / 1000.0)
 }
 
 /// How long a `SessionEnd` hook may run: its own `timeout` (or the default) within the budget the hooks share. The
 /// budget is 1.5 s, raised to the highest `timeout` of a hook in config.json (`settings_max`; up to 60 s), or set by
-/// `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` (`env`, in seconds), which also becomes the default.
+/// `LEEWAY_SESSIONEND_HOOKS_TIMEOUT_MS` (`env`, in seconds), which also becomes the default.
 pub fn session_end_limit(own: Option<f64>, settings_max: Option<f64>, env: Option<f64>) -> f64 {
     let budget = env.unwrap_or_else(|| settings_max.map_or(SESSION_END_S, |m| m.clamp(SESSION_END_S, SESSION_END_MAX_S)));
     own.unwrap_or(env.unwrap_or(SESSION_END_S)).min(budget)
 }
 
-/// The events Claude Code tries a hook's `if` on; on any other a hook with `if` doesn't run.
+/// The events a hook's `if` is tried on; on any other a hook with `if` doesn't run.
 pub const IF_EVENTS: &[&str] = &["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -240,7 +239,7 @@ pub struct Running {
     done: Vec<(String, HookResponse)>,
 }
 
-/// Leeway's approval mode as Claude Code's `permission_mode` names it. With no approval gate every call runs.
+/// Leeway's approval mode as `permission_mode` names it. With no approval gate every call runs.
 pub fn permission_mode(mode: Option<Mode>) -> &'static str {
     match mode {
         Some(Mode::Ask) => "default",
@@ -280,8 +279,8 @@ pub fn matches_on(event: &str, matcher: Option<&str>, name: &str) -> bool {
 /// MCP servers that came with a plugin: the server's name in tool names, and the plugin's name.
 static PLUGIN_SERVERS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
-/// Note that the MCP server `server` came with the plugin `plugin`, so hooks know its tools as Claude Code names a
-/// plugin's MCP tools: `mcp__plugin_PLUGIN_SERVER__TOOL`.
+/// Note that the MCP server `server` came with the plugin `plugin`, so hooks know its tools by plugin MCP names:
+/// `mcp__plugin_PLUGIN_SERVER__TOOL`.
 pub fn plugin_server(server: &str, plugin: &str) {
     let server = clean_name(server);
     let mut all = PLUGIN_SERVERS.lock().unwrap_or_else(|e| e.into_inner());
@@ -294,7 +293,7 @@ fn clean_name(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
 }
 
-/// The name a Claude Code hook knows a Leeway tool by: `Bash` for `bash`, `mcp__SERVER__TOOL` for an MCP tool, and
+/// The name a hook knows a Leeway tool by: `Bash` for `bash`, `mcp__SERVER__TOOL` for an MCP tool, and
 /// `mcp__plugin_PLUGIN_SERVER__TOOL` for a tool of a plugin's MCP server.
 pub fn their_tool_name(tool: &str) -> String {
     if tool == "bash" {
@@ -311,8 +310,8 @@ pub fn their_tool_name(tool: &str) -> String {
     tool.to_string()
 }
 
-/// The name a model-switch matcher is tried on: a Claude model's own name, without a provider's prefix, a date or
-/// version suffix, or `[1m]`. None for any other model, whose switch runs every hook whatever its matcher.
+/// The name a model-switch matcher is tried on: an Anthropic model's own id (`claude-opus-5-5`), without a provider's
+/// prefix, a date or version suffix, or `[1m]`. None for any other model, whose switch runs every hook whatever its matcher.
 pub fn canonical_model(model: &str) -> Option<String> {
     let mut m = model.trim().trim_end_matches("[1m]").to_ascii_lowercase();
     let at = m.find("claude-")?;
@@ -329,7 +328,7 @@ pub fn canonical_model(model: &str) -> Option<String> {
     Some(m)
 }
 
-/// Whether a tool call fits a hook's `if` rule, as Claude Code reads permission rules: `Tool` or `Tool(pattern)`.
+/// Whether a tool call fits a hook's `if` rule, read as a permission rule: `Tool` or `Tool(pattern)`.
 /// For `Bash` the pattern is tried on each command of the line (`a && b`, `$(...)`, backquotes), after leading
 /// `NAME=value`s; a pattern that names more than the program fits anything with `$(...)`, backquotes or `$NAME`, and
 /// a line that can't be split always fits. For a file path the pattern is a glob from the working folder (`src/**`).
@@ -563,7 +562,7 @@ pub fn read_rules(v: &Value) -> Rules {
 /// The keys of Leeway's own command hooks in config.json (see [`leeway_core::hooks::CommandHooks`]).
 const LEEWAY_HOOK_KEYS: &[&str] = &["on_session_start", "pre_tool", "post_tool", "post_turn"];
 
-/// The hooks written in Claude Code's format in config.json's `hooks`, beside Leeway's own keys, which are left to
+/// The event hooks in config.json's `hooks`, beside the older `pre_tool`/`post_turn` keys, which are left to
 /// [`leeway_core::hooks::CommandHooks`]. They get the same JSON and exit codes as a plugin's hooks, with no plugin
 /// variables and `plugin_version` null. None when there are none.
 pub fn config_hooks(raw: Option<&Value>) -> Option<PluginHooks> {
@@ -589,8 +588,8 @@ pub fn config_hooks(raw: Option<&Value>) -> Option<PluginHooks> {
     })
 }
 
-/// The name Claude Code format hooks from config.json go under in hook stats and logs.
-pub const CONFIG_LABEL: &str = "config.json Claude Code hooks";
+/// The name the event hooks from config.json go under in hook stats and logs.
+pub const CONFIG_LABEL: &str = "config.json event hooks";
 
 /// What one hook command printed and how it ended.
 #[derive(Clone, Debug, Default)]
@@ -612,7 +611,7 @@ pub struct Ran {
 /// The moment a hook ran for, as [`respond`] needs it.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment<'a> {
-    /// Claude Code's event name.
+    /// The event's name.
     pub event: &'a str,
     /// The tool's name (as hooks know it) for tool events, the reason for `SessionEnd`.
     pub subject: Option<&'a str>,
@@ -646,13 +645,13 @@ fn stdout_is_context(event: &str) -> bool {
     matches!(event, "SessionStart" | "UserPromptSubmit" | "UserPromptExpansion" | "PostModelSwitch" | "PreCompact")
 }
 
-/// The events whose exit code, stderr and output Claude Code ignores: a run is logged and nothing else.
+/// The events whose exit code, stderr and output are ignored: a run is logged and nothing else.
 /// (`PermissionDenied` reads only `retry` from JSON output.)
 fn output_ignored(event: &str) -> bool {
     matches!(event, "Notification" | "StopFailure" | "Interrupt" | "PermissionDenied")
 }
 
-/// The events whose `systemMessage` and `continue` Claude Code discards.
+/// The events whose `systemMessage` and `continue` are discarded.
 fn discards_messages(event: &str) -> bool {
     matches!(event, "Notification" | "PreCompact" | "PostCompact" | "StopFailure" | "Interrupt" | "PermissionDenied")
 }
@@ -674,7 +673,7 @@ fn takes_context(event: &str) -> bool {
     )
 }
 
-/// How Claude Code reads a hook's stdout.
+/// How a hook's stdout is read.
 #[derive(Debug, PartialEq)]
 enum Stdout {
     Json(serde_json::Map<String, Value>),
@@ -682,7 +681,7 @@ enum Stdout {
     Unreadable(String),
 }
 
-/// JSON output fields Claude Code knows, for telling a JSON line from text.
+/// The JSON output fields, for telling a JSON line from text.
 const OUTPUT_FIELDS: &[&str] = &[
     "continue",
     "stopReason",
@@ -730,7 +729,7 @@ pub fn short_command(s: &str) -> String {
     format!("{}…", s.chars().take(119).collect::<String>())
 }
 
-/// What one hook command's run means, read as Claude Code reads it: exit codes, JSON output, plain stdout and
+/// What one hook command's run means: exit codes, JSON output, plain stdout and
 /// `onFailure`. `stop_hook_active` is the `Stop` event's input of that name.
 pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
     let mut r = HookResponse::default();
@@ -851,7 +850,7 @@ pub fn respond(m: &Moment<'_>, h: &Handler, ran: &Ran) -> HookResponse {
     r
 }
 
-/// What makes JSON output fail Claude Code's checks: `hookSpecificOutput` without the event's `hookEventName`.
+/// What makes JSON output fail the checks: `hookSpecificOutput` without the event's `hookEventName`.
 fn check(event: &str, o: &serde_json::Map<String, Value>) -> Result<(), String> {
     match o.get("hookSpecificOutput") {
         None | Some(Value::Null) => Ok(()),
@@ -864,7 +863,7 @@ fn check(event: &str, o: &serde_json::Map<String, Value>) -> Result<(), String> 
     }
 }
 
-/// Apply a hook's JSON output fields for its event. Fields at the wrong level are ignored, as Claude Code does.
+/// Apply a hook's JSON output fields for its event. Fields at the wrong level are ignored.
 fn apply(m: &Moment<'_>, o: &serde_json::Map<String, Value>, r: &mut HookResponse, run: &mut HandlerRun) {
     let s = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
     let hso = o.get("hookSpecificOutput").and_then(Value::as_object).filter(|h| h.get("hookEventName").and_then(Value::as_str) == Some(m.event));
@@ -999,8 +998,8 @@ fn short_value(v: &Value) -> Value {
 
 impl PluginHooks {
     fn rules_for<'a>(&'a self, event: &'a str, subject: &'a str) -> impl Iterator<Item = &'a HookRule> + 'a {
-        // Claude Code ignores matchers on these events, and runs every model-switch hook when the model isn't one
-        // whose name it knows.
+        // Matchers are ignored on these events, and every model-switch hook runs when the model's name isn't one
+        // `canonical_model` knows.
         let any = matches!(event, "UserPromptSubmit" | "Stop")
             || (matches!(event, "PreModelSwitch" | "PostModelSwitch") && canonical_model(subject).is_none());
         let subject = match event {
@@ -1022,7 +1021,7 @@ impl PluginHooks {
         format!("{name}@{}", self.version.as_deref().unwrap_or("unversioned"))
     }
 
-    /// How a question these hooks ask is labelled for the person, as Claude Code does.
+    /// How a question these hooks ask is labelled for the person.
     pub fn ask_label(&self) -> String {
         if self.label == CONFIG_LABEL {
             return "[settings]".into();
@@ -1044,7 +1043,7 @@ impl PluginHooks {
             (Value::Null, Value::Null, Value::Null);
         let (mut tool_response, mut error, mut duration_ms) =
             (Value::Null, Value::Null, Value::Null);
-        // The effort level, on the events of a turn's work, as Claude Code sends it.
+        // The effort level, on the events of a turn's work.
         let effort = match (&info.effort, event) {
             (Some(level), "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "PermissionRequest" | "PermissionDenied" | "Stop" | "SubagentStop") => {
                 json!({"level": level})
@@ -1103,11 +1102,11 @@ impl PluginHooks {
         let mut env: Vec<(String, String)> = vec![];
         if event == "SessionStart" {
             if let Some(d) = dir {
-                env.push(("CLAUDE_ENV_FILE".into(), leeway_core::hooks::env_file(d).display().to_string()));
+                env.push(("LEEWAY_ENV_FILE".into(), leeway_core::hooks::env_file(d).display().to_string()));
             }
         }
         if let Some(e) = &info.effort {
-            env.push(("CLAUDE_EFFORT".into(), e.clone()));
+            env.push(("LEEWAY_EFFORT".into(), e.clone()));
         }
         let tool = payload.get("tool_name").and_then(Value::as_str).unwrap_or("");
         let input = payload.get("tool_input").unwrap_or(&Value::Null);
@@ -1124,7 +1123,7 @@ impl PluginHooks {
             chosen.push(r);
         }
         let limit = |h: &Handler| self.limit(event, h);
-        // Claude Code waits for every hook on `Interrupt`.
+        // Every hook on `Interrupt` is waited for.
         let waits = |r: &&&HookRule| r.handler.background == Background::No || event == "Interrupt";
         for r in chosen.iter().filter(|r| !waits(r)) {
             self.start_background(r, &m, payload, cwd, &env, limit(&r.handler));
@@ -1475,7 +1474,7 @@ fn run_command(h: &Handler, payload: &Value, cwd: &Path, vars: &Vars, env: &[(St
 }
 
 /// The process a hook runs as: its program with `args` and no shell; otherwise its command in the shell it names, or
-/// by default `sh` (on Windows Git Bash, or PowerShell when that isn't there, or `cmd` for a Codex
+/// by default `sh` (on Windows Git Bash, or PowerShell when that isn't there, or `cmd` for a
 /// `commandWindows`).
 fn command(h: &Handler, vars: &Vars) -> Command {
     if let Some(args) = &h.args {
@@ -1516,9 +1515,9 @@ fn command(h: &Handler, vars: &Vars) -> Command {
     }
 }
 
-/// Git Bash on Windows: `CLAUDE_CODE_GIT_BASH_PATH`, or the `bash.exe` beside the `git` on PATH, or the usual install.
+/// Git Bash on Windows: `LEEWAY_GIT_BASH_PATH`, or the `bash.exe` beside the `git` on PATH, or the usual install.
 fn git_bash() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH").map(PathBuf::from).filter(|p| p.is_file()) {
+    if let Some(p) = std::env::var_os("LEEWAY_GIT_BASH_PATH").map(PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);
     }
     let from_git = std::env::var_os("PATH").and_then(|path| {
@@ -1533,7 +1532,7 @@ fn git_bash() -> Option<PathBuf> {
     })
 }
 
-/// Read a hook's exit code and output as Claude Code does, for an event with no session behind it (tests, `leeway
+/// Read a hook's exit code and output for an event with no session behind it (tests, `leeway
 /// hooks test`).
 pub fn verdict(event: &str, code: i32, stdout: &str, stderr: &str) -> HookResponse {
     let h = Handler { command: "hook".into(), ..Handler::default() };
@@ -1640,12 +1639,12 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_pre_tool_hook_sees_claude_input_and_blocks() {
+    fn a_pre_tool_hook_sees_its_input_and_blocks() {
         let tmp = tempfile::tempdir().unwrap();
         let script = tmp.path().join("check.sh");
         std::fs::write(
             &script,
-            "#!/bin/sh\ninput=$(cat)\necho \"$input\" > \"$CLAUDE_PLUGIN_DATA/seen.json\"\ncase \"$input\" in *rm\\ -rf*) echo 'no rm -rf' >&2; exit 2;; esac\nexit 0\n",
+            "#!/bin/sh\ninput=$(cat)\necho \"$input\" > \"$PLUGIN_DATA/seen.json\"\ncase \"$input\" in *rm\\ -rf*) echo 'no rm -rf' >&2; exit 2;; esac\nexit 0\n",
         )
         .unwrap();
         use std::os::unix::fs::PermissionsExt;
@@ -1658,7 +1657,7 @@ mod tests {
             rules: vec![HookRule {
                 event: "PreToolUse".into(),
                 matcher: Some("Bash".into()),
-                handler: Handler { command: "${CLAUDE_PLUGIN_ROOT}/check.sh".into(), args: None, command_windows: None, timeout_s: Some(10.0), on_failure_block: false, ..Handler::default() },
+                handler: Handler { command: "${PLUGIN_ROOT}/check.sh".into(), args: None, command_windows: None, timeout_s: Some(10.0), on_failure_block: false, ..Handler::default() },
             }],
             skipped: vec![],
             vars: Vars { root: tmp.path().into(), data: data.clone(), project: None },
@@ -1673,7 +1672,7 @@ mod tests {
             tool_use_id: None,
             info: &HookInfo::NONE,
         };
-        assert_eq!(hooks.pre_tool(&ev), Some("PreToolUse:Bash hook error: [${CLAUDE_PLUGIN_ROOT}/check.sh]: no rm -rf".into()));
+        assert_eq!(hooks.pre_tool(&ev), Some("PreToolUse:Bash hook error: [${PLUGIN_ROOT}/check.sh]: no rm -rf".into()));
         let seen: Value = serde_json::from_str(&std::fs::read_to_string(data.join("seen.json")).unwrap()).unwrap();
         assert_eq!(seen["tool_name"], "Bash");
         assert_eq!(seen["tool_input"]["command"], "rm -rf /");
@@ -1761,7 +1760,7 @@ mod tests {
     }
 
     #[test]
-    fn permission_modes_take_claude_codes_names() {
+    fn permission_modes_take_the_hook_names() {
         assert_eq!(permission_mode(Some(Mode::Ask)), "default");
         assert_eq!(permission_mode(Some(Mode::Auto)), "acceptEdits");
         assert_eq!(permission_mode(Some(Mode::Bypass)), "bypassPermissions");
@@ -1947,7 +1946,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let seen = tmp.path().join("seen.jsonl");
         let rec = format!("cat >> {}", seen.display());
-        // Claude Code ignores a matcher on UserPromptSubmit; SessionEnd's matches the reason.
+        // A matcher on UserPromptSubmit is ignored; SessionEnd's matches the reason.
         let rule = |event: &str, cmd: &str| HookRule {
             event: event.into(),
             matcher: Some(

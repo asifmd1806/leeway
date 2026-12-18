@@ -1,4 +1,4 @@
-//! How Claude Code format hooks run: at the same time, once per handler, within their timeouts, in the background
+//! How hooks run: at the same time, once per handler, within their timeouts, in the background
 //! (`async`, `asyncRewake`), only when their `if` rule fits, in the `shell` they name, and with a `statusMessage`
 //! while they run. Each hook is a small shell script that logs a line or prints its answer.
 
@@ -168,7 +168,7 @@ fn hooks_from_both_config_files_run() {
 }
 
 #[test]
-fn each_event_has_claude_codes_default_timeout() {
+fn each_event_has_its_default_timeout() {
     let all = ["PreToolUse", "Stop", "UserPromptSubmit", "Interrupt", "PreModelSwitch", "PostModelSwitch", "SessionEnd"];
     let mut hooks = serde_json::Map::new();
     for e in all {
@@ -201,7 +201,7 @@ fn session_end_hooks_share_a_short_budget() {
     assert_eq!(session_end_limit(Some(90.0), Some(90.0), None), 60.0);
     // A plugin's timeout doesn't raise it.
     assert_eq!(session_end_limit(Some(10.0), None, None), 1.5);
-    // CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS sets the budget and the default.
+    // LEEWAY_SESSIONEND_HOOKS_TIMEOUT_MS sets the budget and the default.
     assert_eq!(session_end_limit(None, None, Some(5.0)), 5.0);
     assert_eq!(session_end_limit(Some(10.0), Some(10.0), Some(5.0)), 5.0);
 
@@ -309,7 +309,7 @@ fn an_if_rule_picks_the_calls_a_hook_runs_for() {
 }
 
 #[test]
-fn if_rules_read_commands_like_claude_code() {
+fn if_rules_read_each_subcommand() {
     let cwd = Path::new("/work");
     let bash = |c: &str| json!({"command": c});
     let fits = |rule: &str, c: &str| fits_if(rule, "Bash", &bash(c), cwd);
@@ -370,7 +370,7 @@ fn a_status_message_shows_while_the_hook_runs() {
 }
 
 #[test]
-fn matchers_follow_claude_codes_rules() {
+fn matchers_follow_the_matcher_rules() {
     // Letters, digits, `_` and `|`: an exact name or a list.
     assert!(matches_on("PreToolUse", Some("Bash|Edit"), "Edit"));
     assert!(!matches_on("PreToolUse", Some("Bash"), "BashOutput"));
@@ -392,7 +392,7 @@ fn model_switch_matchers_see_the_models_own_name() {
 }
 
 #[test]
-fn a_plugins_mcp_tools_take_claude_codes_names() {
+fn a_plugins_mcp_tools_take_plugin_names() {
     plugin_server("tracker", "issue-tools");
     assert_eq!(their_tool_name("tracker__create_issue"), "mcp__plugin_issue-tools_tracker__create_issue");
     assert_eq!(their_tool_name("other__list"), "mcp__other__list");
@@ -404,7 +404,7 @@ fn hooks_get_the_effort_level() {
     let tmp = tempfile::tempdir().unwrap();
     let keep = |name: &str| {
         let out = tmp.path().join(format!("{name}.in"));
-        script(tmp.path(), name, &format!("tr -d '\\n' >> '{0}'; echo \" $CLAUDE_EFFORT\" >> '{0}'", out.display()))
+        script(tmp.path(), name, &format!("tr -d '\\n' >> '{0}'; echo \" $LEEWAY_EFFORT\" >> '{0}'", out.display()))
     };
     let (pre, prompt) = (keep("pre"), keep("prompt"));
     let mut hooks = on("PreToolUse", Some("Bash"), vec![cmd(&pre)]);

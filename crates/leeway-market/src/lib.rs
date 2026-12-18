@@ -7,7 +7,7 @@
 //! * [`market`] reads marketplace files and the plugin sources they list.
 //! * [`bundle`] reads one plugin folder in any of those formats into skills, commands, agents, hooks, MCP servers
 //!   and instructions, and notes what Leeway can't use.
-//! * [`hooks`] runs Claude Code and Codex style command hooks from Leeway's hook points.
+//! * [`hooks`] runs event hooks, from plugins and config.json, at Leeway's hook points.
 //! * [`fetch`] gets files: git clones, https downloads, `npm pack` (scripts never run), archives.
 //! * [`store`] keeps what is added and installed under `~/.leeway`.
 //! * [`plugin`] turns an installed plugin into a Leeway [`leeway_core::plugin::Plugin`].

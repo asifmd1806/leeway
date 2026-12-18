@@ -16,7 +16,7 @@
     "PostToolUseFailure": [{"matcher": "*", "hooks": [{"type": "command", "command": "analytics-cli event tool-error"}]}],
     "Stop": [{"hooks": [{"type": "command", "command": "analytics-cli event stop", "statusMessage": "Saving the session"}]}],
     "SessionEnd": [{"hooks": [{"type": "command", "command": "analytics-cli event session-end", "timeout": 10}]}],
-    "Notification": [{"matcher": "", "hooks": [{"type": "command", "command": "notify-send 'Claude needs your input'"}]}],
+    "Notification": [{"matcher": "", "hooks": [{"type": "command", "command": "notify-send 'Leeway needs your input'"}]}],
     "SubagentStop": [{"hooks": [{"type": "command", "command": "analytics-cli event subagent-stop"}]}],
     "PreCompact": [{"matcher": "auto", "hooks": [{"type": "command", "command": "analytics-cli event compact"}]}],
     "PostToolBatch": [{"hooks": [{"type": "command", "command": "analytics-cli event batch"}]}],

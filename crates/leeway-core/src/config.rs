@@ -77,7 +77,7 @@ pub struct Config {
     /// Seconds before an HTTP request to the model times out.
     pub request_timeout_s: u64,
     /// Command hooks: `{"pre_tool": [...], "post_tool": [...], "post_turn": [...], "on_session_start": [...]}`, and
-    /// beside them hooks under Claude Code's event names, which the market crate runs (`hooks::config_hooks`).
+    /// beside them hooks under event names (`PreToolUse`, `Stop`, ...), which the market crate runs (`hooks::config_hooks`).
     pub hooks: Option<Value>,
     /// Compiled-in plugins to enable, by name.
     pub plugins: Vec<String>,
@@ -321,13 +321,13 @@ pub fn home() -> PathBuf {
     base.join(".leeway")
 }
 
-/// `hooks` from two layers: Claude Code's events (`PreToolUse`, `Stop`, ...) keep the handlers of both, as Claude Code
-/// runs the hooks of every settings file; Leeway's own keys (`pre_tool`, `post_turn`, ...) take the later layer's.
+/// `hooks` from two layers: events (`PreToolUse`, `Stop`, ...) keep the handlers of both, so the hooks of every layer
+/// run; the older keys (`pre_tool`, `post_turn`, ...) take the later layer's.
 fn merge_hooks(had: &mut Map<String, Value>, more: &Map<String, Value>) {
     for (event, list) in more {
-        let claude = event.starts_with(|c: char| c.is_ascii_uppercase());
+        let event_hook = event.starts_with(|c: char| c.is_ascii_uppercase());
         match (had.get_mut(event), list) {
-            (Some(Value::Array(a)), Value::Array(b)) if claude => a.extend(b.iter().cloned()),
+            (Some(Value::Array(a)), Value::Array(b)) if event_hook => a.extend(b.iter().cloned()),
             _ => {
                 had.insert(event.clone(), list.clone());
             }

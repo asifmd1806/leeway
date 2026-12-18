@@ -203,13 +203,13 @@ impl Vars {
             ]
         };
         if let Some(p) = &self.project {
-            v.push(("CLAUDE_PROJECT_DIR".to_string(), p.display().to_string()));
+            v.push(("LEEWAY_PROJECT_DIR".to_string(), p.display().to_string()));
         }
         v
     }
 
     /// Fill in `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${PLUGIN_ROOT}`, `${PLUGIN_DATA}`,
-    /// `${CLAUDE_PROJECT_DIR}`, `${VAR}` and `${VAR:-default}` from the environment, and OpenCode's `{env:VAR}`.
+    /// `${LEEWAY_PROJECT_DIR}`, `${VAR}` and `${VAR:-default}` from the environment, and OpenCode's `{env:VAR}`.
     /// A variable that is not set is left as written, except that `${VAR:-default}` becomes the default.
     pub fn expand(&self, s: &str) -> String {
         let mut out = String::with_capacity(s.len());
@@ -253,7 +253,7 @@ impl Vars {
             "CLAUDE_PLUGIN_DATA" | "PLUGIN_DATA" if !self.data.as_os_str().is_empty() => {
                 Some(self.data.display().to_string())
             }
-            "CLAUDE_PROJECT_DIR" => self.project.as_ref().map(|p| p.display().to_string()),
+            "LEEWAY_PROJECT_DIR" => self.project.as_ref().map(|p| p.display().to_string()),
             n if !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => std::env::var(n).ok(),
             _ => None,
         }
@@ -304,6 +304,6 @@ mod tests {
         assert_eq!(v.expand("${LEEWAY_MARKET_TEST_VAR} {env:LEEWAY_MARKET_TEST_VAR}"), "yes yes");
         assert_eq!(v.expand("${LEEWAY_MARKET_UNSET:-dflt} ${LEEWAY_MARKET_UNSET}"), "dflt ${LEEWAY_MARKET_UNSET}");
         assert_eq!(v.expand("${user_config.key}"), "${user_config.key}");
-        assert_eq!(v.expand("${CLAUDE_PROJECT_DIR}"), "/w");
+        assert_eq!(v.expand("${LEEWAY_PROJECT_DIR}"), "/w");
     }
 }

@@ -83,9 +83,9 @@ length, and code in its own font.
 
 ## Transcript view
 
-Settings > Session > Default transcript view sets how much of a session you see, like the transcript view in Claude
-Desktop. Each choice there has a small picture of what it shows. A session can have a view of its own: pick one under
-Transcript view in the session's ⋯ menu, or press Ctrl+O (Cmd+O on a Mac) to step the open session to the next view.
+Settings > Session > Default transcript view sets how much of a session you see. Each choice there has a small
+picture of what it shows. A session can have a view of its own: pick one under Transcript view in the session's ⋯
+menu, or press Ctrl+O (Cmd+O on a Mac) to step the open session to the next view.
 Either way the session keeps that view when you open it again, and a short note says which view is on. With no
 session open, Ctrl+O changes the default instead. A bot's chats, its tasks and its routines' runs open in Focused
 unless you pick another view for them.

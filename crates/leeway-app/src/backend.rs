@@ -892,8 +892,6 @@ impl Backend {
             voice: Mutex::new(None),
             sink,
         };
-        // What voice input downloaded before voice mode used speech-to-speech models.
-        std::thread::spawn(|| leeway_voice::remove_old_models(&home().join("models")));
         // A host's session events reach the window with the host's worker and project ids made the window's.
         {
             let (on_host, sink, terms) = (backend.on_host.clone(), backend.sink.clone(), backend.host_terms.clone());

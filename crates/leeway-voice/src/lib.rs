@@ -142,27 +142,6 @@ impl Prefs {
     }
 }
 
-/// The folders the voice models that ran on this computer were kept in (voice activity, transcription, end of turn,
-/// and the library they ran on), in Leeway's model folder. Voice mode no longer uses them.
-pub const OLD_FOLDERS: [&str; 6] = [
-    "onnx-community--silero-vad",
-    "istupakov--parakeet-tdt-0.6b-v3-onnx",
-    "LucaR84--cohere-transcribe-2.0-nano-onnx",
-    "pipecat-ai--smart-turn-v3",
-    "microsoft--onnxruntime-1.23.2",
-    "leeway--coreml-cache",
-];
-
-/// Delete the [`OLD_FOLDERS`] from `models`, where any are left. Other models in the folder stay (Studio's voice too).
-pub fn remove_old_models(models: &std::path::Path) {
-    for folder in OLD_FOLDERS {
-        let dir = models.join(folder);
-        if dir.is_dir() {
-            let _ = std::fs::remove_dir_all(&dir);
-        }
-    }
-}
-
 /// What voice mode can use here, for the window: whether this build has the microphone, and the voices of `kind`.
 pub fn status(kind: Option<Kind>) -> Value {
     json!({
@@ -197,13 +176,13 @@ mod tests {
     #[test]
     fn voices_fall_back_to_the_default() {
         assert_eq!(Kind::OpenAi.voice("Cedar"), "cedar");
-        assert_eq!(Kind::OpenAi.voice("af_heart"), "marin");
+        assert_eq!(Kind::OpenAi.voice("someone"), "marin");
         assert_eq!(Kind::Gemini.voice(""), "Kore");
     }
 
     #[test]
     fn old_settings_read_as_the_defaults() {
-        let old: Prefs = serde_json::from_str(r#"{"enabled":true,"transcription":"parakeet-v3","voice":"af_heart"}"#).unwrap();
+        let old: Prefs = serde_json::from_str(r#"{"enabled":true,"voice":"someone"}"#).unwrap();
         let p = old.normalized();
         assert_eq!((p.model.as_str(), p.panel_place.as_str()), ("", "top-centre"));
         let p = Prefs { panel_style: "square".into(), model: "gpt-realtime".into(), ..Prefs::default() }.normalized();

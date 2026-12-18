@@ -136,6 +136,83 @@ turn. Anything you type while it runs is answered out loud. Stopping it switches
 before, and you can pick any other model for it from the model menu under the message box. One conversation runs at
 a time.
 
+### Who does the work
+
+The speech-to-speech model is the bot's voice: it gets the bot's instructions, its memory (`MEMORY.md`), its skills,
+the chat so far and the bot's tools, and answers quick questions itself. When it calls a tool, the tool runs in the
+bot's chat, exactly as in a typed turn, and the result goes back to the model, which says what came of it. Work of
+more than a few steps goes to a task: the bot starts a thread, which runs the bot's own agent loop on the model the
+chat used before voice mode (its text model), and the bot tells you when it reports back. So a quick "what's on my
+calendar" is answered at once, and "go through this week's invoices and file the overdue ones" becomes a task you can
+follow in the **Tasks** tab while you keep talking.
+
+### Speech-to-speech models from your providers
+
+Settings > Voice lists the speech-to-speech models of the providers you added:
+
+- **OpenAI** and **Google Gemini API**, on their own addresses: their Realtime and Live models.
+- **Any provider that speaks OpenAI's API** (`openai-chat`, `openai-responses` or `azure-openai`), such as a company
+  gateway or Azure OpenAI: the models you list for it in `config.json` whose names have `realtime`, `native-audio` or
+  `-live` in them. A Gemini Live model listed on a gateway connects to Google's Live API through that gateway.
+
+Voice mode connects the way the provider's other calls do: at its `api_base`, with its key or `api_key_command`, and
+with its `headers` and `headers_command`, through the same proxy. The address it opens is the provider's address with
+`/realtime` after it for OpenAI's API (`https://llm.example.com/openai/v1` becomes
+`wss://llm.example.com/openai/v1/realtime?model=gpt-realtime`), and the part before the API version followed by
+`/ws/google.ai.generativelanguage.VERSION.GenerativeService.BidiGenerateContent` for Gemini's. The key goes as
+`Authorization: Bearer …`, as the provider's other calls send it; Google's own address takes it in the address, and
+Azure OpenAI in `api-key`.
+
+For example, talking through a company gateway that signs in with a token from a command and wants the organization
+and project in headers. In `~/.leeway/config.json`:
+
+```json
+{
+  "providers": {
+    "work-gateway": {
+      "type": "openai-responses",
+      "label": "Work gateway",
+      "api_base": "https://llm.example.com/openai/v1",
+      "api_key_command": "acme-cli auth print-token",
+      "headers": {"OpenAI-Organization": "org-acme", "OpenAI-Project": "proj-voice"},
+      "models": ["gpt-realtime", "gpt-realtime-mini", "gemini-live-2.5-flash"]
+    }
+  }
+}
+```
+
+Then pick **Work gateway / gpt-realtime** in Settings > Voice, or set it in `~/.leeway/desktop.json`:
+
+```json
+{
+  "voice": {"model": "work-gateway/gpt-realtime", "voice": "marin"}
+}
+```
+
+Azure OpenAI works the same way, with your deployment of a realtime model listed under its name:
+
+```json
+{
+  "providers": {
+    "azure-openai": {
+      "api_base": "https://my-resource.openai.azure.com",
+      "api_key_env": "AZURE_OPENAI_API_KEY",
+      "models": ["gpt-realtime"]
+    }
+  }
+}
+```
+
+### Dropped connections and refusals
+
+When the connection drops, or the provider ends a long session, voice mode connects again on its own: the panel shows
+it starting, the new connection carries on from what was said, and the microphone stays open. A reply that was
+playing stops. After three tries in a row that fail, the conversation ends with the reason.
+
+When the provider turns down the key, the panel says so and names the provider (for example "Work gateway turned down
+the API key: …"); a key from `api_key_command` is asked for again the next time. When it doesn't offer the model, the
+panel says which model, so you can pick another in Settings > Voice. Either way, the chat goes back to its text model.
+
 What you type or say to a bot while it is working goes into its conversation at once and the bot reads it before its
 next step. A bot's chat has no message queue, whatever **Enter while the agent works** is set to. Each message is saved in the bot's chat as soon as you send it and shows there on its own, whether you typed it in the chat or the side panel or said it in the voice panel.
 

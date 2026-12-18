@@ -5,6 +5,9 @@
 //! models), picked in Settings > Voice or when voice mode first starts. Starting voice mode switches the bot's session
 //! to that model; the conversation's words, and the tools the model runs, go into the session as in any chat, so they
 //! show there; stopping it switches the session back to the model it used before. One conversation runs at a time.
+//!
+//! The conversation connects the way the provider's other calls do: at its own address (OpenAI's, Google's, Azure
+//! OpenAI's, or a gateway's in front of one of them), with its key or key command and its headers.
 
 use super::*;
 #[cfg(feature = "voice")]
@@ -38,7 +41,8 @@ pub(crate) struct VoiceRun;
 
 impl Backend {
     /// The speech-to-speech models of the providers the person added: each provider on OpenAI's or Google's own
-    /// address offers its live models, and any other model of its own whose name says it is one.
+    /// address offers its live models, and any provider that speaks OpenAI's API (a gateway, Azure OpenAI) offers the
+    /// models of its own whose names say they are speech-to-speech ones.
     pub fn speech_models(&self) -> Vec<SpeechModel> {
         let s = DesktopSettings::load(&home());
         let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
@@ -48,19 +52,19 @@ impl Backend {
         let mut out = vec![];
         for name in self.added_providers(&cfg, &probe) {
             let entry = entries.iter().find(|e| e.name == name);
-            let Some(kind) = speech_kind(&probe, &name, entry) else { continue };
+            let Some((reached, api)) = leeway_providers::reach(&cfg, &name) else { continue };
+            let mut listed: Vec<String> = vec![];
+            if let Some(e) = entry {
+                listed.extend(e.models.iter().map(|m| m.id.clone()));
+                listed.extend(e.picker.clone().unwrap_or_default());
+                listed.extend(e.default_model.clone());
+            }
             let provider_label = entry
                 .and_then(|e| e.label.clone())
                 .or_else(|| probe.provider_meta(&name).map(|m| m.label))
                 .filter(|l| !l.is_empty())
                 .unwrap_or_else(|| name.clone());
-            let mut ids: Vec<(String, String)> = kind.models().iter().map(|(id, label)| (id.to_string(), label.to_string())).collect();
-            for id in entry.and_then(|e| e.picker.clone()).unwrap_or_default() {
-                if leeway_voice::is_speech_model(&id) && !ids.iter().any(|(i, _)| i == &id) {
-                    ids.push((id.clone(), id));
-                }
-            }
-            for (id, label) in ids {
+            for (id, label, kind) in speech_offer(reached.api_base.as_deref(), &api, &listed) {
                 out.push(SpeechModel {
                     value: format!("{name}/{id}"),
                     provider: name.clone(),
@@ -121,7 +125,19 @@ impl Backend {
         let entries = catalog::provider_entries(&cfg);
         let entry = entries.iter().find(|e| e.name == picked.provider);
         let key_env = provider_key_env(&probe, &picked.provider, entry.and_then(|e| e.api_key_env.as_deref()));
-        let key = leeway_providers::http::api_key(&key_env).ok_or_else(|| format!("{} has no API key saved", picked.provider))?;
+        let (reached, api) = leeway_providers::reach(&cfg, &picked.provider).ok_or_else(|| format!("{} isn't set up", picked.provider_label))?;
+        let api_base = reached.api_base.clone().ok_or_else(|| format!("{} has no address", picked.provider_label))?;
+        let auth = leeway_providers::helper::Auth::new(&reached, key_env);
+        let mut connect = endpoint_of(
+            auth.clone(),
+            picked.kind,
+            api_base.clone(),
+            picked.model.clone(),
+            leeway_voice::proto::KeyIn::of(&api_base, api == leeway_providers::azure::NAME),
+            picked.provider_label.clone(),
+        );
+        // A missing key, or a key command that fails, says so before the bot's chat switches models.
+        connect()?;
         let switch = self.switch_to(&picked.value)?;
 
         let (tx, rx) = std::sync::mpsc::channel();
@@ -133,22 +149,20 @@ impl Backend {
             .map_err(|_| "The bot's chat didn't open".to_string())??;
         let setup = leeway_voice::proto::Setup {
             kind: picked.kind,
+            provider: picked.provider_label.clone(),
             model: picked.model.clone(),
             voice: picked.kind.voice(&prefs.voice).to_string(),
-            instructions: leeway_voice::proto::with_history(&start.instructions, &start.history),
+            instructions: start.instructions,
+            history: start.history,
             tools: start
                 .tools
                 .into_iter()
                 .map(|t| leeway_voice::proto::ToolDef { name: t.name, description: t.description, parameters: t.parameters })
                 .collect(),
         };
-        let base = match picked.kind {
-            Kind::OpenAi => "https://api.openai.com/",
-            Kind::Gemini => "https://generativelanguage.googleapis.com/",
-        };
         let (etx, erx) = std::sync::mpsc::channel();
-        let live = Arc::new(leeway_voice::live::start(setup, key, leeway_providers::http::proxy_for(base), etx));
-        self.forward(session.clone(), live.clone(), start.before, erx);
+        let live = Arc::new(leeway_voice::live::start(setup, connect, leeway_providers::http::proxy_for(&api_base), etx));
+        self.forward(session.clone(), live.clone(), start.before, auth, erx);
         *self.voice.lock().map_err(err)? = Some(VoiceRun { bot: p.id.clone(), session: session.clone(), model: picked.value.clone(), live });
         Ok(json!({"session": session, "model": picked.value}))
     }
@@ -167,6 +181,7 @@ impl Backend {
         session: String,
         live: Arc<leeway_voice::live::Live>,
         before: Switch,
+        auth: leeway_providers::helper::Auth,
         events: std::sync::mpsc::Receiver<leeway_voice::live::Event>,
     ) {
         use leeway_voice::live::Event;
@@ -178,7 +193,7 @@ impl Backend {
                     Event::Said(text) => VoiceCmd::Said(text),
                     Event::Tool { call_id, name, arguments } => {
                         let (tx, rx) = std::sync::mpsc::channel();
-                        let cmd = VoiceCmd::Tool { call_id: call_id.clone(), name: name.clone(), arguments, reply: tx };
+                        let cmd = VoiceCmd::Tool { call_id: call_id.clone(), name: name.clone(), arguments, text: before.clone(), reply: tx };
                         if pool.voice(&session, cmd).is_err() {
                             live.tool_result(&call_id, &name, "the tool couldn't run");
                             continue;
@@ -187,7 +202,13 @@ impl Backend {
                         live.tool_result(&call_id, &name, &output);
                         continue;
                     }
-                    Event::Ended(_) => break,
+                    Event::Ended(_) => {
+                        // A key from a command that was turned down is asked for afresh next time.
+                        if live.status().refused == Some(leeway_voice::proto::Refused::Key) {
+                            auth.forget();
+                        }
+                        break;
+                    }
                 };
                 if let Err(e) = pool.voice(&session, cmd) {
                     tracing::warn!("voice mode: {e:#}");
@@ -249,8 +270,72 @@ impl Backend {
     }
 }
 
-/// The kind of live API `provider` speaks, by the address it sends requests to.
-fn speech_kind(probe: &Registry, provider: &str, entry: Option<&catalog::ProviderEntry>) -> Option<Kind> {
-    let base = entry.and_then(|e| e.api_base.clone()).or_else(|| probe.provider_meta(provider).and_then(|m| m.api_base))?;
-    Kind::of_base(&base)
+/// Where each connection of a conversation goes: the provider's address, with its key and headers asked for afresh
+/// each time (a key command's output may have run out).
+#[cfg(feature = "voice")]
+fn endpoint_of(
+    auth: leeway_providers::helper::Auth,
+    kind: Kind,
+    api_base: String,
+    model: String,
+    key_in: leeway_voice::proto::KeyIn,
+    provider: String,
+) -> leeway_voice::live::Connect {
+    Box::new(move || {
+        let key = auth.key().map_err(|e| e.to_string())?;
+        let headers = auth.headers().map_err(|e| e.to_string())?;
+        leeway_voice::proto::endpoint(kind, &api_base, &model, key.as_deref(), key_in, &headers).map_err(|e| e.replacen("The provider", &provider, 1))
+    })
+}
+
+/// The speech-to-speech models a provider offers, with their names and the live API each speaks. On OpenAI's or
+/// Google's own address: their live models, and any it lists whose names say they are ones. A provider that speaks
+/// OpenAI's API elsewhere (a gateway, Azure OpenAI): the models it lists (`listed`, from config.json) whose names say
+/// they are ones; a Gemini model there goes through the gateway to Google's live API.
+fn speech_offer(api_base: Option<&str>, api: &str, listed: &[String]) -> Vec<(String, String, Kind)> {
+    let mut out: Vec<(String, String, Kind)> = vec![];
+    let official = api_base.and_then(Kind::of_base);
+    if let Some(kind) = official {
+        out.extend(kind.models().iter().map(|(id, label)| (id.to_string(), label.to_string(), kind)));
+    } else {
+        let speaks_openai = [leeway_providers::chat::NAME, leeway_providers::responses::NAME, leeway_providers::azure::NAME].contains(&api);
+        if !speaks_openai || !api_base.is_some_and(|b| b.trim().starts_with("https://")) {
+            return out;
+        }
+    }
+    for id in listed {
+        if !leeway_voice::is_speech_model(id) || out.iter().any(|(i, ..)| i == id) {
+            continue;
+        }
+        let kind = official.unwrap_or(if id.starts_with("gemini") { Kind::Gemini } else { Kind::OpenAi });
+        out.push((id.clone(), id.clone(), kind));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(v: &[(String, String, Kind)]) -> Vec<(&str, Kind)> {
+        v.iter().map(|(id, _, k)| (id.as_str(), *k)).collect()
+    }
+
+    #[test]
+    fn speech_models_come_from_the_providers_address() {
+        let listed = vec!["gpt-6-astra".to_string(), "gpt-realtime".to_string(), "gemini-live-2.5-flash".to_string()];
+        // OpenAI's own address: its live models.
+        let openai = speech_offer(Some("https://api.openai.com/v1"), "openai-responses", &[]);
+        assert!(!openai.is_empty() && openai.iter().all(|(_, _, k)| *k == Kind::OpenAi));
+        // A gateway: the speech models it lists, each on its own API.
+        let gw = speech_offer(Some("https://llm.corp.example/v1"), "openai-chat", &listed);
+        assert_eq!(ids(&gw), vec![("gpt-realtime", Kind::OpenAi), ("gemini-live-2.5-flash", Kind::Gemini)]);
+        // Azure OpenAI: its deployments of a realtime model.
+        let az = speech_offer(Some("https://res.openai.azure.com/openai/v1"), "azure-openai", &listed[..2]);
+        assert_eq!(ids(&az), vec![("gpt-realtime", Kind::OpenAi)]);
+        // Not over https, or another API: none.
+        assert!(speech_offer(Some("http://localhost:4000/v1"), "openai-chat", &listed).is_empty());
+        assert!(speech_offer(Some("https://api.anthropic.com"), "anthropic", &listed).is_empty());
+        assert!(speech_offer(None, "openai-chat", &listed).is_empty());
+    }
 }

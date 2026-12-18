@@ -73,3 +73,24 @@ fn a_bot_greets_before_the_person_writes() {
     assert!(!p.prompt().contains("a bot"));
     assert!(p.introduce().unwrap().is_none());
 }
+
+#[test]
+fn talking_keeps_the_bots_memory() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
+    let work = tmp.path().join("work");
+    let memory = tmp.path().join("memory");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(&memory).unwrap();
+    std::fs::write(memory.join(leeway_core::memory::INDEX), "- The person's sister is called Mira.").unwrap();
+    let mut cfg = Config::layered(&[json!({"provider": "main", "model": "m", "status_line": false, "memory": true, "memory_dir": memory})]).unwrap();
+    cfg.bot = Some(scout());
+    let reg = Registry::core(&cfg, &work);
+    let s = Session::create(&tmp.path().join("sessions"), &work, &cfg).unwrap();
+    let a = Agent::with_provider(cfg, s, reg, Box::new(ScriptedProvider::new(vec![]))).unwrap();
+    let spoken = a.voice_instructions();
+    // The speech model is the bot, with what it remembers and how to speak.
+    assert!(spoken.starts_with(a.prompt()));
+    assert!(spoken.contains("You are Scout, a bot") && spoken.contains("sister is called Mira"));
+    assert!(spoken.ends_with(leeway_core::spoken::voice_note()));
+}

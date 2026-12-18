@@ -115,19 +115,20 @@ time voice mode starts without one, the panel asks which to use. You can talk to
 
 - **In a bot's chat:** the sound-wave button left of Send starts voice mode with that bot; press it again to stop.
 - **In the window:** the small pill at the top centre of the window, with the primary bot's picture, starts a
-  conversation with it. The panel shows your words as they are heard and the bot's reply as it says it. The speaker
-  button stops it speaking; the stop button (or Escape) ends the conversation.
-- **From any app:** press the shortcut (⇧⌘L on a Mac, Ctrl+Shift+L elsewhere) to talk to the primary bot. When Leeway
-  is in front, the panel opens in its window; otherwise a panel opens on the screen the pointer is on. Change the
+  conversation with it.
+- **From any app:** press the shortcut (⇧⌘L on a Mac, Ctrl+Shift+L elsewhere) to talk to the primary bot. Change the
   shortcut under **Talk to primary bot** in Settings > Voice: click the box and press the new keys. Keys the
   system or other apps already use are refused, with a line saying which.
-- **How that panel looks and where it opens:** **Panel style** picks Notch (black, joined to the screen's edge; over
-  the menu bar on a Mac), Rounded (a floating panel in Leeway's light or dark look) or Dot (a small pill with the
-  bot's picture while you talk, grown into a panel for the reply). **Panel place** picks Top centre, Top right or
-  Bottom centre, above the taskbar or dock. A Mac starts with Notch, other computers with Rounded, both at the top
-  centre.
 - **From the menu bar** (the tray on Windows and Linux): Leeway's icon lists "Talk to" your primary bot, then every
   other bot; pick one to talk to it.
+
+However it starts, the conversation shows in a panel over the whole screen, on the screen the pointer is on, above
+Leeway and every other app. The panel shows your words as they are heard and the bot's reply as it says it. The
+speaker button stops it speaking; the stop button ends the conversation. **Panel style** in Settings > Voice picks how
+it looks: Notch (black, joined to the screen's edge; over the menu bar on a Mac), Rounded (a floating panel in
+Leeway's light or dark look) or Dot (a small pill with the bot's picture while you talk, grown into a panel for the
+reply). **Panel place** picks Top centre, Top right or Bottom centre, above the taskbar or dock. A Mac starts with
+Notch, other computers with Rounded, both at the top centre.
 
 Voice mode runs in the bot's one chat, the same conversation you type in: starting it switches the chat to the
 speech-to-speech model, both sides of the conversation show there as they are said, and the bot's tools run as in any

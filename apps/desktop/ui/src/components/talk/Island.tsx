@@ -1,20 +1,21 @@
-// The island: Leeway's own small window for talking to a bot while Leeway is minimised or behind other windows. Its
-// look and place come from Settings > Voice with each start (through "leeway://talk-island", from the
-// shortcut or the menu bar's menu):
+// The island: Leeway's own small window over the whole screen, where every conversation in voice mode runs, over Leeway
+// and every other app. Its look and place come from Settings > Voice with each start (through "leeway://talk-island",
+// from the window's Talk buttons, the shortcut or the menu bar's menu):
 // - notch: black and joined to the screen's edge, its corners curving into it (on a Mac at the top it sits over the
 //   menu bar, like the notch grown down; at the bottom it sits on the taskbar or dock);
 // - rounded: a floating panel in the app's light or dark look;
 // - dot: a small black pill with the bot's picture and the level while you talk, grown into a panel for the reply.
 // The desktop app puts the window in its place on the screen; the window fits itself to the shape. When the talk ends
-// the shape shrinks to a bar, then hides.
+// the shape shrinks to a bar, then hides. The main window follows the talk ("leeway://talk-state") and can end it
+// ("leeway://talk-stop").
 
 import { AudioLines, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { applyAppearance } from "@/lib/appearance";
 import { cn } from "@/lib/cn";
-import { invoke, IS_MAC, listenTo } from "@/lib/transport";
+import { emitTo, invoke, IS_MAC, listenTo } from "@/lib/transport";
 import type { PanelPlace, PanelStyle } from "@/lib/types";
-import { stopTalking, talkTo, useTalk } from "@/store/talk";
+import { stopTalking, TALK_STATE, TALK_STOP, talkTo, useTalk } from "@/store/talk";
 import { keptLook } from "@/store/ui";
 import { Bars, TalkBody, TalkPicture } from "./TalkBody";
 
@@ -49,8 +50,18 @@ export function Island() {
       setEnding(false);
       void talkTo(start.bot ?? null);
     });
-    return () => void off.then((f) => f());
+    const stop = listenTo(TALK_STOP, () => void stopTalking());
+    return () => {
+      void off.then((f) => f());
+      void stop.then((f) => f());
+    };
   }, []);
+
+  // The main window's Talk buttons show how the talk goes.
+  const bot = useTalk((s) => s.bot?.id ?? null);
+  useEffect(() => {
+    void emitTo("main", TALK_STATE, { bot, phase }).catch(() => undefined);
+  }, [bot, phase]);
 
   // When the talk ends: the bar for a moment, then away.
   useEffect(() => {

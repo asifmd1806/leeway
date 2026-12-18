@@ -1,6 +1,8 @@
-// Voice mode: talking to a bot out loud on a speech-to-speech model, from the voice panel at the top of the window,
-// the island at the top of the screen, or the Talk button in a bot's own chat (components/talk). One conversation runs
-// at a time in the whole app.
+// Voice mode: talking to a bot out loud on a speech-to-speech model. In the desktop app the conversation always runs in
+// the island, the small window over the whole screen (components/talk/Island.tsx), whether it starts from the pill at
+// the top of the window, the Talk button in a bot's own chat, the shortcut or the menu bar's menu; the main window
+// follows it through "leeway://talk-state" for its buttons. The web app has no island and runs it in its own page.
+// One conversation runs at a time in the whole app.
 //
 // `talkTo` picks the bot (the one asked for, else the primary bot, else the only one) and starts voice mode in its one
 // chat, on the speech-to-speech model picked in Settings > Voice. With none picked yet, the panel asks which one to
@@ -9,7 +11,7 @@
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { invoke } from "@/lib/transport";
+import { emitTo, invoke, listenTo, WEB, windowLabel } from "@/lib/transport";
 import type { Bot, SpeechModel, VoiceLive, VoiceStatus } from "@/lib/types";
 
 export type TalkPhase = "off" | "starting" | "pick" | "live" | "error";
@@ -40,6 +42,37 @@ export const useTalk = create<TalkState>(() => ({
   speaking: false,
   error: "",
 }));
+
+// How the island's conversation goes, as the main window follows it: its bot and phase.
+export const TALK_STATE = "leeway://talk-state";
+// What the island listens for to end its conversation, from the main window's buttons.
+export const TALK_STOP = "leeway://talk-stop";
+export const useIsland = create<{ bot: string | null; phase: TalkPhase }>(() => ({ bot: null, phase: "off" }));
+if (!WEB && windowLabel() === "main") {
+  void listenTo(TALK_STATE, (p) => {
+    const s = (p ?? {}) as { bot?: string | null; phase?: TalkPhase };
+    useIsland.setState({ bot: s.bot ?? null, phase: s.phase ?? "off" });
+  });
+}
+
+// Voice mode's phase with bot `id` (with any bot when none), wherever the conversation runs.
+export function useTalkPhase(id?: string): TalkPhase {
+  const island = useIsland((s) => (!id || s.bot === id ? s.phase : "off"));
+  const here = useTalk((s) => (!id || s.bot?.id === id ? s.phase : "off"));
+  return WEB ? here : island;
+}
+
+// Start voice mode with bot `id` (else the primary bot): in the island over the whole screen in the desktop app.
+export function startTalking(id?: string | null) {
+  if (WEB) return talkTo(id);
+  return invoke("talk_start", { bot: id ?? null }).catch(() => undefined);
+}
+
+// End voice mode, wherever it runs.
+export function endTalking() {
+  if (WEB) return stopTalking();
+  return emitTo("island", TALK_STOP).catch(() => undefined);
+}
 
 const set = useTalk.setState;
 const get = useTalk.getState;

@@ -1,31 +1,24 @@
-// The voice panel at the top centre of the window, for talking to a bot while Leeway is in front. Idle, it is a small
-// pill with the primary bot's picture that starts talking to it; the shortcut and the menu bar's menu start
-// it too (they tell this window through "leeway://talk-window"). Talking, it grows into a panel (TalkBody).
+// The pill at the top centre of the window, with the primary bot's picture, that starts talking to it. In the desktop app
+// the conversation shows in the island over the whole screen (Island.tsx), and the pill hides while it runs. The web
+// app has no island: there the pill grows into a panel in the page (TalkBody).
 
 import { AudioLines } from "lucide-react";
 import { useEffect } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Tip } from "@/components/ui/tip";
-import { listenTo } from "@/lib/transport";
+import { WEB } from "@/lib/transport";
 import { useApp } from "@/store/app";
-import { pickBot, stopTalking, talkTo, useTalk, useVoiceReady } from "@/store/talk";
+import { pickBot, startTalking, stopTalking, useTalk, useTalkPhase, useVoiceReady } from "@/store/talk";
 import { TalkBody } from "./TalkBody";
-
-export const TO_WINDOW = "leeway://talk-window";
 
 export function TalkPanel() {
   const ready = useVoiceReady();
   const bots = useApp((s) => s.bots);
-  const phase = useTalk((s) => s.phase);
+  const phase = useTalkPhase();
   const primary = pickBot(bots);
 
   useEffect(() => {
-    const off = listenTo(TO_WINDOW, (p) => void talkTo((p as { bot?: string | null } | null)?.bot ?? null));
-    return () => void off.then((f) => f());
-  }, []);
-
-  useEffect(() => {
-    if (phase === "off") return;
+    if (!WEB || phase === "off") return;
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) void stopTalking();
     };
@@ -42,7 +35,7 @@ export function TalkPanel() {
       <Tip label={`Talk to ${primary.name}`}>
         <button
           type="button"
-          onClick={() => void talkTo()}
+          onClick={() => void startTalking()}
           aria-label={`Talk to ${primary.name}`}
           className={`${box} z-20 flex h-6 items-center gap-1.5 rounded-full pl-[3px] pr-2 transition-colors hover:bg-surface`}
         >
@@ -52,6 +45,7 @@ export function TalkPanel() {
       </Tip>
     );
   }
+  if (!WEB) return null;
   return (
     <div role="dialog" aria-label="Talking" className={`${box} pointer-events-auto z-[45] ${turn ? "w-[380px] rounded-[14px] p-2" : "w-[300px] rounded-full py-1 pl-1 pr-1.5"} max-w-[calc(100vw-24px)]`}>
       <TalkBody tone="window" />

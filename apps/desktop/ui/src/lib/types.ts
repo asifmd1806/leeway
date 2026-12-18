@@ -238,6 +238,7 @@ export interface VoicePrefs {
 export interface SpeechModel {
   value: string; // "provider/model"
   provider: string;
+  provider_label: string; // "OpenAI", "Google Gemini API"
   model: string;
   label: string;
   kind: "open_ai" | "gemini";

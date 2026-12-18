@@ -17,6 +17,8 @@ pub struct SpeechModel {
     /// `provider/model`, as Settings > Voice keeps it.
     pub value: String,
     pub provider: String,
+    /// The provider's display name: `OpenAI`, `Google Gemini API`.
+    pub provider_label: String,
     pub model: String,
     pub label: String,
     pub kind: Kind,
@@ -47,6 +49,11 @@ impl Backend {
         for name in self.added_providers(&cfg, &probe) {
             let entry = entries.iter().find(|e| e.name == name);
             let Some(kind) = speech_kind(&probe, &name, entry) else { continue };
+            let provider_label = entry
+                .and_then(|e| e.label.clone())
+                .or_else(|| probe.provider_meta(&name).map(|m| m.label))
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| name.clone());
             let mut ids: Vec<(String, String)> = kind.models().iter().map(|(id, label)| (id.to_string(), label.to_string())).collect();
             for id in entry.and_then(|e| e.picker.clone()).unwrap_or_default() {
                 if leeway_voice::is_speech_model(&id) && !ids.iter().any(|(i, _)| i == &id) {
@@ -54,7 +61,14 @@ impl Backend {
                 }
             }
             for (id, label) in ids {
-                out.push(SpeechModel { value: format!("{name}/{id}"), provider: name.clone(), model: id, label, kind });
+                out.push(SpeechModel {
+                    value: format!("{name}/{id}"),
+                    provider: name.clone(),
+                    provider_label: provider_label.clone(),
+                    model: id,
+                    label,
+                    kind,
+                });
             }
         }
         out

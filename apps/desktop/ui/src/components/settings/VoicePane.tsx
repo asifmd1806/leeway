@@ -62,7 +62,7 @@ export function VoicePane() {
             onChange={(v) => void save({ model: v })}
             options={[
               ...(status?.model ? [] : [{ value: "", label: "Pick a model" }]),
-              ...models.map((m) => ({ value: m.value, label: `${m.label} (${m.provider})` })),
+              ...models.map((m) => ({ value: m.value, label: `${m.label} (${m.provider_label})` })),
             ]}
           />
         ) : (

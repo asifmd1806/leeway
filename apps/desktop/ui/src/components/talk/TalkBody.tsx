@@ -117,7 +117,7 @@ export function TalkBody({ tone }: { tone: Tone }) {
               )}
             >
               <span className="truncate">{m.label}</span>
-              <span className={cn("shrink-0 text-[11px]", sub)}>{m.provider}</span>
+              <span className={cn("shrink-0 text-[11px]", sub)}>{m.provider_label}</span>
             </button>
           ))}
         </div>

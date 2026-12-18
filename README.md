@@ -52,8 +52,8 @@ Every routine run is kept with its report, so you can see what the bot found eac
 ## Talk to it
 
 Press the pill at the top of the window, or ⇧⌘L (Ctrl+Shift+L) from any app, and talk to your primary bot. You see
-your words as they're heard, the bot answers out loud, and every turn lands in the same chat you type in. Speech is
-recognised and spoken on your own computer.
+your words as they're heard, the bot answers out loud, and every turn lands in the same chat you type in. It runs on a
+speech-to-speech model from the providers you added: OpenAI's Realtime models or Google's Gemini Live models.
 
 <p align="center">
   <img alt="Asking Chief of staff out loud to have Inbox helper draft a note, and its spoken reply" src="docs/images/voice.gif" width="600">

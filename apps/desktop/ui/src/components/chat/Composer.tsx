@@ -25,11 +25,10 @@ import {
 import { dropQueued, editQueued, enqueue, setEditing, takeQueued, useQueue, type Queued } from "@/store/queue";
 import { toast } from "@/store/toast";
 import { useUi } from "@/store/ui";
-import { Mic } from "./Mic";
+import { TalkButton } from "./TalkButton";
 import { SuggestList, useSuggest, type Suggest } from "./Suggest";
 
-// The message box: one bar with the plus menu, the message, dictation and talking mode (Mic.tsx, once voice is set up)
-// and Send
+// The message box: one bar with the plus menu, the message, voice mode in a bot's own chat (TalkButton.tsx) and Send
 // (or Stop while a turn runs). Enter sends,
 // Shift+Enter starts a new line, Ctrl/Cmd+Enter always sends, Tab takes a suggested message. The message is Markdown
 // typed as plain text (lib/mdinput.ts): its markers are drawn lighter under the see-through textarea, Enter carries a
@@ -85,9 +84,9 @@ export function Composer({ side }: { side?: SideBox } = {}) {
     return !!id && s.bots.some((b) => b.id === id);
   });
   const steer = enter === "steer" || bot;
-  // Talking mode is for a bot's own chat: not a project's chats, and not a bot's task threads.
+  // Voice mode is for a bot's own chat: not a project's chats, and not a bot's task threads.
   const thread = useApp((s) => !!s.threadOf);
-  const talk = bot && !side && !thread;
+  const talkBot = useApp((s) => (bot && !side && !thread ? s.projectId : null));
   const now = (text: string, spoken = false) => (side ? side.sendText(text, spoken) : void sendText(text, spoken));
   // Enter or Send: a new turn when the agent is free; while it works, to the queue or into the turn.
   const submit = () => {
@@ -110,8 +109,6 @@ export function Composer({ side }: { side?: SideBox } = {}) {
     if (focus && !side) ref.current?.focus();
   }, [focus]);
   const menu = useSuggest(ref, draft, put);
-  // While the microphone or talking mode is on, its Stop is the box's only button, and Enter doesn't send.
-  const [live, setLive] = useState(false);
 
   const off = !worker;
   return (
@@ -122,7 +119,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
           className="relative flex items-end gap-1.5 rounded-[22px] border border-border-strong bg-bg p-1.5 shadow-pop transition-colors focus-within:border-text-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!live) submit();
+            submit();
           }}
         >
           <PlusMenu menu={menu} box={ref} off={off} draft={draft} />
@@ -160,7 +157,7 @@ export function Composer({ side }: { side?: SideBox } = {}) {
                   e.preventDefault();
                   const edit = mod ? null : onEnter(t.value, t.selectionStart, t.selectionEnd);
                   if (edit) apply(t, edit);
-                  else if (!live) submit();
+                  else submit();
                 } else if (e.key === "Tab" && !mod && !e.altKey) {
                   const edit = onTab(t.value, t.selectionStart, t.selectionEnd, e.shiftKey);
                   if (edit) {
@@ -180,18 +177,8 @@ export function Composer({ side }: { side?: SideBox } = {}) {
               }}
             />
           </div>
-          <Mic
-            draft={draft}
-            put={put}
-            send={side ? side.send : () => void send(true)}
-            queue={(text) => (steer ? now(text, true) : enqueue(key, text, true))}
-            busy={busy}
-            off={off}
-            speak={!side}
-            talk={talk}
-            onLive={setLive}
-          />
-          {live ? null : busy && !draft.trim() ? (
+          {talkBot && <TalkButton bot={talkBot} off={off} />}
+          {busy && !draft.trim() ? (
             <Tip label="Stop this turn">
               <Button size="round" aria-label="Stop" onClick={() => (side ? side.stop() : void interrupt())}>
                 <Square className="!size-3.5 fill-current" />

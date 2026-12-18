@@ -497,18 +497,13 @@ through_call!(
     notifications,
     notifications_read,
     notifications_due,
-    // Settings > Voice models: how the models' download goes, download again, delete them.
+    // Voice mode in a bot's chat: the speech-to-speech models there are, start and stop a conversation, how it
+    // goes, and stop the reply playing.
     voice_status,
-    voice_download,
-    voice_delete,
-    // The microphone in the message box: start, stop, and the words heard so far.
-    voice_listen_start,
-    voice_listen_stop,
-    voice_listen_poll,
-    // Talking mode's replies said out loud, and stopping them.
-    voice_speak,
+    voice_start,
+    voice_stop,
+    voice_poll,
     voice_hush,
-    voice_play_turn,
 );
 
 /// Settings > Providers: a provider's models with their details (off the main thread: fetching the list from the
@@ -1085,14 +1080,10 @@ fn main() {
             notifications_read,
             notifications_due,
             voice_status,
-            voice_download,
-            voice_delete,
-            voice_listen_start,
-            voice_listen_stop,
-            voice_listen_poll,
-            voice_speak,
+            voice_start,
+            voice_stop,
+            voice_poll,
             voice_hush,
-            voice_play_turn,
             talk_setup,
             talk_shortcut,
             island_fit,

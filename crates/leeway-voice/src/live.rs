@@ -1,0 +1,602 @@
+//! A conversation with a speech-to-speech model, live.
+//!
+//! [`start`] connects to the model on a thread of its own and sends it the session's settings. Once the model has
+//! them, the microphone opens: what it hears, with Leeway's own voice taken out, goes up in pieces of a tenth of a
+//! second, and the model's voice plays on the speaker as it comes. The model hears when the person starts and stops
+//! talking itself; when they talk over a reply, the reply stops at once and the model is told how much of it was heard.
+//!
+//! What the caller keeps comes back as [`Event`]s, in the order of the conversation: the person's words for each turn
+//! ([`Event::Heard`]), then the reply's ([`Event::Said`]), and the tools the model calls ([`Event::Tool`]), whose
+//! results go back with [`Live::tool_result`]. [`Live::status`] says how it is going, for the voice panel.
+//!
+//! The connection goes through `proxy` when one is given (an `http://` address, as the providers use).
+
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::Value;
+use tungstenite::{Message, WebSocket};
+
+use crate::audio::{self, Ear, Fault, Mic, Speaker};
+use crate::proto::{self, Got, Setup};
+use crate::Kind;
+
+/// What the conversation hands back.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// What the person said in a turn.
+    Heard(String),
+    /// What the model said back.
+    Said(String),
+    /// The model calls a tool: its result goes back with [`Live::tool_result`].
+    Tool { call_id: String, name: String, arguments: String },
+    /// The conversation is over, and why if it didn't end on [`Live::stop`].
+    Ended(Option<String>),
+}
+
+/// How the conversation is going.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Status {
+    /// Still connecting: nothing is heard yet.
+    pub connecting: bool,
+    /// The person's words in the turn so far.
+    pub hearing: String,
+    /// The reply's words so far.
+    pub saying: String,
+    /// How loud the microphone is, from 0 to 1.
+    pub level: f32,
+    /// The model's voice is playing.
+    pub speaking: bool,
+    pub ended: bool,
+    pub error: Option<String>,
+}
+
+enum Do {
+    ToolResult { call_id: String, name: String, output: String },
+    Typed(String),
+    Hush,
+}
+
+/// A conversation in progress. Dropping it ends the conversation.
+pub struct Live {
+    status: Arc<Mutex<Status>>,
+    tx: Sender<Do>,
+    stop: Arc<AtomicBool>,
+}
+
+/// How long to wait for the connection and for the model to take the settings.
+const CONNECT: Duration = Duration::from_secs(15);
+/// How long a read waits for the model, between pieces of sound.
+const POLL: Duration = Duration::from_millis(10);
+/// How long a reply waits for the person's words to be written down, so the record keeps the conversation's order.
+const WORDS_WAIT: Duration = Duration::from_secs(4);
+
+/// Start a conversation: `key` is the provider's API key.
+pub fn start(setup: Setup, key: String, proxy: Option<String>, events: Sender<Event>) -> Live {
+    let status = Arc::new(Mutex::new(Status { connecting: true, ..Status::default() }));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = channel();
+    let (st, halt) = (status.clone(), stop.clone());
+    std::thread::spawn(move || {
+        let mut talk = Talk::new(setup.kind, st.clone(), events);
+        let end = talk.run(&setup, &key, proxy.as_deref(), &rx, &halt);
+        audio::hush();
+        talk.flush();
+        let error = end.err();
+        {
+            let mut s = st.lock().unwrap_or_else(|p| p.into_inner());
+            s.ended = true;
+            s.connecting = false;
+            s.speaking = false;
+            s.level = 0.0;
+            s.error = error.clone();
+        }
+        let _ = talk.events.send(Event::Ended(error));
+    });
+    Live { status, tx, stop }
+}
+
+impl Live {
+    /// End the conversation: the reply stops, and what was heard and said so far still comes back.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+
+    /// A tool's result, for the model to go on with.
+    pub fn tool_result(&self, call_id: &str, name: &str, output: &str) {
+        let _ = self.tx.send(Do::ToolResult { call_id: call_id.into(), name: name.into(), output: output.into() });
+    }
+
+    /// A message typed while talking: the model answers it out loud.
+    pub fn typed(&self, text: &str) {
+        let _ = self.tx.send(Do::Typed(text.into()));
+    }
+
+    /// Stop the reply playing now.
+    pub fn hush(&self) {
+        let _ = self.tx.send(Do::Hush);
+    }
+
+    pub fn status(&self) -> Status {
+        let mut s = self.status.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        s.speaking = !s.ended && audio::playing();
+        s
+    }
+
+    pub fn ended(&self) -> bool {
+        self.status.lock().unwrap_or_else(|p| p.into_inner()).ended
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+type Socket = WebSocket<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>;
+
+/// The conversation's thread.
+struct Talk {
+    kind: Kind,
+    status: Arc<Mutex<Status>>,
+    events: Sender<Event>,
+    /// The person's words in the turn so far, and the reply's.
+    heard: String,
+    said: String,
+    /// The person stopped talking and their words aren't written down yet: replies wait for them (OpenAI).
+    waiting_words: Option<Instant>,
+    held: Vec<Event>,
+    /// The reply playing, how much of it came (in samples at the model's rate).
+    item: String,
+    item_samples: usize,
+    /// Tools called and not answered yet, and whether the response that called them is over (OpenAI).
+    tools_out: usize,
+    answer_after_tools: bool,
+    speaker: Option<Speaker>,
+}
+
+impl Talk {
+    fn new(kind: Kind, status: Arc<Mutex<Status>>, events: Sender<Event>) -> Talk {
+        Talk {
+            kind,
+            status,
+            events,
+            heard: String::new(),
+            said: String::new(),
+            waiting_words: None,
+            held: vec![],
+            item: String::new(),
+            item_samples: 0,
+            tools_out: 0,
+            answer_after_tools: false,
+            speaker: None,
+        }
+    }
+
+    fn set(&self, f: impl FnOnce(&mut Status)) {
+        f(&mut self.status.lock().unwrap_or_else(|p| p.into_inner()));
+    }
+
+    fn run(&mut self, setup: &Setup, key: &str, proxy: Option<&str>, rx: &Receiver<Do>, stop: &AtomicBool) -> Result<(), String> {
+        let mut ws = connect(&proto::url(self.kind, &setup.model, key), &proto::headers(self.kind, key), proxy)?;
+        send(&mut ws, &proto::start(setup))?;
+        // The model takes the settings.
+        let begun = Instant::now();
+        'ready: loop {
+            if stop.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            if begun.elapsed() > CONNECT {
+                return Err("The model didn't answer".into());
+            }
+            for msg in receive(&mut ws)? {
+                for got in proto::read(self.kind, &msg) {
+                    match got {
+                        Got::Ready => break 'ready,
+                        Got::Error(e) => return Err(e),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        ws.get_ref().sock.set_read_timeout(Some(POLL)).map_err(|e| e.to_string())?;
+
+        let (mic_tx, mic_rx) = channel();
+        let mut mic = Mic::open(mic_tx)?;
+        let in_rate = proto::in_rate(self.kind);
+        let mut ear = Ear::new(&mic, in_rate);
+        let piece = in_rate as usize / 10;
+        let mut up: Vec<f32> = Vec::with_capacity(piece * 2);
+        self.set(|s| s.connecting = false);
+
+        while !stop.load(Ordering::SeqCst) {
+            // What the microphone heard.
+            while let Ok(chunk) = mic_rx.try_recv() {
+                let heard = ear.hear(&chunk);
+                let level = audio::loudness(&heard);
+                self.set(|s| s.level = level);
+                up.extend(heard);
+            }
+            match mic.fault() {
+                Some((Fault::Lost, _)) => {
+                    mic.reopen(&mic_rx).map_err(|e| format!("The microphone stopped: {e}"))?;
+                    ear.reopened(&mic);
+                }
+                Some((_, why)) => return Err(format!("The microphone stopped: {why}")),
+                None => {}
+            }
+            if up.len() >= piece {
+                send(&mut ws, &proto::audio(self.kind, &audio::to_pcm(&up)))?;
+                up.clear();
+            }
+            // What the app sends.
+            while let Ok(cmd) = rx.try_recv() {
+                match cmd {
+                    Do::ToolResult { call_id, name, output } => {
+                        send(&mut ws, &proto::tool_result(self.kind, &call_id, &name, &output))?;
+                        self.tools_out = self.tools_out.saturating_sub(1);
+                        self.answer_if_ready(&mut ws)?;
+                    }
+                    Do::Typed(text) => {
+                        self.interrupt(&mut ws)?;
+                        for m in proto::typed(self.kind, &text) {
+                            send(&mut ws, &m)?;
+                        }
+                    }
+                    Do::Hush => self.interrupt(&mut ws)?,
+                }
+            }
+            // What the model sends.
+            for msg in receive(&mut ws)? {
+                for got in proto::read(self.kind, &msg) {
+                    self.got(&mut ws, got)?;
+                }
+            }
+            if self.waiting_words.is_some_and(|t| t.elapsed() > WORDS_WAIT) {
+                self.release();
+            }
+        }
+        let _ = ws.close(None);
+        let _ = ws.flush();
+        Ok(())
+    }
+
+    fn got(&mut self, ws: &mut Socket, got: Got) -> Result<(), String> {
+        match got {
+            Got::Ready => {}
+            Got::Audio { item, pcm } => {
+                if self.kind == Kind::Gemini {
+                    self.words_done();
+                }
+                if item != self.item {
+                    self.item = item;
+                    self.item_samples = 0;
+                }
+                self.item_samples += pcm.len();
+                let speaker = Speaker::ready(&mut self.speaker)?;
+                speaker.play(&audio::from_pcm(&pcm), proto::OUT_RATE);
+            }
+            Got::Started => self.interrupt(ws)?,
+            Got::Stopped => {
+                if self.waiting_words.is_none() {
+                    self.waiting_words = Some(Instant::now());
+                }
+            }
+            Got::Heard(t) => {
+                self.heard.push_str(&t);
+                let h = self.heard.clone();
+                self.set(|s| s.hearing = h);
+            }
+            Got::HeardAll(t) => {
+                let t = if t.trim().is_empty() { std::mem::take(&mut self.heard) } else { t };
+                self.heard.clear();
+                self.emit_now(Event::Heard(t));
+                self.release();
+            }
+            Got::Said(t) => {
+                if self.kind == Kind::Gemini {
+                    self.words_done();
+                }
+                self.said.push_str(&t);
+                let s2 = self.said.clone();
+                self.set(|s| s.saying = s2);
+            }
+            Got::SaidAll(all) => {
+                let text = all.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| self.said.clone());
+                self.said.clear();
+                self.set(|s| s.saying.clear());
+                self.emit(Event::Said(text));
+            }
+            Got::Interrupted => {
+                audio::hush();
+                let text = std::mem::take(&mut self.said);
+                self.set(|s| s.saying.clear());
+                self.words_done();
+                self.emit(Event::Said(text));
+            }
+            Got::Tool { call_id, name, arguments } => {
+                if self.kind == Kind::Gemini {
+                    self.words_done();
+                }
+                self.tools_out += 1;
+                self.emit(Event::Tool { call_id, name, arguments });
+            }
+            Got::Done { tools } => {
+                if tools {
+                    self.answer_after_tools = true;
+                    self.answer_if_ready(ws)?;
+                }
+            }
+            Got::TurnDone => self.words_done(),
+            Got::Error(e) => return Err(e),
+            Got::Ending => {}
+        }
+        Ok(())
+    }
+
+    /// The person talked over the reply: it stops, and the model hears how much of it was played.
+    fn interrupt(&mut self, ws: &mut Socket) -> Result<(), String> {
+        if !audio::playing() {
+            return Ok(());
+        }
+        let waiting = self.speaker.as_ref().map_or(0.0, Speaker::waiting_secs);
+        audio::hush();
+        let came = self.item_samples as f64 / proto::OUT_RATE as f64;
+        let heard_ms = ((came - waiting).max(0.0) * 1000.0) as u64;
+        if let Some(m) = proto::cut_short(self.kind, &self.item, heard_ms) {
+            send(ws, &m)?;
+        }
+        Ok(())
+    }
+
+    /// Every tool the model called is answered, and its response is over: it goes on (OpenAI).
+    fn answer_if_ready(&mut self, ws: &mut Socket) -> Result<(), String> {
+        if self.answer_after_tools && self.tools_out == 0 {
+            self.answer_after_tools = false;
+            if let Some(m) = proto::respond(self.kind) {
+                send(ws, &m)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The person's words for the turn are in (Gemini sends them in pieces, ending when the model answers).
+    fn words_done(&mut self) {
+        let heard = std::mem::take(&mut self.heard);
+        if !heard.trim().is_empty() {
+            self.emit_now(Event::Heard(heard));
+        }
+        self.set(|s| s.hearing.clear());
+    }
+
+    fn emit_now(&mut self, e: Event) {
+        if let Event::Heard(t) | Event::Said(t) = &e {
+            if t.trim().is_empty() {
+                return;
+            }
+        }
+        if matches!(e, Event::Heard(_)) {
+            self.set(|s| s.hearing.clear());
+        }
+        let _ = self.events.send(e);
+    }
+
+    /// Hand back `e`, after the person's words when they are still being written down.
+    fn emit(&mut self, e: Event) {
+        if self.waiting_words.is_some() {
+            self.held.push(e);
+        } else {
+            self.emit_now(e);
+        }
+    }
+
+    fn release(&mut self) {
+        self.waiting_words = None;
+        for e in std::mem::take(&mut self.held) {
+            self.emit_now(e);
+        }
+    }
+
+    /// Hand back whatever is left, as the conversation ends.
+    fn flush(&mut self) {
+        if !self.heard.trim().is_empty() {
+            let h = std::mem::take(&mut self.heard);
+            self.emit_now(Event::Heard(h));
+        }
+        self.release();
+        if !self.said.trim().is_empty() {
+            let s = std::mem::take(&mut self.said);
+            self.emit_now(Event::Said(s));
+        }
+    }
+}
+
+// ---- The connection --------------------------------------------------------------------------------------------
+
+fn send(ws: &mut Socket, v: &Value) -> Result<(), String> {
+    ws.send(Message::text(v.to_string())).map_err(|e| format!("The connection to the model broke: {e}"))
+}
+
+/// The messages the model sent since the last call, waiting at most one short read for them.
+fn receive(ws: &mut Socket) -> Result<Vec<Value>, String> {
+    let mut out = vec![];
+    loop {
+        match ws.read() {
+            Ok(Message::Text(t)) => out.extend(serde_json::from_str::<Value>(t.as_str()).ok()),
+            Ok(Message::Binary(b)) => out.extend(serde_json::from_slice::<Value>(&b).ok()),
+            Ok(Message::Close(frame)) => {
+                let why = frame.map(|f| f.reason.to_string()).filter(|r| !r.trim().is_empty());
+                return Err(why.unwrap_or_else(|| "The model ended the conversation".into()));
+            }
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Ok(out),
+            Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
+                return Err("The model ended the conversation".into())
+            }
+            Err(e) => return Err(format!("The connection to the model broke: {e}")),
+        }
+        // The microphone's sound goes up between them.
+        if out.len() >= 32 {
+            return Ok(out);
+        }
+    }
+}
+
+/// Open `url` (wss) with `headers`, through `proxy` when one is given.
+fn connect(url: &str, headers: &[(String, String)], proxy: Option<&str>) -> Result<Socket, String> {
+    use tungstenite::client::IntoClientRequest;
+    use tungstenite::http::{HeaderName, HeaderValue};
+
+    let rest = url.strip_prefix("wss://").ok_or("Only secure connections are used")?;
+    let authority = rest.split(['/', '?']).next().unwrap_or_default();
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse::<u16>().map_err(|_| "Bad port")?),
+        None => (authority.to_string(), 443),
+    };
+    let tcp = open(&host, port, proxy)?;
+    tcp.set_read_timeout(Some(CONNECT)).map_err(|e| e.to_string())?;
+    tcp.set_write_timeout(Some(CONNECT)).map_err(|e| e.to_string())?;
+    let _ = tcp.set_nodelay(true);
+
+    let name = rustls::pki_types::ServerName::try_from(host.clone()).map_err(|e| format!("Bad host name: {e}"))?;
+    let conn = rustls::ClientConnection::new(tls(), name).map_err(|e| format!("Couldn't start a secure connection: {e}"))?;
+    let stream = rustls::StreamOwned::new(conn, tcp);
+
+    let mut req = url.into_client_request().map_err(|e| format!("Bad address: {e}"))?;
+    for (k, v) in headers {
+        let k = HeaderName::try_from(k.as_str()).map_err(|e| e.to_string())?;
+        let v = HeaderValue::try_from(v.as_str()).map_err(|e| e.to_string())?;
+        req.headers_mut().insert(k, v);
+    }
+    let (ws, _) = tungstenite::client::client(req, stream).map_err(|e| match e {
+        tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) => {
+            let body = r.body().as_ref().map(|b| String::from_utf8_lossy(b).to_string()).unwrap_or_default();
+            let why = serde_json::from_str::<Value>(&body)
+                .ok()
+                .and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_default();
+            format!("The model refused the connection ({}){}", r.status(), if why.is_empty() { String::new() } else { format!(": {why}") })
+        }
+        e => format!("Couldn't connect to the model: {e}"),
+    })?;
+    Ok(ws)
+}
+
+/// The TLS settings: the system's certificates, or the bundled ones where it has none.
+fn tls() -> Arc<rustls::ClientConfig> {
+    static CONFIG: std::sync::OnceLock<Arc<rustls::ClientConfig>> = std::sync::OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let mut roots = rustls::RootCertStore::empty();
+            for cert in rustls_native_certs::load_native_certs().certs {
+                let _ = roots.add(cert);
+            }
+            if roots.is_empty() {
+                roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            }
+            // ring, as the providers' connections use (it has no post-quantum key exchange yet).
+            #[allow(deprecated)]
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .expect("ring supports the default TLS versions")
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            Arc::new(config)
+        })
+        .clone()
+}
+
+/// A TCP connection to `host:port`, through an HTTP `proxy` (with CONNECT) when one is given.
+fn open(host: &str, port: u16, proxy: Option<&str>) -> Result<TcpStream, String> {
+    let Some(proxy) = proxy.map(str::trim).filter(|p| !p.is_empty()) else {
+        return TcpStream::connect((host, port)).map_err(|e| format!("Couldn't reach {host}: {e}"));
+    };
+    let rest = proxy.split_once("://").map_or(proxy, |(_, r)| r);
+    let rest = rest.split('/').next().unwrap_or_default();
+    let (user, at) = match rest.rsplit_once('@') {
+        Some((u, a)) => (Some(u), a),
+        None => (None, rest),
+    };
+    let (phost, pport) = match at.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| "Bad proxy port")?),
+        None => (at, 80),
+    };
+    let mut tcp = TcpStream::connect((phost, pport)).map_err(|e| format!("Couldn't reach the proxy: {e}"))?;
+    tcp.set_read_timeout(Some(CONNECT)).map_err(|e| e.to_string())?;
+    let mut ask = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
+    if let Some(user) = user {
+        use base64::Engine;
+        ask.push_str(&format!("Proxy-Authorization: Basic {}\r\n", base64::engine::general_purpose::STANDARD.encode(user)));
+    }
+    ask.push_str("\r\n");
+    tcp.write_all(ask.as_bytes()).map_err(|e| format!("Couldn't reach the proxy: {e}"))?;
+    // The proxy's answer, up to the blank line, one byte at a time so nothing after it is read.
+    let mut answer = Vec::new();
+    let mut byte = [0u8; 1];
+    while !answer.ends_with(b"\r\n\r\n") {
+        if answer.len() > 8192 {
+            return Err("The proxy's answer was too long".into());
+        }
+        match tcp.read(&mut byte) {
+            Ok(0) => return Err("The proxy closed the connection".into()),
+            Ok(_) => answer.push(byte[0]),
+            Err(e) => return Err(format!("The proxy didn't answer: {e}")),
+        }
+    }
+    let first = String::from_utf8_lossy(&answer).lines().next().unwrap_or_default().to_string();
+    if first.split_whitespace().nth(1) != Some("200") {
+        return Err(format!("The proxy refused the connection: {first}"));
+    }
+    Ok(tcp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn talk(kind: Kind) -> (Talk, Receiver<Event>) {
+        let (tx, rx) = channel();
+        (Talk::new(kind, Arc::new(Mutex::new(Status::default())), tx), rx)
+    }
+
+    #[test]
+    fn replies_wait_for_the_persons_words() {
+        // OpenAI writes the person's words down after the reply has started: the record keeps them first.
+        let (mut t, rx) = talk(Kind::OpenAi);
+        t.waiting_words = Some(Instant::now());
+        t.emit(Event::Said("Sure.".into()));
+        assert!(rx.try_recv().is_err());
+        t.emit_now(Event::Heard("Hello".into()));
+        t.release();
+        assert_eq!(rx.try_recv().unwrap(), Event::Heard("Hello".into()));
+        assert_eq!(rx.try_recv().unwrap(), Event::Said("Sure.".into()));
+    }
+
+    #[test]
+    fn gemini_words_end_when_the_model_answers() {
+        let (mut t, rx) = talk(Kind::Gemini);
+        t.heard.push_str("What time ");
+        t.heard.push_str("is it?");
+        t.words_done();
+        t.said.push_str("Three.");
+        t.flush();
+        assert_eq!(rx.try_recv().unwrap(), Event::Heard("What time is it?".into()));
+        assert_eq!(rx.try_recv().unwrap(), Event::Said("Three.".into()));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn empty_words_are_not_handed_back() {
+        let (mut t, rx) = talk(Kind::OpenAi);
+        t.emit_now(Event::Heard("  ".into()));
+        t.flush();
+        assert!(rx.try_recv().is_err());
+    }
+}

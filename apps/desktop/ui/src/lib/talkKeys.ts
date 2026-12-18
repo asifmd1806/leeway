@@ -1,4 +1,4 @@
-// The shortcut that starts talking to the primary bot from anywhere (Settings > Voice models): kept as an accelerator
+// The shortcut that starts talking to the primary bot from anywhere (Settings > Voice): kept as an accelerator
 // the desktop app registers ("CmdOrCtrl+Shift+L"), recorded from a key press, shown as the system shows keys (⇧⌘L on
 // a Mac, Ctrl+Shift+L elsewhere), and checked against what the system and Leeway already use the keys for.
 

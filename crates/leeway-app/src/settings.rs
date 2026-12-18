@@ -70,7 +70,7 @@ pub struct DesktopSettings {
     pub logs: LogPrefs,
     /// Settings > Notifications: how bots' notifications are grouped and limited, and each bot's setting.
     pub notifications: crate::notifications::Prefs,
-    /// Settings > Voice models: whether voice input is on, where its models run, and which ones.
+    /// Settings > Voice: the speech-to-speech model voice mode uses, its voice, the shortcut and the island's look.
     pub voice: leeway_voice::Prefs,
     /// The window's own choices that older versions kept here (`appearance`, the session's `transcript` and `width`,
     /// `panels`), handed to a window once so it can take them into its own storage. The first save moves them aside

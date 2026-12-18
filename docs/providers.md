@@ -213,37 +213,71 @@ A top-level `headers` in `config.json` applies to the session's own provider ins
 
 ### Keys from a command
 
-When a key or token comes from a sign-in that has to be renewed, give the command that prints it instead of a saved
-key:
+When a provider's key is a short-lived token that a command gives you (a login tool, a script, a secrets manager),
+give Leeway the command instead of the key. Leeway runs it when it needs a key and again when the token is old or
+turned down, so you never paste a new one or restart:
 
 ```json
 {
   "providers": {
     "work-gateway": {
       "type": "openai-chat",
+      "label": "Work gateway",
       "api_base": "https://llm.example.com/v1",
       "api_key_command": "acme-cli auth print-token",
-      "headers_command": "acme-cli auth print-headers",
-      "key_command_ttl_s": 3600
+      "key_command_ttl_s": 1800,
+      "default_model": "fast-model"
+    },
+    "anthropic": {
+      "api_base": "https://llm.example.com/anthropic",
+      "headers_command": "acme-cli auth print-headers --format json"
+    },
+    "vertex": {
+      "api_key_command": "gcloud auth print-access-token --impersonate-service-account=llm@my-project.iam.gserviceaccount.com"
+    },
+    "azure-openai": {
+      "api_key_command": "az account get-access-token --resource https://cognitiveservices.azure.com --query accessToken -o tsv"
     }
   }
 }
 ```
 
-`api_key_command` is run when the provider first needs a key, and what it prints (surrounding spaces trimmed) is
-used as the key. `headers_command` prints extra headers, either as a JSON object of strings or as `Name: value`
-lines; they're added to `headers` and replace any of the same name. Each command's output is reused for
-`key_command_ttl_s` seconds (an hour when unset; `0` runs it before every request). When the provider answers 401
-or 403, Leeway forgets the output, runs the command again and repeats the request once. Either works on a provider
-of your own or on one of the services above (an entry without a `type`).
+- `api_key_command` prints the key; surrounding spaces and line breaks are trimmed.
+- `headers_command` prints extra headers, as a JSON object of strings (`{"Authorization": "Bearer …"}`) or as
+  `Name: value` lines. They're sent with `headers` and replace a header of the same name, including one Leeway sends,
+  so a gateway that wants its token in a header of its own gets it there.
+- `key_command_ttl_s` is how long, in seconds, what a command printed is reused: an hour when unset, `0` to run it
+  before every request. Set it a little shorter than the token lasts.
 
-Commands run in your shell (`sh -c`, `cmd /C` on Windows) with no input, so a command that needs you to approve a
-sign-in should do it in the browser or a system dialog; the request waits for it for up to five minutes. A command
-that exits with an error, prints nothing or takes longer shows as the provider's error, with what it printed. In the
-desktop app, Settings > Providers > a provider > API key has a Command choice for `api_key_command`.
+When the provider answers 401 or 403, Leeway runs the command again and repeats the request once, so a token that
+expired early is replaced too. A provider of your own (with a `type`) and any of the services above (an entry
+without a `type`) can have either command, and the key goes where that provider's API takes it:
 
-On an SSH host, the desktop app runs these commands on your computer and gives the host what they printed when a
-chat starts or opens there, so the sign-in happens where you are.
+| Provider type | The command's output is sent as |
+|---|---|
+| `openai-chat`, `openai-responses` and the Chat Completions services | `Authorization: Bearer …` |
+| `anthropic` | `x-api-key` |
+| `bedrock` | a Bedrock API key (`Authorization: Bearer …`), in place of AWS credentials |
+| `vertex` | the Google access token, in place of Google credentials |
+| `azure-openai` | `api-key`, or `Authorization: Bearer …` when it prints a Microsoft Entra ID token |
+
+The model list is fetched with the same key and headers.
+
+Commands run in your shell (`sh -c`, or `cmd /C` on Windows) with no input, in the terminal and in the desktop app
+alike, so a command that needs you to approve a sign-in should do it in the browser or a system dialog; Leeway waits
+up to five minutes for it. If a command fails, prints nothing or takes longer, the request fails with an error that
+names the provider and shows what the command printed, for example:
+
+```
+couldn't get the API key for work-gateway: `acme-cli auth print-token` failed (exit code 1): session expired, run `acme-cli login`
+```
+
+In the desktop app, Settings > Providers > a provider > API key has a Command choice that sets `api_key_command`.
+
+On an SSH host, the desktop app runs the commands on your computer, where the sign-in is approved, and gives the host
+what they printed. While a host is connected, the app checks every minute and hands the host a new key as soon as a
+command prints one, so the host's chats, running ones included, go on with it. After a command fails there, the app
+tries it again ten minutes later.
 
 `picker` lists the models the desktop app's model picker offers for the provider. Without it the picker offers the
 provider's default model once it has a key; an empty list leaves the provider out of the picker.

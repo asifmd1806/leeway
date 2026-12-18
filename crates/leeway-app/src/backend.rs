@@ -618,7 +618,7 @@ pub struct Backend {
     approve: Arc<std::sync::atomic::AtomicU8>,
     suggest: Arc<AtomicBool>,
     titles: Arc<AtomicBool>,
-    keys: Mutex<KeyStore>,
+    keys: Arc<Mutex<KeyStore>>,
     signing_in: Arc<AtomicBool>,
     /// The MCP server whose sign-in is waiting in the browser.
     mcp_signing_in: Arc<Mutex<Option<String>>>,
@@ -874,7 +874,7 @@ impl Backend {
             approve,
             suggest,
             titles,
-            keys: Mutex::new(keys),
+            keys: Arc::new(Mutex::new(keys)),
             signing_in: Arc::new(AtomicBool::new(false)),
             mcp_signing_in: Arc::new(Mutex::new(None)),
             registry,
@@ -943,6 +943,8 @@ impl Backend {
                 None => sink(json!({"kind": "bot_mail"})),
             });
         }
+        // Keys that providers' commands print reach connected hosts again once the commands run anew.
+        on_host::refresh_host_keys(backend.hosts.clone(), backend.keys.clone());
         let _ = backend.archive_inactive(settings.session.archive_after_days);
         // Each change of an MCP server's connection (lost, reconnecting, back, given up) reaches the window.
         let health_sink = backend.sink.clone();

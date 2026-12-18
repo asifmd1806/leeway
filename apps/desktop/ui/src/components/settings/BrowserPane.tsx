@@ -1,9 +1,10 @@
 // Settings > Browser: whether there is a browser at all (off, the agent has no browser tools, the side panel offers no
 // browser tab and no Chrome downloads; the rest of the pane hides), which sites the browser may open, whether the agent may run scripts, whether each project keeps
 // its own sign-ins (with one profile for everything, its size and Clear browser data are here, since no project page
-// clears it), and which Chrome runs: the one on this computer, or a download kept up to date.
+// clears it), and which Chrome runs: the person's own (through Leeway's extension), the one on this computer, or a
+// download kept up to date.
 
-import { Download, X } from "lucide-react";
+import { Copy, Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { Segmented } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { bytes } from "@/lib/format";
 import { ask } from "@/store/app";
-import { browserData, chromeInUse, clearBrowserData, downloadChrome, useBrowser, type BrowserData } from "@/store/browser";
+import { browserData, checkExtension, chromeInUse, clearBrowserData, downloadChrome, useBrowser, type BrowserData } from "@/store/browser";
 import { toast } from "@/store/toast";
 import type { Form } from "./form";
 import { SegmentedField, Setting } from "./parts";
@@ -100,11 +101,12 @@ function BrowserSettings() {
             control={control}
             name="br_chrome"
             render={({ field }) => (
-              <Segmented<"system" | "download">
+              <Segmented<"extension" | "system" | "download">
                 label="Chrome"
                 value={field.value || inUse}
                 onChange={field.onChange}
                 options={[
+                  { value: "extension", label: "Your Chrome" },
                   { value: "system", label: "This computer" },
                   { value: "download", label: "Download" },
                 ]}
@@ -114,6 +116,7 @@ function BrowserSettings() {
           <span className="flex-1" />
           <ChromeStatus choice={watch("br_chrome") || inUse} />
         </div>
+        {watch("br_chrome") === "extension" && <ExtensionStatus />}
       </Setting>
     </>
   );
@@ -204,11 +207,42 @@ function SiteList({ value, onChange, label }: { value: string[]; onChange: (v: s
 
 const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
 
+// Your Chrome: the extension's folder, for Load unpacked in chrome://extensions, while no Chrome has it connected.
+// Picking it writes the folder; the line above says once a Chrome connects.
+function ExtensionStatus() {
+  const extension = useBrowser((s) => s.extension);
+  useEffect(() => {
+    checkExtension();
+    const t = window.setInterval(checkExtension, 3000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (!extension || extension.connected) return null;
+  const copy = () => {
+    void navigator.clipboard.writeText(extension.folder).then(() => toast("Copied", 1500));
+  };
+  return (
+    <div className="mt-2.5 flex items-center gap-2">
+      <span className="shrink-0 text-[12.5px] text-text-3">Load unpacked</span>
+      <span className="field min-w-0 flex-1 truncate font-code text-[12.5px]" title={extension.folder}>
+        {extension.folder}
+      </span>
+      <Button type="button" variant="ghost" size="act" aria-label="Copy the extension's folder" onClick={copy}>
+        <Copy />
+      </Button>
+    </div>
+  );
+}
+
 function ChromeStatus({ choice }: { choice: string }) {
   const install = useBrowser((s) => s.install);
   const override = useBrowser((s) => s.override);
   const system = useBrowser((s) => s.system);
+  const extension = useBrowser((s) => s.extension);
   if (override) return <span className="text-[12.5px] text-text-3">Set by LEEWAY_CHROME</span>;
+  if (choice === "extension") {
+    const line = extension?.connected ? (extension.browser ? `Connected, ${extension.browser.replace("/", " ")}` : "Connected") : "Not connected";
+    return <span className="text-[12.5px] text-text-3">{line}</span>;
+  }
   if (choice === "system") {
     // Missing or too old: a downloaded Chrome that's already here stands in.
     const found = !!system && !system.problem;

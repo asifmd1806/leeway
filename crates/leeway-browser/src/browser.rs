@@ -125,6 +125,8 @@ impl Tab {
             "mark": self.mark.as_ref().map(|(r, name)| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h, "label": name})),
             "dialog": self.pending.as_ref().map(|d| json!({"kind": d.kind, "message": d.message, "default": d.default})),
             "window": self.window,
+            // In the person's own Chrome (through the extension), not one Leeway started.
+            "yours": self.chrome == crate::extension::KEY,
             // A picker the person opened in the panel; one the agent opened is the agent's to fill.
             "chooser": self.chooser.as_ref().filter(|_| self.busy.is_none()).map(|c| json!({"multiple": c.multiple})),
         })
@@ -135,7 +137,8 @@ struct Chrome {
     /// Which start of this profile's Chrome it is, so a late "closed" from one that was restarted is ignored.
     gen: u64,
     conn: Conn,
-    child: Mutex<Child>,
+    /// The Chrome Leeway started; None for the person's own, reached through the extension.
+    child: Mutex<Option<Child>>,
     /// The pages Chrome opened by itself at start, closed once Leeway's first tab is open.
     initial: Mutex<Vec<String>>,
     idle_since: Mutex<Option<Instant>>,
@@ -293,8 +296,6 @@ impl Browsers {
     }
 
     fn launch(&'static self, key: &str, window: bool) -> Result<Arc<Chrome>> {
-        let exe = crate::install::chrome_to_use().map_err(|e| anyhow!(e))?;
-        let profile = crate::chrome::profile_dir(key);
         let gen = {
             let mut st = self.lock();
             st.gens += 1;
@@ -302,8 +303,21 @@ impl Browsers {
         };
         let k1 = key.to_string();
         let k2 = key.to_string();
-        let launched = crate::chrome::launch(&exe, &profile, window, Box::new(move |ev| self.on_event(&k1, ev)), Box::new(move || self.on_close(&k2, gen)))?;
-        let conn = launched.conn;
+        let on_event: Box<dyn Fn(Event) + Send> = Box::new(move |ev| self.on_event(&k1, ev));
+        let on_close: Box<dyn FnOnce() + Send> = Box::new(move || self.on_close(&k2, gen));
+        let (conn, child) = if key == crate::extension::KEY {
+            // The person's own Chrome: already running, reached through Leeway's extension (registered afresh if
+            // Leeway moved since).
+            if let Err(e) = crate::extension::ensure_installed() {
+                tracing::warn!("couldn't set up Leeway's Chrome extension: {e}");
+            }
+            let home = leeway_core::config::home();
+            (crate::extension::connect(&home, on_event, on_close).map_err(|e| anyhow!(e))?, None)
+        } else {
+            let exe = crate::install::chrome_to_use().map_err(|e| anyhow!(e))?;
+            let launched = crate::chrome::launch(&exe, &crate::chrome::profile_dir(key), window, on_event, on_close)?;
+            (launched.conn, Some(launched.child))
+        };
         let downloads = crate::chrome::downloads_dir(key);
         let ready = (|| -> Result<Vec<String>> {
             conn.call(None, "Browser.getVersion", json!({})).map_err(|e| anyhow!("Chrome didn't answer: {e}"))?;
@@ -317,12 +331,14 @@ impl Browsers {
             conn.call(None, "Target.setAutoAttach", json!({"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true})).map_err(|e| anyhow!(e))?;
             Ok(initial)
         })();
-        let mut child = launched.child;
         match ready {
             Ok(initial) => Ok(Arc::new(Chrome { gen, conn, child: Mutex::new(child), initial: Mutex::new(initial), idle_since: Mutex::new(Some(Instant::now())) })),
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                conn.close();
+                if let Some(mut child) = child {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
                 Err(e)
             }
         }
@@ -339,7 +355,8 @@ impl Browsers {
         let mut st = self.lock();
         st.next += 1;
         let mut tab = Tab::new(format!("t{}", st.next), &key, target, cdp, owner.clone());
-        tab.window = st.windowed.contains(&key);
+        // A tab in the person's own Chrome is in one of its windows, like a tab shown in a window.
+        tab.window = st.windowed.contains(&key) || key == crate::extension::KEY;
         st.tabs.insert(tab.id.clone(), tab.clone());
         st.current.insert(owner.session.clone(), tab.id.clone());
         drop(st);
@@ -966,17 +983,21 @@ fn prepare(conn: &Conn, cdp: &str, kind: &str) {
 }
 
 fn stop(c: &Chrome) {
+    // The person's own Chrome stays open: Leeway lets go of its tabs and disconnects.
     let _ = c.conn.call_timeout(None, "Browser.close", json!({}), Duration::from_secs(3));
-    if let Ok(mut child) = c.child.lock() {
-        for _ in 0..30 {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
+    let Ok(mut child) = c.child.lock() else { return };
+    let Some(child) = child.as_mut() else {
+        c.conn.close();
+        return;
+    };
+    for _ in 0..30 {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return;
         }
-        let _ = child.kill();
-        let _ = child.wait();
+        std::thread::sleep(Duration::from_millis(100));
     }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(test)]
@@ -1026,7 +1047,7 @@ mod tests {
         let out = Out { tx, sent: sent.clone(), attaches };
         let conn = Conn::start(Box::new(out), Box::new(In(rx)), Box::new(move |ev| b.on_event("k", ev)), Box::new(|| {}));
         let child = std::process::Command::new("true").spawn().unwrap();
-        let chrome = Arc::new(Chrome { gen: 1, conn, child: Mutex::new(child), initial: Mutex::new(vec![]), idle_since: Mutex::new(None) });
+        let chrome = Arc::new(Chrome { gen: 1, conn, child: Mutex::new(Some(child)), initial: Mutex::new(vec![]), idle_since: Mutex::new(None) });
         b.lock().chromes.insert("k".into(), chrome.clone());
         (b, chrome, sent)
     }

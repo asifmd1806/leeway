@@ -183,7 +183,33 @@ pub fn info() -> Value {
         "system": leeway_browser::system::find().map(|c| c.to_json()),
         // LEEWAY_CHROME names the Chrome to run instead of either.
         "override": std::env::var_os("LEEWAY_CHROME").is_some_and(|p| !p.is_empty()),
+        // The extension for browsing in the person's own Chrome: its folder, and whether a Chrome has it connected.
+        "extension": leeway_browser::extension::status(&leeway_core::config::home()),
     })
+}
+
+/// Your Chrome in Settings > Browser: write the extension's folder and register Leeway with Chrome (again, if Leeway
+/// moved or was updated), then say where the browser stands.
+pub fn extension() -> Res<Value> {
+    leeway_browser::extension::ensure_installed().map_err(err)?;
+    Ok(info())
+}
+
+/// Pick which Chrome the browser runs (`extension`, `system` or `download`), as Settings > Browser > Chrome does.
+pub fn set_chrome(choice: &str) -> Res<Value> {
+    let pick = sites::ChromeChoice::parse(choice).ok_or_else(|| format!("{choice:?} isn't a Chrome to pick: extension, system or download"))?;
+    let mut c = crate::backend::read_home_config()?;
+    let mut b = sites::Settings::from_json(c.get("browser").unwrap_or(&Value::Null));
+    b.chrome = Some(pick);
+    c.insert("browser".into(), b.to_json());
+    crate::backend::write_home_config(&c)?;
+    settings_changed();
+    Ok(info())
+}
+
+/// When Chrome starts this program as the extension's native messaging host: be the host, then exit.
+pub fn host_if_asked() {
+    leeway_browser::extension::host_if_asked();
 }
 
 /// Settings > Browser changed (already saved in config.json): turned off, its tabs and Chrome close; the download
@@ -191,6 +217,11 @@ pub fn info() -> Value {
 pub fn settings_changed() {
     close_if_off();
     install::settings_changed();
+    if leeway_browser::extension::in_use() {
+        if let Err(e) = leeway_browser::extension::ensure_installed() {
+            tracing::warn!("couldn't set up Leeway's Chrome extension: {e}");
+        }
+    }
 }
 
 /// Close every tab and Chrome when the browser is turned off (here, or on a host when the app hands it new settings).

@@ -5,6 +5,7 @@
 pub mod browser;
 pub mod cdp;
 pub mod chrome;
+pub mod extension;
 pub mod install;
 pub mod pipe;
 pub mod sites;

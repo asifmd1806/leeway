@@ -533,7 +533,7 @@ fn patch_entry(entry: &mut serde_json::Map<String, Value>, patch: &serde_json::M
 }
 
 /// `~/.leeway/config.json` as JSON, or an empty object.
-fn read_home_config() -> Res<serde_json::Map<String, Value>> {
+pub(crate) fn read_home_config() -> Res<serde_json::Map<String, Value>> {
     let path = home().join("config.json");
     match std::fs::read_to_string(&path) {
         Ok(t) if !t.trim().is_empty() => match serde_json::from_str(&t).map_err(|e| format!("{}: {e}", path.display()))? {
@@ -544,7 +544,7 @@ fn read_home_config() -> Res<serde_json::Map<String, Value>> {
     }
 }
 
-fn write_home_config(c: &serde_json::Map<String, Value>) -> Res<()> {
+pub(crate) fn write_home_config(c: &serde_json::Map<String, Value>) -> Res<()> {
     let path = home().join("config.json");
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(err)?;
@@ -5197,6 +5197,7 @@ impl Backend {
                 out(crate::browsers::adopt(&a.key, &a.session)?)
             }
             "browser_download" => out(crate::browsers::download_now()),
+            "browser_extension" => out(crate::browsers::extension()?),
             "browser_control" => {
                 let a: BrowserControl = arg(&args)?;
                 out(crate::browsers::control(&a.tab, a.take)?)

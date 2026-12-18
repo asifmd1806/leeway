@@ -22,6 +22,8 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Sends one whole CDP message to Chrome.
 pub trait Sender: Send {
     fn send(&mut self, message: &str) -> io::Result<()>;
+    /// Close the connection, so the reader sees its end (where closing the sender doesn't by itself).
+    fn close(&mut self) {}
 }
 
 /// Reads one whole CDP message from Chrome; `Ok(None)` when Chrome has closed its end.
@@ -99,6 +101,13 @@ impl Conn {
             }
         });
         Conn { inner }
+    }
+
+    /// Close the connection from this end.
+    pub fn close(&self) {
+        if let Ok(mut s) = self.inner.sender.lock() {
+            s.close();
+        }
     }
 
     pub fn is_closed(&self) -> bool {

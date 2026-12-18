@@ -8,7 +8,7 @@
 
 import { create } from "zustand";
 import { invoke, WEB } from "../lib/transport";
-import type { BrowserEvent, BrowserInfo, BrowserInstall, BrowserTab, ChromeChoice, SystemChrome } from "../lib/types";
+import type { BrowserEvent, BrowserExtension, BrowserInfo, BrowserInstall, BrowserTab, ChromeChoice, SystemChrome } from "../lib/types";
 import { toast } from "./toast";
 
 export interface BrowserState {
@@ -21,6 +21,7 @@ export interface BrowserState {
   waiting: boolean; // a new tab waits for Chrome to download
   choice: ChromeChoice | null; // which Chrome runs; null until the person picks in Settings
   system: SystemChrome | null; // the Chrome installed on this computer
+  extension: BrowserExtension | null; // Leeway's extension for the person's own Chrome
 }
 
 export const useBrowser = create<BrowserState>(() => ({
@@ -33,6 +34,7 @@ export const useBrowser = create<BrowserState>(() => ({
   waiting: false,
   choice: null,
   system: null,
+  extension: null,
 }));
 const get = useBrowser.getState;
 const set = useBrowser.setState;
@@ -140,7 +142,15 @@ export function setBrowserInfo(info: BrowserInfo | undefined) {
   const enabled = info.enabled !== false;
   // Turned off: its tabs leave the panel (the backend closes them too).
   if (!enabled) set({ list: [], waiting: false });
-  set({ enabled, install: info.install, override: !!info.override, choice: info.choice || null, system: info.system || null });
+  set({ enabled, install: info.install, override: !!info.override, choice: info.choice || null, system: info.system || null, extension: info.extension || null });
+}
+
+/** Writes Leeway's extension for the person's own Chrome to its folder (registering Leeway with Chrome), and reads
+ * whether a Chrome has it connected. */
+export function checkExtension() {
+  invoke<BrowserInfo>("browser_extension")
+    .then((r) => r && setBrowserInfo(r))
+    .catch((e) => toast(String(e), 6000));
 }
 
 // ---- which Chrome --------------------------------------------------------------------------------------------------

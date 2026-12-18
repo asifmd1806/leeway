@@ -121,11 +121,20 @@ export interface BrowserSettings {
   sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
   profiles: "project" | "shared";
   javascript?: boolean;
-  // Which Chrome runs: the one on this computer, or a download; absent until the person picks.
+  // Which Chrome runs: the person's own (through Leeway's extension), the one on this computer, or a download; absent
+  // until the person picks.
   chrome?: ChromeChoice | null;
 }
 
-export type ChromeChoice = "system" | "download";
+export type ChromeChoice = "extension" | "system" | "download";
+
+// Leeway's extension for the person's own Chrome: the folder to load in Chrome, and whether a Chrome has it connected.
+export interface BrowserExtension {
+  folder: string;
+  installed: boolean;
+  connected: boolean;
+  browser?: string | null;
+}
 
 // The Chrome installed on this computer: `problem` says why the browser can't use it.
 export interface SystemChrome {
@@ -141,6 +150,7 @@ export interface BrowserInfo {
   install: BrowserInstall;
   system?: SystemChrome | null;
   override?: boolean;
+  extension?: BrowserExtension;
 }
 
 // Where the downloaded Chrome stands: downloaded, coming, or not there.
@@ -164,6 +174,7 @@ export interface BrowserTab {
   dialog?: BrowserDialog | null; // a confirm or prompt the page waits on
   mark?: { x: number; y: number; w: number; h: number; label: string } | null; // the element the agent acts on
   window?: boolean; // its Chrome shows in a window of its own too
+  yours?: boolean; // in the person's own Chrome, through Leeway's extension
   chooser?: { multiple: boolean } | null; // a file picker the page opened for the person
 }
 

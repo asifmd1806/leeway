@@ -11,6 +11,10 @@ use std::time::Duration;
 /// The profile a chat of `project` uses: the project's own, or the one shared by everything.
 pub fn profile_key(project: Option<&str>) -> Result<String> {
     let project = project.ok_or_else(|| anyhow!("The browser works in project chats; this chat has no project."))?;
+    // In the person's own Chrome, every project's tabs share its sign-ins.
+    if crate::extension::in_use() {
+        return Ok(crate::extension::KEY.into());
+    }
     Ok(match sites::current().profiles {
         sites::Profiles::Shared => "_shared".into(),
         sites::Profiles::Project => format!("p-{project}"),
@@ -38,6 +42,9 @@ impl Browsers {
     /// Clear a profile: close its tabs and its Chrome, then delete its folder, which signs it out of every site and
     /// empties its cache, cookies and storage. The next tab starts a fresh profile.
     pub fn clear_data(&'static self, key: &str) -> Result<()> {
+        if key == crate::extension::KEY {
+            bail!("Leeway doesn't clear your own Chrome's data.");
+        }
         let starting = {
             let st = self.lock();
             st.launching.contains(key) || st.restarting.contains(key)
@@ -74,6 +81,9 @@ impl Browsers {
     /// along, keeping its page; closing the window puts them back too.
     pub fn set_window(&'static self, tab: &str, open: bool) -> Result<()> {
         let t = self.tab(tab).ok_or_else(|| anyhow!("That browser tab is closed."))?;
+        if !open && t.chrome == crate::extension::KEY {
+            bail!("This tab is in your own Chrome.");
+        }
         if open && t.window {
             // Already in a window: bring this tab to the front.
             if let Some(c) = self.lock().chromes.get(&t.chrome).map(|c| c.conn.clone()) {

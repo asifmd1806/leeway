@@ -107,7 +107,8 @@ function AddressBar({ tab }: { tab: BrowserTab | null }) {
   );
 }
 
-// The tab's menu: its Chrome in a window of its own (for what the panel can't do, like passkeys), and the settings.
+// The tab's menu: its Chrome in a window of its own (for what the panel can't do, like passkeys), or, for a tab in the
+// person's own Chrome, that tab brought to the front there; and the settings.
 function TabMenu({ tab }: { tab: BrowserTab | null }) {
   return (
     <Menu>
@@ -119,11 +120,18 @@ function TabMenu({ tab }: { tab: BrowserTab | null }) {
         </MenuTrigger>
       </Tip>
       <MenuContent align="end">
-        {tab && (
-          <MenuItem onSelect={() => browserWindow(tab.id, !tab.window)}>
-            {tab.window ? <PanelRight /> : <AppWindow />}
-            {tab.window ? "Back to the panel" : "Open in a window"}
+        {tab?.yours ? (
+          <MenuItem onSelect={() => browserWindow(tab.id, true)}>
+            <AppWindow />
+            Show in Chrome
           </MenuItem>
+        ) : (
+          tab && (
+            <MenuItem onSelect={() => browserWindow(tab.id, !tab.window)}>
+              {tab.window ? <PanelRight /> : <AppWindow />}
+              {tab.window ? "Back to the panel" : "Open in a window"}
+            </MenuItem>
+          )
         )}
         <MenuItem onSelect={() => void openSettings("browser")}>
           <Settings />

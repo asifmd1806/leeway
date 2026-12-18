@@ -766,6 +766,11 @@ fn browser_download() -> Value {
 }
 
 #[tauri::command]
+fn browser_extension() -> Res<Value> {
+    leeway_app::browsers::extension()
+}
+
+#[tauri::command]
 fn browser_control(tab: String, take: bool) -> Res<()> {
     leeway_app::browsers::control(&tab, take)
 }
@@ -866,6 +871,8 @@ fn main() {
     leeway_core::sandbox::sb::net::relay_if_asked();
     // `ssh` runs this program to ask for a host's password (see leeway_app::secrets): answer and exit.
     leeway_app::secrets::askpass_if_asked();
+    // Chrome starts this program as Leeway's extension's native messaging host: be the host and exit.
+    leeway_app::browsers::host_if_asked();
     // Started as the terminal keeper, which runs the window's terminals so they outlive the app (see
     // leeway_app::keeper): serve and exit.
     leeway_app::keeper::run_if_asked();
@@ -1052,6 +1059,7 @@ fn main() {
             browser_hide,
             browser_input,
             browser_download,
+            browser_extension,
             browser_control,
             browser_window,
             browser_data,

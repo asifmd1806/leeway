@@ -208,7 +208,12 @@ impl Browsers {
         let guid = p["guid"].as_str().unwrap_or("");
         let (received, total) = (p["receivedBytes"].as_u64().unwrap_or(0), p["totalBytes"].as_u64().unwrap_or(0));
         let state = p["state"].as_str().unwrap_or("inProgress");
-        let staged = crate::chrome::downloads_dir(chrome).join(guid);
+        // The person's own Chrome saves where it always does and says where; Leeway keeps a copy for the chat.
+        let yours = chrome == crate::extension::KEY;
+        let staged = match p["filePath"].as_str() {
+            Some(f) if yours => PathBuf::from(f),
+            _ => crate::chrome::downloads_dir(chrome).join(guid),
+        };
         let Some(mut d) = self.lock().downloads.iter().find(|d| d.guid == guid && d.chrome == chrome).cloned() else { return };
         if d.state != "downloading" {
             return;
@@ -216,7 +221,7 @@ impl Browsers {
         d.received = received;
         d.total = total;
         match state {
-            "completed" => match keep(&staged, &chat_downloads(&d.session), &d.name) {
+            "completed" => match keep(&staged, &chat_downloads(&d.session), &d.name, !yours) {
                 Ok(path) => {
                     d.state = "done".into();
                     d.path = Some(path);
@@ -229,7 +234,9 @@ impl Browsers {
                     c.post(None, "Browser.cancelDownload", json!({"guid": guid}));
                 }
                 d.state = "too_big".into();
-                let _ = std::fs::remove_file(&staged);
+                if !yours {
+                    let _ = std::fs::remove_file(&staged);
+                }
             }
             _ => {}
         }
@@ -287,10 +294,15 @@ impl Browsers {
     }
 }
 
-/// Move a finished download from where Chrome wrote it to the chat's folder, under its own name.
-fn keep(staged: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+/// Move a finished download from where Chrome wrote it to the chat's folder, under its own name (or copy it, leaving
+/// the person's own Chrome's file where it is).
+fn keep(staged: &Path, dir: &Path, name: &str, take: bool) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let to = free_path(dir, name);
+    if !take {
+        std::fs::copy(staged, &to)?;
+        return Ok(to);
+    }
     if std::fs::rename(staged, &to).is_err() {
         std::fs::copy(staged, &to)?;
         let _ = std::fs::remove_file(staged);

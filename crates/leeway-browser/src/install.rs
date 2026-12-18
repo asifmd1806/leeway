@@ -173,7 +173,7 @@ pub fn wants_download() -> bool {
     }
     match s.chrome {
         Some(ChromeChoice::Download) => true,
-        Some(ChromeChoice::System) => false,
+        Some(ChromeChoice::System) | Some(ChromeChoice::Extension) => false,
         None => !crate::system::find().is_some_and(|c| c.usable()),
     }
 }
@@ -556,6 +556,8 @@ pub fn pick_chrome(choice: Option<ChromeChoice>, system: Option<crate::system::S
             None => "There's no Chrome installed on this computer. Install it, or pick Download in Settings > Browser > Chrome.".into(),
         }),
         Some(ChromeChoice::Download) => downloaded.ok_or_else(|| not_downloaded(status)),
+        // The person's own Chrome isn't started by Leeway: the browser connects to it (see `crate::extension`).
+        Some(ChromeChoice::Extension) => Err(crate::extension::NOT_CONNECTED.into()),
         None => usable.or(downloaded).ok_or_else(|| {
             start();
             not_downloaded(status)

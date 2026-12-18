@@ -1,7 +1,8 @@
 # Browser
 
 In a project's chat, the agent and you can use a web browser. Pages open in Chrome (the one on your computer, or one
-Leeway downloads), run without a window, and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
+Leeway downloads), run without a window, and show live in a **Browser** tab in the side panel. The agent can also
+browse in [your own Chrome](#your-own-chrome), with your sign-ins, through Leeway's extension. Open one with **+ > New browser tab**, or with the globe on the
 panel's right edge. Ctrl+Shift+B (Cmd+Shift+B on a Mac) shows the last browser tab, or opens one when there is none, and
 pressed on a browser tab hides the panel. The agent's browser tools open tabs too, and those join the panel's bar. Chats with no project have
 no browser for now.
@@ -52,6 +53,7 @@ folder and the chat's downloads.
 
 **Settings > Browser > Chrome** picks which Chrome the browser runs:
 
+- **Your Chrome**: the Chrome you use every day, through Leeway's extension (see [Your own Chrome](#your-own-chrome)).
 - **This computer**: the Google Chrome or Chromium already installed. Nothing is downloaded.
 - **Download**: [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/), Google's build of
   Chrome for automation, downloaded in the background (about 150 MB) into `~/.leeway/browsers/chrome/`. Leeway checks
@@ -60,7 +62,7 @@ folder and the chat's downloads.
   with them. A tab opened before the download is done shows its progress.
 
 Beside the switch is the Chrome in use: its version, the download's progress, or a **Download** button while it isn't
-downloaded. The pick is saved as `"chrome": "system"` or `"download"` under `browser` in `~/.leeway/config.json`. Until
+downloaded. The pick is saved as `"chrome": "extension"`, `"system"` or `"download"` under `browser` in `~/.leeway/config.json`. Until
 you pick, the switch shows what the browser runs anyway: the Chrome on this computer when it can use it, else a
 download.
 
@@ -77,9 +79,9 @@ on Windows, `--version` on Linux). A Chrome older than 120, or Ubuntu's Snap Chr
 `~/.leeway`), is shown in Settings with the reason and not used. When the Chrome on this computer can't be used, a
 Chrome Leeway downloaded earlier stands in; with none, the browser says why and points to Settings.
 
-Your own Chrome profile is never used. Whichever Chrome runs, each Leeway profile is a folder of its own in
-`~/.leeway/browsers/profiles/`, passed to Chrome as `--user-data-dir`, so your Chrome's sign-ins, history and open
-windows are left alone, and a Chrome you have open keeps running beside it.
+With **This computer** or **Download**, your own Chrome profile is never used. Whichever of the two runs, each Leeway
+profile is a folder of its own in `~/.leeway/browsers/profiles/`, passed to Chrome as `--user-data-dir`, so your
+Chrome's sign-ins, history and open windows are left alone, and a Chrome you have open keeps running beside it.
 
 A project on an SSH host runs the agent's browser on the host, with the same default: the host's own Chrome when it can,
 else one Leeway downloaded there, else it downloads one there, unless the host's own `config.json` names a pick.
@@ -93,6 +95,48 @@ package to install (for example `libnss3`).
 Leeway talks to Chrome over the [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/): on a
 pipe on Linux and macOS, on a local port on Windows. Each profile runs one Chrome, closed after ten minutes with no
 tabs and when the app quits.
+
+## Your own Chrome
+
+With **Your Chrome** picked, the agent browses in the Chrome you use every day: its tabs open there, signed in to the
+sites you're signed in to, and sites that turn away a browser run by a program see your Chrome as it is. The agent's
+tools, the side panel's live picture, the site list, downloads and uploads work as they do in Leeway's own Chrome.
+
+**Setting it up.** Pick **Your Chrome** in Settings > Browser > Chrome (or run `leeway browser extension`). Leeway
+writes its extension to `~/.leeway/chrome-extension/` and registers itself with Chrome so the extension can reach it.
+Then, in Chrome:
+
+1. Open `chrome://extensions` and turn on **Developer mode** (top right).
+2. Press **Load unpacked** and pick `~/.leeway/chrome-extension` (Settings shows the full path, with a button to copy it).
+3. To let the agent upload files into pages, open the extension's **Details** and turn on **Allow access to file
+   URLs**.
+
+Settings reads **Connected** once Chrome has the extension running; `leeway browser` says the same. Chrome 125 or later
+is needed. Chromium, Microsoft Edge and Brave work the same way, when they're installed before you pick Your Chrome.
+
+**Using it.** The agent's tabs open in your last-used Chrome window, in a tab group named **Leeway**, and Chrome shows
+a bar saying Leeway is debugging the browser while the agent drives them. The agent sees and acts only in the tabs it
+opened and the ones those open (a link to a new window, a popup); your other tabs stay out of its reach. Pressing
+**Cancel** on Chrome's bar, or closing one of the agent's tabs, takes that tab from the agent. A tab's **⋯** menu has
+**Show in Chrome**, which brings it to the front there. When the chat is done with them, or Leeway quits, the tabs stay
+open in Chrome and Leeway stops driving them.
+
+Every project's chats share your Chrome's sign-ins, so **Profiles** and **Clear** don't apply to it. A file a page
+downloads saves where your Chrome saves files, and the chat's `downloads/` gets a copy.
+
+With the extension not connected (Chrome closed, or the extension off), the browser says so and points to Settings;
+pick **This computer** or **Download** there to go back to Leeway's own Chrome. A project on an SSH host keeps using a
+Chrome on the host.
+
+**How it connects.** Chrome starts the Leeway program as the extension's
+[native messaging host](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) (named
+`dev.leeway.chrome`, registered for the extension's id only). That program listens on a loopback port, written with a
+token in `~/.leeway/run/chrome-extension.json`, readable by you only; the desktop app and `leeway` in a terminal each
+connect there with the token. The extension drives its tabs with Chrome's
+[`chrome.debugger`](https://developer.chrome.com/docs/extensions/reference/api/debugger), which speaks the same
+DevTools Protocol Leeway uses with its own Chrome. The registration names the Leeway program that set it up; after
+moving Leeway, open Settings > Browser (or run `leeway browser extension`) to register it again. After updating Leeway,
+press the extension's reload button in `chrome://extensions` to run its new version.
 
 ## Sites
 
@@ -175,7 +219,8 @@ does in words ("Click **Pay $24.00** on localhost:5173?") over a small picture o
 The window drives tabs with `browser_tabs`, `browser_open`, `browser_adopt` (a new chat's tabs go to the chat once it
 has an id), `browser_close`, `browser_go`, `browser_show` and `browser_hide` (start and stop the live picture),
 `browser_input` (mouse, keys and text), `browser_control` (take control, hand back), `browser_dialog` (answer a page's
-confirm or prompt), `browser_window` (open in a window, back to the panel), `browser_choose_files` (the person's files
+confirm or prompt), `browser_window` (open in a window, back to the panel, or show in your own Chrome), `browser_choose_files` (the person's files
 for a page's picker; the desktop app only), `browser_data` and `browser_clear` (a project's browser data, or the shared
-profile's) and `browser_download` (Download). Changes arrive as `browser_tab`, `browser_closed`, `browser_frame`,
+profile's), `browser_download` (Download) and `browser_extension` (set up Your Chrome, and read whether it's
+connected). Changes arrive as `browser_tab`, `browser_closed`, `browser_frame`,
 `browser_download` (a file a page downloaded) and `browser_install` events.

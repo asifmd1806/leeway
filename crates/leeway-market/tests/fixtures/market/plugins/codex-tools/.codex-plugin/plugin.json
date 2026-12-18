@@ -1,8 +1,0 @@
-{
-  "name": "codex-tools",
-  "version": "0.4.1",
-  "interface": {"displayName": "Codex tools", "shortDescription": "Linting for Codex"},
-  "skills": "./skills/",
-  "mcpServers": "./.mcp.json",
-  "apps": "./.app.json"
-}

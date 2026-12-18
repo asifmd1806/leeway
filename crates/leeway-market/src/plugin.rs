@@ -1,5 +1,5 @@
-//! An installed plugin as a Leeway [`Plugin`]: its skills, commands and agents as skills, its hooks (unless
-//! turned off) and instructions, and its MCP servers for the front end to start.
+//! An installed plugin as a Leeway [`Plugin`]: its tools, skills, commands and agents, its hooks (unless turned
+//! off) and instructions, and its MCP servers for the front end to start.
 
 use crate::bundle::Bundle;
 use crate::hooks::PluginHooks;
@@ -21,7 +21,7 @@ pub struct MarketPlugin {
     pub hooks_allowed: bool,
 }
 
-/// The skills, commands and agents of one plugin, named `plugin:name`.
+/// The commands and agents of one plugin, named `plugin:name`.
 pub struct BundleSkills {
     pub prefix: String,
     pub files: Vec<crate::bundle::SkillFile>,
@@ -56,10 +56,6 @@ impl MarketPlugin {
                     env.entry(k).or_insert(json!(val));
                 }
                 v["env"] = Value::Object(env);
-                // OpenCode gives a local server's program relative to its config, here the plugin's folder.
-                if self.bundle.format == crate::bundle::Format::Opencode && v.get("cwd").is_none() {
-                    v["cwd"] = json!(self.vars.root.display().to_string());
-                }
             }
             out.insert(name.clone(), v);
         }
@@ -77,15 +73,13 @@ impl Plugin for MarketPlugin {
     }
 
     fn register(&self, r: &mut Registry, config: &Config) -> anyhow::Result<()> {
-        if let Some(native) = &self.bundle.native {
-            let mut n = native.clone();
-            if !self.hooks_allowed {
-                if let Some(o) = n.manifest.as_object_mut() {
-                    o.remove("hooks");
-                }
+        let mut manifest = self.bundle.manifest.clone();
+        if !self.hooks_allowed {
+            if let Some(o) = manifest.manifest.as_object_mut() {
+                o.remove("hooks");
             }
-            return n.register(r, config);
         }
+        manifest.register(r, config)?;
         if !self.bundle.skills.is_empty() {
             r.add_skill_source(Arc::new(BundleSkills { prefix: self.bundle.name.clone(), files: self.bundle.skills.clone() }));
         }
@@ -98,9 +92,6 @@ impl Plugin for MarketPlugin {
                 vars: self.vars.clone(),
                 ..PluginHooks::default()
             }));
-        }
-        for f in &self.bundle.instructions {
-            r.add_instructions(&self.id, f.clone());
         }
         Ok(())
     }

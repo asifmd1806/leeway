@@ -348,12 +348,9 @@ box, All or Installed (it opens on Installed when something is installed), and a
 plugin shows its version and what it holds beside its name, and its switch turns it on or off for new sessions at
 once, Leeway's own plugins too. **Add marketplace** adds one (GitHub `owner/repo`, a git address, a
 folder or a `marketplace.json` address) and lists the added ones with Update and Remove; **Add plugin** installs from a
-folder, `owner/repo`, a git address or `npm:package`. Anthropic's official directory,
-`anthropics/claude-plugins-official`, is added the first time the list opens; remove it like any other. Plugins made
-for Claude Code, Codex, OpenCode, the Agent Plugins format or Leeway install. Clicking a plugin shows its skills,
-commands, agents, tools, MCP servers and hooks, and what Leeway leaves out, with Install, on or off, Update and
-Uninstall. A plugin with hooks lists the commands they would run, and they stay off until you press **Allow hooks**.
-Changes apply to new sessions. See [Plugins from other harnesses](plugins.md).
+folder, `owner/repo`, a git address or `npm:package`. Clicking a plugin shows its skills, commands, agents, tools, MCP servers and hooks, and anything in
+it that Leeway doesn't run, with Install, on or off, Update and Uninstall. A plugin with hooks lists the commands they
+run, and **Stop hooks** turns them off. Changes apply to new sessions. See [Plugins and marketplaces](plugins.md).
 
 **Settings > Skills** lists the skills every new session is told about: your own (in `~/.leeway/skills`, which the
 folder button opens) and those the plugins bring, with a search box. A project's own skills and its workbench's are on

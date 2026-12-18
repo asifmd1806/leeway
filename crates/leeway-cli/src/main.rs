@@ -184,7 +184,7 @@ enum Cmd {
     },
     /// Plugins: compiled in, plugin folders, and those installed from marketplaces.
     Plugins,
-    /// Marketplaces and the plugins installed from them: Claude Code, Codex, OpenCode and Leeway plugins.
+    /// Marketplaces and the plugins installed from them.
     Plugin {
         #[command(subcommand)]
         action: Option<plugin_cmd::PluginCmd>,

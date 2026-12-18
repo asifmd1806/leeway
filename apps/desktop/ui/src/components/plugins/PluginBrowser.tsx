@@ -184,7 +184,7 @@ export function PluginBrowser({ projectId, builtIns = [] }: { projectId?: string
           ))
         )}
       </div>
-      {(data?.error || data?.default_error) && <p className="m-0 whitespace-pre-wrap text-[12.5px] text-text-2">{data.error || data.default_error}</p>}
+      {data?.error && <p className="m-0 whitespace-pre-wrap text-[12.5px] text-text-2">{data.error}</p>}
 
       {current && (
         <Details
@@ -363,7 +363,6 @@ function Details({
             <span className="flex flex-wrap items-center gap-2 text-[12px] text-text-3">
               <span>{it.marketplace || "Leeway"}</span>
               {(r?.version || it.version) && <span>v{r?.version || it.version}</span>}
-              {s.format_label && <Tag>{s.format_label}</Tag>}
             </span>
             {(s.description || it.description) && <p className="m-0 text-[13px] text-text-2">{s.description || it.description}</p>}
           </div>

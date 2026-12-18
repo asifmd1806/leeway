@@ -1,12 +1,8 @@
-//! Plugin marketplaces and plugins made for other agent harnesses, read into Leeway.
+//! Plugin marketplaces, and the plugins installed from them.
 //!
-//! Leeway reads the plugin and marketplace files of Claude Code (`.claude-plugin/`), Codex (`.codex-plugin/`,
-//! `.agents/plugins/marketplace.json`), the open Agent Plugins format (a root `plugin.json` with its `$schema`),
-//! Cursor (`.cursor-plugin/`) and OpenCode (`opencode.json`, `.opencode/`), as well as its own plugin folders.
-//!
-//! * [`market`] reads marketplace files and the plugin sources they list.
-//! * [`bundle`] reads one plugin folder in any of those formats into skills, commands, agents, hooks, MCP servers
-//!   and instructions, and notes what Leeway can't use.
+//! * [`market`] reads `marketplace.json` files and the plugin sources they list.
+//! * [`bundle`] reads one plugin folder (`plugin.json`, `commands/`, `agents/`, `hooks/hooks.json`) into tools,
+//!   skills, commands, agents, hooks, MCP servers and instructions, and notes what Leeway can't use.
 //! * [`hooks`] runs event hooks, from plugins and config.json, at Leeway's hook points.
 //! * [`fetch`] gets files: git clones, https downloads, `npm pack` (scripts never run), archives.
 //! * [`store`] keeps what is added and installed under `~/.leeway`.
@@ -20,7 +16,7 @@ pub mod plugin;
 pub mod store;
 pub mod util;
 
-pub use bundle::{Bundle, Format, Summary};
+pub use bundle::{Bundle, Summary};
 pub use market::{MarketSource, Marketplace, PluginSource};
 pub use plugin::MarketPlugin;
 pub use store::{InstalledRow, Listing, MarketRow, Report, Store};

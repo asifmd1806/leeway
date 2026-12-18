@@ -1,6 +1,6 @@
 [package]
 name = "leeway-market"
-description = "Plugin marketplaces for the Leeway agent harness: add marketplaces and install plugins made for Claude Code, Codex and OpenCode"
+description = "Plugin marketplaces for the Leeway agent harness: add marketplaces and install plugins from them"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

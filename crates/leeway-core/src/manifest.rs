@@ -77,13 +77,19 @@ impl DirPlugin {
         let text = std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
         let manifest: Value =
             serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("{}: not valid JSON: {e}", path.display()))?;
+        DirPlugin::from_value(dir, manifest).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
+    }
+
+    /// A plugin in `dir` described by `manifest` (the contents of a `plugin.json`, or a marketplace entry that
+    /// stands in for one).
+    pub fn from_value(dir: &Path, manifest: Value) -> anyhow::Result<DirPlugin> {
         if !manifest.is_object() {
-            anyhow::bail!("{}: must be a JSON object", path.display());
+            anyhow::bail!("must be a JSON object");
         }
         let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
         let name = manifest.get("name").and_then(Value::as_str).map(str::to_string).unwrap_or(folder);
         if !valid_name(&name) {
-            anyhow::bail!("{}: plugin name {name:?} must be letters, digits, _ or -", path.display());
+            anyhow::bail!("plugin name {name:?} must be letters, digits, _ or -");
         }
         let description = manifest.get("description").and_then(Value::as_str).unwrap_or("").to_string();
         Ok(DirPlugin { name, description, dir: dir.to_path_buf(), manifest })

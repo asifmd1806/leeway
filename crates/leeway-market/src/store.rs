@@ -6,13 +6,11 @@
 //! * `installed-plugins.json`: the plugins installed, by id (`name@marketplace`), each with whether it is on and
 //!   whether its hooks were turned off.
 //! * `installed-plugins/MARKETPLACE/NAME/`: each plugin's files.
-//! * `plugin-data/ID/`: a folder each plugin may keep data in (`CLAUDE_PLUGIN_DATA`).
+//! * `plugin-data/ID/`: a folder each plugin may keep data in (`PLUGIN_DATA`).
 //!
 //! A plugin installed from a project's settings is marked `project_only`: it is left out of the plugins every session
 //! gets, and the projects that use it list it by id (`plugins` in `~/.leeway/projects.json`). Installing it again from
 //! Settings > Plugins makes it an ordinary plugin.
-//!
-//! The first time the marketplaces are listed, [`DEFAULT_MARKETPLACE`] is added; once removed it is not added again.
 //!
 //! Plugins installed straight from a folder, a git address or `owner/repo` go under the marketplace name `local`.
 //! Installing copies files and nothing more: no program of the plugin runs until a session starts. A plugin's hooks
@@ -32,10 +30,6 @@ use std::path::{Path, PathBuf};
 /// The marketplace name plugins installed without a marketplace go under.
 pub const LOCAL: &str = "local";
 
-/// The marketplace added the first time the marketplaces are listed: Anthropic's directory of plugins for Claude
-/// Code, a format Leeway reads.
-pub const DEFAULT_MARKETPLACE: &str = "anthropics/claude-plugins-official";
-
 /// A marketplace that was added.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Known {
@@ -52,9 +46,6 @@ pub struct Known {
 struct KnownFile {
     #[serde(default)]
     marketplaces: BTreeMap<String, Known>,
-    /// [`DEFAULT_MARKETPLACE`] was added once (and stays away if removed).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    default_added: bool,
 }
 
 /// An installed plugin.
@@ -64,7 +55,6 @@ pub struct Record {
     pub marketplace: String,
     #[serde(default)]
     pub version: Option<String>,
-    pub format: String,
     pub dir: PathBuf,
     pub enabled: bool,
     /// The person turned its hooks off. Hooks run unless this is set.
@@ -98,8 +88,6 @@ pub struct MarketRow {
     pub name: String,
     pub source: String,
     pub source_kind: &'static str,
-    /// Whose marketplace file it is: `claude-code`, `codex` or `cursor`.
-    pub format: Option<&'static str>,
     pub description: String,
     pub owner: Option<String>,
     pub plugins: usize,
@@ -135,7 +123,6 @@ pub struct InstalledRow {
     pub name: String,
     pub marketplace: String,
     pub version: Option<String>,
-    pub format: String,
     pub enabled: bool,
     /// Installed from a project's settings: only the projects that list it use it.
     pub project_only: bool,
@@ -244,25 +231,9 @@ impl Store {
         Ok(read_or_default::<KnownFile>(&self.known_path())?.marketplaces)
     }
     fn save_known(&self, m: BTreeMap<String, Known>) -> anyhow::Result<()> {
-        let default_added = read_or_default::<KnownFile>(&self.known_path())?.default_added;
-        write_json(&self.known_path(), &KnownFile { marketplaces: m, default_added })
+        write_json(&self.known_path(), &KnownFile { marketplaces: m })
     }
 
-    /// Add [`DEFAULT_MARKETPLACE`] unless it was added before. A failure (no network, say) leaves it to try again
-    /// next time.
-    pub fn ensure_default(&self, cwd: &Path) -> anyhow::Result<()> {
-        let file = read_or_default::<KnownFile>(&self.known_path())?;
-        if file.default_added {
-            return Ok(());
-        }
-        let source = MarketSource::parse(DEFAULT_MARKETPLACE, cwd)?;
-        if !file.marketplaces.values().any(|k| k.source == source) {
-            self.add_marketplace(DEFAULT_MARKETPLACE, cwd)?;
-        }
-        let mut file = read_or_default::<KnownFile>(&self.known_path())?;
-        file.default_added = true;
-        write_json(&self.known_path(), &file)
-    }
     fn records(&self) -> anyhow::Result<BTreeMap<String, Record>> {
         Ok(read_or_default::<InstalledFile>(&self.installed_path())?.plugins)
     }
@@ -309,7 +280,6 @@ impl Store {
             name: name.to_string(),
             source: k.source.shown(),
             source_kind: kind,
-            format: None,
             description: String::new(),
             owner: None,
             plugins: 0,
@@ -320,7 +290,6 @@ impl Store {
         };
         match self.read_market(k) {
             Ok(m) => {
-                row.format = Some(m.format);
                 row.description = m.description;
                 row.owner = m.owner;
                 row.plugins = m.plugins.len();
@@ -624,6 +593,14 @@ impl Store {
         }
         std::fs::create_dir_all(dest.parent().expect("has a parent"))?;
         std::fs::rename(&fetched, &dest).or_else(|_| copy_dir(&fetched, &dest))?;
+        // A plugin its marketplace entry describes keeps that entry as its plugin.json.
+        if let Some(e) = entry.as_ref().filter(|_| !dest.join("plugin.json").exists()) {
+            let mut m = e.clone();
+            if let Some(o) = m.as_object_mut() {
+                o.remove("source");
+            }
+            write_json(&dest.join("plugin.json"), &m)?;
+        }
         let bundle = Bundle::read(&dest, entry.as_ref())?;
         // Hooks run unless the person turned them off, which an update keeps.
         let hooks_off = before.as_ref().is_some_and(|b| b.hooks_off);
@@ -638,7 +615,6 @@ impl Store {
             name: name.clone(),
             marketplace: market.to_string(),
             version: version.clone(),
-            format: bundle.format.as_str().to_string(),
             dir: dest,
             enabled: before.as_ref().map(|b| b.enabled || (b.project_only && !project_only)).unwrap_or(true),
             hooks_off,
@@ -743,7 +719,6 @@ impl Store {
                     name: r.name,
                     marketplace: r.marketplace,
                     version: r.version,
-                    format: r.format,
                     enabled: r.enabled,
                     project_only: r.project_only,
                     has_hooks,
@@ -825,12 +800,11 @@ fn name_hint(source: &PluginSource) -> String {
 mod tests {
     use super::*;
 
-    // A Claude Code plugin in a folder, with one skill.
+    // A plugin in a folder, with one skill.
     fn plugin(dir: &Path, name: &str) -> PathBuf {
         let p = dir.join(name);
-        std::fs::create_dir_all(p.join(".claude-plugin")).unwrap();
         std::fs::create_dir_all(p.join("skills/hello")).unwrap();
-        std::fs::write(p.join(".claude-plugin/plugin.json"), format!(r#"{{"name": "{name}", "description": "d"}}"#)).unwrap();
+        std::fs::write(p.join("plugin.json"), format!(r#"{{"name": "{name}", "description": "d"}}"#)).unwrap();
         std::fs::write(p.join("skills/hello/SKILL.md"), "---\nname: hello\ndescription: says hello\n---\nHi").unwrap();
         p
     }

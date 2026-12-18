@@ -1,9 +1,9 @@
 //! Talking to a bot from anywhere: the menu bar's menu, the shortcut for the primary bot, and the island at the top
 //! of the screen that listens and answers while Leeway is in the background.
 //!
-//! The window hands over its bots for the menu and the shortcut from Settings > Voice models with [`talk_setup`].
+//! The window hands over its bots for the menu and the shortcut from Settings > Voice with [`talk_setup`].
 //! Picking a bot in the menu, or pressing the shortcut, starts listening to it: in the window's own panel when Leeway
-//! is in front, otherwise in the island, a small window on the screen under the pointer. Settings > Voice models
+//! is in front, otherwise in the island, a small window on the screen under the pointer. Settings > Voice
 //! picks how it looks (joined to the edge like the notch, a rounded panel, or a dot) and where it opens (top centre,
 //! top right, or bottom centre above the taskbar or dock). The island draws itself (the window's page with the
 //! island's label) and asks to be resized with [`island_fit`] as it grows, and to go away with [`island_hide`].
@@ -26,7 +26,7 @@ const TO_ISLAND: &str = "leeway://talk-island";
 
 /// The shortcut registered now.
 static SHORTCUT: Mutex<Option<String>> = Mutex::new(None);
-/// The island's look and place from Settings > Voice models (see `leeway_voice::PANEL_STYLES` and `PANEL_PLACES`).
+/// The island's look and place from Settings > Voice (see `leeway_voice::PANEL_STYLES` and `PANEL_PLACES`).
 static PANEL: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 
 /// A bot as the menu shows it: its picture as PNG bytes, drawn by the window.
@@ -96,7 +96,7 @@ pub async fn talk_setup(
     set_shortcut(&app, shortcut.as_deref())
 }
 
-/// Register `shortcut` in place of the one registered now, for Settings > Voice models to try a new one before it is
+/// Register `shortcut` in place of the one registered now, for Settings > Voice to try a new one before it is
 /// saved. Refused, keeping the old one, when another app holds it.
 #[tauri::command]
 pub async fn talk_shortcut(app: AppHandle, shortcut: Option<String>) -> Result<(), String> {
@@ -144,7 +144,7 @@ pub fn talk(app: &AppHandle, bot: Option<String>) {
     }
 }
 
-/// The island's look and place, each its default when Settings > Voice models hasn't handed one over.
+/// The island's look and place, each its default when Settings > Voice hasn't handed one over.
 fn panel() -> (String, String) {
     let (style, place) = PANEL.lock().map(|p| p.clone()).unwrap_or_default();
     let style = if leeway_voice::PANEL_STYLES.contains(&style.as_str()) { style } else { leeway_voice::default_panel_style().into() };

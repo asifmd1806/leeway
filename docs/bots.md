@@ -109,15 +109,17 @@ to it.
 
 ## Talking to a bot
 
-With voice on (Settings > Voice models), you can talk to a bot out loud from anywhere:
+Voice mode talks to a bot out loud on a speech-to-speech model: OpenAI's Realtime models or Google's Gemini Live
+models, from the providers added in Settings > Providers. Pick the model and its voice in Settings > Voice; the first
+time voice mode starts without one, the panel asks which to use. You can talk to a bot from anywhere:
 
+- **In a bot's chat:** the sound-wave button left of Send starts voice mode with that bot; press it again to stop.
 - **In the window:** the small pill at the top centre of the window, with the primary bot's picture, starts a
-  conversation with it. The panel shows your words as they are heard, then your turn (play it back with ▶) and the
-  bot's reply, which it also says out loud. The speaker button stops it speaking; the stop button (or Escape) ends
-  the conversation.
+  conversation with it. The panel shows your words as they are heard and the bot's reply as it says it. The speaker
+  button stops it speaking; the stop button (or Escape) ends the conversation.
 - **From any app:** press the shortcut (⇧⌘L on a Mac, Ctrl+Shift+L elsewhere) to talk to the primary bot. When Leeway
   is in front, the panel opens in its window; otherwise a panel opens on the screen the pointer is on. Change the
-  shortcut under **Talk to primary bot** in Settings > Voice models: click the box and press the new keys. Keys the
+  shortcut under **Talk to primary bot** in Settings > Voice: click the box and press the new keys. Keys the
   system or other apps already use are refused, with a line saying which.
 - **How that panel looks and where it opens:** **Panel style** picks Notch (black, joined to the screen's edge; over
   the menu bar on a Mac), Rounded (a floating panel in Leeway's light or dark look) or Dot (a small pill with the
@@ -127,10 +129,11 @@ With voice on (Settings > Voice models), you can talk to a bot out loud from any
 - **From the menu bar** (the tray on Windows and Linux): Leeway's icon lists "Talk to" your primary bot, then every
   other bot; pick one to talk to it.
 
-Each turn goes to the bot's one chat, the same conversation you type in, and shows there; the bot says its answer out
-loud as well. Only one thing listens at a time: talking to a bot takes the microphone over from a message box or from
-the other voice panel (the window's or the one at the top of the screen), and pressing a message box's microphone
-takes it back and ends the talk.
+Voice mode runs in the bot's one chat, the same conversation you type in: starting it switches the chat to the
+speech-to-speech model, both sides of the conversation show there as they are said, and the bot's tools run as in any
+turn. Anything you type while it runs is answered out loud. Stopping it switches the chat back to the model it used
+before, and you can pick any other model for it from the model menu under the message box. One conversation runs at
+a time.
 
 What you type or say to a bot while it is working goes into its conversation at once and the bot reads it before its
 next step. A bot's chat has no message queue, whatever **Enter while the agent works** is set to. Each message is saved in the bot's chat as soon as you send it and shows there on its own, whether you typed it in the chat or the side panel or said it in the voice panel.

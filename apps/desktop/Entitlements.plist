@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- The app is signed with the hardened runtime, which lets it load only libraries signed by the same team. Voice
-	     loads ONNX Runtime's library as Microsoft signed it, so that check is turned off. -->
+	<!-- The app is signed with the hardened runtime, which lets it load only libraries signed by the same team. Studio
+	     loads model runtime libraries signed by others, so that check is turned off. -->
 	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>
 	<!-- The hardened runtime keeps the microphone closed to apps that don't ask for it here. -->

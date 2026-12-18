@@ -160,7 +160,7 @@ function SettingsForm({ info, pane, onClose }: { info: AppInfo; pane: SettingsPa
   const onSubmit = form.handleSubmit(
     async (f) => {
       try {
-        // Leeway's own plugins (Settings > Plugins) and voice (Settings > Voice models) are saved at once, so the latest
+        // Leeway's own plugins (Settings > Plugins) and voice (Settings > Voice) are saved at once, so the latest
         // saved choices stand.
         const latest = useApp.getState().info?.settings;
         const plugins = latest?.plugins ?? saved.current.plugins;

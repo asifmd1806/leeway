@@ -4,12 +4,11 @@
 
 import { AudioLines } from "lucide-react";
 import { useEffect } from "react";
-import { useVoiceReady } from "@/components/chat/Mic";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Tip } from "@/components/ui/tip";
 import { listenTo } from "@/lib/transport";
 import { useApp } from "@/store/app";
-import { pickBot, stopTalking, talkTo, useTalk } from "@/store/talk";
+import { pickBot, stopTalking, talkTo, useTalk, useVoiceReady } from "@/store/talk";
 import { TalkBody } from "./TalkBody";
 
 export const TO_WINDOW = "leeway://talk-window";
@@ -36,7 +35,7 @@ export function TalkPanel() {
 
   // Idle it stays under dialogs; talking, over them.
   const box = "fixed left-1/2 top-[52px] -translate-x-1/2 border border-border bg-bg text-text shadow-[0_4px_16px_rgba(0,0,0,0.10)]";
-  const turn = useTalk((s) => !!s.turn && s.phase !== "starting" && s.phase !== "error");
+  const turn = useTalk((s) => (s.phase === "live" && !!s.saying && !s.hearing) || s.phase === "pick");
   if (phase === "off") {
     if (!ready || !primary) return null;
     return (

@@ -39,6 +39,7 @@ mod host_bots;
 mod bot_tasks;
 mod project_page;
 mod studio;
+mod voice;
 
 /// What a registry is built for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,11 +129,6 @@ fn err(e: impl std::fmt::Display) -> String {
 
 fn home() -> PathBuf {
     leeway_core::config::home()
-}
-
-/// Leeway's model folder, where voice input keeps its models beside the others.
-fn voice_models() -> PathBuf {
-    home().join("models")
 }
 
 /// The person's home folder, for plugin sources given as a relative path.
@@ -651,6 +647,9 @@ pub struct Backend {
     hosts: crate::remote::Hosts,
     /// Sessions that run on SSH hosts (see [`crate::onhost`]).
     on_host: Arc<crate::onhost::OnHost>,
+    /// Voice mode's conversation, while one runs (see [`voice`]).
+    #[cfg_attr(not(feature = "voice"), allow(dead_code))]
+    voice: Mutex<Option<voice::VoiceRun>>,
 }
 
 /// How `provider` signs in, from its registry entry (see [`ProviderInfo::auth`]).
@@ -890,8 +889,11 @@ impl Backend {
             scheduler: std::sync::OnceLock::new(),
             hosts: crate::remote::Hosts::new(sink.clone()),
             on_host: Arc::new(crate::onhost::OnHost::default()),
+            voice: Mutex::new(None),
             sink,
         };
+        // What voice input downloaded before voice mode used speech-to-speech models.
+        std::thread::spawn(|| leeway_voice::remove_old_models(&home().join("models")));
         // A host's session events reach the window with the host's worker and project ids made the window's.
         {
             let (on_host, sink, terms) = (backend.on_host.clone(), backend.sink.clone(), backend.host_terms.clone());
@@ -1133,8 +1135,6 @@ impl Backend {
         s.save(&home()).map_err(err)?;
         leeway_log::set_keep_days(s.logs.keep_days);
         s.logs.apply_traces();
-        // Voice on downloads what it needs (in the background; the pane shows how it goes); off stops a download.
-        let _ = leeway_voice::apply(&voice_models(), &s.voice);
         self.approve.store(s.permission_mode().as_u8(), Ordering::SeqCst);
         self.suggest.store(s.session.suggestions, Ordering::SeqCst);
         self.titles.store(s.session.titles, Ordering::SeqCst);
@@ -2991,6 +2991,9 @@ impl Backend {
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let sid = session.load_meta().map_err(err)?.session_id;
+        if self.voice_typed(&sid, text, true) {
+            return Ok(());
+        }
         let cmd = if spoken { Cmd::Say(text.to_string()) } else { Cmd::Send(text.to_string()) };
         if !self.pool.deliver(&sid, cmd).map_err(err)? {
             return Err("That conversation is open in another window or the CLI.".into());
@@ -3158,22 +3161,29 @@ impl Backend {
         self.choices(None, cwd)
     }
 
+    /// The providers the person added: in config.json, or set up here (a saved key, or signed in), and not hidden.
+    fn added_providers(&self, cfg: &Config, probe: &Registry) -> Vec<String> {
+        let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+        let signed_in = account_info(false).signed_in;
+        let entries = catalog::provider_entries(cfg);
+        probe
+            .provider_names()
+            .iter()
+            .filter(|n| cfg.providers.get(n.as_str()).and_then(|v| v.get("hidden")).and_then(Value::as_bool) != Some(true))
+            .filter(|n| entries.iter().any(|e| &e.name == *n) || set_up_here(probe, &keys, n, signed_in))
+            .cloned()
+            .collect()
+    }
+
     fn choices(&self, own: Option<ModelChoice>, cwd: &Path) -> Vec<ModelChoice> {
         let s = DesktopSettings::load(&home());
         let mut out: Vec<ModelChoice> = own.into_iter().collect();
         let Ok(cfg) = self.new_config(&s, cwd) else { return out };
         let Ok(probe) = (self.registry)(&cfg, cwd, Use::Probe) else { return out };
         let names = probe.provider_names();
-        let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
-        let signed_in = account_info(false).signed_in;
         let entries = catalog::provider_entries(&cfg);
         // Only providers the person added offer models; the open session's own model is always there.
-        let added: Vec<String> = names
-            .iter()
-            .filter(|n| cfg.providers.get(n.as_str()).and_then(|v| v.get("hidden")).and_then(Value::as_bool) != Some(true))
-            .filter(|n| entries.iter().any(|e| &e.name == *n) || set_up_here(&probe, &keys, n, signed_in))
-            .cloned()
-            .collect();
+        let added = self.added_providers(&cfg, &probe);
         let mut rest = vec![ModelChoice::new(&cfg.provider, &cfg.model)];
         // config.json's own `models` list is the person's pick, whatever is added.
         let mut listed = vec![];
@@ -3199,7 +3209,8 @@ impl Backend {
         rest.retain(|c| added.contains(&c.provider));
         listed.retain(|c| names.contains(&c.provider));
         rest.extend(listed);
-        rest.retain(|c| !c.model.trim().is_empty());
+        // Speech-to-speech models talk over a live connection, in voice mode only (see Settings > Voice).
+        rest.retain(|c| !c.model.trim().is_empty() && !leeway_voice::is_speech_model(&c.model));
         rest.sort_by(|a, b| (&a.provider, &a.model).cmp(&(&b.provider, &b.model)));
         for c in rest {
             if !out.iter().any(|o| o.value == c.value) {
@@ -3580,6 +3591,12 @@ impl Backend {
         {
             let open = self.pool.open.lock().map_err(err)?;
             let open = open.as_ref().ok_or("no session is open")?;
+            // Voice mode runs in this chat: the model answers out loud.
+            if let Some(sid) = open.session_id() {
+                if self.voice_typed(&sid, text, false) {
+                    return Ok(());
+                }
+            }
             if open.shared.busy.load(Ordering::SeqCst) && open.shared.steer(text) {
                 return Ok(());
             }
@@ -4630,107 +4647,18 @@ impl Backend {
                 self.push_settings_everywhere();
                 out(info)
             }
-            "voice_status" => {
-                let prefs = DesktopSettings::load(&home()).voice;
-                // Voice was turned on before a model was added (the voice for spoken replies): fetch what is missing.
-                let d = leeway_voice::state();
-                if prefs.enabled && !d.running && d.error.is_none() && !leeway_voice::ready(&voice_models(), &prefs) {
-                    let _ = leeway_voice::start(&voice_models(), &prefs);
-                }
-                out(leeway_voice::status(&voice_models(), &prefs))
+            // Voice mode in a bot's own chat (see [`voice`]): the speech-to-speech models there are, start a
+            // conversation with bot `bot` (on `model` when given), stop it, how it goes, and stop the reply playing.
+            "voice_status" => out(self.voice_status()),
+            "voice_start" => {
+                let bot = args.get("bot").and_then(Value::as_str).ok_or("voice_start needs a bot")?;
+                out(self.voice_start(bot, args.get("model").and_then(Value::as_str))?)
             }
-            // Download again after an error, with the settings as saved.
-            "voice_download" => {
-                let prefs = DesktopSettings::load(&home()).voice;
-                if !prefs.enabled {
-                    return Err("Voice is off".into());
-                }
-                leeway_voice::start(&voice_models(), &prefs)?;
-                out(leeway_voice::status(&voice_models(), &prefs))
-            }
-            "voice_delete" => {
-                let prefs = DesktopSettings::load(&home()).voice;
-                if prefs.enabled {
-                    return Err("Turn voice off before deleting its models".into());
-                }
-                leeway_voice::delete(&voice_models())?;
-                out(leeway_voice::status(&voice_models(), &prefs))
-            }
-            // The microphone, for a message box or a window's voice panel (`owner`): start (dictation, or talking
-            // mode with `talk`), stop (listen `id`, when given), and what has been heard so far.
-            "voice_listen_start" => {
-                #[cfg(feature = "voice")]
-                {
-                    let talk = args.get("talk").and_then(Value::as_bool).unwrap_or(false);
-                    let owner = args.get("owner").and_then(Value::as_str).unwrap_or_default();
-                    out(leeway_voice::listen::start(&voice_models(), &DesktopSettings::load(&home()).voice, talk, owner)?)
-                }
-                #[cfg(not(feature = "voice"))]
-                {
-                    Err("Voice input runs in the desktop app".into())
-                }
-            }
-            "voice_listen_stop" => {
-                #[cfg(feature = "voice")]
-                {
-                    out(leeway_voice::listen::stop(args.get("id").and_then(Value::as_u64)))
-                }
-                #[cfg(not(feature = "voice"))]
-                {
-                    out(serde_json::json!({"listening": false}))
-                }
-            }
-            // Talking mode: say the reply `id`, whose text so far is `text` (all of it once `done`); and stop saying.
-            // Settings > Voice models previews a voice by passing it as `voice`.
-            "voice_speak" => {
-                #[cfg(feature = "voice")]
-                {
-                    let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
-                    let text = args.get("text").and_then(Value::as_str).unwrap_or_default();
-                    let done = args.get("done").and_then(Value::as_bool).unwrap_or(false);
-                    let mut prefs = DesktopSettings::load(&home()).voice;
-                    if let Some(voice) = args.get("voice").and_then(Value::as_str) {
-                        if !leeway_voice::is_voice(voice) {
-                            return Err(format!("No voice named {voice}"));
-                        }
-                        prefs.voice = voice.to_string();
-                    }
-                    leeway_voice::speak::say(&voice_models(), &prefs, id, text, done)?;
-                    out(Value::Null)
-                }
-                #[cfg(not(feature = "voice"))]
-                {
-                    Err("Spoken replies run in the desktop app".into())
-                }
-            }
+            "voice_stop" => out(self.voice_stop()),
+            "voice_poll" => out(self.voice_poll()),
             "voice_hush" => {
-                #[cfg(feature = "voice")]
-                leeway_voice::speak::hush();
+                self.voice_hush();
                 out(Value::Null)
-            }
-            // The voice panel's recording of what the person said: play turn `index` of the last listen back.
-            "voice_play_turn" => {
-                #[cfg(feature = "voice")]
-                {
-                    let index = args.get("index").and_then(Value::as_u64).unwrap_or_default() as usize;
-                    let sound = leeway_voice::listen::recording(index).ok_or("That recording is gone")?;
-                    leeway_voice::speak::play(sound)?;
-                    out(Value::Null)
-                }
-                #[cfg(not(feature = "voice"))]
-                {
-                    Err("Recordings play in the desktop app".into())
-                }
-            }
-            "voice_listen_poll" => {
-                #[cfg(feature = "voice")]
-                {
-                    out(leeway_voice::listen::poll())
-                }
-                #[cfg(not(feature = "voice"))]
-                {
-                    out(serde_json::json!({"listening": false}))
-                }
             }
             "use_key_store" => {
                 #[derive(Deserialize)]

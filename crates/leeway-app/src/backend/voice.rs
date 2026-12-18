@@ -1,0 +1,242 @@
+//! Voice mode in a bot's own chat: a speech-to-speech model hears the person and answers out loud, and the bot's
+//! session keeps the conversation.
+//!
+//! The model is one of those the providers the person added offer (OpenAI's Realtime models, Google's Gemini Live
+//! models), picked in Settings > Voice or when voice mode first starts. Starting voice mode switches the bot's session
+//! to that model; the conversation's words, and the tools the model runs, go into the session as in any chat, so they
+//! show there; stopping it switches the session back to the model it used before. One conversation runs at a time.
+
+use super::*;
+#[cfg(feature = "voice")]
+use crate::worker::{Switch, VoiceCmd, VoiceStart};
+use leeway_voice::Kind;
+
+/// A speech-to-speech model voice mode can use.
+#[derive(Clone, Debug, Serialize)]
+pub struct SpeechModel {
+    /// `provider/model`, as Settings > Voice keeps it.
+    pub value: String,
+    pub provider: String,
+    pub model: String,
+    pub label: String,
+    pub kind: Kind,
+}
+
+/// The conversation running now.
+#[cfg(feature = "voice")]
+pub(crate) struct VoiceRun {
+    pub bot: String,
+    pub session: String,
+    pub model: String,
+    pub live: Arc<leeway_voice::live::Live>,
+}
+
+#[cfg(not(feature = "voice"))]
+pub(crate) struct VoiceRun;
+
+impl Backend {
+    /// The speech-to-speech models of the providers the person added: each provider on OpenAI's or Google's own
+    /// address offers its live models, and any other model of its own whose name says it is one.
+    pub fn speech_models(&self) -> Vec<SpeechModel> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let Ok(cfg) = self.new_config(&s, &cwd) else { return vec![] };
+        let Ok(probe) = (self.registry)(&cfg, &cwd, Use::Probe) else { return vec![] };
+        let entries = catalog::provider_entries(&cfg);
+        let mut out = vec![];
+        for name in self.added_providers(&cfg, &probe) {
+            let entry = entries.iter().find(|e| e.name == name);
+            let Some(kind) = speech_kind(&probe, &name, entry) else { continue };
+            let mut ids: Vec<(String, String)> = kind.models().iter().map(|(id, label)| (id.to_string(), label.to_string())).collect();
+            for id in entry.and_then(|e| e.picker.clone()).unwrap_or_default() {
+                if leeway_voice::is_speech_model(&id) && !ids.iter().any(|(i, _)| i == &id) {
+                    ids.push((id.clone(), id));
+                }
+            }
+            for (id, label) in ids {
+                out.push(SpeechModel { value: format!("{name}/{id}"), provider: name.clone(), model: id, label, kind });
+            }
+        }
+        out
+    }
+
+    /// Settings > Voice and the voice panel: the speech-to-speech models there are, the one picked, and its voices.
+    pub fn voice_status(&self) -> Value {
+        let prefs = DesktopSettings::load(&home()).voice;
+        let models = self.speech_models();
+        let picked = models.iter().find(|m| m.value == prefs.model);
+        let mut v = leeway_voice::status(picked.map(|m| m.kind));
+        v["models"] = serde_json::to_value(&models).unwrap_or_default();
+        v["model"] = json!(picked.map(|m| m.value.clone()));
+        v["voice"] = json!(picked.map(|m| m.kind.voice(&prefs.voice).to_string()));
+        v
+    }
+
+    /// Start voice mode with bot `bot`, in its own chat: on the speech-to-speech model picked in Settings > Voice, or
+    /// `model` (which becomes the pick). Returns the bot's chat.
+    #[cfg(feature = "voice")]
+    pub fn voice_start(&self, bot: &str, model: Option<&str>) -> Res<Value> {
+        let mut settings = DesktopSettings::load(&home());
+        if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
+            if settings.voice.model != m {
+                settings.voice.model = m.to_string();
+                settings.save(&home()).map_err(err)?;
+                self.push_settings_everywhere();
+            }
+        }
+        let prefs = settings.voice.clone();
+        let models = self.speech_models();
+        if models.is_empty() {
+            return Err("Add OpenAI or Google Gemini in Settings > Providers to talk".into());
+        }
+        let Some(picked) = models.iter().find(|m| m.value == prefs.model).cloned() else {
+            return Ok(json!({"pick": true}));
+        };
+        // One conversation at a time: the one running ends first.
+        self.voice_stop();
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = bot::find(&store, bot).map_err(err)?.clone();
+        if !p.workdir.is_local() {
+            return Err("Voice mode works with bots on this computer".into());
+        }
+        let session = self.bot_chat(&p.id)?;
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        let entries = catalog::provider_entries(&cfg);
+        let entry = entries.iter().find(|e| e.name == picked.provider);
+        let key_env = provider_key_env(&probe, &picked.provider, entry.and_then(|e| e.api_key_env.as_deref()));
+        let key = leeway_providers::http::api_key(&key_env).ok_or_else(|| format!("{} has no API key saved", picked.provider))?;
+        let switch = self.switch_to(&picked.value)?;
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        if !self.pool.voice(&session, VoiceCmd::Start { model: switch, reply: tx }).map_err(err)? {
+            return Err("That conversation is open in another window or the CLI.".into());
+        }
+        let start: VoiceStart = rx
+            .recv_timeout(Duration::from_secs(120))
+            .map_err(|_| "The bot's chat didn't open".to_string())??;
+        let setup = leeway_voice::proto::Setup {
+            kind: picked.kind,
+            model: picked.model.clone(),
+            voice: picked.kind.voice(&prefs.voice).to_string(),
+            instructions: leeway_voice::proto::with_history(&start.instructions, &start.history),
+            tools: start
+                .tools
+                .into_iter()
+                .map(|t| leeway_voice::proto::ToolDef { name: t.name, description: t.description, parameters: t.parameters })
+                .collect(),
+        };
+        let base = match picked.kind {
+            Kind::OpenAi => "https://api.openai.com/",
+            Kind::Gemini => "https://generativelanguage.googleapis.com/",
+        };
+        let (etx, erx) = std::sync::mpsc::channel();
+        let live = Arc::new(leeway_voice::live::start(setup, key, leeway_providers::http::proxy_for(base), etx));
+        self.forward(session.clone(), live.clone(), start.before, erx);
+        *self.voice.lock().map_err(err)? = Some(VoiceRun { bot: p.id.clone(), session: session.clone(), model: picked.value.clone(), live });
+        Ok(json!({"session": session, "model": picked.value}))
+    }
+
+    #[cfg(not(feature = "voice"))]
+    pub fn voice_start(&self, _bot: &str, _model: Option<&str>) -> Res<Value> {
+        Err("Voice mode runs in the desktop app".into())
+    }
+
+    /// What the conversation hands back goes into the bot's session, in order, on a thread of its own: the person's
+    /// words, the model's, and the tools it calls (whose results go back to it). When it ends, the session goes back
+    /// to the model it used before.
+    #[cfg(feature = "voice")]
+    fn forward(
+        &self,
+        session: String,
+        live: Arc<leeway_voice::live::Live>,
+        before: Switch,
+        events: std::sync::mpsc::Receiver<leeway_voice::live::Event>,
+    ) {
+        use leeway_voice::live::Event;
+        let pool = self.pool.clone();
+        std::thread::spawn(move || {
+            for ev in events {
+                let cmd = match ev {
+                    Event::Heard(text) => VoiceCmd::Heard(text),
+                    Event::Said(text) => VoiceCmd::Said(text),
+                    Event::Tool { call_id, name, arguments } => {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let cmd = VoiceCmd::Tool { call_id: call_id.clone(), name: name.clone(), arguments, reply: tx };
+                        if pool.voice(&session, cmd).is_err() {
+                            live.tool_result(&call_id, &name, "the tool couldn't run");
+                            continue;
+                        }
+                        let output = rx.recv().unwrap_or_else(|_| "the tool couldn't run".into());
+                        live.tool_result(&call_id, &name, &output);
+                        continue;
+                    }
+                    Event::Ended(_) => break,
+                };
+                if let Err(e) = pool.voice(&session, cmd) {
+                    tracing::warn!("voice mode: {e:#}");
+                }
+            }
+            let _ = pool.voice(&session, VoiceCmd::End { back: Some(before) });
+        });
+    }
+
+    /// End voice mode: the reply stops, and what was said so far stays in the bot's chat.
+    pub fn voice_stop(&self) -> Value {
+        #[cfg(feature = "voice")]
+        if let Some(run) = self.voice.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            run.live.stop();
+            return json!({"session": run.session});
+        }
+        Value::Null
+    }
+
+    /// How the conversation is going, for the voice panel: the bot, the session, the model, and the live state.
+    pub fn voice_poll(&self) -> Value {
+        #[cfg(feature = "voice")]
+        {
+            let run = self.voice.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(r) = run.as_ref() {
+                let mut v = serde_json::to_value(r.live.status()).unwrap_or_default();
+                v["bot"] = json!(r.bot);
+                v["session"] = json!(r.session);
+                v["model"] = json!(r.model);
+                v["active"] = json!(!r.live.ended());
+                return v;
+            }
+        }
+        json!({"active": false})
+    }
+
+    /// Stop the reply playing now.
+    pub fn voice_hush(&self) {
+        #[cfg(feature = "voice")]
+        if let Some(r) = self.voice.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            r.live.hush();
+        }
+    }
+
+    /// A message typed in `session` while voice mode runs there: the model answers it out loud, and the chat keeps
+    /// it (shown in the window as the person's message with `show`, for one typed somewhere else). False when voice
+    /// mode isn't on in that session.
+    pub(crate) fn voice_typed(&self, session: &str, text: &str, show: bool) -> bool {
+        #[cfg(feature = "voice")]
+        if let Some(r) = self.voice.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            if r.session == session && !r.live.ended() {
+                r.live.typed(text);
+                let _ = self.pool.voice(session, VoiceCmd::Typed { text: text.to_string(), show });
+                return true;
+            }
+        }
+        let _ = (session, text, show);
+        false
+    }
+}
+
+/// The kind of live API `provider` speaks, by the address it sends requests to.
+fn speech_kind(probe: &Registry, provider: &str, entry: Option<&catalog::ProviderEntry>) -> Option<Kind> {
+    let base = entry.and_then(|e| e.api_base.clone()).or_else(|| probe.provider_meta(provider).and_then(|m| m.api_base))?;
+    Kind::of_base(&base)
+}

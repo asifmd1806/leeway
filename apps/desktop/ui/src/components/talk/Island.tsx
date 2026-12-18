@@ -1,5 +1,5 @@
 // The island: Leeway's own small window for talking to a bot while Leeway is minimised or behind other windows. Its
-// look and place come from Settings > Voice models with each start (through "leeway://talk-island", from the
+// look and place come from Settings > Voice with each start (through "leeway://talk-island", from the
 // shortcut or the menu bar's menu):
 // - notch: black and joined to the screen's edge, its corners curving into it (on a Mac at the top it sits over the
 //   menu bar, like the notch grown down; at the bottom it sits on the taskbar or dock);
@@ -31,8 +31,8 @@ interface Start {
 
 export function Island() {
   const phase = useTalk((s) => s.phase);
-  const turn = useTalk((s) => !!s.turn);
-  const words = useTalk((s) => !!s.words);
+  // The bot is answering (the panel grows for its reply), or the panel lists the models to pick from.
+  const turn = useTalk((s) => (s.phase === "live" && !!s.saying && !s.hearing) || s.phase === "pick");
   const [ending, setEnding] = useState(false);
   const [style, setStyle] = useState<PanelStyle>(IS_MAC ? "notch" : "rounded");
   const [place, setPlace] = useState<PanelPlace>("top-centre");
@@ -77,11 +77,11 @@ export function Island() {
 
   const bar = phase === "off" && ending;
   // The dot stays small while you talk and while it gets ready.
-  const small = style === "dot" && (bar || phase === "starting" || (phase === "listening" && (words || !turn)));
+  const small = style === "dot" && (bar || phase === "starting" || (phase === "live" && !turn));
   const top = place !== "bottom-centre";
   const notch = style === "notch";
   const rounded = style === "rounded";
-  const width = small ? undefined : bar ? 200 : turn && phase !== "starting" && phase !== "error" ? 400 : 320;
+  const width = small ? undefined : bar ? 200 : turn ? 400 : 320;
   const tone = rounded ? "window" : "island";
 
   return (
@@ -123,7 +123,7 @@ export function Island() {
 // The dot while you talk: the bot's picture, the level and a stop button.
 function Dot({ ending }: { ending: boolean }) {
   const levels = useTalk((s) => s.levels);
-  const listening = useTalk((s) => s.phase === "listening");
+  const listening = useTalk((s) => s.phase === "live");
   return (
     <>
       <TalkPicture tone="island" size={18} />

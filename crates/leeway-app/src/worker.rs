@@ -129,6 +129,8 @@ pub struct Shared {
     pub titles: Arc<AtomicBool>,
     /// A turn is running.
     pub busy: AtomicBool,
+    /// Voice mode is on in this session: its worker stays while the conversation goes on (see [`VoiceCmd`]).
+    pub voice: AtomicBool,
     /// A saved session's agent is starting (see [`Start::Open`]): its activity report comes once it has.
     pub starting: AtomicBool,
     /// The session's thread has finished: its agent has started (or failed to) and been let go.
@@ -298,6 +300,35 @@ pub enum Cmd {
     Compact,
     /// Use another model from the next model call on.
     SetModel(Switch),
+    /// Voice mode on a speech-to-speech model.
+    Voice(VoiceCmd),
+}
+
+/// Voice mode: a speech-to-speech model hears the person and answers out loud over its own live connection, and the
+/// session keeps the record, as for any chat (see [`leeway_core::Agent::record_heard`]).
+pub enum VoiceCmd {
+    /// Voice mode starts: the session switches to the speech-to-speech model `model`, and `reply` gets what the live
+    /// connection needs.
+    Start { model: Switch, reply: Sender<Result<VoiceStart, String>> },
+    /// What the person said.
+    Heard(String),
+    /// What the person typed while talking; `show`: the window hasn't shown it yet.
+    Typed { text: String, show: bool },
+    /// What the model said back.
+    Said(String),
+    /// Run a tool the model called: its result goes back on `reply`.
+    Tool { call_id: String, name: String, arguments: String, reply: Sender<String> },
+    /// Voice mode ends: the session goes back to model `back`, the one it used before.
+    End { back: Option<Switch> },
+}
+
+/// What a speech-to-speech model starts with: the session's instructions for talking, the conversation so far (each
+/// message's words, and whether the person wrote it), the tools, and the model the session used before.
+pub struct VoiceStart {
+    pub instructions: String,
+    pub history: Vec<(bool, String)>,
+    pub tools: Vec<leeway_core::tool::ToolSpec>,
+    pub before: Switch,
 }
 
 /// A switch to another model. `api_base` and `api_key_env` are used only when the provider changes: they are the
@@ -485,7 +516,16 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
                 }
             }
         }
+        let cmd = match cmd {
+            Cmd::Voice(v) => {
+                voice(agent.as_mut(), &shared, v);
+                after(&shared);
+                continue;
+            }
+            cmd => cmd,
+        };
         let (text, spoken) = match cmd {
+            Cmd::Voice(_) => continue,
             Cmd::Send(text) => (text, false),
             Cmd::Say(text) => (text, true),
             Cmd::Wake | Cmd::Introduce => {
@@ -641,6 +681,87 @@ fn run(start: Start, rx: Receiver<Cmd>, shared: Arc<Shared>, make_registry: Regi
         }
         shared.busy.store(false, Ordering::SeqCst);
         after(&shared);
+    }
+}
+
+/// A voice mode command (see [`VoiceCmd`]).
+fn voice(agent: Option<&mut Agent>, shared: &Shared, cmd: VoiceCmd) {
+    let emit = &shared.emit;
+    let Some(a) = agent else {
+        if let VoiceCmd::Start { reply, .. } = cmd {
+            let _ = reply.send(Err("the conversation couldn't be opened".into()));
+        }
+        shared.voice.store(false, Ordering::SeqCst);
+        return;
+    };
+    match cmd {
+        VoiceCmd::Start { model, reply } => {
+            shared.voice.store(true, Ordering::SeqCst);
+            let before = Switch {
+                provider: a.config.provider.clone(),
+                model: a.config.model.clone(),
+                api_base: a.config.api_base.clone(),
+                api_key_env: a.config.api_key_env.clone(),
+            };
+            let cfg = switched(&a.config, &model);
+            if let Err(e) = a.registry.provider(&cfg).and_then(|p| a.reconfigure(cfg, p)) {
+                shared.voice.store(false, Ordering::SeqCst);
+                let _ = reply.send(Err(format!("could not switch to {}: {e:#}", model.model)));
+                return;
+            }
+            emit(UiEvent::Model { provider: a.config.provider.clone(), model: a.config.model.clone() });
+            publish_activity(a, shared);
+            let start = VoiceStart { instructions: a.voice_instructions(), history: a.voice_history(), tools: a.tool_specs(), before };
+            let _ = reply.send(Ok(start));
+        }
+        VoiceCmd::Heard(_) | VoiceCmd::Typed { .. } => {
+            let (text, show) = match cmd {
+                VoiceCmd::Heard(text) => (text, true),
+                VoiceCmd::Typed { text, show } => (text, show),
+                _ => return,
+            };
+            let first = a.items.is_empty();
+            match a.record_heard(&text) {
+                Ok(()) => {
+                    if show {
+                        emit(UiEvent::Sent { text: text.trim().to_string() });
+                    }
+                    if first {
+                        emit(UiEvent::Session {
+                            id: a.meta.session_id.clone(),
+                            title: a.meta.title.clone(),
+                            dir: a.session.dir.display().to_string(),
+                        });
+                    }
+                }
+                Err(e) => emit(UiEvent::Error { message: format!("{e:#}") }),
+            }
+        }
+        VoiceCmd::Said(text) => {
+            if let Err(e) = a.record_said(&text) {
+                emit(UiEvent::Error { message: format!("{e:#}") });
+            }
+        }
+        VoiceCmd::Tool { call_id, name, arguments, reply } => {
+            shared.busy.store(true, Ordering::SeqCst);
+            let output = a.run_voice_tool(&call_id, &name, &arguments);
+            shared.busy.store(false, Ordering::SeqCst);
+            let _ = reply.send(output);
+        }
+        VoiceCmd::End { back } => {
+            shared.voice.store(false, Ordering::SeqCst);
+            if let Some(back) = back.filter(|b| b.provider != a.config.provider || b.model != a.config.model) {
+                let cfg = switched(&a.config, &back);
+                match a.registry.provider(&cfg).and_then(|p| a.reconfigure(cfg, p)) {
+                    Ok(()) => {}
+                    Err(e) => emit(UiEvent::Error { message: format!("could not switch back to {}: {e:#}", back.model) }),
+                }
+                emit(UiEvent::Model { provider: a.config.provider.clone(), model: a.config.model.clone() });
+            }
+            let meter = a.meta.meter.status_line(a.context_limit(), a.meta.meter.elapsed_s);
+            publish_activity(a, shared);
+            emit(UiEvent::Idle { meter });
+        }
     }
 }
 

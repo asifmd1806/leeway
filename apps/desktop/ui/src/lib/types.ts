@@ -222,53 +222,50 @@ export interface Settings {
   [k: string]: unknown;
 }
 
-// Settings > Voice models.
-export type VoiceJob = "voice_activity" | "transcription" | "end_of_turn" | "voice_output";
-
-// The island's looks and places (Settings > Voice models).
+// The island's looks and places (Settings > Voice).
 export type PanelStyle = "notch" | "rounded" | "dot";
 export type PanelPlace = "top-centre" | "top-right" | "bottom-centre";
 
 export interface VoicePrefs {
-  enabled: boolean;
-  run_on: "cpu" | "gpu";
-  voice_activity: string;
-  transcription: string;
-  end_of_turn: string;
-  voice_output: string;
-  voice: string; // the voice replies are said in
-  wait_secs: number; // 1 to 3: talking mode's quiet before it sends
+  model?: string; // the speech-to-speech model voice mode uses, as "provider/model"; "" until one is picked
+  voice?: string; // the voice it speaks in; "" for the model's default
   talk_shortcut?: string; // the keys that start talking to the primary bot from anywhere; "" for none
   panel_style?: PanelStyle; // how the island looks
   panel_place?: PanelPlace; // where the island opens on the screen under the pointer
 }
 
-// What voice_status reports: each job's choices, whether the picked models are all in, and the download.
-export interface VoiceStatus {
-  ready: boolean;
-  hears?: boolean; // what listening needs is in
-  speaks?: boolean; // what saying replies needs is in
-  voices?: { id: string; name: string }[];
-  download_bytes: number;
-  on_disk_bytes: number;
-  jobs: { job: VoiceJob; picked: string; choices: { id: string; name: string; licence: string }[] }[];
-  download: { running: boolean; fraction: number; error: string | null };
-  listen: boolean; // this build has the microphone (the desktop app)
+// A speech-to-speech model of a provider the person added.
+export interface SpeechModel {
+  value: string; // "provider/model"
+  provider: string;
+  provider_label: string; // "OpenAI", "Google Gemini API"
+  model: string;
+  label: string;
+  kind: "open_ai" | "gemini";
 }
-// What the microphone has heard so far: `id` counts listens, `text` is every word heard in this one.
-export interface VoiceHeard {
-  id: number;
-  owner: string; // who has the microphone: "box:…" (a message box) or "talk:<window>" (a voice panel)
-  listening: boolean;
-  talk: boolean;
-  // Talking mode's finished turns, in order.
-  sent: string[];
-  loading: boolean;
-  text: string;
-  level?: number; // how loud the microphone is now, 0 to 1
-  speaking?: boolean; // a reply is being said (or a recording played)
-  recorded?: { secs: number; peaks: number[] }[]; // each turn in `sent` as recorded: its length and its loudness, in bars
-  error: string | null;
+
+// What voice_status reports: the speech-to-speech models there are, the one picked and its voices.
+export interface VoiceStatus {
+  listen: boolean; // this build has the microphone (the desktop app)
+  models: SpeechModel[];
+  model: string | null;
+  voice: string | null;
+  voices: string[];
+}
+
+// How voice mode is going (voice_poll).
+export interface VoiceLive {
+  active: boolean;
+  bot?: string;
+  session?: string;
+  model?: string;
+  connecting?: boolean;
+  hearing?: string; // the person's words in the turn so far
+  saying?: string; // the reply's words so far
+  level?: number; // how loud the microphone is, 0 to 1
+  speaking?: boolean;
+  ended?: boolean;
+  error?: string | null;
 }
 
 // Settings > Notifications: how bots' notifications are grouped and limited, and each bot's own setting.

@@ -797,6 +797,85 @@ impl Agent {
         self.submit(text, vec![])
     }
 
+    // ---- voice mode ------------------------------------------------------------------------------------------------
+    // In voice mode a speech-to-speech model hears the person and answers out loud itself, over its own live
+    // connection. The session keeps the record: what was heard, what was said, and the tools it ran, as in any chat.
+
+    /// The instructions a speech-to-speech model gets: the session's own, then how to speak.
+    pub fn voice_instructions(&self) -> String {
+        format!("{}\n\n{}", self.prompt, crate::spoken::voice_note())
+    }
+
+    /// The conversation so far as a speech-to-speech model carries it on: each message's words, and whether the
+    /// person wrote it. Tool calls, notes and the harness's own lines are left out.
+    pub fn voice_history(&self) -> Vec<(bool, String)> {
+        let mut out = vec![];
+        for item in &self.items {
+            match item {
+                Item::User { content } => {
+                    let text: Vec<&str> = content
+                        .iter()
+                        .filter_map(|p| match p {
+                            Part::Text { text } => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    let text = text.join("\n");
+                    // The first message carries the context block before the person's words.
+                    let text = text.rsplit("</context>").next().unwrap_or(&text).trim();
+                    if !text.is_empty() && !text.starts_with("[harness]") && !text.starts_with(crate::bot::INTRO) {
+                        out.push((true, text.to_string()));
+                    }
+                }
+                Item::Assistant { text } if !text.trim().is_empty() => out.push((false, text.trim().to_string())),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// What the person said in voice mode, as the speech-to-speech model heard it.
+    pub fn record_heard(&mut self, text: &str) -> anyhow::Result<()> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.cancel.store(false, Ordering::SeqCst);
+        if self.items.is_empty() {
+            return self.begin(text, vec![]);
+        }
+        self.flush_notes();
+        self.items.push(Item::user_text(text));
+        self.session.journal("user", json!({"text": text, "spoken": true}));
+        self.save_transcript(true)
+    }
+
+    /// What the speech-to-speech model said back.
+    pub fn record_said(&mut self, text: &str) -> anyhow::Result<()> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.observe(Event::Assistant { text: text.to_string() });
+        self.items.push(Item::Assistant { text: text.to_string() });
+        self.session.journal("assistant", json!({"text": text, "spoken": true}));
+        self.save_transcript(true)
+    }
+
+    /// Run a tool the speech-to-speech model called, as any turn runs one (the permission check, hooks, events),
+    /// and keep the call and its result in the session. Returns what goes back to the model.
+    pub fn run_voice_tool(&mut self, call_id: &str, name: &str, arguments: &str) -> String {
+        self.cancel.store(false, Ordering::SeqCst);
+        self.items.push(Item::ToolCall { call_id: call_id.to_string(), name: name.to_string(), arguments: arguments.to_string() });
+        let k = self.items.len();
+        let output = self.run_tool(k, call_id, name, arguments);
+        self.items.push(Item::ToolResult { call_id: call_id.to_string(), output: output.clone() });
+        if let Err(e) = self.save_transcript(true) {
+            self.session.journal("error", json!({"error": format!("{e:#}")}));
+        }
+        output
+    }
+
     /// Start a bot's chat before the person writes: [`crate::bot::INTRO`] is its first message, and the bot greets
     /// them. None when the chat has already started.
     pub fn introduce(&mut self) -> anyhow::Result<Option<(RunStatus, String)>> {

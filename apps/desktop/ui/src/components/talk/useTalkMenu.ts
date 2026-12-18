@@ -1,6 +1,6 @@
 // Keeps the menu bar's (or the tray's) Talk menu and the talk shortcut in step with the bots and the voice settings:
 // each bot with its picture, the primary one first with the shortcut, and how the island looks and where it opens.
-// With voice off the menu goes away and the shortcut does nothing.
+// Where voice mode can't run, the menu goes away and the shortcut does nothing.
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,7 +10,7 @@ import { TALK_SHORTCUT } from "@/lib/talkKeys";
 import { invoke, WEB } from "@/lib/transport";
 import type { Bot } from "@/lib/types";
 import { useApp } from "@/store/app";
-import { useVoiceReady } from "@/components/chat/Mic";
+import { useVoiceReady } from "@/store/talk";
 
 const SIZE = 36;
 // The three letter tones, as the bot pictures draw them: [fill, letter, ring].

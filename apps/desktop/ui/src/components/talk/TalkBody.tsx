@@ -1,17 +1,16 @@
 // What the voice panel shows while you talk to a bot, in the window (light or dark, as the window is) and in the
 // island (always black), kept small:
-// - listening: one line with the bot's picture, your last words as they are heard (the last few, not yet settled,
-//   lighter), the microphone's level, how long it has listened and a stop button;
-// - after a turn: the bot's name, a row with your turn's recording (play it back, its length, its words), and under
-//   it the bot's reply (the part said so far darker than the rest) or "Thinking" while it answers; a speaker button
-//   stops it being said.
+// - with no speech-to-speech model picked yet: which one to use, one row each;
+// - listening: one line with the bot's picture, your words as they are heard (the last few, not yet settled,
+//   lighter), the microphone's level, how long it has gone on and a stop button;
+// - while the bot answers: its name, and under it the reply as it is said; a speaker button stops it being said.
 // The stop button ends the conversation.
 
-import { Bot as BotIcon, LoaderCircle, Play, Square, Volume2, X } from "lucide-react";
+import { Bot as BotIcon, LoaderCircle, Square, Volume2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BOT_ICONS } from "@/components/bots/BotPicture";
 import { cn } from "@/lib/cn";
-import { hush, playTurn, saidSoFar, stopTalking, useTalk, type TalkTurn } from "@/store/talk";
+import { hush, stopTalking, talkTo, useTalk } from "@/store/talk";
 
 type Tone = "window" | "island";
 
@@ -73,21 +72,9 @@ function Heard({ text, tone }: { text: string; tone: Tone }) {
   );
 }
 
-function Reply({ turn, tone, speaking, now }: { turn: TalkTurn; tone: Tone; speaking: boolean; now: number }) {
-  const said = saidSoFar(turn, speaking, now);
-  // Light up to the end of a word.
-  const at = said >= turn.reply.length ? said : Math.max(0, turn.reply.lastIndexOf(" ", said));
-  return (
-    <>
-      {turn.reply.slice(0, at)}
-      <span className={tone === "island" ? "text-[#6e6e73]" : "text-text-3"}>{turn.reply.slice(at)}</span>
-    </>
-  );
-}
-
 export function TalkBody({ tone }: { tone: Tone }) {
   const t = useTalk();
-  const now = useNow(t.phase !== "off");
+  const now = useNow(t.phase === "live");
   const island = tone === "island";
   const sub = island ? "text-[#8e8e93]" : "text-text-3";
   const round = island
@@ -96,11 +83,10 @@ export function TalkBody({ tone }: { tone: Tone }) {
   const quietButton = island
     ? "grid size-5 shrink-0 place-items-center rounded-full text-white hover:bg-[#2c2c2e]"
     : "grid size-5 shrink-0 place-items-center rounded-full text-text-2 hover:bg-surface-2 hover:text-text";
-  const listening = t.phase === "listening" && (!!t.words || !t.turn);
   const elapsed = minutes(Math.max(0, (now - t.since) / 1000));
 
   const stop =
-    t.phase === "error" ? (
+    t.phase === "error" || t.phase === "pick" ? (
       <button type="button" aria-label="Close" className={quietButton} onClick={() => void stopTalking()}>
         <X className="size-3" />
       </button>
@@ -110,15 +96,44 @@ export function TalkBody({ tone }: { tone: Tone }) {
       </button>
     );
 
+  // No model picked yet: which one to use.
+  if (t.phase === "pick") {
+    return (
+      <>
+        <div className="flex h-6 items-center gap-2">
+          <TalkPicture tone={tone} size={18} />
+          <span className="min-w-0 flex-1 truncate text-[12px] font-medium">Voice model</span>
+          {stop}
+        </div>
+        <div className="mt-1.5 flex flex-col gap-0.5">
+          {t.models.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              onClick={() => void talkTo(t.bot?.id, m.value)}
+              className={cn(
+                "flex items-center justify-between gap-3 rounded-md px-1.5 py-1 text-left text-[12px]",
+                island ? "hover:bg-[#2c2c2e]" : "hover:bg-surface",
+              )}
+            >
+              <span className="truncate">{m.label}</span>
+              <span className={cn("shrink-0 text-[11px]", sub)}>{m.provider_label}</span>
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  }
+
   // Listening, getting ready or stopped by an error: one line.
-  if (listening || t.phase === "starting" || t.phase === "error" || !t.turn) {
+  if (t.phase !== "live" || !t.saying || t.hearing) {
     const line =
       t.phase === "error" ? (
         <span className={sub}>{t.error}</span>
-      ) : t.phase === "starting" ? (
+      ) : t.phase !== "live" ? (
         <span className={sub}>Getting ready</span>
-      ) : t.words ? (
-        <Heard text={lastWords(t.words, 6)} tone={tone} />
+      ) : t.hearing ? (
+        <Heard text={lastWords(t.hearing, 6)} tone={tone} />
       ) : (
         <span className={sub}>Listening</span>
       );
@@ -127,22 +142,20 @@ export function TalkBody({ tone }: { tone: Tone }) {
         <TalkPicture tone={tone} size={18} />
         <span className="min-w-0 flex-1 truncate text-[12px]">{line}</span>
         {t.phase === "starting" && <LoaderCircle className={cn("size-3 animate-spin", sub)} />}
-        {t.phase === "listening" && <Bars levels={t.levels.slice(-10)} tone={tone} height={12} />}
-        {t.phase === "listening" && <span className={cn("text-[11px] tabular-nums", sub)}>{elapsed}</span>}
+        {t.phase === "live" && <Bars levels={t.levels.slice(-10)} tone={tone} height={12} />}
+        {t.phase === "live" && <span className={cn("text-[11px] tabular-nums", sub)}>{elapsed}</span>}
         {stop}
       </div>
     );
   }
 
-  // After a turn: what you said, then the reply.
-  const turn = t.turn!;
+  // The bot answering: its name, then the reply as it is said.
   return (
     <>
       <div className="flex h-6 items-center gap-2">
         <TalkPicture tone={tone} size={18} />
         <span className="truncate text-[12px] font-medium">{t.bot?.name}</span>
         <span className="flex-1" />
-        {!turn.reply && !turn.done && <span className={cn("text-[11px]", sub)}>Thinking</span>}
         {t.speaking && (
           <button type="button" aria-label="Stop speaking" className={quietButton} onClick={hush}>
             <Volume2 className="size-3" />
@@ -150,27 +163,7 @@ export function TalkBody({ tone }: { tone: Tone }) {
         )}
         {stop}
       </div>
-      <div className={cn("mt-1.5 flex min-w-0 items-center gap-1.5 rounded-lg py-1 pl-1 pr-2", island ? "bg-[#1c1c1e]" : "bg-surface")}>
-        <button
-          type="button"
-          aria-label="Play what you said"
-          onClick={() => playTurn(turn.index)}
-          className={cn(
-            "grid size-4 shrink-0 place-items-center rounded-full",
-            island ? "bg-[#3a3a3c] text-white" : "border border-border-strong bg-bg text-text",
-          )}
-        >
-          <Play className="ml-px size-[7px] fill-current" />
-        </button>
-        <span className={cn("shrink-0 text-[11px] tabular-nums", sub)}>{minutes(turn.secs)}</span>
-        <span className={cn("min-w-0 flex-1 truncate text-[11px]", island ? "text-[#8e8e93]" : "text-text-2")}>{turn.said}</span>
-      </div>
-      {turn.reply && (
-        <div className="scroll-hidden mt-1.5 max-h-[84px] overflow-y-auto px-0.5 text-[12px] leading-[1.45]">
-          <Reply turn={turn} tone={tone} speaking={t.speaking} now={now} />
-        </div>
-      )}
-      {t.error && <div className={cn("mt-1 px-0.5 text-[11px]", sub)}>{t.error}</div>}
+      <div className="scroll-hidden mt-1.5 max-h-[84px] overflow-y-auto px-0.5 text-[12px] leading-[1.45]">{t.saying}</div>
     </>
   );
 }

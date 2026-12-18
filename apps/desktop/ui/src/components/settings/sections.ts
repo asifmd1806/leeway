@@ -30,7 +30,7 @@ export const SECTIONS: { group: string; items: SectionInfo[] }[] = [
     group: "Models",
     items: [
       { id: "providers", title: "Providers", help: "The services Leeway can call, how each signs in, and its models.", icon: Server },
-      { id: "voice", title: "Voice models", icon: AudioLines },
+      { id: "voice", title: "Voice", icon: AudioLines },
     ],
   },
   {

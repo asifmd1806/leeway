@@ -37,8 +37,9 @@ impl Open {
         self.shared.session_id.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// A turn is running, or voice mode is on: the worker is still needed.
     fn busy(&self) -> bool {
-        self.shared.busy.load(Ordering::SeqCst)
+        self.shared.busy.load(Ordering::SeqCst) || self.shared.voice.load(Ordering::SeqCst)
     }
 }
 
@@ -99,6 +100,7 @@ impl Pool {
             suggest: self.suggest.clone(),
             titles: self.titles.clone(),
             busy: AtomicBool::new(false),
+            voice: AtomicBool::new(false),
             starting: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             activity: Mutex::new(None),
@@ -274,6 +276,45 @@ impl Pool {
         let o = self.start(found, mode)?;
         o.shared.busy.store(true, Ordering::SeqCst);
         o.tx.send(cmd).map_err(|_| anyhow::anyhow!("the session's worker has stopped"))?;
+        bg.insert(session.to_string(), o);
+        drop(bg);
+        drop(open);
+        self.changed();
+        Ok(true)
+    }
+
+    /// Hand voice mode's `cmd` to `session` (see [`worker::VoiceCmd`]), starting a background worker for it if none
+    /// is live. Unlike [`Pool::deliver`] it never joins a running turn: it waits its place. The worker stays while voice
+    /// mode is on. False when the session is running elsewhere.
+    #[cfg_attr(not(feature = "voice"), allow(dead_code))]
+    pub fn voice(&self, session: &str, cmd: worker::VoiceCmd) -> anyhow::Result<bool> {
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bg = self.bg.lock().unwrap_or_else(|e| e.into_inner());
+        let live = match open.as_ref().filter(|o| o.session_id().as_deref() == Some(session)) {
+            Some(o) => Some((o.tx.clone(), o.shared.clone())),
+            None => bg.get(session).map(|o| (o.tx.clone(), o.shared.clone())),
+        };
+        let starting = matches!(cmd, worker::VoiceCmd::Start { .. });
+        if let Some((tx, shared)) = live {
+            if starting {
+                shared.voice.store(true, Ordering::SeqCst);
+            }
+            tx.send(Cmd::Voice(cmd)).map_err(|_| anyhow::anyhow!("the session's worker has stopped"))?;
+            return Ok(true);
+        }
+        // Nothing to end without a worker.
+        if matches!(cmd, worker::VoiceCmd::End { .. }) {
+            return Ok(true);
+        }
+        let found = Session::find_exact(&Session::root(), session).ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
+        if found.is_running() {
+            return Ok(false);
+        }
+        let picked = self.picked.lock().unwrap_or_else(|e| e.into_inner()).remove(session);
+        let mode = picked.or_else(|| self.parent_mode(&found, open.as_ref(), &bg));
+        let o = self.start(found, mode)?;
+        o.shared.voice.store(true, Ordering::SeqCst);
+        o.tx.send(Cmd::Voice(cmd)).map_err(|_| anyhow::anyhow!("the session's worker has stopped"))?;
         bg.insert(session.to_string(), o);
         drop(bg);
         drop(open);

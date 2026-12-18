@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 use sonora::config::{EchoCanceller, HighPassFilter};
 use sonora::{AudioProcessing, Config, StreamConfig};
 
-use crate::engine::RATE;
+use crate::audio::RATE;
 
 /// Samples in one 10 ms frame.
 const FRAME: usize = RATE / 100;
@@ -64,11 +64,6 @@ impl Echo {
     /// Keep this canceller for the next listen.
     pub(crate) fn keep(self) {
         *kept().lock().unwrap_or_else(|p| p.into_inner()) = Some(self);
-    }
-
-    /// Whether it has heard the speaker long enough to have learnt the room.
-    pub(crate) fn learnt(&self) -> bool {
-        self.talked >= LEARNT
     }
 
     /// What the speaker just played, at 16 kHz mono.

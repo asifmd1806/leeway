@@ -282,11 +282,21 @@ impl Browsers {
                 let _ = self.changed.wait_timeout(st, Duration::from_millis(200));
             }
         }
-        let started = self.launch(key, false);
+        // In a window of its own where there's a screen for one; without one when it can't open.
+        let want = crate::chrome::opens_window();
+        let (started, window) = match self.launch(key, want) {
+            Err(_) if want => (self.launch(key, false), false),
+            r => (r, want),
+        };
         let mut st = self.lock();
         st.launching.remove(key);
         if let Ok(c) = &started {
             st.chromes.insert(key.to_string(), c.clone());
+            if window {
+                st.windowed.insert(key.to_string());
+            } else {
+                st.windowed.remove(key);
+            }
         }
         self.changed.notify_all();
         started

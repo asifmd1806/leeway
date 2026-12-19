@@ -13,6 +13,7 @@
 //! .state/running     there, and held locked, while a turn runs (see [`Session::mark_running`])
 //! .state/seen        when the person last looked at the session in the app (see [`Session::mark_seen`])
 //! .state/waiting     there while a tool call waits for the person's yes (see [`Session::mark_waiting`])
+//! .state/doing.json what a running turn is doing now: the tool it runs, or the model (see [`Session::mark_doing`])
 //! .state/threads.json   the threads the session started, for a session that starts threads (see [`crate::thread`])
 //! .state/inbox.jsonl    what its threads sent it and it hasn't read yet (see [`crate::thread`])
 //! .state/plan.json      the steps of the work, kept by the model (see [`crate::plan`])
@@ -114,6 +115,36 @@ pub struct Waiting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub since: f64,
+}
+
+/// What a running turn is doing now (see [`Session::mark_doing`]): the tool it runs, with its arguments shortened, or
+/// no tool while it waits for the model.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Doing {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub args: Value,
+}
+
+impl Doing {
+    /// Running `tool` with `args`. Long text in the arguments (a file's new contents, say) is cut short: only the
+    /// start of a path, command or address is needed to say what the call does.
+    pub fn tool(tool: &str, args: &Value) -> Doing {
+        Doing { tool: Some(tool.to_string()), args: shorten(args, 0) }
+    }
+}
+
+fn shorten(v: &Value, depth: usize) -> Value {
+    const MAX: usize = 200;
+    match v {
+        Value::String(s) if s.chars().count() > MAX => Value::String(s.chars().take(MAX).collect()),
+        Value::Array(a) if depth < 2 => Value::Array(a.iter().take(5).map(|x| shorten(x, depth + 1)).collect()),
+        Value::Object(o) if depth < 2 => Value::Object(o.iter().map(|(k, x)| (k.clone(), shorten(x, depth + 1))).collect()),
+        Value::Array(_) | Value::Object(_) => Value::Null,
+        _ => v.clone(),
+    }
 }
 
 /// Held while a turn runs (see [`Session::mark_running`]); dropping it clears the mark.
@@ -262,6 +293,29 @@ impl Session {
 
     pub fn clear_waiting(&self) {
         let _ = std::fs::remove_file(self.waiting_path());
+    }
+
+    pub fn doing_path(&self) -> PathBuf {
+        self.state_dir().join("doing.json")
+    }
+
+    /// Say what the running turn is doing now in `.state/doing.json`, so any window can show it on the conversation's
+    /// activity line, its row and its task (see [`Session::doing`]).
+    pub fn mark_doing(&self, d: &Doing) {
+        let Ok(raw) = serde_json::to_vec(d) else { return };
+        let path = self.doing_path();
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        if std::fs::write(&tmp, raw).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
+    /// What the running turn is doing now; None when no turn runs. A turn that hasn't said yet waits for the model.
+    pub fn doing(&self) -> Option<Doing> {
+        if !self.is_running() {
+            return None;
+        }
+        Some(std::fs::read(self.doing_path()).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default())
     }
 
     /// The tool call waiting for the person, if one is. A mark left by a program that stopped doesn't count: the
@@ -608,6 +662,23 @@ mod tests {
         assert_eq!(back.title_by, crate::title::TitleSource::Person);
         assert_eq!(back.updated, before.updated);
         assert!(s.rename("   ").is_err());
+    }
+
+    #[test]
+    fn what_a_turn_does_shows_only_while_it_runs() {
+        let root = tempfile::tempdir().unwrap();
+        let s = Session::create(root.path(), root.path(), &crate::Config::default()).unwrap();
+        s.mark_doing(&Doing::tool("bash", &json!({"command": "ls"})));
+        assert_eq!(s.doing(), None);
+        let guard = s.mark_running().expect("mark");
+        assert_eq!(s.doing().and_then(|d| d.tool), Some("bash".to_string()));
+        s.mark_doing(&Doing::default());
+        assert_eq!(s.doing(), Some(Doing::default()));
+        drop(guard);
+        // Long text in the arguments is cut short; the command or path stays.
+        let d = Doing::tool("files__write_file", &json!({"path": "a.md", "content": "x".repeat(5000)}));
+        assert_eq!(d.args["path"], "a.md");
+        assert_eq!(d.args["content"].as_str().unwrap().len(), 200);
     }
 
     #[test]

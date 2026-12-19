@@ -19,6 +19,7 @@ import { call, resume } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { swapChatTab } from "@/store/workbench";
+import { activityLine } from "@/lib/activity";
 
 // The bot's tasks, newest first, read again every few seconds.
 function useTasks(chat: string): { tasks: ThreadInfo[]; again: () => void } {
@@ -72,8 +73,19 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
     const text = brief?.trim() || "";
     return text && oneLine(text) !== oneLine(title) ? text : "";
   }, [brief, title]);
-  // The words its row in the task list uses: a finished task that nobody has marked is ready for review.
-  const status = complete ? "Complete" : t?.state === "done" ? "Ready for review" : t ? threadState(t.state) : busy ? "Working" : "";
+  const working = !!t && (t.state === "working" || t.state === "starting");
+  // A finished task that nobody has marked is ready for review, as its row in the task list says.
+  const status = complete
+    ? "Complete"
+    : working
+      ? activityLine(t.doing)
+      : t?.state === "done"
+        ? "Ready for review"
+        : t
+          ? threadState(t.state)
+          : busy
+            ? activityLine(null)
+            : "";
 
   const go = (to: ThreadInfo | null) => to && swapChatTab(id, to.id, to.title);
 
@@ -109,10 +121,11 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
         <ChevronDown className={cn("mt-1 size-3.5 shrink-0 text-text-3 transition-transform duration-150", open && "rotate-180")} />
       </button>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-text-2">
-        <span className="flex items-center gap-2 whitespace-nowrap">
+        <span className="flex min-w-0 max-w-full items-center gap-2">
           {t && <StateDot state={complete ? "done" : t.state} />}
-          <span className={cn((t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
-          {t && <span className="text-text-3">· {agoWords(t.updated)}</span>}
+          <span className={cn("min-w-0 truncate", (t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
+          {/* In a narrow panel the time gives way first, so what the task is doing stays readable. */}
+          {t && <span className="min-w-0 shrink-[100] truncate whitespace-nowrap text-text-3">· {agoWords(t.updated)}</span>}
         </span>
         {progress && <PlanMeter p={progress} className="ml-auto shrink-0" />}
       </div>

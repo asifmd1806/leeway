@@ -13,11 +13,12 @@ import { ChatScopeContext, type ChatScope } from "@/components/chat/scope";
 import { threadState } from "@/components/shell/Threads";
 import { Button } from "@/components/ui/button";
 import { asPerm } from "@/lib/permissions";
-import type { Artifact, ForkParent, HistoryEntry, ModelChoice, Plan } from "@/lib/types";
+import type { Artifact, Doing, ForkParent, HistoryEntry, ModelChoice, Plan } from "@/lib/types";
 import { call, historyItems, resume, useApp, type Item } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { useChatTitles } from "@/store/workbench";
+import { activityLine } from "@/lib/activity";
 
 interface SessionView {
   id: string;
@@ -25,6 +26,7 @@ interface SessionView {
   history: HistoryEntry[];
   busy: boolean;
   waiting: boolean;
+  doing?: Doing | null;
   thread_of?: ForkParent | null;
   project?: string | null;
   provider: string;
@@ -176,7 +178,7 @@ export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about
         <ChatColumn
           items={items}
           busy={busy}
-          waiting={busy && !view.waiting ? "Working" : null}
+          waiting={busy && !view.waiting ? activityLine(view.doing) : null}
           thread={!!view.thread_of}
           scrollDown={items.length}
           flash={null}

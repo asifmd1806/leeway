@@ -12,6 +12,7 @@ import { openWaiting, stopThread, useThreads, whereOf } from "@/store/threads";
 import { openChatTab } from "@/store/workbench";
 import { threadWord, useInBot } from "@/components/bots/words";
 import { RAIL_TIP_DELAY, railButtonClass, RailName, railTip } from "./railParts";
+import { activityLine } from "@/lib/activity";
 
 // The open session's threads, the session a thread was started by, and what waits on the person: the header's
 // threads button and back link, and the "waiting on you" count in the header and on the rail.
@@ -89,8 +90,8 @@ function ThreadRow({ t, word }: { t: ThreadInfo; word: string }) {
   const working = t.state === "working" || t.state === "starting";
   const line = t.waiting
     ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}`
-    : working && t.plan?.now
-      ? `Now: ${t.plan.now}`
+    : working
+      ? activityLine(t.doing)
       : t.last
         ? oneLine(t.last)
         : "";

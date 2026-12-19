@@ -1,8 +1,13 @@
-//! Settings > Studio's media models: for each kind of media, the provider and model it is made with. Providers and
-//! their keys and models live in Settings > Providers (see [`leeway_providers::media`]); Studio only picks.
+//! Settings > Studio's media models: for each thing Studio makes ([`Slot`]: pictures, video, sound, speech, and text
+//! from speech or video), the provider and model it is made with. Providers and their keys and models live in
+//! Settings > Providers (see [`leeway_providers::media`]); Studio only picks.
 //!
-//! Kept in Studio's settings file as `media`: each kind's id to its pick, `provider` (a provider's name), `model` and,
-//! to speak, `voice`. A kind with no pick is made with the first provider that has a key and a model for it.
+//! A slot covers every input it is made from: the picture model makes pictures from words and, given a picture, from
+//! that picture too. When the model picked can't start from what a call gives it, the provider's first model that can
+//! is used, else the first provider's that can.
+//!
+//! Kept in Studio's settings file as `media`: each slot's id to its pick, `provider` (a provider's name), `model` and,
+//! to speak, `voice`. A slot with no pick is made with the first provider that has a key and a model for it.
 
 use leeway_core::config::Config;
 use leeway_studio::media::{self as m, Endpoint, Kind, Protocol, Use};
@@ -16,6 +21,66 @@ pub struct Pick {
     pub provider: String,
     pub model: String,
     pub voice: String,
+}
+
+/// What Settings > Studio picks a model for: what is made, whatever it is made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    SpeechToText,
+    TextToSpeech,
+    VideoToText,
+    Image,
+    Video,
+    Sound,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 6] = [Slot::SpeechToText, Slot::TextToSpeech, Slot::VideoToText, Slot::Image, Slot::Video, Slot::Sound];
+
+    /// Its id in settings and in the pane.
+    pub fn id(self) -> &'static str {
+        match self {
+            Slot::SpeechToText => "speech_to_text",
+            Slot::TextToSpeech => "text_to_speech",
+            Slot::VideoToText => "video_to_text",
+            Slot::Image => "image",
+            Slot::Video => "video",
+            Slot::Sound => "sound",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Slot::SpeechToText => "Speech to text",
+            Slot::TextToSpeech => "Text to speech",
+            Slot::VideoToText => "Video to text",
+            Slot::Image => "Images",
+            Slot::Video => "Video",
+            Slot::Sound => "Sound",
+        }
+    }
+
+    /// The kinds of media it covers, the one from words first.
+    pub fn kinds(self) -> &'static [Kind] {
+        match self {
+            Slot::SpeechToText => &[Kind::SpeechToText],
+            Slot::TextToSpeech => &[Kind::TextToSpeech],
+            Slot::VideoToText => &[Kind::VideoToText],
+            Slot::Image => &[Kind::TextToImage, Kind::ImageToImage],
+            Slot::Video => &[Kind::TextToVideo, Kind::ImageToVideo],
+            Slot::Sound => &[Kind::TextToSound],
+        }
+    }
+
+    /// The slot that covers `kind`.
+    pub fn of(kind: Kind) -> Slot {
+        Slot::ALL.into_iter().find(|s| s.kinds().contains(&kind)).unwrap_or(Slot::Image)
+    }
+
+    /// The slot `id` names, or the slot of the kind it names (as settings from before slots name them).
+    pub fn from_id(id: &str) -> Option<Slot> {
+        Slot::ALL.into_iter().find(|s| s.id() == id).or_else(|| Kind::from_id(id).map(Slot::of))
+    }
 }
 
 fn kept() -> Map<String, Value> {
@@ -127,72 +192,100 @@ pub fn move_providers(config: &mut Map<String, Value>) -> bool {
     true
 }
 
-fn picks_in(k: &Map<String, Value>) -> HashMap<Kind, Pick> {
+fn picks_in(k: &Map<String, Value>) -> HashMap<Slot, Pick> {
     let mut out = HashMap::new();
-    if let Some(all) = k.get("media").and_then(Value::as_object) {
-        for (id, v) in all {
-            let (Some(kind), Some(provider)) = (Kind::from_id(id), v["provider"].as_str()) else { continue };
-            let s = |f: &str| v[f].as_str().unwrap_or("").to_string();
-            out.insert(kind, Pick { provider: provider_name(provider).into(), model: s("model"), voice: s("voice") });
+    let Some(all) = k.get("media").and_then(Value::as_object) else { return out };
+    let read = |v: &Value| {
+        let s = |f: &str| v[f].as_str().unwrap_or("").to_string();
+        v["provider"].as_str().map(|p| Pick { provider: provider_name(p).into(), model: s("model"), voice: s("voice") })
+    };
+    // Picks from before slots, one for each kind: the one from words stands for its slot.
+    for kind in Kind::ALL {
+        if let Some(p) = all.get(kind.id()).and_then(read) {
+            out.entry(Slot::of(kind)).or_insert(p);
+        }
+    }
+    for slot in Slot::ALL {
+        if let Some(p) = all.get(slot.id()).and_then(read) {
+            out.insert(slot, p);
         }
     }
     out
 }
 
-fn write(k: &mut Map<String, Value>, picks: &HashMap<Kind, Pick>) -> Result<(), String> {
+fn write(k: &mut Map<String, Value>, picks: &HashMap<Slot, Pick>) -> Result<(), String> {
     let mut out = Map::new();
-    for kind in Kind::ALL {
-        if let Some(p) = picks.get(&kind) {
-            out.insert(kind.id().into(), json!({"provider": p.provider, "model": p.model, "voice": p.voice}));
+    for slot in Slot::ALL {
+        if let Some(p) = picks.get(&slot) {
+            out.insert(slot.id().into(), json!({"provider": p.provider, "model": p.model, "voice": p.voice}));
         }
     }
     k.insert("media".into(), Value::Object(out));
     save(k)
 }
 
-/// Each kind's pick.
-pub fn picks() -> HashMap<Kind, Pick> {
+/// Each slot's pick.
+pub fn picks() -> HashMap<Slot, Pick> {
     picks_in(&kept())
 }
 
-fn kind_of(id: &str) -> Result<Kind, String> {
-    Kind::from_id(id).ok_or_else(|| format!("there is no kind of media {id:?}"))
+fn slot_of(id: &str) -> Result<Slot, String> {
+    Slot::from_id(id).ok_or_else(|| format!("there is nothing Studio makes called {id:?}"))
+}
+
+/// Whether `provider` makes any of `slot`'s kinds.
+fn makes(config: &Config, provider: &str, slot: Slot) -> bool {
+    let kinds = m::kinds_of(config, provider);
+    slot.kinds().iter().any(|k| kinds.contains(k))
+}
+
+/// `provider`'s models for any of `slot`'s kinds, each once.
+fn slot_models(config: &Config, provider: &str, slot: Slot, ask: bool) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for kind in slot.kinds() {
+        for id in m::models_for(config, provider, *kind, ask) {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
 }
 
 fn label_of(config: &Config, provider: &str) -> String {
     m::providers(config).into_iter().find(|(n, _)| n == provider).map_or_else(|| provider.to_string(), |(_, l)| l)
 }
 
-/// Make `kind` with `provider` (none when empty), its model `model` and voice `voice`. A new provider starts on its
-/// first model for the kind.
-pub fn pick(config: &Config, kind: &str, provider: &str, model: &str, voice: &str) -> Result<(), String> {
-    let kind = kind_of(kind)?;
+/// Make `slot` (an id such as `image`) with `provider` (none when empty), its model `model` and voice `voice`. A new
+/// provider starts on its first model for the slot.
+pub fn pick(config: &Config, slot: &str, provider: &str, model: &str, voice: &str) -> Result<(), String> {
+    let slot = slot_of(slot)?;
     let mut k = kept();
     let mut picks = picks_in(&k);
     if provider.is_empty() {
-        picks.remove(&kind);
+        picks.remove(&slot);
     } else {
         if !m::providers(config).iter().any(|(n, _)| n == provider) {
             return Err(format!("there is no provider {provider:?} that makes media"));
         }
-        if !m::kinds_of(config, provider).contains(&kind) {
-            return Err(format!("{} doesn't do {}", label_of(config, provider), kind.label().to_lowercase()));
+        if !makes(config, provider, slot) {
+            return Err(format!("{} doesn't make {}", label_of(config, provider), slot.label().to_lowercase()));
         }
-        let was = picks.get(&kind).cloned().unwrap_or_default();
+        let was = picks.get(&slot).cloned().unwrap_or_default();
         let same = was.provider == provider;
         let model = match model.trim() {
             "" if same => was.model,
-            "" => m::models_for(config, provider, kind, false).into_iter().next().unwrap_or_default(),
+            "" => slot_models(config, provider, slot, false).into_iter().next().unwrap_or_default(),
             m => m.to_string(),
         };
         let voice = if !voice.is_empty() || !same { voice.to_string() } else { was.voice };
-        picks.insert(kind, Pick { provider: provider.into(), model, voice });
+        picks.insert(slot, Pick { provider: provider.into(), model, voice });
     }
     write(&mut k, &picks)
 }
 
-/// What `kind` is made with when nothing is picked: the first provider that makes it and can be reached (it has a
-/// key), on its first model.
+/// What `kind` is made with when nothing that can make it is picked: the first provider that makes it and can be
+/// reached (it has a key), on its first model.
 fn first_for(config: &Config, kind: Kind) -> Option<Pick> {
     m::providers(config).into_iter().find_map(|(name, _)| {
         let model = m::models_for(config, &name, kind, false).into_iter().next()?;
@@ -201,16 +294,32 @@ fn first_for(config: &Config, kind: Kind) -> Option<Pick> {
     })
 }
 
-/// What `kind` is made with, with the key it needs.
-pub fn use_for(config: &Config, kind: Kind) -> Result<Use, String> {
-    let pick = match picks_in(&kept()).remove(&kind) {
-        Some(p) => p,
-        None => first_for(config, kind).ok_or_else(|| format!("No provider makes {} yet. Add one in Settings > Providers.", kind.label().to_lowercase()))?,
-    };
-    if !m::providers(config).iter().any(|(n, _)| *n == pick.provider) {
-        return Err(format!("The provider for {} was removed. Pick another in Settings > Studio.", kind.label().to_lowercase()));
+/// `pick` made fit for `kind`: its model when that does `kind` (or isn't one Leeway knows, as a model typed in can
+/// be), else its provider's first model for `kind`. None when its provider makes no `kind`.
+fn fitted(config: &Config, pick: Pick, kind: Kind) -> Option<Pick> {
+    let theirs = m::models_for(config, &pick.provider, kind, false);
+    let known = m::models(config, &pick.provider, false).into_iter().any(|x| x.id == pick.model);
+    if !pick.model.trim().is_empty() && (theirs.contains(&pick.model) || !known) {
+        return Some(pick);
     }
-    let model = if pick.model.trim().is_empty() { m::models_for(config, &pick.provider, kind, false).into_iter().next().unwrap_or_default() } else { pick.model };
+    let model = theirs.into_iter().next()?;
+    Some(Pick { model, ..pick })
+}
+
+/// What `kind` is made with, with the key it needs: its slot's pick, made fit for `kind`, else the first provider
+/// that makes it.
+pub fn use_for(config: &Config, kind: Kind) -> Result<Use, String> {
+    let picked = picks_in(&kept()).remove(&Slot::of(kind));
+    if let Some(p) = &picked {
+        if !m::providers(config).iter().any(|(n, _)| *n == p.provider) {
+            return Err(format!("The provider for {} was removed. Pick another in Settings > Studio.", Slot::of(kind).label().to_lowercase()));
+        }
+    }
+    let pick = match picked.and_then(|p| fitted(config, p, kind)).or_else(|| first_for(config, kind)) {
+        Some(p) => p,
+        None => return Err(format!("No provider makes {} yet. Add one in Settings > Providers.", kind.label().to_lowercase())),
+    };
+    let model = pick.model;
     let endpoint = m::endpoint(config, &pick.provider)?;
     let mut voice = pick.voice;
     if kind == Kind::TextToSpeech && voice.is_empty() && endpoint.protocol == Protocol::OpenAi {
@@ -243,26 +352,26 @@ fn voices(e: &Endpoint) -> Result<Vec<(String, String)>, String> {
     Ok(v)
 }
 
-/// Settings > Studio's kinds, each with its pick, as the pane draws them. `listed` are the providers the person has
+/// Settings > Studio's slots, each with its pick, as the pane draws them. `listed` are the providers the person has
 /// in Settings > Providers; the others aren't offered.
 pub fn view(config: &Config, listed: &[String]) -> Value {
     let k = kept();
     let picks = picks_in(&k);
     let makers: Vec<(String, String)> = m::providers(config).into_iter().filter(|(n, _)| listed.contains(n)).collect();
-    let kinds: Vec<Value> = Kind::ALL
+    let kinds: Vec<Value> = Slot::ALL
         .iter()
-        .map(|&kind| {
-            let offered: Vec<&(String, String)> = makers.iter().filter(|(n, _)| m::kinds_of(config, n).contains(&kind)).collect();
-            let pick = picks.get(&kind).cloned().filter(|p| offered.iter().any(|(n, _)| *n == p.provider)).or_else(|| first_for(config, kind)).unwrap_or_default();
+        .map(|&slot| {
+            let offered: Vec<&(String, String)> = makers.iter().filter(|(n, _)| makes(config, n, slot)).collect();
+            let pick = picks.get(&slot).cloned().filter(|p| offered.iter().any(|(n, _)| *n == p.provider)).or_else(|| first_for(config, slot.kinds()[0])).unwrap_or_default();
             let provider = offered.iter().find(|(n, _)| *n == pick.provider).map(|(n, _)| n.clone()).unwrap_or_default();
-            let models = if provider.is_empty() { vec![] } else { m::models_for(config, &provider, kind, true) };
+            let models = if provider.is_empty() { vec![] } else { slot_models(config, &provider, slot, true) };
             let mut row = json!({
-                "id": kind.id(), "label": kind.label(),
+                "id": slot.id(), "label": slot.label(),
                 "provider": provider,
                 "model": pick.model, "models": models,
                 "providers": offered.iter().map(|(n, l)| json!({"id": n, "name": l})).collect::<Vec<_>>(),
             });
-            if kind == Kind::TextToSpeech {
+            if slot == Slot::TextToSpeech {
                 let listed = (!provider.is_empty()).then(|| m::endpoint(config, &provider).and_then(|e| voices(&e)));
                 let (list, error) = match listed {
                     Some(Ok(list)) => (list, Value::Null),
@@ -300,38 +409,71 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn kinds_are_picked_from_the_providers_media_models() {
+    fn slots_are_picked_from_the_providers_media_models() {
         let (_one, _dir) = home();
         let c = config(json!({
             // Its voices are asked of an address where nothing answers.
             "elevenlabs": {"api_base": "http://127.0.0.1:9"},
             "studio-proxy": {"type": "fal", "label": "Studio Proxy", "api_base": "https://fal.example.com", "api_key_env": "STUDIO_PROXY_KEY",
-                             "models": {"fal-ai/some-new-model": {"input": ["text"], "output": "image"}}}
+                             "models": {"fal-ai/some-new-model": {"input": ["text"], "output": "image"},
+                                        "fal-ai/edit-model": {"input": ["image"], "output": "image"}}}
         }));
         leeway_providers::http::set_api_key("STUDIO_PROXY_KEY", Some("k".into()));
         leeway_providers::http::set_api_key("ELEVENLABS_API_KEY", Some("e".into()));
-        assert!(pick(&c, "speech_to_text", "studio-proxy", "", "").unwrap_err().contains("Studio Proxy doesn't do speech to text"));
-        pick(&c, "text_to_image", "studio-proxy", "fal-ai/some-new-model", "").unwrap();
+        assert!(pick(&c, "speech_to_text", "studio-proxy", "", "").unwrap_err().contains("Studio Proxy doesn't make speech to text"));
+        pick(&c, "image", "studio-proxy", "fal-ai/some-new-model", "").unwrap();
         let u = use_for(&c, Kind::TextToImage).unwrap();
         assert_eq!((u.endpoint.base.as_str(), u.model.as_str(), u.endpoint.protocol), ("https://fal.example.com", "fal-ai/some-new-model", Protocol::Fal));
+        // From a picture, the provider's model that starts from one is used.
+        assert_eq!(use_for(&c, Kind::ImageToImage).unwrap().model, "fal-ai/edit-model");
+        // A model typed in that Leeway doesn't know is used as it is.
+        pick(&c, "image", "studio-proxy", "fal-ai/brand-new", "").unwrap();
+        assert_eq!(use_for(&c, Kind::ImageToImage).unwrap().model, "fal-ai/brand-new");
         // Picking a provider again keeps its model; another starts on its first.
-        pick(&c, "text_to_image", "studio-proxy", "", "").unwrap();
-        assert_eq!(picks()[&Kind::TextToImage].model, "fal-ai/some-new-model");
-        // A kind with no pick is made by the first provider that can.
+        pick(&c, "image", "studio-proxy", "", "").unwrap();
+        assert_eq!(picks()[&Slot::Image].model, "fal-ai/brand-new");
+        // A slot with no pick is made by the first provider that can.
         assert_eq!(use_for(&c, Kind::TextToSound).unwrap().endpoint.name, "ElevenLabs");
         assert_eq!(name_for(&c, Kind::SpeechToText), "ElevenLabs (scribe_v2)");
+        assert!(use_for(&c, Kind::VideoToText).unwrap_err().contains("No provider makes video to text yet"));
         let v = view(&c, &["elevenlabs".into(), "studio-proxy".into()]);
-        let image = v["kinds"].as_array().unwrap().iter().find(|k| k["id"] == "text_to_image").unwrap();
-        assert_eq!(image["provider"], "studio-proxy");
+        let rows = v["kinds"].as_array().unwrap();
+        let ids: Vec<&str> = rows.iter().map(|k| k["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["speech_to_text", "text_to_speech", "video_to_text", "image", "video", "sound"]);
+        let image = rows.iter().find(|k| k["id"] == "image").unwrap();
+        assert_eq!((image["provider"].as_str(), image["label"].as_str()), (Some("studio-proxy"), Some("Images")));
         assert_eq!(image["providers"].as_array().unwrap().len(), 1);
-        assert!(image["models"].as_array().unwrap().iter().any(|m| m == "fal-ai/some-new-model"));
+        assert_eq!(image["models"], json!(["fal-ai/some-new-model", "fal-ai/edit-model"]));
         // Unlisted providers aren't offered.
         let v = view(&c, &[]);
         assert!(v["kinds"].as_array().unwrap().iter().all(|k| k["providers"].as_array().unwrap().is_empty()));
-        pick(&c, "text_to_image", "", "", "").unwrap();
-        assert!(!picks().contains_key(&Kind::TextToImage));
+        pick(&c, "image", "", "", "").unwrap();
+        assert!(!picks().contains_key(&Slot::Image));
         leeway_providers::http::set_api_key("ELEVENLABS_API_KEY", None);
         leeway_providers::http::set_api_key("STUDIO_PROXY_KEY", None);
+    }
+
+    #[test]
+    fn picks_for_each_kind_become_picks_for_each_slot() {
+        let (_one, _dir) = home();
+        let path = leeway_workbench::settings_path(crate::NAME);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let old = json!({"media": {
+            "image_to_image": {"provider": "fal", "model": "fal-ai/flux/dev/image-to-image"},
+            "text_to_image": {"provider": "openai", "model": "gpt-image-1"},
+            "image_to_video": {"provider": "runway", "model": "gen4_turbo"},
+            "text_to_speech": {"provider": "elevenlabs", "model": "eleven_v3", "voice": "v-9"}
+        }});
+        std::fs::write(&path, old.to_string()).unwrap();
+        let p = picks();
+        assert_eq!((p[&Slot::Image].provider.as_str(), p[&Slot::Image].model.as_str()), ("openai-responses", "gpt-image-1"));
+        assert_eq!(p[&Slot::Video].provider, "runway");
+        assert_eq!(p[&Slot::TextToSpeech].voice, "v-9");
+        pick(&Config::default(), "sound", "", "", "").unwrap();
+        let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let mut keys: Vec<&String> = kept["media"].as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["image", "text_to_speech", "video"]);
     }
 
     #[test]
@@ -374,8 +516,8 @@ pub(crate) mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, old.to_string()).unwrap();
         let p = picks();
-        assert_eq!(p[&Kind::SpeechToText].model, "nova-3");
-        assert_eq!((p[&Kind::TextToSpeech].provider.as_str(), p[&Kind::TextToSpeech].voice.as_str()), ("elevenlabs", "v-9"));
+        assert_eq!(p[&Slot::SpeechToText].model, "nova-3");
+        assert_eq!((p[&Slot::TextToSpeech].provider.as_str(), p[&Slot::TextToSpeech].voice.as_str()), ("elevenlabs", "v-9"));
         let mut config = Map::new();
         assert!(move_providers(&mut config));
         assert_eq!(config["providers"], json!({"deepgram": {}, "elevenlabs": {}}));

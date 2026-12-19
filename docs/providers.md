@@ -308,7 +308,8 @@ These services make media only, so they have no chat models and the model picker
 | `runway` | Runway | `RUNWAYML_API_SECRET` | text to image, text to video, image to video |
 
 `openai-responses` (OpenAI) makes speech to text, text to speech, pictures and video beside its chat models,
-`gemini` makes pictures and video (Veo) through Google's own API, and `groq` makes speech to text (Whisper).
+`gemini` makes pictures and video (Veo) and watches video (video to text) through Google's own API, and `groq`
+makes speech to text (Whisper).
 
 A provider's media models come from Leeway's notes on the services above, the provider's own list where its API
 has one (OpenAI and Gemini), and its `models` in `config.json` that name an `output`, which win:

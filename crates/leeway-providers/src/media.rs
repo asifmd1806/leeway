@@ -42,10 +42,12 @@ pub enum Kind {
     TextToVideo,
     ImageToVideo,
     TextToSound,
+    VideoToText,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [Kind::SpeechToText, Kind::TextToSpeech, Kind::TextToImage, Kind::ImageToImage, Kind::TextToVideo, Kind::ImageToVideo, Kind::TextToSound];
+    pub const ALL: [Kind; 8] =
+        [Kind::SpeechToText, Kind::TextToSpeech, Kind::TextToImage, Kind::ImageToImage, Kind::TextToVideo, Kind::ImageToVideo, Kind::TextToSound, Kind::VideoToText];
 
     /// Its id in settings and in the agent's tools.
     pub fn id(self) -> &'static str {
@@ -57,6 +59,7 @@ impl Kind {
             Kind::TextToVideo => "text_to_video",
             Kind::ImageToVideo => "image_to_video",
             Kind::TextToSound => "text_to_sound",
+            Kind::VideoToText => "video_to_text",
         }
     }
 
@@ -69,6 +72,7 @@ impl Kind {
             Kind::TextToVideo => "Text to video",
             Kind::ImageToVideo => "Image to video",
             Kind::TextToSound => "Text to sound",
+            Kind::VideoToText => "Video to text",
         }
     }
 
@@ -79,7 +83,7 @@ impl Kind {
     /// What it makes, as a model's `output` says it.
     pub fn output(self) -> &'static str {
         match self {
-            Kind::SpeechToText => "text",
+            Kind::SpeechToText | Kind::VideoToText => "text",
             Kind::TextToSpeech => "speech",
             Kind::TextToImage | Kind::ImageToImage => "image",
             Kind::TextToVideo | Kind::ImageToVideo => "video",
@@ -91,6 +95,7 @@ impl Kind {
     pub fn input(self) -> &'static str {
         match self {
             Kind::SpeechToText => "audio",
+            Kind::VideoToText => "video",
             Kind::ImageToImage | Kind::ImageToVideo => "image",
             _ => "text",
         }
@@ -113,6 +118,7 @@ impl Kind {
             Kind::TextToVideo | Kind::ImageToVideo => "video",
             Kind::TextToSound => "sound",
             Kind::TextToSpeech | Kind::SpeechToText => "voice",
+            Kind::VideoToText => "text",
         }
     }
 
@@ -133,6 +139,8 @@ impl Kind {
             Kind::TextToImage | Kind::ImageToImage => &["image", "imagen", "dall-e", "flux"],
             Kind::TextToVideo | Kind::ImageToVideo => &["video", "veo", "sora", "gen4", "kling"],
             Kind::TextToSound => &["sound", "audio", "music"],
+            // A chat model's name doesn't say whether it watches video: only Leeway's notes and config.json say.
+            Kind::VideoToText => &[],
         }
     }
 }
@@ -191,7 +199,7 @@ impl Protocol {
             Protocol::OpenAi => &[SpeechToText, TextToSpeech, TextToImage, ImageToImage, TextToVideo, ImageToVideo],
             Protocol::Deepgram | Protocol::Cohere => &[SpeechToText],
             Protocol::ElevenLabs => &[SpeechToText, TextToSpeech, TextToSound],
-            Protocol::Gemini => &[TextToImage, ImageToImage, TextToVideo, ImageToVideo],
+            Protocol::Gemini => &[TextToImage, ImageToImage, TextToVideo, ImageToVideo, VideoToText],
             Protocol::Fal | Protocol::Replicate => &[TextToImage, ImageToImage, TextToVideo, ImageToVideo, TextToSound],
             Protocol::Runway => &[TextToImage, TextToVideo, ImageToVideo],
         }
@@ -284,6 +292,7 @@ pub const KNOWN: &[Known] = &[
             (Kind::ImageToImage, &["gemini-2.5-flash-image"]),
             (Kind::TextToVideo, &["veo-3.0-generate-001", "veo-3.0-fast-generate-001"]),
             (Kind::ImageToVideo, &["veo-3.0-generate-001", "veo-3.0-fast-generate-001"]),
+            (Kind::VideoToText, &["gemini-2.5-flash", "gemini-2.5-pro"]),
         ],
     },
     Known {
@@ -862,6 +871,110 @@ pub(crate) fn pieces(text: &str, most: usize) -> Vec<String> {
     out
 }
 
+// ---- Video to text ----
+
+/// The largest video sent inside the request; a larger one is uploaded first (Gemini takes 20 MB a request).
+#[cfg(not(test))]
+const INLINE_VIDEO: u64 = 18 * 1024 * 1024;
+#[cfg(test)]
+const INLINE_VIDEO: u64 = 64;
+
+/// What is asked when the call asks nothing in particular.
+const DESCRIBE: &str = "Describe what happens in this video, in order. Give the time (m:ss) where each scene or shot starts, what it shows, \
+                        any text on screen, and what is said.";
+
+/// What `video` shows and says, as `prompt` asks (a description, shot by shot, when it is empty). The model watches
+/// it: a short video goes in the request, a longer one is uploaded to the provider first and waited on until it can
+/// be read. `cancel` stops the wait.
+pub fn describe(u: &Use, video: &Path, prompt: &str, cancel: &AtomicBool) -> Result<String, String> {
+    let e = &u.endpoint;
+    if e.protocol != Protocol::Gemini {
+        return Err(cant(u, Kind::VideoToText));
+    }
+    let model = u.model.trim().trim_start_matches("models/");
+    if model.is_empty() {
+        return Err(format!("no model is set for video to text with {}; pick one in Settings > Studio", e.name));
+    }
+    let mime = video_type(video)?;
+    let size = std::fs::metadata(video).map_err(|err| format!("reading {}: {err}", video.display()))?.len();
+    let part = if size <= INLINE_VIDEO {
+        let bytes = std::fs::read(video).map_err(|err| format!("reading {}: {err}", video.display()))?;
+        json!({"inline_data": {"mime_type": mime, "data": b64(&bytes)}})
+    } else {
+        let uri = gemini_upload(e, video, mime, cancel)?;
+        json!({"file_data": {"mime_type": mime, "file_uri": uri}})
+    };
+    let ask = if prompt.trim().is_empty() { DESCRIBE } else { prompt.trim() };
+    let answer = e.post_json(&format!("/models/{model}:generateContent"), &json!({"contents": [{"parts": [part, {"text": ask}]}]}), 1800)?;
+    let text: Vec<&str> = answer["candidates"][0]["content"]["parts"].as_array().map(|p| p.iter().filter_map(|x| x["text"].as_str()).collect()).unwrap_or_default();
+    let text = text.join("").trim().to_string();
+    if text.is_empty() {
+        let why = answer["promptFeedback"]["blockReason"].as_str().or(answer["candidates"][0]["finishReason"].as_str()).unwrap_or("it answered nothing");
+        return Err(format!("{} said nothing about the video: {why}", e.name));
+    }
+    Ok(text)
+}
+
+/// The type of the video at `path`, as the API takes it.
+fn video_type(path: &Path) -> Result<&'static str, String> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    Ok(match ext.as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mpeg" | "mpg" => "video/mpeg",
+        "avi" => "video/x-msvideo",
+        "wmv" => "video/x-ms-wmv",
+        "flv" => "video/x-flv",
+        "3gp" => "video/3gpp",
+        other => return Err(format!("{} isn't a video the model takes (.{other}); use an MP4, MOV or WebM", path.display())),
+    })
+}
+
+/// Where Gemini's Files API takes uploads, for its API at `base`.
+fn gemini_upload_url(base: &str) -> String {
+    let base = base.trim_end_matches('/');
+    match base.rfind("/v1") {
+        Some(at) => format!("{}/upload{}/files", &base[..at], &base[at..]),
+        None => format!("{base}/upload/files"),
+    }
+}
+
+/// Upload `path` to Gemini's Files API and wait until it can be read; answers its address.
+fn gemini_upload(e: &Endpoint, path: &Path, mime: &str, cancel: &AtomicBool) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|err| format!("reading {}: {err}", path.display()))?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "video".into());
+    let start = e
+        .request("POST", &gemini_upload_url(&e.base), 300)
+        .set("X-Goog-Upload-Protocol", "resumable")
+        .set("X-Goog-Upload-Command", "start")
+        .set("X-Goog-Upload-Header-Content-Length", &bytes.len().to_string())
+        .set("X-Goog-Upload-Header-Content-Type", mime)
+        .send_json(json!({"file": {"display_name": name}}))
+        .map_err(|err| e.failed(err))?;
+    let to = start.header("x-goog-upload-url").map(str::to_owned).ok_or_else(|| format!("{} gave no address to upload the video to", e.name))?;
+    let sent = e
+        .request("POST", &to, 3600)
+        .set("X-Goog-Upload-Offset", "0")
+        .set("X-Goog-Upload-Command", "upload, finalize")
+        .send_bytes(&bytes)
+        .map_err(|err| e.failed(err))?;
+    let file = json_of(sent)?["file"].clone();
+    let (id, uri) = (file["name"].as_str().unwrap_or("").to_owned(), file["uri"].as_str().unwrap_or("").to_owned());
+    if id.is_empty() || uri.is_empty() {
+        return Err(format!("{} didn't say where the uploaded video is", e.name));
+    }
+    wait(&e.name, cancel, || {
+        let now = e.get(&e.url(&format!("/{id}")))?;
+        match now["state"].as_str().unwrap_or("ACTIVE") {
+            "ACTIVE" => Ok(Some(())),
+            "FAILED" => Err(format!("{} couldn't read the video: {}", e.name, now["error"]["message"].as_str().unwrap_or("no reason given"))),
+            _ => Ok(None),
+        }
+    })?;
+    Ok(uri)
+}
+
 // ---- Pictures, video and sound ----
 
 /// What to make.
@@ -889,7 +1002,7 @@ pub struct Made {
 
 /// Make `kind` as `ask` says. Video can take minutes; `cancel` stops the wait.
 pub fn generate(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
-    if matches!(kind, Kind::SpeechToText | Kind::TextToSpeech) {
+    if matches!(kind, Kind::SpeechToText | Kind::TextToSpeech | Kind::VideoToText) {
         return Err(format!("{} isn't made here", kind.label().to_lowercase()));
     }
     if kind.takes_image() && ask.image.is_none() {
@@ -1737,6 +1850,25 @@ mod tests {
         }
         assert_eq!(ext_in_url("https://x/a/b.MP4?sig=1"), Some("mp4".into()));
         assert_eq!(runway_ratio(Some("1280x768"), false), "1280:768");
+    }
+
+    #[test]
+    fn gemini_watches_a_video_and_says_what_happens() {
+        let (base, sent) = serve(vec![ok(json!({"candidates": [{"content": {"parts": [{"text": "0:00 A kite rises."}, {"text": " 0:04 It lands."}]}}]}))]);
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.mp4");
+        std::fs::write(&clip, b"tiny").unwrap();
+        let u = using(Protocol::Gemini, &base, "gemini-2.5-flash");
+        assert_eq!(describe(&u, &clip, "", &no()).unwrap(), "0:00 A kite rises. 0:04 It lands.");
+        let (head, body) = sent.recv().unwrap();
+        assert!(head.starts_with("POST /models/gemini-2.5-flash:generateContent") && head.contains("x-goog-api-key: k-123"), "{head}");
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["contents"][0]["parts"][0]["inline_data"]["mime_type"], "video/mp4");
+        assert!(body["contents"][0]["parts"][1]["text"].as_str().unwrap().starts_with("Describe what happens"));
+        assert!(describe(&using(Protocol::OpenAi, &base, "x"), &clip, "", &no()).unwrap_err().contains("doesn't do video to text"));
+        assert!(describe(&u, &dir.path().join("a.txt"), "", &no()).unwrap_err().contains("isn't a video"));
+        assert_eq!(gemini_upload_url("https://generativelanguage.googleapis.com/v1beta"), "https://generativelanguage.googleapis.com/upload/v1beta/files");
+        assert_eq!(gemini_upload_url("https://gw.example.com/google/v1beta/"), "https://gw.example.com/google/upload/v1beta/files");
     }
 
     #[test]

@@ -18,6 +18,20 @@ export function ago(ts: number): string {
   return shortDate(ts);
 }
 
+// How long ago, in words: "30 seconds ago", "1 minute ago", "10 minutes ago", "an hour ago", "a day ago", "2 days ago",
+// then "a month ago" and "a year ago" counts. Under five seconds it's "just now".
+export function agoWords(ts: number): string {
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  const say = (n: number, one: string, unit: string) => (n === 1 ? `${one} ago` : `${n} ${unit}s ago`);
+  if (s < 5) return "just now";
+  if (s < 60) return `${s} seconds ago`;
+  if (s < 3600) return say(Math.floor(s / 60), "1 minute", "minute");
+  if (s < 86400) return say(Math.floor(s / 3600), "an hour", "hour");
+  if (s < 30 * 86400) return say(Math.floor(s / 86400), "a day", "day");
+  if (s < 365 * 86400) return say(Math.floor(s / (30 * 86400)), "a month", "month");
+  return say(Math.floor(s / (365 * 86400)), "a year", "year");
+}
+
 // A day as its month's short name and the day, "Dec 10" (or "10 Dec", by the reader's locale), with the year only
 // when it isn't this one: never all numbers, which read differently from one country to the next. On this window's
 // clock, or in the time zone given.

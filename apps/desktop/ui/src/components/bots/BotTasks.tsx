@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { shortDate } from "@/lib/format";
+import { agoWords } from "@/lib/format";
 import type { Artifact, Bot, BotPictureValue, ProjectArtifact, SessionThreads, ThreadInfo } from "@/lib/types";
 import { call, openBot, refreshProjects, sendText, showPage, useApp, type BotView } from "@/store/app";
 import { invoke } from "@/lib/transport";
@@ -289,8 +289,8 @@ function MadeHere({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="m-0 px-3 py-3 text-[12.5px] text-text-3">{children}</p>;
 
-// One task: its ring, title and time, then where it stands and its latest line, and the first few things it made. It
-// opens in a tab beside the list; a picture opens what it shows.
+// One task: its ring and title, then where it stands, how long ago it last moved and its latest line, and the first
+// few things it made. It opens in a tab beside the list; a picture opens beside the task's conversation.
 function TaskRow({ t, arts }: { t: ThreadInfo; arts?: Artifact[] }) {
   const s = standOf(t);
   const line = taskLine(t);
@@ -300,12 +300,10 @@ function TaskRow({ t, arts }: { t: ThreadInfo; arts?: Artifact[] }) {
       <button type="button" onClick={() => openChatTab(t.id, t.title)} className={cn("flex w-full items-start gap-2.5 px-1.5 text-left", arts?.length ? "pb-1.5 pt-2" : "py-2")}>
         <Icon strokeWidth={2.25} className={cn("mt-[1px] size-[18px] shrink-0", s.ring, s.spin && "animate-[spin_3s_linear_infinite]")} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-baseline gap-2 text-[13.5px] text-text">
-            <span className="truncate">{t.title || t.id}</span>
-            <span className="ml-auto shrink-0 text-[12px] text-text-3">{short(t.updated)}</span>
-          </span>
+          <span className="truncate text-[13.5px] text-text">{t.title || t.id}</span>
           <span className="truncate text-[12px] text-text-3">
             <span className={s.tone}>{s.word}</span>
+            {` · ${agoWords(t.updated)}`}
             {line && ` · ${line}`}
           </span>
         </span>
@@ -471,12 +469,3 @@ const taskLine = (t: ThreadInfo) => {
 };
 
 const oneLine = (text: string) => text.replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
-
-// How long ago, short enough for the end of a row: "now", "5m", "3h", then the date.
-function short(ts: number): string {
-  const s = Date.now() / 1000 - ts;
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return shortDate(ts);
-}

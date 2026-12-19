@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Reveal } from "@/components/ui/reveal";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
-import { ago } from "@/lib/format";
+import { agoWords } from "@/lib/format";
 import type { Plan, SessionThreads, ThreadInfo } from "@/lib/types";
 import { call, resume } from "@/store/app";
 import { invoke } from "@/lib/transport";
@@ -111,7 +111,7 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
       <div className="mt-1 flex items-center gap-2 text-[12.5px] text-text-2">
         {t && <StateDot state={complete ? "done" : t.state} />}
         <span className={cn("shrink-0 whitespace-nowrap", (t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
-        {t && <span className="min-w-0 truncate text-text-3">· Updated {ago(t.updated)}</span>}
+        {t && <span className="min-w-0 truncate text-text-3">· Updated {agoWords(t.updated)}</span>}
         {progress && <PlanMeter p={progress} className="ml-auto shrink-0" />}
       </div>
 

@@ -50,7 +50,7 @@ export function ProjectArtifacts({ p }: { p: Project }) {
           <ArrowLeft />
           All artifacts
         </Button>
-        <div className="h-[min(72vh,760px)] overflow-hidden rounded-md border border-border bg-bg">
+        <div className="h-[max(360px,min(760px,calc(100vh-330px)))] overflow-hidden rounded-md border border-border bg-bg">
           <ArtifactView a={current} />
         </div>
       </section>

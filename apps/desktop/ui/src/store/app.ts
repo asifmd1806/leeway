@@ -18,6 +18,7 @@ import { refreshNotifications, sessionRead, watchNotifications } from "./notific
 import { DETAILS } from "../lib/appearance";
 import { applyUi, setUi, takeOldChoices, useUi, viewPrefs } from "./ui";
 import { cap, meterText, plural, replyKey } from "../lib/format";
+import { activityLine, toolActivity } from "../lib/activity";
 import type {
   Activity,
   AppInfo,
@@ -383,6 +384,7 @@ function reportItem(e: HistoryEntry, first: boolean): NewItem {
 const stream = {
   openTool: null as number | null,
   hookWaiting: undefined as string | null | undefined, // the line a hook's statusMessage replaced
+  beforeAsk: null as string | null, // the activity line a question for the person replaced
   live: null as number | null,
   liveText: "",
   thought: null as number | null,
@@ -456,6 +458,7 @@ function resetStream() {
   stream.liveText = "";
   stream.thought = null;
   stream.thoughtText = "";
+  stream.beforeAsk = null;
 }
 
 // ---- busy ----------------------------------------------------------------------------------------------------------
@@ -512,7 +515,7 @@ export function onEvent(ev: BackendEvent) {
     case "model_call":
       if (!get().busy) setBusy(true);
       endStream();
-      set({ waiting: ev.turn === "…" ? "Waiting for the model" : `Turn ${ev.turn}, waiting for the model` });
+      set({ waiting: activityLine(null) });
       break;
     case "delta":
       if (ev.reasoning) {
@@ -537,7 +540,7 @@ export function onEvent(ev: BackendEvent) {
       set((st) => ({ scrollDown: st.scrollDown + 1 }));
       break;
     case "tool_start":
-      set({ waiting: null });
+      set({ waiting: toolActivity(ev.name, ev.args) });
       endStream();
       stream.openTool = addTool(ev.name, ev.args);
       break;
@@ -548,7 +551,8 @@ export function onEvent(ev: BackendEvent) {
       for (const fn of busyListeners) fn("tool_end");
       break;
     case "approval": {
-      set({ waiting: null });
+      stream.beforeAsk = get().waiting;
+      set({ waiting: "Waiting for your answer" });
       // The tool's card is already up (the loop announces a call before hooks see it): the question goes under it.
       if (!stream.openTool) stream.openTool = addTool(ev.tool, ev.args);
       patchItem(stream.openTool, { waiting: true, reason: ev.reason || null, summary: ev.summary || null, picture: ev.picture || null } as Partial<ToolItem>);
@@ -556,6 +560,8 @@ export function onEvent(ev: BackendEvent) {
     }
     case "approval_done":
       if (stream.openTool) patchItem(stream.openTool, { waiting: false } as Partial<ToolItem>);
+      if (get().busy) set({ waiting: stream.beforeAsk || activityLine(null) });
+      stream.beforeAsk = null;
       break;
     case "note":
       addMessage("note", ev.text, ev.verbose ? "verbose" : "normal");
@@ -699,7 +705,9 @@ export function showOpened(o: Opened) {
   if (o.asking) {
     stream.openTool = addTool(o.asking.tool, o.asking.args);
     patchItem(stream.openTool, { waiting: true, reason: o.asking.reason || null, summary: o.asking.summary || null, picture: o.asking.picture || null } as Partial<ToolItem>);
-  } else if (o.busy) set({ waiting: "Working" });
+    stream.beforeAsk = toolActivity(o.asking.tool, o.asking.args);
+    set({ waiting: "Waiting for your answer" });
+  } else if (o.busy) set({ waiting: activityLine(o.doing) });
   if (o.session_id) void markSeen(o.session_id).finally(refreshSessions);
   else void refreshSessions();
   void refreshActivity();
@@ -827,7 +835,7 @@ export async function sendText(text: string, spoken = false) {
   set((st) => ({ scrollDown: st.scrollDown + 1 }));
   if (!running) {
     setBusy(true);
-    set({ waiting: "Waiting for the model" });
+    set({ waiting: activityLine(null) });
   }
   try {
     await invoke("send_message", { text, spoken });
@@ -1469,7 +1477,7 @@ export async function editInPlace(id: number, text: string, message: number, new
   addMessage("user", newText);
   set((st) => ({ scrollDown: st.scrollDown + 1 }));
   setBusy(true);
-  set({ waiting: "Waiting for the model" });
+  set({ waiting: activityLine(null) });
   try {
     await invoke("edit_message", { message, text, new_text: newText });
   } catch (e) {

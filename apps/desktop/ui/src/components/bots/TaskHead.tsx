@@ -19,6 +19,7 @@ import { call, resume } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
 import { swapChatTab } from "@/store/workbench";
+import { activityLine } from "@/lib/activity";
 
 // The bot's tasks, newest first, read again every few seconds.
 function useTasks(chat: string): { tasks: ThreadInfo[]; again: () => void } {
@@ -73,7 +74,8 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
     const text = brief?.trim() || "";
     return text && oneLine(text) !== oneLine(title) ? text : "";
   }, [brief, title]);
-  const status = complete ? "Complete" : t ? threadState(t.state) : busy ? "Working" : "";
+  const working = !!t && (t.state === "working" || t.state === "starting");
+  const status = complete ? "Complete" : working ? activityLine(t.doing) : t ? threadState(t.state) : busy ? activityLine(null) : "";
 
   const go = (to: ThreadInfo | null) => to && swapChatTab(id, to.id, to.title);
 
@@ -110,8 +112,9 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
       </button>
       <div className="mt-1 flex items-center gap-2 text-[12.5px] text-text-2">
         {t && <StateDot state={complete ? "done" : t.state} />}
-        <span className={cn((t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
-        {t && <span className="text-text-3">· Updated {ago(t.updated)}</span>}
+        <span className={cn("min-w-0 truncate", (t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
+        {/* In a narrow panel the time gives way first, so what the task is doing stays readable. */}
+        {t && <span className="min-w-0 shrink-[100] truncate text-text-3">· Updated {ago(t.updated)}</span>}
         {progress && <PlanMeter p={progress} className="ml-auto" />}
       </div>
 

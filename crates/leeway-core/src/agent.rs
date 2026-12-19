@@ -1653,6 +1653,7 @@ impl Agent {
             }
             self.flush_notes();
             let turn = self.meta.meter.turn;
+            self.session.mark_doing(&crate::session::Doing::default());
             self.observe(Event::ModelCall { turn });
             let resp = match self.call_model() {
                 Ok(r) => r,
@@ -2544,6 +2545,7 @@ impl Agent {
             return problem;
         }
         let output_path = self.session.outputs_dir().join(format!("t{:03}_c{k}.txt", self.meta.meter.turn));
+        self.session.mark_doing(&crate::session::Doing::tool(name, &logged));
         self.observe(Event::ToolStart { name: name.into(), args: args.clone(), output_path: output_path.clone() });
         let sid = self.hook_session();
         let wd = self.workdir.clone();

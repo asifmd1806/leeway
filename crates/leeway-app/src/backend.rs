@@ -308,6 +308,9 @@ pub struct SessionView {
     pub busy: bool,
     /// A tool call waits for the person's approval, which is answered with the conversation open.
     pub waiting: bool,
+    /// What the running turn is doing now, for its activity line.
+    #[serde(default)]
+    pub doing: Option<leeway_core::session::Doing>,
     /// The session that started it, for a thread.
     pub thread_of: Option<ForkParent>,
     /// Its project, for the message box's computer.
@@ -455,6 +458,9 @@ pub struct Opened {
     pub busy: bool,
     /// The tool call waiting for the person's approval, as an `approval` event, when one waits.
     pub asking: Option<Value>,
+    /// What the running turn is doing now, for its activity line, when it was still at work when opened.
+    #[serde(default)]
+    pub doing: Option<leeway_core::session::Doing>,
     /// The session's plan, when it keeps one (see [`leeway_core::plan`]); later changes arrive as `plan` events.
     pub plan: Option<leeway_core::plan::Plan>,
 }
@@ -1842,6 +1848,7 @@ impl Backend {
                 thread_of: None,
                 busy: false,
                 asking: None,
+                doing: None,
                 plan: None,
             };
             Ok((Start::New { config: Box::new(config), workdir: dir, project }, opened))
@@ -2886,6 +2893,7 @@ impl Backend {
                 thread_of: ForkParent::of(meta.thread_of.as_deref()),
                 busy: false,
                 asking: None,
+                doing: None,
                 plan: leeway_core::plan::Plan::load(&session.dir),
             };
             Ok((Start::Open { session, config: Box::new(config), shown }, opened))
@@ -2916,6 +2924,7 @@ impl Backend {
             history,
             busy,
             waiting: session.waiting().is_some(),
+            doing: session.doing(),
             thread_of: ForkParent::of(meta.thread_of.as_deref()),
             project: meta.project.clone(),
             models: self.model_choices(&provider, &model, &cwd),
@@ -3143,6 +3152,7 @@ impl Backend {
             thread_of: ForkParent::of(meta.thread_of.as_deref()),
             busy: o.shared.busy.load(Ordering::SeqCst),
             asking: o.shared.asking.lock().map_err(err)?.clone(),
+            doing: session.doing(),
             plan: leeway_core::plan::Plan::load(&session.dir),
         })
     }

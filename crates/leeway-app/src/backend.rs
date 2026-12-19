@@ -2817,7 +2817,7 @@ impl Backend {
 
     /// Resume a session by id (a unique prefix is enough).
     pub fn resume_session(&self, id: &str) -> Res<Opened> {
-        if let Some(key) = self.session_on_host(id) {
+        if let Some(key) = self.find_on_host(id) {
             return self.resume_on_host(&key, id.trim());
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
@@ -2895,7 +2895,7 @@ impl Backend {
     /// Session `id` as saved so far, with whether it is at work, for the side panel: reading it doesn't open it or
     /// change which conversation the window shows.
     pub fn read_session(&self, id: &str) -> Res<SessionView> {
-        if let Some(key) = self.session_on_host(id) {
+        if let Some(key) = self.find_on_host(id) {
             return on_host::typed(self.host_call(&key, "read_session", json!({"id": id})));
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
@@ -3002,7 +3002,9 @@ impl Backend {
     /// a thread.
     pub fn session_threads(&self, id: &str) -> Res<SessionThreads> {
         if let Some(key) = self.session_on_host(id) {
-            return on_host::typed(self.host_call(&key, "session_threads", json!({"id": id})));
+            let v = self.host_call(&key, "session_threads", json!({"id": id}))?;
+            self.note_threads(&key, &v);
+            return on_host::typed(Ok(v));
         }
         let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
         let meta = session.load_meta().map_err(err)?;

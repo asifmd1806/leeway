@@ -87,6 +87,7 @@ workflows or the check itself runs everything, and a change only to `docs/` or t
 
 | Check | Runs | When |
 |-------|------|------|
+| Formatting | `scripts/fmt_changed.py`: rustfmt on the lines the change adds or edits | always |
 | Front end | `npm ci`, `npm run build` (type check and bundle), `npm test` in `apps/desktop/ui` | the front end changed (the build also runs for any Rust change, since the app embeds it) |
 | `Cargo.lock` | `cargo metadata --locked`, as the release's `--locked` builds need | any Rust changed |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` on each changed package and every package that uses it | any Rust changed |
@@ -96,6 +97,10 @@ workflows or the check itself runs everything, and a change only to `docs/` or t
 | Windows | `cargo check` of the app and the `leeway` program for `x86_64-pc-windows-gnu` | any Rust changed, off Windows |
 | Linux command-line program | the release's static builds, `cargo zigbuild` for x86_64 and arm64 musl | a manifest, build script or `Cargo.lock` changed; off Linux, any Rust change |
 | Linux installers | `tauri build --debug --bundles deb,appimage` | the app's packaging (`tauri*.json`, icons, capabilities, `Info.plist`) or dependencies changed, on Linux |
+
+`scripts/fmt_changed.py --fix` formats the lines a branch adds or edits, by the rules in `rustfmt.toml`, and leaves
+the rest of each file as it is, so the code's formatting changes only where it's being worked on. Don't run
+`cargo fmt` over the repository.
 
 A check that needs something this machine doesn't have is listed under "not run" in the summary at the end, with
 what it needs. To run them all, install once:

@@ -8,10 +8,14 @@
 //! - **Project ids.** The host keeps its own project for the folder (made the first time a session starts there);
 //!   the window only knows this computer's, so the host's id is swapped for this one's.
 //!
-//! The host's sessions are listed only while it is connected: nothing about them is kept on this computer.
+//! The host's sessions are listed only while it is connected. This computer keeps only which host each of them is
+//! on ([`OnHost::kept`]), so a task or a tab opened after the app starts again goes to the right host, or says that
+//! host isn't connected.
 
 use serde_json::Value;
 use std::collections::HashMap;
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -32,12 +36,25 @@ pub struct OnHost {
     slots: Mutex<Vec<String>>,
     /// Sessions no connected host had when last asked, and when that was.
     misses: Mutex<HashMap<String, Instant>>,
+    /// Where `sessions` is kept between runs, a line (`id` tab `host`) for each session as it is first seen.
+    file: Option<PathBuf>,
 }
 
 /// How long a session no host had is taken to be nowhere before the hosts are asked again.
 const MISS_KEPT: Duration = Duration::from_secs(30);
 
 impl OnHost {
+    /// One that keeps which host each session is on in `file`, and starts with what it kept there before.
+    pub fn kept(file: PathBuf) -> OnHost {
+        let mut sessions = HashMap::new();
+        for line in std::fs::read_to_string(&file).unwrap_or_default().lines() {
+            if let Some((id, key)) = line.split_once('\t').filter(|(id, key)| !id.is_empty() && !key.is_empty()) {
+                sessions.insert(id.to_string(), key.to_string());
+            }
+        }
+        OnHost { sessions: Mutex::new(sessions), file: Some(file), ..OnHost::default() }
+    }
+
     fn slot(&self, key: &str) -> u64 {
         let mut slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
         let i = slots.iter().position(|k| k == key).unwrap_or_else(|| {
@@ -71,11 +88,21 @@ impl OnHost {
     }
 
     pub fn note_session(&self, id: &str, key: &str) {
-        if !id.is_empty() {
-            self.sessions
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id.to_string(), key.to_string());
+        if id.is_empty() || key.is_empty() || id.contains(['\t', '\n']) || key.contains(['\t', '\n']) {
+            return;
+        }
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        if sessions.insert(id.to_string(), key.to_string()).as_deref() == Some(key) {
+            return;
+        }
+        let Some(file) = &self.file else { return };
+        let kept = file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(file))
+            .and_then(|mut f| writeln!(f, "{id}\t{key}"));
+        if let Err(e) = kept {
+            tracing::warn!(target: "hosts", "could not keep {}: {e}", file.display());
         }
     }
 
@@ -169,6 +196,21 @@ mod tests {
         assert_eq!(o.from_window(b), Some(("nas".into(), 3)));
         assert_eq!(o.from_window(3), None);
         assert!(b < (1u64 << 53), "the window's numbers are doubles");
+    }
+
+    #[test]
+    fn which_host_a_session_is_on_is_kept_between_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("host-sessions");
+        let o = OnHost::kept(file.clone());
+        o.note_session("s1", "gpu");
+        o.note_session("s1", "gpu");
+        o.note_session("s2", "nas");
+        o.note_session("s2", "gpu");
+        let again = OnHost::kept(file.clone());
+        assert_eq!(again.session_host("s1").as_deref(), Some("gpu"));
+        assert_eq!(again.session_host("s2").as_deref(), Some("gpu"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 3);
     }
 
     #[test]

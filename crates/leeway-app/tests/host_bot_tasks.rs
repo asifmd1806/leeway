@@ -1,5 +1,6 @@
 //! A bot on an SSH host: its tasks open in the window, also the ones the window wasn't told about as they were made
-//! (a task the bot's chat or a routine started there, or any task once the app has started again).
+//! (a task the bot's chat or a routine started there), and once the app has started again. While the host isn't
+//! connected, they say so.
 //!
 //! The host is this test program run again as a relay (`serve_as_host`), with its own Leeway folder.
 
@@ -108,8 +109,32 @@ fn a_host_bots_tasks_open_here() {
     eventually("the second task to end", || call("running_sessions", json!({})).unwrap().as_array().unwrap().is_empty());
     assert!(call("read_session", json!({"id": other})).is_ok());
 
-    // A conversation that is nowhere still says so.
+    // A conversation that is nowhere says so.
     let gone = call("read_session", json!({"id": "20260101-000000-abcdef"})).unwrap_err();
-    assert!(gone.contains("no session starts with"), "{gone}");
+    assert!(gone.contains("isn't on this computer or on a connected one"), "{gone}");
+
+    // With the host gone, its tasks say where they are rather than that they don't exist.
     backend.remote_hosts().stop("testbox");
+    eventually("the host to go", || backend.remote_hosts().relay("testbox").is_none());
+    let offline = call("read_session", json!({"id": task})).unwrap_err();
+    assert_eq!(offline, "This conversation is on testbox, which isn't connected. Connect to testbox to open it.");
+    assert_eq!(call("resume_session", json!({"id": other})).unwrap_err(), offline);
+
+    // The app started again: it still knows which host the tasks are on, and once the host is back they open, and
+    // the task's chat (its list of tasks) is read there too.
+    let again = Backend::new(registry(ScriptedProvider::new(vec![])), plugins(), Arc::new(|_| {}));
+    let call = |cmd: &str, args: Value| again.call(cmd, args);
+    assert_eq!(call("read_session", json!({"id": task})).unwrap_err(), offline);
+    let mut host = Command::new(std::env::current_exe().unwrap());
+    host.args(["serve_as_host", "--exact", "--nocapture", "--test-threads=1"])
+        .env("LEEWAY_TEST_HOST_TASKS_HOME", &there)
+        .env("LEEWAY_HOME", &there);
+    again.remote_hosts().adopt("testbox", host).unwrap();
+    let shown = call("read_session", json!({"id": other})).unwrap();
+    assert_eq!(shown["thread_of"]["id"], chat.as_str(), "{shown}");
+    let listed = call("session_threads", json!({"id": chat})).unwrap();
+    assert_eq!(listed["threads"].as_array().unwrap().len(), 2, "{listed}");
+    let opened = call("resume_session", json!({"id": task})).unwrap();
+    assert_eq!(opened["session_id"], task.as_str(), "{opened}");
+    again.remote_hosts().stop("testbox");
 }

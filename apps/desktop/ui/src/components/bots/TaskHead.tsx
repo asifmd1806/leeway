@@ -108,10 +108,12 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
         <span className={cn("min-w-0 flex-1 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]", open ? "line-clamp-3" : "truncate")}>{title}</span>
         <ChevronDown className={cn("mt-1 size-3.5 shrink-0 text-text-3 transition-transform duration-150", open && "rotate-180")} />
       </button>
-      <div className="mt-1 flex items-center gap-2 text-[12.5px] text-text-2">
-        {t && <StateDot state={complete ? "done" : t.state} />}
-        <span className={cn("shrink-0 whitespace-nowrap", (t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
-        {t && <span className="min-w-0 truncate text-text-3">· {agoWords(t.updated)}</span>}
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-text-2">
+        <span className="flex items-center gap-2 whitespace-nowrap">
+          {t && <StateDot state={complete ? "done" : t.state} />}
+          <span className={cn((t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
+          {t && <span className="text-text-3">· {agoWords(t.updated)}</span>}
+        </span>
         {progress && <PlanMeter p={progress} className="ml-auto shrink-0" />}
       </div>
 

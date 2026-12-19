@@ -135,18 +135,6 @@ enum WorkbenchCmd {
 }
 
 #[derive(Subcommand, Debug)]
-enum BrowserCmd {
-    /// Which Chrome the browser runs, and whether your own Chrome has Leeway's extension connected.
-    Status,
-    /// Browse in your own Chrome: write Leeway's extension to its folder, register this program with Chrome, and
-    /// pick your Chrome for the browser.
-    Extension,
-    /// Pick the Chrome the browser runs: extension (your own Chrome), system (the Chrome installed here, with a
-    /// profile of Leeway's) or download (Chrome for Testing, kept up to date).
-    Use { chrome: String },
-}
-
-#[derive(Subcommand, Debug)]
 enum SectionCmd {
     /// The sections, in order, with the projects in each.
     List,
@@ -189,11 +177,6 @@ enum Cmd {
     },
     /// The sandbox commands run in: whether it can start here, the policy in force, and a quick check that it holds.
     Sandbox,
-    /// The agent's browser: which Chrome it runs, and Leeway's extension for browsing in your own Chrome.
-    Browser {
-        #[command(subcommand)]
-        action: Option<BrowserCmd>,
-    },
     /// The skills a session started here is told about; `leeway skills search WORDS` finds those that fit a job.
     Skills {
         #[command(subcommand)]
@@ -862,50 +845,10 @@ fn logs(q: &leeway_log::Query, follow: bool, json: bool) -> anyhow::Result<i32> 
     }
 }
 
-/// `leeway browser`: the Chrome the browser runs, and the extension for browsing in your own Chrome.
-fn browser_cmd(action: &BrowserCmd) -> anyhow::Result<i32> {
-    let info = match action {
-        BrowserCmd::Status => leeway_app::browsers::info(),
-        BrowserCmd::Extension => {
-            leeway_app::browsers::extension().map_err(anyhow::Error::msg)?;
-            leeway_app::browsers::set_chrome("extension").map_err(anyhow::Error::msg)?
-        }
-        BrowserCmd::Use { chrome } => leeway_app::browsers::set_chrome(chrome).map_err(anyhow::Error::msg)?,
-    };
-    if info["enabled"] == false {
-        println!("The browser is off (Settings > Browser, or \"browser\": {{\"enabled\": true}} in config.json).");
-        return Ok(0);
-    }
-    let chrome = match info["choice"].as_str() {
-        Some("extension") => "your own Chrome, through Leeway's extension",
-        Some("system") => "the Chrome installed on this computer",
-        Some("download") => "Chrome for Testing, downloaded by Leeway",
-        _ => "not picked (the Chrome installed on this computer, else a download)",
-    };
-    println!("Chrome: {chrome}");
-    let ext = &info["extension"];
-    if info["choice"] == "extension" || matches!(action, BrowserCmd::Extension) {
-        match ext["browser"].as_str() {
-            Some(b) if ext["connected"] == true => println!("Extension: connected ({b})"),
-            _ if ext["connected"] == true => println!("Extension: connected"),
-            _ => println!("Extension: not connected"),
-        }
-        println!("Extension folder: {}", ext["folder"].as_str().unwrap_or(""));
-        if ext["connected"] != true {
-            println!();
-            println!("To connect it: open chrome://extensions in Chrome, turn on Developer mode, press Load unpacked and");
-            println!("pick the extension folder. Chrome then starts Leeway's side of it by itself.");
-        }
-    }
-    Ok(0)
-}
-
 fn main() {
     // Inside a sandboxed command's own network, this program carries its connections to the proxy (see leeway-sandbox).
     leeway_core::sandbox::sb::net::relay_if_asked();
     leeway_app::secrets::askpass_if_asked();
-    // Chrome starts this program as Leeway's extension's native messaging host: be the host and exit.
-    leeway_app::browsers::host_if_asked();
     let cli = Cli::parse();
     if cli.debug_hooks {
         // Read where the hooks run (the agent and the session's log), here and in any process this one starts.
@@ -1029,7 +972,6 @@ fn run(cli: Cli) -> anyhow::Result<i32> {
             let cfg = new_config(&cli)?;
             return sandbox_cmd(&cfg);
         }
-        Some(Cmd::Browser { action }) => return browser_cmd(action.as_ref().unwrap_or(&BrowserCmd::Status)),
         Some(Cmd::Skills { action }) => {
             let cfg = new_config(&cli)?;
             let r = registry(&cfg, &cwd, &cli.plugins)?;
@@ -1623,8 +1565,6 @@ mod tests {
             Some(Cmd::Sections { action: Some(SectionCmd::File { section: None, .. }) })
         ));
         assert!(matches!(Cli::parse_from(["leeway", "sections"]).command, Some(Cmd::Sections { action: None })));
-        assert!(matches!(Cli::parse_from(["leeway", "browser"]).command, Some(Cmd::Browser { action: None })));
-        assert!(matches!(Cli::parse_from(["leeway", "browser", "use", "extension"]).command, Some(Cmd::Browser { action: Some(BrowserCmd::Use { .. }) })));
         assert!(matches!(Cli::parse_from(["leeway", "bot"]).command, Some(Cmd::Bot { action: None })));
         assert!(Cli::try_parse_from(["leeway", "bot", "add", "Scout"]).is_err(), "a bot needs a purpose");
         assert!(matches!(

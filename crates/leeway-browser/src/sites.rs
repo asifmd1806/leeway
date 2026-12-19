@@ -42,8 +42,6 @@ pub enum ChromeChoice {
     System,
     /// Chrome for Testing, downloaded into `~/.leeway/browsers/chrome` and kept up to date.
     Download,
-    /// The person's own Chrome, with its sign-ins, through Leeway's extension (see [`crate::extension`]).
-    Extension,
 }
 
 impl ChromeChoice {
@@ -51,7 +49,6 @@ impl ChromeChoice {
         match s {
             "system" => Some(ChromeChoice::System),
             "download" => Some(ChromeChoice::Download),
-            "extension" => Some(ChromeChoice::Extension),
             _ => None,
         }
     }
@@ -60,7 +57,6 @@ impl ChromeChoice {
         match self {
             ChromeChoice::System => "system",
             ChromeChoice::Download => "download",
-            ChromeChoice::Extension => "extension",
         }
     }
 }
@@ -429,7 +425,6 @@ mod tests {
         assert!(Settings::default().to_json().get("chrome").is_none());
         assert_eq!(Settings::from_json(&json!({"chrome": "download"})).chrome, Some(ChromeChoice::Download));
         assert_eq!(Settings::from_json(&json!({"chrome": "system"})).chrome, Some(ChromeChoice::System));
-        assert_eq!(Settings::from_json(&json!({"chrome": "extension"})).chrome, Some(ChromeChoice::Extension));
         assert_eq!(Settings::from_json(&json!({"chrome": "edge"})).chrome, None);
         assert_eq!(Settings::from_json(&json!({"chrome": null})).chrome, None);
     }

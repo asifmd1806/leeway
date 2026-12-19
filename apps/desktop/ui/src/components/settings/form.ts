@@ -70,7 +70,7 @@ export const schema = z.object({
   br_js: z.boolean(),
   // Which Chrome runs; "" until the person picks in Settings (then nothing is sent, and the browser takes this
   // computer's Chrome when it can use it, else a download).
-  br_chrome: z.enum(["extension", "system", "download", ""]),
+  br_chrome: z.enum(["system", "download", ""]),
   // Settings > Session > Artifacts.
   art_auto: z.boolean(),
   art_copy: z.string().refine((v) => /^\d+$/.test(v.trim()) && Number(v) >= 0 && Number(v) <= 10000, "Enter a size from 0 to 10000 MB."),
@@ -289,7 +289,7 @@ function browserFields(info: AppInfo): Pick<Form, "br_on" | "br_mode" | "br_bloc
     br_local: !!b?.sites?.local_network,
     br_profiles: b?.profiles === "shared" ? "shared" : "project",
     br_js: b?.javascript !== false,
-    br_chrome: b?.chrome === "extension" || b?.chrome === "system" || b?.chrome === "download" ? b.chrome : "",
+    br_chrome: b?.chrome === "system" || b?.chrome === "download" ? b.chrome : "",
   };
 }
 

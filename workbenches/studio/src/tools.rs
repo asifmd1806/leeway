@@ -480,7 +480,7 @@ impl Tool for Transcribe {
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let edit = edit_of("studio_transcribe", args, ctx)?;
-        let voices = crate::voices::Voices::load();
+        let voices = crate::voices::Voices::load(ctx.config);
         let hearing = voices.hearing().map_err(|e| format!("studio_transcribe: {e}"))?;
         let end = edit::list(ctx.workdir).into_iter().find(|e| e.path == edit).map_or(0, |e| e.duration_us);
         let from = int_arg(args, "from_us").unwrap_or(0).max(0);
@@ -523,7 +523,7 @@ impl Tool for Speak {
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         let text = str_arg(args, "text").ok_or("studio_speak: give the text")?;
-        let voices = crate::voices::Voices::load();
+        let voices = crate::voices::Voices::load(ctx.config);
         let mut speaking = voices.speaking().map_err(|e| format!("studio_speak: {e}"))?;
         if let Some(v) = str_arg(args, "voice") {
             if let leeway_studio::speech::Speaking::Api(u) = &mut speaking {
@@ -580,7 +580,7 @@ impl Tool for Generate {
         use leeway_studio::media::{generate, Ask, Kind};
         let kind = str_arg(args, "kind").and_then(Kind::from_id).filter(|k| MADE.contains(k)).ok_or("studio_generate: kind is one of text_to_image, image_to_image, text_to_video, image_to_video, text_to_sound")?;
         let prompt = str_arg(args, "prompt").unwrap_or("").to_string();
-        let mut u = crate::media::use_for(kind).map_err(|e| format!("studio_generate: {e}"))?;
+        let mut u = crate::media::use_for(ctx.config, kind).map_err(|e| format!("studio_generate: {e}"))?;
         if let Some(m) = str_arg(args, "model") {
             u.model = m.to_string();
         }
@@ -701,14 +701,14 @@ mod tests {
         let undone = call("studio_draft_undo", json!({"revision": now}), &ctx).unwrap();
         assert!(undone.contains(&format!("revision={}", now + 1)), "{undone}");
 
-        // Hearing and speaking go through the provider picked in Settings > Studio.
-        assert!(call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err().contains("No provider is picked for speech to text yet"));
-        assert!(call("studio_speak", json!({"text": "Hello"}), &ctx).unwrap_err().contains("No provider is picked for text to speech yet"));
-        crate::media::add("deepgram", "", "", "").unwrap();
+        // Hearing and speaking go through the provider picked in Settings > Studio, from those in Settings > Providers.
+        if std::env::var("OPENAI_API_KEY").is_err() && std::env::var("ELEVENLABS_API_KEY").is_err() {
+            assert!(call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err().contains("No provider makes speech to text yet"));
+        }
+        crate::media::pick(&config, "speech_to_text", "deepgram", "", "").unwrap();
         leeway_providers::http::set_api_key("DEEPGRAM_API_KEY", None);
         let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
-        assert!(heard.contains("There's no Deepgram API key yet"), "{heard}");
-        assert!(call("studio_generate", json!({"kind": "text_to_image", "prompt": "A kite"}), &ctx).unwrap_err().contains("No provider is picked for text to image"));
+        assert!(heard.contains("There's no Deepgram API key yet. Add one in Settings > Providers"), "{heard}");
         assert!(call("studio_generate", json!({"kind": "speech_to_text", "prompt": "x"}), &ctx).unwrap_err().contains("kind is one of"));
         // A picture made through an endpoint that speaks OpenAI's API lands in media/images.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -721,9 +721,15 @@ mod tests {
             let body = json!({"data": [{"b64_json": "UE5H"}]}).to_string();
             write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         });
-        let id = crate::media::add("", "Mine", "openai", &base).unwrap();
-        crate::media::pick("text_to_image", &id, "my-image-model", "").unwrap();
-        leeway_providers::http::set_api_key(&crate::media::key_env(&id).unwrap(), Some("k".into()));
+        let mut mine = config.clone();
+        mine.providers.insert(
+            "mine".into(),
+            json!({"type": "openai-chat", "label": "Mine", "api_base": base, "api_key_env": "MINE_API_KEY", "media_api": "openai",
+                   "models": {"my-image-model": {"input": ["text"], "output": "image"}}}),
+        );
+        crate::media::pick(&mine, "text_to_image", "mine", "my-image-model", "").unwrap();
+        leeway_providers::http::set_api_key("MINE_API_KEY", Some("k".into()));
+        let ctx = ToolContext { config: &mine, ..ctx };
         let made = call("studio_generate", json!({"kind": "text_to_image", "prompt": "A red kite over hills"}), &ctx).unwrap();
         assert!(made.starts_with("Mine (my-image-model) made 1 file"), "{made}");
         assert_eq!(std::fs::read(w.path().join("media/images/a-red-kite-over-hills.png")).unwrap(), b"PNG");

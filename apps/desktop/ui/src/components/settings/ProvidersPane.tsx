@@ -52,7 +52,18 @@ const KINDS = [
 ] as const;
 const kindLabel = (k?: string) =>
   KINDS.find((x) => x.value === k)?.short ||
-  ({ bedrock: "Bedrock", vertex: "Vertex AI", "azure-openai": "Azure OpenAI", chatgpt: "ChatGPT plan" } as Record<string, string>)[k || ""] ||
+  ({
+    bedrock: "Bedrock",
+    vertex: "Vertex AI",
+    "azure-openai": "Azure OpenAI",
+    chatgpt: "ChatGPT plan",
+    elevenlabs: "ElevenLabs API",
+    deepgram: "Deepgram API",
+    cohere: "Cohere API",
+    fal: "fal API",
+    replicate: "Replicate API",
+    runway: "Runway API",
+  } as Record<string, string>)[k || ""] ||
   k ||
   "";
 
@@ -268,8 +279,9 @@ function SavedKeys({ st }: { st: SecretsStatus }) {
 function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; current: boolean }) {
   const st = shortStatus(p, info);
   const picked = pickerOf(p).length;
-  const models =
-    p.lists_models && !p.discover
+  const models = p.media_only
+    ? "Media models"
+    : p.lists_models && !p.discover
       ? `${picked} of ${p.own_models?.length || 0} in the picker`
       : p.model_count
         ? `${picked} of ${p.model_count} in the picker`
@@ -781,6 +793,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
         </div>
       )}
 
+      {!p.media_only && (
       <section className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h4 className="m-0 text-[13px] font-semibold">Models</h4>
@@ -896,7 +909,46 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
           </>
         )}
       </section>
+      )}
+      {(p.media_only || !!list?.media?.length) && <MediaModels list={list} />}
     </div>
+  );
+}
+
+const MODALITY: Record<string, string> = { text: "Text", image: "Image", audio: "Audio", speech: "Speech", video: "Video", sound: "Sound", music: "Music" };
+const modality = (m: string) => MODALITY[m] || m.charAt(0).toUpperCase() + m.slice(1);
+const OUTPUT_ORDER = ["image", "video", "speech", "sound", "music", "text"];
+
+// The models a provider makes media with, grouped by what they make.
+function MediaModels({ list }: { list: ModelList | null }) {
+  const media = [...(list?.media || [])].sort(
+    (a, b) => (OUTPUT_ORDER.indexOf(a.output) + 1 || 99) - (OUTPUT_ORDER.indexOf(b.output) + 1 || 99) || a.id.localeCompare(b.id),
+  );
+  return (
+    <section className="flex flex-col gap-2.5">
+      <div className="flex items-center gap-2.5">
+        <h4 className="m-0 text-[13px] font-semibold">Media models</h4>
+        <span className="text-[12.5px] text-text-3">{list ? media.length : ""}</span>
+      </div>
+      <div className="flex flex-col overflow-hidden rounded-md border border-border">
+        <div className="grid grid-cols-[minmax(0,1fr)_140px_80px] gap-3 border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
+          <span>Model</span>
+          <span>Takes</span>
+          <span>Makes</span>
+        </div>
+        {media.map((m) => (
+          <div key={`${m.output} ${m.id}`} className="grid grid-cols-[minmax(0,1fr)_140px_80px] items-center gap-3 border-b border-border px-3.5 py-2 last:border-b-0">
+            <code className="truncate font-code text-[12.5px]" title={m.id}>
+              {m.id}
+            </code>
+            <span className="truncate text-[12.5px] text-text-2">{m.input.map(modality).join(", ")}</span>
+            <span className="text-[12.5px]">{modality(m.output)}</span>
+          </div>
+        ))}
+        {!list && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">Loading…</p>}
+        {list && !media.length && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">No media models known yet.</p>}
+      </div>
+    </section>
   );
 }
 

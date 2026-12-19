@@ -830,31 +830,14 @@ loudness. An export being written shows how far along it is. The picked file pla
 A video or recording the app's web view can't play (ProRes, MKV and the like) plays in the Files view and the Exports
 panel through the engine instead, the same way an edit plays, with its sound.
 
-**Media providers.** Studio makes media through providers' APIs. **Settings > Studio > Providers** lists the providers
-you added, each with its API key, and **Add provider** adds one Leeway knows or a **Custom endpoint**: a name, the API
-it speaks and its base URL (an OpenAI-compatible server, a proxy, or a service's own region). Each kind of media then
-has a provider and a model: **Speech to text** and **Text to speech** (with a **Voice** once the provider lists its
-voices) and, under **Generation**, **Text to image**, **Image to image**, **Text to video**, **Image to
-video** and **Text to sound**. A model is a name: the box suggests the provider's known models, and those its API
-lists where it lists them (OpenAI, Gemini), and any other can be typed, so a model that shuts down is replaced by
-typing its successor. A provider just added is picked for each kind it makes that has none yet.
-
-| Provider | API key | Makes |
-|---|---|---|
-| OpenAI | `OPENAI_API_KEY` | speech to text, text to speech, images, video |
-| Google Gemini | `GEMINI_API_KEY` | images, video (Veo) |
-| ElevenLabs | `ELEVENLABS_API_KEY` | speech to text, text to speech, sound effects |
-| Deepgram | `DEEPGRAM_API_KEY` | speech to text |
-| Cohere | `COHERE_API_KEY` | speech to text (Cohere Transcribe; the text comes as one line, without word times) |
-| Groq | `GROQ_API_KEY` | speech to text (Whisper) |
-| fal | `FAL_KEY` | images, video, sound (any model on fal, by its id) |
-| Replicate | `REPLICATE_API_TOKEN` | images, video, sound (`owner/name`, or `owner/name:version`) |
-| Runway | `RUNWAYML_API_SECRET` | text to image, text to video, image to video |
-
-A custom endpoint's key is kept as `LEEWAY_MEDIA_<NAME>_KEY`. A key Settings > Providers holds (OpenAI's, Gemini's
-or Groq's, once added there) shows as **In Providers** and is used as it is; the others are kept in the key vault.
-Speech always goes through a provider; speech models on this computer are left to skills. The choices are kept in
-`~/.leeway/workbench-settings/studio.json`.
+**Media models.** Studio makes media with the media models of the providers in **Settings > Providers** (see
+[Media models](providers.md#media-models)): add a provider there, with its key, and its models are offered here.
+**Settings > Studio** picks, for each kind of media, the provider and model it is made with: **Speech to text** and
+**Text to speech** (with a **Voice** once the provider lists its voices) and, under **Generation**, **Text to image**,
+**Image to image**, **Text to video**, **Image to video** and **Text to sound**. A kind shows once some provider
+makes it. A kind with no pick is made by the first provider that makes it and has a key, on its first model. The
+model box suggests the provider's media models, and any other name can be typed, so a model that shuts down is
+replaced by typing its successor. The picks are kept in `~/.leeway/workbench-settings/studio.json`.
 
 **On an SSH host.** A Studio project whose folder is on an SSH host edits and renders there: the `leeway` program the
 host runs includes the engine, and the host's Leeway gets the Studio workbench the first time a chat there needs it.
@@ -862,7 +845,7 @@ Footage, edits and exports stay on the host. The panels ask the host, and only w
 a stretch of sound, the lanes and clips, the clips' pictures and waves, and the media and exports lists. A file played in Media or Exports comes a
 range at a time. **Download** (right-click an export) copies it into this computer's Downloads folder; a file of that
 name there is kept, and the copy gets a number. A host without a GPU renders every effect on the CPU. The host uses
-this computer's Studio settings and media API keys, in memory only, as it does the app's other settings.
+this computer's Studio settings, providers and API keys, in memory only, as it does the app's other settings.
 
 ## The command line
 

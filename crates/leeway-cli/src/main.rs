@@ -1617,8 +1617,9 @@ mod tests {
         let cfg = Config::default();
         let r = registry(&cfg, Path::new("."), &[]).unwrap();
         assert_eq!(r.provider_names(), vec![
-            "anthropic", "azure-openai", "bedrock", "chatgpt", "deepseek", "fireworks", "gemini", "groq", "lmstudio",
-            "mistral", "ollama", "openai-chat", "openai-responses", "openrouter", "together", "vertex", "xai",
+            "anthropic", "azure-openai", "bedrock", "chatgpt", "cohere", "deepgram", "deepseek", "elevenlabs", "fal",
+            "fireworks", "gemini", "groq", "lmstudio", "mistral", "ollama", "openai-chat", "openai-responses", "openrouter",
+            "replicate", "runway", "together", "vertex", "xai",
         ]);
         assert!(registry(&cfg, Path::new("."), &["nope".into()]).is_err());
     }

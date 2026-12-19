@@ -166,6 +166,8 @@ pub struct ProviderInfo {
     pub lists_models: bool,
     /// Added in config.json's `providers`.
     pub custom: bool,
+    /// Makes media only (ElevenLabs, fal...), so it has no chat models.
+    pub media_only: bool,
     pub note: Option<String>,
     /// The API it speaks (`openai-chat`, `anthropic`...); a built-in's own name.
     pub kind: String,
@@ -552,6 +554,18 @@ fn read_home_config() -> Res<serde_json::Map<String, Value>> {
     }
 }
 
+/// Studio's own media providers, from before Settings > Providers held media models, move into config.json's
+/// `providers` (see [`leeway_workbench_studio::media::move_providers`]).
+#[cfg(feature = "studio")]
+fn move_studio_providers() {
+    let Ok(mut c) = read_home_config() else { return };
+    if leeway_workbench_studio::media::move_providers(&mut c) {
+        if let Err(e) = write_home_config(&c) {
+            eprintln!("leeway: couldn't move Studio's media providers into config.json: {e}");
+        }
+    }
+}
+
 fn write_home_config(c: &serde_json::Map<String, Value>) -> Res<()> {
     let path = home().join("config.json");
     if let Some(dir) = path.parent() {
@@ -809,7 +823,9 @@ pub fn session_config(registry: &BaseRegistry, s: &DesktopSettings, workdir: &Pa
         let key_env = probe.provider_meta(&cfg.provider).and_then(|m| m.key_env);
         let ready = added(&cfg.provider) || key_env.is_some_and(|k| leeway_providers::http::api_key(&k).is_some());
         if !ready {
-            let mut names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).filter(|n| added(n) && probe.provider_factory(n).is_some()).collect();
+            // A provider that makes media only has no chat models to start with.
+            let chats = |n: &str| probe.provider_meta(n).is_some_and(|m| !m.media_only);
+            let mut names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).filter(|n| added(n) && chats(n)).collect();
             names.sort();
             if let Some(n) = names.first() {
                 cfg.provider = n.to_string();
@@ -870,6 +886,8 @@ impl Backend {
     /// are handed to the providers now.
     pub fn new(registry: BaseRegistry, plugins: Vec<PluginInfo>, sink: Sink) -> Backend {
         migrate_secrets();
+        #[cfg(feature = "studio")]
+        move_studio_providers();
         let keys = KeyStore::load(&home());
         keys.apply();
         let settings = DesktopSettings::load(&home()).normalized();
@@ -1029,6 +1047,7 @@ impl Backend {
                     api_base: if name == cfg.provider { cfg.api_base.clone().or(meta.api_base) } else { meta.api_base },
                     lists_models: meta.lists_models,
                     custom: meta.custom,
+                    media_only: meta.media_only,
                     note: meta.note,
                     name,
                 }
@@ -3175,6 +3194,16 @@ impl Backend {
     }
 
     /// The providers the person added: in config.json, or set up here (a saved key, or signed in), and not hidden.
+    /// The settings a new session would get, and the providers they register.
+    #[cfg_attr(not(feature = "studio"), allow(dead_code))]
+    fn probe_config(&self) -> Res<(Config, Registry)> {
+        let s = DesktopSettings::load(&home());
+        let cwd = s.last_workdir.clone().unwrap_or_else(|| PathBuf::from("."));
+        let cfg = self.new_config(&s, &cwd).map_err(err)?;
+        let probe = (self.registry)(&cfg, &cwd, Use::Probe).map_err(err)?;
+        Ok((cfg, probe))
+    }
+
     fn added_providers(&self, cfg: &Config, probe: &Registry) -> Vec<String> {
         let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
         let signed_in = account_info(false).signed_in;
@@ -3280,11 +3309,17 @@ impl Backend {
         // Prices and sizes the provider's own list leaves out come from models.dev's catalog; offline, the cached copy.
         let _ = leeway_providers::models::refresh_models_dev(refresh);
         let list = catalog::models(&probe, &cfg, provider, if refresh { Fetch::Always } else { Fetch::IfStale }).map_err(err)?;
+        // Its media models, each with what it takes in and makes.
+        let media: Vec<Value> = leeway_providers::media::models(&cfg, provider, true)
+            .into_iter()
+            .map(|m| json!({"id": m.id, "name": m.name, "input": m.input.unwrap_or_default(), "output": m.output}))
+            .collect();
         Ok(json!({
             "provider": list.provider,
             "fetched_at": list.fetched_at,
             "error": list.error,
-            "models": list.models.iter().map(catalog::to_display).collect::<Vec<_>>(),
+            "models": list.models.iter().filter(|m| m.is_chat()).map(catalog::to_display).collect::<Vec<_>>(),
+            "media": media,
         }))
     }
 
@@ -3324,6 +3359,8 @@ impl Backend {
             let kind = entry.get("type").and_then(Value::as_str).map(str::to_string).or(existing);
             match kind {
                 Some(k) if ENDPOINT_KINDS.contains(&k.as_str()) => {}
+                // A media service's own API, for an endpoint that was set up for it in config.json or by Studio.
+                Some(k) if !edit.entry.contains_key("type") && leeway_providers::media::Protocol::from_id(&k).is_some() => {}
                 Some(k) => return Err(format!("{k} isn't an API a new provider can speak.")),
                 None => return Err("Pick the API the endpoint speaks.".into()),
             }
@@ -3910,39 +3947,10 @@ impl Backend {
                 self.push_settings_everywhere();
             }
             #[cfg(feature = "studio")]
-            "media_add" if wb == "studio" => {
-                let t = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                leeway_workbench_studio::media::add(&t("known"), &t("name"), &t("api"), &t("base"))?;
-                self.push_settings_everywhere();
-            }
-            #[cfg(feature = "studio")]
-            "media_remove" if wb == "studio" => {
-                leeway_workbench_studio::media::remove(&s("id")?)?;
-                self.push_settings_everywhere();
-            }
-            #[cfg(feature = "studio")]
-            "media_base" if wb == "studio" => {
-                leeway_workbench_studio::media::set_base(&s("id")?, &s("base")?)?;
-                self.push_settings_everywhere();
-            }
-            #[cfg(feature = "studio")]
             "media_pick" if wb == "studio" => {
                 let t = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                leeway_workbench_studio::media::pick(&s("kind")?, &t("provider"), &t("model"), &t("voice"))?;
-                self.push_settings_everywhere();
-            }
-            #[cfg(feature = "studio")]
-            "media_key" if wb == "studio" => {
-                let var = leeway_workbench_studio::media::key_env(&s("id")?)?;
-                let key = args.get("key").and_then(Value::as_str).unwrap_or("").trim().to_string();
-                let mut ks = self.keys.lock().map_err(err)?;
-                ks.set(&var, &key);
-                if !key.is_empty() {
-                    leeway_log::redact::remember(&var, &key);
-                }
-                leeway_providers::http::set_api_key(&var, (!key.is_empty()).then(|| key.clone()));
-                ks.save(&home()).map_err(err)?;
-                drop(ks);
+                let (cfg, _) = self.probe_config()?;
+                leeway_workbench_studio::media::pick(&cfg, &s("kind")?, &t("provider"), &t("model"), &t("voice"))?;
                 self.push_settings_everywhere();
             }
             other => return Err(format!("unknown workbench settings action {other}")),
@@ -3975,14 +3983,10 @@ impl Backend {
         let mut out = json!({"name": a.name, "title": a.title, "mcp": mcp, "choices": choices});
         #[cfg(feature = "studio")]
         if a.name == "studio" {
-            // A key Settings > Providers holds (OpenAI's, Gemini's or Groq's, once added there) is the one Studio uses.
-            let providers = read_home_config().ok().and_then(|c| c.get("providers").cloned()).unwrap_or(Value::Null);
-            let held: Vec<String> = [("openai", "OPENAI_API_KEY"), ("gemini", "GEMINI_API_KEY"), ("groq", "GROQ_API_KEY")]
-                .into_iter()
-                .filter(|(name, _)| providers[*name].is_object() && providers[*name].get("hidden").and_then(Value::as_bool) != Some(true))
-                .map(|(_, var)| var.to_string())
-                .collect();
-            out["studio"] = leeway_workbench_studio::voices::view(&held);
+            // Studio picks from the providers the person has in Settings > Providers.
+            let (cfg, probe) = self.probe_config()?;
+            let listed = self.added_providers(&cfg, &probe);
+            out["studio"] = leeway_workbench_studio::voices::view(&cfg, &listed);
         }
         Ok(out)
     }

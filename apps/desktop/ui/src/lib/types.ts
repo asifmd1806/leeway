@@ -314,6 +314,8 @@ export interface ProviderInfo {
   key_command?: string | null;
   lists_models?: boolean;
   custom?: boolean;
+  // Makes media only (ElevenLabs, fal...): no chat models.
+  media_only?: boolean;
   note?: string | null;
   // The API it speaks: "openai-chat", "openai-responses", "anthropic"..., a built-in's own name.
   kind?: string;
@@ -369,8 +371,18 @@ export interface ModelDetail {
 export interface ModelList {
   provider: string;
   models: ModelDetail[];
+  // Its media models: what each takes in and makes.
+  media?: MediaModel[];
   fetched_at?: number | null;
   error?: string | null;
+}
+
+// A model that makes media: "image", "video", "speech", "sound", "music", or "text" from sound or video.
+export interface MediaModel {
+  id: string;
+  name?: string | null;
+  input: string[];
+  output: string;
 }
 
 /** How an open session's connection to an MCP server is doing. */

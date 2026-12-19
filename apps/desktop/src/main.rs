@@ -1104,8 +1104,9 @@ mod tests {
         let base = leeway_app::standard_registry(catalog);
         let r = base(&Config::default(), Path::new("."), Use::Probe).unwrap();
         assert_eq!(r.provider_names(), vec![
-            "anthropic", "azure-openai", "bedrock", "chatgpt", "deepseek", "fireworks", "gemini", "groq", "lmstudio",
-            "mistral", "ollama", "openai-chat", "openai-responses", "openrouter", "together", "vertex", "xai",
+            "anthropic", "azure-openai", "bedrock", "chatgpt", "cohere", "deepgram", "deepseek", "elevenlabs", "fal",
+            "fireworks", "gemini", "groq", "lmstudio", "mistral", "ollama", "openai-chat", "openai-responses", "openrouter",
+            "replicate", "runway", "together", "vertex", "xai",
         ]);
         let c = Config { plugins: vec!["nope".into()], ..Default::default() };
         assert!(base(&c, Path::new("."), Use::Probe).is_err());

@@ -48,6 +48,9 @@ pub struct ProviderMeta {
     pub note: Option<String>,
     /// Set for providers defined under `providers` in config.json.
     pub custom: bool,
+    /// Makes media only (pictures, speech, video, sound): it has no chat models, so the model picker and new
+    /// sessions leave it out.
+    pub media_only: bool,
 }
 
 /// One model and what is known about it. Unknown fields are left out.
@@ -89,6 +92,13 @@ pub struct ModelInfo {
     /// When the provider released it (Unix seconds), where it says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created: Option<i64>,
+    /// What it takes in, for a model that makes media: `text`, `image`, `audio`, `video`. None for a chat model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<Vec<String>>,
+    /// What it makes: `image`, `video`, `speech`, `sound`, `music`, or `text` from sound or video. None for a chat
+    /// model, which makes text from text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     /// Where the details came from: `api`, `built-in`, `config`, in the order they were merged.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<String>,
@@ -97,6 +107,14 @@ pub struct ModelInfo {
 impl ModelInfo {
     pub fn new(id: impl Into<String>) -> ModelInfo {
         ModelInfo { id: id.into(), ..ModelInfo::default() }
+    }
+
+    /// Whether it is a chat model: it says nothing about making media, or makes text from text alone.
+    pub fn is_chat(&self) -> bool {
+        match (&self.output, &self.input) {
+            (None, _) => true,
+            (Some(o), input) => o == "text" && input.as_ref().is_none_or(|i| i.iter().all(|x| x == "text" || x == "image")),
+        }
     }
 
     /// Fill in from `other` what `other` knows (its set fields win), and note its source.
@@ -119,6 +137,8 @@ impl ModelInfo {
         take!(vision);
         take!(pricing);
         take!(created);
+        take!(input);
+        take!(output);
         if !self.sources.iter().any(|s| s == source) {
             self.sources.push(source.to_string());
         }
@@ -145,6 +165,8 @@ impl ModelInfo {
         fill!(vision);
         fill!(pricing);
         fill!(created);
+        fill!(input);
+        fill!(output);
         if *self != before && !self.sources.iter().any(|s| s == source) {
             self.sources.push(source.to_string());
         }
@@ -583,6 +605,8 @@ pub struct ProviderEntry {
     pub headers_command: Option<String>,
     /// Seconds a command's output is reused before it runs again.
     pub key_command_ttl_s: Option<u64>,
+    /// The media API it speaks, when its own API doesn't say (`gemini` for Google's own API behind a gateway).
+    pub media_api: Option<String>,
 }
 
 fn str_of(v: &Value, k: &str) -> Option<String> {
@@ -606,6 +630,12 @@ pub fn model_from_config(id: &str, v: &Value) -> ModelInfo {
     } else if let Some(p) = v.get("pricing_per_token") {
         m.pricing = serde_json::from_value(p.clone()).ok();
     }
+    m.input = match v.get("input") {
+        Some(Value::String(s)) => Some(vec![s.trim().to_ascii_lowercase()]),
+        Some(Value::Array(a)) => Some(a.iter().filter_map(Value::as_str).map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect()),
+        _ => None,
+    };
+    m.output = str_of(v, "output").map(|s| s.to_ascii_lowercase());
     m
 }
 
@@ -677,6 +707,7 @@ pub fn provider_entries(config: &Config) -> Vec<ProviderEntry> {
                 api_key_command: str_of(&v, "api_key_command"),
                 headers_command: str_of(&v, "headers_command"),
                 key_command_ttl_s: v.get("key_command_ttl_s").and_then(Value::as_u64),
+                media_api: str_of(&v, "media_api"),
                 picker: v.get("picker").and_then(Value::as_array).map(|a| {
                     let mut ids: Vec<String> = vec![];
                     for id in a.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
@@ -743,7 +774,8 @@ fn assemble_from(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, source: &st
         }
     }
     if let Some(e) = entry {
-        for m in &e.models {
+        // Media models are listed apart from the chat models (see `leeway_providers::media`).
+        for m in e.models.iter().filter(|m| m.is_chat()) {
             push(m.clone(), &mut out, "config");
         }
     }

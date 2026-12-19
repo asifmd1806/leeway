@@ -342,6 +342,16 @@ export interface OwnModel {
   // US dollars per million tokens.
   input?: number | null;
   output?: number | null;
+  // What a model that makes media takes in and makes; none for a chat model.
+  takes?: string[] | null;
+  makes?: string | null;
+  price?: UnitPrice | null;
+}
+
+// A media model's price in US dollars for each `per` (image, second, minute, 1K characters, run...).
+export interface UnitPrice {
+  usd: number;
+  per: string;
 }
 
 // A model in a provider's list (Settings > Providers). Unknown details are missing.
@@ -359,6 +369,11 @@ export interface ModelDetail {
   vision?: boolean;
   created?: number;
   sources?: string[];
+  // What a model that makes media takes in ("text", "image", "audio", "video") and makes ("image", "video",
+  // "speech", "sound", "music", or "text" from sound or video). A chat model has neither.
+  input?: string[];
+  output?: string;
+  price?: UnitPrice;
   price_per_million?: {
     input: number;
     output: number;
@@ -368,21 +383,12 @@ export interface ModelDetail {
   };
 }
 
+// A provider's models, chat and media alike.
 export interface ModelList {
   provider: string;
   models: ModelDetail[];
-  // Its media models: what each takes in and makes.
-  media?: MediaModel[];
   fetched_at?: number | null;
   error?: string | null;
-}
-
-// A model that makes media: "image", "video", "speech", "sound", "music", or "text" from sound or video.
-export interface MediaModel {
-  id: string;
-  name?: string | null;
-  input: string[];
-  output: string;
 }
 
 /** How an open session's connection to an MCP server is doing. */

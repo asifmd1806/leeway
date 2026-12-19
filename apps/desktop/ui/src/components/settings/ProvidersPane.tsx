@@ -11,15 +11,17 @@ import { createPortal } from "react-dom";
 import { useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Segmented, Tag } from "@/components/ui/misc";
+import { Select } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { AppInfo, MediaModel, ModelDetail, ModelList, OwnModel, ProviderInfo, SecretsStatus } from "@/lib/types";
+import type { AppInfo, ModelDetail, ModelList, OwnModel, ProviderInfo, SecretsStatus } from "@/lib/types";
 import { chooseKeyStore, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import type { Form } from "./form";
 import { providerName, providerStatus } from "./ModelPane";
+import { does, isChat, kindNamed, kindOf, MODEL_KINDS, outputRank, UNITS } from "./modelKinds";
 import { Help, NoProviders } from "./parts";
 import { resetProviderPage, useProviderPage } from "./sections";
 
@@ -280,7 +282,9 @@ function ProviderRow({ p, info, current }: { p: ProviderInfo; info: AppInfo; cur
   const st = shortStatus(p, info);
   const picked = pickerOf(p).length;
   const models = p.media_only
-    ? "Media models"
+    ? p.model_count
+      ? `${p.model_count} media models`
+      : "Media models"
     : p.lists_models && !p.discover
       ? `${picked} of ${p.own_models?.length || 0} in the picker`
       : p.model_count
@@ -666,7 +670,7 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
   const [query, setQuery] = useState("");
   const [only, setOnly] = useState<"popular" | "all" | "picked">("popular");
   const [open, setOpen] = useState<string | null>(null);
-  const [extra, setExtra] = useState("");
+  const [tried, setTried] = useState("");
   const [confirm, setConfirm] = useState(false);
   const live = useRef(true);
   const st = shortStatus(p, info);
@@ -707,7 +711,8 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
     if (q) return all.filter((m) => m.id.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q));
     if (view === "picked") all = all.filter((m) => picked.includes(m.id));
     if (view === "popular" && top) all = top;
-    return all;
+    // Chat models first, then the media models by what they make.
+    return [...all].sort((a, b) => outputRank(a) - outputRank(b));
   }, [list, query, view, picked, top]);
 
   const update = async (entry: Record<string, unknown>) => {
@@ -724,15 +729,17 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
     }
     if (await checks.check(id)) await update({ picker: [...pickerOf(useApp.getState().info?.providers.find((x) => x.name === p.name) || p), id] });
   };
-  const addExtra = async () => {
-    const id = extra.trim();
-    if (!id || checks.checking.includes(id)) return;
-    if (picked.includes(id)) return setExtra("");
-    if (!(await checks.check(id))) return;
+  // A model the list doesn't show: a chat model joins the picker once its test request answers; a media model is
+  // saved with what it does and costs.
+  const addOwn = async (r: ManualRow) => {
+    const id = r.id.trim();
     const now = useApp.getState().info?.providers.find((x) => x.name === p.name) || p;
     const own = Object.fromEntries((now.own_models || []).map((m) => [m.id, ownEntry(m)]));
-    await update({ models: { ...own, [id]: own[id] || {} }, picker: [...pickerOf(now), id] });
-    setExtra("");
+    const entry = { ...(own[id] || {}), ...ownEntry(fromRow(r)) };
+    if (r.kind !== "chat") return update({ models: { ...own, [id]: entry } });
+    setTried(id);
+    if (picked.includes(id) || !(await checks.check(id))) return;
+    await update({ models: { ...own, [id]: entry }, picker: [...pickerOf(now), id] });
   };
   const remove = async () => {
     if (!confirm) return setConfirm(true);
@@ -793,7 +800,6 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
         </div>
       )}
 
-      {!p.media_only && (
       <section className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h4 className="m-0 text-[13px] font-semibold">Models</h4>
@@ -847,18 +853,18 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
                 options={[
                   ...(top ? [{ value: "popular" as const, label: "Popular" }] : []),
                   { value: "all" as const, label: top ? `All ${list?.models.length}` : "All" },
-                  { value: "picked" as const, label: `In the picker ${picked.length}` },
+                  ...(p.media_only ? [] : [{ value: "picked" as const, label: `In the picker ${picked.length}` }]),
                 ]}
               />
             </div>
             <div className="flex flex-col overflow-hidden rounded-md border border-border">
               <div className="flex items-center border-b border-border bg-side text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
                 <span className="w-[34px] shrink-0" />
-                <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_72px_72px_112px_64px] gap-3 py-2 pl-2.5 pr-3.5 max-sm:grid-cols-[minmax(0,1fr)_64px]">
+                <div className={cn(ROW_GRID, "py-2 pl-2.5 pr-3.5")}>
                   <span>Model</span>
+                  <span className="max-sm:hidden">Does</span>
                   <span className="text-right">Context</span>
-                  <span className="text-right max-sm:hidden">Output</span>
-                  <span className="text-right max-sm:hidden" title="US dollars per million tokens, input / output">Price / 1M</span>
+                  <span className="text-right max-sm:hidden" title="Chat: US dollars per million tokens, input / output. Media: US dollars for each use">Price</span>
                   <span className="text-right max-sm:hidden">Can</span>
                 </div>
               </div>
@@ -878,85 +884,20 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
               {list && !models.length && (
                 <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">{query || view === "picked" ? "No model matches." : "No models known yet."}</p>
               )}
-              <div className="flex items-center gap-2 border-t border-border bg-side px-3.5 py-2">
-                <span className="shrink-0 text-[12.5px] text-text-3">Not listed?</span>
-                <input
-                  className="field min-w-0 flex-1 py-[5px] font-code text-[12px] text-text"
-                  placeholder="model id, like acme/private-model"
-                  aria-label="A model the list doesn't show"
-                  value={extra}
-                  onChange={(e) => setExtra(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void addExtra();
-                    }
-                  }}
-                  spellCheck={false}
-                />
-                <Button size="sm" disabled={!extra.trim() || checks.checking.includes(extra.trim())} onClick={() => void addExtra()}>
-                  {checks.checking.includes(extra.trim()) ? <LoaderCircle className="animate-spin" /> : <Plus />}
-                  {checks.checking.includes(extra.trim()) ? "Checking" : "Add"}
-                </Button>
-              </div>
-              {extra.trim() && checks.failed[extra.trim()] && !models.some((m) => m.id === extra.trim()) && (
-                <CheckFailed id={extra.trim()} why={checks.failed[extra.trim()]} className="border-t border-border bg-side" />
+              <AddModel lead="Not listed?" className="border-t border-border" busy={(id) => checks.checking.includes(id)} onAdd={addOwn} />
+              {tried && checks.failed[tried] && !models.some((m) => m.id === tried) && (
+                <CheckFailed id={tried} why={checks.failed[tried]} className="border-t border-border bg-side" />
               )}
             </div>
-            <Help>
-              Ticked models show in the message box's model picker. Untick all to hide {providerName(p)} from the picker. Open a model for its details.
-            </Help>
+            {!p.media_only && (
+              <Help>
+                Ticked models show in the message box's model picker. Untick all to hide {providerName(p)} from the picker. Open a model for its details.
+              </Help>
+            )}
           </>
         )}
       </section>
-      )}
-      {(p.media_only || !!list?.media?.length) && <MediaModels list={list} />}
     </div>
-  );
-}
-
-const MODALITY: Record<string, string> = { text: "text", image: "image", audio: "speech", speech: "speech", video: "video", sound: "sound", music: "music" };
-const modality = (m: string) => MODALITY[m] || m;
-const OUTPUT_ORDER = ["image", "video", "speech", "sound", "music", "text"];
-// What a model does, as Settings > Studio names it: "Text to image, Image to image".
-const does = (m: MediaModel) =>
-  m.input
-    .map((i) => {
-      const s = `${modality(i)} to ${modality(m.output)}`;
-      return s.charAt(0).toUpperCase() + s.slice(1);
-    })
-    .join(", ");
-
-// The models a provider makes media with, grouped by what they make.
-function MediaModels({ list }: { list: ModelList | null }) {
-  const media = [...(list?.media || [])].sort(
-    (a, b) => (OUTPUT_ORDER.indexOf(a.output) + 1 || 99) - (OUTPUT_ORDER.indexOf(b.output) + 1 || 99) || a.id.localeCompare(b.id),
-  );
-  return (
-    <section className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-2.5">
-        <h4 className="m-0 text-[13px] font-semibold">Media models</h4>
-        <span className="text-[12.5px] text-text-3">{list ? media.length : ""}</span>
-      </div>
-      <div className="flex flex-col overflow-hidden rounded-md border border-border">
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
-          <span>Model</span>
-          <span>Does</span>
-        </div>
-        {media.map((m) => (
-          <div key={`${m.output} ${m.id}`} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-b border-border px-3.5 py-2 last:border-b-0">
-            <code className="truncate font-code text-[12.5px]" title={m.id}>
-              {m.id}
-            </code>
-            <span className="truncate text-[12.5px] text-text-2" title={does(m)}>
-              {does(m)}
-            </span>
-          </div>
-        ))}
-        {!list && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">Loading…</p>}
-        {list && !media.length && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">No media models known yet.</p>}
-      </div>
-    </section>
   );
 }
 
@@ -979,32 +920,131 @@ const Summary = ({ label, children }: { label: string; children: ReactNode }) =>
   </div>
 );
 
-// config.json's form of a model the person listed.
+// config.json's form of a model the person listed: a chat model's context window and prices per million tokens, or
+// what a media model takes in and makes and its price for each use.
 function ownEntry(m: OwnModel) {
   const e: Record<string, unknown> = {};
   if (m.name?.trim()) e.name = m.name.trim();
+  if (m.makes) {
+    e.input = m.takes || [];
+    e.output = m.makes;
+    if (m.price) e.price = m.price;
+    return e;
+  }
   if (m.context_window) e.context_window = m.context_window;
   if (m.input != null && m.output != null) e.pricing_per_million = { input: m.input, output: m.output };
   return e;
 }
 
+// A model being added or edited, as its fields read.
 interface ManualRow {
   id: string;
   name: string;
+  kind: string;
+  takes: string[];
+  makes: string;
   context: string;
   input: string;
   output: string;
+  price: string;
+  per: string;
 }
 
-const toRow = (m: OwnModel): ManualRow => ({
-  id: m.id,
-  name: m.name || "",
-  context: m.context_window ? size(m.context_window) : "",
-  input: m.input != null ? String(m.input) : "",
-  output: m.output != null ? String(m.output) : "",
-});
+const blankRow = (kind = "chat"): ManualRow => {
+  const k = kindNamed(kind);
+  return { id: "", name: "", kind, takes: k.takes || [], makes: k.makes || "", context: "", input: "", output: "", price: "", per: k.per || "run" };
+};
+
+// The row with another kind picked: what it takes in and makes, and the unit its price is usually in.
+const withKind = (r: ManualRow, kind: string): ManualRow => {
+  const k = kindNamed(kind);
+  return { ...r, kind, takes: k.takes || [], makes: k.makes || "", per: k.per || r.per };
+};
+
+const toRow = (m: OwnModel): ManualRow => {
+  const kind = kindOf(m.takes, m.makes);
+  return {
+    ...blankRow(kind),
+    id: m.id,
+    name: m.name || "",
+    takes: m.takes || kindNamed(kind).takes || [],
+    makes: m.makes || "",
+    context: m.context_window ? size(m.context_window) : "",
+    input: m.input != null ? String(m.input) : "",
+    output: m.output != null ? String(m.output) : "",
+    price: m.price ? String(m.price.usd) : "",
+    per: m.price?.per || kindNamed(kind).per || "run",
+  };
+};
 
 const num = (s: string) => (s.trim() && Number.isFinite(Number(s.trim())) && Number(s.trim()) >= 0 ? Number(s.trim()) : null);
+
+const fromRow = (r: ManualRow): OwnModel => {
+  if (r.kind === "chat") return { id: r.id.trim(), name: r.name, context_window: parseSize(r.context), input: num(r.input), output: num(r.output) };
+  const usd = num(r.price);
+  return { id: r.id.trim(), name: r.name, takes: r.takes, makes: r.makes, price: usd == null ? null : { usd, per: r.per } };
+};
+
+const KIND_OPTIONS = MODEL_KINDS.map((k) => ({ value: k.value, label: k.label }));
+const UNIT_OPTIONS = UNITS.map((u) => ({ value: u, label: `per ${u}` }));
+
+// What a model costs: a chat model's context window and prices per million tokens in and out, or a media model's
+// price for each use and its unit.
+function Costs({ r, set, onBlur, cell }: { r: ManualRow; set: (r: Partial<ManualRow>) => void; onBlur?: () => void; cell: string }) {
+  if (r.kind === "chat")
+    return (
+      <>
+        <input className={cn(cell, "w-[64px] tabular-nums")} placeholder="Context" aria-label="Context window" value={r.context} onChange={(e) => set({ context: e.target.value })} onBlur={onBlur} />
+        <input className={cn(cell, "w-[64px] tabular-nums")} placeholder="In $/1M" aria-label="Input price per million tokens" value={r.input} onChange={(e) => set({ input: e.target.value })} onBlur={onBlur} />
+        <input className={cn(cell, "w-[64px] tabular-nums")} placeholder="Out $/1M" aria-label="Output price per million tokens" value={r.output} onChange={(e) => set({ output: e.target.value })} onBlur={onBlur} />
+      </>
+    );
+  const units = UNIT_OPTIONS.some((u) => u.value === r.per) ? UNIT_OPTIONS : [...UNIT_OPTIONS, { value: r.per, label: `per ${r.per}` }];
+  return (
+    <>
+      <input className={cn(cell, "w-[64px] tabular-nums")} placeholder="$" aria-label="Price in US dollars" value={r.price} onChange={(e) => set({ price: e.target.value })} onBlur={onBlur} />
+      <Select size="sm" label="What the price is for" value={r.per} onChange={(per) => { set({ per }); }} options={units} className="w-[136px] shrink-0" />
+    </>
+  );
+}
+
+// A row to add a model: what it does first, then its ID and what it costs.
+function AddModel({ lead, busy, onAdd, className }: { lead?: string; busy: (id: string) => boolean; onAdd: (r: ManualRow) => Promise<unknown>; className?: string }) {
+  const [row, setRow] = useState<ManualRow>(blankRow());
+  const id = row.id.trim();
+  const set = (r: Partial<ManualRow>) => setRow((x) => ({ ...x, ...r }));
+  const add = async () => {
+    if (!id || busy(id)) return;
+    setRow(blankRow(row.kind));
+    await onAdd({ ...row, id });
+  };
+  const cell = "field min-w-0 py-[5px] text-[12.5px] text-text";
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2 bg-side px-3.5 py-2", className)}>
+      {lead && <span className="shrink-0 text-[12.5px] text-text-3">{lead}</span>}
+      <Select size="sm" label="What the model does" value={row.kind} onChange={(k) => setRow((x) => withKind(x, k))} options={KIND_OPTIONS} className="w-[136px] shrink-0" />
+      <input
+        className={cn(cell, "min-w-[140px] flex-1 font-code text-[12px]")}
+        placeholder="model id, like acme/private-model"
+        aria-label="A model to add"
+        value={row.id}
+        onChange={(e) => set({ id: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void add();
+          }
+        }}
+        spellCheck={false}
+      />
+      <Costs r={row} set={set} cell={cell} />
+      <Button size="sm" disabled={!id || busy(id)} onClick={() => void add()}>
+        {busy(id) ? <LoaderCircle className="animate-spin" /> : <Plus />}
+        {busy(id) ? "Checking" : "Add model"}
+      </Button>
+    </div>
+  );
+}
 
 // The models of a provider whose list the person keeps: each saved when its field loses focus.
 function ManualModels({
@@ -1019,7 +1059,6 @@ function ManualModels({
   onSave: (entry: Record<string, unknown>) => Promise<void>;
 }) {
   const [rows, setRows] = useState<ManualRow[]>(() => (p.own_models || []).map(toRow));
-  const [add, setAdd] = useState("");
   const saved = useRef(JSON.stringify(rows));
   useEffect(() => {
     const next = (p.own_models || []).map(toRow);
@@ -1031,22 +1070,18 @@ function ManualModels({
     const clean = next.filter((r) => r.id.trim());
     if (JSON.stringify(clean) === saved.current && pick === picked) return;
     const models: Record<string, unknown> = {};
-    for (const r of clean) {
-      models[r.id.trim()] = ownEntry({ id: r.id, name: r.name, context_window: parseSize(r.context), input: num(r.input), output: num(r.output) });
-    }
-    const ids = clean.map((r) => r.id.trim());
+    for (const r of clean) models[r.id.trim()] = ownEntry(fromRow(r));
+    const ids = clean.filter((r) => r.kind === "chat").map((r) => r.id.trim());
     void onSave({ models, picker: pick.filter((x) => ids.includes(x)) });
   };
   const set = (i: number, r: Partial<ManualRow>) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...r } : x)));
-  // A model is listed at once, and ticked for the picker once its test request answers.
-  const addModel = async () => {
-    const id = add.trim();
-    if (!id || rows.some((r) => r.id.trim() === id)) return setAdd("");
-    const next = [...rows, { id, name: "", context: "", input: "", output: "" }];
+  // A model is listed at once; a chat model is ticked for the picker once its test request answers.
+  const addModel = async (r: ManualRow) => {
+    if (rows.some((x) => x.id.trim() === r.id)) return;
+    const next = [...rows, r];
     setRows(next);
-    setAdd("");
     commit(next);
-    if (await checks.check(id)) commit(next, [...picked, id]);
+    if (r.kind === "chat" && (await checks.check(r.id))) commit(next, [...picked, r.id]);
   };
   const togglePick = async (id: string) => {
     if (picked.includes(id)) {
@@ -1056,32 +1091,55 @@ function ManualModels({
     if (await checks.check(id)) commit(rows, [...picked, id]);
   };
   const cell = "field min-w-0 py-[5px] text-[12.5px] text-text";
+  const grid = "grid grid-cols-[22px_minmax(0,1.3fr)_136px_minmax(0,1fr)_minmax(0,auto)_28px] items-center gap-2";
   return (
     <div className="flex flex-col gap-2">
       <Help>Leeway won't ask {p.custom ? "the endpoint" : providerName(p)} for its models. Use this when it has no model list, or lists more than your team may use.</Help>
       <div className="flex flex-col overflow-hidden rounded-md border border-border">
-        <div className="grid grid-cols-[22px_minmax(0,1.4fr)_minmax(0,1fr)_74px_70px_70px_28px] items-center gap-2 border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
+        <div className={cn(grid, "border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3")}>
           <span />
           <span>Model ID</span>
+          <span>Does</span>
           <span>Name in the picker</span>
-          <span>Context</span>
-          <span title="US dollars per million input tokens">In $/1M</span>
-          <span title="US dollars per million output tokens">Out $/1M</span>
+          <span>Context and price</span>
           <span />
         </div>
         {rows.map((r, i) => (
           <div key={i} className="border-b border-border bg-bg">
-          <div className="grid grid-cols-[22px_minmax(0,1.4fr)_minmax(0,1fr)_74px_70px_70px_28px] items-center gap-2 px-3.5 py-2">
-            {checks.checking.includes(r.id.trim()) ? (
+          <div className={cn(grid, "px-3.5 py-2")}>
+            {r.kind !== "chat" ? (
+              <span />
+            ) : checks.checking.includes(r.id.trim()) ? (
               <LoaderCircle className="size-[13px] animate-spin text-text-3" aria-label={`Checking ${r.id}`} />
             ) : (
               <input type="checkbox" checked={picked.includes(r.id.trim())} aria-label={`Show ${r.id} in the model picker`} onChange={() => void togglePick(r.id.trim())} />
             )}
             <input className={cn(cell, "font-code")} aria-label="Model ID" value={r.id} onChange={(e) => set(i, { id: e.target.value })} onBlur={() => commit(rows)} spellCheck={false} />
+            <Select
+              size="sm"
+              label={`What ${r.id} does`}
+              value={r.kind}
+              onChange={(k) => {
+                const next = rows.map((x, j) => (j === i ? withKind(x, k) : x));
+                setRows(next);
+                commit(next);
+              }}
+              options={KIND_OPTIONS}
+              className="w-full"
+            />
             <input className={cell} placeholder="Display name" aria-label="Name in the picker" value={r.name} onChange={(e) => set(i, { name: e.target.value })} onBlur={() => commit(rows)} />
-            <input className={cn(cell, "tabular-nums")} placeholder="auto" aria-label="Context window" value={r.context} onChange={(e) => set(i, { context: e.target.value })} onBlur={() => commit(rows)} />
-            <input className={cn(cell, "tabular-nums")} placeholder="–" aria-label="Input price per million tokens" value={r.input} onChange={(e) => set(i, { input: e.target.value })} onBlur={() => commit(rows)} />
-            <input className={cn(cell, "tabular-nums")} placeholder="–" aria-label="Output price per million tokens" value={r.output} onChange={(e) => set(i, { output: e.target.value })} onBlur={() => commit(rows)} />
+            <span className="flex items-center gap-2">
+              <Costs
+                r={r}
+                set={(x) => {
+                  set(i, x);
+                  // A unit is picked, not typed, so it is saved at once.
+                  if (x.per) commit(rows.map((y, j) => (j === i ? { ...y, ...x } : y)));
+                }}
+                onBlur={() => commit(rows)}
+                cell={cell}
+              />
+            </span>
             <Button
               variant="ghost"
               size="act"
@@ -1099,26 +1157,7 @@ function ManualModels({
           </div>
         ))}
         {!rows.length && <p className="m-0 border-b border-border px-3.5 py-3 text-[12.5px] text-text-3">No models yet. Add the IDs the endpoint takes.</p>}
-        <div className="flex items-center gap-2 bg-side px-3.5 py-2">
-          <input
-            className="field min-w-0 flex-1 py-[5px] font-code text-[12px] text-text"
-            placeholder="model id"
-            aria-label="A model to add"
-            value={add}
-            onChange={(e) => setAdd(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void addModel();
-              }
-            }}
-            spellCheck={false}
-          />
-          <Button size="sm" disabled={!add.trim()} onClick={() => void addModel()}>
-            <Plus />
-            Add model
-          </Button>
-        </div>
+        <AddModel busy={(id) => checks.checking.includes(id)} onAdd={addModel} />
       </div>
       <Help>Leave a detail empty and Leeway fills it in when it knows the model, like the context window and prices of Claude Opus. Prices need both in and out.</Help>
     </div>
@@ -1193,11 +1232,12 @@ function ModelRow({
   onToggle: () => void;
 }) {
   const price = m.price_per_million;
+  const chat = isChat(m.input, m.output);
   return (
     <div className="border-b border-border bg-bg last:border-b-0">
       <div className="flex items-center hover:bg-surface">
-      <label className="flex shrink-0 cursor-pointer items-center self-stretch pl-3.5 pr-1">
-        {checking ? (
+      <label className="flex w-[34px] shrink-0 cursor-pointer items-center self-stretch pl-3.5 pr-1">
+        {!chat ? null : checking ? (
           <LoaderCircle className="size-[13px] animate-spin text-text-3" aria-label={`Checking ${m.id}`} />
         ) : (
           <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Show ${m.id} in the model picker`} />
@@ -1207,7 +1247,7 @@ function ModelRow({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_72px_72px_112px_64px] items-center gap-3 px-2.5 py-2 pr-3.5 text-left text-[12.5px] max-sm:grid-cols-[minmax(0,1fr)_64px]"
+        className={cn(ROW_GRID, "items-center px-2.5 py-2 pr-3.5 text-left text-[12.5px]")}
       >
         <span className="flex min-w-0 items-center gap-1.5">
           {open ? <ChevronDown className="size-3.5 shrink-0 text-text-3" /> : <ChevronRight className="size-3.5 shrink-0 text-text-3" />}
@@ -1215,12 +1255,14 @@ function ModelRow({
             {m.id}
           </span>
         </span>
-        <span className="text-right tabular-nums text-text-2">{size(m.context_window) || "–"}</span>
-        <span className="text-right tabular-nums text-text-2 max-sm:hidden">{size(m.max_output_tokens) || "–"}</span>
-        <span className="text-right tabular-nums text-text-2 max-sm:hidden">{price ? `${usd(price.input)} / ${usd(price.output)}` : "–"}</span>
-        <span className="max-sm:hidden">
-          <Abilities m={m} />
+        <span className="truncate text-text-2 max-sm:hidden" title={does(m)}>
+          {does(m)}
         </span>
+        <span className="text-right tabular-nums text-text-2">{size(m.context_window) || "–"}</span>
+        <span className="truncate text-right tabular-nums text-text-2 max-sm:hidden" title={unitPrice(m) || undefined}>
+          {chat && price ? `${usd(price.input)} / ${usd(price.output)}` : unitPrice(m) || "–"}
+        </span>
+        <span className="max-sm:hidden">{chat && <Abilities m={m} />}</span>
       </button>
       </div>
       {failed && <CheckFailed id={m.id} why={failed} className="border-t border-border pl-9" />}
@@ -1232,7 +1274,15 @@ function ModelRow({
               {m.description}
             </p>
           )}
+          {!chat ? (
+            <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-2 text-[12.5px]">
+              <Fact k="Does" v={does(m)} />
+              <Fact k="Price" v={unitPrice(m) || "unknown"} />
+              {!!m.sources?.length && <Fact k="Details from" v={m.sources.map(sourceName).join(", ")} />}
+            </dl>
+          ) : (
           <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-2 text-[12.5px]">
+            <Fact k="Does" v={does(m)} />
             <Fact k="Context window" v={m.context_window != null ? `${m.context_window.toLocaleString()} tokens` : "unknown"} />
             <Fact k="Longest reply" v={m.max_output_tokens != null ? `${m.max_output_tokens.toLocaleString()} tokens` : "unknown"} />
             <Fact k="Input / 1M tokens" v={price ? usd(price.input) : "unknown"} />
@@ -1245,6 +1295,7 @@ function ModelRow({
             <Fact k="Reads images" v={yes(m.vision)} />
             {!!m.sources?.length && <Fact k="Details from" v={m.sources.map(sourceName).join(", ")} />}
           </dl>
+          )}
         </div>
       )}
     </div>
@@ -1270,6 +1321,12 @@ function popular(all: ModelDetail[], picked: string[]): ModelDetail[] | null {
 
 // Where a model's details came from, in words.
 const sourceName = (s: string) => ({ api: "the provider's API", "built-in": "Leeway", config: "your settings" })[s] || s;
+
+// A media model's price for each use: "$0.025 per image".
+const unitPrice = (m: Pick<ModelDetail, "price">) => (m.price ? `${usd(m.price.usd)} per ${m.price.per}` : "");
+
+// The columns of a provider's model list: model, what it does, context, price, abilities.
+const ROW_GRID = "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_128px_64px_128px_64px] gap-3 max-sm:grid-cols-[minmax(0,1fr)_64px]";
 
 function Fact({ k, v }: { k: string; v: ReactNode }) {
   return (

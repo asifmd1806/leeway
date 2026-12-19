@@ -10,10 +10,8 @@
 //! Nothing here keeps choices: callers pick a provider and a model, [`endpoint`] reaches the provider with its key,
 //! headers and address as its other calls do, and a [`Use`] carries the model.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -219,11 +217,6 @@ impl Protocol {
         }
     }
 
-    /// Whether its API lists its models.
-    pub fn lists_models(self) -> bool {
-        matches!(self, Protocol::OpenAi | Protocol::Gemini)
-    }
-
     /// How the provider `name`, which speaks the chat API `kind` (a built-in provider's name, or a media service's),
     /// is called for media: `media_api` when its config.json entry says, else by its API. None for a provider that
     /// makes no media here (Anthropic, Bedrock, Vertex, a ChatGPT plan).
@@ -377,6 +370,10 @@ pub fn notes(provider: &str) -> Vec<ModelInfo> {
     for (kind, ids) in k.models {
         for id in *ids {
             add_io(&mut out, id, kind.input(), kind.output(), "built-in");
+            if *kind == Kind::VideoToText {
+                // Such a model is told what to look for: it is a chat model that watches video too.
+                add_io(&mut out, id, "text", kind.output(), "built-in");
+            }
         }
     }
     out
@@ -535,35 +532,17 @@ pub fn providers(config: &Config) -> Vec<(String, String)> {
         .collect()
 }
 
-/// `provider`'s media models: Leeway's notes, then (with `ask`) what its API lists, then its config.json entry's
-/// models that say they make media, which win. A list is asked for once for each address and key, and only of
-/// OpenAI, Gemini and an endpoint whose entry names its media API.
+/// `provider`'s media models, from the same list as its chat models (see [`catalog::models`]): what its API lists
+/// (with `ask`, when the cached list is more than a day old), Leeway's notes, models.dev, then its config.json
+/// entry, which wins. A chat model that also watches video is one of them.
 pub fn models(config: &Config, provider: &str, ask: bool) -> Vec<ModelInfo> {
-    let mut out = notes(provider);
-    let entry = catalog::provider_entry(config, provider);
-    let asks = matches!(provider, "openai-responses" | "gemini") || entry.as_ref().is_some_and(|e| e.media_api.is_some());
-    if ask && asks && entry.as_ref().and_then(|e| e.list_models) != Some(false) {
-        if let Ok(e) = endpoint(config, provider) {
-            for (id, kinds) in listed_kinds(&e) {
-                for kind in kinds {
-                    add_io(&mut out, &id, kind.input(), kind.output(), "api");
-                }
-            }
-        }
-    }
-    if let Some(e) = entry {
-        for m in e.models.iter().filter(|m| !m.is_chat()) {
-            match out.iter_mut().find(|x| x.id == m.id) {
-                Some(x) => x.merge(m, "config"),
-                None => {
-                    let mut fresh = ModelInfo::new(m.id.clone());
-                    fresh.merge(m, "config");
-                    out.push(fresh);
-                }
-            }
-        }
-    }
-    out
+    let Some((_, f)) = crate::all(config).into_iter().find(|(n, _)| n == provider) else { return vec![] };
+    let fetch = if ask { catalog::Fetch::IfStale } else { catalog::Fetch::Never };
+    catalog::models_of(&f, config, provider, fetch)
+        .models
+        .into_iter()
+        .filter(|m| Kind::ALL.iter().any(|k| k.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or(""))))
+        .collect()
 }
 
 /// The names of `provider`'s media models that do `kind`.
@@ -577,84 +556,166 @@ pub fn kinds_of(config: &Config, provider: &str) -> Vec<Kind> {
     Kind::ALL.into_iter().filter(|k| models.iter().any(|m| k.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or("")))).collect()
 }
 
-/// What `e`'s API lists, each model with the kinds its name says it does; read once for each address and key.
-fn listed_kinds(e: &Endpoint) -> Vec<(String, Vec<Kind>)> {
-    type Seen = OnceLock<Mutex<HashMap<(String, String), Vec<Listed>>>>;
-    static SEEN: Seen = OnceLock::new();
-    let seen = SEEN.get_or_init(|| Mutex::new(HashMap::new()));
-    let at = (e.base.clone(), e.key.clone());
-    let listed = match seen.lock().ok().and_then(|s| s.get(&at).cloned()) {
-        Some(l) => l,
-        None => {
-            let l = list_models(e).unwrap_or_default();
-            if let Ok(mut s) = seen.lock() {
-                s.insert(at, l.clone());
-            }
-            l
+// ---- Model lists ----
+
+/// What a model named `id` on a `protocol` service does, going by its name (OpenAI's and Gemini's lists say
+/// nothing else): None for a name that says no kind of media.
+pub fn tag(protocol: Protocol, id: &str) -> Option<ModelInfo> {
+    let name = id.to_ascii_lowercase();
+    let mut out = vec![];
+    for kind in protocol.kinds() {
+        if kind.hints().iter().any(|h| name.contains(h)) {
+            add_io(&mut out, id, kind.input(), kind.output(), "api");
         }
-    };
-    listed
-        .into_iter()
-        .filter_map(|m| {
-            let name = m.id.to_ascii_lowercase();
-            let kinds: Vec<Kind> = e
-                .protocol
-                .kinds()
-                .iter()
-                .copied()
-                .filter(|k| if m.long { matches!(k, Kind::TextToVideo | Kind::ImageToVideo) } else { k.hints().iter().any(|h| name.contains(h)) })
-                .collect();
-            (!kinds.is_empty()).then_some((m.id, kinds))
-        })
-        .collect()
+    }
+    out.into_iter().next()
 }
 
-// ---- Models and voices ----
-
-/// A model a service lists, and whether it runs as a long job (Gemini's video models do).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Listed {
-    pub id: String,
-    pub long: bool,
+/// The models a media service lists, each with what it takes in and makes and, where the list says, its price:
+/// the list for the provider `config.provider` names. Used as that provider's list of models.
+pub fn list(config: &Config) -> Result<Vec<ModelInfo>, String> {
+    list_models(&endpoint(config, &config.provider)?)
 }
 
-/// The models `endpoint` lists. Only OpenAI's and Gemini's APIs list their models; the others answer none.
-pub fn list_models(endpoint: &Endpoint) -> Result<Vec<Listed>, String> {
-    let get = |path: &str| json_of(endpoint.request("GET", &endpoint.url(path), 15).call().map_err(|e| endpoint.failed(e))?);
-    Ok(match endpoint.protocol {
-        Protocol::OpenAi => get("/models")?["data"]
-            .as_array()
-            .map(|d| d.iter().filter_map(|m| Some(Listed { id: m["id"].as_str()?.to_owned(), long: false })).collect())
-            .unwrap_or_default(),
-        Protocol::Gemini => get("/models?pageSize=1000")?["models"]
-            .as_array()
-            .map(|d| {
-                d.iter()
-                    .filter_map(|m| {
-                        let methods = m["supportedGenerationMethods"].as_array().cloned().unwrap_or_default();
-                        Some(Listed { id: m["name"].as_str()?.trim_start_matches("models/").to_owned(), long: methods.iter().any(|x| x == "predictLongRunning") })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    })
-}
+/// fal's and Replicate's groups of models, and the kind of each.
+const FAL_GROUPS: &[(&str, Kind)] = &[
+    ("text-to-image", Kind::TextToImage),
+    ("image-to-image", Kind::ImageToImage),
+    ("text-to-video", Kind::TextToVideo),
+    ("image-to-video", Kind::ImageToVideo),
+    ("text-to-audio", Kind::TextToSound),
+];
+const REPLICATE_GROUPS: &[(&str, Kind)] = &[
+    ("text-to-image", Kind::TextToImage),
+    ("image-editing", Kind::ImageToImage),
+    ("text-to-video", Kind::TextToVideo),
+    ("image-to-video", Kind::ImageToVideo),
+    ("ai-music-generation", Kind::TextToSound),
+];
 
-/// Of `listed`, the models for `kind`: those whose names fit it, or all of them when none does.
-pub fn fit(listed: &[Listed], kind: Kind) -> Vec<String> {
-    let video = matches!(kind, Kind::TextToVideo | Kind::ImageToVideo);
-    let all: Vec<&Listed> = listed.iter().filter(|m| !m.long || video).collect();
-    let fit: Vec<&Listed> = all.iter().copied().filter(|m| (m.long && video) || kind.hints().iter().any(|h| m.id.to_ascii_lowercase().contains(h))).collect();
-    let mut out: Vec<String> = if fit.is_empty() { all } else { fit }.into_iter().map(|m| m.id.clone()).collect();
-    out.sort();
-    out.dedup();
-    out
-}
-
-/// The models `endpoint` lists for `kind`.
-pub fn discover(endpoint: &Endpoint, kind: Kind) -> Result<Vec<String>, String> {
-    Ok(fit(&list_models(endpoint)?, kind))
+/// The models `e` lists, with what each does:
+///
+/// * OpenAI (`GET /models`) and Gemini (`GET /models`) give names only, so the kind is read from the name.
+/// * ElevenLabs (`GET /v1/models`) lists its speech models.
+/// * Deepgram (`GET /v1/models`) lists its speech to text models apart.
+/// * Cohere (`GET /v1/models`) lists every model; its Transcribe models turn speech into text.
+/// * fal (`GET /v1/models?category=..` on its platform API) lists models by kind, and `GET /v1/models/pricing`
+///   gives their prices.
+/// * Replicate (`GET /collections/SLUG`) groups models by kind.
+/// * Runway has no list: `GET /organization` names the models the account may use, and Leeway's notes say what
+///   each does.
+pub fn list_models(e: &Endpoint) -> Result<Vec<ModelInfo>, String> {
+    fn add(out: &mut Vec<ModelInfo>, id: &str, kind: Kind, name: Option<&str>) {
+        add_io(out, id, kind.input(), kind.output(), "api");
+        if let Some(m) = out.iter_mut().find(|m| m.id == id && m.output.as_deref() == Some(kind.output())) {
+            if m.name.is_none() {
+                m.name = name.map(str::trim).filter(|n| !n.is_empty() && *n != id).map(str::to_string);
+            }
+        }
+    }
+    let mut out: Vec<ModelInfo> = vec![];
+    match e.protocol {
+        Protocol::OpenAi | Protocol::Gemini => {
+            let v = e.get(&e.url(if e.protocol == Protocol::Gemini { "/models?pageSize=1000" } else { "/models" }))?;
+            let ids = v["data"].as_array().or(v["models"].as_array()).cloned().unwrap_or_default();
+            for m in ids {
+                let id = m["id"].as_str().or(m["name"].as_str()).unwrap_or("").trim_start_matches("models/").to_string();
+                let long = m["supportedGenerationMethods"].as_array().is_some_and(|a| a.iter().any(|x| x == "predictLongRunning"));
+                if long {
+                    add(&mut out, &id, Kind::TextToVideo, m["displayName"].as_str());
+                    add(&mut out, &id, Kind::ImageToVideo, None);
+                } else if let Some(t) = tag(e.protocol, &id) {
+                    out.push(t);
+                }
+            }
+        }
+        Protocol::ElevenLabs => {
+            for m in e.get(&e.url("/v1/models"))?.as_array().cloned().unwrap_or_default() {
+                if m["can_do_text_to_speech"].as_bool() == Some(true) {
+                    if let Some(id) = m["model_id"].as_str() {
+                        add(&mut out, id, Kind::TextToSpeech, m["name"].as_str());
+                    }
+                }
+            }
+        }
+        Protocol::Deepgram => {
+            for m in e.get(&e.url("/v1/models"))?["stt"].as_array().cloned().unwrap_or_default() {
+                if let Some(id) = m["canonical_name"].as_str().or(m["name"].as_str()) {
+                    add(&mut out, id, Kind::SpeechToText, None);
+                }
+            }
+        }
+        Protocol::Cohere => {
+            for m in e.get(&e.url("/v1/models?page_size=1000"))?["models"].as_array().cloned().unwrap_or_default() {
+                if let Some(id) = m["name"].as_str().filter(|n| n.contains("transcribe")) {
+                    add(&mut out, id, Kind::SpeechToText, None);
+                }
+            }
+        }
+        Protocol::Fal => {
+            // The models are listed on fal's platform API, not at the address that runs them.
+            let base = if e.base == Protocol::Fal.base() { "https://api.fal.ai/v1".to_string() } else { e.base.clone() };
+            for (group, kind) in FAL_GROUPS {
+                let mut cursor = String::new();
+                for _ in 0..10 {
+                    let mut url = format!("{base}/models?category={group}&status=active&limit=100");
+                    if !cursor.is_empty() {
+                        url.push_str(&format!("&cursor={cursor}"));
+                    }
+                    let v = e.get(&url)?;
+                    for m in v["models"].as_array().into_iter().flatten() {
+                        if let Some(id) = m["endpoint_id"].as_str() {
+                            add(&mut out, id, *kind, m["metadata"]["display_name"].as_str());
+                        }
+                    }
+                    match v["next_cursor"].as_str() {
+                        Some(c) if v["has_more"].as_bool() != Some(false) && !c.is_empty() => cursor = c.to_string(),
+                        _ => break,
+                    }
+                }
+            }
+            // Prices, fifty models at a time; a list without them is still a list.
+            let ids: Vec<String> = out.iter().map(|m| m.id.clone()).collect();
+            for chunk in ids.chunks(50) {
+                let query: Vec<String> = chunk.iter().map(|id| format!("endpoint_id={id}")).collect();
+                let Ok(v) = e.get(&format!("{base}/models/pricing?{}", query.join("&"))) else { break };
+                for p in v["prices"].as_array().into_iter().flatten() {
+                    let (Some(id), Some(usd)) = (p["endpoint_id"].as_str(), p["unit_price"].as_f64()) else { continue };
+                    if p["currency"].as_str().is_some_and(|c| !c.eq_ignore_ascii_case("usd")) {
+                        continue;
+                    }
+                    if let Some(m) = out.iter_mut().find(|m| m.id == id) {
+                        m.price = Some(catalog::UnitPrice { usd, per: p["unit"].as_str().unwrap_or("run").to_string() });
+                    }
+                }
+            }
+        }
+        Protocol::Replicate => {
+            for (group, kind) in REPLICATE_GROUPS {
+                let v = e.get(&e.url(&format!("/collections/{group}")))?;
+                for m in v["models"].as_array().into_iter().flatten() {
+                    if let (Some(owner), Some(name)) = (m["owner"].as_str(), m["name"].as_str()) {
+                        add(&mut out, &format!("{owner}/{name}"), *kind, None);
+                    }
+                }
+            }
+        }
+        Protocol::Runway => {
+            let v = e.get(&e.url("/organization"))?;
+            let notes = notes("runway");
+            for id in v["tier"]["models"].as_object().into_iter().flatten().map(|(k, _)| k) {
+                match notes.iter().find(|n| &n.id == id) {
+                    Some(n) => out.push(ModelInfo { sources: vec!["api".into()], ..n.clone() }),
+                    None => {
+                        if let Some(t) = tag(Protocol::Runway, id) {
+                            out.push(t);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// OpenAI's voices.
@@ -1825,21 +1886,71 @@ mod tests {
     }
 
     #[test]
-    fn models_are_listed_for_a_kind() {
-        let (base, _sent) = serve(vec![
-            ok(json!({"data": [{"id": "gpt-5"}, {"id": "whisper-1"}, {"id": "gpt-4o-transcribe"}, {"id": "gpt-image-1"}]})),
-            ok(json!({"data": [{"id": "llama"}]})),
+    fn each_service_lists_its_models_with_what_they_do() {
+        let does = |list: &[ModelInfo], id: &str| {
+            let m = list.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{id} isn't listed"));
+            (m.input.clone().unwrap_or_default().join("+"), m.output.clone().unwrap_or_default())
+        };
+        let (base, sent) = serve(vec![
+            ok(json!({"data": [{"id": "gpt-5"}, {"id": "whisper-1"}, {"id": "gpt-image-1"}, {"id": "text-embedding-3"}]})),
             ok(json!({"models": [
-                {"name": "models/veo-3.0-generate-001", "supportedGenerationMethods": ["predictLongRunning"]},
+                {"name": "models/veo-3.0-generate-001", "displayName": "Veo 3", "supportedGenerationMethods": ["predictLongRunning"]},
                 {"name": "models/gemini-2.5-flash-image", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]}]})),
+            ok(json!([{"model_id": "eleven_v3", "name": "Eleven v3", "can_do_text_to_speech": true}, {"model_id": "eleven_sts", "can_do_text_to_speech": false}])),
+            ok(json!({"stt": [{"name": "nova-3", "canonical_name": "nova-3"}], "tts": [{"name": "aura-2", "canonical_name": "aura-2-thalia-en"}]})),
+            ok(json!({"models": [{"name": "command-a"}, {"name": "cohere-transcribe-03-2026"}]})),
+            ok(json!({"organization": {}, "tier": {"models": {"gen4_turbo": {}, "gen4_image": {}, "upscale_v1": {}}}})),
         ]);
         let e = |p| Endpoint { protocol: p, name: "Svc".into(), base: base.clone(), key: "k".into(), extra: vec![] };
-        assert_eq!(discover(&e(Protocol::OpenAi), Kind::SpeechToText).unwrap(), vec!["gpt-4o-transcribe", "whisper-1"]);
-        // A list where no name fits the kind is given whole.
-        assert_eq!(discover(&e(Protocol::OpenAi), Kind::TextToSpeech).unwrap(), vec!["llama"]);
-        assert_eq!(discover(&e(Protocol::Gemini), Kind::TextToVideo).unwrap(), vec!["veo-3.0-generate-001"]);
-        assert!(discover(&e(Protocol::Fal), Kind::TextToImage).unwrap().is_empty());
+        let openai = list_models(&e(Protocol::OpenAi)).unwrap();
+        assert_eq!(openai.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["whisper-1", "gpt-image-1"]);
+        assert_eq!(does(&openai, "whisper-1"), ("audio".into(), "text".into()));
+        assert_eq!(does(&openai, "gpt-image-1"), ("text+image".into(), "image".into()));
+        let gemini = list_models(&e(Protocol::Gemini)).unwrap();
+        assert_eq!(does(&gemini, "veo-3.0-generate-001"), ("text+image".into(), "video".into()));
+        assert_eq!(gemini.iter().find(|m| m.id == "veo-3.0-generate-001").unwrap().name.as_deref(), Some("Veo 3"));
+        assert!(!gemini.iter().any(|m| m.id == "gemini-2.5-pro"));
+        let eleven = list_models(&e(Protocol::ElevenLabs)).unwrap();
+        assert_eq!((eleven.len(), does(&eleven, "eleven_v3")), (1, ("text".into(), "speech".into())));
+        assert_eq!(does(&list_models(&e(Protocol::Deepgram)).unwrap(), "nova-3"), ("audio".into(), "text".into()));
+        let cohere = list_models(&e(Protocol::Cohere)).unwrap();
+        assert_eq!(cohere.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["cohere-transcribe-03-2026"]);
+        let runway = list_models(&e(Protocol::Runway)).unwrap();
+        assert_eq!(does(&runway, "gen4_turbo"), ("image".into(), "video".into()));
+        assert_eq!(does(&runway, "gen4_image"), ("text".into(), "image".into()));
+        assert!(!runway.iter().any(|m| m.id == "upscale_v1"));
+        let heads: Vec<String> = sent.try_iter().map(|(h, _)| h.lines().next().unwrap_or("").to_string()).collect();
+        assert!(heads[2].starts_with("GET /v1/models ") && heads[5].starts_with("GET /organization "), "{heads:?}");
+    }
+
+    #[test]
+    fn fal_and_replicate_list_models_by_kind_and_fal_gives_prices() {
+        let empty = || ok(json!({"models": [], "has_more": false}));
+        let (base, sent) = serve(vec![
+            ok(json!({"models": [{"endpoint_id": "fal-ai/flux/dev", "metadata": {"display_name": "FLUX.1 [dev]", "category": "text-to-image"}}], "next_cursor": "c2", "has_more": true})),
+            ok(json!({"models": [{"endpoint_id": "fal-ai/flux/schnell"}], "next_cursor": null, "has_more": false})),
+            empty(),
+            ok(json!({"models": [{"endpoint_id": "fal-ai/kling/text-to-video"}], "has_more": false})),
+            empty(),
+            empty(),
+            ok(json!({"prices": [{"endpoint_id": "fal-ai/flux/dev", "unit_price": 0.025, "unit": "image", "currency": "USD"}]})),
+        ]);
+        let fal = list_models(&Endpoint { protocol: Protocol::Fal, name: "fal".into(), base: base.clone(), key: "k".into(), extra: vec![] }).unwrap();
+        let dev = fal.iter().find(|m| m.id == "fal-ai/flux/dev").unwrap();
+        assert_eq!((dev.name.as_deref(), dev.output.as_deref()), (Some("FLUX.1 [dev]"), Some("image")));
+        assert_eq!(dev.price, Some(catalog::UnitPrice { usd: 0.025, per: "image".into() }));
+        assert_eq!(fal.iter().find(|m| m.id == "fal-ai/kling/text-to-video").unwrap().output.as_deref(), Some("video"));
+        let heads: Vec<String> = sent.try_iter().map(|(h, _)| h.lines().next().unwrap_or("").to_string()).collect();
+        assert!(heads[0].starts_with("GET /models?category=text-to-image&status=active&limit=100 "), "{heads:?}");
+        assert!(heads[1].contains("&cursor=c2"), "{heads:?}");
+        assert!(heads[6].starts_with("GET /models/pricing?endpoint_id=fal-ai/flux/dev&"), "{heads:?}");
+
+        let group = |owner: &str, name: &str| ok(json!({"slug": "x", "models": [{"owner": owner, "name": name}]}));
+        let (base, _rep) = serve(vec![group("black-forest-labs", "flux-dev"), group("bfl", "kontext"), group("google", "veo-3"), group("kwaivgi", "kling"), group("meta", "musicgen")]);
+        let rep = list_models(&Endpoint { protocol: Protocol::Replicate, name: "r".into(), base, key: "k".into(), extra: vec![] }).unwrap();
+        let out: Vec<(&str, &str)> = rep.iter().map(|m| (m.id.as_str(), m.output.as_deref().unwrap_or(""))).collect();
+        assert_eq!(out, [("black-forest-labs/flux-dev", "image"), ("bfl/kontext", "image"), ("google/veo-3", "video"), ("kwaivgi/kling", "video"), ("meta/musicgen", "sound")]);
     }
 
     #[test]

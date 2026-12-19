@@ -51,6 +51,10 @@ pub struct ProviderMeta {
     /// Makes media only (pictures, speech, video, sound): it has no chat models, so the model picker and new
     /// sessions leave it out.
     pub media_only: bool,
+    /// Leeway's notes on its models that make media (each with what it takes in and makes), shown before its list
+    /// is fetched and for models its list leaves out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<ModelInfo>,
 }
 
 /// One model and what is known about it. Unknown fields are left out.
@@ -99,9 +103,29 @@ pub struct ModelInfo {
     /// model, which makes text from text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// What one use of a model that makes media costs, in its own unit (per image, per second of video...).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price: Option<UnitPrice>,
     /// Where the details came from: `api`, `built-in`, `config`, in the order they were merged.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<String>,
+}
+
+/// A price in US dollars for each `per`: `image`, `second`, `minute`, `1K characters`, `run`, or the unit a
+/// provider's list names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UnitPrice {
+    pub usd: f64,
+    pub per: String,
+}
+
+impl UnitPrice {
+    /// `{"usd": 0.04, "per": "image"}`, as config.json and providers' lists give it.
+    pub fn from_value(v: &Value) -> Option<UnitPrice> {
+        let usd = v.get("usd").and_then(num).filter(|n| *n >= 0.0)?;
+        let per = v.get("per").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty())?;
+        Some(UnitPrice { usd, per: per.to_string() })
+    }
 }
 
 impl ModelInfo {
@@ -109,11 +133,12 @@ impl ModelInfo {
         ModelInfo { id: id.into(), ..ModelInfo::default() }
     }
 
-    /// Whether it is a chat model: it says nothing about making media, or makes text from text alone.
+    /// Whether it is a chat model: it says nothing about making media, or makes text from what it is told (and
+    /// perhaps from pictures or video too, as Gemini's models do).
     pub fn is_chat(&self) -> bool {
         match (&self.output, &self.input) {
             (None, _) => true,
-            (Some(o), input) => o == "text" && input.as_ref().is_none_or(|i| i.iter().all(|x| x == "text" || x == "image")),
+            (Some(o), input) => o == "text" && input.as_ref().is_none_or(|i| i.iter().any(|x| x == "text")),
         }
     }
 
@@ -139,6 +164,7 @@ impl ModelInfo {
         take!(created);
         take!(input);
         take!(output);
+        take!(price);
         if !self.sources.iter().any(|s| s == source) {
             self.sources.push(source.to_string());
         }
@@ -167,6 +193,7 @@ impl ModelInfo {
         fill!(created);
         fill!(input);
         fill!(output);
+        fill!(price);
         if *self != before && !self.sources.iter().any(|s| s == source) {
             self.sources.push(source.to_string());
         }
@@ -399,6 +426,14 @@ pub fn parse_models_dev(v: &Value) -> std::collections::BTreeMap<String, Vec<Mod
             info.tools = m.get("tool_call").and_then(Value::as_bool);
             let images = m.pointer("/modalities/input").and_then(Value::as_array).map(|a| a.iter().any(|x| x == "image"));
             info.vision = images.or_else(|| m.get("attachment").and_then(Value::as_bool));
+            // A model that makes no text makes media: what it takes in and makes, as Leeway names them.
+            let outs: Vec<&str> = m.pointer("/modalities/output").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            if !outs.is_empty() && !outs.contains(&"text") {
+                let name = |x: &str| if x == "audio" { "speech".to_string() } else { x.to_string() };
+                let ins: Vec<String> = m.pointer("/modalities/input").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|x| *x != "pdf").map(str::to_string).collect()).unwrap_or_default();
+                info.output = Some(name(outs[0]));
+                info.input = (!ins.is_empty()).then_some(ins);
+            }
             if let Some(c) = m.get("cost") {
                 let mut prices = json!({});
                 for (from, to) in [("input", "input"), ("output", "output"), ("cache_read", "cached_input"), ("cache_write", "cache_write")] {
@@ -636,6 +671,7 @@ pub fn model_from_config(id: &str, v: &Value) -> ModelInfo {
         _ => None,
     };
     m.output = str_of(v, "output").map(|s| s.to_ascii_lowercase());
+    m.price = v.get("price").and_then(UnitPrice::from_value);
     m
 }
 
@@ -763,6 +799,23 @@ fn assemble_from(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, source: &st
             out.push(ModelInfo::new(id));
         }
     }
+    // What Leeway knows its media models do, for those its list leaves out or says nothing about.
+    for k in &meta.known {
+        match out.iter_mut().find(|x| x.id == k.id) {
+            Some(x) => {
+                x.fill(k, "built-in");
+                // A chat model that also watches video takes video as well.
+                if let (Some(have), Some(more)) = (x.input.as_mut(), k.input.as_ref()) {
+                    for i in more {
+                        if !have.contains(i) {
+                            have.push(i.clone());
+                        }
+                    }
+                }
+            }
+            None => out.push(k.clone()),
+        }
+    }
     // Leeway's notes, then models.dev's catalog, fill only what the provider didn't say.
     for m in out.iter_mut() {
         let k = known(&m.id);
@@ -774,8 +827,7 @@ fn assemble_from(meta: &ProviderMeta, fetched: Option<&[ModelInfo]>, source: &st
         }
     }
     if let Some(e) = entry {
-        // Media models are listed apart from the chat models (see `leeway_providers::media`).
-        for m in e.models.iter().filter(|m| m.is_chat()) {
+        for m in &e.models {
             push(m.clone(), &mut out, "config");
         }
     }
@@ -980,6 +1032,11 @@ fn check_error(e: &crate::provider::ProviderError) -> String {
 /// A failed fetch keeps the cached list and says why in `error`.
 pub fn models(registry: &crate::plugin::Registry, config: &Config, provider: &str, fetch: Fetch) -> anyhow::Result<ModelList> {
     let factory = registry.provider_factory(provider).ok_or_else(|| anyhow::anyhow!("unknown provider {provider:?}"))?;
+    Ok(models_of(factory.as_ref(), config, provider, fetch))
+}
+
+/// [`models`] for a provider whose factory is at hand.
+pub fn models_of(factory: &dyn crate::provider::ProviderFactory, config: &Config, provider: &str, fetch: Fetch) -> ModelList {
     let meta = factory.meta(provider);
     let entry = provider_entry(config, provider);
     let can_list = meta.lists_models && entry.as_ref().and_then(|e| e.list_models) != Some(false);
@@ -1008,12 +1065,12 @@ pub fn models(registry: &crate::plugin::Registry, config: &Config, provider: &st
         Some(list) => assemble_from(&meta, Some(list), "models.dev", entry.as_ref()),
         None => assemble(&meta, fetched, entry.as_ref()),
     };
-    Ok(ModelList {
+    ModelList {
         provider: provider.to_string(),
         models,
         fetched_at: cached.filter(|_| can_list).map(|(_, at)| at),
         error,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -1027,6 +1084,35 @@ mod tests {
             featured: vec!["claude-haiku-4-5".into()],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn chat_and_media_models_share_one_list() {
+        let io = |id: &str, input: &[&str], output: &str| ModelInfo {
+            input: Some(input.iter().map(|s| s.to_string()).collect()),
+            output: Some(output.into()),
+            ..ModelInfo::new(id)
+        };
+        let meta = ProviderMeta {
+            name: "gemini".into(),
+            featured: vec!["gemini-2.5-flash".into()],
+            known: vec![io("gemini-2.5-flash", &["video", "text"], "text"), io("veo-3", &["text"], "video")],
+            ..Default::default()
+        };
+        let config = Config::layered(&[json!({"providers": {"gemini": {"models": {
+            "my-voice": {"input": "text", "output": "speech", "price": {"usd": 0.03, "per": "1K characters"}}}}}})])
+        .unwrap();
+        let entry = provider_entry(&config, "gemini");
+        let list = assemble(&meta, Some(&[ModelInfo::new("gemini-2.5-flash")]), entry.as_ref());
+        let flash = list.iter().find(|m| m.id == "gemini-2.5-flash").unwrap();
+        // A chat model that watches video is still a chat model.
+        assert!(flash.is_chat() && flash.input.as_ref().unwrap().contains(&"video".to_string()));
+        assert!(!list.iter().find(|m| m.id == "veo-3").unwrap().is_chat());
+        let voice = list.iter().find(|m| m.id == "my-voice").unwrap();
+        assert!(!voice.is_chat());
+        assert_eq!(voice.price, Some(UnitPrice { usd: 0.03, per: "1K characters".into() }));
+        // A model that only hears speech isn't one to chat with.
+        assert!(!io("whisper", &["audio"], "text").is_chat());
     }
 
     #[test]

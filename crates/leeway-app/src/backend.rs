@@ -197,6 +197,11 @@ pub struct OwnModel {
     /// US dollars per million tokens.
     pub input: Option<f64>,
     pub output: Option<f64>,
+    /// What a model that makes media takes in and makes; None for a chat model.
+    pub takes: Option<Vec<String>>,
+    pub makes: Option<String>,
+    /// A media model's price in its own unit.
+    pub price: Option<catalog::UnitPrice>,
 }
 
 #[derive(Serialize)]
@@ -1015,7 +1020,12 @@ impl Backend {
                 let listed = !hidden && (added || set_up_here(&probe, &keys, &name, signed_in));
                 let discover = meta.lists_models && entry.and_then(|e| e.list_models) != Some(false);
                 ProviderInfo {
-                    model_count: if listed && discover { catalog::read_cache(&name).map(|(l, _)| l.len()) } else { None },
+                    // The chat models, or a media service's models.
+                    model_count: if listed && discover {
+                        catalog::read_cache(&name).map(|(l, _)| l.iter().filter(|m| meta.media_only || m.is_chat()).count())
+                    } else {
+                        None
+                    },
                     kind: if meta.kind.is_empty() { name.clone() } else { meta.kind.clone() },
                     added,
                     listed,
@@ -1035,6 +1045,9 @@ impl Backend {
                                     context_window: m.context_window,
                                     input: m.pricing.as_ref().map(|p| per_m(p.input)),
                                     output: m.pricing.as_ref().map(|p| per_m(p.output)),
+                                    takes: m.input.clone(),
+                                    makes: m.output.clone(),
+                                    price: m.price.clone(),
                                 })
                                 .collect()
                         })
@@ -3309,17 +3322,12 @@ impl Backend {
         // Prices and sizes the provider's own list leaves out come from models.dev's catalog; offline, the cached copy.
         let _ = leeway_providers::models::refresh_models_dev(refresh);
         let list = catalog::models(&probe, &cfg, provider, if refresh { Fetch::Always } else { Fetch::IfStale }).map_err(err)?;
-        // Its media models, each with what it takes in and makes.
-        let media: Vec<Value> = leeway_providers::media::models(&cfg, provider, true)
-            .into_iter()
-            .map(|m| json!({"id": m.id, "name": m.name, "input": m.input.unwrap_or_default(), "output": m.output}))
-            .collect();
+        // Chat and media models alike, each saying what it takes in and makes where it makes media.
         Ok(json!({
             "provider": list.provider,
             "fetched_at": list.fetched_at,
             "error": list.error,
-            "models": list.models.iter().filter(|m| m.is_chat()).map(catalog::to_display).collect::<Vec<_>>(),
-            "media": media,
+            "models": list.models.iter().map(catalog::to_display).collect::<Vec<_>>(),
         }))
     }
 

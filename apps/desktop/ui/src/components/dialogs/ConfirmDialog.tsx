@@ -20,7 +20,7 @@ export function ConfirmDialog() {
               <Button>Cancel</Button>
             </AlertDialog.Cancel>
             <AlertDialog.Action asChild>
-              <Button variant="danger" onClick={() => answerConfirm(true)}>
+              <Button variant={c?.plain ? "primary" : "danger"} onClick={() => answerConfirm(true)}>
                 {c?.ok}
               </Button>
             </AlertDialog.Action>

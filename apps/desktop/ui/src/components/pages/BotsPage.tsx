@@ -1,10 +1,9 @@
-import { Ellipsis, Laptop, Plus, Server, Settings, Trash2 } from "lucide-react";
+import { Ellipsis, Laptop, Plus, Server, Settings, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuSep, MenuTrigger } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/misc";
-import { Select } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tip";
 import { ago, folderLabel, plural } from "@/lib/format";
 import { invoke } from "@/lib/transport";
@@ -26,7 +25,7 @@ function useWorkbenchTitles() {
 }
 
 // Every bot, as cards: what it's for, where it runs and its workbench. A card opens the bot's chat; its ⋯ menu opens
-// its settings. With more than one bot, the header picks the primary one: the bot the shortcut talks to.
+// its settings, makes it the primary bot (the bot the shortcut talks to) or removes it.
 export function BotsPage() {
   const bots = useApp((s) => s.bots);
   const titles = useWorkbenchTitles();
@@ -39,18 +38,6 @@ export function BotsPage() {
   return (
     <PageWrap>
       <PageHead title="Bots" sub={<p className="m-0 text-[12.5px] text-text-3">{plural(bots.length, "bot", "bots")}</p>}>
-        {bots.length > 1 && (
-          <label className="flex items-center gap-2 text-text-2">
-            Primary bot
-            <Select
-              label="Primary bot"
-              value={bots.find((b) => b.primary)?.id ?? bots[0].id}
-              onChange={(id) => void setPrimaryBot(id)}
-              options={bots.map((b) => ({ value: b.id, label: b.name }))}
-              className="w-[180px]"
-            />
-          </label>
-        )}
         <Button variant="primary" onClick={openBotDialog}>
           <Plus />
           New bot
@@ -94,8 +81,14 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
     >
       <div className="flex min-w-0 items-center gap-3">
         <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
-        <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{b.name}</span>
-        {b.primary && <Tag>primary</Tag>}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="truncate text-[14.5px] font-semibold">{b.name}</span>
+          {b.primary && (
+            <Tip label="Primary bot">
+              <Star role="img" aria-label="Primary bot" className="size-[13px] shrink-0 fill-current text-text-2" />
+            </Tip>
+          )}
+        </span>
         {b.offline && <Tag>offline</Tag>}
         {b.paused && <Tag>paused</Tag>}
         <BotMenu b={b} />
@@ -135,6 +128,12 @@ function BotMenu({ b }: { b: Bot }) {
             <Settings />
             Settings
           </MenuItem>
+          {!b.primary && (
+            <MenuItem onSelect={() => void setPrimaryBot(b.id)}>
+              <Star />
+              Make primary
+            </MenuItem>
+          )}
           <MenuSep />
           <MenuItem onSelect={() => void removeBot(b)}>
             <Trash2 />

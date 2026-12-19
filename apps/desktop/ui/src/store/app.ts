@@ -128,6 +128,8 @@ interface Confirm {
   title: string;
   text: string;
   ok: string;
+  // The OK button is red unless the step is a plain one, like switching the primary bot.
+  plain?: boolean;
   resolve: (yes: boolean) => void;
 }
 
@@ -309,8 +311,8 @@ export async function call<T = unknown>(cmd: string, args?: Record<string, unkno
 }
 
 // A yes or no in a small dialog (the desktop app's webview has no window.confirm on every system).
-export function ask(title: string, text: string, ok: string): Promise<boolean> {
-  return new Promise((resolve) => set({ confirm: { title, text, ok, resolve } }));
+export function ask(title: string, text: string, ok: string, plain = false): Promise<boolean> {
+  return new Promise((resolve) => set({ confirm: { title, text, ok, plain, resolve } }));
 }
 
 export function answerConfirm(yes: boolean) {
@@ -1224,7 +1226,13 @@ export async function openBot(id: string) {
 }
 
 // Make bot `id` the primary one: the bot the shortcut and the menu bar talk to. The others stop being it.
+// Asks first when another bot is primary now, naming both.
 export async function setPrimaryBot(id: string) {
+  const bots = get().bots;
+  const next = bots.find((b) => b.id === id);
+  const now = bots.find((b) => b.primary);
+  if (!next || next.primary) return;
+  if (now && !(await ask(`Make ${next.name} the primary bot?`, `${now.name} is the primary bot now. ${next.name} takes its place.`, "Make primary", true))) return;
   try {
     await call("update_bot", { id, primary: true });
   } finally {

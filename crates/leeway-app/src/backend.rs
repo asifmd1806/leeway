@@ -888,7 +888,7 @@ impl Backend {
             media: Default::default(),
             scheduler: std::sync::OnceLock::new(),
             hosts: crate::remote::Hosts::new(sink.clone()),
-            on_host: Arc::new(crate::onhost::OnHost::default()),
+            on_host: Arc::new(crate::onhost::OnHost::kept(home().join("host-sessions"))),
             voice: Mutex::new(None),
             sink,
         };
@@ -2818,9 +2818,9 @@ impl Backend {
     /// Resume a session by id (a unique prefix is enough).
     pub fn resume_session(&self, id: &str) -> Res<Opened> {
         if let Some(key) = self.find_on_host(id) {
-            return self.resume_on_host(&key, id.trim());
+            return self.resume_on_host(&key, id.trim()).map_err(|e| on_host::not_reached(&key, e));
         }
-        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let session = self.find_here(id)?;
         if let Some(schedule) = session.load_meta().ok().and_then(|m| m.schedule) {
             let file = Schedules::load(&sched::default_path()).unwrap_or_default();
             let sid = session.load_meta().map(|m| m.session_id).unwrap_or_default();
@@ -2896,9 +2896,14 @@ impl Backend {
     /// change which conversation the window shows.
     pub fn read_session(&self, id: &str) -> Res<SessionView> {
         if let Some(key) = self.find_on_host(id) {
-            return on_host::typed(self.host_call(&key, "read_session", json!({"id": id})));
+            let v = self.host_call(&key, "read_session", json!({"id": id})).map_err(|e| on_host::not_reached(&key, e))?;
+            // The task's chat is the host's too: its task list and its other tasks are read there.
+            if let Some(parent) = v["thread_of"]["id"].as_str() {
+                self.on_host.note_session(parent, &key);
+            }
+            return on_host::typed(Ok(v));
         }
-        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let session = self.find_here(id)?;
         let meta = session.load_meta().map_err(err)?;
         let items = session.items().map_err(err)?;
         let (mut history, _) = crate::history::entries(&items);

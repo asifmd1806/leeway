@@ -87,6 +87,18 @@ impl Backend {
         found
     }
 
+    /// The session `id` on this computer, to open it; when there is none, an answer that says it is nowhere the app
+    /// can reach (the CLI's "no session starts with" is about ids typed in part).
+    pub(super) fn find_here(&self, id: &str) -> Res<Session> {
+        Session::find(&Session::root(), id.trim()).map_err(|e| {
+            if e.to_string().starts_with("no session starts with") {
+                "This conversation isn't on this computer or on a connected one. It may have been deleted.".to_string()
+            } else {
+                err(e)
+            }
+        })
+    }
+
     /// A host's answer to `session_threads`: the session's threads and the one that started it are the host's too.
     pub(super) fn note_threads(&self, key: &str, v: &Value) {
         let ids = v["threads"].as_array().into_iter().flatten().map(|t| &t["id"]).chain([&v["parent"]["id"]]);
@@ -753,6 +765,16 @@ pub(crate) fn use_settings(backend: &Backend, args: &Value) -> Res<Value> {
 }
 
 /// A host's answer as the type this backend's own command returns.
+/// Opening a session on host `key` failed: when it was for want of the host, say plainly that this is where the
+/// session is and that the host isn't connected.
+pub(super) fn not_reached(key: &str, e: String) -> String {
+    if e == format!("{key} isn't connected.") {
+        format!("This conversation is on {key}, which isn't connected. Connect to {key} to open it.")
+    } else {
+        e
+    }
+}
+
 pub(super) fn typed<T: serde::de::DeserializeOwned>(r: Res<Value>) -> Res<T> {
     serde_json::from_value(r?).map_err(err)
 }

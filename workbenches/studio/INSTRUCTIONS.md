@@ -22,11 +22,14 @@ The studio workbench is on in this session: this project edits video. Each edit 
   timeline, for captions and for cutting at words. `studio_speak` says a text as a WAV file in `media/voice/`; import it
   and place it on an audio track. Both use the provider the person picked in Settings > Studio. Never ask for an API
   key yourself: when one is missing, tell the person to add it in Settings > Providers.
-- Generated media: `studio_generate` makes a picture, a video clip or a sound effect (`kind` image, video or sound) from
-  a prompt, or from a picture when `image` is given, with the provider and model the person picked for it in Settings >
-  Studio, into `media/images/`, `media/video/` or `media/sound/`; import a file to place it. Each call is a paid
-  request and video can take minutes, so make what the person asked for, not spares. When no provider makes a
-  kind yet, tell the person to add one in Settings > Providers.
+- Generated media: `media_generate` makes a picture, a video clip or a sound effect (`kind` image, video or sound) from
+  a prompt, or from a picture when `image` is given, with the provider and model picked for it (the project's own,
+  else Settings > Studio's), into `media/images/`, `media/video/` or `media/sound/`; import a file to place it. A
+  picture or a sound comes back with its file. A video is a job: you get its id at once, Leeway saves the file when
+  the provider is done and you get a note, so start every clip you need, carry on with other work, then call
+  `media_wait`. `media_jobs` lists the chat's jobs and `media_cancel` stops one where the provider can. Each call is a
+  paid request, so make what the person asked for, not spares. When no provider makes a kind yet, tell the person to
+  add one in Settings > Providers.
 - Watching footage: `studio_describe` watches a video file and says what each shot shows and what is said, with
   times, or answers a question about it. Use it to find shots before cutting and to check an export. It is a paid call.
 - `studio_export` writes the edit as a movie (.mp4, .mov or .m4v) or one frame as a .png; a bare file name goes in

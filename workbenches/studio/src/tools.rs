@@ -24,6 +24,9 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(Transcribe),
         Arc::new(Speak),
         Arc::new(Generate),
+        Arc::new(Jobs),
+        Arc::new(Wait),
+        Arc::new(Cancel),
         Arc::new(Describe),
     ]
 }
@@ -547,13 +550,13 @@ impl Tool for Speak {
 
 pub struct Generate;
 
-/// The kinds of media studio_generate makes.
+/// The kinds of media media_generate makes.
 const MADE: [leeway_studio::media::Kind; 5] = {
     use leeway_studio::media::Kind::*;
     [TextToImage, ImageToImage, TextToVideo, ImageToVideo, TextToSound]
 };
 
-/// What studio_generate's `kind` names, with whether a picture is given: `image`, `video` or `sound`, or a kind's own
+/// What media_generate's `kind` names, with whether a picture is given: `image`, `video` or `sound`, or a kind's own
 /// id (`text_to_image`...).
 fn made_kind(kind: &str, with_image: bool) -> Option<leeway_studio::media::Kind> {
     use leeway_studio::media::Kind;
@@ -565,15 +568,26 @@ fn made_kind(kind: &str, with_image: bool) -> Option<leeway_studio::media::Kind>
     }
 }
 
+/// How long media_generate waits for a picture or a sound before answering with its job instead.
+const QUICK_S: f64 = 60.0;
+
+fn job_lines(jobs: &[crate::jobs::Job]) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+    jobs.iter().map(|j| j.line(now)).collect::<Vec<_>>().join("\n")
+}
+
 impl Tool for Generate {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
-            name: "studio_generate".into(),
-            description: "Make a picture, a video clip or a sound effect with the provider and model the person picked for it \
-                          in Settings > Studio, into the project's media/images, media/video or media/sound folder, and answer \
-                          the files' paths. Give image to start a picture or a clip from a picture. Nothing is placed: import a \
-                          file and place it with studio_draft_apply. Each call is a paid request to the provider, and video can \
-                          take minutes. Leave the model out to use the person's pick."
+            name: "media_generate".into(),
+            description: "Make a picture, a video clip or a sound effect with the provider and model picked for it (the \
+                          project's own, else Settings > Studio's), into the project's media/images, media/video or \
+                          media/sound folder. A picture or a sound comes back within about a minute with its file's path. \
+                          A video is a job the provider works on for minutes: this answers its job id at once, and Leeway \
+                          follows it in the background, saves the file and leaves you a note when it is done, so carry on \
+                          with other work and call media_wait when you need the files. Give image to start from a \
+                          picture. Each call is a paid request to the provider: make what was asked for, without spares. \
+                          Nothing is placed: import a file and place it with studio_draft_apply."
                 .into(),
             parameters: json!({"type": "object", "properties": {
                 "kind": {"type": "string", "enum": ["image", "video", "sound"]},
@@ -590,17 +604,17 @@ impl Tool for Generate {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        use leeway_studio::media::{generate, Ask};
-        let kind = made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some()).ok_or("studio_generate: kind is one of image, video or sound")?;
+        use leeway_studio::media::Ask;
+        let kind = made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some()).ok_or("media_generate: kind is one of image, video or sound")?;
         let prompt = str_arg(args, "prompt").unwrap_or("").to_string();
-        let mut u = crate::media::use_for(ctx.config, kind).map_err(|e| format!("studio_generate: {e}"))?;
+        let (provider, mut u) = crate::media::use_named(ctx.config, kind).map_err(|e| format!("media_generate: {e}"))?;
         if let Some(m) = str_arg(args, "model") {
             u.model = m.to_string();
         }
         let image = str_arg(args, "image").map(|p| full(p, ctx));
         if let Some(p) = &image {
             if !p.is_file() {
-                return Err(format!("studio_generate: there is no file {}", p.display()));
+                return Err(format!("media_generate: there is no file {}", p.display()));
             }
         }
         let ask = Ask {
@@ -611,29 +625,111 @@ impl Tool for Generate {
             image_field: str_arg(args, "image_field").map(str::to_owned),
             options: args.get("options").and_then(Value::as_object).cloned().unwrap_or_default(),
         };
-        let made = generate(&u, kind, &ask, &ctx.cancel).map_err(|e| format!("studio_generate: {e}"))?;
-        let dir = ctx.workdir.join("media").join(kind.folder());
-        std::fs::create_dir_all(&dir).map_err(|e| format!("studio_generate: {e}"))?;
         let stem = slug(str_arg(args, "name").unwrap_or(&prompt));
         let stem = if stem == "voice" { kind.folder().trim_end_matches('s').to_string() } else { stem };
-        let mut wrote = vec![];
-        for file in made {
-            let mut path = dir.join(format!("{stem}.{}", file.ext));
-            let mut n = 2;
-            while path.exists() {
-                path = dir.join(format!("{stem}-{n}.{}", file.ext));
-                n += 1;
-            }
-            std::fs::write(&path, &file.bytes).map_err(|e| format!("studio_generate: writing {}: {e}", path.display()))?;
-            wrote.push(path.display().to_string());
+        let place = crate::jobs::Place::new(ctx.session_dir, ctx.workdir, ctx.config);
+        let mut job = crate::jobs::start(&place, ctx.config, kind, &provider, &u, &ask, &stem).map_err(|e| format!("media_generate: {e}"))?;
+        // A picture or a sound that the provider still works on is waited for a little.
+        if job.running() && !matches!(kind, leeway_studio::media::Kind::TextToVideo | leeway_studio::media::Kind::ImageToVideo) {
+            job = crate::jobs::wait(ctx.session_dir, std::slice::from_ref(&job.id), QUICK_S, &ctx.cancel).into_iter().next().unwrap_or(job);
         }
-        Ok(format!(
-            "{} ({}) made {}:\n{}\nImport with the full path to place it.",
-            u.endpoint.name,
-            u.model,
-            if wrote.len() == 1 { "1 file".to_string() } else { format!("{} files", wrote.len()) },
-            wrote.join("\n")
-        ))
+        Ok(match job.status.as_str() {
+            crate::jobs::DONE => format!(
+                "{} ({}) made {}:\n{}\nImport with the full path to place it.",
+                u.endpoint.name,
+                u.model,
+                if job.files.len() == 1 { "1 file".to_string() } else { format!("{} files", job.files.len()) },
+                job.files.join("\n")
+            ),
+            crate::jobs::RUNNING => format!(
+                "Started media job {} with {} ({}). Leeway follows it and saves the file to media/{}/ when it is done; carry on, \
+                 and call media_wait with this id when you need it.",
+                job.id,
+                u.endpoint.name,
+                u.model,
+                kind.folder()
+            ),
+            _ => return Err(format!("media_generate: {}", job.error)),
+        })
+    }
+}
+
+pub struct Jobs;
+
+impl Tool for Jobs {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "media_jobs".into(),
+            description: "List this chat's media jobs, newest last: each one's id, what it makes, its prompt and model, and \
+                          whether it is running, done (with its files), failed (with why) or stopped."
+                .into(),
+            parameters: json!({"type": "object", "properties": {}}),
+        }
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+
+    fn call(&self, _args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        crate::jobs::resume(&crate::jobs::Place::new(ctx.session_dir, ctx.workdir, ctx.config), ctx.config);
+        let jobs = crate::jobs::load(ctx.session_dir);
+        Ok(if jobs.is_empty() { "No media jobs yet.".into() } else { job_lines(&jobs) })
+    }
+}
+
+pub struct Wait;
+
+impl Tool for Wait {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "media_wait".into(),
+            description: "Wait for media jobs to finish, then answer each one's files or why it failed. Leave ids out to wait \
+                          for every running job. Waits at most seconds (300 when left out, 1800 at most); a job still running \
+                          then keeps running, and the person's Stop ends the wait."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "ids": {"type": "array", "items": {"type": "string"}, "description": "The jobs' ids, from media_generate or media_jobs."},
+                "seconds": {"type": "number", "description": "The longest to wait."}
+            }}),
+        }
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        crate::jobs::resume(&crate::jobs::Place::new(ctx.session_dir, ctx.workdir, ctx.config), ctx.config);
+        let ids: Vec<String> = args.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+        let seconds = num_arg(args, "seconds").unwrap_or(300.0).clamp(0.0, 1800.0);
+        let jobs = crate::jobs::wait(ctx.session_dir, &ids, seconds, &ctx.cancel);
+        if jobs.is_empty() {
+            return Ok(if ids.is_empty() { "No media jobs are running.".into() } else { format!("There is no media job {}.", ids.join(", ")) });
+        }
+        let still = jobs.iter().filter(|j| j.running()).count();
+        let lines = job_lines(&jobs);
+        Ok(if still > 0 { format!("{lines}\n{still} still running; they keep going.") } else { lines })
+    }
+}
+
+pub struct Cancel;
+
+impl Tool for Cancel {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "media_cancel".into(),
+            description: "Stop a running media job, where its provider can stop one (fal, Replicate and Runway can; OpenAI \
+                          and Gemini can't, and their jobs finish and are charged)."
+                .into(),
+            parameters: json!({"type": "object", "properties": {"id": {"type": "string", "description": "The job's id."}}, "required": ["id"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        let id = str_arg(args, "id").ok_or("media_cancel: give the job's id")?;
+        let job = crate::jobs::stop(ctx.session_dir, ctx.config, id).map_err(|e| format!("media_cancel: {e}"))?;
+        Ok(job_lines(&[job]))
     }
 }
 
@@ -760,7 +856,7 @@ mod tests {
         leeway_providers::http::set_api_key("DEEPGRAM_API_KEY", None);
         let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
         assert!(heard.contains("There's no Deepgram API key yet. Add one in Settings > Providers"), "{heard}");
-        assert!(call("studio_generate", json!({"kind": "speech_to_text", "prompt": "x"}), &ctx).unwrap_err().contains("kind is one of"));
+        assert!(call("media_generate", json!({"kind": "speech_to_text", "prompt": "x"}), &ctx).unwrap_err().contains("kind is one of"));
         assert!(call("studio_describe", json!({"path": "exports/promo.mp4"}), &ctx).unwrap_err().contains("video to text"));
         assert_eq!(made_kind("image", true), Some(leeway_studio::media::Kind::ImageToImage));
         assert_eq!(made_kind("text_to_video", false), Some(leeway_studio::media::Kind::TextToVideo));
@@ -784,9 +880,14 @@ mod tests {
         crate::media::pick(&mine, "image", "mine", "my-image-model", "").unwrap();
         leeway_providers::http::set_api_key("MINE_API_KEY", Some("k".into()));
         let ctx = ToolContext { config: &mine, ..ctx };
-        let made = call("studio_generate", json!({"kind": "image", "prompt": "A red kite over hills"}), &ctx).unwrap();
+        let made = call("media_generate", json!({"kind": "image", "prompt": "A red kite over hills"}), &ctx).unwrap();
         assert!(made.starts_with("Mine (my-image-model) made 1 file"), "{made}");
         assert_eq!(std::fs::read(w.path().join("media/images/a-red-kite-over-hills.png")).unwrap(), b"PNG");
+        // It is kept as one of the chat's media jobs, done.
+        let listed = call("media_jobs", json!({}), &ctx).unwrap();
+        assert!(listed.contains("text to image \"A red kite over hills\" with mine (my-image-model): done"), "{listed}");
+        assert!(call("media_wait", json!({}), &ctx).unwrap().contains("No media jobs are running"));
+        assert!(call("media_cancel", json!({"id": "nope"}), &ctx).unwrap_err().contains("there is no media job nope"));
         assert_eq!(slug("Welcome back, everyone! Today's plan"), "welcome-back-everyone-today-s-plan");
     }
 }

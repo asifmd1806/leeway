@@ -3,13 +3,18 @@
 //! timeline, undoes, looks at frames and exports movies and stills, drawing on the GPU or the CPU as the person picks
 //! in Settings > Studio.
 
+pub mod jobs;
 pub mod media;
 pub mod panel;
 pub mod tools;
 pub mod voices;
 
+use leeway_core::config::Config;
+use leeway_core::hooks::{Hook, SessionEvent};
+use leeway_core::plugin::Registry;
 use leeway_core::tool::Tool;
 use leeway_workbench::{About, Choice, Panel, ViewKind, Workbench};
+use std::path::Path;
 use std::sync::Arc;
 
 pub const NAME: &str = "studio";
@@ -49,6 +54,15 @@ impl Workbench for Studio {
         tools::all()
     }
 
+    fn register(&self, registry: &mut Registry, config: &Config, dir: &Path) -> anyhow::Result<()> {
+        for t in self.tools() {
+            registry.add_tool(t);
+        }
+        leeway_workbench::add_files(registry, NAME, dir);
+        registry.add_hook(Arc::new(FollowJobs { config: config.clone() }));
+        Ok(())
+    }
+
     fn files(&self) -> Vec<(&'static str, &'static str)> {
         vec![
             ("INSTRUCTIONS.md", include_str!("../INSTRUCTIONS.md")),
@@ -64,6 +78,39 @@ impl Workbench for Studio {
 
     fn choices(&self) -> Vec<Choice> {
         vec![render_choice()]
+    }
+}
+
+/// Follows a chat's media jobs again when it starts or the person writes, so a job that was being made when Leeway
+/// stopped is saved once it is done (see [`jobs`]).
+struct FollowJobs {
+    config: Config,
+}
+
+impl FollowJobs {
+    fn resume(&self, ev: &SessionEvent<'_>) {
+        let dir = leeway_core::session::Session::root().join(ev.session);
+        if dir.join(".state").join("jobs.json").is_file() {
+            jobs::resume(&jobs::Place::new(&dir, ev.cwd, &self.config), &self.config);
+        }
+    }
+}
+
+impl Hook for FollowJobs {
+    fn name(&self) -> String {
+        "studio media jobs".into()
+    }
+
+    fn handles(&self, event: &str) -> bool {
+        matches!(event, "on_session_start" | "on_user_prompt")
+    }
+
+    fn on_session_start(&self, ev: &SessionEvent<'_>) {
+        self.resume(ev);
+    }
+
+    fn on_user_prompt(&self, ev: &SessionEvent<'_>, _prompt: &str) {
+        self.resume(ev);
     }
 }
 

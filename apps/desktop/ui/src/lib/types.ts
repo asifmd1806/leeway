@@ -121,35 +121,21 @@ export interface BrowserSettings {
   sites: { mode: "allow_all" | "block_all"; blocked: string[]; allowed: string[]; local_network: boolean };
   profiles: "project" | "shared";
   javascript?: boolean;
-  // Which Chrome runs: the one on this computer, or a download; absent until the person picks.
-  chrome?: ChromeChoice | null;
 }
 
-export type ChromeChoice = "system" | "download";
-
-// The Chrome installed on this computer: `problem` says why the browser can't use it.
-export interface SystemChrome {
+// The browser installed on this computer that the browser runs: `problem` says why it can't be used.
+export interface FoundBrowser {
+  name: string; // Chrome, Chromium, Edge, Brave or Firefox
   path: string;
   version?: string | null;
   problem?: string | null;
 }
 
-// Which Chrome the browser runs and where each stands, as the backend reports it.
+// Whether the browser is on, and the browser it runs here, as the backend reports it.
 export interface BrowserInfo {
   enabled?: boolean; // false: the browser is turned off (Settings > Browser)
-  choice?: ChromeChoice | null;
-  install: BrowserInstall;
-  system?: SystemChrome | null;
-  override?: boolean;
+  found?: FoundBrowser | null; // null: no browser is installed
 }
-
-// Where the downloaded Chrome stands: downloaded, coming, or not there.
-export type BrowserInstall =
-  | { state: "missing" }
-  | { state: "downloading"; version: string; done: number; total: number }
-  | { state: "ready"; version: string }
-  | { state: "failed"; message: string; version?: string | null }
-  | { state: "unsupported" };
 
 // A browser tab in the side panel, as the backend keeps it. `session` is its chat, or `draft:WORKER` for a new chat.
 export interface BrowserTab {
@@ -197,8 +183,7 @@ export type BrowserEvent =
   | { kind: "browser_tab"; tab: BrowserTab; opened?: boolean }
   | { kind: "browser_closed"; tab: string; session: string }
   | { kind: "browser_frame"; tab: string; data: string; width: number; height: number }
-  | { kind: "browser_download"; download: BrowserDownload }
-  | ({ kind: "browser_install" } & BrowserInstall);
+  | { kind: "browser_download"; download: BrowserDownload };
 
 export interface Settings {
   provider?: string | null;

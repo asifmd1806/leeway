@@ -127,11 +127,13 @@ impl Pool {
         let sink = self.sink.clone();
         Arc::new(move |config: &Config, cwd: &Path| {
             let mut r = base(config, cwd, Use::Session)?;
-            // The browser works in project chats: each project has its own sign-ins (see leeway-browser).
+            // The browser works in project chats: each project has its own sign-ins (see leeway-browser). Its skill
+            // says how to work in pages, and what to do when the computer has no browser.
             if config.project.is_some() {
                 for t in leeway_browser::tools::tools() {
                     r.add_tool(t);
                 }
+                r.add_skill_source(Arc::new(leeway_browser::skill::BrowserSkill));
             }
             // A bot's chat suggests routines, which the window shows as cards, and removes them (see crate::routines).
             let sink = sink.clone();

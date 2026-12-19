@@ -41,7 +41,7 @@ registry. The traits themselves, with code, are in [Extending](extending.md).
 | `leeway-workbench-dev`, `leeway-workbench-research`, `leeway-workbench-security` | `workbenches/dev`, `workbenches/research`, `workbenches/security` | The Dev, Research and Security workbenches. |
 | `leeway-sandbox` | `crates/leeway-sandbox` | The sandbox for the commands the agent runs: Seatbelt on macOS, bubblewrap on Linux. See [Security](security.md#the-sandbox). |
 | `leeway-secrets` | `crates/leeway-secrets` | Where API keys and sign-ins are kept: files encrypted with a key held in the system keychain, a passphrase or a key file. |
-| `leeway-browser` | `crates/leeway-browser` | Leeway's Chrome, driven over the Chrome DevTools Protocol, with the site list and the agent's browser tools. See [Browser](browser.md). |
+| `leeway-browser` | `crates/leeway-browser` | The browser installed on the computer (Chrome, Chromium, Edge and Brave over the Chrome DevTools Protocol, Firefox over WebDriver BiDi), with the site list, the agent's browser tools and the browser skill. See [Browser](browser.md). |
 | `leeway-log` | `crates/leeway-log` | The app log: one JSON line per event in `~/.leeway/logs`, with secrets taken out. |
 | `leeway-studio`, `leeway-workbench-studio` | `crates/leeway-studio`, `workbenches/studio` | Studio's video engine over Cutlass's code in `vendor/cutlass`, and the Studio workbench. Built into `leeway-app` with its `studio` feature, which the desktop app and `leeway-cli` turn on. |
 | `leeway-app` | `crates/leeway-app` | The backend behind the desktop and web windows (sessions on threads, settings, keys, sign-in) and the local web server. |
@@ -61,7 +61,7 @@ crates/leeway-market      plugin marketplaces and installed plugins
 crates/leeway-host        where things run: this computer or another one over SSH
 crates/leeway-sandbox     the sandbox for the agent's commands (Seatbelt on macOS, bubblewrap on Linux)
 crates/leeway-secrets     where API keys and sign-ins are kept, encrypted
-crates/leeway-browser     Leeway's Chrome, the site list and the agent's browser tools
+crates/leeway-browser     The installed browser, the site list, the agent's browser tools and skill
 crates/leeway-log         the app log in ~/.leeway/logs, with secrets taken out
 crates/leeway-workbench   the workbench interface: the trait each workbench implements, its views, installing
 crates/leeway-workbench-shared  views workbenches share, such as the Files view's backend

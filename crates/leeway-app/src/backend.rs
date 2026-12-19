@@ -228,7 +228,7 @@ pub struct AppInfo {
     pub mcp: Vec<McpServerInfo>,
     /// Whether the sandbox can start here, and the presets' folder lists.
     pub sandbox: SandboxInfo,
-    /// The browser's Chrome: its download (`install`: state, version, progress).
+    /// The browser: whether it's on, and the browser installed here (`found`).
     pub browser: Value,
 }
 
@@ -1129,11 +1129,7 @@ impl Backend {
         // So does the browser's, where the browser reads it before every request a page makes.
         if let Some(b) = s.browser.take() {
             let mut c = read_home_config()?;
-            let mut new = leeway_browser::sites::Settings::from_json(&b);
-            let before = leeway_browser::sites::Settings::from_json(c.get("browser").unwrap_or(&Value::Null)).chrome;
-            // A window that never heard the person's pick sends none: the pick stays.
-            new.chrome = new.chrome.or(before);
-            let v = new.to_json();
+            let v = leeway_browser::sites::Settings::from_json(&b).to_json();
             if c.get("browser") != Some(&v) {
                 c.insert("browser".into(), v);
                 write_home_config(&c)?;
@@ -5216,7 +5212,6 @@ impl Backend {
                 let a: BrowserAdopt = arg(&args)?;
                 out(crate::browsers::adopt(&a.key, &a.session)?)
             }
-            "browser_download" => out(crate::browsers::download_now()),
             "browser_control" => {
                 let a: BrowserControl = arg(&args)?;
                 out(crate::browsers::control(&a.tab, a.take)?)
@@ -5285,12 +5280,6 @@ impl ScheduleRow {
 
 impl Backend {
     /// Start running scheduled sessions in this program (once). `kind` is `app` or `serve`.
-    /// Let the browser ask which Chrome to use, and keep a downloaded Chrome up to date (the app and `leeway serve` call
-    /// this once at start; see [`crate::browsers`]).
-    pub fn start_browser(&self) {
-        crate::browsers::start(&self.sink);
-    }
-
     pub fn start_scheduler(&self, kind: &str) {
         self.scheduler_as(kind).start();
         // This program is the app: it carries work between bots on different computers.

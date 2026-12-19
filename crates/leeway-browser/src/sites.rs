@@ -1,17 +1,18 @@
-//! Settings > Browser, and the site list Chrome is held to.
+//! Settings > Browser, and the site list the browser is held to.
 //!
 //! The person picks one of two ways: every site opens except the ones they block, or no site opens except the ones
 //! they allow. Whichever they pick, some things hold:
 //!
 //! - localhost (and the ports Leeway forwards from a remote computer, which arrive as localhost) always loads;
-//! - Chrome's own pages (`chrome://`, `devtools://`, extensions) never load, nor files outside the chat's folders;
+//! - the browser's own pages (`chrome://`, `about:` settings pages, `devtools://`, extensions) never load, nor files
+//!   outside the chat's folders;
 //! - the cloud metadata address (169.254.169.254) never loads, as it hands out a cloud computer's keys;
 //! - addresses on the local network (10.x, 192.168.x and the like, checked on the address a name resolves to) load
 //!   only with the Allow local network switch on, or, when no site opens but the allowed ones, for an address the
 //!   person allowed by name.
 //!
-//! Chrome asks Leeway about every request it makes (CDP's `Fetch` domain), so the list covers pages, frames,
-//! scripts and images alike, whatever opened them.
+//! The browser asks Leeway about every request it makes (CDP's `Fetch` domain, or WebDriver BiDi's network
+//! intercepts in Firefox), so the list covers pages, frames, scripts and images alike, whatever opened them.
 
 use serde_json::{json, Value};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
@@ -35,36 +36,10 @@ pub enum Profiles {
     Shared,
 }
 
-/// Which Chrome the browser runs, as the person picked it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChromeChoice {
-    /// The Chrome (or Chromium) installed on this computer, with a profile folder of Leeway's own.
-    System,
-    /// Chrome for Testing, downloaded into `~/.leeway/browsers/chrome` and kept up to date.
-    Download,
-}
-
-impl ChromeChoice {
-    pub fn parse(s: &str) -> Option<ChromeChoice> {
-        match s {
-            "system" => Some(ChromeChoice::System),
-            "download" => Some(ChromeChoice::Download),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ChromeChoice::System => "system",
-            ChromeChoice::Download => "download",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Whether the browser is on: off, the agent has no browser tools, the panel offers no browser tab, and no
-    /// Chrome is downloaded.
+    /// browser starts.
     pub enabled: bool,
     pub mode: Mode,
     pub blocked: Vec<String>,
@@ -73,9 +48,6 @@ pub struct Settings {
     pub profiles: Profiles,
     /// Whether the agent may run its own JavaScript in pages (`browser_eval`).
     pub javascript: bool,
-    /// Which Chrome to run; None until the person picks in Settings (then this computer's Chrome when it can be used,
-    /// else a download).
-    pub chrome: Option<ChromeChoice>,
 }
 
 impl Default for Settings {
@@ -88,7 +60,6 @@ impl Default for Settings {
             local_network: false,
             profiles: Profiles::Project,
             javascript: true,
-            chrome: None,
         }
     }
 }
@@ -110,7 +81,6 @@ impl Settings {
             local_network: sites["local_network"].as_bool().unwrap_or(d.local_network),
             profiles: if v["profiles"] == "shared" { Profiles::Shared } else { Profiles::Project },
             javascript: v["javascript"].as_bool().unwrap_or(d.javascript),
-            chrome: v["chrome"].as_str().and_then(ChromeChoice::parse),
         }
     }
 
@@ -125,9 +95,6 @@ impl Settings {
             "profiles": if self.profiles == Profiles::Shared { "shared" } else { "project" },
             "javascript": self.javascript,
         });
-        if let Some(c) = self.chrome {
-            v["chrome"] = json!(c.as_str());
-        }
         if !self.enabled {
             v["enabled"] = json!(false);
         }
@@ -136,12 +103,11 @@ impl Settings {
 }
 
 /// The browser settings now. On an SSH host, Leeway's relay takes them from the app that connected to it (the home
-/// layer it holds in memory), all but which Chrome runs, which belongs to the host's own `config.json`.
+/// layer it holds in memory).
 pub fn current() -> Settings {
-    let saved = saved();
     match leeway_core::config::home_layer() {
-        Some(layer) => Settings { chrome: saved.chrome, ..Settings::from_json(&layer["browser"]) },
-        None => saved,
+        Some(layer) => Settings::from_json(&layer["browser"]),
+        None => saved(),
     }
 }
 
@@ -264,7 +230,9 @@ fn is_metadata(host: &str) -> bool {
 pub fn check(url: &str, s: &Settings, folders: &[PathBuf]) -> Verdict {
     let Ok(u) = url::Url::parse(url) else { return Verdict::Block(url.chars().take(80).collect()) };
     match u.scheme() {
-        "about" | "data" | "blob" | "javascript" => return Verdict::Allow,
+        // A blank page; the browser's own about: pages (Firefox's settings among them) never load.
+        "about" if matches!(u.path(), "blank" | "srcdoc") => return Verdict::Allow,
+        "data" | "blob" | "javascript" => return Verdict::Allow,
         "file" => {
             let ok = u.to_file_path().is_ok_and(|p| folders.iter().any(|f| inside(&p, f)));
             return if ok { Verdict::Allow } else { Verdict::Block("files outside this chat's folders".into()) };
@@ -306,7 +274,7 @@ pub fn resolves_outside(host: &str, port: u16) -> bool {
             return *ok;
         }
     }
-    // A name that doesn't resolve can't reach anything; let Chrome show its own error for it.
+    // A name that doesn't resolve can't reach anything; let the browser show its own error for it.
     let ok = match (host, port).to_socket_addrs() {
         Ok(addrs) => addrs.into_iter().all(|a| !is_local_network(a.ip()) && !is_metadata(&a.ip().to_string())),
         Err(_) => true,
@@ -372,6 +340,9 @@ mod tests {
         assert!(matches!(check("http://169.254.169.254/latest/meta-data", &open, &[]), Verdict::Block(_)));
         assert!(matches!(check("http://metadata.google.internal/", &open, &[]), Verdict::Block(_)));
         assert!(matches!(check("chrome://settings", &open, &[]), Verdict::Block(_)));
+        assert!(matches!(check("about:config", &open, &[]), Verdict::Block(_)));
+        assert!(matches!(check("about:preferences", &open, &[]), Verdict::Block(_)));
+        assert_eq!(check("about:blank", &open, &[]), Verdict::Allow);
         assert!(matches!(check("devtools://devtools/x", &open, &[]), Verdict::Block(_)));
         assert!(matches!(check("chrome-extension://abc/x", &open, &[]), Verdict::Block(_)));
         assert!(matches!(check("file:///etc/passwd", &open, &[PathBuf::from("/home/me/proj")]), Verdict::Block(_)));
@@ -413,20 +384,15 @@ mod tests {
             local_network: true,
             profiles: Profiles::Shared,
             javascript: false,
-            chrome: Some(ChromeChoice::System),
         };
         assert_eq!(Settings::from_json(&s.to_json()), s);
         assert_eq!(Settings::from_json(&Value::Null), Settings::default());
     }
 
     #[test]
-    fn the_chrome_choice_is_unset_until_picked() {
-        assert_eq!(Settings::default().chrome, None);
+    fn an_older_chrome_pick_is_ignored() {
+        assert_eq!(Settings::from_json(&json!({"chrome": "download"})), Settings::default());
         assert!(Settings::default().to_json().get("chrome").is_none());
-        assert_eq!(Settings::from_json(&json!({"chrome": "download"})).chrome, Some(ChromeChoice::Download));
-        assert_eq!(Settings::from_json(&json!({"chrome": "system"})).chrome, Some(ChromeChoice::System));
-        assert_eq!(Settings::from_json(&json!({"chrome": "edge"})).chrome, None);
-        assert_eq!(Settings::from_json(&json!({"chrome": null})).chrome, None);
     }
 
     #[test]

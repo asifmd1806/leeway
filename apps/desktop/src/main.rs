@@ -761,11 +761,6 @@ fn browser_input(tab: String, kind: String, params: Value) -> Res<()> {
 }
 
 #[tauri::command]
-fn browser_download() -> Value {
-    leeway_app::browsers::download_now()
-}
-
-#[tauri::command]
 fn browser_control(tab: String, take: bool) -> Res<()> {
     leeway_app::browsers::control(&tab, take)
 }
@@ -892,8 +887,6 @@ fn main() {
     backend.start_hosts();
     // Terminals on this computer keep running after the app quits, and come back when it opens again.
     backend.keep_terminals();
-    // Leeway's own Chrome downloads after install and stays up to date (see leeway_browser::install).
-    backend.start_browser();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -1051,7 +1044,6 @@ fn main() {
             browser_show,
             browser_hide,
             browser_input,
-            browser_download,
             browser_control,
             browser_window,
             browser_data,

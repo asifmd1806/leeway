@@ -1,17 +1,16 @@
-// Settings > Browser: whether there is a browser at all (off, the agent has no browser tools, the side panel offers no
-// browser tab and no Chrome downloads; the rest of the pane hides), which sites the browser may open, whether the agent may run scripts, whether each project keeps
-// its own sign-ins (with one profile for everything, its size and Clear browser data are here, since no project page
-// clears it), and which Chrome runs: the one on this computer, or a download kept up to date.
+// Settings > Browser: whether there is a browser at all (off, the agent has no browser tools and the side panel offers
+// no browser tab; the rest of the pane hides), which sites the browser may open, whether the agent may run scripts,
+// and whether each project keeps its own sign-ins (with one profile for everything, its size and Clear browser data
+// are here, since no project page clears it). The browser runs whichever browser is installed on the computer.
 
-import { Download, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { Button } from "@/components/ui/button";
-import { Segmented } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { bytes } from "@/lib/format";
 import { ask } from "@/store/app";
-import { browserData, chromeInUse, clearBrowserData, downloadChrome, useBrowser, type BrowserData } from "@/store/browser";
+import { browserData, clearBrowserData, type BrowserData } from "@/store/browser";
 import { toast } from "@/store/toast";
 import type { Form } from "./form";
 import { SegmentedField, Setting } from "./parts";
@@ -41,7 +40,6 @@ export function BrowserPane() {
 function BrowserSettings() {
   const { watch, control } = useFormContext<Form>();
   const mode = watch("br_mode");
-  const inUse = useBrowser((s) => chromeInUse(s));
   const list = mode === "allow_all" ? "br_blocked" : "br_allowed";
   return (
     <>
@@ -91,28 +89,6 @@ function BrowserSettings() {
           />
           <span className="flex-1" />
           {watch("br_profiles") === "shared" && <SharedData />}
-        </div>
-      </Setting>
-      <Setting label="Chrome">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Until the person picks, the switch shows the Chrome the browser runs anyway, and saving sends no pick. */}
-          <Controller
-            control={control}
-            name="br_chrome"
-            render={({ field }) => (
-              <Segmented<"system" | "download">
-                label="Chrome"
-                value={field.value || inUse}
-                onChange={field.onChange}
-                options={[
-                  { value: "system", label: "This computer" },
-                  { value: "download", label: "Download" },
-                ]}
-              />
-            )}
-          />
-          <span className="flex-1" />
-          <ChromeStatus choice={watch("br_chrome") || inUse} />
         </div>
       </Setting>
     </>
@@ -200,42 +176,4 @@ function SiteList({ value, onChange, label }: { value: string[]; onChange: (v: s
       )}
     </div>
   );
-}
-
-const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
-
-function ChromeStatus({ choice }: { choice: string }) {
-  const install = useBrowser((s) => s.install);
-  const override = useBrowser((s) => s.override);
-  const system = useBrowser((s) => s.system);
-  if (override) return <span className="text-[12.5px] text-text-3">Set by LEEWAY_CHROME</span>;
-  if (choice === "system") {
-    // Missing or too old: a downloaded Chrome that's already here stands in.
-    const found = !!system && !system.problem;
-    const line = found ? (system.version ? `Chrome ${system.version}` : "Found") : system?.problem || "Not found";
-    const stand = !found && install.state === "ready" ? `, using Chrome ${install.version}` : "";
-    return (
-      <span className="text-[12.5px] text-text-3" title={system?.path}>
-        {line + stand}
-      </span>
-    );
-  }
-  if (install.state === "missing" || install.state === "failed") {
-    return (
-      <div className="flex items-center gap-3">
-        <Button type="button" size="sm" onClick={downloadChrome}>
-          <Download />
-          Download
-        </Button>
-        {install.state === "failed" && <span className="text-[12.5px] text-text-3">Couldn't download: {install.message}</span>}
-      </div>
-    );
-  }
-  const line =
-    install.state === "ready"
-      ? `Chrome ${install.version}`
-      : install.state === "downloading"
-        ? `Downloading ${install.total ? `${mb(install.done)} of ${mb(install.total)}` : mb(install.done)}`
-        : "Not available for this computer";
-  return <span className="text-[12.5px] text-text-3">{line}</span>;
 }

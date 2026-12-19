@@ -85,7 +85,7 @@ Besides bots, each project picks a **workbench** with its own panels beside the 
 - **Security:** set the targets and rules of engagement, record findings and write reports. Calls aimed outside the
   scope are stopped.
 
-Every chat can hand work to threads, run on a schedule, share a Chrome tab with you, keep artifacts and undo any
+Every chat can hand work to threads, run on a schedule, share a browser tab with you, keep artifacts and undo any
 message with its file changes.
 
 Run it as the **desktop app** (Linux, macOS, Windows), the same app in your **browser** with `leeway serve`, the

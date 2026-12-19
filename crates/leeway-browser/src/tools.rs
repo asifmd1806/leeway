@@ -23,7 +23,7 @@ impl Tool for Gated {
     }
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
         if !crate::sites::current().enabled {
-            return Err(crate::install::OFF.into());
+            return Err(crate::system::OFF.into());
         }
         self.0.call(args, ctx)
     }
@@ -213,7 +213,7 @@ impl Tool for Navigate {
         let new_tab = args.get("new_tab").and_then(Value::as_bool).unwrap_or(false);
         let tab = match tab_for(args, &owner) {
             Ok(t) if !new_tab => t,
-            _ => b.open(&owner, None).map_err(|e| e.to_string())?.id,
+            _ => b.open(&owner, None).map_err(|e| crate::system::for_agent(e.to_string()))?.id,
         };
         b.go(&tab, url).map_err(|e| e.to_string())?;
         after_load(&tab, ctx)
@@ -372,7 +372,7 @@ impl Tool for Tabs {
         let tab_arg = args.get("tab").and_then(Value::as_str).unwrap_or("");
         match args.get("action").and_then(Value::as_str).unwrap_or("list") {
             "new" => {
-                let t = b.open(&owner, None).map_err(|e| e.to_string())?;
+                let t = b.open(&owner, None).map_err(|e| crate::system::for_agent(e.to_string()))?;
                 match args.get("url").and_then(Value::as_str).filter(|u| !u.trim().is_empty()) {
                     Some(u) => {
                         b.go(&t.id, u).map_err(|e| e.to_string())?;

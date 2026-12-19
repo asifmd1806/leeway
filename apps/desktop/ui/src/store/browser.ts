@@ -1,4 +1,4 @@
-// Browser tabs: pages in the browser's Chrome, shown live in the side panel of a project's chat (see the leeway-browser
+// Browser tabs: pages in the browser installed on this computer, shown live in the side panel of a project's chat (see the leeway-browser
 // crate). The backend keeps the tabs, so they outlive the panel tab that shows them and a page reload (the web app):
 // the list comes back from `browser_tabs`. The agent's browser tools open tabs too, and those show here as well.
 //
@@ -8,7 +8,7 @@
 
 import { create } from "zustand";
 import { invoke, WEB } from "../lib/transport";
-import type { BrowserEvent, BrowserInfo, BrowserInstall, BrowserTab, ChromeChoice, SystemChrome } from "../lib/types";
+import type { BrowserEvent, BrowserInfo, BrowserTab, FoundBrowser } from "../lib/types";
 import { toast } from "./toast";
 
 export interface BrowserState {
@@ -16,11 +16,7 @@ export interface BrowserState {
   owner: string | null; // the open chat's id, or draft:WORKER; null: no project, no browser
   project: string | null;
   list: BrowserTab[];
-  install: BrowserInstall;
-  override: boolean; // LEEWAY_CHROME names the Chrome to run
-  waiting: boolean; // a new tab waits for Chrome to download
-  choice: ChromeChoice | null; // which Chrome runs; null until the person picks in Settings
-  system: SystemChrome | null; // the Chrome installed on this computer
+  found: FoundBrowser | null; // the browser installed on this computer; null: none
 }
 
 export const useBrowser = create<BrowserState>(() => ({
@@ -28,17 +24,10 @@ export const useBrowser = create<BrowserState>(() => ({
   owner: null,
   project: null,
   list: [],
-  install: { state: "missing" },
-  override: false,
-  waiting: false,
-  choice: null,
-  system: null,
+  found: null,
 }));
 const get = useBrowser.getState;
 const set = useBrowser.setState;
-
-// The tab that waits for Chrome, in the panel's tab bar.
-export const WAITING_TAB = "b:new";
 
 // ---- the live page -------------------------------------------------------------------------------------------------
 
@@ -90,12 +79,6 @@ export function onBrowserEvent(ev: BrowserEvent) {
       last.delete(ev.tab);
       set((s) => ({ list: s.list.filter((t) => t.id !== ev.tab) }));
       break;
-    case "browser_install": {
-      const { kind: _, ...install } = ev;
-      set({ install });
-      if (install.state === "ready" && get().waiting) void openBrowser();
-      break;
-    }
   }
 }
 
@@ -110,7 +93,7 @@ export function onBrowserOpened(fn: (tab: string, focus: boolean) => void) {
 /** The open chat changed: its tabs, if it is a project's. */
 export async function browserChat(session: string | null, worker: number, project: string | null) {
   const owner = project ? session || `draft:${worker}` : null;
-  set({ owner, project, list: [], waiting: false });
+  set({ owner, project, list: [] });
   if (!owner) return;
   try {
     const list = await invoke<BrowserTab[]>("browser_tabs", { session: owner });
@@ -139,23 +122,13 @@ export function setBrowserInfo(info: BrowserInfo | undefined) {
   if (!info) return;
   const enabled = info.enabled !== false;
   // Turned off: its tabs leave the panel (the backend closes them too).
-  if (!enabled) set({ list: [], waiting: false });
-  set({ enabled, install: info.install, override: !!info.override, choice: info.choice || null, system: info.system || null });
-}
-
-// ---- which Chrome --------------------------------------------------------------------------------------------------
-
-/** The Chrome the browser runs: the person's pick in Settings, else this computer's when it can be used, else a
- * download (as the backend decides). */
-export function chromeInUse(s: Pick<BrowserState, "choice" | "system">): ChromeChoice {
-  if (s.choice) return s.choice;
-  return s.system && !s.system.problem ? "system" : "download";
+  if (!enabled) set({ list: [] });
+  set({ enabled, found: info.found || null });
 }
 
 // ---- tabs ----------------------------------------------------------------------------------------------------------
 
-/** Opens a new tab for the open chat, at `url` if given. When the browser runs a downloaded Chrome that isn't here
- * yet, a tab waits for it. */
+/** Opens a new tab for the open chat, at `url` if given. With no browser installed, says so. */
 export async function openBrowser(url?: string): Promise<string | null> {
   const s = get();
   if (!s.enabled) {
@@ -169,16 +142,11 @@ export async function openBrowser(url?: string): Promise<string | null> {
   const args = s.owner.startsWith("draft:") ? { key: s.owner, project: s.project, url } : { session: s.owner, url };
   try {
     const r = await invoke<{ tab: BrowserTab; error?: string }>("browser_open", args);
-    set((st) => ({ waiting: false, list: st.list.some((t) => t.id === r.tab.id) ? st.list : [...st.list, r.tab] }));
+    set((st) => ({ list: st.list.some((t) => t.id === r.tab.id) ? st.list : [...st.list, r.tab] }));
     if (r.error) toast(r.error, 6000);
     opened?.(r.tab.id, true);
     return r.tab.id;
   } catch (e) {
-    if (chromeInUse(get()) === "download" && get().install.state !== "ready" && !get().override) {
-      set({ waiting: true });
-      opened?.(WAITING_TAB, true);
-      return WAITING_TAB;
-    }
     toast(String(e), 8000);
     return null;
   }
@@ -198,7 +166,6 @@ export async function openLink(url: string) {
 }
 
 export async function closeBrowser(tab: string) {
-  if (tab === WAITING_TAB) return set({ waiting: false });
   last.delete(tab);
   set((s) => ({ list: s.list.filter((t) => t.id !== tab) }));
   await invoke("browser_close", { tab }).catch(() => {});
@@ -213,12 +180,6 @@ export async function browserGo(tab: string, action: "go" | "back" | "forward" |
     // A blocked address shows in the tab itself.
     if (!msg.includes("site list blocks")) toast(msg, 6000);
   }
-}
-
-export function downloadChrome() {
-  invoke<{ install: BrowserInstall }>("browser_download")
-    .then((r) => r && set({ install: r.install }))
-    .catch((e) => toast(String(e), 6000));
 }
 
 // ---- showing a tab -------------------------------------------------------------------------------------------------

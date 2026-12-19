@@ -1,4 +1,5 @@
-//! Starting one Chrome for one profile, connected over CDP.
+//! Starting one Chromium-family browser (Chrome, Chromium, Edge, Brave) for one profile, connected over CDP. Where
+//! the browser opens a window and where its profiles and downloads live holds for Firefox too (see [`crate::firefox`]).
 
 use crate::cdp::{Conn, Event};
 use anyhow::{anyhow, Context, Result};
@@ -10,12 +11,12 @@ use std::time::{Duration, Instant};
 /// The width and height a page gets until the side panel says how big it is.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 800);
 
-/// Whether Chrome starts in a window of its own (see [`wants_window`]), from this process's environment.
+/// Whether the browser starts in a window of its own (see [`wants_window`]), from this process's environment.
 pub fn opens_window() -> bool {
     wants_window(|k| std::env::var(k).ok().filter(|v| !v.is_empty()), cfg!(target_os = "macos") || cfg!(windows))
 }
 
-/// Whether Chrome starts in a window: wherever there's a screen to show one, which on Linux is a display named by
+/// Whether the browser starts in a window: wherever there's a screen to show one, which on Linux is a display named by
 /// `DISPLAY` or `WAYLAND_DISPLAY`. Not when Leeway runs from an SSH login (an SSH host's browser, `leeway serve` on a
 /// server: the window would open on a screen nobody there sees), nor with `LEEWAY_BROWSER_HEADLESS` set.
 pub fn wants_window(env: impl Fn(&str) -> Option<String>, desktop: bool) -> bool {

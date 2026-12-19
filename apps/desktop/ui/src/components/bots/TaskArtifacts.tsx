@@ -1,10 +1,11 @@
 // What a bot's task made, as small pictures: in the task's head in the side panel (TaskHead) and under its row in the
 // bot's task list (BotTasks). An image shows itself, a video its first frame, a page is drawn small with nothing in it
 // running, and a PDF shows its first page; a canvas, a recording or any other file shows its kind's icon and, in the
-// larger size, its title. A click opens the artifact in a tab of its own, as the Artifacts list does.
+// larger size, its title. A click opens the artifact in a dialog beside the task's conversation (TaskArtifactDialog).
 
 import { Play } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { create } from "zustand";
 import { kindIcon } from "@/components/side/Artifacts";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
@@ -12,7 +13,10 @@ import { openPdf } from "@/lib/pdf";
 import { mediaUrl } from "@/lib/transport";
 import type { Artifact } from "@/lib/types";
 import { refreshOthers, useArt } from "@/store/artifacts";
-import { openArtifactTab } from "@/store/workbench";
+
+// The task artifact open in the dialog, if any.
+export const useTaskArtifact = create<{ art: Artifact | null }>(() => ({ art: null }));
+export const openTaskArtifact = (art: Artifact | null) => useTaskArtifact.setState({ art });
 
 type Size = "sm" | "md";
 
@@ -108,7 +112,7 @@ function Thumb({ a, size, gone }: { a: Artifact; size: Size; gone: boolean }) {
         aria-label={`Open ${a.title}`}
         onClick={(e) => {
           e.stopPropagation();
-          openArtifactTab(a.id);
+          openTaskArtifact(a);
         }}
         className={cn(
           "relative grid shrink-0 place-items-center overflow-hidden rounded-[4px] border border-border bg-surface text-text-3 hover:border-border-strong focus-visible:border-text focus-visible:outline-none",

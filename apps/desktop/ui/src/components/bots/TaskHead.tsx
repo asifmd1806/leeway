@@ -1,7 +1,8 @@
 // A bot's task open in the side panel: what it is and where it stands, above its conversation. Its title, what it was
-// asked to do, its state and when it last moved, its latest report and its plan; and the task's actions: step to the
-// bot's previous or next task, mark it complete (or open it again), and open it in the main view. The message box
-// under the conversation writes to the task. The details fold to the first lines while the person reads further down.
+// asked to do, its state and when it last moved, its latest report, what it made (folded until opened) and its plan;
+// and the task's actions: step to the bot's previous or next task and open it in the main view. Mark as done sits
+// above the message box (TaskDone), which writes to the task. The details fold to the first lines while the person
+// reads further down.
 
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Maximize2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -42,7 +43,7 @@ function useTasks(chat: string): { tasks: ThreadInfo[]; again: () => void } {
 
 const oneLine = (text: string) => text.replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();
 
-export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed }: {
+export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
   id: string;
   chat: string; // the bot's chat, whose task this is
   title: string;
@@ -50,9 +51,8 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed
   plan: Plan | null;
   busy: boolean;
   scrolled: boolean;
-  changed: () => void; // the task's state changed here: read it again
 }) {
-  const { tasks, again } = useTasks(chat);
+  const { tasks } = useTasks(chat);
   const at = tasks.findIndex((t) => t.id === id);
   const t = at >= 0 ? tasks[at] : null;
   const prev = at > 0 ? tasks[at - 1] : null;
@@ -64,7 +64,7 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed
   useFreshArtifacts(t?.updated || 0);
   const [choice, setChoice] = useState<boolean | null>(null);
   const [wholeBrief, setWholeBrief] = useState(false);
-  const [marking, setMarking] = useState(false);
+  const [showArts, setShowArts] = useState(false);
   useEffect(() => setChoice(null), [scrolled]);
   const open = choice ?? !scrolled;
 
@@ -76,13 +76,6 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed
   const status = complete ? "Complete" : t ? threadState(t.state) : busy ? "Working" : "";
 
   const go = (to: ThreadInfo | null) => to && swapChatTab(id, to.id, to.title);
-  const mark = () => {
-    setMarking(true);
-    call("complete_task", { id, complete: !complete })
-      .then(() => (again(), changed()))
-      .catch(() => {})
-      .finally(() => setMarking(false));
-  };
 
   return (
     <div className="shrink-0 border-b border-border bg-bg px-4 py-2.5 font-ui">
@@ -103,14 +96,6 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed
           </span>
         )}
         <span className="ml-auto flex items-center gap-1">
-          <Tip label={running ? "It's still running" : null}>
-            <span>
-              <Button size="sm" variant={complete ? "ghost" : "outline"} disabled={running || marking || !t} onClick={mark}>
-                {complete ? <RotateCcw /> : <Check />}
-                {complete ? "Reopen" : "Complete"}
-              </Button>
-            </span>
-          </Tip>
           <Tip label="Open in the main view">
             <Button variant="ghost" size="icon" aria-label="Open in the main view" className="p-[5px]" onClick={() => void resume(id).catch((e) => toast(String(e)))}>
               <Maximize2 />
@@ -149,14 +134,50 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed
             </div>
           )}
           {!!arts.length && (
-            <div className="flex flex-col gap-1">
-              <div className="text-[11.5px] font-medium text-text-3">Artifacts · {arts.length}</div>
-              <ArtifactThumbs arts={arts} size="md" max={5} />
+            <div className="flex flex-col gap-1.5">
+              <button type="button" aria-expanded={showArts} onClick={() => setShowArts(!showArts)} className="flex items-center gap-1 self-start text-[11.5px] font-medium text-text-3 hover:text-text">
+                Artifacts · {arts.length}
+                <ChevronDown className={cn("size-3 transition-transform duration-150", !showArts && "-rotate-90")} />
+              </button>
+              {showArts && <ArtifactThumbs arts={arts} size="md" />}
             </div>
           )}
           {plan && progress && <Steps steps={plan.steps} live={busy} />}
         </div>
       </Reveal>
+    </div>
+  );
+}
+
+// Mark as done, above the task's message box: marks the task complete, or opens it again. Off while it runs.
+export function TaskDone({ id, chat, busy, changed }: {
+  id: string;
+  chat: string;
+  busy: boolean;
+  changed: () => void; // the task's state changed here: read it again
+}) {
+  const { tasks, again } = useTasks(chat);
+  const t = tasks.find((x) => x.id === id) || null;
+  const [marking, setMarking] = useState(false);
+  const running = busy || (!!t && (t.state === "working" || t.state === "starting" || t.state === "waiting"));
+  const complete = !!t?.complete && !running;
+  const mark = () => {
+    setMarking(true);
+    call("complete_task", { id, complete: !complete })
+      .then(() => (again(), changed()))
+      .catch((e) => toast(String(e)))
+      .finally(() => setMarking(false));
+  };
+  return (
+    <div className="flex shrink-0 justify-end border-t border-border px-3 pb-0.5 pt-2 font-ui">
+      <Tip label={running ? "It's still running" : null}>
+        <span>
+          <Button size="sm" variant={complete ? "ghost" : "outline"} disabled={running || marking || !t} onClick={mark}>
+            {complete ? <RotateCcw /> : <Check />}
+            {complete ? "Reopen" : "Mark as done"}
+          </Button>
+        </span>
+      </Tip>
     </div>
   );
 }

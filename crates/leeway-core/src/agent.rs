@@ -949,15 +949,25 @@ impl Agent {
     }
 
     /// Take in what the session's threads sent: notes about what the person wrote to them become notes, the status
-    /// note is added when their state changed, and the reports are returned as one message. A thread has none.
+    /// note is added when their state changed, and the reports are returned as one message. Notes about media jobs
+    /// that finished become notes too, in a thread as well.
     fn take_thread_news(&mut self) -> Option<String> {
+        let dir = self.session.dir.clone();
         if self.meta.thread_of.is_some() {
+            // A thread's inbox holds only notes about the media jobs it started.
+            for d in crate::thread::take_inbox(&dir) {
+                if d.kind == "media" {
+                    self.notes.push(format!("[harness] {}", d.text));
+                }
+            }
             return None;
         }
-        let dir = self.session.dir.clone();
         let mut reports = vec![];
         for d in crate::thread::take_inbox(&dir) {
-            if d.wakes() {
+            if d.kind == "media" {
+                // A media job the session started finished (see the studio workbench's jobs).
+                self.notes.push(format!("[harness] {}", d.text));
+            } else if d.wakes() {
                 reports.push(crate::thread::report_text(&d));
             } else if d.kind == "asked" {
                 self.notes.push(format!(
@@ -1831,8 +1841,10 @@ impl Agent {
     /// for the person's yes) they wait, kept with the session (see [`Session::sent`]).
     fn take_steering(&mut self) {
         let open = !item::open_calls(&self.items).is_empty();
-        // Reports from threads that arrived while the turn runs are taken in before the next model call too.
-        if !open && self.meta.thread_of.is_none() && crate::thread::has_reports(&self.session.dir) {
+        // Reports from threads, and notes about finished media jobs, that arrived while the turn runs are taken in
+        // before the next model call too.
+        let reports = self.meta.thread_of.is_none() && crate::thread::has_reports(&self.session.dir);
+        if !open && (reports || crate::thread::has_media(&self.session.dir)) {
             if let Some(r) = self.take_thread_news() {
                 self.flush_notes();
                 self.add_reports(r);

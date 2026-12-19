@@ -257,8 +257,9 @@ pub struct Delivery {
     pub t: f64,
     pub thread: String,
     pub title: String,
-    /// `report` (the thread's turn ended; wakes the parent), `person` (the person wrote in the thread) or `asked` (a
-    /// thread another bot asked for answered it; doesn't wake the parent).
+    /// `report` (the thread's turn ended; wakes the parent), `person` (the person wrote in the thread), `asked` (a
+    /// thread another bot asked for answered it; doesn't wake the parent) or `media` (a media job the session started
+    /// finished; doesn't wake it).
     pub kind: String,
     /// The thread's state when it was sent (for a report).
     #[serde(default)]
@@ -311,6 +312,14 @@ pub fn has_reports(parent: &Path) -> bool {
     let _held = inbox_lock(parent);
     std::fs::read_to_string(inbox_path(parent))
         .map(|raw| raw.lines().filter_map(|l| serde_json::from_str::<Delivery>(l).ok()).any(|d| d.wakes()))
+        .unwrap_or(false)
+}
+
+/// Whether the inbox of the session in `parent` holds a note about a finished media job.
+pub fn has_media(parent: &Path) -> bool {
+    let _held = inbox_lock(parent);
+    std::fs::read_to_string(inbox_path(parent))
+        .map(|raw| raw.lines().filter_map(|l| serde_json::from_str::<Delivery>(l).ok()).any(|d| d.kind == "media"))
         .unwrap_or(false)
 }
 
@@ -959,11 +968,14 @@ mod tests {
         std::fs::create_dir_all(dir.path().join(".state")).unwrap();
         let d = |kind: &str| Delivery { t: 1.0, thread: "t".into(), title: "x".into(), kind: kind.into(), state: String::new(), text: "hi".into() };
         deliver(dir.path(), &d("person")).unwrap();
-        assert!(!has_reports(dir.path()));
+        assert!(!has_reports(dir.path()) && !has_media(dir.path()));
         deliver(dir.path(), &d("report")).unwrap();
         assert!(has_reports(dir.path()));
+        // A note about a finished media job is taken in, but doesn't wake the session.
+        deliver(dir.path(), &d("media")).unwrap();
+        assert!(has_media(dir.path()) && !d("media").wakes());
         let got = take_inbox(dir.path());
-        assert_eq!(got.len(), 2);
+        assert_eq!(got.len(), 3);
         assert!(take_inbox(dir.path()).is_empty());
     }
 }

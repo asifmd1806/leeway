@@ -782,7 +782,8 @@ The agent's tools:
 | `studio_export` | Writes the edit as an H.264 MP4 or MOV, or one frame as a PNG, to `exports/` unless a path is given. It won't write over a file unless asked to. |
 | `studio_transcribe` | Hears the words in a stretch of the edit's mix, each with its start and end on the timeline, for captions and cuts. |
 | `studio_speak` | Says a text as a WAV file in `media/voice/`, to import and place on an audio track. |
-| `studio_generate` | Makes a picture, video clip or sound effect with the provider picked for it, from words or from a picture, into `media/images/`, `media/video/` or `media/sound/`. |
+| `media_generate` | Makes a picture, video clip or sound effect with the provider picked for it, from words or from a picture, into `media/images/`, `media/video/` or `media/sound/`. A picture or a sound comes back with its file; a video answers a job id at once. |
+| `media_jobs`, `media_wait`, `media_cancel` | List the chat's media jobs, wait for them to finish, or stop one where the provider can (fal, Replicate and Runway). |
 | `studio_describe` | Watches a video file and says what it shows and says, with times, or answers a question about it. |
 
 Tools that only read (listing and reading edits, looking at a frame, probing media, searching the catalog, measuring
@@ -840,6 +841,12 @@ both starting from words and starting from a picture: when the model picked can'
 provider's first model that can is used, else the first provider's that can. A row with no pick is made by the first
 provider that makes it and has a key, on its first model. The picks are kept in
 `~/.leeway/workbench-settings/studio.json`.
+
+**Media jobs.** A video takes the provider minutes, so `media_generate` starts it as a job and answers at once. Leeway
+follows the job in the background, saves the file into the project's media folder, keeps it as one of the chat's
+artifacts, and leaves the chat a note it reads with its next model call. A chat keeps its jobs in its own
+`.state/jobs.json`, and follows any still running again when it starts or the person next writes, so a job outlasts a
+restart; a chat on an SSH host follows its jobs on the host.
 
 A Studio project can pick its own: its page's **Media models** card has a row for each thing some provider makes,
 starting on **Studio default**. A project's picks are kept as its `media` in `~/.leeway/projects.json`, such as

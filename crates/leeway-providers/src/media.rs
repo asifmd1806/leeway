@@ -1061,8 +1061,30 @@ pub struct Made {
     pub ext: String,
 }
 
-/// Make `kind` as `ask` says. Video can take minutes; `cancel` stops the wait.
-pub fn generate(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
+/// A job a service is still making, as the service answered it: its id, where to ask how it is going, where its
+/// result is once done (when that isn't the answer to `look`) and where to stop it (when the service can). Kept
+/// with a session's media jobs, so a job is followed again after a restart.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Handle {
+    pub id: String,
+    pub look: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub result: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub stop: String,
+}
+
+/// What a service answered when asked to make something: the files, or a job to follow.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Started {
+    Done(Vec<Made>),
+    Job(Handle),
+}
+
+/// Ask for `kind` as `ask` says. Pictures, speech and sound mostly come back at once; video comes back as a job to
+/// follow with [`check`].
+pub fn start(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
     if matches!(kind, Kind::SpeechToText | Kind::TextToSpeech | Kind::VideoToText) {
         return Err(format!("{} isn't made here", kind.label().to_lowercase()));
     }
@@ -1078,15 +1100,106 @@ pub fn generate(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<V
     if u.model.trim().is_empty() {
         return Err(format!("no model is set for {} with {}; pick one in Settings > Studio", kind.label().to_lowercase(), u.endpoint.name));
     }
-    let made = match u.endpoint.protocol {
-        Protocol::OpenAi => openai_make(u, kind, ask, cancel)?,
-        Protocol::ElevenLabs => elevenlabs_sound(u, ask)?,
-        Protocol::Gemini => gemini_make(u, kind, ask, cancel)?,
-        Protocol::Fal => fal_make(u, kind, ask, cancel)?,
-        Protocol::Replicate => replicate_make(u, kind, ask, cancel)?,
-        Protocol::Runway => runway_make(u, kind, ask, cancel)?,
+    let started = match u.endpoint.protocol {
+        Protocol::OpenAi => openai_make(u, kind, ask)?,
+        Protocol::ElevenLabs => Started::Done(elevenlabs_sound(u, ask)?),
+        Protocol::Gemini => gemini_make(u, kind, ask)?,
+        Protocol::Fal => fal_make(u, ask, kind)?,
+        Protocol::Replicate => replicate_make(u, kind, ask)?,
+        Protocol::Runway => runway_make(u, kind, ask)?,
         Protocol::Deepgram | Protocol::Cohere => return Err(cant(u, kind)),
     };
+    match started {
+        Started::Done(made) => Ok(Started::Done(saved(u, made)?)),
+        job => Ok(job),
+    }
+}
+
+/// How the job `h` is going: its files once it is done, None while it is still being made.
+pub fn check(u: &Use, kind: Kind, h: &Handle) -> Result<Option<Vec<Made>>, String> {
+    let e = &u.endpoint;
+    let made = match e.protocol {
+        Protocol::OpenAi => {
+            let now = e.get(&h.look)?;
+            match now["status"].as_str().unwrap_or("") {
+                "completed" => vec![fetch(u, kind, &e.url(&format!("/videos/{}/content", h.id)), true)?],
+                "failed" | "cancelled" => return Err(format!("{} couldn't make it: {}", e.name, now["error"]["message"].as_str().unwrap_or("no reason given"))),
+                _ => return Ok(None),
+            }
+        }
+        Protocol::Gemini => {
+            let now = e.get(&h.look)?;
+            if !now["done"].as_bool().unwrap_or(false) {
+                return Ok(None);
+            }
+            if let Some(m) = now["error"]["message"].as_str() {
+                return Err(format!("{} couldn't make it: {m}", e.name));
+            }
+            let mut urls = Vec::new();
+            urls_in(&now["response"]["generateVideoResponse"]["generatedSamples"], &mut urls);
+            if urls.is_empty() {
+                let why = now["response"]["generateVideoResponse"]["raiFilteredReasons"][0].as_str().unwrap_or("it answered no video");
+                return Err(format!("{} made no video: {why}", e.name));
+            }
+            urls.iter().map(|url| fetch(u, kind, url, true)).collect::<Result<_, _>>()?
+        }
+        Protocol::Fal => {
+            let now = e.get(&h.look)?;
+            if now["status"].as_str() != Some("COMPLETED") {
+                return Ok(None);
+            }
+            if let Some(m) = now["error"].as_str() {
+                return Err(format!("{} couldn't make it: {m}", e.name));
+            }
+            let mut urls = Vec::new();
+            urls_in(&e.get(&h.result)?, &mut urls);
+            urls.iter().map(|url| fetch(u, kind, url, false)).collect::<Result<_, _>>()?
+        }
+        Protocol::Replicate => match replicate_outcome(u, kind, &e.get(&h.look)?)? {
+            Some(made) => made,
+            None => return Ok(None),
+        },
+        Protocol::Runway => {
+            let now = e.get(&h.look)?;
+            match now["status"].as_str().unwrap_or("") {
+                "SUCCEEDED" => {
+                    let mut urls = Vec::new();
+                    urls_in(&now["output"], &mut urls);
+                    urls.iter().map(|url| fetch(u, kind, url, false)).collect::<Result<_, _>>()?
+                }
+                "FAILED" | "CANCELLED" => return Err(format!("{} couldn't make it: {}", e.name, now["failure"].as_str().unwrap_or("no reason given"))),
+                _ => return Ok(None),
+            }
+        }
+        _ => return Err(format!("{} has no jobs to follow", e.name)),
+    };
+    saved(u, made).map(Some)
+}
+
+/// Stop the job `h`, where the service can. Err says why it can't.
+pub fn stop(u: &Use, h: &Handle) -> Result<(), String> {
+    let e = &u.endpoint;
+    if h.stop.is_empty() {
+        return Err(format!("{} can't stop a job once it has started; it will finish and be charged", e.name));
+    }
+    let method = match e.protocol {
+        Protocol::Fal => "PUT",
+        Protocol::Runway => "DELETE",
+        _ => "POST",
+    };
+    e.request(method, &h.stop, 60).call().map(|_| ()).map_err(|x| e.failed(x))
+}
+
+/// Make `kind` as `ask` says, waiting for a job to finish. Video can take minutes; `cancel` stops the wait.
+pub fn generate(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
+    match start(u, kind, ask)? {
+        Started::Done(made) => Ok(made),
+        Started::Job(h) => wait(&u.endpoint.name, cancel, || check(u, kind, &h)),
+    }
+}
+
+/// `made`, unless the service answered nothing to save.
+fn saved(u: &Use, made: Vec<Made>) -> Result<Vec<Made>, String> {
     if made.is_empty() {
         return Err(format!("{} answered nothing to save", u.endpoint.name));
     }
@@ -1240,7 +1353,7 @@ fn openai_video_size(aspect: &str) -> String {
     }
 }
 
-fn openai_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
+fn openai_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
     let e = &u.endpoint;
     let answer = match kind {
         Kind::TextToImage => {
@@ -1268,7 +1381,7 @@ fn openai_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Ve
             }
             e.post_form("/images/edits", form)?
         }
-        Kind::TextToVideo | Kind::ImageToVideo => return openai_video(u, kind, ask, cancel),
+        Kind::TextToVideo | Kind::ImageToVideo => return openai_video(u, ask),
         _ => return Err(cant(u, kind)),
     };
     let mut made = Vec::new();
@@ -1279,10 +1392,10 @@ fn openai_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Ve
             made.push(fetch(u, kind, url, false)?);
         }
     }
-    Ok(made)
+    Ok(Started::Done(made))
 }
 
-fn openai_video(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
+fn openai_video(u: &Use, ask: &Ask) -> Result<Started, String> {
     let e = &u.endpoint;
     let mut body = Map::new();
     body.insert("model".into(), json!(u.model));
@@ -1298,15 +1411,7 @@ fn openai_video(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<V
     }
     let job = e.post_json("/videos", &with_options(body, ask), 300)?;
     let id = job["id"].as_str().ok_or_else(|| format!("{} answered no job id", e.name))?.to_owned();
-    wait(&e.name, cancel, || {
-        let now = e.get(&e.url(&format!("/videos/{id}")))?;
-        match now["status"].as_str().unwrap_or("") {
-            "completed" => Ok(Some(())),
-            "failed" | "cancelled" => Err(format!("{} couldn't make it: {}", e.name, now["error"]["message"].as_str().unwrap_or("no reason given"))),
-            _ => Ok(None),
-        }
-    })?;
-    Ok(vec![fetch(u, kind, &e.url(&format!("/videos/{id}/content")), true)?])
+    Ok(Started::Job(Handle { look: e.url(&format!("/videos/{id}")), id, ..Handle::default() }))
 }
 
 fn elevenlabs_sound(u: &Use, ask: &Ask) -> Result<Vec<Made>, String> {
@@ -1323,7 +1428,7 @@ fn elevenlabs_sound(u: &Use, ask: &Ask) -> Result<Vec<Made>, String> {
     Ok(vec![Made { bytes, ext }])
 }
 
-fn gemini_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
+fn gemini_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
     let e = &u.endpoint;
     let model = u.model.trim().trim_start_matches("models/");
     match kind {
@@ -1341,7 +1446,8 @@ fn gemini_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Ve
                 .unwrap_or_default()
                 .iter()
                 .filter_map(|p| Some(decoded(kind, p["bytesBase64Encoded"].as_str()?, p["mimeType"].as_str())))
-                .collect()
+                .collect::<Result<Vec<_>, _>>()
+                .map(Started::Done)
         }
         Kind::TextToImage | Kind::ImageToImage => {
             let mut parts = vec![json!({"text": ask.prompt})];
@@ -1367,7 +1473,7 @@ fn gemini_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Ve
                 let said: String = parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(" ");
                 return Err(format!("{} made no picture{}", e.name, if said.trim().is_empty() { String::new() } else { format!(": {}", said.trim()) }));
             }
-            Ok(made)
+            Ok(Started::Done(made))
         }
         Kind::TextToVideo | Kind::ImageToVideo => {
             let mut instance = Map::new();
@@ -1385,23 +1491,7 @@ fn gemini_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Ve
             }
             let job = e.post_json(&format!("/models/{model}:predictLongRunning"), &json!({"instances": [instance], "parameters": with_options(parameters, ask)}), 300)?;
             let name = job["name"].as_str().ok_or_else(|| format!("{} answered no job", e.name))?.to_owned();
-            let done = wait(&e.name, cancel, || {
-                let now = e.get(&e.url(&format!("/{name}")))?;
-                if !now["done"].as_bool().unwrap_or(false) {
-                    return Ok(None);
-                }
-                if let Some(m) = now["error"]["message"].as_str() {
-                    return Err(format!("{} couldn't make it: {m}", e.name));
-                }
-                Ok(Some(now))
-            })?;
-            let mut urls = Vec::new();
-            urls_in(&done["response"]["generateVideoResponse"]["generatedSamples"], &mut urls);
-            if urls.is_empty() {
-                let why = done["response"]["generateVideoResponse"]["raiFilteredReasons"][0].as_str().unwrap_or("it answered no video");
-                return Err(format!("{} made no video: {why}", e.name));
-            }
-            urls.iter().map(|url| fetch(u, kind, url, true)).collect()
+            Ok(Started::Job(Handle { look: e.url(&format!("/{name}")), id: name, ..Handle::default() }))
         }
         _ => Err(cant(u, kind)),
     }
@@ -1426,31 +1516,22 @@ fn common_inputs(ask: &Ask, image_field: &str, seconds_as_text: bool) -> Result<
     Ok(input)
 }
 
-fn fal_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
+fn fal_make(u: &Use, ask: &Ask, kind: Kind) -> Result<Started, String> {
     let e = &u.endpoint;
     let model = u.model.trim().trim_matches('/');
     // fal's video models mostly take their length as text, such as "5".
     let input = with_options(common_inputs(ask, "image_url", matches!(kind, Kind::TextToVideo | Kind::ImageToVideo))?, ask);
     let job = e.post_json(&format!("/{model}"), &input, 300)?;
-    let status_url = job["status_url"].as_str().ok_or_else(|| format!("{} answered no job", e.name))?.to_owned();
-    let response_url = job["response_url"].as_str().ok_or_else(|| format!("{} answered no job", e.name))?.to_owned();
-    wait(&e.name, cancel, || {
-        let now = e.get(&status_url)?;
-        match now["status"].as_str().unwrap_or("") {
-            "COMPLETED" => match now["error"].as_str() {
-                Some(m) => Err(format!("{} couldn't make it: {m}", e.name)),
-                None => Ok(Some(())),
-            },
-            _ => Ok(None),
-        }
-    })?;
-    let result = e.get(&response_url)?;
-    let mut urls = Vec::new();
-    urls_in(&result, &mut urls);
-    urls.iter().map(|url| fetch(u, kind, url, false)).collect()
+    let field = |k: &str| job[k].as_str().map(str::to_owned).ok_or_else(|| format!("{} answered no job", e.name));
+    Ok(Started::Job(Handle {
+        id: job["request_id"].as_str().unwrap_or("").to_owned(),
+        look: field("status_url")?,
+        result: field("response_url")?,
+        stop: job["cancel_url"].as_str().unwrap_or("").to_owned(),
+    }))
 }
 
-fn replicate_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
+fn replicate_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
     let e = &u.endpoint;
     let model = u.model.trim();
     let input = with_options(common_inputs(ask, "image", false)?, ask);
@@ -1459,22 +1540,31 @@ fn replicate_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result
         Some((_, version)) => (e.url("/predictions"), json!({"version": version, "input": input})),
         None => (e.url(&format!("/models/{model}/predictions")), json!({"input": input})),
     };
+    // Replicate holds the answer up to a minute, so a quick model's files come back at once.
     let first = json_of(e.request("POST", &url, 300).set("Prefer", "wait=60").send_json(body).map_err(|x| e.failed(x))?)?;
-    let get = first["urls"]["get"].as_str().map(str::to_owned);
-    let mut latest = first;
-    let done = wait(&e.name, cancel, || {
-        match latest["status"].as_str().unwrap_or("") {
-            "succeeded" => return Ok(Some(latest.clone())),
-            "failed" | "canceled" => return Err(format!("{} couldn't make it: {}", e.name, latest["error"].as_str().unwrap_or("no reason given"))),
-            _ => {}
+    if let Some(made) = replicate_outcome(u, kind, &first)? {
+        return Ok(Started::Done(made));
+    }
+    let look = first["urls"]["get"].as_str().ok_or_else(|| format!("{} answered no job to follow", e.name))?.to_owned();
+    Ok(Started::Job(Handle {
+        id: first["id"].as_str().unwrap_or("").to_owned(),
+        look,
+        result: String::new(),
+        stop: first["urls"]["cancel"].as_str().unwrap_or("").to_owned(),
+    }))
+}
+
+/// A Replicate prediction's files once it succeeded, None while it runs.
+fn replicate_outcome(u: &Use, kind: Kind, now: &Value) -> Result<Option<Vec<Made>>, String> {
+    match now["status"].as_str().unwrap_or("") {
+        "succeeded" => {
+            let mut urls = Vec::new();
+            urls_in(&now["output"], &mut urls);
+            urls.iter().map(|url| fetch(u, kind, url, false)).collect::<Result<Vec<_>, _>>().map(Some)
         }
-        let get = get.as_deref().ok_or_else(|| format!("{} answered no job to follow", e.name))?;
-        latest = e.get(get)?;
-        Ok(None)
-    })?;
-    let mut urls = Vec::new();
-    urls_in(&done["output"], &mut urls);
-    urls.iter().map(|url| fetch(u, kind, url, false)).collect()
+        "failed" | "canceled" => Err(format!("{} couldn't make it: {}", u.endpoint.name, now["error"].as_str().unwrap_or("no reason given"))),
+        _ => Ok(None),
+    }
 }
 
 /// `aspect` as a ratio Runway takes, such as `1280:720`.
@@ -1488,7 +1578,7 @@ fn runway_ratio(aspect: Option<&str>, image: bool) -> String {
     }
 }
 
-fn runway_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Vec<Made>, String> {
+fn runway_make(u: &Use, kind: Kind, ask: &Ask) -> Result<Started, String> {
     let e = &u.endpoint;
     let mut body = Map::new();
     body.insert("model".into(), json!(u.model));
@@ -1508,17 +1598,8 @@ fn runway_make(u: &Use, kind: Kind, ask: &Ask, cancel: &AtomicBool) -> Result<Ve
     };
     let job = e.post_json(path, &with_options(body, ask), 300)?;
     let id = job["id"].as_str().ok_or_else(|| format!("{} answered no job id", e.name))?.to_owned();
-    let done = wait(&e.name, cancel, || {
-        let now = e.get(&e.url(&format!("/tasks/{id}")))?;
-        match now["status"].as_str().unwrap_or("") {
-            "SUCCEEDED" => Ok(Some(now)),
-            "FAILED" | "CANCELLED" => Err(format!("{} couldn't make it: {}", e.name, now["failure"].as_str().unwrap_or("no reason given"))),
-            _ => Ok(None),
-        }
-    })?;
-    let mut urls = Vec::new();
-    urls_in(&done["output"], &mut urls);
-    urls.iter().map(|url| fetch(u, kind, url, false)).collect()
+    let look = e.url(&format!("/tasks/{id}"));
+    Ok(Started::Job(Handle { id, stop: look.clone(), look, result: String::new() }))
 }
 
 // ---- Requests ----

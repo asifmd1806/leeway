@@ -365,6 +365,11 @@ pub fn check_pick(config: &Config, slot: &str, provider: &str) -> Result<(), Str
 /// What `kind` is made with, with the key it needs: the project's pick for its slot, else Studio's, made fit for
 /// `kind`, else the first provider that makes it. A call that names a model uses it in place of the pick's.
 pub fn use_for(config: &Config, kind: Kind) -> Result<Use, String> {
+    use_named(config, kind).map(|(_, u)| u)
+}
+
+/// [`use_for`], with the name of the provider it uses.
+pub fn use_named(config: &Config, kind: Kind) -> Result<(String, Use), String> {
     let slot = Slot::of(kind);
     let studio = picks_in(&kept()).remove(&slot);
     let own = project_picks(config).remove(&slot);
@@ -394,7 +399,7 @@ pub fn use_for(config: &Config, kind: Kind) -> Result<Use, String> {
     if kind == Kind::TextToSpeech && voice.is_empty() && endpoint.protocol == Protocol::OpenAi {
         voice = m::OPENAI_VOICES[0].into();
     }
-    Ok(Use { endpoint, model, voice })
+    Ok((pick.provider, Use { endpoint, model, voice }))
 }
 
 /// What makes `kind`, in a few words: `Deepgram (nova-3)`.

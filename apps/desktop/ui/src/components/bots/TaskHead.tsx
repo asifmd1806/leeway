@@ -5,6 +5,7 @@
 
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Maximize2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArtifactThumbs, useFreshArtifacts, useTaskArtifacts } from "@/components/bots/TaskArtifacts";
 import { PlanMeter, progressOf, Steps } from "@/components/chat/Plan";
 import { StateDot, threadState } from "@/components/shell/Threads";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,8 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed
   const running = busy || (!!t && (t.state === "working" || t.state === "starting" || t.state === "waiting"));
   const complete = !!t?.complete && !running;
   const progress = progressOf(plan);
+  const arts = useTaskArtifacts().get(id) || [];
+  useFreshArtifacts(t?.updated || 0);
   const [choice, setChoice] = useState<boolean | null>(null);
   const [wholeBrief, setWholeBrief] = useState(false);
   const [marking, setMarking] = useState(false);
@@ -143,6 +146,12 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed
             <div className="rounded-md bg-surface px-3 py-2 text-[12.5px]">
               <div className="text-[11.5px] font-medium text-text-3">Latest</div>
               <div className="line-clamp-3 text-text-2 [overflow-wrap:anywhere]">{latest}</div>
+            </div>
+          )}
+          {!!arts.length && (
+            <div className="flex flex-col gap-1">
+              <div className="text-[11.5px] font-medium text-text-3">Artifacts · {arts.length}</div>
+              <ArtifactThumbs arts={arts} size="md" />
             </div>
           )}
           {plan && progress && <Steps steps={plan.steps} live={busy} />}

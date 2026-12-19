@@ -12,13 +12,14 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNo
 import { BotPicture } from "@/components/bots/BotPicture";
 import { BotRoutines, useArtifacts } from "@/components/bots/BotViews";
 import { PicturePicker } from "@/components/bots/PicturePicker";
+import { ArtifactThumbs, useFreshArtifacts, useTaskArtifacts } from "@/components/bots/TaskArtifacts";
 import { ArtifactRow } from "@/components/side/Artifacts";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { shortDate } from "@/lib/format";
-import type { Bot, BotPictureValue, ProjectArtifact, SessionThreads, ThreadInfo } from "@/lib/types";
+import type { Artifact, Bot, BotPictureValue, ProjectArtifact, SessionThreads, ThreadInfo } from "@/lib/types";
 import { call, openBot, refreshProjects, sendText, showPage, useApp, type BotView } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { useArt } from "@/store/artifacts";
@@ -55,6 +56,8 @@ export function BotTasks({ b }: { b: Bot }) {
   const { tasks, loaded, again } = useTasks(b.chat);
   const suggested = useSuggested(b);
   const made = useArtifacts();
+  const byTask = useTaskArtifacts();
+  useFreshArtifacts(tasks.reduce((n, t) => Math.max(n, t.updated), 0));
   const q = query.trim().toLowerCase();
   const match = (title: string) => !q || title.toLowerCase().includes(q);
   const shown = tasks.filter((t) => match(t.title || t.id) && (!only.length || only.includes(standOf(t).key))).sort((x, y) => y.updated - x.updated);
@@ -113,7 +116,7 @@ export function BotTasks({ b }: { b: Bot }) {
           {!!open.length && (
             <Group label="Important" count={open.length} note={needYou ? `${needYou} need you` : ""}>
               {open.map((t) => (
-                <TaskRow key={t.id} t={t} />
+                <TaskRow key={t.id} t={t} arts={byTask.get(t.id)} />
               ))}
             </Group>
           )}
@@ -127,7 +130,7 @@ export function BotTasks({ b }: { b: Bot }) {
           {!!resolved.length && (
             <Group label="Resolved" count={resolved.length} folded>
               {resolved.map((t) => (
-                <TaskRow key={t.id} t={t} />
+                <TaskRow key={t.id} t={t} arts={byTask.get(t.id)} />
               ))}
             </Group>
           )}
@@ -286,14 +289,15 @@ function MadeHere({ arts }: { arts: ReturnType<typeof useArtifacts> }) {
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="m-0 px-3 py-3 text-[12.5px] text-text-3">{children}</p>;
 
-// One task: its ring, title and time, then where it stands and its latest line. It opens in a tab beside the list.
-function TaskRow({ t }: { t: ThreadInfo }) {
+// One task: its ring, title and time, then where it stands and its latest line, and the first few things it made. It
+// opens in a tab beside the list; a picture opens what it shows.
+function TaskRow({ t, arts }: { t: ThreadInfo; arts?: Artifact[] }) {
   const s = standOf(t);
   const line = taskLine(t);
   const Icon = s.icon;
   return (
-    <li>
-      <button type="button" onClick={() => openChatTab(t.id, t.title)} className="flex w-full items-start gap-2.5 rounded-sm px-1.5 py-2 text-left hover:bg-surface-2">
+    <li className="rounded-sm hover:bg-surface-2">
+      <button type="button" onClick={() => openChatTab(t.id, t.title)} className={cn("flex w-full items-start gap-2.5 px-1.5 text-left", arts?.length ? "pb-1.5 pt-2" : "py-2")}>
         <Icon strokeWidth={2.25} className={cn("mt-[1px] size-[18px] shrink-0", s.ring, s.spin && "animate-[spin_3s_linear_infinite]")} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2 text-[13.5px] text-text">
@@ -306,6 +310,11 @@ function TaskRow({ t }: { t: ThreadInfo }) {
           </span>
         </span>
       </button>
+      {!!arts?.length && (
+        <div className="pb-2 pl-[34px] pr-1.5">
+          <ArtifactThumbs arts={arts} size="sm" max={4} />
+        </div>
+      )}
     </li>
   );
 }

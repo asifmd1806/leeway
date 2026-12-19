@@ -81,8 +81,14 @@ function BotCard({ b, workbench }: { b: Bot; workbench: string }) {
     >
       <div className="flex min-w-0 items-center gap-3">
         <BotPicture name={b.name} picture={b.picture} dim={b.paused || b.offline} />
-        <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{b.name}</span>
-        {b.primary && <Tag>primary</Tag>}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="truncate text-[14.5px] font-semibold">{b.name}</span>
+          {b.primary && (
+            <Tip label="Primary bot">
+              <Star role="img" aria-label="Primary bot" className="size-[13px] shrink-0 fill-current text-text-2" />
+            </Tip>
+          )}
+        </span>
         {b.offline && <Tag>offline</Tag>}
         {b.paused && <Tag>paused</Tag>}
         <BotMenu b={b} />

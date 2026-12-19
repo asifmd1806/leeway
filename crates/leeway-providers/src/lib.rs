@@ -180,6 +180,7 @@ fn builtin(kind: &str, label: &str, make: Make, list: Option<List>, base: Option
         note: (!note.is_empty()).then(|| note.to_string()),
         custom: false,
         media_only: false,
+        known: media::notes(kind),
     };
     (kind.to_string(), Factory { make, list, api_base: None, key_env: None, models_url: None, headers: Default::default(), commands: Commands::default(), meta })
 }
@@ -190,6 +191,18 @@ fn list_responses(c: &Config) -> Result<Vec<ModelInfo>, String> {
 
 fn list_chat(c: &Config) -> Result<Vec<ModelInfo>, String> {
     models::list_openai(c, chat::DEFAULT_BASE, "OPENAI_API_KEY")
+}
+
+/// Google's list, at its OpenAI-compatible address: its picture and video models are listed with what they do.
+fn list_gemini(c: &Config) -> Result<Vec<ModelInfo>, String> {
+    let mut list = list_chat(c)?;
+    for m in list.iter_mut() {
+        if let Some(t) = media::tag(media::Protocol::Gemini, &m.id) {
+            m.input = t.input;
+            m.output = t.output;
+        }
+    }
+    Ok(list)
 }
 
 /// The seven built-in providers.
@@ -250,6 +263,7 @@ fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_
         note: None,
         custom,
         media_only: base.meta.media_only,
+        known: if custom { vec![] } else { media::notes(name) },
     };
     Factory { make: base.make, list: base.list, api_base, key_env, models_url: None, headers: base.headers.clone(), commands: base.commands.clone(), meta }
 }
@@ -265,14 +279,15 @@ fn media_service(k: &media::Known) -> (String, Factory) {
         key_env: Some(k.key_env.into()),
         auth: "key".into(),
         default_model: None,
-        lists_models: false,
+        lists_models: true,
         featured: vec![],
         note: Some(format!("Makes media: {}.", kinds.join(", "))),
         custom: false,
         media_only: true,
+        known: media::notes(k.id),
     };
     let make: Make = |c| anyhow::bail!("{} makes media, not chat; pick its models in Settings > Studio", c.provider);
-    (k.id.to_string(), Factory { make, list: None, api_base: None, key_env: None, models_url: None, headers: Default::default(), commands: Commands::default(), meta })
+    (k.id.to_string(), Factory { make, list: Some(media::list), api_base: None, key_env: None, models_url: None, headers: Default::default(), commands: Commands::default(), meta })
 }
 
 /// Every provider this plugin registers for `config`: the built-ins, the presets, the media services, then those
@@ -284,6 +299,9 @@ pub(crate) fn all(config: &Config) -> Vec<(String, Factory)> {
         let mut f = alias(name, &chat, label, Some(base.to_string()), Some(env.to_string()), Some(auth),
                           (!default.is_empty()).then(|| default.to_string()), strings(featured), false);
         f.meta.note = Some(format!("Chat Completions at {base}, with the key in {env}."));
+        if *name == "gemini" {
+            f.list = Some(list_gemini);
+        }
         out.push((name.to_string(), f));
     }
     out.extend(media::services().map(media_service));
@@ -459,11 +477,13 @@ mod tests {
         // A provider of the person's own that speaks a media service's API makes media only too.
         assert!(r.provider_meta("my-fal").unwrap().media_only);
         assert!(!r.provider_meta("work").unwrap().media_only);
-        // A media model in config.json is listed with the media models, not the chat models.
+        // A media model in config.json is in the provider's one list, as a model that makes video, not a chat model.
         let work = r.provider_meta("work").unwrap();
         assert_eq!(work.default_model.as_deref(), Some("big"));
-        let chat = catalog::models(&r, &config, "work", catalog::Fetch::Never).unwrap();
-        assert!(chat.models.iter().all(|m| m.id != "work-video"));
+        let list = catalog::models(&r, &config, "work", catalog::Fetch::Never).unwrap();
+        let video = list.models.iter().find(|m| m.id == "work-video").unwrap();
+        assert!(!video.is_chat() && video.output.as_deref() == Some("video"));
+        assert!(list.models.iter().any(|m| m.id == "big" && m.is_chat()));
         let media = media::models(&config, "work", false);
         assert_eq!(media.len(), 1);
         assert_eq!((media[0].input.clone().unwrap(), media[0].output.as_deref()), (vec!["text".to_string(), "image".to_string()], Some("video")));

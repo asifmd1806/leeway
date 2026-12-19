@@ -143,8 +143,9 @@ fn openrouter_reasoning(info: &mut ModelInfo, r: &Value) {
 }
 
 /// An OpenAI-compatible model list: `{"data": [...]}`, or a bare list (Together). Models a gateway marks as
-/// something other than chat (embeddings, images, audio...) or as inactive are left out; for OpenAI's own list,
-/// whose entries say nothing about what they do, so are names that aren't chat models.
+/// something other than chat (embeddings, images, audio...) or as inactive are left out. OpenAI's own list says
+/// nothing about what a model does: a name that isn't a chat model's is kept when it names speech, pictures or
+/// video, with what it takes in and makes, and left out otherwise.
 pub fn parse_openai_models(v: &Value, openai_names: bool) -> Vec<ModelInfo> {
     let list = v.get("data").and_then(Value::as_array).or_else(|| v.as_array());
     let mut out = vec![];
@@ -164,9 +165,16 @@ pub fn parse_openai_models(v: &Value, openai_names: bool) -> Vec<ModelInfo> {
         if m.get("capabilities").and_then(|c| c.get("completion_chat")).and_then(Value::as_bool) == Some(false) {
             continue;
         }
-        if let Some(info) = parse_openai_model(m) {
+        if let Some(mut info) = parse_openai_model(m) {
             if openai_names && !looks_like_chat(&info.id) {
-                continue;
+                // OpenAI's own speech, picture and video models are listed with what they do; the rest are left out.
+                match crate::media::tag(crate::media::Protocol::OpenAi, &info.id) {
+                    Some(t) => {
+                        info.input = t.input;
+                        info.output = t.output;
+                    }
+                    None => continue,
+                }
             }
             if !out.iter().any(|x: &ModelInfo| x.id == info.id) {
                 out.push(info);
@@ -425,15 +433,20 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn openai_list_keeps_chat_models() {
+    fn openai_list_keeps_chat_and_media_models() {
         let v = json!({"object": "list", "data": [
             {"id": "gpt-6-astra", "object": "model", "created": 1790000000, "owned_by": "openai"},
             {"id": "text-embedding-3-large", "object": "model", "created": 1, "owned_by": "system"},
             {"id": "gpt-6-luna-tts", "object": "model", "created": 2, "owned_by": "system"},
             {"id": "gpt-6-sol", "object": "model", "created": 1780000000, "owned_by": "openai"}
         ]});
-        let ids: Vec<String> = parse_openai_models(&v, true).into_iter().map(|m| m.id).collect();
-        assert_eq!(ids, ["gpt-6-astra", "gpt-6-sol"]);
+        let list = parse_openai_models(&v, true);
+        let chat: Vec<&str> = list.iter().filter(|m| m.is_chat()).map(|m| m.id.as_str()).collect();
+        assert_eq!(chat, ["gpt-6-astra", "gpt-6-sol"]);
+        // A speech model is listed with what it does; an embedding model isn't listed.
+        let tts = list.iter().find(|m| m.id == "gpt-6-luna-tts").unwrap();
+        assert_eq!((tts.input.clone().unwrap(), tts.output.as_deref()), (vec!["text".to_string()], Some("speech")));
+        assert_eq!(list.len(), 3);
         // Another API's list isn't filtered by name.
         assert_eq!(parse_openai_models(&v, false).len(), 4);
     }

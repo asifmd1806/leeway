@@ -69,7 +69,24 @@ fn price(x: f64) -> String {
     }
 }
 
+/// What a model that makes media does, and its price: "text to image, $0.04 per image".
+fn makes(m: &ModelInfo) -> Option<String> {
+    if m.is_chat() {
+        return None;
+    }
+    let output = m.output.as_deref()?;
+    let name = |x: &str| if x == "audio" { "speech".to_string() } else { x.to_string() };
+    let mut line = m.input.iter().flatten().map(|i| format!("{} to {output}", name(i))).collect::<Vec<_>>().join(", ");
+    if let Some(p) = &m.price {
+        line.push_str(&format!(", ${} per {}", p.usd, p.per));
+    }
+    Some(line)
+}
+
 fn abilities(m: &ModelInfo) -> String {
+    if let Some(line) = makes(m) {
+        return line;
+    }
     let mut a = vec![];
     if m.reasoning == Some(true) {
         a.push("reasons");
@@ -133,7 +150,7 @@ pub fn models(r: &Registry, cfg: &Config, provider: Option<&str>, model: Option<
             abilities(m)
         );
     }
-    println!("\nPrices are list prices in USD per million tokens. `leeway models {provider} MODEL` shows one model.");
+    println!("\nPrices are list prices in USD per million tokens, or for each use of a model that makes media. `leeway models {provider} MODEL` shows one model.");
     Ok(0)
 }
 
@@ -151,6 +168,10 @@ fn print_model(m: &ModelInfo) {
     println!("{}", m.id);
     if let Some(n) = &m.name {
         println!("  name            {n}");
+    }
+    if let Some(line) = makes(m) {
+        println!("  makes           {line}");
+        return;
     }
     println!("  context window  {}", m.context_window.map(leeway_core::meter::group).unwrap_or("unknown".into()));
     println!("  max output      {}", m.max_output_tokens.map(leeway_core::meter::group).unwrap_or("unknown".into()));

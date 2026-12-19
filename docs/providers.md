@@ -292,9 +292,11 @@ the meter uses for that model.
 
 Providers also hold media models: models that make pictures, speech, video or sound, or text from sound. Each says
 what it takes in (`input`: `text`, `image`, `audio`, `video`) and what it makes (`output`: `image`, `video`,
-`speech`, `sound`, `music`, or `text`). Studio picks from them in Settings > Studio (see
-[the studio workbench](workbenches.md#the-studio-workbench)), and Settings > Providers lists each provider's media
-models apart from its chat models.
+`speech`, `sound`, `music`, or `text`), and may have a `price` for each use: `{"usd": 0.04, "per": "image"}`, where
+`per` is `image`, `second`, `minute`, `1K characters`, `run` or the unit the provider's list gives. Studio picks from
+them in Settings > Studio (see [the studio workbench](workbenches.md#the-studio-workbench)). A provider's chat and
+media models are one list, in the same `models` entries and the same cached list, and Settings > Providers shows
+what each model does beside it.
 
 These services make media only, so they have no chat models and the model picker leaves them out:
 
@@ -311,8 +313,22 @@ These services make media only, so they have no chat models and the model picker
 `gemini` makes pictures and video (Veo) and watches video (video to text) through Google's own API, and `groq`
 makes speech to text (Whisper).
 
-A provider's media models come from Leeway's notes on the services above, the provider's own list where its API
-has one (OpenAI and Gemini), and its `models` in `config.json` that name an `output`, which win:
+A provider's media models come from its own list, Leeway's notes on the services above, models.dev, and its
+`models` in `config.json` that name an `output`, which win. Each service's list says this much:
+
+| Service | Its list | What each model does | Price |
+|---------|----------|----------------------|-------|
+| OpenAI | `GET /models` | from the model's name | set it |
+| Gemini | `GET /models` | from the model's name | set it |
+| ElevenLabs | `GET /v1/models` (speech models) | text to speech | set it |
+| Deepgram | `GET /v1/models` | speech to text | set it |
+| Cohere | `GET /v1/models` (Transcribe models) | speech to text | set it |
+| fal | `GET /v1/models` on `api.fal.ai`, by category | from the category | `GET /v1/models/pricing` |
+| Replicate | `GET /collections/SLUG` (text-to-image, image-editing, text-to-video, image-to-video, ai-music-generation) | from the collection | set it |
+| Runway | `GET /organization` (the models the account may use) | from Leeway's notes | set it |
+
+A model added by hand in Settings > Providers asks what it does first, then its context window and prices per
+million tokens for a chat model, or its price for each use for a media model:
 
 ```json
 {
@@ -322,7 +338,10 @@ has one (OpenAI and Gemini), and its `models` in `config.json` that name an `out
       "type": "openai-chat",
       "api_base": "https://llm.example.com/v1",
       "media_api": "openai",
-      "models": {"sora-2": {"input": ["text", "image"], "output": "video"}}
+      "models": {
+        "sora-2": {"input": ["text", "image"], "output": "video"},
+        "acme-image": {"input": "text", "output": "image", "price": {"usd": 0.02, "per": "image"}}
+      }
     },
     "fal-proxy": {"type": "fal", "label": "fal proxy", "api_base": "https://fal.example.com", "api_key_env": "FAL_PROXY_KEY"}
   }

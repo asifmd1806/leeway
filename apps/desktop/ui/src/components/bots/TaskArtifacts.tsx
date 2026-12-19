@@ -44,18 +44,23 @@ export function useFreshArtifacts(stamp: number) {
   }, [stamp]);
 }
 
-// A row of an artifact's pictures. `max` cuts it short with a count of the rest; without it the row scrolls.
+// Pictures of artifacts, in a line (small) or wrapping (larger). `max` cuts them short with a count of the rest.
 export function ArtifactThumbs({ arts, size, max }: { arts: Artifact[]; size: Size; max?: number }) {
   const missing = useArt((s) => s.missing);
   if (!arts.length) return null;
   const shown = max ? arts.slice(0, max) : arts;
   const more = arts.length - shown.length;
   return (
-    <div className={cn("flex items-center", size === "sm" ? "gap-1" : "scroll-hidden gap-1.5 overflow-x-auto")}>
+    <div className={cn("flex items-center", size === "sm" ? "gap-1" : "flex-wrap gap-1.5")}>
       {shown.map((a) => (
         <Thumb key={`${a.made_by.session}:${a.id}`} a={a} size={size} gone={"gone" in a ? !!a.gone : missing.includes(a.id)} />
       ))}
-      {more > 0 && <span className="pl-0.5 text-[11.5px] text-text-3">+{more}</span>}
+      {more > 0 &&
+        (size === "sm" ? (
+          <span className="pl-0.5 text-[11.5px] text-text-3">+{more}</span>
+        ) : (
+          <span className={cn("grid place-items-center rounded-[4px] border border-border text-[12px] text-text-3", BOX.md.cls)}>+{more}</span>
+        ))}
     </div>
   );
 }

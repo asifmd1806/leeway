@@ -151,7 +151,7 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled, changed
           {!!arts.length && (
             <div className="flex flex-col gap-1">
               <div className="text-[11.5px] font-medium text-text-3">Artifacts · {arts.length}</div>
-              <ArtifactThumbs arts={arts} size="md" />
+              <ArtifactThumbs arts={arts} size="md" max={5} />
             </div>
           )}
           {plan && progress && <Steps steps={plan.steps} live={busy} />}

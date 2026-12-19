@@ -13,6 +13,7 @@
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Worker ids at or past this one are a host's (see the module's comment).
 pub const BASE: u64 = 1 << 40;
@@ -29,7 +30,12 @@ pub struct OnHost {
     projects: Mutex<HashMap<String, (String, String)>>,
     /// Host keys, in the order they were first seen (their slots).
     slots: Mutex<Vec<String>>,
+    /// Sessions no connected host had when last asked, and when that was.
+    misses: Mutex<HashMap<String, Instant>>,
 }
+
+/// How long a session no host had is taken to be nowhere before the hosts are asked again.
+const MISS_KEPT: Duration = Duration::from_secs(30);
 
 impl OnHost {
     fn slot(&self, key: &str) -> u64 {
@@ -71,6 +77,18 @@ impl OnHost {
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(id.to_string(), key.to_string());
         }
+    }
+
+    /// No connected host had session `id` just now.
+    pub fn note_miss(&self, id: &str) {
+        let mut misses = self.misses.lock().unwrap_or_else(|e| e.into_inner());
+        misses.retain(|_, at| at.elapsed() < MISS_KEPT);
+        misses.insert(id.to_string(), Instant::now());
+    }
+
+    /// Whether no connected host had session `id` when asked a moment ago.
+    pub fn missed_lately(&self, id: &str) -> bool {
+        self.misses.lock().ok().and_then(|m| m.get(id).map(|at| at.elapsed() < MISS_KEPT)).unwrap_or(false)
     }
 
     /// The host a session was seen on.

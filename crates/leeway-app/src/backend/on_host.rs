@@ -58,6 +58,43 @@ impl Backend {
         self.on_host.session_host(id.trim())
     }
 
+    /// The host session `id` runs on, for opening it: one noted already, or, when no session here has that id, the
+    /// connected host that has it, noted from then on. The window opens ids it wasn't handed in this run: the tasks of
+    /// a bot on a host, listed by the host, and tabs and links kept from before the app started again.
+    pub(super) fn find_on_host(&self, id: &str) -> Option<String> {
+        let id = id.trim();
+        if let Some(key) = self.session_on_host(id) {
+            return Some(key);
+        }
+        let root = Session::root();
+        if id.is_empty() || Session::find_exact(&root, id).is_some() || Session::find(&root, id).is_ok() {
+            return None;
+        }
+        // A conversation gone everywhere is read again every few seconds while its tab is open: ask the hosts now
+        // and then, not each time.
+        let relays = self.hosts.relays();
+        if relays.is_empty() || self.on_host.missed_lately(id) {
+            return None;
+        }
+        let found = relays
+            .into_iter()
+            .find(|(_, relay)| relay.call("session_threads", json!({ "id": id }), LIST_WAIT).is_ok())
+            .map(|(key, _)| key);
+        match &found {
+            Some(key) => self.on_host.note_session(id, key),
+            None => self.on_host.note_miss(id),
+        }
+        found
+    }
+
+    /// A host's answer to `session_threads`: the session's threads and the one that started it are the host's too.
+    pub(super) fn note_threads(&self, key: &str, v: &Value) {
+        let ids = v["threads"].as_array().into_iter().flatten().map(|t| &t["id"]).chain([&v["parent"]["id"]]);
+        for id in ids.filter_map(Value::as_str) {
+            self.on_host.note_session(id, key);
+        }
+    }
+
     /// What a host's relay is handed (see [`settings_for_host`]), with the keys this app holds.
     fn settings_for_host(&self) -> Res<Value> {
         settings_for_host(self.keys.lock().map_err(err)?.keys())

@@ -113,7 +113,8 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
       <div className="mt-1 flex items-center gap-2 text-[12.5px] text-text-2">
         {t && <StateDot state={complete ? "done" : t.state} />}
         <span className={cn("min-w-0 truncate", (t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
-        {t && <span className="shrink-0 text-text-3">· Updated {ago(t.updated)}</span>}
+        {/* In a narrow panel the time gives way first, so what the task is doing stays readable. */}
+        {t && <span className="min-w-0 shrink-[100] truncate text-text-3">· Updated {ago(t.updated)}</span>}
         {progress && <PlanMeter p={progress} className="ml-auto" />}
       </div>
 

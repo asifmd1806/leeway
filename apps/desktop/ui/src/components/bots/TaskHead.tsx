@@ -72,7 +72,8 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
     const text = brief?.trim() || "";
     return text && oneLine(text) !== oneLine(title) ? text : "";
   }, [brief, title]);
-  const status = complete ? "Complete" : t ? threadState(t.state) : busy ? "Working" : "";
+  // The words its row in the task list uses: a finished task that nobody has marked is ready for review.
+  const status = complete ? "Complete" : t?.state === "done" ? "Ready for review" : t ? threadState(t.state) : busy ? "Working" : "";
 
   const go = (to: ThreadInfo | null) => to && swapChatTab(id, to.id, to.title);
 

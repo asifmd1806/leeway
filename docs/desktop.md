@@ -756,7 +756,7 @@ read them. A key already set in the environment works too, and the Settings pane
 | `crates/leeway-app/build.rs` | Embeds the built front end (`apps/desktop/ui/dist`) in the binary for `leeway serve` |
 | `apps/desktop/ui/` | The window: a React 19 app in TypeScript, built with Vite (`package.json`, with exact versions in `package-lock.json`) |
 | `apps/desktop/ui/src/lib/transport.ts` | The one place that talks to the backend: Tauri's `invoke` and events in the app, `POST /api/<command>` and the `/api/events` stream in a browser |
-| `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app.ts` (sessions, transcript, pages, panels; backend events land here), `workbench.ts` (the workbench panel) and `toast.ts` |
+| `apps/desktop/ui/src/store/` | The window's state in Zustand stores: `app/` (sessions, transcript, pages, panels, split by area, with `events.ts` where backend events land and `index.ts` gathering what the window imports), `workbench.ts` (the workbench panel) and `toast.ts` |
 | `apps/desktop/ui/src/components/` | The screens: `shell/` (title bar, rail, sidebar), `chat/` (transcript, reply actions, message box), `pages/` (projects, bookmarks), `side/` (activity drawer and its file window, workbench panel and views), `settings/` (one file per section, Plugins included; React Hook Form and Zod), `dialogs/` (project dialog, command list, confirm) and `ui/` (buttons, menus, dialogs on Radix UI) |
 | `apps/desktop/ui/src/styles/index.css` | Tailwind CSS, the colour variables for each theme, Markdown and code styles |
 | `apps/desktop/ui/public/fonts/` | The bundled fonts, each with its SIL Open Font License |

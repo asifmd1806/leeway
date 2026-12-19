@@ -160,7 +160,7 @@ pub fn start(place: &Place, config: &Config, kind: Kind, provider: &str, u: &Use
     }
     match started {
         Started::Done(made) => {
-            job.files = save(place, kind, name, &job.prompt, made)?;
+            job.files = save(place, kind, &job, made)?;
             job.status = DONE.into();
             job.finished = Some(now());
         }
@@ -174,8 +174,10 @@ pub fn start(place: &Place, config: &Config, kind: Kind, provider: &str, u: &Use
     Ok(job)
 }
 
-/// Write `made` into the project's media folder for `kind`, named `stem`, and keep each file as an artifact.
-fn save(place: &Place, kind: Kind, stem: &str, prompt: &str, made: Vec<m::Made>) -> Result<Vec<String>, String> {
+/// Write `made` into the project's media folder for `kind`, named after `job`, and keep each file as an artifact
+/// with the provider, model and prompt it was made with.
+fn save(place: &Place, kind: Kind, job: &Job, made: Vec<m::Made>) -> Result<Vec<String>, String> {
+    let (stem, prompt) = (job.name.as_str(), job.prompt.as_str());
     let dir = place.workdir.join("media").join(kind.folder());
     std::fs::create_dir_all(&dir).map_err(|e| format!("making {}: {e}", dir.display()))?;
     let mut wrote = vec![];
@@ -196,7 +198,10 @@ fn save(place: &Place, kind: Kind, stem: &str, prompt: &str, made: Vec<m::Made>)
                 turn: 0,
                 copy_max: place.copy_max,
             };
-            let _ = leeway_core::artifact::add(&place.session_dir, &p, &opts);
+            if let Ok((a, _)) = leeway_core::artifact::add(&place.session_dir, &p, &opts) {
+                let with = leeway_core::artifact::MadeWith { provider: job.provider.clone(), model: job.model.clone(), prompt: prompt.into() };
+                let _ = leeway_core::artifact::describe(&place.session_dir, &a.id, with);
+            }
         }
         wrote.push(p.display().to_string());
     }
@@ -248,7 +253,7 @@ fn follow_now(place: &Place, config: &Config, id: &str) {
         };
         match m::check(&u, kind, &job.handle) {
             Ok(Some(made)) => {
-                return match save(place, kind, &job.name, &job.prompt, made) {
+                return match save(place, kind, &job, made) {
                     Ok(files) => finish(place, id, DONE, files, String::new()),
                     Err(e) => finish(place, id, FAILED, vec![], e),
                 };
@@ -280,6 +285,11 @@ fn finish(place: &Place, id: &str, status: &str, files: Vec<String>, error: Stri
         Some(j.clone())
     });
     let Ok(Some(job)) = job else { return };
+    if let Ok(mut done) = finished().lock() {
+        done.push((place.session_id.clone(), job.clone()));
+        let over = done.len().saturating_sub(FINISHED_KEPT);
+        done.drain(..over);
+    }
     let text = match job.status.as_str() {
         DONE => format!("media job {} finished: {}", job.id, job.files.join(", ")),
         _ => format!("media job {} {}: {}", job.id, job.status, job.error),
@@ -289,6 +299,26 @@ fn finish(place: &Place, id: &str, status: &str, files: Vec<String>, error: Stri
         &place.session_dir,
         &leeway_core::thread::Delivery { t: now(), thread: job.id.clone(), title: what, kind: "media".into(), state: job.status.clone(), text },
     );
+}
+
+/// How many finished jobs [`finished_since`] remembers.
+const FINISHED_KEPT: usize = 50;
+
+/// The jobs this program saw finish, with their chat's session id, oldest first.
+fn finished() -> &'static Mutex<Vec<(String, Job)>> {
+    static ONE: std::sync::OnceLock<Mutex<Vec<(String, Job)>>> = std::sync::OnceLock::new();
+    ONE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// The jobs this program followed that finished after `since` (seconds since 1970), each with its chat's session
+/// id, so the window can say a video is ready wherever the person is.
+pub fn finished_since(since: f64) -> Vec<(String, Job)> {
+    finished().lock().map(|d| d.iter().filter(|(_, j)| j.finished.unwrap_or(0.0) > since).cloned().collect()).unwrap_or_default()
+}
+
+/// Seconds since 1970, by this program's clock.
+pub fn clock() -> f64 {
+    now()
 }
 
 /// Follow again every job of the chat at `place` that was being made when it last stopped.
@@ -341,14 +371,19 @@ mod tests {
         let session = dir.path().join("s1");
         let work = dir.path().join("work");
         std::fs::create_dir_all(session.join(".state")).unwrap();
-        let place = Place { session_dir: session.clone(), workdir: work.clone(), session_id: "s1".into(), artifacts: false, copy_max: 0 };
+        let place = Place { session_dir: session.clone(), workdir: work.clone(), session_id: "s1".into(), artifacts: true, copy_max: 1 << 20 };
         let job = Job { id: "j1".into(), kind: "text_to_video".into(), provider: "fal".into(), model: "x".into(), prompt: "A kite".into(), name: "kite".into(), status: RUNNING.into(), ..Job::default() };
-        change(&session, |jobs| jobs.push(job)).unwrap();
-        let files = save(&place, Kind::TextToVideo, "kite", "A kite", vec![m::Made { bytes: b"mp4".to_vec(), ext: "mp4".into() }]).unwrap();
+        change(&session, |jobs| jobs.push(job.clone())).unwrap();
+        let files = save(&place, Kind::TextToVideo, &job, vec![m::Made { bytes: b"mp4".to_vec(), ext: "mp4".into() }]).unwrap();
         finish(&place, "j1", DONE, files.clone(), String::new());
         assert!(files[0].ends_with("media/video/kite.mp4") && std::fs::read(&files[0]).unwrap() == b"mp4");
         let job = &load(&session)[0];
         assert_eq!((job.status.as_str(), job.files.clone()), (DONE, files.clone()));
+        // The file is kept as an artifact that says what made it, and the window can hear that it finished.
+        let kept = leeway_core::artifact::Index::load(&session).artifacts;
+        let with = kept[0].made_with.clone().unwrap();
+        assert_eq!((with.provider.as_str(), with.model.as_str(), with.prompt.as_str()), ("fal", "x", "A kite"));
+        assert!(finished_since(0.0).iter().any(|(s, j)| s == "s1" && j.id == "j1" && j.status == DONE));
         // A second finish changes nothing and leaves no second note.
         finish(&place, "j1", FAILED, vec![], "late".into());
         assert_eq!(load(&session)[0].status, DONE);

@@ -237,6 +237,7 @@ pub fn store(session_dir: &Path, page: &Page, made_by: artifact::MadeBy, turn: u
                 created: page.created,
                 hash,
                 updated: Some(page.updated),
+                made_with: None,
             };
             index.artifacts.push(e.clone());
             e

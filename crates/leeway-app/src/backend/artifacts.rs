@@ -28,9 +28,17 @@ impl Backend {
     /// `part {session?, id, from, length}` gives a stretch of an artifact's file (`{size, data, mime, sandbox, name}`,
     /// at most 4 MB) for a window on another computer, and `download {session?, id}` copies an artifact of a chat on
     /// a host into this computer's Downloads folder (`{saved}`). A chat on a host has its artifacts there: every
-    /// action but `project` and `download` is the host's.
+    /// action but `project`, `download` and `jobs_done` is the host's.
+    ///
+    /// A chat's media jobs (Studio's `media_generate`) show with its artifacts: `jobs {session?}` lists them, oldest
+    /// first, with `now` by the clock of the computer they run on; `stop_job {session?, id}` cancels one; and
+    /// `jobs_done {since?}` gives the jobs of this computer's chats that finished after `since`, each with its
+    /// `session`, and `now` to ask from next.
     pub fn artifacts(&self, action: &str, args: Value) -> Res<Value> {
         use leeway_core::artifact;
+        if action == "jobs_done" {
+            return jobs_done(&args);
+        }
         if action == "project" {
             let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty()).ok_or("project needs a project id")?;
             // A project on a host (a bot's Library) has its chats there.
@@ -123,7 +131,32 @@ impl Backend {
                 Ok(json!({"size": size, "data": b64(&bytes), "mime": a.mime, "sandbox": sandbox, "name": name}))
             }
             "download" => Err("the file is on this computer already".into()),
+            "jobs" => {
+                let Some(s) = session else { return Ok(json!({"jobs": [], "now": 0})) };
+                Ok(jobs_of(&s.dir))
+            }
+            "stop_job" => {
+                let s = session.ok_or("the chat has no media jobs")?;
+                let id = args.get("id").and_then(Value::as_str).ok_or("stop_job needs an id")?;
+                self.stop_job(&s, id)
+            }
             other => Err(format!("unknown artifacts action {other}")),
+        }
+    }
+
+    /// Cancel the media job `id` of session `s`, with the provider keys a new chat in its folder would have.
+    fn stop_job(&self, s: &Session, id: &str) -> Res<Value> {
+        #[cfg(feature = "studio")]
+        {
+            let dir = s.load_meta().map(|m| m.cwd).unwrap_or_else(|_| PathBuf::from("."));
+            let config = self.new_config(&DesktopSettings::load(&home()), &dir).map_err(err)?;
+            let job = leeway_workbench_studio::jobs::stop(&s.dir, &config, id)?;
+            Ok(json!({"job": job}))
+        }
+        #[cfg(not(feature = "studio"))]
+        {
+            let _ = (s, id);
+            Err("this build of Leeway has no Studio".into())
         }
     }
 
@@ -190,5 +223,39 @@ impl Backend {
         } else {
             crate::reveal::open(&path)
         }
+    }
+}
+
+/// The media jobs of the chat in `session_dir`, and the time now by this computer's clock.
+fn jobs_of(session_dir: &Path) -> Value {
+    #[cfg(feature = "studio")]
+    {
+        use leeway_workbench_studio::jobs;
+        json!({"jobs": jobs::load(session_dir), "now": jobs::clock()})
+    }
+    #[cfg(not(feature = "studio"))]
+    {
+        let _ = session_dir;
+        json!({"jobs": [], "now": 0})
+    }
+}
+
+/// The media jobs of this computer's chats that finished after `since` (none when it isn't given: the window's first
+/// ask only learns the time).
+fn jobs_done(args: &Value) -> Res<Value> {
+    #[cfg(feature = "studio")]
+    {
+        use leeway_workbench_studio::jobs;
+        let now = jobs::clock();
+        let done: Vec<Value> = match args.get("since").and_then(Value::as_f64) {
+            Some(since) => jobs::finished_since(since).into_iter().map(|(session, job)| json!({"session": session, "job": job})).collect(),
+            None => vec![],
+        };
+        Ok(json!({"done": done, "now": now}))
+    }
+    #[cfg(not(feature = "studio"))]
+    {
+        let _ = args;
+        Ok(json!({"done": [], "now": 0}))
     }
 }

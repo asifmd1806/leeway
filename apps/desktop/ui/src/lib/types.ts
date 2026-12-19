@@ -655,6 +655,23 @@ export interface Artifact {
   created: number; // seconds since 1970
   hash: string; // changes with every edit of a canvas, whose id stays
   updated?: number; // when a canvas last changed
+  made_with?: { provider: string; model: string; prompt: string }; // a media job's file
+}
+
+// Something a chat asked a media service to make (Studio's media jobs): a video takes minutes, so it shows with the
+// chat's artifacts while it is made.
+export interface MediaJob {
+  id: string;
+  kind: string; // text_to_video and so on
+  provider: string;
+  model: string;
+  prompt: string;
+  name: string;
+  status: "running" | "done" | "failed" | "stopped";
+  files: string[];
+  error?: string;
+  started: number; // seconds since 1970, by the clock of the computer it runs on
+  finished?: number;
 }
 
 // An artifact of one of a project's chats or threads (the backend's `artifacts project`).

@@ -88,10 +88,12 @@ export function VoiceRow({ k, busy, run }: { k: MediaKind; busy: boolean; run: R
   if (!k.voices?.length) return null;
   return (
     <Row label="Voice" htmlFor="studio-media-voice">
+      {/* Where the provider box is in the rows above, so the voice lines up with the model box. */}
+      <span className="w-[160px] max-w-full shrink-0" />
       <Select<string>
         id="studio-media-voice"
         size="sm"
-        className="w-[240px] max-w-full"
+        className="w-[200px] min-w-0 flex-1"
         value={k.voice ?? ""}
         disabled={busy}
         onChange={(v) => v !== k.voice && void run("media_pick", { kind: k.id, provider: k.provider, model: k.model, voice: v })}

@@ -103,6 +103,9 @@ pub struct Bot {
     /// [`settle_primary`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
+    /// The speech-to-speech model its voice mode uses, as `provider/model`; None: the one in Settings > Voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_model: Option<String>,
     /// The other bots, as the app that made this bot's host copy knows them; None: the bots on this computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roster: Option<Vec<Peer>>,
@@ -340,6 +343,9 @@ pub struct BotEdit {
     /// The model its chats start on, as `provider/model`; Some(None) or blank: the one in the person's settings.
     #[serde(default, deserialize_with = "crate::project::present")]
     pub model: Option<Option<String>>,
+    /// The model its voice mode uses, as `provider/model`; Some(None) or blank: the one in Settings > Voice.
+    #[serde(default, deserialize_with = "crate::project::present")]
+    pub voice_model: Option<Option<String>>,
     /// The other bots, for a host copy (see [`Bot::roster`]).
     #[serde(default)]
     pub roster: Option<Vec<Peer>>,
@@ -364,6 +370,9 @@ pub fn edit(store: &mut Projects, id_or_name: &str, e: BotEdit) -> anyhow::Resul
     }
     if let Some(paused) = e.paused {
         bot.paused = paused;
+    }
+    if let Some(voice_model) = e.voice_model {
+        bot.voice_model = voice_model.map(|m| m.trim().to_string()).filter(|m| m.contains('/'));
     }
     if let Some(roster) = e.roster {
         bot.roster = Some(roster);

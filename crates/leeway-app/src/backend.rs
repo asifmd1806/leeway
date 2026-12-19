@@ -371,6 +371,8 @@ pub struct BotRow {
     pub paused: bool,
     /// The primary bot, the one the person talks to for all of them.
     pub primary: bool,
+    /// Its own voice model, as `provider/model`; None: the one in Settings > Voice.
+    pub voice_model: Option<String>,
 }
 
 /// What deleting several sessions did: the ids deleted, and those that could not be, with why.
@@ -1399,6 +1401,7 @@ impl Backend {
                     permissions: b.permissions,
                     paused: b.paused,
                     primary: b.primary,
+                    voice_model: b.voice_model,
                 }
             })
             .collect()
@@ -4647,11 +4650,11 @@ impl Backend {
                 out(info)
             }
             // Voice mode in a bot's own chat (see [`voice`]): the speech-to-speech models there are, start a
-            // conversation with bot `bot` (on `model` when given), stop it, how it goes, and stop the reply playing.
+            // conversation with bot `bot` (on its own voice model, else Settings > Voice's), stop it, how it goes, and stop the reply playing.
             "voice_status" => out(self.voice_status()),
             "voice_start" => {
                 let bot = args.get("bot").and_then(Value::as_str).ok_or("voice_start needs a bot")?;
-                out(self.voice_start(bot, args.get("model").and_then(Value::as_str))?)
+                out(self.voice_start(bot)?)
             }
             "voice_stop" => out(self.voice_stop()),
             "voice_poll" => out(self.voice_poll()),

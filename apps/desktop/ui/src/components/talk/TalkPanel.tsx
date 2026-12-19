@@ -28,7 +28,7 @@ export function TalkPanel() {
 
   // Idle it stays under dialogs; talking, over them.
   const box = "fixed left-1/2 top-[52px] -translate-x-1/2 border border-border bg-bg text-text shadow-[0_4px_16px_rgba(0,0,0,0.10)]";
-  const turn = useTalk((s) => (s.phase === "live" && !!s.saying && !s.hearing) || s.phase === "pick");
+  const turn = useTalk((s) => (s.phase === "live" && !!s.saying && !s.hearing));
   if (phase === "off") {
     if (!ready || !primary) return null;
     return (

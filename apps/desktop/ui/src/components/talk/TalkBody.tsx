@@ -1,6 +1,5 @@
 // What the voice panel shows while you talk to a bot, in the window (light or dark, as the window is) and in the
 // island (always black), kept small:
-// - with no speech-to-speech model picked yet: which one to use, one row each;
 // - listening: one line with the bot's picture, your words as they are heard (the last few, not yet settled,
 //   lighter), the microphone's level, how long it has gone on and a stop button;
 // - while the bot answers: its name, and under it the reply as it is said; a speaker button stops it being said.
@@ -10,7 +9,7 @@ import { Bot as BotIcon, LoaderCircle, Square, Volume2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BOT_ICONS } from "@/components/bots/BotPicture";
 import { cn } from "@/lib/cn";
-import { hush, stopTalking, talkTo, useTalk } from "@/store/talk";
+import { hush, stopTalking, useTalk } from "@/store/talk";
 
 type Tone = "window" | "island";
 
@@ -86,7 +85,7 @@ export function TalkBody({ tone }: { tone: Tone }) {
   const elapsed = minutes(Math.max(0, (now - t.since) / 1000));
 
   const stop =
-    t.phase === "error" || t.phase === "pick" ? (
+    t.phase === "error" ? (
       <button type="button" aria-label="Close" className={quietButton} onClick={() => void stopTalking()}>
         <X className="size-3" />
       </button>
@@ -95,35 +94,6 @@ export function TalkBody({ tone }: { tone: Tone }) {
         <Square className="size-[7px] fill-current" />
       </button>
     );
-
-  // No model picked yet: which one to use.
-  if (t.phase === "pick") {
-    return (
-      <>
-        <div className="flex h-6 items-center gap-2">
-          <TalkPicture tone={tone} size={18} />
-          <span className="min-w-0 flex-1 truncate text-[12px] font-medium">Voice model</span>
-          {stop}
-        </div>
-        <div className="mt-1.5 flex flex-col gap-0.5">
-          {t.models.map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              onClick={() => void talkTo(t.bot?.id, m.value)}
-              className={cn(
-                "flex items-center justify-between gap-3 rounded-md px-1.5 py-1 text-left text-[12px]",
-                island ? "hover:bg-[#2c2c2e]" : "hover:bg-surface",
-              )}
-            >
-              <span className="truncate">{m.label}</span>
-              <span className={cn("shrink-0 text-[11px]", sub)}>{m.provider_label}</span>
-            </button>
-          ))}
-        </div>
-      </>
-    );
-  }
 
   // Listening, getting ready or stopped by an error: one line.
   if (t.phase !== "live" || !t.saying || t.hearing) {

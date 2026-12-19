@@ -5,21 +5,19 @@
 // One conversation runs at a time in the whole app.
 //
 // `talkTo` picks the bot (the one asked for, else the primary bot, else the only one) and starts voice mode in its one
-// chat, on the speech-to-speech model picked in Settings > Voice. With none picked yet, the panel asks which one to
-// use. Starting it switches the bot's chat to that model; what is said on both sides shows in the chat as it goes.
+// chat, on the bot's own voice model, else the one in Settings > Voice. Starting it switches the bot's chat to that model; what is said on both sides shows in the chat as it goes.
 // `stopTalking` ends it, and the chat goes back to the model it used before.
 
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { emitTo, invoke, listenTo, WEB, windowLabel } from "@/lib/transport";
-import type { Bot, SpeechModel, VoiceLive, VoiceStatus } from "@/lib/types";
+import type { Bot, VoiceLive, VoiceStatus } from "@/lib/types";
 
-export type TalkPhase = "off" | "starting" | "pick" | "live" | "error";
+export type TalkPhase = "off" | "starting" | "live" | "error";
 
 interface TalkState {
   phase: TalkPhase;
   bot: Bot | null;
-  models: SpeechModel[]; // the choices, while the panel asks which model to use
   hearing: string; // what is being said now, as heard so far
   saying: string; // the reply so far
   levels: number[]; // the microphone's loudness, oldest first, for the meter
@@ -34,7 +32,6 @@ const quiet = () => Array<number>(LEVELS).fill(0);
 export const useTalk = create<TalkState>(() => ({
   phase: "off",
   bot: null,
-  models: [],
   hearing: "",
   saying: "",
   levels: quiet(),
@@ -102,21 +99,16 @@ export function useVoiceReady(): boolean {
   return ready;
 }
 
-// Start voice mode with bot `id` (else the primary bot), on `model` when given (it becomes the one picked).
-export async function talkTo(id?: string | null, model?: string) {
+// Start voice mode with bot `id` (else the primary bot).
+export async function talkTo(id?: string | null) {
   await stopTalking(false);
-  set({ phase: "starting", error: "", hearing: "", saying: "", models: [], levels: quiet(), speaking: false, since: Date.now() });
+  set({ phase: "starting", error: "", hearing: "", saying: "", levels: quiet(), speaking: false, since: Date.now() });
   try {
     const bots = await invoke<Bot[]>("list_bots");
     const bot = pickBot(bots, id);
     if (!bot) throw id ? "That bot is gone" : "Make a bot to talk to";
     set({ bot });
-    const started = await invoke<{ pick?: boolean; session?: string }>("voice_start", { bot: bot.id, model: model ?? null });
-    if (started.pick) {
-      const s = await invoke<VoiceStatus>("voice_status");
-      set({ phase: "pick", models: s.models });
-      return;
-    }
+    const started = await invoke<{ session?: string }>("voice_start", { bot: bot.id });
     run = { session: started.session || "", live: true };
     set({ since: Date.now() });
     void poll(run);
@@ -131,7 +123,7 @@ export async function stopTalking(show = true) {
   run = null;
   if (r) r.live = false;
   if (r || get().phase === "live" || get().phase === "starting") await invoke("voice_stop").catch(() => undefined);
-  if (show) set({ phase: "off", hearing: "", saying: "", models: [], levels: quiet(), speaking: false });
+  if (show) set({ phase: "off", hearing: "", saying: "", levels: quiet(), speaking: false });
 }
 
 // Stop the reply being said; it goes on listening.

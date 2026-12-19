@@ -1,6 +1,6 @@
-// Voice mode's button in a bot's own chat, left of Send, in the desktop app: a press starts talking to the bot on the
-// speech-to-speech model picked in Settings > Voice (the island over the whole screen shows the conversation, and asks
-// which model to use when none is picked yet); another press stops it. What is said shows in the chat.
+// Voice mode's button in a bot's own chat, left of Send, in the desktop app: a press starts talking to the bot on its
+// own voice model, else the one in Settings > Voice (the island over the whole screen shows the conversation); another
+// press stops it. What is said shows in the chat.
 
 import { AudioLines, LoaderCircle, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";

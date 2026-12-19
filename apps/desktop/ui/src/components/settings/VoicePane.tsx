@@ -60,10 +60,7 @@ export function VoicePane() {
             value={status?.model || ""}
             disabled={busy}
             onChange={(v) => void save({ model: v })}
-            options={[
-              ...(status?.model ? [] : [{ value: "", label: "Pick a model" }]),
-              ...models.map((m) => ({ value: m.value, label: `${m.label} (${m.provider_label})` })),
-            ]}
+            options={models.map((m) => ({ value: m.value, label: `${m.label} (${m.provider_label})` }))}
           />
         ) : (
           <span className="text-[13px] text-text-3">Add OpenAI or Google Gemini in Settings &gt; Providers</span>

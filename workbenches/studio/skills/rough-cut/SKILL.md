@@ -16,3 +16,5 @@ description: Make a first cut from a folder of footage and a brief: pick the bes
 7. `studio_audio_normalize` the speech clips to one loudness, and `studio_mix_loudness` the whole.
 8. `studio_look` across the cut and say what is in it, its length, and what you left out and why. Titles, music and
    captions come when the person asks.
+
+For a shot, a picture or a sound the footage doesn't have, follow the media skill to make it.

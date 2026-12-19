@@ -7,6 +7,11 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// The media tools, which projects outside Studio get when media generation is on for them.
+pub fn media() -> Vec<Arc<dyn Tool>> {
+    vec![Arc::new(Generate), Arc::new(Jobs), Arc::new(Wait), Arc::new(Cancel)]
+}
+
 pub fn all() -> Vec<Arc<dyn Tool>> {
     vec![
         Arc::new(EditNew),
@@ -587,7 +592,7 @@ impl Tool for Generate {
                           follows it in the background, saves the file and leaves you a note when it is done, so carry on \
                           with other work and call media_wait when you need the files. Give image to start from a \
                           picture. Each call is a paid request to the provider: make what was asked for, without spares. \
-                          Nothing is placed: import a file and place it with studio_draft_apply."
+                          The media skill says more."
                 .into(),
             parameters: json!({"type": "object", "properties": {
                 "kind": {"type": "string", "enum": ["image", "video", "sound"]},

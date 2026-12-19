@@ -135,6 +135,14 @@ impl Pool {
                 }
                 r.add_skill_source(Arc::new(leeway_browser::skill::BrowserSkill));
             }
+            // A project with media generation on gets the media tools and skill; a Studio project has them already.
+            #[cfg(feature = "studio")]
+            if let Some(id) = config.project.as_deref() {
+                let all = leeway_core::project::Projects::load(&leeway_core::project::default_path()).unwrap_or_default();
+                if all.get(id).is_some_and(|p| p.generation && p.workbench.as_deref() != Some("studio")) {
+                    leeway_workbench_studio::media_for(&mut r, config);
+                }
+            }
             // A bot's chat suggests routines, which the window shows as cards, and removes them (see crate::routines).
             let sink = sink.clone();
             for t in crate::routines::tools_for(config, Arc::new(move || sink(json!({"kind": "schedules"})))) {

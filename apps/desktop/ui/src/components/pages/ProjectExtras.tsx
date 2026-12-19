@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Caption, Tag } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { FileDialog, type OpenFile } from "@/components/side/FileDialog";
 import { openProjectSettings } from "@/components/dialogs/ProjectSettingsDialog";
 import { plural, tokens } from "@/lib/format";
@@ -313,22 +314,31 @@ interface MediaSlot {
   options: { value: string; label: string }[];
 }
 
-// A Studio project's own media models: for each thing Studio makes, Studio's pick or one of the project's own.
+interface MediaPage {
+  slots: MediaSlot[];
+  // Whether the project's chats make media; a Studio project's always do.
+  generation: boolean;
+  studio: boolean;
+}
+
+// The project's media: whether its chats make pictures, video and sound (a Studio project's always do), and for each
+// thing they make, Studio's pick or one of the project's own.
 export function MediaCard({ p }: { p: Project }) {
-  const { data, error, setData } = usePage<{ slots: MediaSlot[] }>(p, "media");
-  const pick = async (slot: string, value: string) => {
+  const { data, error, setData } = usePage<MediaPage>(p, "media");
+  const run = async (action: string, args: Record<string, unknown>) => {
     try {
-      setData(await projectPage<{ slots: MediaSlot[] }>(p.id, "media_pick", { slot, value }));
+      setData(await projectPage<MediaPage>(p.id, action, args));
     } catch (e) {
       toast(String(e), 6000);
     }
   };
-  if (!error && data && !data.slots.length) return null;
+  if (!error && data && data.studio && !data.slots.length) return null;
   return (
-    <Card title="Media models">
+    <Card title="Media models" action={data && !data.studio ? <Switch on={data.generation} label="Media generation" onChange={() => void run("media_generation", { on: !data.generation })} /> : undefined}>
       {error || !data ? (
         <span className="text-[13px] text-text-3">{error || "Loading…"}</span>
       ) : (
+        data.generation &&
         data.slots.map((s) => (
           <div key={s.id} className="flex flex-col gap-1">
             <span className="text-[12px] font-semibold text-text-2">{s.label}</span>
@@ -336,7 +346,7 @@ export function MediaCard({ p }: { p: Project }) {
               label={s.label}
               size="sm"
               value={s.value}
-              onChange={(v) => v !== s.value && void pick(s.id, v)}
+              onChange={(v) => v !== s.value && void run("media_pick", { slot: s.id, value: v })}
               options={[{ value: "", label: s.default ? `Studio default (${s.default})` : "Studio default" }, ...s.options]}
               className="w-full"
             />

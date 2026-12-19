@@ -848,7 +848,11 @@ artifacts, and leaves the chat a note it reads with its next model call. A chat 
 `.state/jobs.json`, and follows any still running again when it starts or the person next writes, so a job outlasts a
 restart; a chat on an SSH host follows its jobs on the host.
 
-A Studio project can pick its own: its page's **Media models** card has a row for each thing some provider makes,
+**Outside Studio.** Any other project can make media too: turn on the switch on its page's **Media models** card,
+and its new chats get `media_generate`, `media_jobs`, `media_wait` and `media_cancel`, and the media skill, which says
+how to pick a model, make no spares, start jobs and wait for them, and name the files.
+
+A project can pick its own: its page's **Media models** card has a row for each thing some provider makes,
 starting on **Studio default**. A project's picks are kept as its `media` in `~/.leeway/projects.json`, such as
 `{"video": {"provider": "fal", "model": "fal-ai/kling-video/v3/standard/text-to-video"}}`. What is made uses the model a
 call names, then the project's pick, then Studio's, then the first provider that makes it.

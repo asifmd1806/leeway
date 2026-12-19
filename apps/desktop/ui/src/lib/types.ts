@@ -459,7 +459,8 @@ export interface Project {
   mcp_servers?: Record<string, McpEntry>; // the MCP servers its sessions connect to; left out when none
   plugins?: string[]; // plugins installed for it (name@marketplace); left out when none
   network?: SandboxNetwork | null; // the network its commands get in the sandbox; none: the one in Settings
-  media?: Record<string, { provider: string; model: string }>; // a Studio project's own media models, by what is made
+  media?: Record<string, { provider: string; model: string }>; // the project's own media models, by what is made
+  generation?: boolean; // whether its chats make media (a Studio project's always do)
 }
 
 // A bot's picture: its first letter on one of the tones, or an image (a data URL).

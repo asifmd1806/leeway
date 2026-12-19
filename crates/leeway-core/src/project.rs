@@ -197,6 +197,9 @@ pub struct Project {
     /// `speech_to_text`, `text_to_speech`, `video_to_text`) to `{"provider", "model"}`. Left out: Studio's.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub media: Map<String, Value>,
+    /// Whether its chats can make pictures, video and sound with the media tools. A Studio project always can.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub generation: bool,
     pub created: f64,
     pub updated: f64,
 }
@@ -230,6 +233,11 @@ impl Project {
 
     pub fn is_bot(&self) -> bool {
         self.kind == Kind::Bot
+    }
+
+    /// Whether its chats make media: a Studio project's always do, any other's when generation is on.
+    pub fn makes_media(&self) -> bool {
+        self.generation || self.workbench.as_deref() == Some("studio")
     }
 
     /// The local source folders, for a session's `source_dirs`.
@@ -436,6 +444,15 @@ impl Projects {
         Ok(p.clone())
     }
 
+    /// Turn media generation on or off for project `id`.
+    pub fn set_generation(&mut self, id: &str, on: bool) -> anyhow::Result<Project> {
+        let i = self.index(id)?;
+        let p = &mut self.projects[i];
+        p.generation = on;
+        p.updated = now();
+        Ok(p.clone())
+    }
+
     /// Add (`on`) or take off the plugin `plugin` (`name@marketplace`) of project `id`.
     pub fn set_plugin(&mut self, id: &str, plugin: &str, on: bool) -> anyhow::Result<Project> {
         let i = self.index(id)?;
@@ -535,6 +552,7 @@ impl Projects {
             plugins: Vec::new(),
             network: None,
             media: Map::new(),
+            generation: false,
             created: t,
             updated: t,
         };

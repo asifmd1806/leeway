@@ -1,0 +1,434 @@
+//! The person's chats by id: the sidebar's list, archiving, renaming, pinning and deleting them, what the window has
+//! seen, and a chat open in the side panel beside the main one (reading it, sending to it, stopping its turn).
+
+use super::*;
+
+impl Backend {
+    /// Sessions, newest first: those started in `workdir`, or all of them.
+    pub fn list_sessions(&self, workdir: Option<String>, limit: Option<usize>) -> Vec<SessionRow> {
+        self.query_sessions(SessionQuery { workdir, limit, ..SessionQuery::default() })
+    }
+
+    /// Sessions as `q` asks, pinned ones first, then newest first: archived ones are left out unless asked for.
+    pub fn query_sessions(&self, q: SessionQuery) -> Vec<SessionRow> {
+        let on_hosts = self.host_sessions(&q);
+        let want = q.workdir.filter(|w| !w.trim().is_empty()).map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p));
+        let store = Projects::load(&project::default_path()).unwrap_or_default();
+        let mut found: Vec<_> = Session::list(&Session::root())
+            .into_iter()
+            .filter(|(_, m)| want.as_ref().is_none_or(|w| &m.cwd == w))
+            .filter(|(_, m)| q.project.as_ref().is_none_or(|p| m.project.as_ref() == Some(p)))
+            .filter(|(_, m)| q.include_archived || !store.is_archived(&m.session_id))
+            .filter(|(_, m)| q.include_threads || m.thread_of.is_none())
+            .collect();
+        // Pinned sessions first; each part stays newest first (the sort is stable).
+        found.sort_by_key(|(_, m)| !store.is_pinned(&m.session_id));
+        let here: Vec<SessionRow> = found
+            .into_iter()
+            .take(q.limit.unwrap_or(200))
+            .map(|(s, m)| SessionRow {
+                threads: leeway_core::thread::Links::load(&s.dir).threads.len(),
+                waiting: s.waiting().is_some() || leeway_core::thread::list(&s.dir).iter().any(|t| t.waiting.is_some()),
+                running: s.is_running(),
+                unseen: s.unseen(&m),
+                archived: store.is_archived(&m.session_id),
+                pinned: store.is_pinned(&m.session_id),
+                view: store.view_of(&m.session_id).map(str::to_string),
+                id: m.session_id,
+                title: m.title,
+                status: m.status,
+                turns: m.meter.turn,
+                cost: m.meter.cost_known.then_some(m.meter.cost_usd),
+                cwd: m.cwd.display().to_string(),
+                updated: m.updated,
+                project: m.project,
+                schedule: m.schedule,
+                forked_from: m.forked_from,
+            })
+            .collect();
+        if on_hosts.is_empty() {
+            return here;
+        }
+        // The hosts' sessions go among this computer's: pinned first, then newest first.
+        let mut all: Vec<SessionRow> = here.into_iter().chain(on_hosts).collect();
+        all.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.updated.total_cmp(&a.updated)));
+        all.truncate(q.limit.unwrap_or(200));
+        all
+    }
+
+    /// Archive or bring back several sessions. Returns how many changed; ids that match no session are skipped.
+    pub fn archive_sessions(&self, ids: &[String], archived: bool) -> Res<usize> {
+        let root = Session::root();
+        let sids: Vec<String> = ids
+            .iter()
+            .filter_map(|id| Session::find(&root, id.trim()).ok())
+            .filter_map(|s| s.load_meta().ok().map(|m| m.session_id))
+            .collect();
+        self.with_projects(|s| Ok(s.set_archived(sids.iter().map(String::as_str), archived)))
+    }
+
+    /// Delete several sessions for good, one by one as `delete_session` does; a session that can't be deleted (a
+    /// turn still running in it, say) is listed with why, and the rest are still deleted.
+    pub fn delete_sessions(&self, ids: &[String]) -> Res<Deleted> {
+        let mut out = Deleted::default();
+        for id in ids {
+            match self.delete_session(id) {
+                Ok(()) => out.deleted.push(id.clone()),
+                Err(e) => out.failed.push((id.clone(), e)),
+            }
+        }
+        Ok(out)
+    }
+
+    pub(super) fn open_session_id(&self) -> Option<String> {
+        let open = self.pool.open.lock().ok()?;
+        let id = open.as_ref()?.shared.session_id.lock().ok()?.clone();
+        id
+    }
+
+    /// Archive sessions with no activity for `days` days, other than the open one. 0 archives nothing. Returns how
+    /// many were archived. A session brought back from the archive is archived again only after another quiet spell,
+    /// because opening it counts as activity.
+    pub fn archive_inactive(&self, days: u32) -> Res<usize> {
+        if days == 0 {
+            return Ok(0);
+        }
+        let cutoff = leeway_core::util::now() - f64::from(days) * 86_400.0;
+        let open = self.open_session_id();
+        let ids: Vec<String> = Session::list(&Session::root())
+            .into_iter()
+            .filter(|(_, m)| m.updated < cutoff && Some(&m.session_id) != open.as_ref())
+            .map(|(_, m)| m.session_id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        self.with_projects(|s| Ok(s.set_archived(ids.iter().map(String::as_str), true)))
+    }
+
+    /// Archive a session, or bring it back.
+    pub fn archive_session(&self, id: &str, archived: bool) -> Res<bool> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "archive_session", json!({"id": id, "archived": archived})));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        self.with_projects(|s| Ok(s.set_archived([sid.as_str()], archived) > 0))
+    }
+
+    /// Give a session a title of the person's own. It replaces the stand-in or the model's title and is never
+    /// replaced by a generated one; an open session keeps it too, also when renamed mid-turn. Returns the title as
+    /// kept (spaces tidied).
+    pub fn rename_session(&self, id: &str, title: &str) -> Res<String> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "rename_session", json!({"id": id, "title": title})));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let meta = session.rename(title).map_err(err)?;
+        Ok(meta.title.unwrap_or_default())
+    }
+
+    /// Pin a session to the top of the lists, or unpin it.
+    pub fn pin_session(&self, id: &str, pinned: bool) -> Res<bool> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "pin_session", json!({"id": id, "pinned": pinned})));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        self.with_projects(|s| Ok(s.set_pinned(&sid, pinned)))
+    }
+
+    /// Keep a transcript view (`normal`, `thinking` or `verbose`) for one session; None or `default` goes back to
+    /// the default in Settings > Session.
+    pub fn set_session_view(&self, id: &str, view: Option<&str>) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "set_session_view", json!({"id": id, "view": view})));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        let view = view.filter(|v| !v.is_empty() && *v != "default");
+        self.with_projects(|s| s.set_view(&sid, view))
+    }
+
+    /// The ids of the sessions with a turn running now, whoever runs them: the window polls this to notice runs it
+    /// didn't start (and their ends) without reading every session's details.
+    pub fn running_sessions(&self) -> Vec<String> {
+        let mut ids = Session::running(&Session::root());
+        ids.extend(self.host_running());
+        ids
+    }
+
+    /// How many sessions have a turn running in this program (not other programs): a relay whose app has gone
+    /// waits for these before it ends (see [`crate::relay::drain`]).
+    pub fn turns_running_here(&self) -> usize {
+        self.pool.turns_running()
+    }
+
+    /// Stop the turns of this program that wait for the person's yes, answering no; returns how many. A relay whose
+    /// app has gone does this, since nobody can answer them.
+    pub fn stop_waiting_turns(&self) -> usize {
+        self.pool.stop_waiting()
+    }
+
+    /// The person is looking at the session: a turn that ended before now is no longer news. Kept in the session's
+    /// folder (`.state/seen`), so it lasts across restarts and is the same in the desktop app and `leeway serve`.
+    pub fn mark_seen(&self, id: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "mark_seen", json!({"id": id})));
+        }
+        Session::find(&Session::root(), id.trim()).map_err(err)?.mark_seen().map_err(err)?;
+        // What a bot sent from this chat or task is read too.
+        let path = crate::notifications::default_path();
+        if path.exists() {
+            let id = id.trim().to_string();
+            let _ = crate::notifications::Store::update(&path, |s| {
+                s.mark_session_read(&id);
+                Ok(())
+            });
+        }
+        Ok(())
+    }
+
+    /// Delete a session for good: its folder (transcript, logs, undo history) and what the app kept about it. The
+    /// files the agent changed in the working folder stay as they are. The open session can be deleted when no turn
+    /// is running; it is closed first. The window asks before calling this.
+    pub fn delete_session(&self, id: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            self.host_call(&key, "delete_session", json!({"id": id}))?;
+            self.forget_bot_chat(id.trim());
+            self.forget_notifications(id.trim());
+            return Ok(());
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        // Every worker of the session is let go first: the one shown, one in the background (a bot's chat after a
+        // routine's report woke it, say) and those let go a moment ago whose threads are still ending. A session
+        // just opened may still be starting its agent, which writes into the folder; only once each thread has
+        // ended is the folder removed.
+        let workers = self.pool.let_go(&sid)?;
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        for shared in &workers {
+            while !shared.ended.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        std::fs::remove_dir_all(&session.dir).map_err(|e| format!("could not delete {}: {e}", session.dir.display()))?;
+        self.with_projects(|s| {
+            s.forget_session(&sid);
+            Ok(())
+        })?;
+        self.forget_bot_chat(&sid);
+        self.forget_notifications(&sid);
+        Ok(())
+    }
+
+    /// Drop the bots' notifications from a deleted session (see [`crate::notifications::Store::forget_session`]).
+    pub(super) fn forget_notifications(&self, sid: &str) {
+        let path = crate::notifications::default_path();
+        if !path.exists() {
+            return;
+        }
+        if let Err(e) = crate::notifications::Store::update(&path, |s| Ok(s.forget_session(sid))) {
+            tracing::warn!("could not drop the deleted chat's notifications: {e:#}");
+        }
+    }
+
+    /// A deleted session was a bot's one chat: the bot has no chat now, so the window stops asking for the old one,
+    /// and the bot gets a new chat the next time it is opened (see [`Backend::bot_chat`]).
+    pub(super) fn forget_bot_chat(&self, sid: &str) {
+        let Ok(store) = Projects::load(&project::default_path()) else { return };
+        for p in store.projects.iter().filter(|p| p.is_bot()) {
+            let Ok(mut b) = bot::Bot::load(p) else { continue };
+            if b.chat.as_deref() == Some(sid) {
+                b.chat = None;
+                if let Err(e) = b.save(p) {
+                    tracing::warn!(bot = %p.id, "could not forget the bot's deleted chat: {e:#}");
+                }
+            }
+        }
+    }
+
+    /// Session `id` as saved so far, with whether it is at work, for the side panel: reading it doesn't open it or
+    /// change which conversation the window shows.
+    pub fn read_session(&self, id: &str) -> Res<SessionView> {
+        if let Some(key) = self.find_on_host(id) {
+            let v = self.host_call(&key, "read_session", json!({"id": id})).map_err(|e| on_host::not_reached(&key, e))?;
+            // The task's chat is the host's too: its task list and its other tasks are read there.
+            if let Some(parent) = v["thread_of"]["id"].as_str() {
+                self.on_host.note_session(parent, &key);
+            }
+            return on_host::typed(Ok(v));
+        }
+        let session = self.find_here(id)?;
+        let meta = session.load_meta().map_err(err)?;
+        let items = session.items().map_err(err)?;
+        let (mut history, _) = crate::history::entries(&items);
+        // Messages sent while the turn runs show at the end until the agent takes them in.
+        history.extend(session.sent().into_iter().map(|text| Entry::User { text }));
+        let busy = self.pool.live(&meta.session_id).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) || session.is_running();
+        // Its model as saved with it (a switch is saved at once), or the settings it was made with.
+        let saved: Value = std::fs::read(session.config_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let field = |k: &str| saved.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        let (provider, model) = (field("provider"), field("model"));
+        let cwd = saved.get("workdir").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| session.dir.clone());
+        Ok(SessionView {
+            id: meta.session_id.clone(),
+            title: meta.title.clone(),
+            history,
+            busy,
+            waiting: session.waiting().is_some(),
+            doing: session.doing(),
+            thread_of: ForkParent::of(meta.thread_of.as_deref()),
+            project: meta.project.clone(),
+            models: self.model_choices(&provider, &model, &cwd),
+            provider,
+            model,
+            permission: self.pool.mode_of(&meta.session_id).as_str().to_string(),
+            plan: leeway_core::plan::Plan::load(&session.dir),
+        })
+    }
+
+    /// The side panel's model picker: switch session `id` to `value` ("provider/model") from its next model call on.
+    pub fn set_session_model(&self, id: &str, value: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "set_session_model", json!({"id": id, "model": value})));
+        }
+        let switch = self.switch_to(value)?;
+        let sid = Session::find(&Session::root(), id.trim()).map_err(err)?.load_meta().map_err(err)?.session_id;
+        if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
+            return Err("a turn is still running; wait for it or press Stop".into());
+        }
+        if !self.pool.deliver(&sid, Cmd::SetModel(switch)).map_err(err)? {
+            return Err("That conversation is open in another window or the CLI.".into());
+        }
+        Ok(())
+    }
+
+    /// The side panel's permission picker, for session `id` (see [`Backend::set_permission`]). Returns its mode now.
+    pub fn set_session_permission(&self, id: &str, mode: &str) -> Res<String> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "set_session_permission", json!({"id": id, "mode": mode})));
+        }
+        let m = leeway_core::permission::Mode::parse(mode)
+            .ok_or_else(|| format!("unknown permission mode {mode:?}; use auto, bypass or ask"))?;
+        let sid = Session::find(&Session::root(), id.trim()).map_err(err)?.load_meta().map_err(err)?.session_id;
+        self.pool.pick_mode(&sid, m);
+        Ok(self.pool.mode_of(&sid).as_str().to_string())
+    }
+
+    /// The side panel's Edit in place, for session `id` (see [`Backend::edit_message`]).
+    pub fn edit_session_message(&self, id: &str, message: usize, text: &str, new_text: &str) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            let args = json!({"id": id, "message": message, "text": text, "new_text": new_text});
+            return on_host::typed(self.host_call(&key, "edit_session_message", args));
+        }
+        let new_text = new_text.trim();
+        if new_text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        let sid = Session::find(&Session::root(), id.trim()).map_err(err)?.load_meta().map_err(err)?.session_id;
+        if self.pool.live(&sid).is_some_and(|(_, shared)| shared.busy.load(Ordering::SeqCst)) {
+            return Err("Wait for the turn to finish, or press Stop, then edit.".into());
+        }
+        let cmd = Cmd::Edit { message, text: text.to_string(), new_text: new_text.to_string() };
+        if !self.pool.deliver(&sid, cmd).map_err(err)? {
+            return Err("That conversation is open in another window or the CLI.".into());
+        }
+        Ok(())
+    }
+
+    /// Send `text` to session `id` from the side panel, without opening it: it joins a running turn or starts one in
+    /// the background, as a thread's messages do. A `spoken` turn (said to a bot from the voice panel) is answered
+    /// short, as in talking mode.
+    pub fn send_to_session(&self, id: &str, text: &str, spoken: bool) -> Res<()> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "send_to_session", json!({"id": id, "text": text, "spoken": spoken})));
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        if self.voice_typed(&sid, text, true) {
+            return Ok(());
+        }
+        let cmd = if spoken { Cmd::Say(text.to_string()) } else { Cmd::Send(text.to_string()) };
+        if !self.pool.deliver(&sid, cmd).map_err(err)? {
+            return Err("That conversation is open in another window or the CLI.".into());
+        }
+        Ok(())
+    }
+
+    /// The threads session `id` started, with their state and last report, and the session that started it, for
+    /// a thread.
+    pub fn session_threads(&self, id: &str) -> Res<SessionThreads> {
+        if let Some(key) = self.session_on_host(id) {
+            let v = self.host_call(&key, "session_threads", json!({"id": id}))?;
+            self.note_threads(&key, &v);
+            return on_host::typed(Ok(v));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let meta = session.load_meta().map_err(err)?;
+        Ok(SessionThreads {
+            parent: ForkParent::of(meta.thread_of.as_deref()),
+            threads: leeway_core::thread::list(&session.dir),
+        })
+    }
+
+    /// Every tool call waiting for the person's approval: in sessions and threads (run by this window or another)
+    /// and in scheduled runs. Oldest first.
+    pub fn waiting_on_you(&self) -> Res<Vec<WaitingItem>> {
+        let mut out = vec![];
+        for (s, m) in Session::list(&Session::root()) {
+            let Some(w) = s.waiting() else { continue };
+            out.push(WaitingItem {
+                session: m.session_id,
+                title: m.title,
+                thread_of: ForkParent::of(m.thread_of.as_deref()),
+                schedule: None,
+                schedule_id: None,
+                tool: w.tool,
+                what: w.what,
+                reason: w.reason,
+                since: w.since,
+            });
+        }
+        let file = Schedules::load(&sched::default_path()).unwrap_or_default();
+        for sch in &file.schedules {
+            for r in sch.runs.iter().filter(|r| r.status == "running") {
+                let (Some(w), Some(sid)) = (&r.waiting, &r.session) else { continue };
+                let title = Session::find_exact(&Session::root(), sid).and_then(|s| s.load_meta().ok()).and_then(|m| m.title);
+                out.push(WaitingItem {
+                    session: sid.clone(),
+                    title,
+                    thread_of: None,
+                    schedule: Some(sch.name.clone()),
+                    schedule_id: Some(sch.id.clone()),
+                    tool: w.tool.clone(),
+                    what: w.what.clone(),
+                    reason: w.reason.clone(),
+                    since: w.since,
+                });
+            }
+        }
+        out.sort_by(|a, b| a.since.total_cmp(&b.since));
+        Ok(out)
+    }
+
+    /// Stop the turn running in session `id`, open in the window or in the background. Returns whether one ran here.
+    pub fn stop_session(&self, id: &str) -> Res<bool> {
+        if let Some(key) = self.session_on_host(id) {
+            return on_host::typed(self.host_call(&key, "stop_session", json!({"id": id})));
+        }
+        let session = Session::find(&Session::root(), id.trim()).map_err(err)?;
+        let sid = session.load_meta().map_err(err)?.session_id;
+        Ok(match self.pool.live(&sid) {
+            Some((_, shared)) if shared.busy.load(Ordering::SeqCst) => {
+                shared.interrupt();
+                true
+            }
+            _ => false,
+        })
+    }
+}

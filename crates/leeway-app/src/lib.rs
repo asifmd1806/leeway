@@ -46,6 +46,7 @@ pub mod secrets;
 pub mod settings;
 pub mod skill_copy;
 pub mod terminals;
+mod util;
 pub mod web;
 pub mod workbenches;
 pub mod worker;

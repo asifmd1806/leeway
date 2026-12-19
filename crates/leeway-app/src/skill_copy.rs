@@ -4,13 +4,12 @@
 //! and the names to keep: one deleted here is deleted there. A skill the host has of its own under the same name is
 //! left alone. Hidden files and folders, links, and skills over the size limits are not copied.
 
+use crate::backend::Res;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
-
-type Res<T> = Result<T, String>;
 
 /// The relay command.
 pub const CMD: &str = "use_skills";

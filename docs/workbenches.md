@@ -782,10 +782,11 @@ The agent's tools:
 | `studio_export` | Writes the edit as an H.264 MP4 or MOV, or one frame as a PNG, to `exports/` unless a path is given. It won't write over a file unless asked to. |
 | `studio_transcribe` | Hears the words in a stretch of the edit's mix, each with its start and end on the timeline, for captions and cuts. |
 | `studio_speak` | Says a text as a WAV file in `media/voice/`, to import and place on an audio track. |
-| `studio_generate` | Makes a picture, video clip or sound effect with the provider picked for that kind, into `media/images/`, `media/video/` or `media/sound/`. |
+| `studio_generate` | Makes a picture, video clip or sound effect with the provider picked for it, from words or from a picture, into `media/images/`, `media/video/` or `media/sound/`. |
+| `studio_describe` | Watches a video file and says what it shows and says, with times, or answers a question about it. |
 
 Tools that only read (listing and reading edits, looking at a frame, probing media, searching the catalog, measuring
-loudness, hearing words, and a dry run of a change) run without asking under Auto-approve. Changes to an edit are
+loudness, hearing words, watching a video, and a dry run of a change) run without asking under Auto-approve. Changes to an edit are
 checked like file edits. An export that writes over a file that is there waits for you under Auto-approve and Ask
 every time; only Approve all runs it without asking.
 
@@ -832,12 +833,13 @@ panel through the engine instead, the same way an edit plays, with its sound.
 
 **Media models.** Studio makes media with the media models of the providers in **Settings > Providers** (see
 [Media models](providers.md#media-models)): add a provider there, with its key, and its models are offered here.
-**Settings > Studio** picks, for each kind of media, the provider and model it is made with: **Speech to text** and
-**Text to speech** (with a **Voice** once the provider lists its voices) and, under **Generation**, **Text to image**,
-**Image to image**, **Text to video**, **Image to video** and **Text to sound**. A kind shows once some provider
-makes it. A kind with no pick is made by the first provider that makes it and has a key, on its first model. The
-model box suggests the provider's media models, and any other name can be typed, so a model that shuts down is
-replaced by typing its successor. The picks are kept in `~/.leeway/workbench-settings/studio.json`.
+**Settings > Studio** picks a provider, then one of its models, for each thing Studio makes: **Speech to text**,
+**Text to speech** (with a **Voice** once the provider lists its voices) and **Video to text**, then, under
+**Generation**, **Images**, **Video** and **Sound**. A row shows once some provider makes it. Images and Video cover
+both starting from words and starting from a picture: when the model picked can't start from a picture, the
+provider's first model that can is used, else the first provider's that can. A row with no pick is made by the first
+provider that makes it and has a key, on its first model. The picks are kept in
+`~/.leeway/workbench-settings/studio.json`.
 
 **On an SSH host.** A Studio project whose folder is on an SSH host edits and renders there: the `leeway` program the
 host runs includes the engine, and the host's Leeway gets the Studio workbench the first time a chat there needs it.

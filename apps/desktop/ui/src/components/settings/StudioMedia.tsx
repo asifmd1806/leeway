@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Select } from "@/components/ui/select";
 import { PaneHead } from "./parts";
 
-// Settings > Studio's kinds of media, each with the provider and model it is made with, as the backend's
+// Settings > Studio's slots (what Studio makes), each with the provider and model it is made with, as the backend's
 // `studio.media` block gives them (see `leeway_workbench_studio::media::view`). Providers and their keys are in
 // Settings > Providers.
 
@@ -29,7 +29,7 @@ export interface MediaBlock {
 
 export type Run = (action: string, args: Record<string, unknown>, done?: string) => Promise<boolean>;
 
-const GENERATED = ["text_to_image", "image_to_image", "text_to_video", "image_to_video", "text_to_sound"];
+const GENERATED = ["image", "video", "sound"];
 const NONE = "";
 
 export function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
@@ -47,51 +47,13 @@ export function Row({ label, htmlFor, children }: { label: string; htmlFor?: str
   );
 }
 
-// A text box that saves when it loses focus or on Enter, if it changed.
-// With `grow` it takes the rest of its row, so a long name such as a fal model shows in full; hovering shows it too.
-function Field({ id, value, list, label, busy, wide, grow, onSave }: { id: string; value: string; list?: string; label?: string; busy: boolean; wide?: boolean; grow?: boolean; onSave: (v: string) => void }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  const save = () => text.trim() !== value && onSave(text.trim());
-  return (
-    <input
-      id={id}
-      list={list}
-      aria-label={label}
-      spellCheck={false}
-      autoComplete="off"
-      disabled={busy}
-      title={grow ? text : undefined}
-      className={`field ${grow ? "w-[200px] min-w-0 flex-1" : wide ? "w-[300px]" : "w-[200px]"} max-w-full py-[5px] text-[12.5px] text-text`}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          save();
-        }
-      }}
-    />
-  );
-}
-
-// A kind's provider and, once there is one, its model: picked from the list or typed.
+// A slot's provider, then that provider's media models for it.
 export function KindRow({ k, label, busy, run }: { k: MediaKind; label?: string; busy: boolean; run: Run }) {
   const pick = (provider: string, model = "", voice = "") => void run("media_pick", { kind: k.id, provider, model, voice });
-  const list = `studio-models-${k.id}`;
+  // A model picked before that the provider no longer lists stays a choice.
+  const models = k.model && !k.models.includes(k.model) ? [k.model, ...k.models] : k.models;
   return (
     <Row label={label ?? k.label} htmlFor={`studio-media-${k.id}`}>
-      {k.provider && (
-        <>
-          <Field id={`studio-model-${k.id}`} label={`${k.label} model`} value={k.model} list={list} busy={busy} grow onSave={(m) => pick(k.provider, m, k.voice ?? "")} />
-          <datalist id={list}>
-            {k.models.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </>
-      )}
       <Select<string>
         id={`studio-media-${k.id}`}
         size="sm"
@@ -102,6 +64,19 @@ export function KindRow({ k, label, busy, run }: { k: MediaKind; label?: string;
         onChange={(v) => v !== k.provider && pick(v)}
         options={[{ value: NONE, label: "None" }, ...k.providers.map((p) => ({ value: p.id, label: p.name }))]}
       />
+      {k.provider && (
+        <Select<string>
+          id={`studio-model-${k.id}`}
+          label={`${k.label} model`}
+          size="sm"
+          className="w-[200px] min-w-0 flex-1"
+          value={k.model}
+          disabled={busy}
+          placeholder="Model"
+          onChange={(m) => m !== k.model && pick(k.provider, m, k.voice ?? "")}
+          options={models.map((m) => ({ value: m, label: m }))}
+        />
+      )}
     </Row>
   );
 }
@@ -113,10 +88,12 @@ export function VoiceRow({ k, busy, run }: { k: MediaKind; busy: boolean; run: R
   if (!k.voices?.length) return null;
   return (
     <Row label="Voice" htmlFor="studio-media-voice">
+      {/* Where the provider box is in the rows above, so the voice lines up with the model box. */}
+      <span className="w-[160px] max-w-full shrink-0" />
       <Select<string>
         id="studio-media-voice"
         size="sm"
-        className="w-[240px] max-w-full"
+        className="w-[200px] min-w-0 flex-1"
         value={k.voice ?? ""}
         disabled={busy}
         onChange={(v) => v !== k.voice && void run("media_pick", { kind: k.id, provider: k.provider, model: k.model, voice: v })}

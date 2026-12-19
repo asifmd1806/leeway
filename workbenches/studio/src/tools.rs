@@ -24,6 +24,7 @@ pub fn all() -> Vec<Arc<dyn Tool>> {
         Arc::new(Transcribe),
         Arc::new(Speak),
         Arc::new(Generate),
+        Arc::new(Describe),
     ]
 }
 
@@ -552,20 +553,32 @@ const MADE: [leeway_studio::media::Kind; 5] = {
     [TextToImage, ImageToImage, TextToVideo, ImageToVideo, TextToSound]
 };
 
+/// What studio_generate's `kind` names, with whether a picture is given: `image`, `video` or `sound`, or a kind's own
+/// id (`text_to_image`...).
+fn made_kind(kind: &str, with_image: bool) -> Option<leeway_studio::media::Kind> {
+    use leeway_studio::media::Kind;
+    match kind {
+        "image" => Some(if with_image { Kind::ImageToImage } else { Kind::TextToImage }),
+        "video" => Some(if with_image { Kind::ImageToVideo } else { Kind::TextToVideo }),
+        "sound" => Some(Kind::TextToSound),
+        other => Kind::from_id(other).filter(|k| MADE.contains(k)),
+    }
+}
+
 impl Tool for Generate {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "studio_generate".into(),
-            description: "Make a picture, a video clip or a sound effect with the provider and model the person picked for that \
-                          kind in Settings > Studio, into the project's media/images, media/video or media/sound folder, and \
-                          answer the files' paths. Nothing is placed: import a file and place it with studio_draft_apply. Each \
-                          call is a paid request to the provider, and video can take minutes. Leave the model out to use the \
-                          person's pick."
+            description: "Make a picture, a video clip or a sound effect with the provider and model the person picked for it \
+                          in Settings > Studio, into the project's media/images, media/video or media/sound folder, and answer \
+                          the files' paths. Give image to start a picture or a clip from a picture. Nothing is placed: import a \
+                          file and place it with studio_draft_apply. Each call is a paid request to the provider, and video can \
+                          take minutes. Leave the model out to use the person's pick."
                 .into(),
             parameters: json!({"type": "object", "properties": {
-                "kind": {"type": "string", "enum": MADE.iter().map(|k| k.id()).collect::<Vec<_>>()},
+                "kind": {"type": "string", "enum": ["image", "video", "sound"]},
                 "prompt": {"type": "string", "description": "What to make."},
-                "image": {"type": "string", "description": "The picture to start from (PNG, JPEG or WebP), from the project folder; for image_to_image and image_to_video."},
+                "image": {"type": "string", "description": "The picture to start from (PNG, JPEG or WebP), from the project folder, for a picture or a video."},
                 "seconds": {"type": "number", "description": "How long, for video and sound; the model's own length when left out."},
                 "aspect_ratio": {"type": "string", "description": "Its shape, such as 16:9, 9:16 or 1:1."},
                 "name": {"type": "string", "description": "The file's name, without its extension; made from the prompt when left out."},
@@ -577,8 +590,8 @@ impl Tool for Generate {
     }
 
     fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
-        use leeway_studio::media::{generate, Ask, Kind};
-        let kind = str_arg(args, "kind").and_then(Kind::from_id).filter(|k| MADE.contains(k)).ok_or("studio_generate: kind is one of text_to_image, image_to_image, text_to_video, image_to_video, text_to_sound")?;
+        use leeway_studio::media::{generate, Ask};
+        let kind = made_kind(str_arg(args, "kind").unwrap_or(""), str_arg(args, "image").is_some()).ok_or("studio_generate: kind is one of image, video or sound")?;
         let prompt = str_arg(args, "prompt").unwrap_or("").to_string();
         let mut u = crate::media::use_for(ctx.config, kind).map_err(|e| format!("studio_generate: {e}"))?;
         if let Some(m) = str_arg(args, "model") {
@@ -621,6 +634,44 @@ impl Tool for Generate {
             if wrote.len() == 1 { "1 file".to_string() } else { format!("{} files", wrote.len()) },
             wrote.join("\n")
         ))
+    }
+}
+
+pub struct Describe;
+
+impl Tool for Describe {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "studio_describe".into(),
+            description: "Watch a video file and answer what it shows and says, with the times things happen, using the \
+                          provider and model the person picked for video to text in Settings > Studio. Give a question to ask \
+                          about it instead, such as where the logo first shows. Use it to find shots in footage before cutting, \
+                          or to check an export. Each call is a paid request to the provider."
+                .into(),
+            parameters: json!({"type": "object", "properties": {
+                "path": {"type": "string", "description": "The video, from the project folder (MP4, MOV or WebM)."},
+                "question": {"type": "string", "description": "What to ask about it; a description shot by shot when left out."},
+                "model": {"type": "string", "description": "Another model of the same provider, for this call."}
+            }, "required": ["path"]}),
+        }
+    }
+
+    fn call(&self, args: &Value, ctx: &ToolContext<'_>) -> Result<String, String> {
+        use leeway_studio::media::{describe, Kind};
+        let path = full(str_arg(args, "path").ok_or("studio_describe: give the video's path")?, ctx);
+        if !path.is_file() {
+            return Err(format!("studio_describe: there is no file {}", path.display()));
+        }
+        let mut u = crate::media::use_for(ctx.config, Kind::VideoToText).map_err(|e| format!("studio_describe: {e}"))?;
+        if let Some(m) = str_arg(args, "model") {
+            u.model = m.to_string();
+        }
+        let said = describe(&u, &path, str_arg(args, "question").unwrap_or(""), &ctx.cancel).map_err(|e| format!("studio_describe: {e}"))?;
+        Ok(format!("{} ({}) on {}:\n{said}", u.endpoint.name, u.model, path.display()))
+    }
+
+    fn reads_only(&self, _args: &Value) -> bool {
+        true
     }
 }
 
@@ -710,6 +761,9 @@ mod tests {
         let heard = call("studio_transcribe", json!({"length_us": 1_000_000}), &ctx).unwrap_err();
         assert!(heard.contains("There's no Deepgram API key yet. Add one in Settings > Providers"), "{heard}");
         assert!(call("studio_generate", json!({"kind": "speech_to_text", "prompt": "x"}), &ctx).unwrap_err().contains("kind is one of"));
+        assert!(call("studio_describe", json!({"path": "exports/promo.mp4"}), &ctx).unwrap_err().contains("video to text"));
+        assert_eq!(made_kind("image", true), Some(leeway_studio::media::Kind::ImageToImage));
+        assert_eq!(made_kind("text_to_video", false), Some(leeway_studio::media::Kind::TextToVideo));
         // A picture made through an endpoint that speaks OpenAI's API lands in media/images.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -727,10 +781,10 @@ mod tests {
             json!({"type": "openai-chat", "label": "Mine", "api_base": base, "api_key_env": "MINE_API_KEY", "media_api": "openai",
                    "models": {"my-image-model": {"input": ["text"], "output": "image"}}}),
         );
-        crate::media::pick(&mine, "text_to_image", "mine", "my-image-model", "").unwrap();
+        crate::media::pick(&mine, "image", "mine", "my-image-model", "").unwrap();
         leeway_providers::http::set_api_key("MINE_API_KEY", Some("k".into()));
         let ctx = ToolContext { config: &mine, ..ctx };
-        let made = call("studio_generate", json!({"kind": "text_to_image", "prompt": "A red kite over hills"}), &ctx).unwrap();
+        let made = call("studio_generate", json!({"kind": "image", "prompt": "A red kite over hills"}), &ctx).unwrap();
         assert!(made.starts_with("Mine (my-image-model) made 1 file"), "{made}");
         assert_eq!(std::fs::read(w.path().join("media/images/a-red-kite-over-hills.png")).unwrap(), b"PNG");
         assert_eq!(slug("Welcome back, everyone! Today's plan"), "welcome-back-everyone-today-s-plan");

@@ -4,14 +4,15 @@
 // project page's Artifacts tab uses too. The window plays what its engine can; when a file won't play, the viewer offers
 // the computer's own app for it.
 
-import { AppWindow, AudioLines, Download, File, FileText, Film, FolderOpen, ImageIcon, LayoutTemplate, Maximize2, MessageSquare, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { AppWindow, ArrowUp, AudioLines, Download, File, FileText, Film, FolderOpen, ImageIcon, LayoutTemplate, Maximize2, MessageSquare, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { CAN_OPEN_FOLDERS, mediaUrl } from "@/lib/transport";
 import type { Artifact, ArtifactKind, ProjectArtifact } from "@/lib/types";
-import { resume, useApp } from "@/store/app";
+import { call, resume, useApp } from "@/store/app";
+import { toast } from "@/store/toast";
 import { artifactLine, artifactText, downloadArtifact, isTextArtifact, openArtifactOutside, refreshOthers, removeArtifact, useArt, useChatHost } from "@/store/artifacts";
 import { Markdown, MarkdownFiles } from "@/lib/markdown";
 import { parentDir } from "@/lib/format";
@@ -183,7 +184,9 @@ export function timeText(secs: number): string {
 // ---- one artifact in a tab ----------------------------------------------------------------------------------------
 
 // `a` is the open chat's own artifact, or another chat's (a ProjectArtifact), which can be looked at but not removed.
-export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
+// A box over the foot of the preview sends the changes the person wants to the conversation that made it (`ask`; off
+// where that conversation shows beside it).
+export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact; ask?: boolean }) {
   const mine = useArt((s) => s.list.some((x) => x.id === a.id));
   const ownSession = useArt((s) => s.session);
   const session = mine && ownSession ? ownSession : a.made_by.session;
@@ -248,41 +251,84 @@ export function ArtifactView({ a }: { a: Artifact | ProjectArtifact }) {
           </Tip>
         )}
       </div>
-      <div className={cn("min-h-0 flex-1 bg-surface", a.kind === "pdf" && !outside ? "overflow-hidden" : "overflow-auto")}>
-        {outside ? (
-          <Outside a={a} session={session} gone={gone} failed={failed} />
-        ) : canvas ? (
-          <CanvasBody a={a} session={session} onFail={() => setFailed(true)} />
-        ) : text ? (
-          <TextBody a={a} session={session} onFail={() => setFailed(true)} />
-        ) : a.kind === "image" ? (
-          <div className={cn("flex min-h-full p-4", fit ? "items-center justify-center" : "items-start justify-start")}>
-            <img
-              src={src}
-              alt={a.title}
-              onError={() => setFailed(true)}
-              className={cn("block rounded-[3px] border border-border bg-bg", fit && "max-h-full max-w-full object-contain")}
-            />
-          </div>
-        ) : a.kind === "video" ? (
-          <div className="flex h-full items-center justify-center p-4">
-            <video src={src} controls preload="metadata" onError={() => setFailed(true)} className="max-h-full max-w-full rounded-[3px] bg-black" />
-          </div>
-        ) : a.kind === "audio" ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
-            <span className="grid size-12 place-items-center rounded-full border border-border bg-bg text-text-3 [&>svg]:size-5">
-              <AudioLines />
-            </span>
-            <audio src={src} controls preload="metadata" onError={() => setFailed(true)} className="w-full max-w-[420px]" />
-          </div>
-        ) : a.kind === "pdf" ? (
-          <PdfView source={{ kind: "artifact", session, id: a.id }} title={a.title} onFail={() => setFailed(true)} />
-        ) : (
-          // A page the agent made: no scripts, no forms, nothing from the network (the server's policy says the same).
-          <iframe src={src} title={a.title} sandbox="" referrerPolicy="no-referrer" className="block size-full border-0 bg-white" />
-        )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className={cn("min-h-0 flex-1 bg-surface", a.kind === "pdf" && !outside ? "overflow-hidden" : "overflow-auto")}>
+          {outside ? (
+            <Outside a={a} session={session} gone={gone} failed={failed} />
+          ) : canvas ? (
+            <CanvasBody a={a} session={session} onFail={() => setFailed(true)} />
+          ) : text ? (
+            <TextBody a={a} session={session} onFail={() => setFailed(true)} />
+          ) : a.kind === "image" ? (
+            <div className={cn("flex min-h-full p-4", fit ? "items-center justify-center" : "items-start justify-start")}>
+              <img
+                src={src}
+                alt={a.title}
+                onError={() => setFailed(true)}
+                className={cn("block rounded-[3px] border border-border bg-bg", fit && "max-h-full max-w-full object-contain")}
+              />
+            </div>
+          ) : a.kind === "video" ? (
+            <div className="flex h-full items-center justify-center p-4">
+              <video src={src} controls preload="metadata" onError={() => setFailed(true)} className="max-h-full max-w-full rounded-[3px] bg-black" />
+            </div>
+          ) : a.kind === "audio" ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
+              <span className="grid size-12 place-items-center rounded-full border border-border bg-bg text-text-3 [&>svg]:size-5">
+                <AudioLines />
+              </span>
+              <audio src={src} controls preload="metadata" onError={() => setFailed(true)} className="w-full max-w-[420px]" />
+            </div>
+          ) : a.kind === "pdf" ? (
+            <PdfView source={{ kind: "artifact", session, id: a.id }} title={a.title} onFail={() => setFailed(true)} />
+          ) : (
+            // A page the agent made: no scripts, no forms, nothing from the network (the server's policy says the same).
+            <iframe src={src} title={a.title} sandbox="" referrerPolicy="no-referrer" className="block size-full border-0 bg-white" />
+          )}
+        </div>
+        {ask && !gone && <AskChanges a={a} session={session} />}
       </div>
     </div>
+  );
+}
+
+// The box over the foot of an artifact's preview: Enter sends the changes typed in it to the conversation that made the
+// artifact, as the person's message, starting with the artifact's title and id so the agent knows which file is meant.
+function AskChanges({ a, session }: { a: Artifact; session: string }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    const said = text.trim();
+    if (!said || busy) return;
+    setBusy(true);
+    try {
+      await call("send_to_session", { id: session, text: `About “${a.title}” (artifact ${a.id}): ${said}` });
+      setText("");
+      toast("Sent to the chat that made it.");
+    } catch (err) {
+      toast(String(err), 7000);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={(e) => void send(e)} className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
+      <div className="pointer-events-auto flex w-full max-w-[560px] items-center gap-1.5 rounded-[22px] border border-border-strong bg-bg py-1 pl-4 pr-1 shadow-pop focus-within:border-text-3">
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setText("")}
+          placeholder="Describe the changes you want"
+          aria-label={`Changes to ${a.title}`}
+          disabled={busy}
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-[13.5px] text-text outline-none placeholder:text-text-3"
+        />
+        <Button type="submit" variant="primary" aria-label="Send" disabled={!text.trim() || busy} className="size-8 rounded-full p-0 [&_svg]:size-4">
+          <ArrowUp />
+        </Button>
+      </div>
+    </form>
   );
 }
 

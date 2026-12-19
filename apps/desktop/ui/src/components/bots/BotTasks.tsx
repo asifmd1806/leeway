@@ -2,10 +2,11 @@
 // one its chat started, a routine run, work another bot asked for, or one the person added from the ⋯ menu.
 // - All: the tasks still open, the routines the bot suggested, and the tasks marked complete, each in a group that folds
 //   and shows its first few rows, then what the bot made.
-// - Suggested: the routines the bot suggested in its chat that the person hasn't added or dismissed.
+// - Suggested: the routines the bot suggested in its chat that the person hasn't added or dismissed, and a button that
+//   asks the bot in its chat for a few more.
 // - Scheduled: the bot's routines.
 
-import { ArrowUp, ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, CircleDotDashed, CircleX, Ellipsis, Lightbulb, ListFilter, Pencil, Plus, Search, Settings, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, CircleDotDashed, CircleX, Ellipsis, Lightbulb, ListFilter, Pencil, Plus, Search, Settings, Sparkles, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BotPicture } from "@/components/bots/BotPicture";
@@ -18,7 +19,7 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { shortDate } from "@/lib/format";
 import type { Bot, BotPictureValue, ProjectArtifact, SessionThreads, ThreadInfo } from "@/lib/types";
-import { call, refreshProjects, showPage, type BotView } from "@/store/app";
+import { call, openBot, refreshProjects, sendText, showPage, useApp, type BotView } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { useArt } from "@/store/artifacts";
 import { addSuggested, dismissSuggested, refreshSchedules, routineKey, suggestedWhen, useSched, type Suggested } from "@/store/schedules";
@@ -136,6 +137,7 @@ export function BotTasks({ b }: { b: Bot }) {
       )}
       {view === "suggested" && (
         <div className="pt-2">
+          <AskForIdeas b={b} />
           <ul className="m-0 list-none p-0 px-1.5">
             {ideas.map((r) => (
               <SuggestedRow key={routineKey(r)} b={b} r={r} />
@@ -333,6 +335,34 @@ function SuggestedRow({ b, r }: { b: Bot; r: Suggested }) {
         Start
       </Button>
     </li>
+  );
+}
+
+// The message the Suggested tab's button sends in the bot's chat, as the person's own.
+const ASK_FOR_IDEAS = "Look at what we’ve been working on here, and suggest a few tasks you could take on next. Add them to suggested";
+
+// Asks the bot, in its chat, for a few tasks it could take on next; what it suggests shows in this list.
+function AskForIdeas({ b }: { b: Bot }) {
+  const [busy, setBusy] = useState(false);
+  const ask = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (useApp.getState().sessionId !== b.chat || !useApp.getState().worker) await openBot(b.id);
+      await sendText(ASK_FOR_IDEAS);
+    } catch (err) {
+      toast(`Couldn't ask ${b.name}: ${String(err)}`, 7000);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="px-3 pb-1">
+      <Button size="sm" onClick={() => void ask()} disabled={busy || b.offline}>
+        <Sparkles className="size-3.5" />
+        Suggest tasks
+      </Button>
+    </div>
   );
 }
 

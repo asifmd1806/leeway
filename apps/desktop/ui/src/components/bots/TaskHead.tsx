@@ -4,7 +4,7 @@
 // above the message box (TaskDone), which writes to the task. The details fold to the first lines while the person
 // reads further down.
 
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Maximize2, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArtifactThumbs, useFreshArtifacts, useTaskArtifacts } from "@/components/bots/TaskArtifacts";
 import { PlanMeter, progressOf, Steps } from "@/components/chat/Plan";
@@ -149,7 +149,8 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
   );
 }
 
-// Mark as done, above the task's message box: marks the task complete, or opens it again. Off while it runs.
+// Mark as done, above the task's message box: shown only while the task is ready for review (it finished and nobody
+// has marked it yet), and marks it complete.
 export function TaskDone({ id, chat, busy, changed }: {
   id: string;
   chat: string;
@@ -159,25 +160,20 @@ export function TaskDone({ id, chat, busy, changed }: {
   const { tasks, again } = useTasks(chat);
   const t = tasks.find((x) => x.id === id) || null;
   const [marking, setMarking] = useState(false);
-  const running = busy || (!!t && (t.state === "working" || t.state === "starting" || t.state === "waiting"));
-  const complete = !!t?.complete && !running;
+  if (busy || !t || t.complete || t.state !== "done") return null;
   const mark = () => {
     setMarking(true);
-    call("complete_task", { id, complete: !complete })
+    call("complete_task", { id, complete: true })
       .then(() => (again(), changed()))
       .catch((e) => toast(String(e)))
       .finally(() => setMarking(false));
   };
   return (
     <div className="flex shrink-0 justify-end border-t border-border px-3 pb-0.5 pt-2 font-ui">
-      <Tip label={running ? "It's still running" : null}>
-        <span>
-          <Button size="sm" variant={complete ? "ghost" : "outline"} disabled={running || marking || !t} onClick={mark}>
-            {complete ? <RotateCcw /> : <Check />}
-            {complete ? "Reopen" : "Mark as done"}
-          </Button>
-        </span>
-      </Tip>
+      <Button size="sm" variant="outline" disabled={marking} onClick={mark}>
+        <Check />
+        Mark as done
+      </Button>
     </div>
   );
 }

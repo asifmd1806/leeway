@@ -118,6 +118,12 @@ fn bots_are_projects_of_kind_bot() {
     let back = call("update_bot", json!({"id": id, "name": "Scout", "paused": false, "model": "scripted/m"})).unwrap();
     assert_eq!((back["name"].as_str(), back["paused"].as_bool(), back["model"].as_str()), (Some("Scout"), Some(false), Some("scripted/m")));
     assert_eq!(back["purpose"], "Watches launches.");
+    // Its own voice model, and back to the one in Settings > Voice.
+    assert!(back["voice_model"].is_null());
+    let own = call("update_bot", json!({"id": id, "voice_model": "openai/gpt-realtime"})).unwrap();
+    assert_eq!(own["voice_model"], "openai/gpt-realtime");
+    assert_eq!(call("update_bot", json!({"id": id, "name": "Scout"})).unwrap()["voice_model"], "openai/gpt-realtime");
+    assert!(call("update_bot", json!({"id": id, "voice_model": null})).unwrap()["voice_model"].is_null());
 
     // Remove: bot.json goes, the home folder stays; a project can't be removed as a bot.
     assert!(call("remove_bot", json!({"id": "Billing"})).is_err());

@@ -6,13 +6,14 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { invoke } from "@/lib/transport";
-import type { Bot, BotPictureValue, Catalog, ModelChoice } from "@/lib/types";
+import type { Bot, BotPictureValue, Catalog, ModelChoice, VoiceStatus } from "@/lib/types";
 import { ask, call, refreshProjects } from "@/store/app";
 import { clearBrowserData } from "@/store/browser";
+import { useVoiceReady } from "@/store/talk";
 import { toast } from "@/store/toast";
 
 // A bot's Settings tab, in sections: the bot itself (name, picture, purpose), where it runs (set when it was made),
-// its one permission setting, its model, and clearing its browser data (Pause and Delete are in the page's header).
+// its one permission setting, its model and voice model, and clearing its browser data (Pause and Delete are in the page's header).
 // Labels and controls only. On a wide window the sections sit two by two.
 export function BotSettings({ b }: { b: Bot }) {
   const save = async (edit: Record<string, unknown>) => {
@@ -70,6 +71,7 @@ export function BotSettings({ b }: { b: Bot }) {
         <Row label="Model">
           <ModelField b={b} save={save} />
         </Row>
+        {b.workdir.kind !== "ssh" && <VoiceModelRow b={b} save={save} />}
       </Section>
       <Section title="Actions">
         <Row label="Browser data">
@@ -173,6 +175,36 @@ function ModelField({ b, save }: { b: Bot; save: Save }) {
   const value = b.model || "";
   if (value && !options.some((o) => o.value === value)) options.push({ value, label: value });
   return <Select label="Model" value={value} onChange={(v) => void save({ model: v || null })} options={options} className="w-full max-w-[280px]" />;
+}
+
+// The speech-to-speech model the bot's voice mode uses: Default (the one in Settings > Voice), or one of its own.
+function VoiceModelRow({ b, save }: { b: Bot; save: Save }) {
+  const ready = useVoiceReady();
+  const [status, setStatus] = useState<VoiceStatus | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    invoke<VoiceStatus>("voice_status")
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, [ready]);
+  const models = status?.models || [];
+  if (!ready || !models.length) return null;
+  const name = (value: string | null | undefined) => {
+    const m = models.find((m) => m.value === value);
+    return m ? `${m.label} (${m.provider_label})` : value || "";
+  };
+  const fallback = name(status?.model);
+  const options = [
+    { value: "", label: fallback ? `Default (${fallback})` : "Default" },
+    ...models.map((m) => ({ value: m.value, label: name(m.value) })),
+  ];
+  const value = b.voice_model || "";
+  if (value && !options.some((o) => o.value === value)) options.push({ value, label: value });
+  return (
+    <Row label="Voice model">
+      <Select label="Voice model" value={value} onChange={(v) => void save({ voice_model: v || null })} options={options} className="w-full max-w-[280px]" />
+    </Row>
+  );
 }
 
 // A workbench by its title, as Settings lists it, or None.

@@ -244,11 +244,11 @@ export interface SpeechModel {
   kind: "open_ai" | "gemini";
 }
 
-// What voice_status reports: the speech-to-speech models there are, the one picked and its voices.
+// What voice_status reports: the speech-to-speech models there are, the default one and its voices.
 export interface VoiceStatus {
   listen: boolean; // this build has the microphone (the desktop app)
   models: SpeechModel[];
-  model: string | null;
+  model: string | null; // the one picked in Settings > Voice, else the first there is
   voice: string | null;
   voices: string[];
 }
@@ -470,6 +470,7 @@ export interface Bot extends Project {
   purpose: string; // what it is for
   chat?: string | null; // its one chat's session id, once made
   dismissed: string[]; // the suggested routines dismissed in its chat, by key (routineKey)
+  voice_model?: string | null; // its own voice model, "provider/model"; null: the one in Settings > Voice
 }
 
 // A sandbox network: off, only the sites listed ("!site" keeps one out), or on.

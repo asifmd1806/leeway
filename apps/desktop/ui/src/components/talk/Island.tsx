@@ -32,8 +32,8 @@ interface Start {
 
 export function Island() {
   const phase = useTalk((s) => s.phase);
-  // The bot is answering (the panel grows for its reply), or the panel lists the models to pick from.
-  const turn = useTalk((s) => (s.phase === "live" && !!s.saying && !s.hearing) || s.phase === "pick");
+  // The bot is answering: the panel grows for its reply.
+  const turn = useTalk((s) => (s.phase === "live" && !!s.saying && !s.hearing));
   const [ending, setEnding] = useState(false);
   const [style, setStyle] = useState<PanelStyle>(IS_MAC ? "notch" : "rounded");
   const [place, setPlace] = useState<PanelPlace>("top-centre");

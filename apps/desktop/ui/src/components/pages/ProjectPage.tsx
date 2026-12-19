@@ -14,7 +14,7 @@ import { browserData, clearBrowserData, type BrowserData } from "@/store/browser
 import { BackButton } from "./common";
 import { ProjectAgents } from "./ProjectAgents";
 import { ProjectArtifacts } from "./ProjectArtifacts";
-import { ContextCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
+import { ContextCard, MediaCard, ProjectMemoryTab, ProjectPlugins, ProjectSkills } from "./ProjectExtras";
 import { openProjectDialog, ProjectMenu } from "./ProjectMenu";
 import { McpServers } from "@/components/dialogs/ProjectSettingsDialog";
 import { NetworkRow } from "./ProjectNetwork";
@@ -219,6 +219,7 @@ export function ProjectPage({ p }: { p: Project }) {
             {p.workdir.kind !== "ssh" && (
               <ContextCard p={p} />
             )}
+            {p.workdir.kind !== "ssh" && p.workbench === "studio" && <MediaCard p={p} />}
           </div>
         </div>
       </div>

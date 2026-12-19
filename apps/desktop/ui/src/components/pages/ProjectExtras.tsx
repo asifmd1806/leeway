@@ -301,6 +301,52 @@ export function ContextCard({ p }: { p: Project }) {
   );
 }
 
+// ---- Media models ----
+
+interface MediaSlot {
+  id: string;
+  label: string;
+  // The project's pick as "provider/model"; empty: Studio's.
+  value: string;
+  // What Studio would use: "fal · fal-ai/flux/dev".
+  default: string;
+  options: { value: string; label: string }[];
+}
+
+// A Studio project's own media models: for each thing Studio makes, Studio's pick or one of the project's own.
+export function MediaCard({ p }: { p: Project }) {
+  const { data, error, setData } = usePage<{ slots: MediaSlot[] }>(p, "media");
+  const pick = async (slot: string, value: string) => {
+    try {
+      setData(await projectPage<{ slots: MediaSlot[] }>(p.id, "media_pick", { slot, value }));
+    } catch (e) {
+      toast(String(e), 6000);
+    }
+  };
+  if (!error && data && !data.slots.length) return null;
+  return (
+    <Card title="Media models">
+      {error || !data ? (
+        <span className="text-[13px] text-text-3">{error || "Loading…"}</span>
+      ) : (
+        data.slots.map((s) => (
+          <div key={s.id} className="flex flex-col gap-1">
+            <span className="text-[12px] font-semibold text-text-2">{s.label}</span>
+            <Select<string>
+              label={s.label}
+              size="sm"
+              value={s.value}
+              onChange={(v) => v !== s.value && void pick(s.id, v)}
+              options={[{ value: "", label: s.default ? `Studio default (${s.default})` : "Studio default" }, ...s.options]}
+              className="w-full"
+            />
+          </div>
+        ))
+      )}
+    </Card>
+  );
+}
+
 function FileLine({ name, file, tag, onOpen }: { name: string; file: ContextFile; tag?: string; onOpen: () => void }) {
   return (
     <button type="button" title={file.path} onClick={onOpen} className="-mx-1.5 flex w-[calc(100%+12px)] flex-col gap-0.5 rounded-sm px-1.5 py-1 text-left hover:bg-surface-2">

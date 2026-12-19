@@ -306,13 +306,82 @@ fn fitted(config: &Config, pick: Pick, kind: Kind) -> Option<Pick> {
     Some(Pick { model, ..pick })
 }
 
-/// What `kind` is made with, with the key it needs: its slot's pick, made fit for `kind`, else the first provider
-/// that makes it.
+/// The picks of the session's project (its `media` in projects.json), which win over Studio's.
+fn project_picks(config: &Config) -> HashMap<Slot, Pick> {
+    let Some(id) = config.project.as_deref() else { return HashMap::new() };
+    let Ok(all) = leeway_core::project::Projects::load(&leeway_core::project::default_path()) else { return HashMap::new() };
+    let Some(p) = all.get(id) else { return HashMap::new() };
+    let mut k = Map::new();
+    k.insert("media".into(), Value::Object(p.media.clone()));
+    picks_in(&k)
+}
+
+/// A Studio project's own picks, as its page draws them: for each slot some provider makes, what Studio would use
+/// (`default`), the project's pick as `provider/model` (empty: Studio's), and every provider's models for it.
+pub fn project_view(config: &Config, media: &Map<String, Value>, listed: &[String]) -> Value {
+    let mut k = Map::new();
+    k.insert("media".into(), Value::Object(media.clone()));
+    let own = picks_in(&k);
+    let studio = picks();
+    let makers: Vec<(String, String)> = m::providers(config).into_iter().filter(|(n, _)| listed.contains(n)).collect();
+    let rows: Vec<Value> = Slot::ALL
+        .iter()
+        .filter_map(|&slot| {
+            let mut options: Vec<Value> = vec![];
+            for (name, label) in makers.iter().filter(|(n, _)| makes(config, n, slot)) {
+                for model in slot_models(config, name, slot, false) {
+                    options.push(json!({"value": format!("{name}/{model}"), "label": format!("{label} · {model}")}));
+                }
+            }
+            if options.is_empty() {
+                return None;
+            }
+            let default = studio.get(&slot).cloned().or_else(|| first_for(config, slot.kinds()[0])).map(|p| format!("{} · {}", label_of(config, &p.provider), p.model)).unwrap_or_default();
+            let value = own.get(&slot).map(|p| format!("{}/{}", p.provider, p.model)).unwrap_or_default();
+            if !value.is_empty() && !options.iter().any(|o| o["value"] == value) {
+                options.insert(0, json!({"value": value, "label": value}));
+            }
+            Some(json!({"id": slot.id(), "label": slot.label(), "value": value, "default": default, "options": options}))
+        })
+        .collect();
+    json!({"slots": rows})
+}
+
+/// Check that `provider` makes `slot` (an id such as `video`), for a project's pick.
+pub fn check_pick(config: &Config, slot: &str, provider: &str) -> Result<(), String> {
+    let slot = slot_of(slot)?;
+    if provider.is_empty() {
+        return Ok(());
+    }
+    if !m::providers(config).iter().any(|(n, _)| n == provider) {
+        return Err(format!("there is no provider {provider:?} that makes media"));
+    }
+    if !makes(config, provider, slot) {
+        return Err(format!("{} doesn't make {}", label_of(config, provider), slot.label().to_lowercase()));
+    }
+    Ok(())
+}
+
+/// What `kind` is made with, with the key it needs: the project's pick for its slot, else Studio's, made fit for
+/// `kind`, else the first provider that makes it. A call that names a model uses it in place of the pick's.
 pub fn use_for(config: &Config, kind: Kind) -> Result<Use, String> {
-    let picked = picks_in(&kept()).remove(&Slot::of(kind));
+    let slot = Slot::of(kind);
+    let studio = picks_in(&kept()).remove(&slot);
+    let own = project_picks(config).remove(&slot);
+    let place = if own.is_some() { "on the project's page" } else { "in Settings > Studio" };
+    // The project's pick speaks in Studio's voice when it is the same provider's.
+    let picked = match (own, studio) {
+        (Some(mut p), Some(s)) => {
+            if p.provider == s.provider {
+                p.voice = s.voice;
+            }
+            Some(p)
+        }
+        (own, studio) => own.or(studio),
+    };
     if let Some(p) = &picked {
         if !m::providers(config).iter().any(|(n, _)| *n == p.provider) {
-            return Err(format!("The provider for {} was removed. Pick another in Settings > Studio.", Slot::of(kind).label().to_lowercase()));
+            return Err(format!("The provider for {} was removed. Pick another {place}.", slot.label().to_lowercase()));
         }
     }
     let pick = match picked.and_then(|p| fitted(config, p, kind)).or_else(|| first_for(config, kind)) {
@@ -414,7 +483,7 @@ pub(crate) mod tests {
         let c = config(json!({
             // Its voices are asked of an address where nothing answers.
             "elevenlabs": {"api_base": "http://127.0.0.1:9"},
-            "studio-proxy": {"type": "fal", "label": "Studio Proxy", "api_base": "https://fal.example.com", "api_key_env": "STUDIO_PROXY_KEY",
+            "studio-proxy": {"type": "fal", "label": "Studio Proxy", "api_base": "https://fal.example.com", "api_key_env": "STUDIO_PROXY_KEY", "list_models": false,
                              "models": {"fal-ai/some-new-model": {"input": ["text"], "output": "image"},
                                         "fal-ai/edit-model": {"input": ["image"], "output": "image"}}}
         }));
@@ -450,6 +519,40 @@ pub(crate) mod tests {
         pick(&c, "image", "", "", "").unwrap();
         assert!(!picks().contains_key(&Slot::Image));
         leeway_providers::http::set_api_key("ELEVENLABS_API_KEY", None);
+        leeway_providers::http::set_api_key("STUDIO_PROXY_KEY", None);
+    }
+
+    #[test]
+    fn a_project_picks_its_own_models_over_studios() {
+        let (_one, _dir) = home();
+        let mut c = config(json!({
+            "studio-proxy": {"type": "fal", "label": "Studio Proxy", "api_base": "https://fal.example.com", "api_key_env": "STUDIO_PROXY_KEY", "list_models": false,
+                             "models": {"fal-ai/one": {"input": ["text"], "output": "image"}, "fal-ai/two": {"input": ["text"], "output": "image"}}}
+        }));
+        leeway_providers::http::set_api_key("STUDIO_PROXY_KEY", Some("k".into()));
+        pick(&c, "image", "studio-proxy", "fal-ai/one", "").unwrap();
+        let path = leeway_core::project::default_path();
+        let mut all = leeway_core::project::Projects::default();
+        let draft = leeway_core::project::Draft { name: "Film".into(), workdir: Some(leeway_core::project::Folder::local(std::env::temp_dir())), workbench: Some("studio".into()), ..Default::default() };
+        let id = all.create(draft).unwrap().id;
+        all.save(&path).unwrap();
+        c.project = Some(id.clone());
+        // With no pick of its own, the project uses Studio's.
+        assert_eq!(use_for(&c, Kind::TextToImage).unwrap().model, "fal-ai/one");
+        all.set_media(&id, "image", "studio-proxy", "fal-ai/two").unwrap();
+        all.save(&path).unwrap();
+        assert_eq!(use_for(&c, Kind::TextToImage).unwrap().model, "fal-ai/two");
+        let p = all.get(&id).unwrap().clone();
+        let v = project_view(&c, &p.media, &["studio-proxy".into()]);
+        let rows = v["slots"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "{v}");
+        assert_eq!((rows[0]["id"].as_str(), rows[0]["value"].as_str(), rows[0]["default"].as_str()), (Some("image"), Some("studio-proxy/fal-ai/two"), Some("Studio Proxy · fal-ai/one")));
+        assert_eq!(rows[0]["options"].as_array().unwrap().len(), 2);
+        // Back to Studio's pick.
+        all.set_media(&id, "image", "", "").unwrap();
+        all.save(&path).unwrap();
+        assert_eq!(use_for(&c, Kind::TextToImage).unwrap().model, "fal-ai/one");
+        assert!(check_pick(&c, "speech_to_text", "studio-proxy").is_err());
         leeway_providers::http::set_api_key("STUDIO_PROXY_KEY", None);
     }
 

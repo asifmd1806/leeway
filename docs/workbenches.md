@@ -848,6 +848,12 @@ artifacts, and leaves the chat a note it reads with its next model call. A chat 
 `.state/jobs.json`, and follows any still running again when it starts or the person next writes, so a job outlasts a
 restart; a chat on an SSH host follows its jobs on the host.
 
+The side panel's Artifacts view shows a chat's jobs while they're made, under **Being made**, with what each makes,
+its model and how long it has run; **Cancel** stops one where the provider can. A finished file shows with its model
+and provider, and hovering it shows the prompt. When a job finishes while you're in another chat or another app, a
+system notification says so. In a Studio project, a picture, video or recording on the list has **Add to edit**
+(right-click, or the button at the top of its tab), which puts it at the end of its lane in the shown edit.
+
 **Outside Studio.** Any other project can make media too: turn on the switch on its page's **Media models** card,
 and its new chats get `media_generate`, `media_jobs`, `media_wait` and `media_cancel`, and the media skill, which says
 how to pick a model, make no spares, start jobs and wait for them, and name the files.

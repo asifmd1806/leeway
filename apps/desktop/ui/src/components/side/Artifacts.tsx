@@ -4,21 +4,24 @@
 // project page's Artifacts tab uses too. The window plays what its engine can; when a file won't play, the viewer offers
 // the computer's own app for it.
 
-import { AppWindow, ArrowUp, AudioLines, Download, File, FileText, Film, FolderOpen, ImageIcon, LayoutTemplate, Maximize2, MessageSquare, Minimize2, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
+import { ContextMenu } from "radix-ui";
+import { AppWindow, ArrowUp, AudioLines, Download, File, FileText, Film, FolderOpen, ImageIcon, LayoutTemplate, Loader2, Maximize2, MessageSquare, Minimize2, Plus, Search, SquareArrowOutUpRight, Trash2, X } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { CAN_OPEN_FOLDERS, mediaUrl } from "@/lib/transport";
-import type { Artifact, ArtifactKind, ProjectArtifact } from "@/lib/types";
+import type { Artifact, ArtifactKind, MediaJob, ProjectArtifact } from "@/lib/types";
 import { call, resume, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
-import { artifactLine, artifactText, downloadArtifact, isTextArtifact, openArtifactOutside, refreshOthers, removeArtifact, useArt, useChatHost } from "@/store/artifacts";
+import { artifactLine, artifactText, downloadArtifact, isTextArtifact, jobMakes, openArtifactOutside, refreshOthers, removeArtifact, stopJob, useArt, useChatHost, watchJobs } from "@/store/artifacts";
+import { addToEdit } from "@/store/studio";
 import { Markdown, MarkdownFiles } from "@/lib/markdown";
 import { parentDir } from "@/lib/format";
 import { openArtifactTab, openMediaTab } from "@/store/workbench";
 import { PdfView } from "@/components/pdf/PdfView";
 import { CanvasBody } from "./Canvas";
+import { Item } from "@/components/studio/EditView";
 
 export function kindIcon(kind: ArtifactKind): ReactNode {
   switch (kind) {
@@ -61,10 +64,12 @@ export function ArtifactsView() {
   const loaded = useArt((s) => s.loaded);
   const session = useArt((s) => s.session);
   const hasSession = useApp((s) => !!s.sessionId);
+  const jobs = useArt((s) => s.jobs);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<ArtifactKind | "">("");
   // Other chats keep making artifacts while this one is open: look again each time the view shows.
   useEffect(() => void refreshOthers(), []);
+  useEffect(() => watchJobs(), []);
   const q = query.trim().toLowerCase();
   const fits = (a: Artifact) => (!kind || a.kind === kind) && (!q || a.title.toLowerCase().includes(q));
   const shown = list.filter(fits);
@@ -103,12 +108,22 @@ export function ArtifactsView() {
         </select>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
+        {!!jobs.length && (
+          <>
+            <Group>Being made</Group>
+            <ul className="m-0 list-none p-0 px-1.5">
+              {jobs.map((j) => (
+                <JobRow key={j.id} j={j} />
+              ))}
+            </ul>
+          </>
+        )}
         {!hasSession && !others.length ? (
           <Note>Artifacts show here once the chat is saved.</Note>
         ) : hasSession && !loaded ? (
           <Note>Loading…</Note>
         ) : !list.length && !others.length ? (
-          <Note>Images, videos, recordings and other files the agent makes in this chat show here.</Note>
+          !jobs.length && <Note>Images, videos, recordings and other files the agent makes in this chat show here.</Note>
         ) : !shown.length && !theirs.length ? (
           <Note>No artifacts match.</Note>
         ) : (
@@ -145,19 +160,64 @@ const Group = ({ children }: { children: ReactNode }) => (
 );
 
 export function ArtifactRow({ a, session, gone, chat }: { a: Artifact; session: string; gone: boolean; chat?: string }) {
+  const editable = useAddsToEdit(a, gone);
+  const row = (
+    <button
+      type="button"
+      onClick={() => openArtifactTab(a.id)}
+      title={a.made_with?.prompt}
+      className="flex w-full items-center gap-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2"
+    >
+      <Thumb a={a} session={session} gone={gone} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn("truncate text-[13px] text-text", gone && "text-text-3 line-through decoration-text-3/60")}>{a.title}</span>
+        <span className="truncate text-[11.5px] text-text-3">{gone ? "The file is gone" : `${chat || artifactLine(a)} · ${timeText(a.created)}`}</span>
+      </span>
+    </button>
+  );
+  if (!editable) return <li>{row}</li>;
   return (
     <li>
-      <button
-        type="button"
-        onClick={() => openArtifactTab(a.id)}
-        className="flex w-full items-center gap-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2"
-      >
-        <Thumb a={a} session={session} gone={gone} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className={cn("truncate text-[13px] text-text", gone && "text-text-3 line-through decoration-text-3/60")}>{a.title}</span>
-          <span className="truncate text-[11.5px] text-text-3">{gone ? "The file is gone" : `${chat || artifactLine(a)} · ${timeText(a.created)}`}</span>
-        </span>
-      </button>
+      <ContextMenu.Root>
+        <ContextMenu.Trigger asChild>{row}</ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content collisionPadding={8} className="float z-40 flex min-w-[180px] flex-col rounded-md border border-border-strong bg-bg p-[5px] shadow-pop">
+            <Item onSelect={() => void addToEdit(a.source)}>
+              <Plus /> Add to edit
+            </Item>
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+    </li>
+  );
+}
+
+// A picture, video or recording of the open Studio project's chats, which the Edit panel can take.
+function useAddsToEdit(a: Artifact, gone: boolean): boolean {
+  const studio = useApp((s) => s.projects.find((p) => p.id === s.projectId)?.workbench === "studio");
+  const ours = useArt((s) => s.list.some((x) => x.id === a.id) || s.others.some((x) => x.id === a.id));
+  return studio && ours && !gone && (a.kind === "video" || a.kind === "image" || a.kind === "audio");
+}
+
+// A media job of the open chat that is still being made: what it makes, with which model, for how long, and Cancel.
+function JobRow({ j }: { j: MediaJob }) {
+  const skew = useArt((s) => s.skew);
+  const secs = Math.max(0, Date.now() / 1000 + skew - j.started);
+  const took = secs < 90 ? `${Math.round(secs)} s` : `${Math.floor(secs / 60)} min`;
+  return (
+    <li className="flex items-center gap-2.5 rounded-sm px-1.5 py-1.5" title={j.prompt}>
+      <span className="grid h-[30px] w-10 shrink-0 place-items-center rounded-[3px] border border-border bg-surface text-text-3 [&>svg]:size-4">
+        <Loader2 className="animate-spin" />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[13px] text-text">{j.prompt}</span>
+        <span className="truncate text-[11.5px] text-text-3">{`${jobMakes(j.kind)} · ${j.model} with ${j.provider} · ${took}`}</span>
+      </span>
+      <Tip label="Cancel">
+        <Button variant="ghost" size="act" aria-label={`Cancel ${j.prompt}`} onClick={() => void stopJob(j.id)}>
+          <X />
+        </Button>
+      </Tip>
     </li>
   );
 }
@@ -169,6 +229,12 @@ function Thumb({ a, session, gone }: { a: Artifact; session: string; gone: boole
     return (
       <span className={box}>
         <img src={mediaUrl(session, a.id)} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
+      </span>
+    );
+  if (a.kind === "video" && !gone && !broken)
+    return (
+      <span className={cn(box, "bg-black")}>
+        <video src={`${mediaUrl(session, a.id)}#t=0.5`} muted preload="metadata" onError={() => setBroken(true)} className="size-full object-cover" />
       </span>
     );
   return <span className={box}>{kindIcon(a.kind)}</span>;
@@ -201,10 +267,11 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
   const canvas = a.kind === "canvas";
   const outside = (a.kind === "file" && !text) || failed || gone;
   const host = useChatHost();
+  const editable = useAddsToEdit(a, gone);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-        <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 flex-1 flex-col" title={a.made_with?.prompt}>
           <span className="truncate text-[13px] font-medium text-text">{a.title}</span>
           <span className="truncate text-[11.5px] text-text-3">{chat ? `${chat} · ${artifactLine(a)}` : artifactLine(a)}</span>
         </span>
@@ -212,6 +279,13 @@ export function ArtifactView({ a, ask = true }: { a: Artifact | ProjectArtifact;
           <Tip label="Go to chat">
             <Button variant="ghost" size="act" aria-label="Go to the chat that made it" onClick={() => void resume(a.made_by.session).then(() => openArtifactTab(a.id))}>
               <MessageSquare />
+            </Button>
+          </Tip>
+        )}
+        {editable && (
+          <Tip label="Add to edit">
+            <Button variant="ghost" size="act" aria-label="Add to the end of the edit" onClick={() => void addToEdit(a.source)}>
+              <Plus />
             </Button>
           </Tip>
         )}

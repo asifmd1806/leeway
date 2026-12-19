@@ -6,8 +6,9 @@
 
 import { create } from "zustand";
 import { invoke } from "@/lib/transport";
-import type { Artifact, ProjectArtifact } from "@/lib/types";
-import { onArtifacts, onSessionOpened, useApp } from "./app";
+import type { Artifact, MediaJob, ProjectArtifact } from "@/lib/types";
+import { onArtifacts, onSessionOpened, resume, useApp } from "./app";
+import { notify } from "./threads";
 import { toast } from "./toast";
 import { useUi } from "./ui";
 import { openArtifactTab } from "./workbench";
@@ -18,9 +19,11 @@ interface Arts {
   missing: string[]; // ids whose file is gone (a file too big to copy that was moved or deleted)
   loaded: boolean;
   others: ProjectArtifact[]; // the project's other chats' and threads', newest first
+  jobs: MediaJob[]; // the open chat's media jobs being made, oldest first
+  skew: number; // seconds the jobs' computer's clock is ahead of this one's
 }
 
-export const useArt = create<Arts>(() => ({ session: null, list: [], missing: [], loaded: false, others: [] }));
+export const useArt = create<Arts>(() => ({ session: null, list: [], missing: [], loaded: false, others: [], jobs: [], skew: 0 }));
 
 const get = useArt.getState;
 const set = useArt.setState;
@@ -127,9 +130,15 @@ export function startArtifacts() {
   if (started) return;
   started = true;
   onSessionOpened(() => {
-    set({ session: null, list: [], missing: [], loaded: false, others: [] });
+    set({ session: null, list: [], missing: [], loaded: false, others: [], jobs: [] });
     void refreshArtifacts();
+    void refreshJobs();
   });
+  setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    if (watching > 0 || get().jobs.length) void refreshJobs();
+  }, 3000);
+  setInterval(() => void checkDone(), 5000);
   onArtifacts((added) => {
     const session = useApp.getState().sessionId;
     if (!session) return;
@@ -152,6 +161,95 @@ export function startArtifacts() {
   useApp.subscribe((s, prev) => {
     if (s.sessionId !== prev.sessionId && s.sessionId && s.sessionId !== get().session) void refreshArtifacts();
   });
+}
+
+// ---- media jobs ---------------------------------------------------------------------------------------------------
+
+// How many Artifacts views show: while one does, the open chat's jobs are looked at every few seconds.
+let watching = 0;
+export function watchJobs() {
+  watching++;
+  void refreshJobs();
+  return () => void watching--;
+}
+
+let jobsGen = 0;
+
+// The open chat's media jobs. One that stopped running since the last look has its files on the artifacts list now.
+export async function refreshJobs() {
+  const mine = ++jobsGen;
+  const session = useApp.getState().sessionId;
+  if (!session) return set({ jobs: [] });
+  try {
+    const r = await invoke<{ jobs: MediaJob[]; now: number }>("artifacts", { action: "jobs", args: { session } });
+    if (mine !== jobsGen || useApp.getState().sessionId !== session) return;
+    const was = get().jobs;
+    const running = (r.jobs || []).filter((j) => j.status === "running");
+    set({ jobs: running, skew: r.now ? r.now - Date.now() / 1000 : 0 });
+    const ended = was.filter((j) => !running.some((r) => r.id === j.id));
+    if (!ended.length) return;
+    void refreshArtifacts();
+    for (const j of ended) {
+      const now = (r.jobs || []).find((x) => x.id === j.id);
+      if (now) tell(session, now);
+    }
+  } catch {
+    if (mine === jobsGen) set({ jobs: [] });
+  }
+}
+
+// Cancels a media job of the open chat, where its service can.
+export async function stopJob(id: string) {
+  const session = useApp.getState().sessionId;
+  if (!session) return;
+  try {
+    await invoke("artifacts", { action: "stop_job", args: { session, id } });
+    set((s) => ({ jobs: s.jobs.filter((j) => j.id !== id) }));
+  } catch (e) {
+    toast(String(e), 7000);
+  }
+}
+
+// What a job makes, as a word: "Video", "Image".
+export function jobMakes(kind: string): string {
+  if (kind.endsWith("_video")) return "Video";
+  if (kind.endsWith("_image")) return "Image";
+  if (kind === "text_to_speech") return "Speech";
+  if (kind === "text_to_sound") return "Sound";
+  if (kind.endsWith("_text")) return "Transcript";
+  return "Media";
+}
+
+// The jobs that finished on this computer, whichever chat asked: each is told once, as a system notification when
+// the person isn't looking at that chat. A chat on an SSH host is told by its own list (refreshJobs).
+let since: number | null = null;
+async function checkDone() {
+  try {
+    const r = await invoke<{ done: { session: string; job: MediaJob }[]; now: number }>("artifacts", { action: "jobs_done", args: since === null ? {} : { since } });
+    since = r.now || since;
+    for (const d of r.done || []) {
+      if (d.session === useApp.getState().sessionId) {
+        void refreshArtifacts();
+        set((s) => ({ jobs: s.jobs.filter((j) => j.id !== d.job.id) }));
+      }
+      tell(d.session, d.job);
+    }
+  } catch {
+    // A build without Studio, or the backend is busy: ask again next time.
+  }
+}
+
+const told = new Set<string>();
+function tell(session: string, j: MediaJob) {
+  const key = `${session}|${j.id}`;
+  if (told.has(key) || j.status === "stopped" || j.status === "running") return;
+  told.add(key);
+  const app = useApp.getState();
+  if (document.hasFocus() && !app.page && app.sessionId === session) return;
+  const what = jobMakes(j.kind);
+  const title = j.status === "done" ? `${what} ready` : `${what} failed`;
+  const body = j.status === "done" ? j.prompt : j.error || j.prompt;
+  void notify(title, body.length > 140 ? `${body.slice(0, 139)}…` : body, () => void resume(session).catch(() => {}));
 }
 
 // ---- how an artifact reads ------------------------------------------------------------------------------------------
@@ -179,6 +277,6 @@ export function artifactLine(a: Artifact): string {
   if (a.kind === "canvas") return a.how === "you" ? "Canvas · added by you" : "Canvas · written by the agent";
   const parts = [KIND_NAME[a.kind]];
   if (a.width && a.height) parts.push(`${a.width}×${a.height}`);
-  parts.push(sizeText(a.size), HOW[a.how]);
+  parts.push(sizeText(a.size), a.made_with ? `${a.made_with.model} with ${a.made_with.provider}` : HOW[a.how]);
   return parts.join(" · ");
 }

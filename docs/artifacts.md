@@ -44,7 +44,8 @@ has only its own.
   one waits for your approval).
 - **Side panel**: the Artifacts view (in the + menu and the icons on the right) lists this chat's artifacts, then
   those of the project's other chats, with a search and a kind filter; each opens in a tab of its own. Another chat's
-  artifact can't be removed from here, and **Go to chat** opens the chat that made it.
+  artifact can't be removed from here, and **Go to chat** opens the chat that made it. Media a chat is still having
+  made (see Studio's media jobs in [workbenches.md](workbenches.md)) shows at the top, with **Cancel**.
 - **Project page**: **Chats / Artifacts** switches to a grid of every artifact in the project, with a search, a kind
   filter and the chat that made each. One opens in the same viewer. Projects on an SSH host don't list theirs yet.
 - **Viewer**: images (fit or actual size), video and audio players, PDFs (below), pages (shown without scripts or

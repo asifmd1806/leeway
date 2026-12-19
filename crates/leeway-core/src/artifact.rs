@@ -160,6 +160,18 @@ pub struct Entry {
     /// When a canvas last changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated: Option<f64>,
+    /// What a media service made it from: set for the files of a media job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_with: Option<MadeWith>,
+}
+
+/// The provider, model and prompt a media service made an artifact with.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MadeWith {
+    pub provider: String,
+    pub model: String,
+    pub prompt: String,
 }
 
 impl Entry {
@@ -299,10 +311,19 @@ pub fn add(session_dir: &Path, src: &Path, opts: &Add) -> Result<(Entry, bool), 
         created: now(),
         hash,
         updated: None,
+        made_with: None,
     };
     index.artifacts.push(entry.clone());
     index.store(session_dir).map_err(|e| format!("could not save the artifacts list: {e}"))?;
     Ok((entry, true))
+}
+
+/// Note what made the artifact `id`: the media service's provider, model and prompt.
+pub fn describe(session_dir: &Path, id: &str, made_with: MadeWith) -> Result<(), String> {
+    let mut index = Index::load(session_dir);
+    let a = index.artifacts.iter_mut().find(|a| a.id == id).ok_or_else(|| format!("no artifact {id}"))?;
+    a.made_with = Some(made_with);
+    index.store(session_dir).map_err(|e| format!("could not save the artifacts list: {e}"))
 }
 
 /// Take the artifact `id` off the list and delete its copy. The original file, wherever it is, stays.

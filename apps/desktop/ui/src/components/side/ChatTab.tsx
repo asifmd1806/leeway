@@ -2,16 +2,18 @@
 // project. It is drawn by the same transcript and message box as the main view (ChatColumn and Composer, inside a
 // ChatScopeContext), from the conversation as saved so far, read again every few seconds. The box writes to that
 // conversation without opening it; Open makes it the chat in the main view, where its approvals are answered.
+// `bare` draws the conversation alone, with no head; `about` is an artifact the messages are about (the task's artifact
+// dialog), named at the start of each message so the agent knows which file is meant.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { TaskHead } from "@/components/bots/TaskHead";
+import { TaskDone, TaskHead } from "@/components/bots/TaskHead";
 import { Composer, type SideBox } from "@/components/chat/Composer";
 import { ChatColumn } from "@/components/chat/Transcript";
 import { ChatScopeContext, type ChatScope } from "@/components/chat/scope";
 import { threadState } from "@/components/shell/Threads";
 import { Button } from "@/components/ui/button";
 import { asPerm } from "@/lib/permissions";
-import type { ForkParent, HistoryEntry, ModelChoice, Plan } from "@/lib/types";
+import type { Artifact, ForkParent, HistoryEntry, ModelChoice, Plan } from "@/lib/types";
 import { call, historyItems, resume, useApp, type Item } from "@/store/app";
 import { invoke } from "@/lib/transport";
 import { toast } from "@/store/toast";
@@ -39,7 +41,7 @@ interface Sent {
   read: number;
 }
 
-export function ChatTab({ id }: { id: string }) {
+export function ChatTab({ id, bare, about }: { id: string; bare?: boolean; about?: Artifact }) {
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
@@ -125,11 +127,12 @@ export function ChatTab({ id }: { id: string }) {
     again();
   };
   // A message into the conversation: a new turn, or, while one runs, into it.
-  const sendText = (text: string, spoken = false, back = false) => {
+  const sendText = (said: string, spoken = false, back = false) => {
+    const text = about ? `About “${about.title}” (artifact ${about.id}): ${said}` : said;
     const m = show(text);
     call("send_to_session", { id, text, spoken })
       .then(() => landed(m))
-      .catch((e) => (setSent((list) => list.filter((x) => x !== m)), back && setDraft(text), toast(String(e))));
+      .catch((e) => (setSent((list) => list.filter((x) => x !== m)), back && setDraft(said), toast(String(e))));
   };
   const box: SideBox = {
     session: id,
@@ -179,7 +182,9 @@ export function ChatTab({ id }: { id: string }) {
           flash={null}
           historyEnd={0}
           head={
-            botChat
+            bare
+              ? () => null
+              : botChat
               ? (scrolled) => (
                   <TaskHead
                     id={id}
@@ -189,12 +194,12 @@ export function ChatTab({ id }: { id: string }) {
                     plan={view.plan && view.plan.steps.length ? view.plan : null}
                     busy={busy}
                     scrolled={scrolled}
-                    changed={again}
                   />
                 )
               : undefined
           }
         />
+        {botChat && !bare && <TaskDone id={id} chat={botChat} busy={busy} changed={again} />}
         <Composer side={box} />
       </div>
     </ChatScopeContext.Provider>

@@ -73,11 +73,41 @@ impl Workbench for Studio {
             ("skills/project-setup/SKILL.md", include_str!("../skills/project-setup/SKILL.md")),
             ("skills/rough-cut/SKILL.md", include_str!("../skills/rough-cut/SKILL.md")),
             ("skills/vertical-short/SKILL.md", include_str!("../skills/vertical-short/SKILL.md")),
+            ("skills/media/SKILL.md", MEDIA_SKILL),
         ]
     }
 
     fn choices(&self) -> Vec<Choice> {
         vec![render_choice()]
+    }
+}
+
+/// The media skill: how the agent makes pictures, video and sound with the media tools.
+pub const MEDIA_SKILL: &str = include_str!("../skills/media/SKILL.md");
+
+/// What a project outside Studio gets when media generation is on for it: the media tools, the media skill and the
+/// hook that follows its chats' jobs again after a restart.
+pub fn media_for(registry: &mut Registry, config: &Config) {
+    for t in tools::media() {
+        registry.add_tool(t);
+    }
+    registry.add_skill_source(Arc::new(MediaSkill));
+    registry.add_hook(Arc::new(FollowJobs { config: config.clone() }));
+}
+
+/// The media skill, written where the agent can read it as a file like any other skill.
+struct MediaSkill;
+
+impl leeway_core::skills::SkillSource for MediaSkill {
+    fn skills(&self, cwd: &Path) -> Vec<leeway_core::skills::Skill> {
+        let root = leeway_core::config::home().join("media").join("skills");
+        let file = root.join("media").join("SKILL.md");
+        // Written again whenever Leeway's copy differs (a new version, or an edit to the file).
+        if std::fs::read_to_string(&file).ok().as_deref() != Some(MEDIA_SKILL) {
+            let _ = std::fs::create_dir_all(root.join("media"));
+            let _ = std::fs::write(&file, MEDIA_SKILL);
+        }
+        leeway_core::skills::DirSkillSource { dirs: vec![root] }.skills(cwd)
     }
 }
 
@@ -120,9 +150,19 @@ mod tests {
 
     /// Each skill names its own folder and says what it is for, and only Studio's tools are named in it.
     #[test]
+    fn a_project_outside_studio_gets_the_media_tools_and_skill() {
+        let (_one, dir) = crate::media::tests::home();
+        let mut r = leeway_core::plugin::Registry::default();
+        super::media_for(&mut r, &leeway_core::config::Config::default());
+        let names: Vec<String> = r.tools().iter().map(|t| t.spec().name).collect();
+        assert_eq!(names, ["media_generate", "media_jobs", "media_wait", "media_cancel"]);
+        assert!(r.skills(dir.path()).iter().any(|s| s.name == "media"));
+    }
+
+    #[test]
     fn the_skills_are_named_for_their_folders() {
         let skills: Vec<_> = super::Studio.files().into_iter().filter(|(path, _)| path.starts_with("skills/")).collect();
-        assert_eq!(skills.len(), 7);
+        assert_eq!(skills.len(), 8);
         for (path, text) in skills {
             let folder = path.split('/').nth(1).unwrap();
             assert!(text.starts_with(&format!("---\nname: {folder}\ndescription: ")), "{path}");

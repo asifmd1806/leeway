@@ -219,7 +219,7 @@ export function ProjectPage({ p }: { p: Project }) {
             {p.workdir.kind !== "ssh" && (
               <ContextCard p={p} />
             )}
-            {p.workdir.kind !== "ssh" && p.workbench === "studio" && <MediaCard p={p} />}
+            {p.workdir.kind !== "ssh" && <MediaCard p={p} />}
           </div>
         </div>
       </div>

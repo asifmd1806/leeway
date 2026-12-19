@@ -11,6 +11,15 @@ const MAX_RUNS: usize = 300;
 /// The most characters of one step of a trace.
 const STEP_CHARS: usize = 4_000;
 
+/// The Media models card: `view`'s rows, whether the project's chats make media, and whether it is a Studio project
+/// (whose chats always do).
+#[cfg(feature = "studio")]
+fn media_page(p: &Project, mut view: Value) -> Value {
+    view["generation"] = json!(p.makes_media());
+    view["studio"] = json!(p.workbench.as_deref() == Some("studio"));
+    view
+}
+
 impl Backend {
     pub fn project_page(&self, action: &str, args: Value) -> Res<Value> {
         let s = |k: &str| -> Res<String> {
@@ -76,10 +85,19 @@ impl Backend {
             "save_instructions" => self.save_instructions(&p, &dir, &s("path")?, &s("text")?),
             #[cfg(feature = "studio")]
             "media" => {
-                // A Studio project's own media models, picked from the providers in Settings > Providers.
+                // The project's own media models, picked from the providers in Settings > Providers, and whether its
+                // chats make media (a Studio project's always do).
                 let (cfg, probe) = self.probe_config()?;
                 let listed = self.added_providers(&cfg, &probe);
-                Ok(leeway_workbench_studio::media::project_view(&cfg, &p.media, &listed))
+                Ok(media_page(&p, leeway_workbench_studio::media::project_view(&cfg, &p.media, &listed)))
+            }
+            #[cfg(feature = "studio")]
+            "media_generation" => {
+                let on = args.get("on").and_then(Value::as_bool).ok_or("media_generation needs on")?;
+                let changed = self.with_projects(|all| all.set_generation(&p.id, on))?;
+                let (cfg, probe) = self.probe_config()?;
+                let listed = self.added_providers(&cfg, &probe);
+                Ok(media_page(&changed, leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed)))
             }
             #[cfg(feature = "studio")]
             "media_pick" => {
@@ -89,7 +107,7 @@ impl Backend {
                 leeway_workbench_studio::media::check_pick(&cfg, &what, provider)?;
                 let changed = self.with_projects(|all| all.set_media(&p.id, &what, provider, model))?;
                 let listed = self.added_providers(&cfg, &probe);
-                Ok(leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed))
+                Ok(media_page(&changed, leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed)))
             }
             other => Err(format!("unknown project page action {other}")),
         }

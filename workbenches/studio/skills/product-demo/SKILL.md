@@ -17,3 +17,5 @@ description: Cut a product demo or walkthrough from screen recordings and clips,
 8. `studio_look` at each title, callout and zoom, and fix what is off.
 
 `studio_draft_query` "ops import place add_text add_shape key_pose set_transition" shows the exact JSON.
+
+For a shot, a picture or a sound the footage doesn't have, follow the media skill to make it.

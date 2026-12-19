@@ -14,3 +14,5 @@ description: Turn footage or a long edit into a 9:16 short for Reels, Shorts or 
    one-word, and y near -0.4 so the app's own buttons don't cover it.
 6. Tighten with the remove-pauses skill when the speech drags.
 7. `studio_look` at a few frames, then `studio_export` an .mp4 when asked.
+
+For a shot, a picture or a sound the footage doesn't have, follow the media skill to make it.

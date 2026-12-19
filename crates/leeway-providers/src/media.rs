@@ -1,21 +1,36 @@
-//! Media made through services' APIs: speech to text, text to speech, pictures, video and sound.
+//! Media made through providers' APIs: speech to text, text to speech, pictures, video and sound.
 //!
-//! A [`Protocol`] is how a service is called: OpenAI's API (and every endpoint that speaks it), Deepgram, ElevenLabs,
-//! Cohere, Google's Gemini API, fal, Replicate or Runway. Each one makes some [`Kind`]s of media. The person adds
-//! providers (a service Leeway knows from [`KNOWN`], or an endpoint of their own that speaks one of the protocols) and
-//! picks a provider and a model for each kind; a model is only a name, so a model that shuts down is replaced by typing
-//! another.
+//! Media models belong to providers, like chat models do. A provider that makes media is one Leeway knows (OpenAI,
+//! Google Gemini and Groq beside their chat models; ElevenLabs, Deepgram, Cohere, fal, Replicate and Runway, which
+//! make media only) or one of the person's own in config.json. Each media model says what it takes in and what it
+//! makes (`input` and `output`), so a model is any pairing a provider offers, and its provider's [`Protocol`] says how
+//! it is called. A provider's media models come from Leeway's notes ([`notes`]), the provider's own list where its API
+//! has one (OpenAI, Gemini), and the models its config.json entry lists with an `output` ([`models`]).
 //!
-//! Nothing here keeps settings or keys: callers hand over an [`Endpoint`] with its key and a [`Use`] with the model.
+//! Nothing here keeps choices: callers pick a provider and a model, [`endpoint`] reaches the provider with its key,
+//! headers and address as its other calls do, and a [`Use`] carries the model.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
+use leeway_core::catalog::{self, ModelInfo};
+use leeway_core::config::Config;
 use serde_json::{json, Map, Value};
 
-use crate::speech::{Word, HEARING_RATE};
+/// The rate of the sound that is heard: mono, 16 kHz.
+pub const HEARING_RATE: u32 = 16_000;
+
+/// One word heard, on the timeline clock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub start_us: i64,
+    pub end_us: i64,
+    pub text: String,
+}
 
 /// A kind of media a service makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -59,6 +74,31 @@ impl Kind {
 
     pub fn from_id(id: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.id() == id)
+    }
+
+    /// What it makes, as a model's `output` says it.
+    pub fn output(self) -> &'static str {
+        match self {
+            Kind::SpeechToText => "text",
+            Kind::TextToSpeech => "speech",
+            Kind::TextToImage | Kind::ImageToImage => "image",
+            Kind::TextToVideo | Kind::ImageToVideo => "video",
+            Kind::TextToSound => "sound",
+        }
+    }
+
+    /// What it takes in, as a model's `input` says it.
+    pub fn input(self) -> &'static str {
+        match self {
+            Kind::SpeechToText => "audio",
+            Kind::ImageToImage | Kind::ImageToVideo => "image",
+            _ => "text",
+        }
+    }
+
+    /// Whether a model that takes `input` and makes `output` does it.
+    pub fn fits(self, input: &[String], output: &str) -> bool {
+        output == self.output() && input.iter().any(|i| i == self.input())
     }
 
     /// Whether it starts from a picture.
@@ -175,10 +215,26 @@ impl Protocol {
     pub fn lists_models(self) -> bool {
         matches!(self, Protocol::OpenAi | Protocol::Gemini)
     }
+
+    /// How the provider `name`, which speaks the chat API `kind` (a built-in provider's name, or a media service's),
+    /// is called for media: `media_api` when its config.json entry says, else by its API. None for a provider that
+    /// makes no media here (Anthropic, Bedrock, Vertex, a ChatGPT plan).
+    pub fn of(name: &str, kind: &str, media_api: Option<&str>) -> Option<Protocol> {
+        if let Some(api) = media_api {
+            return Protocol::from_id(api);
+        }
+        if name == "gemini" {
+            return Some(Protocol::Gemini);
+        }
+        match kind {
+            "openai-responses" | "openai-chat" => Some(Protocol::OpenAi),
+            other => Protocol::from_id(other).filter(|p| !matches!(p, Protocol::OpenAi | Protocol::Gemini)),
+        }
+    }
 }
 
-/// A service Leeway knows: how it is called, where, the variable its key is kept under, and the models it suggests
-/// for each kind it makes (any other model name can be typed).
+/// A service Leeway knows: how it is called, where, the variable its key is kept under, and the media models it
+/// offers for each kind it makes (any other model name can be typed). `id` is its provider's name.
 #[derive(Clone, Copy, Debug)]
 pub struct Known {
     pub id: &'static str,
@@ -200,10 +256,10 @@ impl Known {
     }
 }
 
-/// The services Leeway knows, in the order "Add provider" lists them.
+/// The services Leeway knows media models of, by their providers' names.
 pub const KNOWN: &[Known] = &[
     Known {
-        id: "openai",
+        id: "openai-responses",
         name: "OpenAI",
         protocol: Protocol::OpenAi,
         base: None,
@@ -299,6 +355,43 @@ pub fn known(id: &str) -> Option<&'static Known> {
     KNOWN.iter().find(|k| k.id == id)
 }
 
+/// The services that make media only, which register as providers of their own (see `crate::BuiltinProviders`).
+pub fn services() -> impl Iterator<Item = &'static Known> {
+    KNOWN.iter().filter(|k| !matches!(k.protocol, Protocol::OpenAi | Protocol::Gemini))
+}
+
+/// Leeway's notes on `provider`'s media models: each one with what it takes in and makes. A model that does more
+/// than one kind (text to image and image to image) is one model that takes both.
+pub fn notes(provider: &str) -> Vec<ModelInfo> {
+    let mut out: Vec<ModelInfo> = vec![];
+    let Some(k) = known(provider) else { return out };
+    for (kind, ids) in k.models {
+        for id in *ids {
+            add_io(&mut out, id, kind.input(), kind.output(), "built-in");
+        }
+    }
+    out
+}
+
+/// Add `id`, which takes `input` and makes `output`, to `out`: a model already there takes `input` as well.
+fn add_io(out: &mut Vec<ModelInfo>, id: &str, input: &str, output: &str, source: &str) {
+    match out.iter_mut().find(|m| m.id == id && m.output.as_deref() == Some(output)) {
+        Some(m) => {
+            let i = m.input.get_or_insert_with(Vec::new);
+            if !i.iter().any(|x| x == input) {
+                i.push(input.into());
+            }
+        }
+        None => {
+            let mut m = ModelInfo::new(id);
+            m.input = Some(vec![input.into()]);
+            m.output = Some(output.into());
+            m.sources.push(source.into());
+            out.push(m);
+        }
+    }
+}
+
 /// A provider to call: its protocol, name, address and key.
 #[derive(Clone, Debug)]
 pub struct Endpoint {
@@ -307,6 +400,8 @@ pub struct Endpoint {
     /// Its address, such as `https://api.openai.com/v1`.
     pub base: String,
     pub key: String,
+    /// Headers of its own (config.json's `headers` and `headers_command`), sent with every request.
+    pub extra: Vec<(String, String)>,
 }
 
 /// A provider and the model (and, to speak, the voice) to make media with.
@@ -339,8 +434,8 @@ impl Endpoint {
 
     /// A request to `url` (a whole address) with the key, giving up after `overall_s` seconds.
     fn request(&self, method: &str, url: &str, overall_s: u64) -> ureq::Request {
-        let mut r = leeway_providers::http::agent_for(url, Some(overall_s), None).request(method, url);
-        for (h, v) in self.headers() {
+        let mut r = crate::http::agent_for(url, Some(overall_s), None).request(method, url);
+        for (h, v) in crate::http::with_extra(self.headers(), &self.extra) {
             r = r.set(h, &v);
         }
         r
@@ -372,7 +467,7 @@ impl Endpoint {
                             .find_map(|m| m.as_str().map(str::to_owned))
                     })
                     .unwrap_or_else(|| body.chars().take(200).collect());
-                let hint = if code == 401 || code == 403 { " Check the API key in Settings > Studio." } else { "" };
+                let hint = if code == 401 || code == 403 { " Check its API key in Settings > Providers." } else { "" };
                 format!("{} answered {code}: {}.{hint}", self.name, said.trim().trim_end_matches('.'))
             }
             other => format!("{} couldn't be reached: {other}", self.name),
@@ -387,6 +482,122 @@ fn json_of(reply: ureq::Response) -> Result<Value, String> {
         return Ok(Value::Null);
     }
     serde_json::from_slice(&bytes).map_err(|e| format!("the answer isn't JSON: {e}"))
+}
+
+// ---- Providers ----
+
+/// How `provider` is reached for media: its protocol, address, key and headers, as its other calls reach it.
+pub fn endpoint(config: &Config, provider: &str) -> Result<Endpoint, String> {
+    let (_, f) = crate::all(config).into_iter().find(|(n, _)| n == provider).ok_or_else(|| format!("There is no provider {provider:?}."))?;
+    let label = if f.meta.label.is_empty() { provider.to_string() } else { f.meta.label.clone() };
+    let entry = catalog::provider_entry(config, provider);
+    let protocol = Protocol::of(provider, &f.meta.kind, entry.as_ref().and_then(|e| e.media_api.as_deref())).ok_or_else(|| format!("{label} makes no media here."))?;
+    let (c, _) = crate::reach(config, provider).ok_or_else(|| format!("There is no provider {provider:?}."))?;
+    let mut base = c.api_base.clone().or_else(|| f.meta.api_base.clone()).unwrap_or_else(|| protocol.base().into());
+    if protocol == Protocol::Gemini {
+        // Google's chat preset is its OpenAI-compatible address; media goes to the API itself.
+        base = base.trim_end_matches('/').trim_end_matches("/openai").to_string();
+    }
+    let key_env = c.api_key_env.clone().or_else(|| f.meta.key_env.clone()).unwrap_or_default();
+    let auth = crate::helper::Auth::new(&c, key_env);
+    let key = auth.key().map_err(|e| e.to_string())?.unwrap_or_default();
+    if key.trim().is_empty() && f.meta.auth != "optional-key" {
+        return Err(format!("There's no {label} API key yet. Add one in Settings > Providers."));
+    }
+    let extra = auth.headers().map_err(|e| e.to_string())?;
+    Ok(Endpoint { protocol, name: label, base: base.trim_end_matches('/').to_string(), key, extra })
+}
+
+/// The providers that can make media, by name and label, in the order they are registered: those Leeway knows media
+/// models of, and any whose config.json entry lists one or names its media API.
+pub fn providers(config: &Config) -> Vec<(String, String)> {
+    let entries = catalog::provider_entries(config);
+    crate::all(config)
+        .into_iter()
+        .filter(|(name, f)| {
+            let entry = entries.iter().find(|e| &e.name == name);
+            let api = entry.and_then(|e| e.media_api.as_deref());
+            Protocol::of(name, &f.meta.kind, api).is_some() && (known(name).is_some() || api.is_some() || entry.is_some_and(|e| e.models.iter().any(|m| !m.is_chat())))
+        })
+        .map(|(name, f)| {
+            let label = if f.meta.label.is_empty() { name.clone() } else { f.meta.label.clone() };
+            (name, label)
+        })
+        .collect()
+}
+
+/// `provider`'s media models: Leeway's notes, then (with `ask`) what its API lists, then its config.json entry's
+/// models that say they make media, which win. A list is asked for once for each address and key, and only of
+/// OpenAI, Gemini and an endpoint whose entry names its media API.
+pub fn models(config: &Config, provider: &str, ask: bool) -> Vec<ModelInfo> {
+    let mut out = notes(provider);
+    let entry = catalog::provider_entry(config, provider);
+    let asks = matches!(provider, "openai-responses" | "gemini") || entry.as_ref().is_some_and(|e| e.media_api.is_some());
+    if ask && asks && entry.as_ref().and_then(|e| e.list_models) != Some(false) {
+        if let Ok(e) = endpoint(config, provider) {
+            for (id, kinds) in listed_kinds(&e) {
+                for kind in kinds {
+                    add_io(&mut out, &id, kind.input(), kind.output(), "api");
+                }
+            }
+        }
+    }
+    if let Some(e) = entry {
+        for m in e.models.iter().filter(|m| !m.is_chat()) {
+            match out.iter_mut().find(|x| x.id == m.id) {
+                Some(x) => x.merge(m, "config"),
+                None => {
+                    let mut fresh = ModelInfo::new(m.id.clone());
+                    fresh.merge(m, "config");
+                    out.push(fresh);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The names of `provider`'s media models that do `kind`.
+pub fn models_for(config: &Config, provider: &str, kind: Kind, ask: bool) -> Vec<String> {
+    models(config, provider, ask).into_iter().filter(|m| kind.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or(""))).map(|m| m.id).collect()
+}
+
+/// The kinds `provider` makes, from its media models.
+pub fn kinds_of(config: &Config, provider: &str) -> Vec<Kind> {
+    let models = models(config, provider, false);
+    Kind::ALL.into_iter().filter(|k| models.iter().any(|m| k.fits(m.input.as_deref().unwrap_or(&[]), m.output.as_deref().unwrap_or("")))).collect()
+}
+
+/// What `e`'s API lists, each model with the kinds its name says it does; read once for each address and key.
+fn listed_kinds(e: &Endpoint) -> Vec<(String, Vec<Kind>)> {
+    type Seen = OnceLock<Mutex<HashMap<(String, String), Vec<Listed>>>>;
+    static SEEN: Seen = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashMap::new()));
+    let at = (e.base.clone(), e.key.clone());
+    let listed = match seen.lock().ok().and_then(|s| s.get(&at).cloned()) {
+        Some(l) => l,
+        None => {
+            let l = list_models(e).unwrap_or_default();
+            if let Ok(mut s) = seen.lock() {
+                s.insert(at, l.clone());
+            }
+            l
+        }
+    };
+    listed
+        .into_iter()
+        .filter_map(|m| {
+            let name = m.id.to_ascii_lowercase();
+            let kinds: Vec<Kind> = e
+                .protocol
+                .kinds()
+                .iter()
+                .copied()
+                .filter(|k| if m.long { matches!(k, Kind::TextToVideo | Kind::ImageToVideo) } else { k.hints().iter().any(|h| name.contains(h)) })
+                .collect();
+            (!kinds.is_empty()).then_some((m.id, kinds))
+        })
+        .collect()
 }
 
 // ---- Models and voices ----
@@ -772,7 +983,7 @@ fn fetch(u: &Use, kind: Kind, url: &str, keyed: bool) -> Result<Made, String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(format!("{} answered an address Studio can't fetch", u.endpoint.name));
     }
-    let request = if keyed { u.endpoint.request("GET", url, 1800) } else { leeway_providers::http::agent_for(url, Some(1800), None).get(url) };
+    let request = if keyed { u.endpoint.request("GET", url, 1800) } else { crate::http::agent_for(url, Some(1800), None).get(url) };
     let reply = request.call().map_err(|e| u.endpoint.failed(e))?;
     let ext = ext_of(reply.content_type()).map(str::to_owned).or_else(|| ext_in_url(url)).unwrap_or_else(|| kind.ext().to_owned());
     let mut bytes = Vec::new();
@@ -1170,7 +1381,25 @@ impl Form {
 
 /// Mono `samples` at `rate` as a 16-bit WAV file.
 fn wav(samples: &[f32], rate: u32) -> Vec<u8> {
-    cutlass_voice::wav::encode(samples, rate)
+    let data = u32::try_from(samples.len() * 2).unwrap_or(u32::MAX - 36);
+    let mut out = Vec::with_capacity(44 + samples.len() * 2);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for sample in samples {
+        let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1229,7 +1458,7 @@ mod tests {
     }
 
     fn using(protocol: Protocol, base: &str, model: &str) -> Use {
-        Use { endpoint: Endpoint { protocol, name: "Svc".into(), base: base.into(), key: "k-123".into() }, model: model.into(), voice: String::new() }
+        Use { endpoint: Endpoint { protocol, name: "Svc".into(), base: base.into(), key: "k-123".into(), extra: vec![] }, model: model.into(), voice: String::new() }
     }
 
     fn second() -> Vec<f32> {
@@ -1315,7 +1544,7 @@ mod tests {
     fn a_service_error_reads_as_its_message() {
         let (base, _sent) = serve(vec![(401, "application/json", br#"{"error":{"message":"Incorrect API key provided"}}"#.to_vec())]);
         let e = speak(&using(Protocol::OpenAi, &base, ""), "Hi.", 1.0).unwrap_err();
-        assert_eq!(e, "Svc answered 401: Incorrect API key provided. Check the API key in Settings > Studio.");
+        assert_eq!(e, "Svc answered 401: Incorrect API key provided. Check its API key in Settings > Providers.");
     }
 
     #[test]
@@ -1492,7 +1721,7 @@ mod tests {
                 {"name": "models/gemini-2.5-flash-image", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]}]})),
         ]);
-        let e = |p| Endpoint { protocol: p, name: "Svc".into(), base: base.clone(), key: "k".into() };
+        let e = |p| Endpoint { protocol: p, name: "Svc".into(), base: base.clone(), key: "k".into(), extra: vec![] };
         assert_eq!(discover(&e(Protocol::OpenAi), Kind::SpeechToText).unwrap(), vec!["gpt-4o-transcribe", "whisper-1"]);
         // A list where no name fits the kind is given whole.
         assert_eq!(discover(&e(Protocol::OpenAi), Kind::TextToSpeech).unwrap(), vec!["llama"]);

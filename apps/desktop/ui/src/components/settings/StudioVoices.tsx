@@ -1,6 +1,6 @@
 import { KindRow, StudioMedia, VoiceRow, type MediaBlock, type Run } from "./StudioMedia";
 
-// Settings > Studio's speech to text and text to speech, then the media providers, as the backend's `studio` block
+// Settings > Studio's speech to text and text to speech, then generation, as the backend's `studio` block
 // gives them (see `leeway_workbench_studio::voices::view`).
 
 export interface StudioBlock {
@@ -15,8 +15,8 @@ export function StudioVoices({ data, busy, run }: { data: StudioBlock; busy: boo
   return (
     <>
       <section className="flex flex-col">
-        {stt && <KindRow k={stt} busy={busy} run={run} />}
-        {tts && (
+        {stt && stt.providers.length > 0 && <KindRow k={stt} busy={busy} run={run} />}
+        {tts && tts.providers.length > 0 && (
           <>
             <KindRow k={tts} busy={busy} run={run} />
             <VoiceRow k={tts} busy={busy} run={run} />

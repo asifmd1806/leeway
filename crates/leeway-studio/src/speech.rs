@@ -13,8 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use cutlass_transcription::{Pcm, Recognizer};
 
-/// The rate of the sound that is heard: mono, 16 kHz.
-pub const HEARING_RATE: u32 = 16_000;
+pub use crate::media::{Word, HEARING_RATE};
 
 /// How words are heard.
 #[derive(Clone, Debug)]
@@ -32,14 +31,6 @@ pub enum Speaking {
     Local { models: PathBuf, voice: String },
     /// Through a provider's API, in its voice.
     Api(crate::media::Use),
-}
-
-/// One word heard, on the timeline clock.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Word {
-    pub start_us: i64,
-    pub end_us: i64,
-    pub text: String,
 }
 
 /// The words as Cutlass's tools write them: one a line, `<start_us> <end_us> <word>`.
@@ -372,7 +363,7 @@ mod tests {
         assert!(!crate::call(&edit, "draft.apply", &red.to_string(), options.clone()).is_error);
         let reply = json!({"results": {"channels": [{"alternatives": [{"words": [{"word": "quiet", "start": 0.25, "end": 0.5}]}]}]}});
         let (base, sent) = serve(vec![("application/json", reply.to_string().into_bytes())]);
-        let words = hear_edit(&edit, 1_000_000, 1_000_000, options, &Hearing::Api(crate::media::Use { endpoint: crate::media::Endpoint { protocol: crate::media::Protocol::Deepgram, name: "Deepgram".into(), base, key: "k".into() }, model: "nova-3".into(), voice: String::new() }), Some("en")).unwrap();
+        let words = hear_edit(&edit, 1_000_000, 1_000_000, options, &Hearing::Api(crate::media::Use { endpoint: crate::media::Endpoint { protocol: crate::media::Protocol::Deepgram, name: "Deepgram".into(), base, key: "k".into(), extra: vec![] }, model: "nova-3".into(), voice: String::new() }), Some("en")).unwrap();
         assert_eq!(words, vec![Word { start_us: 1_250_000, end_us: 1_500_000, text: "quiet".into() }]);
         let (head, body) = sent.recv().unwrap();
         assert!(head.contains("language=en"), "{head}");

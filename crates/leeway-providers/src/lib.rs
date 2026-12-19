@@ -24,6 +24,7 @@ pub mod chatgpt;
 pub mod cloud;
 pub mod helper;
 pub mod http;
+pub mod media;
 pub mod models;
 pub mod responses;
 pub mod sigv4;
@@ -178,6 +179,7 @@ fn builtin(kind: &str, label: &str, make: Make, list: Option<List>, base: Option
         featured: strings(featured),
         note: (!note.is_empty()).then(|| note.to_string()),
         custom: false,
+        media_only: false,
     };
     (kind.to_string(), Factory { make, list, api_base: None, key_env: None, models_url: None, headers: Default::default(), commands: Commands::default(), meta })
 }
@@ -247,13 +249,35 @@ fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_
         featured,
         note: None,
         custom,
+        media_only: base.meta.media_only,
     };
     Factory { make: base.make, list: base.list, api_base, key_env, models_url: None, headers: base.headers.clone(), commands: base.commands.clone(), meta }
 }
 
-/// Every provider this plugin registers for `config`: the built-ins, the presets, then those under `providers` in
-/// config.json (which may replace a preset of the same name).
-fn all(config: &Config) -> Vec<(String, Factory)> {
+/// A service that makes media only (ElevenLabs, fal...): a provider with its address and key, and no chat.
+fn media_service(k: &media::Known) -> (String, Factory) {
+    let kinds: Vec<String> = k.kinds().iter().map(|kind| kind.label().to_lowercase()).collect();
+    let meta = ProviderMeta {
+        name: k.id.into(),
+        label: k.name.into(),
+        kind: k.protocol.id().into(),
+        api_base: Some(k.base.unwrap_or(k.protocol.base()).into()),
+        key_env: Some(k.key_env.into()),
+        auth: "key".into(),
+        default_model: None,
+        lists_models: false,
+        featured: vec![],
+        note: Some(format!("Makes media: {}.", kinds.join(", "))),
+        custom: false,
+        media_only: true,
+    };
+    let make: Make = |c| anyhow::bail!("{} makes media, not chat; pick its models in Settings > Studio", c.provider);
+    (k.id.to_string(), Factory { make, list: None, api_base: None, key_env: None, models_url: None, headers: Default::default(), commands: Commands::default(), meta })
+}
+
+/// Every provider this plugin registers for `config`: the built-ins, the presets, the media services, then those
+/// under `providers` in config.json (which may replace a preset of the same name).
+pub(crate) fn all(config: &Config) -> Vec<(String, Factory)> {
     let mut out = builtins();
     let chat = out.iter().find(|(n, _)| n == chat::NAME).map(|(_, f)| f.clone()).expect("openai-chat is built in");
     for (name, label, base, env, auth, default, featured) in PRESETS {
@@ -262,6 +286,7 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
         f.meta.note = Some(format!("Chat Completions at {base}, with the key in {env}."));
         out.push((name.to_string(), f));
     }
+    out.extend(media::services().map(media_service));
     for e in catalog::provider_entries(config) {
         let Some(kind) = e.kind.as_deref() else {
             // An entry without a type adjusts the provider of that name in place.
@@ -293,11 +318,14 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
             continue;
         };
         let Some(base) = out.iter().find(|(n, _)| n == kind).map(|(_, f)| f.clone()) else { continue };
-        let featured: Vec<String> = e.models.iter().map(|m| m.id.clone()).collect();
+        let featured: Vec<String> = e.models.iter().filter(|m| m.is_chat()).map(|m| m.id.clone()).collect();
         let default = e.default_model.clone().or_else(|| featured.first().cloned()).or_else(|| base.meta.default_model.clone().filter(|_| e.api_base.is_none()));
         let mut f = alias(&e.name, &base, e.label.as_deref().unwrap_or(&e.name), e.api_base.clone().or(base.api_base.clone()),
                           e.api_key_env.clone().or(base.key_env.clone()), None, default, featured, true);
         f.meta.note = Some(format!("Defined in config.json; speaks {}.", base.meta.kind));
+        if f.meta.media_only {
+            f.meta.default_model = None;
+        }
         f.headers = e.headers.clone();
         f.models_url = e.models_url.clone();
         f.commands = commands_of(&e);
@@ -305,6 +333,11 @@ fn all(config: &Config) -> Vec<(String, Factory)> {
         out.push((e.name.clone(), f));
     }
     out
+}
+
+/// The names of every provider registered for `config`.
+pub fn names(config: &Config) -> Vec<String> {
+    all(config).into_iter().map(|(n, _)| n).collect()
 }
 
 /// How provider `name` is reached, as its calls reach it: `config` with the provider's own address, key variable,
@@ -407,6 +440,55 @@ mod tests {
         let list = catalog::models(&r, &config, "anthropic", catalog::Fetch::Never).unwrap();
         assert!(list.models.iter().any(|m| m.id == "claude-extra"));
         assert!(list.models.iter().any(|m| m.id == "claude-opus-5-5" && m.pricing.is_some()));
+    }
+
+    #[test]
+    fn media_services_are_providers_with_media_models_only() {
+        let config = Config::layered(&[json!({"providers": {
+            "work": {"type": "openai-chat", "api_base": "https://llm.work/v1", "api_key_env": "WORK_KEY",
+                     "models": {"big": {}, "work-video": {"input": ["text", "image"], "output": "video"}}},
+            "my-fal": {"type": "fal", "label": "My fal", "api_base": "https://fal.work", "api_key_env": "MY_FAL_KEY"}
+        }})])
+        .unwrap();
+        let r = registry(&config);
+        let eleven = r.provider_meta("elevenlabs").unwrap();
+        assert!(eleven.media_only && eleven.default_model.is_none() && eleven.key_env.as_deref() == Some("ELEVENLABS_API_KEY"));
+        let mut c = config.clone();
+        c.provider = "elevenlabs".into();
+        assert!(r.provider(&c).err().unwrap().to_string().contains("makes media, not chat"));
+        // A provider of the person's own that speaks a media service's API makes media only too.
+        assert!(r.provider_meta("my-fal").unwrap().media_only);
+        assert!(!r.provider_meta("work").unwrap().media_only);
+        // A media model in config.json is listed with the media models, not the chat models.
+        let work = r.provider_meta("work").unwrap();
+        assert_eq!(work.default_model.as_deref(), Some("big"));
+        let chat = catalog::models(&r, &config, "work", catalog::Fetch::Never).unwrap();
+        assert!(chat.models.iter().all(|m| m.id != "work-video"));
+        let media = media::models(&config, "work", false);
+        assert_eq!(media.len(), 1);
+        assert_eq!((media[0].input.clone().unwrap(), media[0].output.as_deref()), (vec!["text".to_string(), "image".to_string()], Some("video")));
+        // Which providers make media, and what.
+        let makers: Vec<String> = media::providers(&config).into_iter().map(|(n, _)| n).collect();
+        for n in ["openai-responses", "gemini", "groq", "elevenlabs", "deepgram", "fal", "work"] {
+            assert!(makers.contains(&n.to_string()), "{n} in {makers:?}");
+        }
+        assert!(!makers.contains(&"anthropic".to_string()) && !makers.contains(&"openrouter".to_string()));
+        assert_eq!(media::kinds_of(&config, "groq"), vec![media::Kind::SpeechToText]);
+        assert_eq!(media::models_for(&config, "openai-responses", media::Kind::ImageToImage, false), vec!["gpt-image-1", "gpt-image-1-mini"]);
+        // Reached as its other calls are: Gemini's media goes to Google's API itself, not its OpenAI-compatible address.
+        http::set_api_key("GEMINI_API_KEY", Some("g".into()));
+        let g = media::endpoint(&config, "gemini").unwrap();
+        assert_eq!((g.protocol, g.base.as_str(), g.key.as_str()), (media::Protocol::Gemini, "https://generativelanguage.googleapis.com/v1beta", "g"));
+        http::set_api_key("GEMINI_API_KEY", None);
+        http::set_api_key("MY_FAL_KEY", None);
+        if std::env::var("MY_FAL_KEY").is_err() {
+            assert_eq!(media::endpoint(&config, "my-fal").unwrap_err(), "There's no My fal API key yet. Add one in Settings > Providers.");
+        }
+        http::set_api_key("MY_FAL_KEY", Some("f".into()));
+        let f = media::endpoint(&config, "my-fal").unwrap();
+        assert_eq!((f.protocol, f.base.as_str()), (media::Protocol::Fal, "https://fal.work"));
+        http::set_api_key("MY_FAL_KEY", None);
+        assert!(media::endpoint(&config, "anthropic").unwrap_err().contains("makes no media"));
     }
 
     #[test]

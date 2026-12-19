@@ -1,11 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { PaneHead } from "./parts";
 
-// Settings > Studio's media providers and the provider and model each kind of media is made with, as the backend's
-// `studio.media` block gives them (see `leeway_workbench_studio::media::view`).
+// Settings > Studio's kinds of media, each with the provider and model it is made with, as the backend's
+// `studio.media` block gives them (see `leeway_workbench_studio::media::view`). Providers and their keys are in
+// Settings > Providers.
 
 interface Named {
   id: string;
@@ -24,27 +23,14 @@ export interface MediaKind {
   voices_error?: string | null;
 }
 
-export interface MediaProvider {
-  id: string;
-  name: string;
-  api: string;
-  base: string;
-  custom: boolean;
-  key: "providers" | "saved" | "none";
-}
-
 export interface MediaBlock {
   kinds: MediaKind[];
-  providers: MediaProvider[];
-  add: Named[];
-  apis: { id: string; label: string }[];
 }
 
 export type Run = (action: string, args: Record<string, unknown>, done?: string) => Promise<boolean>;
 
 const GENERATED = ["text_to_image", "image_to_image", "text_to_video", "image_to_video", "text_to_sound"];
 const NONE = "";
-const CUSTOM = "custom";
 
 export function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   return (
@@ -140,152 +126,16 @@ export function VoiceRow({ k, busy, run }: { k: MediaKind; busy: boolean; run: R
   );
 }
 
-function KeyField({ p, busy, run }: { p: MediaProvider; busy: boolean; run: Run }) {
-  const [key, setKey] = useState("");
-  const id = `studio-key-${p.id}`;
-  if (p.key === "providers") return <span className="text-[12.5px] text-text-2">In Providers</span>;
-  if (p.key === "saved")
-    return (
-      <>
-        <span className="font-code text-[12.5px] text-text-3">••••••••••••</span>
-        <Button size="sm" disabled={busy} onClick={() => void run("media_key", { id: p.id, key: "" }, `Removed the API key for ${p.name}.`)}>
-          Remove key
-        </Button>
-      </>
-    );
-  const save = () => {
-    if (key.trim()) void run("media_key", { id: p.id, key }, `Saved the API key for ${p.name}.`).then((ok) => ok && setKey(""));
-  };
-  return (
-    <>
-      <input
-        id={id}
-        type="password"
-        aria-label={`${p.name} API key`}
-        placeholder="API key"
-        autoComplete="off"
-        spellCheck={false}
-        className="field w-[200px] max-w-full py-[5px] text-[12.5px] text-text"
-        value={key}
-        onChange={(e) => setKey(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            save();
-          }
-        }}
-      />
-      <Button size="sm" variant="primary" disabled={busy || !key.trim()} onClick={save}>
-        Save
-      </Button>
-    </>
-  );
-}
-
-function ProviderRows({ p, busy, run }: { p: MediaProvider; busy: boolean; run: Run }) {
-  return (
-    <>
-      <Row label={p.name}>
-        <KeyField p={p} busy={busy} run={run} />
-        <Button variant="ghost" size="icon" aria-label={`Remove ${p.name}`} title="Remove" disabled={busy} onClick={() => void run("media_remove", { id: p.id }, `Removed ${p.name}.`)}>
-          <Trash2 />
-        </Button>
-      </Row>
-      {p.custom && (
-        <Row label={p.api} htmlFor={`studio-base-${p.id}`}>
-          <Field id={`studio-base-${p.id}`} value={p.base} busy={busy} wide onSave={(b) => void run("media_base", { id: p.id, base: b })} />
-        </Row>
-      )}
-    </>
-  );
-}
-
-function AddProvider({ data, busy, run }: { data: MediaBlock; busy: boolean; run: Run }) {
-  const [custom, setCustom] = useState(false);
-  const [name, setName] = useState("");
-  const [api, setApi] = useState(data.apis[0]?.id ?? "openai");
-  const [base, setBase] = useState("");
-  const add = () =>
-    void run("media_add", { name, api, base }, `Added ${name.trim()}.`).then((ok) => {
-      if (!ok) return;
-      setCustom(false);
-      setName("");
-      setBase("");
-    });
-  return (
-    <>
-      <Row label="Add provider" htmlFor="studio-add-provider">
-        <Select<string>
-          // A new list after an add starts the picker over, so it shows "Choose…" again rather than the provider just added.
-          key={data.add.map((a) => a.id).join(" ")}
-          id="studio-add-provider"
-          size="sm"
-          className="w-[240px] max-w-full"
-          value={custom ? CUSTOM : ""}
-          placeholder="Choose…"
-          disabled={busy}
-          onChange={(v) => {
-            if (v === CUSTOM) setCustom(true);
-            else {
-              setCustom(false);
-              const s = data.add.find((a) => a.id === v);
-              void run("media_add", { known: v }, s ? `Added ${s.name}.` : undefined);
-            }
-          }}
-          options={[...data.add.map((a) => ({ value: a.id, label: a.name })), { value: CUSTOM, label: "Custom endpoint" }]}
-        />
-      </Row>
-      {custom && (
-        <>
-          <Row label="Name" htmlFor="studio-new-name">
-            <input id="studio-new-name" spellCheck={false} autoComplete="off" className="field w-[300px] max-w-full py-[5px] text-[12.5px] text-text" value={name} onChange={(e) => setName(e.target.value)} />
-          </Row>
-          <Row label="API" htmlFor="studio-new-api">
-            <Select<string> id="studio-new-api" size="sm" className="w-[300px] max-w-full" value={api} onChange={setApi} options={data.apis.map((a) => ({ value: a.id, label: a.label }))} />
-          </Row>
-          <Row label="Base URL" htmlFor="studio-new-base">
-            <input
-              id="studio-new-base"
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="https://"
-              className="field w-[300px] max-w-full py-[5px] text-[12.5px] text-text"
-              value={base}
-              onChange={(e) => setBase(e.target.value)}
-            />
-          </Row>
-          <div className="flex justify-end gap-2 border-b border-border py-2">
-            <Button size="sm" disabled={busy} onClick={() => setCustom(false)}>
-              Cancel
-            </Button>
-            <Button size="sm" variant="primary" disabled={busy || !name.trim() || !base.trim()} onClick={add}>
-              Add
-            </Button>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
-// Generation's rows, then the providers with their keys.
+// Generation's rows: the kinds some provider in Settings > Providers makes.
 export function StudioMedia({ data, busy, run }: { data: MediaBlock; busy: boolean; run: Run }) {
-  const made = data.kinds.filter((k) => GENERATED.includes(k.id));
+  const made = data.kinds.filter((k) => GENERATED.includes(k.id) && k.providers.length > 0);
+  if (!made.length) return null;
   return (
-    <>
-      <section className="flex flex-col">
-        <PaneHead>Generation</PaneHead>
-        {made.map((k) => (
-          <KindRow key={k.id} k={k} busy={busy} run={run} />
-        ))}
-      </section>
-      <section className="flex flex-col">
-        <PaneHead>Providers</PaneHead>
-        {data.providers.map((p) => (
-          <ProviderRows key={p.id} p={p} busy={busy} run={run} />
-        ))}
-        <AddProvider data={data} busy={busy} run={run} />
-      </section>
-    </>
+    <section className="flex flex-col">
+      <PaneHead>Generation</PaneHead>
+      {made.map((k) => (
+        <KindRow key={k.id} k={k} busy={busy} run={run} />
+      ))}
+    </section>
   );
 }

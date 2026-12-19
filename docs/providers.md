@@ -288,6 +288,52 @@ provider's default model once it has a key; an empty list leaves the provider ou
 What you write here wins over what the provider's API says and over Leeway's own notes. A price set here is the one
 the meter uses for that model.
 
+## Media models
+
+Providers also hold media models: models that make pictures, speech, video or sound, or text from sound. Each says
+what it takes in (`input`: `text`, `image`, `audio`, `video`) and what it makes (`output`: `image`, `video`,
+`speech`, `sound`, `music`, or `text`). Studio picks from them in Settings > Studio (see
+[the studio workbench](workbenches.md#the-studio-workbench)), and Settings > Providers lists each provider's media
+models apart from its chat models.
+
+These services make media only, so they have no chat models and the model picker leaves them out:
+
+| `provider` | Service | Key variable | Makes |
+|------------|---------|--------------|-------|
+| `elevenlabs` | ElevenLabs | `ELEVENLABS_API_KEY` | speech to text, text to speech, sound effects |
+| `deepgram` | Deepgram | `DEEPGRAM_API_KEY` | speech to text |
+| `cohere` | Cohere | `COHERE_API_KEY` | speech to text (Cohere Transcribe; the text comes as one line, without word times) |
+| `fal` | fal | `FAL_KEY` | pictures, video, sound (any model on fal, by its id) |
+| `replicate` | Replicate | `REPLICATE_API_TOKEN` | pictures, video, sound (`owner/name`, or `owner/name:version`) |
+| `runway` | Runway | `RUNWAYML_API_SECRET` | text to image, text to video, image to video |
+
+`openai-responses` (OpenAI) makes speech to text, text to speech, pictures and video beside its chat models,
+`gemini` makes pictures and video (Veo) through Google's own API, and `groq` makes speech to text (Whisper).
+
+A provider's media models come from Leeway's notes on the services above, the provider's own list where its API
+has one (OpenAI and Gemini), and its `models` in `config.json` that name an `output`, which win:
+
+```json
+{
+  "providers": {
+    "elevenlabs": {"models": {"eleven_v3": {"input": "text", "output": "speech"}}},
+    "work-gateway": {
+      "type": "openai-chat",
+      "api_base": "https://llm.example.com/v1",
+      "media_api": "openai",
+      "models": {"sora-2": {"input": ["text", "image"], "output": "video"}}
+    },
+    "fal-proxy": {"type": "fal", "label": "fal proxy", "api_base": "https://fal.example.com", "api_key_env": "FAL_PROXY_KEY"}
+  }
+}
+```
+
+A media model is called the way its provider's API makes that kind of media: OpenAI's API for `openai-chat` and
+`openai-responses` providers, a media service's own for one whose `type` names it, or the API `media_api` names
+(`openai`, `gemini`, `elevenlabs`, `deepgram`, `cohere`, `fal`, `replicate`, `runway`). An endpoint with
+`media_api` is also asked for its model list, where that API lists models. Media calls use the provider's address,
+key, key command and headers, as its other calls do.
+
 ## Model lists
 
 `leeway models PROVIDER` and Settings > Providers show a provider's models. The list comes from, in order:

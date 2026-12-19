@@ -26,6 +26,7 @@ import { useArt } from "@/store/artifacts";
 import { addSuggested, dismissSuggested, refreshSchedules, routineKey, suggestedWhen, useSched, type Suggested } from "@/store/schedules";
 import { toast } from "@/store/toast";
 import { openChatTab, setBotTasksView, showBotView, useWb } from "@/store/workbench";
+import { activityLine } from "@/lib/activity";
 
 const VIEWS: { id: BotView; label: string }[] = [
   { id: "all", label: "All" },
@@ -467,7 +468,7 @@ function useSuggested(b: Bot): Suggested[] | null {
 
 const taskLine = (t: ThreadInfo) => {
   const working = t.state === "working" || t.state === "starting";
-  return t.waiting ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}` : working && t.plan?.now ? t.plan.now : t.last ? oneLine(t.last) : "";
+  return t.waiting ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}` : working ? activityLine(t.doing) : t.last ? oneLine(t.last) : "";
 };
 
 const oneLine = (text: string) => text.replace(/[#*_`>]/g, "").replace(/\s+/g, " ").trim();

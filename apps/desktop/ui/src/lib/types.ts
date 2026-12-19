@@ -676,6 +676,7 @@ export interface Opened {
   thread_of?: ForkParent | null; // the session that started it, for a thread
   busy?: boolean; // a turn is running: it was still at work in the background
   asking?: { tool: string; args: unknown; reason?: string | null; summary?: string | null; picture?: ApprovalPicture | null } | null; // the tool call waiting for approval
+  doing?: Doing | null; // what the running turn is doing now
   plan?: Plan | null; // the steps the model keeps with update_plan, when it keeps them
 }
 
@@ -690,6 +691,13 @@ export interface Plan {
   updated: number;
 }
 // How far a thread's plan is: "3 of 5", and the step it is on.
+// What a running turn is doing now: the tool it runs, with its arguments shortened, or no tool while it waits for
+// the model (see lib/activity.ts).
+export interface Doing {
+  tool?: string | null;
+  args?: unknown;
+}
+
 export interface PlanProgress {
   done: number;
   total: number;
@@ -707,6 +715,7 @@ export interface ThreadInfo {
   last?: string | null; // the start of its last report
   unread: number;
   waiting?: { tool: string; what: string; reason?: string | null; since: number } | null;
+  doing?: Doing | null; // what it is doing now, while it runs
   cost?: number | null;
   plan?: PlanProgress | null;
   complete?: boolean; // the person marked it complete, and it hasn't run since

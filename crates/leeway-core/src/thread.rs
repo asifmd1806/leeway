@@ -369,6 +369,9 @@ pub struct Info {
     pub unread: usize,
     /// What it waits on the person for, when it does.
     pub waiting: Option<crate::session::Waiting>,
+    /// What it is doing now, while it runs (see [`crate::session::Doing`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<crate::session::Doing>,
     pub cost: Option<f64>,
     /// How far its plan is, when it keeps one (see [`crate::plan`]).
     pub plan: Option<crate::plan::Progress>,
@@ -427,6 +430,7 @@ pub fn list(parent: &Path) -> Vec<Info> {
                 last: m.last_reply.clone(),
                 unread,
                 waiting: s.waiting(),
+                doing: s.doing(),
                 cost: m.meter.cost_known.then_some(m.meter.cost_usd),
                 plan: crate::plan::Plan::load(&s.dir).map(|p| p.progress()),
                 complete: is_complete(&s, &m),

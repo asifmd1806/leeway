@@ -19,7 +19,6 @@ use std::time::Duration;
 
 /// Larger PDFs are not kept (the viewer shows up to 64 MB).
 pub const PDF_LIMIT: u64 = 64 * 1024 * 1024;
-const USER_AGENT: &str = concat!("leeway-research-workbench/", env!("CARGO_PKG_VERSION"));
 
 /// One paper.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -534,7 +533,7 @@ fn agent(url: &str, timeout_s: u64) -> ureq::Agent {
 }
 
 fn fetch(url: &str, timeout_s: u64, limit: u64) -> Result<Vec<u8>, String> {
-    match agent(url, timeout_s).get(url).set("User-Agent", USER_AGENT).call() {
+    match agent(url, timeout_s).get(url).set("User-Agent", &format!("leeway-research-workbench/{}", leeway_core::VERSION)).call() {
         Ok(r) => {
             let mut bytes = vec![];
             r.into_reader().take(limit + 1).read_to_end(&mut bytes).map_err(|e| format!("the answer from {url} broke off: {e}"))?;

@@ -93,9 +93,9 @@ pub fn init_in(dir: PathBuf, opts: Options) {
     std::thread::spawn(prune);
     // A one-off CLI command starts often, so its start is only kept at debug.
     if opts.app == "cli" {
-        tracing::debug!(target: "start", app = %opts.app, version = env!("CARGO_PKG_VERSION"), os = std::env::consts::OS, "started");
+        tracing::debug!(target: "start", app = %opts.app, version = leeway_core::VERSION, os = std::env::consts::OS, "started");
     } else {
-        tracing::info!(target: "start", app = %opts.app, version = env!("CARGO_PKG_VERSION"), os = std::env::consts::OS, "started");
+        tracing::info!(target: "start", app = %opts.app, version = leeway_core::VERSION, os = std::env::consts::OS, "started");
     }
 }
 

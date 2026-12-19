@@ -25,7 +25,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 #[derive(Parser, Debug)]
-#[command(name = "leeway", version, about = "An agent harness that leaves the decisions to the model")]
+#[command(name = "leeway", version = leeway_core::VERSION, about = "An agent harness that leaves the decisions to the model")]
 struct Cli {
     /// Run TASK without the interactive prompt: activity on stderr, the final summary on stdout.
     #[arg(short = 'p', long = "print", value_name = "TASK")]

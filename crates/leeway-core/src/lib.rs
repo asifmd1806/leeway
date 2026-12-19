@@ -73,5 +73,30 @@ pub const IMAGE_PART: &str = r#"a part {"type": "image", "path": "/absolute/path
 pub const INTERACTIVE_NOTE: &str = "\nThis is an interactive session with a person. A reply without a tool call ends \
 your turn and is shown to them; their next message continues the session.\n";
 
-/// Version of this crate.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Leeway's version: the release it was built as (`LEEWAY_RELEASE` at build time, set by the release workflow), or
+/// the crate's version for a build from source.
+pub const VERSION: &str = pick_version(option_env!("LEEWAY_RELEASE"), env!("CARGO_PKG_VERSION"));
+
+/// The release when one is set and not empty, else `crate_version`.
+const fn pick_version(release: Option<&'static str>, crate_version: &'static str) -> &'static str {
+    match release {
+        Some(v) if !v.is_empty() => v,
+        _ => crate_version,
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::pick_version;
+
+    #[test]
+    fn a_release_build_reports_its_release() {
+        assert_eq!(pick_version(Some("0.1.145"), "0.1.0"), "0.1.145");
+    }
+
+    #[test]
+    fn a_build_from_source_reports_the_crate_version() {
+        assert_eq!(pick_version(None, "0.1.0"), "0.1.0");
+        assert_eq!(pick_version(Some(""), "0.1.0"), "0.1.0");
+    }
+}

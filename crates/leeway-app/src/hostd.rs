@@ -48,7 +48,7 @@ fn uid() -> u32 {
 }
 
 fn version() -> String {
-    leeway_host::install::release().unwrap_or(leeway_core::VERSION).to_string()
+    leeway_core::VERSION.to_string()
 }
 
 /// The folder that holds the daemon's socket and lock.

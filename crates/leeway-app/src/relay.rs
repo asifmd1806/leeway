@@ -42,7 +42,7 @@ pub const PROTOCOL: u64 = 2;
 pub fn hello() -> Value {
     json!({"hello": {
         "protocol": PROTOCOL,
-        "version": leeway_host::install::release().unwrap_or(leeway_core::VERSION),
+        "version": leeway_core::VERSION,
         "home": leeway_host::home_dir().display().to_string(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,

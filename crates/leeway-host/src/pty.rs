@@ -198,7 +198,7 @@ pub fn terminal_env(app_env: &[(String, String)], local: bool, locale: Option<&s
     out.push(EnvChange::Set("TERM".into(), "xterm-256color".into()));
     out.push(EnvChange::Set("COLORTERM".into(), "truecolor".into()));
     out.push(EnvChange::Set("TERM_PROGRAM".into(), "Leeway".into()));
-    out.push(EnvChange::Set("TERM_PROGRAM_VERSION".into(), env!("CARGO_PKG_VERSION").into()));
+    out.push(EnvChange::Set("TERM_PROGRAM_VERSION".into(), crate::install::release().unwrap_or(env!("CARGO_PKG_VERSION")).into()));
     if let Some(lang) = locale.map(str::trim).filter(|l| !l.is_empty()) {
         if !has_locale(|k| get(k).map(str::to_string)) {
             out.push(EnvChange::Set("LANG".into(), lang.into()));
@@ -467,7 +467,7 @@ mod tests {
         assert_eq!(set(&c, "TERM"), Some("xterm-256color"));
         assert_eq!(set(&c, "COLORTERM"), Some("truecolor"));
         assert_eq!(set(&c, "TERM_PROGRAM"), Some("Leeway"));
-        assert_eq!(set(&c, "TERM_PROGRAM_VERSION"), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(set(&c, "TERM_PROGRAM_VERSION"), Some(crate::install::release().unwrap_or(env!("CARGO_PKG_VERSION"))));
         if cfg!(target_os = "macos") {
             assert_eq!(set(&c, "PATH"), Some(MAC_LAUNCH_PATH));
         } else {

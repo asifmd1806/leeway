@@ -23,6 +23,7 @@
         "height": 780,
         "minWidth": 760,
         "minHeight": 480,
+        "maximized": true,
         "decorations": false
       }
     ],

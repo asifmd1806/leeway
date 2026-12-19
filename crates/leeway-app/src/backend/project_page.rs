@@ -74,6 +74,23 @@ impl Backend {
             }
             "context" => self.page_context(&p, &dir),
             "save_instructions" => self.save_instructions(&p, &dir, &s("path")?, &s("text")?),
+            #[cfg(feature = "studio")]
+            "media" => {
+                // A Studio project's own media models, picked from the providers in Settings > Providers.
+                let (cfg, probe) = self.probe_config()?;
+                let listed = self.added_providers(&cfg, &probe);
+                Ok(leeway_workbench_studio::media::project_view(&cfg, &p.media, &listed))
+            }
+            #[cfg(feature = "studio")]
+            "media_pick" => {
+                let (what, value) = (s("slot")?, args.get("value").and_then(Value::as_str).unwrap_or("").trim().to_string());
+                let (provider, model) = value.split_once('/').unwrap_or((value.as_str(), ""));
+                let (cfg, probe) = self.probe_config()?;
+                leeway_workbench_studio::media::check_pick(&cfg, &what, provider)?;
+                let changed = self.with_projects(|all| all.set_media(&p.id, &what, provider, model))?;
+                let listed = self.added_providers(&cfg, &probe);
+                Ok(leeway_workbench_studio::media::project_view(&cfg, &changed.media, &listed))
+            }
             other => Err(format!("unknown project page action {other}")),
         }
     }

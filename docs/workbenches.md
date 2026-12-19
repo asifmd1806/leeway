@@ -841,6 +841,11 @@ provider's first model that can is used, else the first provider's that can. A r
 provider that makes it and has a key, on its first model. The picks are kept in
 `~/.leeway/workbench-settings/studio.json`.
 
+A Studio project can pick its own: its page's **Media models** card has a row for each thing some provider makes,
+starting on **Studio default**. A project's picks are kept as its `media` in `~/.leeway/projects.json`, such as
+`{"video": {"provider": "fal", "model": "fal-ai/kling-video/v3/standard/text-to-video"}}`. What is made uses the model a
+call names, then the project's pick, then Studio's, then the first provider that makes it.
+
 **On an SSH host.** A Studio project whose folder is on an SSH host edits and renders there: the `leeway` program the
 host runs includes the engine, and the host's Leeway gets the Studio workbench the first time a chat there needs it.
 Footage, edits and exports stay on the host. The panels ask the host, and only what they show comes back: frames,

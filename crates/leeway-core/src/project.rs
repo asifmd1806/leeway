@@ -45,7 +45,7 @@
 
 use crate::util::now;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -193,6 +193,10 @@ pub struct Project {
     /// The network its commands get when the sandbox is on; None: the one in Settings > Sandbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<leeway_sandbox::Network>,
+    /// The media models its chats make media with, in place of Studio's: what is made (`image`, `video`, `sound`,
+    /// `speech_to_text`, `text_to_speech`, `video_to_text`) to `{"provider", "model"}`. Left out: Studio's.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub media: Map<String, Value>,
     pub created: f64,
     pub updated: f64,
 }
@@ -411,6 +415,27 @@ impl Projects {
         Ok(p.clone())
     }
 
+    /// Make `what` (such as `video`) in project `id` with `provider`'s `model`; an empty provider goes back to
+    /// Studio's pick.
+    pub fn set_media(&mut self, id: &str, what: &str, provider: &str, model: &str) -> anyhow::Result<Project> {
+        let what = what.trim();
+        if what.is_empty() || !what.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+            anyhow::bail!("{what:?} isn't something Studio makes");
+        }
+        let i = self.index(id)?;
+        let p = &mut self.projects[i];
+        match provider.trim() {
+            "" => {
+                p.media.remove(what);
+            }
+            provider => {
+                p.media.insert(what.to_string(), json!({"provider": provider, "model": model.trim()}));
+            }
+        }
+        p.updated = now();
+        Ok(p.clone())
+    }
+
     /// Add (`on`) or take off the plugin `plugin` (`name@marketplace`) of project `id`.
     pub fn set_plugin(&mut self, id: &str, plugin: &str, on: bool) -> anyhow::Result<Project> {
         let i = self.index(id)?;
@@ -509,6 +534,7 @@ impl Projects {
             mcp_servers: Map::new(),
             plugins: Vec::new(),
             network: None,
+            media: Map::new(),
             created: t,
             updated: t,
         };

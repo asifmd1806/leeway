@@ -20,7 +20,7 @@ export function TaskArtifactDialog() {
             <D.Title className="sr-only">{art.title}</D.Title>
             <D.Description className="sr-only">{art.title}, beside the task's conversation</D.Description>
             <div className="flex min-w-0 flex-1 flex-col">
-              <ArtifactView a={art} />
+              <ArtifactView a={art} ask={false} />
             </div>
             <div className="flex w-[min(440px,42%)] shrink-0 flex-col border-l border-border">
               <div className="flex shrink-0 justify-end px-2 py-1.5">

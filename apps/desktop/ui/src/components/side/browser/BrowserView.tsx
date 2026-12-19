@@ -6,7 +6,7 @@
 // (or a press in the page) hands the tab to the person, and the agent waits until they hand it back. A confirm or a
 // prompt the page shows waits in a bar of its own.
 
-import { AppWindow, ArrowLeft, ArrowRight, Ban, Download, Globe, Loader2, Ellipsis, MousePointer2, PanelRight, RotateCw, Settings } from "lucide-react";
+import { AppWindow, ArrowLeft, ArrowRight, Ban, Globe, Loader2, Ellipsis, MousePointer2, PanelRight, RotateCw, Settings } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
@@ -16,7 +16,7 @@ import { panelShortcut } from "@/lib/shortcuts";
 import { IS_MAC } from "@/lib/transport";
 import type { BrowserTab } from "@/lib/types";
 import { openSettings } from "@/store/app";
-import { answerDialog, attachFrames, browserControl, browserGo, browserInput, browserWindow, downloadChrome, hideBrowser, showBrowser, useBrowser, type Frame } from "@/store/browser";
+import { answerDialog, attachFrames, browserControl, browserGo, browserInput, browserWindow, hideBrowser, showBrowser, type Frame } from "@/store/browser";
 
 /** A tab's name in the bar: the page's title, or its site. */
 export function pageName(t: BrowserTab): string {
@@ -36,13 +36,13 @@ function hostOf(url: string): string {
 
 const shownUrl = (url: string) => (url === "about:blank" ? "" : url);
 
-export function BrowserView({ tab }: { tab: BrowserTab | null }) {
+export function BrowserView({ tab }: { tab: BrowserTab }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <AddressBar tab={tab} />
-      {tab && !tab.blocked && (tab.person || tab.busy) && <ControlStrip tab={tab} />}
-      {tab?.dialog && <DialogBar tab={tab} />}
-      <div className="relative min-h-0 flex-1 bg-bg">{!tab ? <Waiting /> : tab.blocked ? <Blocked site={tab.blocked} /> : <Page tab={tab} />}</div>
+      {!tab.blocked && (tab.person || tab.busy) && <ControlStrip tab={tab} />}
+      {tab.dialog && <DialogBar tab={tab} />}
+      <div className="relative min-h-0 flex-1 bg-bg">{tab.blocked ? <Blocked site={tab.blocked} /> : <Page tab={tab} />}</div>
     </div>
   );
 }
@@ -303,7 +303,7 @@ function Page({ tab }: { tab: BrowserTab }) {
   );
 }
 
-// ---- waiting for Chrome, a blocked site -----------------------------------------------------------------------------
+// ---- a blocked site -------------------------------------------------------------------------------------------------
 
 // The element the agent acts on, outlined over the page, its name at the right so a field's own label (most sit at
 // the left) stays readable.
@@ -325,37 +325,6 @@ function Centered({ children }: { children: ReactNode }) {
 }
 
 const Badge = ({ children }: { children: ReactNode }) => <div className="flex size-11 items-center justify-center rounded-md bg-surface-2 text-text-2 [&_svg]:size-5">{children}</div>;
-
-const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
-
-function Waiting() {
-  const install = useBrowser((s) => s.install);
-  const downloading = install.state === "downloading";
-  const pct = downloading && install.total ? Math.min(100, (install.done / install.total) * 100) : 0;
-  return (
-    <Centered>
-      <Badge>
-        <Download />
-      </Badge>
-      <p className="m-0 text-[14px] font-semibold text-text">{install.state === "failed" ? "Couldn't download Chrome" : install.state === "unsupported" ? "No Chrome for this computer" : install.state === "missing" ? "Chrome isn't downloaded" : "Downloading Chrome"}</p>
-      {downloading && (
-        <>
-          <div className="h-1 w-64 overflow-hidden rounded-full bg-surface-2">
-            <div className="h-full rounded-full bg-text transition-[width] duration-300" style={{ width: `${pct}%` }} />
-          </div>
-          <p className="m-0 text-[12.5px] text-text-3">{install.total ? `${mb(install.done)} of ${mb(install.total)}` : mb(install.done)}</p>
-        </>
-      )}
-      {install.state === "failed" && <p className="m-0 max-w-sm text-[12.5px] text-text-3">{install.message}</p>}
-      {(install.state === "missing" || install.state === "failed") && (
-        <Button size="sm" onClick={downloadChrome}>
-          <Download />
-          Download
-        </Button>
-      )}
-    </Centered>
-  );
-}
 
 function Blocked({ site }: { site: string }) {
   return (

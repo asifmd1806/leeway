@@ -3738,7 +3738,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "flate2",
  "leeway-core",
  "leeway-providers",
  "libc",
@@ -3747,7 +3746,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
- "ureq 2.12.1",
  "url",
 ]
 

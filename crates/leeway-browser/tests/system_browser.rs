@@ -1,13 +1,12 @@
-//! The installed Chrome, picked in place of the download: found on the PATH, started on a profile folder of Leeway's
-//! own (never the person's), and driven like the downloaded one. Runs only when `LEEWAY_CHROME` names a Chrome (CI
-//! and screenshot machines set it), which this test puts on the PATH as `google-chrome`; otherwise it says so and
-//! passes.
+//! The installed browser: found on the PATH and started on a profile folder of Leeway's own (never the person's).
+//! Runs only when `LEEWAY_CHROME` names a Chrome (CI and screenshot machines set it), which this test puts on the PATH
+//! as `google-chrome`; otherwise it says so and passes.
 
-use leeway_browser::{install, sites::ChromeChoice, system};
+use leeway_browser::system;
 use std::time::Duration;
 
 #[test]
-fn the_installed_chrome_runs_on_leeways_own_profile() {
+fn the_installed_browser_runs_on_leeways_own_profile() {
     let Some(chrome) = std::env::var_os("LEEWAY_CHROME") else {
         eprintln!("LEEWAY_CHROME isn't set; skipping the Chrome test");
         return;
@@ -24,19 +23,15 @@ fn the_installed_chrome_runs_on_leeways_own_profile() {
     let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
     std::env::set_var("PATH", path);
     std::env::set_var("LEEWAY_HOME", &home);
-    std::env::set_var("LEEWAY_BROWSER_NO_DOWNLOAD", "1");
     std::env::remove_var("LEEWAY_CHROME");
-    std::fs::write(home.join("config.json"), r#"{"browser": {"chrome": "system"}}"#).unwrap();
+    std::env::remove_var("LEEWAY_BROWSER");
 
     // A machine with Chrome in the usual place finds that one first; either way it's an installed, usable Chrome.
     let found = system::find().expect("a Chrome on the PATH");
     assert!(found.usable(), "{found:?}");
     assert!(found.version.is_some(), "{found:?}");
-    assert_eq!(leeway_browser::sites::current().chrome, Some(ChromeChoice::System));
-    let exe = install::chrome_to_use().unwrap();
+    let exe = system::to_use().unwrap().path;
     assert_eq!(exe, found.path);
-    // Nothing was downloaded.
-    assert!(!install::root().exists());
 
     let profile = leeway_browser::chrome::profile_dir("p-test");
     assert!(profile.starts_with(&home));

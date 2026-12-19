@@ -198,7 +198,7 @@ impl Browsers {
                 }
                 out.push_str(&format!("\nBody:\n{shown}\n"));
             }
-            Err(_) => out.push_str("\nBody: not kept (Chrome keeps bodies only for a while, and not for every kind of request).\n"),
+            Err(_) => out.push_str("\nBody: not kept (the browser keeps bodies only for a while, and not for every kind of request).\n"),
         }
         Ok(out)
     }

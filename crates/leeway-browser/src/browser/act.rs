@@ -515,8 +515,8 @@ impl Browsers {
             params["captureBeyondViewport"] = json!(true);
         }
         let shot = conn.call_timeout(Some(&cdp), "Page.captureScreenshot", params, Duration::from_secs(30)).map_err(err)?;
-        let data = shot["data"].as_str().ok_or_else(|| anyhow!("Chrome sent no picture"))?;
-        base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| anyhow!("Chrome's picture didn't decode: {e}"))
+        let data = shot["data"].as_str().ok_or_else(|| anyhow!("The browser sent no picture"))?;
+        base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| anyhow!("The browser's picture didn't decode: {e}"))
     }
 
     /// A small picture of what the tab shows, with the box of `r` on it, for the card that asks the person.

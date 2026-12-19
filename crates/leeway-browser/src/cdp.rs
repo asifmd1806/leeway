@@ -1,4 +1,5 @@
-//! A Chrome DevTools Protocol connection: JSON commands out, their answers and Chrome's events back.
+//! A Chrome DevTools Protocol connection: JSON commands out, their answers and Chrome's events back. The same
+//! connection carries WebDriver BiDi to Firefox (see [`crate::bidi`]), whose messages have the same shape.
 //!
 //! Chrome speaks CDP over a pipe (`--remote-debugging-pipe`: messages end with a NUL byte, see [`crate::pipe`]) or a
 //! WebSocket (`--remote-debugging-port`, see [`crate::ws`]). Either way a [`Conn`] owns a reader thread that hands
@@ -77,7 +78,8 @@ impl Conn {
                     let waiter = reader.waiting.lock().ok().and_then(|mut w| w.remove(&id));
                     if let Some(w) = waiter {
                         let answer = match v.get("error") {
-                            Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("Chrome refused the command").to_string()),
+                            // CDP: `error: {message}`; WebDriver BiDi (see `bidi`): `error: "code", message`.
+                            Some(e) => Err(e.get("message").or(v.get("message")).and_then(Value::as_str).or(e.as_str()).unwrap_or("the browser refused the command").to_string()),
                             None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
                         };
                         let _ = w.send(answer);
@@ -94,7 +96,7 @@ impl Conn {
             // Every call still waiting gets an answer now, rather than its timeout.
             if let Ok(mut w) = reader.waiting.lock() {
                 for (_, tx) in w.drain() {
-                    let _ = tx.send(Err("Chrome closed".into()));
+                    let _ = tx.send(Err("the browser closed".into()));
                 }
             }
         });
@@ -107,7 +109,7 @@ impl Conn {
 
     fn write(&self, id: u64, session: Option<&str>, method: &str, params: Value) -> Result<(), String> {
         if self.is_closed() {
-            return Err("Chrome closed".into());
+            return Err("the browser closed".into());
         }
         let mut msg = json!({"id": id, "method": method, "params": params});
         if let Some(s) = session {
@@ -139,7 +141,7 @@ impl Conn {
                 if let Ok(mut w) = self.inner.waiting.lock() {
                     w.remove(&id);
                 }
-                Err(format!("Chrome didn't answer {method} within {} s", timeout.as_secs()))
+                Err(format!("the browser didn't answer {method} within {} s", timeout.as_secs()))
             }
         }
     }
@@ -163,14 +165,14 @@ impl Conn {
         loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(answer) => return answer,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Err("Chrome closed".into()),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err("the browser closed".into()),
                 Err(mpsc::RecvTimeoutError::Timeout) if stop() => {
                     forget();
                     return Ok(Value::Null);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) if std::time::Instant::now() >= until => {
                     forget();
-                    return Err(format!("Chrome didn't answer {method} within {} s", DEFAULT_TIMEOUT.as_secs()));
+                    return Err(format!("the browser didn't answer {method} within {} s", DEFAULT_TIMEOUT.as_secs()));
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
@@ -265,7 +267,7 @@ mod tests {
         let t = std::thread::spawn(move || c.call(None, "Browser.getVersion", json!({})));
         std::thread::sleep(Duration::from_millis(100));
         drop(tx);
-        assert_eq!(t.join().unwrap().unwrap_err(), "Chrome closed");
+        assert_eq!(t.join().unwrap().unwrap_err(), "the browser closed");
         assert!(conn.is_closed());
         assert!(conn.call(None, "Browser.getVersion", json!({})).is_err());
     }

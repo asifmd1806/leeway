@@ -60,7 +60,6 @@ fn a_real_chrome() {
     }
     let home = tempfile::tempdir().unwrap();
     std::env::set_var("LEEWAY_HOME", home.path());
-    std::env::set_var("LEEWAY_BROWSER_NO_DOWNLOAD", "1");
     std::fs::write(home.path().join("config.json"), json!({"browser": {"sites": {"mode": "allow_all", "blocked": ["blocked.test", "example.org"]}}}).to_string()).unwrap();
 
     let events = Arc::new(Mutex::new(Vec::<Value>::new()));

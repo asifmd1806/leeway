@@ -1,14 +1,18 @@
-//! The browsers Leeway runs: one Chrome per profile (each project's, or one shared), the tabs open in them, and
-//! what the side panel and the agent's tools do with those tabs.
+//! The browsers Leeway runs: one per profile (each project's, or one shared), the tabs open in them, and what the
+//! side panel and the agent's tools do with those tabs.
+//!
+//! Each runs whichever browser is installed (see [`crate::system`]). Everything here speaks CDP to it: to Chrome,
+//! Chromium, Edge and Brave directly, and to Firefox through the BiDi bridge (see [`crate::bidi`]).
 //!
 //! A tab belongs to one chat. The person sees that chat's tabs in the side panel and the agent works in the same
-//! ones, so either can pick up where the other left off. A Chrome with no tabs left closes after ten minutes.
+//! ones, so either can pick up where the other left off. A browser with no tabs left closes after ten minutes.
 //!
 //! Events for the app (`browser_tab`, `browser_closed`, `browser_frame`) go to the sink [`Browsers::set_sink`] set.
 
 use crate::cdp::{Conn, Event};
 use crate::sites::{self, Verdict};
 use crate::snapshot::{self, Ref};
+use crate::system::Engine;
 use crate::Sink;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
@@ -131,7 +135,8 @@ impl Tab {
     }
 }
 
-struct Chrome {
+/// A browser Leeway started for one profile (Chrome, Edge, Brave or Firefox), and its connection.
+struct Running {
     /// Which start of this profile's Chrome it is, so a late "closed" from one that was restarted is ignored.
     gen: u64,
     conn: Conn,
@@ -143,7 +148,7 @@ struct Chrome {
 
 #[derive(Default)]
 struct State {
-    chromes: HashMap<String, Arc<Chrome>>,
+    chromes: HashMap<String, Arc<Running>>,
     tabs: HashMap<String, Tab>,
     /// Page targets Chrome attached that no tab has claimed yet: target id -> (chrome, CDP session).
     pending: HashMap<String, (String, String)>,
@@ -260,12 +265,12 @@ impl Browsers {
     fn conn_of(&self, tab: &str) -> Result<(Conn, String)> {
         let st = self.lock();
         let t = st.tabs.get(tab).ok_or_else(|| anyhow!("That browser tab is closed."))?;
-        let c = st.chromes.get(&t.chrome).ok_or_else(|| anyhow!("That browser tab's Chrome closed."))?;
+        let c = st.chromes.get(&t.chrome).ok_or_else(|| anyhow!("That browser tab's browser closed."))?;
         Ok((c.conn.clone(), t.cdp.clone()))
     }
 
     /// The Chrome for a profile, started if it isn't running.
-    fn chrome(&'static self, key: &str) -> Result<Arc<Chrome>> {
+    fn chrome(&'static self, key: &str) -> Result<Arc<Running>> {
         loop {
             {
                 let mut st = self.lock();
@@ -302,9 +307,8 @@ impl Browsers {
         started
     }
 
-    fn launch(&'static self, key: &str, window: bool) -> Result<Arc<Chrome>> {
-        let exe = crate::install::chrome_to_use().map_err(|e| anyhow!(e))?;
-        let profile = crate::chrome::profile_dir(key);
+    fn launch(&'static self, key: &str, window: bool) -> Result<Arc<Running>> {
+        let browser = crate::system::to_use().map_err(|e| anyhow!(e))?;
         let gen = {
             let mut st = self.lock();
             st.gens += 1;
@@ -312,15 +316,19 @@ impl Browsers {
         };
         let k1 = key.to_string();
         let k2 = key.to_string();
-        let launched = crate::chrome::launch(&exe, &profile, window, Box::new(move |ev| self.on_event(&k1, ev)), Box::new(move || self.on_close(&k2, gen)))?;
-        let conn = launched.conn;
         let downloads = crate::chrome::downloads_dir(key);
+        let (on_event, on_close): (Box<dyn Fn(Event) + Send>, Box<dyn FnOnce() + Send>) = (Box::new(move |ev| self.on_event(&k1, ev)), Box::new(move || self.on_close(&k2, gen)));
+        let launched = match browser.kind.engine() {
+            Engine::Cdp => crate::chrome::launch(&browser.path, &crate::chrome::profile_dir(key), window, on_event, on_close)?,
+            Engine::Bidi => crate::firefox::launch(&browser.path, &crate::firefox::profile_dir(key), &downloads, window, on_event, on_close)?,
+        };
+        let conn = launched.conn;
         let ready = (|| -> Result<Vec<String>> {
-            conn.call(None, "Browser.getVersion", json!({})).map_err(|e| anyhow!("Chrome didn't answer: {e}"))?;
+            conn.call(None, "Browser.getVersion", json!({})).map_err(|e| anyhow!("The browser didn't answer: {e}"))?;
             // Downloads land in a folder of the profile's own, then move to the chat's folder (see `files`).
             std::fs::create_dir_all(&downloads)?;
             conn.call(None, "Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": downloads.display().to_string(), "eventsEnabled": true}))
-                .map_err(|e| anyhow!("Chrome didn't take the downloads folder: {e}"))?;
+                .map_err(|e| anyhow!("The browser didn't take the downloads folder: {e}"))?;
             let targets = conn.call(None, "Target.getTargets", json!({})).map_err(|e| anyhow!(e))?;
             let initial = targets["targetInfos"].as_array().into_iter().flatten().filter(|t| t["type"] == "page").filter_map(|t| t["targetId"].as_str().map(str::to_string)).collect();
             conn.call(None, "Target.setDiscoverTargets", json!({"discover": true})).map_err(|e| anyhow!(e))?;
@@ -329,7 +337,7 @@ impl Browsers {
         })();
         let mut child = launched.child;
         match ready {
-            Ok(initial) => Ok(Arc::new(Chrome { gen, conn, child: Mutex::new(child), initial: Mutex::new(initial), idle_since: Mutex::new(Some(Instant::now())) })),
+            Ok(initial) => Ok(Arc::new(Running { gen, conn, child: Mutex::new(child), initial: Mutex::new(initial), idle_since: Mutex::new(Some(Instant::now())) })),
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -369,9 +377,9 @@ impl Browsers {
 
     /// Open a blank page in `chrome` and get its target and CDP session: the one Chrome attaches on its own, or, if
     /// that doesn't come soon, one Leeway attaches itself.
-    fn new_target(&self, chrome: &Chrome) -> Result<(String, String)> {
+    fn new_target(&self, chrome: &Running) -> Result<(String, String)> {
         let created = chrome.conn.call(None, "Target.createTarget", json!({"url": "about:blank"})).map_err(|e| anyhow!(e))?;
-        let target = created["targetId"].as_str().ok_or_else(|| anyhow!("Chrome didn't open a tab"))?.to_string();
+        let target = created["targetId"].as_str().ok_or_else(|| anyhow!("The browser didn't open a tab"))?.to_string();
         if let Some(cdp) = self.wait_pending(&target, ATTACH_WAIT) {
             return Ok((target, cdp));
         }
@@ -384,8 +392,8 @@ impl Browsers {
             return Ok((target, cdp));
         }
         let cdp = match attached {
-            Ok(a) => a["sessionId"].as_str().map(str::to_string).ok_or_else(|| anyhow!("Chrome opened a tab but Leeway couldn't connect to it"))?,
-            Err(e) => bail!("Chrome opened a tab but Leeway couldn't connect to it: {e}"),
+            Ok(a) => a["sessionId"].as_str().map(str::to_string).ok_or_else(|| anyhow!("The browser opened a tab but Leeway couldn't connect to it"))?,
+            Err(e) => bail!("The browser opened a tab but Leeway couldn't connect to it: {e}"),
         };
         prepare(&chrome.conn, &cdp, "page");
         Ok((target, cdp))
@@ -911,7 +919,7 @@ impl Browsers {
     }
 
     fn close_idle(&self) {
-        let idle: Vec<Arc<Chrome>> = {
+        let idle: Vec<Arc<Running>> = {
             let mut st = self.lock();
             let keys: Vec<String> = st
                 .chromes
@@ -937,7 +945,7 @@ impl Browsers {
 
     /// Close every Chrome (when Leeway quits).
     pub fn shutdown(&self) {
-        let all: Vec<Arc<Chrome>> = self.lock().chromes.drain().map(|(_, c)| c).collect();
+        let all: Vec<Arc<Running>> = self.lock().chromes.drain().map(|(_, c)| c).collect();
         for c in all {
             stop(&c);
         }
@@ -975,7 +983,7 @@ fn prepare(conn: &Conn, cdp: &str, kind: &str) {
     conn.post(s, "Runtime.runIfWaitingForDebugger", json!({}));
 }
 
-fn stop(c: &Chrome) {
+fn stop(c: &Running) {
     let _ = c.conn.call_timeout(None, "Browser.close", json!({}), Duration::from_secs(3));
     if let Ok(mut child) = c.child.lock() {
         for _ in 0..30 {
@@ -996,7 +1004,7 @@ mod tests {
     /// A pretend Chrome for `new_target`: it opens target T1, answers the commands Chrome handles itself, never
     /// answers the ones a page handles (as a page that's slow to answer), and attaches the new page on its own only
     /// if `attaches`. Every command sent is kept, as "method session".
-    fn fake_chrome(attaches: bool) -> (&'static Browsers, Arc<Chrome>, Arc<Mutex<Vec<String>>>) {
+    fn fake_chrome(attaches: bool) -> (&'static Browsers, Arc<Running>, Arc<Mutex<Vec<String>>>) {
         use crate::cdp::{Receiver, Sender};
         struct Out {
             tx: std::sync::mpsc::Sender<String>,
@@ -1036,7 +1044,7 @@ mod tests {
         let out = Out { tx, sent: sent.clone(), attaches };
         let conn = Conn::start(Box::new(out), Box::new(In(rx)), Box::new(move |ev| b.on_event("k", ev)), Box::new(|| {}));
         let child = std::process::Command::new("true").spawn().unwrap();
-        let chrome = Arc::new(Chrome { gen: 1, conn, child: Mutex::new(child), initial: Mutex::new(vec![]), idle_since: Mutex::new(None) });
+        let chrome = Arc::new(Running { gen: 1, conn, child: Mutex::new(child), initial: Mutex::new(vec![]), idle_since: Mutex::new(None) });
         b.lock().chromes.insert("k".into(), chrome.clone());
         (b, chrome, sent)
     }

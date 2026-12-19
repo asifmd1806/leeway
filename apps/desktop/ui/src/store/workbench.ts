@@ -18,7 +18,7 @@ import { forget, load, save, type Kept } from "@/lib/persisted";
 import { invoke } from "@/lib/transport";
 import type { Artifact, BrowserTab, Opened, PanelInfo, TerminalInfo, WorkbenchInfo } from "@/lib/types";
 import { useArt } from "./artifacts";
-import { closeBrowser, onBrowserOpened, openBrowser, useBrowser, WAITING_TAB } from "./browser";
+import { closeBrowser, onBrowserOpened, openBrowser, useBrowser } from "./browser";
 import { loadExperiments, useXp, type Experiment } from "./experiments";
 import { loadAssessments, loadEngagement, loadReports, loadVulnStatus } from "./security";
 import { loadEdits, loadExports, loadMedia, showEdit } from "./studio";
@@ -172,14 +172,14 @@ export type Tab =
   | { id: string; kind: "terminal"; term: TerminalInfo }
   | { id: string; kind: "diff"; path: string }
   | { id: string; kind: "artifact"; art: Artifact }
-  | { id: string; kind: "browser"; tab: BrowserTab | null } // null: waiting for Chrome
+  | { id: string; kind: "browser"; tab: BrowserTab }
   | { id: string; kind: "paper"; paper: Paper }
   | { id: string; kind: "experiment"; exp: Experiment }
   | { id: string; kind: "chat"; session: string }; // another conversation: a thread, or another chat of the project
 
 // The tabs as they stand: the ones opened that still exist, then any file or terminal opened some other way (a
 // terminal the backend still had after a reload).
-export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[], pages: BrowserTab[] = [], waiting = false, papers: Paper[] = [], exps: Experiment[] = []): Tab[] {
+export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], terms: TerminalInfo[], arts: Artifact[], pages: BrowserTab[] = [], papers: Paper[] = [], exps: Experiment[] = []): Tab[] {
   const kinds = new Map(viewKinds(session).filter((k) => k.view !== "terminal" && k.view !== "browser").map((k) => [k.id, k]));
   const pageMap = new Map(pages.map((t) => [`b:${t.id}`, t]));
   const docMap = new Map(docs.filter((d) => d.tab).map((d) => [`f:${d.key}`, d]));
@@ -200,7 +200,6 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
     const exp = expMap.get(id);
     const page = pageMap.get(id);
     if (page) out.push({ id, kind: "browser", tab: page });
-    else if (id === WAITING_TAB && waiting) out.push({ id, kind: "browser", tab: null });
     else if (view) out.push({ id, kind: "panel", view });
     else if (doc) out.push({ id, kind: "file", doc });
     else if (term) out.push({ id, kind: "terminal", term });
@@ -218,7 +217,6 @@ export function tabsOf(order: string[], session: WorkbenchInfo[], docs: Doc[], t
   docMap.forEach((_, id) => add(id));
   termMap.forEach((_, id) => add(id));
   pageMap.forEach((_, id) => add(id));
-  if (waiting) add(WAITING_TAB);
   return out;
 }
 
@@ -232,19 +230,18 @@ export function usePanelTabs(): { tabs: Tab[]; active: Tab | null } {
   const own = useArt((s) => s.list);
   const others = useArt((s) => s.others);
   const pages = useBrowser((s) => s.list);
-  const waiting = useBrowser((s) => s.waiting);
   const papers = useLib((s) => s.papers);
   const exps = useXp((s) => s.list);
   useApp((s) => s.projectId); // a bot's chat has its tasks
   useApp((s) => s.bots);
-  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], pages, waiting, papers || [], exps || []);
+  const tabs = tabsOf(order, session, docs, terms, [...own, ...others], pages, papers || [], exps || []);
   return { tabs, active: pickActive(tabs, activeId) };
 }
 
 function currentTabs() {
   const a = useArt.getState();
   const b = useBrowser.getState();
-  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others], b.list, b.waiting, useLib.getState().papers || [], useXp.getState().list || []);
+  return tabsOf(get().order, get().session, useFiles.getState().docs, useTerm.getState().list, [...a.list, ...a.others], b.list, useLib.getState().papers || [], useXp.getState().list || []);
 }
 
 // The tab shown: the one picked, or in a bot's chat its tasks, or the last one.
@@ -298,7 +295,7 @@ export async function closeTab(id: string) {
   const i = tabs.findIndex((t) => t.id === id);
   if (id.startsWith("f:")) await closeDoc(id.slice(2));
   else if (id.startsWith("t:")) await closeTerminal(Number(id.slice(2)));
-  else if (id.startsWith("b:")) await closeBrowser(id.slice(2) === "new" ? WAITING_TAB : id.slice(2));
+  else if (id.startsWith("b:")) await closeBrowser(id.slice(2));
   // A file with unsaved changes asks first; it stays open when the person says no.
   if (id.startsWith("f:") && useFiles.getState().docs.some((d) => d.tab && `f:${d.key}` === id)) return;
   set((s) => {
@@ -593,7 +590,7 @@ export function startWorkbenches() {
   });
   // A tab the person opens is shown; one the agent opens joins the bar.
   onBrowserOpened((tab, focus) => {
-    const id = tab === WAITING_TAB ? tab : `b:${tab}`;
+    const id = `b:${tab}`;
     if (focus) return showTab(id);
     set((s) => ({ order: s.order.includes(id) ? s.order : [...s.order, id] }));
   });

@@ -1,7 +1,7 @@
 # Browser
 
-In a project's chat, the agent and you can use a web browser. Pages open in Chrome (the one on your computer, or one
-Leeway downloads), in a Chrome window of their own, and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
+In a project's chat, the agent and you can use a web browser. Pages open in the browser installed on your computer
+(Chrome, Chromium, Edge, Brave or Firefox), in a window of its own, and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
 panel's right edge. Ctrl+Shift+B (Cmd+Shift+B on a Mac) shows the last browser tab, or opens one when there is none, and
 pressed on a browser tab hides the panel. The agent's browser tools open tabs too, and those join the panel's bar. Chats with no project have
 no browser for now.
@@ -12,10 +12,10 @@ belong to their chat and outlive the panel tab that shows them; the page streams
 ## Turning it off
 
 **Settings > Browser > Use the browser** is on unless you turn it off. Off, the agent has no browser tools, the side
-panel offers no browser tab (and Ctrl+Shift+B says it is off), open tabs and Chrome close, and no Chrome is downloaded;
-the rest of the pane hides. Chats already running lose the tools at their next request, and a call the model still
-makes is refused. The switch, with the site list, JavaScript and profile settings, applies to projects on SSH hosts too
-(the app hands them its settings); only the Chrome pick stays each computer's own.
+panel offers no browser tab (and Ctrl+Shift+B says it is off), and open tabs and the browser close; the rest of the
+pane hides. Chats already running lose the tools and the browser skill at their next request, and a call the model
+still makes is refused. The switch, with the site list, JavaScript and profile settings, applies to projects on SSH
+hosts too (the app hands them its settings).
 
 ## Who has the tab
 
@@ -31,15 +31,15 @@ answer. Alerts are read and closed by themselves, and leaving a page goes ahead.
 
 ## In a window
 
-Chrome opens in a normal window of its own, beside the side panel's live picture of the same tabs, so sites see an
+The browser opens in a normal window of its own, beside the side panel's live picture of the same tabs, so sites see an
 ordinary browser and you can sign in to a site, pass a check or use a passkey right there. The sign-in stays in that
 profile for later chats (see [Profiles](#profiles)).
 
-The tab's **⋯** menu has **Back to the panel**: that profile's Chrome starts again without a window, and its tabs move
-there at the pages they showed, signed in as before. Closing Chrome's window does the same. **Open in a window** (same
-menu) brings the window back, and the next time the profile's Chrome starts, it opens in a window again.
+The tab's **⋯** menu has **Back to the panel**: that profile's browser starts again without a window, and its tabs move
+there at the pages they showed, signed in as before. Closing the browser's window does the same. **Open in a window**
+(same menu) brings the window back, and the next time the profile's browser starts, it opens in a window again.
 
-Where there's no screen for a window, Chrome runs without one: on Linux with no `DISPLAY` or `WAYLAND_DISPLAY`, and when
+Where there's no screen for a window, the browser runs without one: on Linux with no `DISPLAY` or `WAYLAND_DISPLAY`, and when
 Leeway runs from an SSH login (a project on an SSH host, `leeway serve` on a server). `LEEWAY_BROWSER_HEADLESS=1` runs it
 without a window everywhere.
 
@@ -55,51 +55,50 @@ asks for files, the desktop app's own file picker opens, and what you pick goes 
 page's picker closes empty). The agent uploads with `browser_upload`, which takes files only from the project's
 folder and the chat's downloads.
 
-## Chrome
+## Which browser
 
-**Settings > Browser > Chrome** picks which Chrome the browser runs:
-
-- **This computer**: the Google Chrome or Chromium already installed. Nothing is downloaded.
-- **Download**: [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/), Google's build of
-  Chrome for automation, downloaded in the background (about 150 MB) into `~/.leeway/browsers/chrome/`. Leeway checks
-  once a day for a newer Stable build. A new version is used from the next tab; the last two versions are kept.
-  Downloads come only from `storage.googleapis.com` and are checked against the CRC32C checksum Google's storage sends
-  with them. A tab opened before the download is done shows its progress.
-
-Beside the switch is the Chrome in use: its version, the download's progress, or a **Download** button while it isn't
-downloaded. The pick is saved as `"chrome": "system"` or `"download"` under `browser` in `~/.leeway/config.json`. Until
-you pick, the switch shows what the browser runs anyway: the Chrome on this computer when it can use it, else a
-download.
-
-Leeway looks for an installed Chrome here, and takes the first it can use:
+Leeway ships no browser and downloads none: it runs the one installed on the computer, and takes the first it can use,
+in this order:
 
 | System | Where |
 | --- | --- |
-| macOS | `Google Chrome.app`, then `Chromium.app`, in `/Applications` or `~/Applications` |
-| Windows | the path Windows registers for `chrome.exe`, then `Google\Chrome\Application\chrome.exe` under Program Files, Program Files (x86) and your local app data, then Chromium there |
-| Linux | `/opt/google/chrome/chrome`, `google-chrome-stable`, `google-chrome`, `chromium` and `chromium-browser` in `/usr/bin` and on your `PATH` |
+| macOS | `Google Chrome.app`, `Chromium.app`, `Microsoft Edge.app`, `Brave Browser.app`, then `Firefox.app`, in `/Applications` or `~/Applications` |
+| Windows | the paths Windows registers for `chrome.exe`, `msedge.exe`, `brave.exe` and `firefox.exe`, then each under Program Files, Program Files (x86) and your local app data |
+| Linux | `/opt/google/chrome/chrome`, `google-chrome-stable`, `google-chrome`, `chromium`, `chromium-browser`, `/opt/microsoft/msedge/msedge`, `microsoft-edge`, `/opt/brave.com/brave/brave`, `brave-browser`, then `firefox` and `firefox-esr`, in `/usr/bin`, `/opt` and on your `PATH` |
 
-It reads the version without opening a window (the app's `Info.plist` on macOS, the version folder beside `chrome.exe`
-on Windows, `--version` on Linux). A Chrome older than 120, or Ubuntu's Snap Chromium (which can't open a folder under
-`~/.leeway`), is shown in Settings with the reason and not used. When the Chrome on this computer can't be used, a
-Chrome Leeway downloaded earlier stands in; with none, the browser says why and points to Settings.
+It reads the version without opening a window (the app's `Info.plist` on macOS, the version folder beside the program,
+or Firefox's `application.ini`, on Windows, `--version` on Linux). A Chromium-based browser older than 120, a Firefox
+older than 128, or a Snap package (Ubuntu's own Chromium and Firefox, which can't open a folder under `~/.leeway`) is
+found but not used.
 
-Your own Chrome profile is never used. Whichever Chrome runs, each Leeway profile is a folder of its own in
-`~/.leeway/browsers/profiles/`, passed to Chrome as `--user-data-dir`, so your Chrome's sign-ins, history and open
-windows are left alone, and a Chrome you have open keeps running beside it.
+Chrome, Chromium, Edge and Brave are driven over the
+[Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/), on a pipe on Linux and macOS and on a
+local port on Windows. Firefox is driven over [WebDriver BiDi](https://w3c.github.io/webdriver-bidi/), on a local port
+that takes one session, Leeway's. The agent's tools, the side panel and the site list work the same in either, with two
+gaps in Firefox: `browser_emulate` can't switch a page between light and dark, and `browser_network` gives no response
+bodies.
 
-A project on an SSH host runs the agent's browser on the host, with the same default: the host's own Chrome when it can,
-else one Leeway downloaded there, else it downloads one there, unless the host's own `config.json` names a pick.
+When the computer has no browser Leeway can use, opening a tab says so, and the agent asks you whether to install one
+there, naming the browser and the command; it installs nothing without your yes. The browser skill (below) tells it how.
 
-`LEEWAY_CHROME=/path/to/chrome` runs another Chrome instead of either (for tests); `LEEWAY_BROWSER_NO_DOWNLOAD=1` turns
-the background download off.
+Your own browser profile is never used. Whichever browser runs, each Leeway profile is a folder of its own in
+`~/.leeway/browsers/profiles/` (Firefox's inside it, in `firefox/`), so your browser's sign-ins, history and open windows
+are left alone, and a browser you have open keeps running beside it.
 
-On Linux, Leeway runs a downloaded Chrome once to check it starts, and if a library is missing, the error names the
-package to install (for example `libnss3`).
+A project on an SSH host runs the agent's browser on the host, without a window, from what the host has installed.
 
-Leeway talks to Chrome over the [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/): on a
-pipe on Linux and macOS, on a local port on Windows. Each profile runs one Chrome, closed after ten minutes with no
-tabs and when the app quits.
+`LEEWAY_BROWSER=/path/to/browser` runs that program instead of looking (`LEEWAY_CHROME` works too); which browser it is
+comes from its file name.
+
+Each profile runs one browser, closed after ten minutes with no tabs and when the app quits.
+
+## The browser skill
+
+In a project's chat, while the browser is on, the agent has the **browser** skill. It says how to open and work in
+pages with the tools, how to see which browsers a computer has (this one, or an SSH host), and what to do when there's
+none: tell you, ask whether to install one with the exact command for that system, install only on your yes, and hand
+you the command to run yourself when it needs a password. The skill ships with Leeway and is written to
+`~/.leeway/browsers/skills/browser/SKILL.md` for the agent to read.
 
 ## Sites
 
@@ -109,7 +108,7 @@ tabs and when the app quits.
 - **Block all except allowed**: only sites on the allowed list open.
 
 A site is written as `example.com` (the site and its subdomains), `*.example.com` (subdomains only), `example.com/docs`
-(that path and below) or `localhost:3000` (one port). The list is enforced inside Chrome, so it covers links, redirects,
+(that path and below) or `localhost:3000` (one port). The list is enforced inside the browser, so it covers links, redirects,
 popups, frames and everything a page loads, not only addresses typed in the bar. A blocked page shows in the tab, and the
 agent is told the site is blocked.
 
@@ -119,12 +118,13 @@ Always:
 - Cloud metadata addresses (`169.254.169.254`, `metadata.google.internal`) are blocked.
 - Addresses on the local network (`192.168.*`, `10.*` and the like, also when a name resolves to one) are blocked
   unless **Allow local network** is on, or, with **Block all except allowed**, the address is on the allowed list.
-- `file:` pages open only inside the chat's folder; `chrome:` and other browser pages don't open.
+- `file:` pages open only inside the chat's folder; `chrome:`, `about:` (but a blank page) and other browser pages
+  don't open.
 
 ## Profiles
 
 **Settings > Browser > Profiles**: **One per project** (the default) gives each project its own cookies, sign-ins and
-cache, in `~/.leeway/browsers/profiles/`; **One for everything** shares one profile across projects. Chrome's password
+cache, in `~/.leeway/browsers/profiles/`; **One for everything** shares one profile across projects. The browser's password
 manager and autofill are off in every profile. Sign-ins made in a tab stay for that profile's later chats.
 
 **Clearing.** A project's page shows its **Browser data** in Details: the profile's size and **Clear**, which closes the
@@ -146,7 +146,7 @@ In a project's chat the agent has:
 |---|---|
 | `browser_navigate` | Opens an address in the current tab (a new tab when there is none, or with `new_tab`), waits for it to load, and returns its outline. |
 | `browser_back`, `browser_forward`, `browser_reload` | Moves through the tab's history, then returns the outline. |
-| `browser_snapshot` | The page as an outline of headings, text, links, buttons and fields, from Chrome's accessibility tree. Links, buttons and fields carry refs (`e1`, `e2`…). |
+| `browser_snapshot` | The page as an outline of headings, text, links, buttons and fields, from the browser's accessibility tree (in Firefox, from the page's elements and their ARIA roles). Links, buttons and fields carry refs (`e1`, `e2`…). |
 | `browser_text` | The page's visible text. |
 | `browser_wait` | Waits for some text to show on the page, or for a number of seconds. |
 | `browser_tabs` | Lists the chat's tabs, or picks, opens or closes one. |
@@ -183,6 +183,6 @@ The window drives tabs with `browser_tabs`, `browser_open`, `browser_adopt` (a n
 has an id), `browser_close`, `browser_go`, `browser_show` and `browser_hide` (start and stop the live picture),
 `browser_input` (mouse, keys and text), `browser_control` (take control, hand back), `browser_dialog` (answer a page's
 confirm or prompt), `browser_window` (open in a window, back to the panel), `browser_choose_files` (the person's files
-for a page's picker; the desktop app only), `browser_data` and `browser_clear` (a project's browser data, or the shared
-profile's) and `browser_download` (Download). Changes arrive as `browser_tab`, `browser_closed`, `browser_frame`,
-`browser_download` (a file a page downloaded) and `browser_install` events.
+for a page's picker; the desktop app only), and `browser_data` and `browser_clear` (a project's browser data, or the
+shared profile's). Changes arrive as `browser_tab`, `browser_closed`, `browser_frame` and `browser_download` (a file a page
+downloaded) events.

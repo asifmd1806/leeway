@@ -478,7 +478,7 @@ const THREAD_NEWS = new Set(["approval", "approval_done", "turn_end", "report", 
 
 export function onEvent(ev: BackendEvent) {
   if (ev.kind === "terminal_output" || ev.kind === "terminal_exit" || ev.kind === "terminals_reload") return onTerminalEvent(ev);
-  if (ev.kind === "browser_tab" || ev.kind === "browser_closed" || ev.kind === "browser_frame" || ev.kind === "browser_download" || ev.kind === "browser_install") return onBrowserEvent(ev);
+  if (ev.kind === "browser_tab" || ev.kind === "browser_closed" || ev.kind === "browser_frame" || ev.kind === "browser_download") return onBrowserEvent(ev);
   if (ev.kind === "account") {
     const info = get().info;
     if (info) set({ info: { ...info, chatgpt: ev.account } });
@@ -1548,7 +1548,7 @@ export async function start() {
   await listen(onEvent);
   const info = await call<AppInfo>("get_app_info");
   set({ info, workdirInput: info.settings.last_workdir || "" });
-  // Where the browser's Chrome download stands comes with the app's info, and as events after that.
+  // Whether the browser is on, and the browser installed here, come with the app's info.
   setBrowserInfo(info.browser);
   useApp.subscribe((st, prev) => {
     if (st.info !== prev.info) setBrowserInfo(st.info?.browser);

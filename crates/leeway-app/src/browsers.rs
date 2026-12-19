@@ -1,32 +1,18 @@
 //! The window's side of the browser (see the `leeway-browser` crate): a chat's browser tabs in the side panel, the
-//! live page in them, Settings > Browser, and which Chrome runs: the one on this computer, or a download kept up to
-//! date.
+//! live page in them, and Settings > Browser. The browser runs whichever browser is installed on the computer.
 
 use crate::backend::{Res, Sink};
-use leeway_browser::{global, install, sites, Owner};
+use leeway_browser::{global, sites, system, Owner};
 use serde_json::{json, Value};
-use std::time::Duration;
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Send the browser's events (`browser_tab`, `browser_closed`, `browser_frame`, `browser_download`,
-/// `browser_install`) to the window.
+/// Send the browser's events (`browser_tab`, `browser_closed`, `browser_frame`, `browser_download`) to the window.
 pub fn connect(sink: &Sink) {
     let s = sink.clone();
     global().set_sink(std::sync::Arc::new(move |v| s(v)));
-}
-
-/// Listen for the Chrome download and, where the browser runs the downloaded Chrome (see
-/// [`install::wants_download`]), fetch it if it isn't here yet and look for a newer one once a day (the app and `leeway serve` call this once at
-/// start).
-pub fn start(sink: &Sink) {
-    let s = sink.clone();
-    install::listen(std::sync::Arc::new(move |v| s(v)));
-    if install::wants_download() {
-        install::start();
-    }
 }
 
 /// The chat `session` as the owner of browser tabs: its project and its folder.
@@ -55,7 +41,7 @@ pub fn tabs(session: &str) -> Vec<Value> {
 /// Open a tab for the chat `session` (or, for a new chat, the draft `key` in `project`), at `url` if given.
 pub fn open(session: Option<&str>, key: Option<&str>, project: Option<&str>, url: Option<&str>) -> Res<Value> {
     if !sites::current().enabled {
-        return Err(install::OFF.into());
+        return Err(system::OFF.into());
     }
     let owner = match (session.filter(|s| !s.trim().is_empty()), key, project) {
         (Some(s), _, _) => owner(s)?,
@@ -126,7 +112,7 @@ pub fn describe(session: &str, tool: &str, args: &Value) -> (Option<String>, Opt
     leeway_browser::tools::describe(session, tool, args)
 }
 
-/// Show the tab's Chrome in a window of its own (`open`), or back in the panel only.
+/// Show the tab's browser in a window of its own (`open`), or back in the panel only.
 pub fn window(tab: &str, open: bool) -> Res<()> {
     global().set_window(tab, open).map_err(err)
 }
@@ -172,39 +158,26 @@ pub fn forget_project(id: &str) {
     });
 }
 
-/// Where the browser's Chrome stands, for Settings > Browser: the choice (null until picked), the download, and the Chrome installed on this computer (null when there's none).
+/// Whether the browser is on, and the browser it runs on this computer (null when none is installed), with why it
+/// can't be used when it can't.
 pub fn info() -> Value {
-    let settings = sites::current();
     json!({
-        // Off (Settings > Browser): no browser tools, no browser tab, no download.
-        "enabled": settings.enabled,
-        "choice": settings.chrome.map(|c| c.as_str()),
-        "install": install::status().to_json(),
-        "system": leeway_browser::system::find().map(|c| c.to_json()),
-        // LEEWAY_CHROME names the Chrome to run instead of either.
-        "override": std::env::var_os("LEEWAY_CHROME").is_some_and(|p| !p.is_empty()),
+        // Off (Settings > Browser): no browser tools, no browser tab.
+        "enabled": sites::current().enabled,
+        "found": system::named().or_else(system::find).map(|b| b.to_json()),
     })
 }
 
-/// Settings > Browser changed (already saved in config.json): turned off, its tabs and Chrome close; the download
-/// starts when the browser now runs it.
+/// Settings > Browser changed (already saved in config.json): turned off, its tabs and browsers close.
 pub fn settings_changed() {
     close_if_off();
-    install::settings_changed();
 }
 
-/// Close every tab and Chrome when the browser is turned off (here, or on a host when the app hands it new settings).
+/// Close every tab and browser when the browser is turned off (here, or on a host when the app hands it new settings).
 pub fn close_if_off() {
     if !sites::current().enabled {
         global().close_all();
     }
-}
-
-/// Download: look for the newest Chrome at once (and fetch it).
-pub fn download_now() -> Value {
-    install::download_now();
-    std::thread::sleep(Duration::from_millis(50));
-    info()
 }
 
 /// The browser settings as config.json has them (defaults filled in).
@@ -212,7 +185,7 @@ pub fn settings_from(home_config: &serde_json::Map<String, Value>) -> Value {
     sites::Settings::from_json(home_config.get("browser").unwrap_or(&Value::Null)).to_json()
 }
 
-/// Close every Chrome (the app is quitting).
+/// Close every browser (the app is quitting).
 pub fn shutdown() {
     global().shutdown();
 }

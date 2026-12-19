@@ -16,3 +16,6 @@ tempfile.workspace = true
 [[test]]
 name = "net"
 harness = false
+
+[lints]
+workspace = true

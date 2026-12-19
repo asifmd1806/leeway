@@ -24,7 +24,8 @@ fn a_subagent_runs_on_the_model_and_effort_it_picks_and_its_reply_comes_back() {
     .unwrap();
 
     let child = ScriptedProvider::new(vec![reply("The config lives in src/config.rs.")]);
-    let seen: Arc<Mutex<Vec<(String, Option<String>)>>> = Arc::default();
+    type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
+    let seen: Seen = Arc::default();
     let mut reg = Registry::core(&cfg, &work);
     let (c, s) = (child.clone(), seen.clone());
     reg.add_provider(

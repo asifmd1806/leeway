@@ -24,7 +24,10 @@ fn plan_notes(items: &[Item]) -> Vec<String> {
     items.iter().map(|i| i.text()).filter(|t| t.contains(plan::NOTE)).collect()
 }
 
-fn setup(cfg: Value) -> (tempfile::TempDir, Agent, ScriptedProvider, Session, Arc<Mutex<Vec<Option<Plan>>>>) {
+/// The plans the agent reported, in order.
+type Plans = Arc<Mutex<Vec<Option<Plan>>>>;
+
+fn setup(cfg: Value) -> (tempfile::TempDir, Agent, ScriptedProvider, Session, Plans) {
     let tmp = tempfile::tempdir().unwrap();
     std::env::set_var("LEEWAY_HOME", tmp.path().join("home"));
     let work = tmp.path().join("work");
@@ -34,7 +37,7 @@ fn setup(cfg: Value) -> (tempfile::TempDir, Agent, ScriptedProvider, Session, Ar
     let provider = ScriptedProvider::new(vec![]);
     let reg = Registry::core(&cfg, &work);
     let mut agent = Agent::with_provider(cfg, session.clone(), reg, Box::new(provider.clone())).unwrap();
-    let seen: Arc<Mutex<Vec<Option<Plan>>>> = Arc::default();
+    let seen: Plans = Arc::default();
     let s = seen.clone();
     agent.set_observer(move |ev| {
         if let Event::Plan { plan } = ev {

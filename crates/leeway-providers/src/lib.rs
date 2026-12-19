@@ -233,7 +233,8 @@ fn builtins() -> Vec<(String, Factory)> {
 
 /// Well-known Chat Completions services, each with its own address and key variable.
 /// (name, label, base URL, key variable, auth, default model, featured models)
-const PRESETS: &[(&str, &str, &str, &str, &str, &str, &[&str])] = &[
+type Preset = (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static [&'static str]);
+const PRESETS: &[Preset] = &[
     ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "key", "", &[]),
     ("gemini", "Google Gemini API", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "key", "gemini-4-carbon",
      &["gemini-4-carbon", "gemini-2.5-pro", "gemini-2.5-flash"]),
@@ -248,6 +249,7 @@ const PRESETS: &[(&str, &str, &str, &str, &str, &str, &[&str])] = &[
 ];
 
 /// A provider that speaks `base`'s API with its own address, key variable and models.
+#[allow(clippy::too_many_arguments)]
 fn alias(name: &str, base: &Factory, label: &str, api_base: Option<String>, key_env: Option<String>, auth: Option<&str>,
          default_model: Option<String>, featured: Vec<String>, custom: bool) -> Factory {
     let meta = ProviderMeta {

@@ -369,13 +369,13 @@ fn mic(tx: Sender<Vec<f32>>, fault: Arc<Mutex<Option<(Fault, String)>>>) -> Resu
         )
     }
     let stream = match supported.sample_format() {
-        SampleFormat::F32 => build::<f32>(&device, config.clone(), tx, on_error),
-        SampleFormat::I16 => build::<i16>(&device, config.clone(), tx, on_error),
-        SampleFormat::U16 => build::<u16>(&device, config.clone(), tx, on_error),
-        SampleFormat::I32 => build::<i32>(&device, config.clone(), tx, on_error),
-        SampleFormat::F64 => build::<f64>(&device, config.clone(), tx, on_error),
-        SampleFormat::I8 => build::<i8>(&device, config.clone(), tx, on_error),
-        SampleFormat::U8 => build::<u8>(&device, config.clone(), tx, on_error),
+        SampleFormat::F32 => build::<f32>(&device, config, tx, on_error),
+        SampleFormat::I16 => build::<i16>(&device, config, tx, on_error),
+        SampleFormat::U16 => build::<u16>(&device, config, tx, on_error),
+        SampleFormat::I32 => build::<i32>(&device, config, tx, on_error),
+        SampleFormat::F64 => build::<f64>(&device, config, tx, on_error),
+        SampleFormat::I8 => build::<i8>(&device, config, tx, on_error),
+        SampleFormat::U8 => build::<u8>(&device, config, tx, on_error),
         other => return Err(format!("The microphone gives {other} samples, which voice mode can't read")),
     }
     .map_err(|e| format!("Couldn't open the microphone: {e}"))?;

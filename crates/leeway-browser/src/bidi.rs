@@ -394,7 +394,7 @@ impl Bridge {
             }
             "DOM.getContentQuads" => {
                 let rects = self.on_element(&ctx()?, &p["backendNodeId"], RECTS, &[])?;
-                let quads: Vec<Value> = rects.as_array().into_iter().flatten().map(|r| quad(r)).collect();
+                let quads: Vec<Value> = rects.as_array().into_iter().flatten().map(quad).collect();
                 Ok(json!({"quads": quads}))
             }
             "DOM.focus" => {
@@ -477,7 +477,7 @@ impl Bridge {
             let mut size = (0.0, 0.0);
             let mut n = 0u32;
             while flag.load(Ordering::SeqCst) {
-                if n % 5 == 0 {
+                if n.is_multiple_of(5) {
                     if let Ok(r) = me.evaluate(&context, "[innerWidth, innerHeight]", false) {
                         let v = plain(&r["result"]);
                         size = (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));

@@ -55,6 +55,13 @@ edition = "2021"
 license = "MIT"
 rust-version = "1.91"
 
+# Lint rules every crate takes in (`[lints] workspace = true` in its Cargo.toml), on top of clippy's defaults.
+# scripts/pr-check.sh runs clippy with warnings as errors.
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
 [workspace.dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

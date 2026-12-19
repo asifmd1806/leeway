@@ -744,7 +744,7 @@ read them. A key already set in the environment works too, and the Settings pane
 
 | File | Role |
 |------|------|
-| `crates/leeway-app/src/backend.rs` | The commands the window calls: the `Backend`, settings, providers and models, and the web app's dispatch, with the commands by area in `backend/` (the open chat, sessions, projects, bots, artifacts, panels, workbenches, MCP, review comments, forks, terminals, SSH hosts, schedules) |
+| `crates/leeway-app/src/backend.rs` | The commands the window calls: the `Backend` and settings, with the commands by area in `backend/` (the open chat, sessions, projects, bots, artifacts, panels, workbenches, providers and models, MCP, review comments, forks, terminals, SSH hosts, schedules) and the web app's dispatch in `backend/dispatch.rs` |
 | `crates/leeway-app/src/worker.rs` | One thread per open session that owns the `Agent` and sends its events to the window |
 | `crates/leeway-app/src/history.rs` | Turns a saved transcript into chat entries when a session is resumed, and finds where to fork at a reply |
 | `crates/leeway-app/src/bookmarks.rs` | `bookmarks.json`: saved replies |

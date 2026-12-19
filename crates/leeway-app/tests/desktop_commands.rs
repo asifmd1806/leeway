@@ -92,7 +92,7 @@ fn the_desktop_app_registers_every_command_the_window_invokes() {
 fn commands_passed_to_backend_call_are_ones_it_knows() {
     // The desktop app's `through_call!` commands go to `Backend::call` by name, so each must be a name it matches.
     let main = std::fs::read_to_string(repo().join("apps/desktop/src/main.rs")).unwrap();
-    let backend = std::fs::read_to_string(repo().join("crates/leeway-app/src/backend.rs")).unwrap();
+    let backend = std::fs::read_to_string(repo().join("crates/leeway-app/src/backend/dispatch.rs")).unwrap();
     let start = main.find("through_call!(").expect("through_call!(...)") + "through_call!(".len();
     let end = start + main[start..].find(");").unwrap();
     let names: Vec<_> = main[start..end]

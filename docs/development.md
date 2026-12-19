@@ -41,6 +41,7 @@ functions with their own unit tests.
 | Change | Where |
 |--------|-------|
 | The agent loop, limits, retries, transcript edits | `crates/leeway-core/src/agent.rs` |
+| A tool call's run, permissions, hooks, context keeping, rewind, spend and voice in the loop | `crates/leeway-core/src/agent/` |
 | The default system prompt | `crates/leeway-core/src/prompt.md` |
 | Settings and their defaults | `crates/leeway-core/src/config.rs` |
 | The session directory | `crates/leeway-core/src/session.rs` |

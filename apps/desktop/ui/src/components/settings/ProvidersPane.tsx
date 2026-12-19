@@ -15,7 +15,7 @@ import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { invoke, WEB } from "@/lib/transport";
-import type { AppInfo, ModelDetail, ModelList, OwnModel, ProviderInfo, SecretsStatus } from "@/lib/types";
+import type { AppInfo, MediaModel, ModelDetail, ModelList, OwnModel, ProviderInfo, SecretsStatus } from "@/lib/types";
 import { chooseKeyStore, useApp } from "@/store/app";
 import { toast } from "@/store/toast";
 import type { Form } from "./form";
@@ -915,9 +915,17 @@ function ProviderPage({ p, info }: { p: ProviderInfo; info: AppInfo }) {
   );
 }
 
-const MODALITY: Record<string, string> = { text: "Text", image: "Image", audio: "Audio", speech: "Speech", video: "Video", sound: "Sound", music: "Music" };
-const modality = (m: string) => MODALITY[m] || m.charAt(0).toUpperCase() + m.slice(1);
+const MODALITY: Record<string, string> = { text: "text", image: "image", audio: "speech", speech: "speech", video: "video", sound: "sound", music: "music" };
+const modality = (m: string) => MODALITY[m] || m;
 const OUTPUT_ORDER = ["image", "video", "speech", "sound", "music", "text"];
+// What a model does, as Settings > Studio names it: "Text to image, Image to image".
+const does = (m: MediaModel) =>
+  m.input
+    .map((i) => {
+      const s = `${modality(i)} to ${modality(m.output)}`;
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    })
+    .join(", ");
 
 // The models a provider makes media with, grouped by what they make.
 function MediaModels({ list }: { list: ModelList | null }) {
@@ -931,18 +939,18 @@ function MediaModels({ list }: { list: ModelList | null }) {
         <span className="text-[12.5px] text-text-3">{list ? media.length : ""}</span>
       </div>
       <div className="flex flex-col overflow-hidden rounded-md border border-border">
-        <div className="grid grid-cols-[minmax(0,1fr)_140px_80px] gap-3 border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 border-b border-border bg-side px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
           <span>Model</span>
-          <span>Takes</span>
-          <span>Makes</span>
+          <span>Does</span>
         </div>
         {media.map((m) => (
-          <div key={`${m.output} ${m.id}`} className="grid grid-cols-[minmax(0,1fr)_140px_80px] items-center gap-3 border-b border-border px-3.5 py-2 last:border-b-0">
+          <div key={`${m.output} ${m.id}`} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-b border-border px-3.5 py-2 last:border-b-0">
             <code className="truncate font-code text-[12.5px]" title={m.id}>
               {m.id}
             </code>
-            <span className="truncate text-[12.5px] text-text-2">{m.input.map(modality).join(", ")}</span>
-            <span className="text-[12.5px]">{modality(m.output)}</span>
+            <span className="truncate text-[12.5px] text-text-2" title={does(m)}>
+              {does(m)}
+            </span>
           </div>
         ))}
         {!list && <p className="m-0 px-3.5 py-3 text-[12.5px] text-text-3">Loading…</p>}

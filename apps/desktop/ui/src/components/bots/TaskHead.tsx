@@ -1,5 +1,5 @@
 // A bot's task open in the side panel: what it is and where it stands, above its conversation. Its title, what it was
-// asked to do, its state and when it last moved, its latest report, what it made (folded until opened) and its plan;
+// asked to do, its state and when it last moved, what it made (folded until opened) and its plan;
 // and the task's actions: step to the bot's previous or next task and open it in the main view. Mark as done sits
 // above the message box (TaskDone), which writes to the task. The details fold to the first lines while the person
 // reads further down.
@@ -68,7 +68,6 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
   useEffect(() => setChoice(null), [scrolled]);
   const open = choice ?? !scrolled;
 
-  const latest = t?.waiting ? `Asks to run ${t.waiting.tool}: ${t.waiting.what}` : t?.last ? oneLine(t.last) : "";
   const description = useMemo(() => {
     const text = brief?.trim() || "";
     return text && oneLine(text) !== oneLine(title) ? text : "";
@@ -125,12 +124,6 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
                   {wholeBrief ? "Show less" : "Show all"}
                 </button>
               )}
-            </div>
-          )}
-          {latest && (
-            <div className="rounded-md bg-surface px-3 py-2 text-[12.5px]">
-              <div className="text-[11.5px] font-medium text-text-3">Latest</div>
-              <div className="line-clamp-3 text-text-2 [overflow-wrap:anywhere]">{latest}</div>
             </div>
           )}
           {!!arts.length && (

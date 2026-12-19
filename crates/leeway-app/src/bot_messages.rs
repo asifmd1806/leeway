@@ -94,7 +94,7 @@ impl MessageBot {
         let asker = store.find(&self.bot).map_err(|e| format!("{e:#}"))?.clone();
         let title = arg(args, "title");
         let to = match target(&store, &asker, arg(args, "bot"))? {
-            Target::Here(p) => p,
+            Target::Here(p) => *p,
             Target::Away(name) => return send_away(&asker, &me, &name, message, title, arg(args, "thread")),
         };
         let chat = Bot::load(&to).ok().and_then(|b| b.chat);
@@ -246,7 +246,7 @@ pub fn take_request(registry: &BaseRegistry, host: &dyn ThreadHost, req: &Reques
 /// Where the bot a request names is.
 enum Target {
     /// On this computer.
-    Here(Project),
+    Here(Box<Project>),
     /// On another computer, by its name.
     Away(String),
 }
@@ -260,7 +260,7 @@ fn target(store: &Projects, asker: &Project, name: &str) -> Result<Target, Strin
         if p.workdir.machine() != asker.workdir.machine() {
             return Ok(Target::Away(p.name.clone()));
         }
-        return Ok(Target::Here((*p).clone()));
+        return Ok(Target::Here(Box::new((*p).clone())));
     }
     let roster = Bot::load(asker).ok().and_then(|b| b.roster).unwrap_or_default();
     let roster: Vec<&str> = roster.iter().map(|o| o.name.as_str()).filter(|n| *n != asker.name).collect();

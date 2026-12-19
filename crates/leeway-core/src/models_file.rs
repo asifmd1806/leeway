@@ -372,7 +372,7 @@ pub fn record_speed(provider: &str, model: &str, output_tokens: u64, seconds: f6
 }
 
 fn record_speed_at(p: &std::path::Path, provider: &str, model: &str, output_tokens: u64, seconds: f64) {
-    if output_tokens < MIN_SPEED_TOKENS || !(seconds > 0.0) {
+    if output_tokens < MIN_SPEED_TOKENS || seconds.is_nan() || seconds <= 0.0 {
         return;
     }
     let tps = output_tokens as f64 / seconds;
@@ -389,7 +389,7 @@ fn record_speed_at(p: &std::path::Path, provider: &str, model: &str, output_toke
     }
     let tmp = p.with_extension(format!("json.{}.tmp", std::process::id()));
     if std::fs::write(&tmp, Value::Object(all).to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, &p);
+        let _ = std::fs::rename(&tmp, p);
     }
 }
 

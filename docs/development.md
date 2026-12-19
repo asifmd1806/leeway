@@ -6,7 +6,7 @@
 (cd apps/desktop/ui && npm ci && npm run build)   # the window's front end, embedded by leeway serve and the app
 cargo build                          # library, providers, CLI and workbenches
 cargo test                           # their unit and integration tests, no network needed
-cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
 cargo build -p leeway-desktop        # the desktop app (needs the system packages in docs/desktop.md)
 cargo test -p leeway-desktop         # the desktop app's own tests
 cargo test -p leeway-studio          # Studio's video engine, over Cutlass's code in vendor/cutlass
@@ -28,6 +28,14 @@ build` type-checks (`tsc`) before it bundles, and `npm run typecheck` does only 
 
 Two integration tests in `crates/leeway-core/tests/agent_loop.rs` run `python3` inside the commands they script,
 so `cargo test` expects `python3` on the `PATH`.
+
+Clippy's rules for every crate are in `[workspace.lints]` in the root `Cargo.toml`, and `scripts/pr-check.sh` treats
+any warning as an error. A new crate takes the rules in with this in its `Cargo.toml`:
+
+```toml
+[lints]
+workspace = true
+```
 
 ## Testing without a model
 
@@ -81,6 +89,7 @@ workflows or the check itself runs everything, and a change only to `docs/` or t
 |-------|------|------|
 | Front end | `npm ci`, `npm run build` (type check and bundle), `npm test` in `apps/desktop/ui` | the front end changed (the build also runs for any Rust change, since the app embeds it) |
 | `Cargo.lock` | `cargo metadata --locked`, as the release's `--locked` builds need | any Rust changed |
+| Rust lint | `cargo clippy --all-targets -- -D warnings` on each changed package and every package that uses it | any Rust changed |
 | Rust tests | `cargo test` on each changed package and every package that uses it | any Rust changed |
 | Desktop app tests | `cargo test -p leeway-desktop` | the app is affected |
 | macOS | `cargo check` of the app and the `leeway` program for the Mac's other processor | any Rust changed, on a Mac |

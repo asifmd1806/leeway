@@ -12,6 +12,7 @@ current branch left origin/main, and prints one KEY=VALUE line per answer:
     ui          true when the front end in apps/desktop/ui changed
     rust        true when any Rust package changed (directly or through a package it depends on)
     test        the default-member packages whose tests to run, space-separated (`cargo test` runs these)
+    lint        every package the change can affect, space-separated (clippy runs on these)
     desktop     true when the desktop app (apps/desktop) is affected, so `cargo test -p leeway-desktop` runs
     deps        true when a Cargo.toml, a build script or Cargo.lock changed, so the static Linux CLI is built
     bundle      true when the app's packaging (tauri config, icons, capabilities, Info.plist) or its dependencies
@@ -151,6 +152,7 @@ def main():
         "ui": str(ui).lower(),
         "rust": str(bool(affected)).lower(),
         "test": " ".join(sorted(affected & default)),
+        "lint": " ".join(sorted(affected)),
         "desktop": str("leeway-desktop" in affected).lower(),
         "deps": str(deps_changed).lower(),
         "bundle": str(bundle).lower(),

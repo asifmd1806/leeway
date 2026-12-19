@@ -1079,7 +1079,7 @@ mod tests {
         let remote = Remote { exec: LocalSh };
         let r = |p: &str| components(p).unwrap();
         assert_eq!(remote.copy(&root, &r("src/main.rs"), &root, &r("src"), &copy_names("main.rs", false)).unwrap(), "main copy.rs");
-        assert_eq!(remote.copy(&root, &r("it's.md"), &root, &[], &copy_names("x", false)).unwrap_err().contains("doesn't exist"), true);
+        assert!(remote.copy(&root, &r("it's.md"), &root, &[], &copy_names("x", false)).unwrap_err().contains("doesn't exist"));
         assert_eq!(remote.copy(&root, &r("src"), &root, &[], &copy_names("src", true)).unwrap(), "src copy");
         assert_eq!(std::fs::read_to_string(work.join("src copy/lib/parse.rs")).unwrap(), "pub fn parse() {}\r\nfn x() {}\r\n");
         // A link inside a copied folder stays a link; it isn't followed out of the folder.

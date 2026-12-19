@@ -27,7 +27,7 @@ fn git_run(c: Command, what: &str) -> anyhow::Result<String> {
         }
     })?;
     if code != 0 {
-        let msg = err.trim().lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").to_string();
+        let msg = err.trim().lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").to_string();
         anyhow::bail!("{what} failed: {}", if msg.is_empty() { format!("git exit {code}") } else { msg });
     }
     Ok(out.trim().to_string())

@@ -462,7 +462,7 @@ mod tests {
         let k = Skill { name: "pdf-forms".into(), description: "Fill PDF forms.".into(), path: dir.join("SKILL.md"), model_invocation: true };
         let hidden = Skill { name: "sign-pdf".into(), description: "Sign.".into(), path: dir.join("SKILL.md"), model_invocation: false };
         let skills = vec![k, skill("release-notes", "Write release notes.")];
-        let out = load(&skills, &[hidden.clone()], "pdf-forms", Path::new("/h"), tmp.path());
+        let out = load(&skills, std::slice::from_ref(&hidden), "pdf-forms", Path::new("/h"), tmp.path());
         assert!(out.starts_with("Skill pdf-forms (project), file "), "{out}");
         assert!(out.contains("Run scripts/fill.py."), "{out}");
         assert!(out.contains("- reference.md (2.0 KB)"), "{out}");

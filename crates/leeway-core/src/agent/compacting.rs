@@ -98,7 +98,7 @@ impl Agent {
     /// bring it under, older tool output is shortened; returns why the turn has to stop when even that isn't enough.
     pub(super) fn keep_context(&mut self) -> Option<String> {
         let cap = self.context_cap();
-        let Some(at) = crate::compaction::compact_at(&self.config, cap) else { return None };
+        let at = crate::compaction::compact_at(&self.config, cap)?;
         if self.context_estimate() < at {
             self.compacted_for_size = false;
             return None;

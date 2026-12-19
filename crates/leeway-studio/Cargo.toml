@@ -87,3 +87,6 @@ cutlass-platform-windows = { path = "../../vendor/cutlass/crates/platform-window
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[lints]
+workspace = true

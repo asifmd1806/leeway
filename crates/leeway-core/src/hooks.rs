@@ -115,9 +115,7 @@ impl HookInfo {
 
 /// Leeway's version: the release it was built as, or the crate's version for a build from source.
 pub fn leeway_version() -> &'static str {
-    option_env!("LEEWAY_RELEASE")
-        .filter(|v| !v.is_empty())
-        .unwrap_or(crate::VERSION)
+    crate::VERSION
 }
 
 /// A session starting, ending, or getting a message from the person.

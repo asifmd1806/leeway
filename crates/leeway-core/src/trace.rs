@@ -466,9 +466,9 @@ pub fn otlp_body(spans: &[Value]) -> Value {
     json!({"resourceSpans": [{
         "resource": {"attributes": [
             {"key": "service.name", "value": {"stringValue": "leeway"}},
-            {"key": "service.version", "value": {"stringValue": env!("CARGO_PKG_VERSION")}},
+            {"key": "service.version", "value": {"stringValue": crate::VERSION}},
         ]},
-        "scopeSpans": [{"scope": {"name": "leeway", "version": env!("CARGO_PKG_VERSION")}, "schemaUrl": format!("https://opentelemetry.io/schemas/{SEMCONV}"), "spans": spans}],
+        "scopeSpans": [{"scope": {"name": "leeway", "version": crate::VERSION}, "schemaUrl": format!("https://opentelemetry.io/schemas/{SEMCONV}"), "spans": spans}],
     }]})
 }
 

@@ -10,6 +10,21 @@ use std::time::{Duration, Instant};
 /// The width and height a page gets until the side panel says how big it is.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 800);
 
+/// Whether Chrome starts in a window of its own (see [`wants_window`]), from this process's environment.
+pub fn opens_window() -> bool {
+    wants_window(|k| std::env::var(k).ok().filter(|v| !v.is_empty()), cfg!(target_os = "macos") || cfg!(windows))
+}
+
+/// Whether Chrome starts in a window: wherever there's a screen to show one, which on Linux is a display named by
+/// `DISPLAY` or `WAYLAND_DISPLAY`. Not when Leeway runs from an SSH login (an SSH host's browser, `leeway serve` on a
+/// server: the window would open on a screen nobody there sees), nor with `LEEWAY_BROWSER_HEADLESS` set.
+pub fn wants_window(env: impl Fn(&str) -> Option<String>, desktop: bool) -> bool {
+    if env("LEEWAY_BROWSER_HEADLESS").is_some() || env("SSH_CONNECTION").is_some() || env("SSH_CLIENT").is_some() {
+        return false;
+    }
+    desktop || env("DISPLAY").is_some() || env("WAYLAND_DISPLAY").is_some()
+}
+
 /// The command line Chrome gets: headless (or in a window, for Open in a window), its own profile folder, nothing
 /// that syncs, signs in to Google or saves passwords, and CDP over the pipe (or a port on loopback where there's no
 /// pipe).
@@ -20,6 +35,8 @@ pub fn args(profile: &Path, pipe: bool, window: bool) -> Vec<String> {
         a.push("--mute-audio".into());
     }
     a.extend([
+        // Leeway closes Chrome itself when it's done: no offer to restore pages on the next start.
+        "--hide-crash-restore-bubble".into(),
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
         "--disable-sync".into(),
@@ -54,6 +71,12 @@ pub fn prepare_profile(profile: &Path) -> Result<()> {
     if !prefs.is_object() {
         prefs = json!({});
     }
+    // Leeway closed this Chrome itself last time: it starts without asking to restore pages.
+    if !prefs["profile"].is_object() {
+        prefs["profile"] = json!({});
+    }
+    prefs["profile"]["exit_type"] = json!("Normal");
+    prefs["profile"]["exited_cleanly"] = json!(true);
     prefs["credentials_enable_service"] = json!(false);
     prefs["credentials_enable_autosignin"] = json!(false);
     for (k, v) in [("profile", json!({"password_manager_enabled": false})), ("autofill", json!({"profile_enabled": false, "credit_card_enabled": false}))] {
@@ -151,6 +174,19 @@ mod tests {
     }
 
     #[test]
+    fn chrome_opens_a_window_where_there_is_a_screen() {
+        let env = |vars: &'static [(&'static str, &'static str)]| move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        assert!(wants_window(env(&[]), true));
+        assert!(!wants_window(env(&[]), false));
+        assert!(wants_window(env(&[("DISPLAY", ":0")]), false));
+        assert!(wants_window(env(&[("WAYLAND_DISPLAY", "wayland-0")]), false));
+        // From an SSH login (a host's browser), or when asked, it runs without one.
+        assert!(!wants_window(env(&[("DISPLAY", ":0"), ("SSH_CONNECTION", "1.2.3.4 5 6.7.8.9 22")]), false));
+        assert!(!wants_window(env(&[("SSH_CLIENT", "1.2.3.4 5 22")]), true));
+        assert!(!wants_window(env(&[("LEEWAY_BROWSER_HEADLESS", "1")]), true));
+    }
+
+    #[test]
     fn a_window_is_chrome_without_headless() {
         let a = args(Path::new("/p"), true, true);
         assert!(!a.iter().any(|x| x.starts_with("--headless")));
@@ -168,6 +204,7 @@ mod tests {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("Default/Preferences")).unwrap()).unwrap();
         assert_eq!(v["profile"]["password_manager_enabled"], false);
         assert_eq!(v["profile"]["name"], "x");
+        assert_eq!(v["profile"]["exit_type"], "Normal");
         assert_eq!(v["homepage"], "h");
         assert_eq!(v["credentials_enable_service"], false);
         assert_eq!(v["autofill"]["profile_enabled"], false);

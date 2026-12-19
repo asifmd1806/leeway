@@ -1,7 +1,7 @@
 # Browser
 
 In a project's chat, the agent and you can use a web browser. Pages open in Chrome (the one on your computer, or one
-Leeway downloads), run without a window, and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
+Leeway downloads), in a Chrome window of their own, and show live in a **Browser** tab in the side panel. Open one with **+ > New browser tab**, or with the globe on the
 panel's right edge. Ctrl+Shift+B (Cmd+Shift+B on a Mac) shows the last browser tab, or opens one when there is none, and
 pressed on a browser tab hides the panel. The agent's browser tools open tabs too, and those join the panel's bar. Chats with no project have
 no browser for now.
@@ -31,10 +31,17 @@ answer. Alerts are read and closed by themselves, and leaving a page goes ahead.
 
 ## In a window
 
-Some sites need a real window: passkeys, security keys, and checks that won't pass without one. The tab's **⋯** menu
-has **Open in a window**: that profile's Chrome starts again with a window of its own, and its tabs move to it at the
-pages they showed, signed in as before (with `leeway serve`, the window opens on the computer that runs it). The panel
-keeps showing them. **Back to the panel** (same menu), or closing the window, puts them back without one.
+Chrome opens in a normal window of its own, beside the side panel's live picture of the same tabs, so sites see an
+ordinary browser and you can sign in to a site, pass a check or use a passkey right there. The sign-in stays in that
+profile for later chats (see [Profiles](#profiles)).
+
+The tab's **⋯** menu has **Back to the panel**: that profile's Chrome starts again without a window, and its tabs move
+there at the pages they showed, signed in as before. Closing Chrome's window does the same. **Open in a window** (same
+menu) brings the window back, and the next time the profile's Chrome starts, it opens in a window again.
+
+Where there's no screen for a window, Chrome runs without one: on Linux with no `DISPLAY` or `WAYLAND_DISPLAY`, and when
+Leeway runs from an SSH login (a project on an SSH host, `leeway serve` on a server). `LEEWAY_BROWSER_HEADLESS=1` runs it
+without a window everywhere.
 
 ## Files
 

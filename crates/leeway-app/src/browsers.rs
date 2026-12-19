@@ -2,12 +2,9 @@
 //! live page in them, and Settings > Browser. The browser runs whichever browser is installed on the computer.
 
 use crate::backend::{Res, Sink};
+use crate::util::err;
 use leeway_browser::{global, sites, system, Owner};
 use serde_json::{json, Value};
-
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
-}
 
 /// Send the browser's events (`browser_tab`, `browser_closed`, `browser_frame`, `browser_download`) to the window.
 pub fn connect(sink: &Sink) {

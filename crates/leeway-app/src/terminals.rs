@@ -21,7 +21,7 @@
 //! [`HostTerms`] keeps which host terminal each one is.
 
 use crate::backend::{Res, Sink};
-use base64::Engine as _;
+use crate::util::{b64, err};
 use encoding_rs::{EncoderResult, Encoding, UTF_8};
 use leeway_host::pty::{self, Killer, Resizer, Shell, Size};
 use leeway_host::Place;
@@ -94,14 +94,6 @@ pub struct Terminals {
     next: AtomicU64,
     list: Mutex<BTreeMap<u64, Arc<Term>>>,
     sink: Sink,
-}
-
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
-}
-
-fn b64(bytes: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// `text` in `charset`: what is typed reaches the shell in the character set it expects. A character the set can't
@@ -331,6 +323,7 @@ impl Drop for Terminals {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use base64::Engine as _;
     use serde_json::Value;
     use std::time::Instant;
 

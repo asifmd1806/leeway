@@ -1,0 +1,233 @@
+//! Projects and the sidebar's sections: `projects.json` and the rows the window shows for it.
+
+use super::*;
+
+impl Backend {
+    /// Read `projects.json`, let `f` change it, and write it back if `f` succeeded.
+    pub(super) fn with_projects<T>(&self, f: impl FnOnce(&mut Projects) -> anyhow::Result<T>) -> Res<T> {
+        let _held = self.projects.lock().map_err(err)?;
+        let path = project::default_path();
+        let mut store = Projects::load(&path).map_err(err)?;
+        let out = f(&mut store).map_err(err)?;
+        store.save(&path).map_err(err)?;
+        Ok(out)
+    }
+
+    pub(super) fn rows(&self, store: &Projects, projects: Vec<Project>) -> Vec<ProjectRow> {
+        let sessions = Session::list(&Session::root());
+        // The sessions of projects on connected hosts are the hosts' own; asked for once, all hosts at once.
+        let on_hosts = if projects.iter().any(|p| !p.workdir.is_local()) {
+            self.host_sessions(&SessionQuery {
+                workdir: None,
+                project: None,
+                include_archived: true,
+                include_threads: false,
+                limit: Some(5000),
+            })
+        } else {
+            Vec::new()
+        };
+        projects
+            .into_iter()
+            .map(|p| {
+                if let Some(key) = p.workdir.machine() {
+                    let offline = self.hosts.relay(&key).is_none();
+                    let mine: Vec<_> = on_hosts.iter().filter(|r| r.project.as_ref() == Some(&p.id)).collect();
+                    let archived = mine.iter().filter(|r| r.archived).count();
+                    let newest = mine.iter().map(|r| r.updated).fold(p.updated, f64::max);
+                    return ProjectRow {
+                        chats: mine.len() - archived,
+                        archived_chats: archived,
+                        last_active: newest,
+                        offline,
+                        project: p,
+                    };
+                }
+                let mine: Vec<_> =
+                    sessions.iter().filter(|(_, m)| m.project.as_ref() == Some(&p.id) && m.thread_of.is_none()).collect();
+                let archived = mine.iter().filter(|(_, m)| store.is_archived(&m.session_id)).count();
+                let newest = mine.iter().map(|(_, m)| m.updated).fold(p.updated, f64::max);
+                ProjectRow { chats: mine.len() - archived, archived_chats: archived, last_active: newest, offline: false, project: p }
+            })
+            .collect()
+    }
+
+    /// Every project, archived ones included: pinned first, then the most recently active.
+    pub fn list_projects(&self) -> Res<Vec<ProjectRow>> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let mut rows = self.rows(&store, store.projects.clone());
+        rows.sort_by(|a, b| {
+            b.project.pinned.cmp(&a.project.pinned).then(b.last_active.partial_cmp(&a.last_active).unwrap_or(std::cmp::Ordering::Equal))
+        });
+        Ok(rows)
+    }
+
+    pub(super) fn row(&self, p: Project) -> Res<ProjectRow> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        self.rows(&store, vec![p]).pop().ok_or_else(|| "no project".to_string())
+    }
+
+    /// Add a project: a name, its working folder and its source folders.
+    pub fn create_project(&self, draft: Draft) -> Res<ProjectRow> {
+        let p = self.with_projects(|s| s.create(draft))?;
+        self.hosts.sync(&self.host_targets());
+        self.row(p)
+    }
+
+    /// The project already in folder `folder`, which a new project there would clash with: this computer's own
+    /// (`{"here": row}`), or, for a folder on a connected host, the host's own project there that none of this
+    /// computer's projects is (`{"there": {name, description, workbench}}`). Null: none, or the folder isn't one yet.
+    pub fn project_at(&self, folder: Folder) -> Res<Value> {
+        let Ok(folder) = folder.checked() else {
+            return Ok(Value::Null);
+        };
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let Folder::Ssh { path, .. } = &folder else {
+            return match store.at_folder(&folder) {
+                Some(p) => Ok(json!({"here": self.row(p.clone())?})),
+                None => Ok(Value::Null),
+            };
+        };
+        let key = folder.machine().unwrap_or_default();
+        let relay = self.hosts.relay(&key);
+        // `~/app` and `/home/me/app` are one folder when the host says where home is.
+        let full = |p: &str| relay.as_deref().map_or_else(|| p.to_string(), |r| Backend::host_path(r, p));
+        let want = full(path);
+        let mine = store.projects.iter().find(|p| {
+            p.kind.is_project()
+                && !p.archived
+                && p.workdir.machine().as_deref() == Some(key.as_str())
+                && matches!(&p.workdir, Folder::Ssh { path, .. } if full(path) == want)
+        });
+        if let Some(p) = mine {
+            return Ok(json!({"here": self.row(p.clone())?}));
+        }
+        let Some(relay) = relay else {
+            return Ok(Value::Null);
+        };
+        let rows = relay.call("list_projects", json!({}), Duration::from_secs(10))?;
+        let theirs = rows.as_array().into_iter().flatten().find(|r| {
+            r["workdir"]["kind"] == "local"
+                && r["workdir"]["path"].as_str() == Some(want.as_str())
+                && r["archived"] != true
+                && r["kind"].as_str().unwrap_or("project") == "project"
+        });
+        Ok(match theirs {
+            Some(r) => json!({"there": {"name": r["name"], "description": r.get("description").cloned().unwrap_or(json!("")), "workbench": r["workbench"]}}),
+            None => Value::Null,
+        })
+    }
+
+    /// Rename, move, pin or archive a project; fields left out stay as they are.
+    pub fn update_project(&self, id: &str, edit: Edit) -> Res<ProjectRow> {
+        let p = self.with_projects(|s| s.update(id, edit))?;
+        self.hosts.sync(&self.host_targets());
+        self.row(p)
+    }
+
+    /// The network a project's commands get when the sandbox is on, for the project page: whether the sandbox is
+    /// on, Settings' network, the project's own (None: Settings'), the sites its workbench keeps them to (or why they
+    /// can't be read), and what that comes to.
+    pub fn project_network(&self, id: &str) -> Res<Value> {
+        use leeway_core::sandbox;
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = store.find(id).map_err(err)?.clone();
+        let mut config = Config::default();
+        p.apply(&mut config);
+        let app = sandbox::policy(&config).effective();
+        let limits: Vec<Arc<dyn sandbox::NetLimit>> = p
+            .workbench
+            .as_deref()
+            .and_then(|w| catalog().find(w))
+            .and_then(Result::ok)
+            .and_then(|i| i.workbench.net_limit())
+            .into_iter()
+            .collect();
+        let limit = limits.first().map(|l| match l.sites(&p.id) {
+            Ok(sites) => json!({"sites": sites}),
+            Err(e) => json!({"error": e}),
+        });
+        let effective = sandbox::effective(&config, &limits);
+        Ok(json!({
+            "sandbox": app.enabled,
+            "app": app.network,
+            "project": p.network,
+            "limit": limit,
+            "effective": effective.network,
+        }))
+    }
+
+    /// Take a project off the list. Its sessions stay, without a project. A bot's `bot.json` goes with it.
+    pub fn remove_project(&self, id: &str) -> Res<()> {
+        let p = self.with_projects(|s| s.remove(id))?;
+        if p.is_bot() {
+            bot::forget(&p);
+            // When it was the primary bot, the first of the others made becomes it.
+            if let Ok(store) = Projects::load(&project::default_path()) {
+                if let Err(e) = bot::settle_primary(&store) {
+                    tracing::warn!("settling the primary bot: {e:#}");
+                }
+            }
+            // Its routines go with it.
+            if Schedules::update(&sched::default_path(), |all| Ok(all.remove_bot(&p.id))).unwrap_or(0) > 0 {
+                (self.sink)(json!({"kind": "schedules"}));
+            }
+        }
+        crate::browsers::forget_project(id);
+        Ok(())
+    }
+
+    /// Archive every session in a project. Returns how many were archived.
+    pub fn archive_project_chats(&self, id: &str) -> Res<usize> {
+        let ids: Vec<String> = Session::list(&Session::root())
+            .into_iter()
+            .filter(|(_, m)| m.project.as_deref() == Some(id))
+            .map(|(_, m)| m.session_id)
+            .collect();
+        self.with_projects(|s| {
+            s.get(id).ok_or_else(|| anyhow::anyhow!("no project {id:?}"))?;
+            Ok(s.set_archived(ids.iter().map(String::as_str), true))
+        })
+    }
+
+    /// The sidebar's sections, in the order they are shown.
+    pub fn list_sections(&self) -> Res<Vec<Section>> {
+        Ok(Projects::load(&project::default_path()).map_err(err)?.sections)
+    }
+
+    /// Add a section at the bottom.
+    pub fn create_section(&self, name: &str) -> Res<Section> {
+        self.with_projects(|s| s.create_section(name))
+    }
+
+    pub fn rename_section(&self, id: &str, name: &str) -> Res<Section> {
+        self.with_projects(|s| s.rename_section(id, name))
+    }
+
+    /// Put a section at `to` in the list (0 is the top).
+    pub fn move_section(&self, id: &str, to: usize) -> Res<()> {
+        self.with_projects(|s| s.move_section(id, to))
+    }
+
+    /// Take a section off the list; its projects stay, without a section. Returns how many it held.
+    pub fn remove_section(&self, id: &str) -> Res<usize> {
+        self.with_projects(|s| s.remove_section(id))
+    }
+
+    /// Open one of a project's own folders (its working folder or a source folder) in the file manager, from the
+    /// project's page. Only those exact folders may be opened, as `open_folder` allows only the open session's.
+    pub fn open_project_folder(&self, id: &str, path: &str) -> Res<()> {
+        let store = Projects::load(&project::default_path()).map_err(err)?;
+        let p = store.get(id).ok_or_else(|| format!("no project {id:?}"))?;
+        let want = std::fs::canonicalize(path.trim()).map_err(|_| format!("{path} doesn't exist"))?;
+        let mine = std::iter::once(&p.workdir)
+            .chain(&p.sources)
+            .filter_map(|f| f.local_path())
+            .filter_map(|f| std::fs::canonicalize(f).ok())
+            .any(|f| f == want);
+        if !mine || !want.is_dir() {
+            return Err(format!("{path} is not one of {}'s folders", p.name));
+        }
+        crate::reveal::open(&want)
+    }
+}

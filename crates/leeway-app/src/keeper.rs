@@ -21,6 +21,7 @@
 
 use crate::backend::{Res, Sink};
 use crate::terminals::{Buffer, HostTerms, TerminalInfo, Terminals};
+use crate::util::err;
 use leeway_host::pty::{Shell, Size};
 use leeway_host::Place;
 use serde::Deserialize;
@@ -55,10 +56,6 @@ const STALLED: Duration = Duration::from_secs(5);
 type Stream = std::os::unix::net::UnixStream;
 #[cfg(windows)]
 type Stream = std::net::TcpStream;
-
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
-}
 
 /// Where a keeper serves: the folder that holds its lock and its socket (or, on Windows, its address).
 #[derive(Clone, Debug)]

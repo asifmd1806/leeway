@@ -20,14 +20,12 @@
 //!   ([`leeway_core::git::Commit`]). A commit's own changes are `compare` from its first parent to it, or from
 //!   `:empty` for the first commit.
 
-use crate::backend::Backend;
+use crate::backend::{Backend, Res};
 use leeway_core::git::{self, Repo};
 use leeway_core::project::Folder;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-
-type Res<T> = Result<T, String>;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]

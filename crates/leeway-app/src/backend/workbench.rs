@@ -1,0 +1,142 @@
+//! Workbenches: installing and removing them, the plugin market, and a session's workbenches and their panels.
+
+use super::*;
+
+impl Backend {
+    /// Settings' list of workbenches: the installed ones, then the ones that ship with Leeway.
+    pub fn list_workbenches(&self) -> crate::workbenches::List {
+        crate::workbenches::list()
+    }
+
+    /// Install a workbench: one that ships with Leeway, by `name`, or a folder on disk, by `path`. `replace`
+    /// installs over an installed copy (an update). New sessions get it; open ones keep what they started with.
+    pub fn install_workbench(&self, name: Option<&str>, path: Option<&str>, replace: bool) -> Res<WorkbenchInfo> {
+        let w = match (name.map(str::trim).filter(|s| !s.is_empty()), path.map(str::trim).filter(|s| !s.is_empty())) {
+            (_, Some(path)) => catalog().install_folder(Path::new(path), replace),
+            (Some(name), None) => catalog().install(name, replace),
+            (None, None) => return Err("give a workbench name or a folder".into()),
+        }
+        .map_err(|e| format!("{e:#}"))?;
+        Ok(w.info())
+    }
+
+    /// Settings > Plugins and a project's plugins: marketplaces and the plugins installed from them (or from a
+    /// folder). `action` is one of `list` (which adds the default marketplace the first time), `add_marketplace
+    /// {source}`, `remove_marketplace {name}`, `update_marketplace {name}`, `browse {name}`, `preview {name,
+    /// marketplace}`, `install {spec, project?}`, `remove_from_project {id, project}`, `uninstall {id}`, `update
+    /// {id}`, `set_enabled {id, enabled}` and `allow_hooks {id, allowed}`. With `project`, an install is for that
+    /// project only. A plugin's hooks run from the start; `allow_hooks` with `allowed: false` (Stop hooks in Settings)
+    /// turns them off. New sessions get the changes; open ones keep what they started with.
+    pub fn plugin_market(&self, action: &str, args: Value) -> Res<Value> {
+        let store = leeway_market::Store::default();
+        let s = |k: &str| -> Res<String> {
+            args.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).ok_or_else(|| format!("{action} needs {k}"))
+        };
+        let b = |k: &str| args.get(k).and_then(Value::as_bool);
+        let cwd = dirs_home();
+        let e = |e: anyhow::Error| format!("{e:#}");
+        let to = |v: Result<Value, serde_json::Error>| v.map_err(err);
+        let project = args.get("project").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
+        match action {
+            "list" => {
+                let marketplaces = store.marketplaces().map_err(e)?;
+                // Every plugin of every marketplace, for one list to search.
+                let mut available = vec![];
+                for m in marketplaces.iter().filter(|m| m.error.is_none()) {
+                    if let Ok(rows) = store.browse(&m.name) {
+                        available.extend(rows);
+                    }
+                }
+                to(Ok(json!({
+                    "marketplaces": marketplaces,
+                    "installed": store.installed().map_err(e)?,
+                    "available": available,
+                })))
+            }
+            "preview" => to(serde_json::to_value(store.preview(&s("name")?, &s("marketplace")?).map_err(e)?)),
+            "add_marketplace" => to(serde_json::to_value(store.add_marketplace(&s("source")?, &cwd).map_err(e)?)),
+            "remove_marketplace" => to(Ok(json!({"kept": store.remove_marketplace(&s("name")?).map_err(e)?}))),
+            "update_marketplace" => to(serde_json::to_value(store.update_marketplace(&s("name")?).map_err(e)?)),
+            "browse" => to(serde_json::to_value(store.browse(&s("name")?).map_err(e)?)),
+            "install" => match project {
+                Some(pid) => {
+                    // The project must be there before anything is fetched.
+                    Projects::load(&project::default_path()).map_err(err)?.find(&pid).map_err(err)?;
+                    let r = store.install_scoped(&s("spec")?, &cwd, true).map_err(e)?;
+                    self.with_projects(|p| p.set_plugin(&pid, &r.id, true))?;
+                    to(serde_json::to_value(r))
+                }
+                None => to(serde_json::to_value(store.install(&s("spec")?, &cwd).map_err(e)?)),
+            },
+            "remove_from_project" => {
+                let pid = project.ok_or("remove_from_project needs project")?;
+                let id = s("id")?;
+                let used = self.with_projects(|p| {
+                    p.set_plugin(&pid, &id, false)?;
+                    Ok(p.plugin_used(&id, None))
+                })?;
+                // A plugin installed for projects only goes once no project uses it.
+                let rec = store.installed().map_err(e)?.into_iter().find(|r| r.id == id);
+                let removed = rec.is_some_and(|r| r.project_only) && !used;
+                if removed {
+                    store.uninstall(&id).map_err(e)?;
+                }
+                to(Ok(json!({"id": id, "uninstalled": removed})))
+            }
+            "uninstall" => {
+                let id = store.uninstall(&s("id")?).map_err(e)?;
+                // Projects that listed it go on without it.
+                let _ = self.with_projects(|p| {
+                    let ids: Vec<String> = p.projects.iter().filter(|x| x.plugins.contains(&id)).map(|x| x.id.clone()).collect();
+                    for pid in ids {
+                        p.set_plugin(&pid, &id, false)?;
+                    }
+                    Ok(())
+                });
+                to(Ok(json!({"removed": id})))
+            }
+            "update" => to(serde_json::to_value(store.update(&s("id")?, &cwd).map_err(e)?)),
+            "set_enabled" => {
+                let on = b("enabled").ok_or("set_enabled needs enabled")?;
+                to(Ok(json!({"id": store.set_enabled(&s("id")?, on).map_err(e)?.id()})))
+            }
+            "allow_hooks" => {
+                let on = b("allowed").ok_or("allow_hooks needs allowed")?;
+                to(Ok(json!({"id": store.allow_hooks(&s("id")?, on).map_err(e)?.id()})))
+            }
+            other => Err(format!("unknown plugin action {other}")),
+        }
+    }
+
+    /// Remove an installed workbench. Sessions that used it carry on without it.
+    pub fn uninstall_workbench(&self, name: &str) -> Res<()> {
+        catalog().uninstall(name.trim()).map_err(|e| format!("{e:#}"))
+    }
+
+    /// The open session's workbenches, with their panels and starters, for the right side of the window.
+    pub fn session_workbench_list(&self) -> Res<Vec<WorkbenchInfo>> {
+        let open = self.pool.open.lock().map_err(err)?;
+        let open = open.as_ref().ok_or("no session is open")?;
+        Ok(open
+            .workbenches
+            .iter()
+            .filter_map(|n| catalog().find(n)?.ok())
+            .map(|w| w.info())
+            .collect())
+    }
+
+    /// Run one of an open session's workbench panels and return what it prints (JSON for one of the built-in views).
+    pub fn workbench_panel(&self, name: &str, panel: &str) -> Res<Value> {
+        let (workdir, session) = {
+            let open = self.pool.open.lock().map_err(err)?;
+            let open = open.as_ref().ok_or("no session is open")?;
+            if !open.workbenches.iter().any(|n| n == name) {
+                return Err(format!("this session does not use the {name} workbench"));
+            }
+            let id = open.shared.session_id.lock().map_err(err)?.clone();
+            (open.workdir.clone(), id.map(|id| Session::root().join(id)))
+        };
+        let w = catalog().find(name).ok_or_else(|| format!("the {name} workbench is not installed"))?.map_err(|e| format!("{e:#}"))?;
+        w.run_panel(panel, &workdir, session.as_deref())
+    }
+}

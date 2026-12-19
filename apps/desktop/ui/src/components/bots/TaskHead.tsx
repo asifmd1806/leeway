@@ -110,9 +110,9 @@ export function TaskHead({ id, chat, title, brief, plan, busy, scrolled }: {
       </button>
       <div className="mt-1 flex items-center gap-2 text-[12.5px] text-text-2">
         {t && <StateDot state={complete ? "done" : t.state} />}
-        <span className={cn((t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
-        {t && <span className="text-text-3">· Updated {ago(t.updated)}</span>}
-        {progress && <PlanMeter p={progress} className="ml-auto" />}
+        <span className={cn("shrink-0 whitespace-nowrap", (t?.state === "waiting" || complete) && "font-semibold text-text")}>{status}</span>
+        {t && <span className="min-w-0 truncate text-text-3">· Updated {ago(t.updated)}</span>}
+        {progress && <PlanMeter p={progress} className="ml-auto shrink-0" />}
       </div>
 
       <Reveal open={open}>

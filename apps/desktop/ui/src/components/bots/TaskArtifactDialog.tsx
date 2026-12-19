@@ -22,7 +22,7 @@ export function TaskArtifactDialog() {
             <div className="flex min-w-0 flex-1 flex-col">
               <ArtifactView a={art} />
             </div>
-            <div className="flex w-[min(400px,40%)] shrink-0 flex-col border-l border-border">
+            <div className="flex w-[min(440px,42%)] shrink-0 flex-col border-l border-border">
               <div className="flex shrink-0 justify-end px-2 py-1.5">
                 <D.Close asChild>
                   <Button variant="ghost" size="icon" aria-label="Close">

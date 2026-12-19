@@ -169,7 +169,7 @@ export function TaskDone({ id, chat, busy, changed }: {
       .finally(() => setMarking(false));
   };
   return (
-    <div className="flex shrink-0 justify-end px-3 pb-1.5 font-ui">
+    <div className="flex shrink-0 justify-end border-t border-border px-3 pb-0.5 pt-2 font-ui">
       <Tip label={running ? "It's still running" : null}>
         <span>
           <Button size="sm" variant={complete ? "ghost" : "outline"} disabled={running || marking || !t} onClick={mark}>

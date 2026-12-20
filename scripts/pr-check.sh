@@ -17,12 +17,11 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 scope_args=()
-base_args=()
 strict=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --full) scope_args+=(--full) ;;
-    --base) scope_args+=(--base "$2"); base_args+=(--base "$2"); shift ;;
+    --base) scope_args+=(--base "$2"); shift ;;
     --strict) strict=true ;;
     -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "pr-check: unknown argument $1 (see --help)" >&2; exit 2 ;;
@@ -82,10 +81,10 @@ get() { echo "$scope" | sed -n "s/^$1=//p"; }
 full=$(get full); ui=$(get ui); rust=$(get rust); tests=$(get test); lint=$(get lint); desktop=$(get desktop)
 deps=$(get deps); bundle=$(get bundle)
 
-# Formatting, on the lines this change adds or edits only (rustfmt.toml has the rules).
+# Formatting of all the Rust code, by the rules in rustfmt.toml.
 if has rustfmt; then
-  begin "Formatting: the lines this change touches"
-  python3 scripts/fmt_changed.py ${base_args[@]+"${base_args[@]}"}
+  begin "Formatting: cargo fmt --check"
+  cargo fmt --check
   pass
 else
   skip "Formatting" "rustup component add rustfmt"

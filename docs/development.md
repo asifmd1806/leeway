@@ -28,6 +28,11 @@ prints a warning, and `leeway serve` shows a page that says to build it; the des
 build` type-checks (`tsc`) before it bundles, and `npm run typecheck` does only that. `npm run lint` checks the code
 with Biome, by the lint and formatting rules in `biome.jsonc`, and `npm run format` formats it.
 
+`npm test` runs `apps/desktop/ui/tests/*.test.mjs` with Node's test runner. `tests/support/setup.mjs` lets a test
+import the window's code (`@/` paths and imports without `.ts`) and stands in for the desktop app; the backend's
+commands go to `tests/support/backend.mjs`, where `backend.answer(cmd, value)` sets what a command answers and
+`backend.sent(cmd)` lists what the window sent it.
+
 Two integration tests in `crates/leeway-core/tests/agent_loop.rs` run `python3` inside the commands they script,
 so `cargo test` expects `python3` on the `PATH`.
 

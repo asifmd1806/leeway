@@ -1419,7 +1419,8 @@ pub fn serve(input: impl BufRead, output: Box<dyn Write + Send>, setup: Setup) {
     }
     conn.pending.lock().expect("lock").clear();
 }
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use leeway_core::testing::{call, reply, ScriptedProvider};

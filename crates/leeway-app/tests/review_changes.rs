@@ -1,6 +1,7 @@
 //! The Dev workbench's review panel through the backend the windows share: it reads the open session's working folder
 //! and the project's source folders, compares branches, the working tree and the index, gives one file's diff with
 //! line numbers on each side, and refuses folders and revisions it shouldn't touch.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

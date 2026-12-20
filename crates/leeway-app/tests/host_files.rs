@@ -3,6 +3,7 @@
 //!
 //! The host is this test program run again as a relay (`serve_as_files_host`), with its own Leeway folder, so
 //! nothing needs SSH.
+#![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};

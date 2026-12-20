@@ -1,6 +1,7 @@
 //! MCP sign-in against a stand-in that plays both the MCP server and its authorization server: discovery from the
 //! 401 challenge, client registration, the browser step (done by the test), PKCE and `resource` checks, token use,
 //! renewal after a 401 and when the token runs out, `insufficient_scope`, and sign-out with revocation.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::tool::{Tool, ToolContext};
 use leeway_core::Config;

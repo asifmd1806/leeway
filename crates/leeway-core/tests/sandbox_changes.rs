@@ -1,6 +1,7 @@
 //! A change to the sandbox setting reaches a running chat: the next command runs under the new setting, and the
 //! model is told it changed, so a chat that saw commands blocked knows it may try them again. In its own test binary
 //! because it sets `LEEWAY_HOME`, where the setting lives.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::agent::SANDBOX_CHANGED;
 use leeway_core::item::Item;

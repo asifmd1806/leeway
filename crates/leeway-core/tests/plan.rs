@@ -1,5 +1,6 @@
 //! The plan tool: the plan is kept in the session's folder, shown to the model again when it may have lost it,
 //! reminded about when it goes stale, reported to the display, and taken back by undo.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::agent::Event;
 use leeway_core::item::Item;

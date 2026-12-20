@@ -1,5 +1,6 @@
 //! A bot's tasks through the backend: a task the person adds runs as a thread of the bot's chat and lists with its
 //! threads; the routines the bot's chat suggested come back as its suggestions.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

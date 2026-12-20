@@ -1,5 +1,6 @@
 //! The session header's actions through the backend the windows share: the model's title after the first reply, and
 //! renaming, pinning, the per-session transcript view and deleting a session.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

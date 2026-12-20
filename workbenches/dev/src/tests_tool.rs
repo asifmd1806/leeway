@@ -38,7 +38,7 @@ pub fn detect(dir: &Path) -> Option<String> {
     }
     if has("Makefile") {
         let text = std::fs::read_to_string(dir.join("Makefile")).unwrap_or_default();
-        if Regex::new(r"(?m)^test\s*:").unwrap().is_match(&text) {
+        if Regex::new(r"(?m)^test\s*:").expect("the pattern is valid").is_match(&text) {
             return Some("make test".into());
         }
     }
@@ -59,7 +59,7 @@ fn has_py(dir: &Path) -> bool {
 
 /// (passed, failed, failing tests) read from the output of the common test runners: cargo, jest, pytest and go.
 pub fn count(text: &str) -> (Option<u64>, Option<u64>, Vec<String>) {
-    let re = |p: &str| Regex::new(p).unwrap();
+    let re = |p: &str| Regex::new(p).expect("the patterns below are valid");
     let num = |m: Option<regex::Match>| m.and_then(|m| m.as_str().parse::<u64>().ok()).unwrap_or(0);
     let (mut passed, mut failed, mut found) = (0, 0, false);
     for c in re(r"test result: \w+\. (\d+) passed; (\d+) failed").captures_iter(text) {

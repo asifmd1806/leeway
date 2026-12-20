@@ -1,7 +1,7 @@
 //! How hooks run: at the same time, once per handler, within their timeouts, in the background
 //! (`async`, `asyncRewake`), only when their `if` rule fits, in the `shell` they name, and with a `statusMessage`
 //! while they run. Each hook is a small shell script that logs a line or prints its answer.
-
+#![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
 use leeway_core::agent::Event;

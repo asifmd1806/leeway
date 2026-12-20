@@ -6,6 +6,7 @@
 //!     LEEWAY_TOOL_SEARCH_MODEL=~/.leeway/models/minishlab--potion-base-8M cargo test -p leeway-mcp --test search_tuning -- --nocapture
 //!
 //! It prints each query's outcome. Use it when changing the default threshold, the weights or the model.
+#![allow(clippy::unwrap_used)]
 
 use leeway_mcp::search::{self, embed::Embedder, Entry, ModelState, Settings};
 use serde_json::{json, Value};

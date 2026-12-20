@@ -193,7 +193,7 @@ impl Snapshots {
             return;
         }
         let alternates = self.git_dir.join("objects").join("info").join("alternates");
-        if std::fs::create_dir_all(alternates.parent().unwrap())
+        if std::fs::create_dir_all(alternates.parent().expect("alternates is inside objects/info"))
             .and_then(|_| std::fs::write(&alternates, format!("{}\n", objects.display())))
             .is_err()
         {

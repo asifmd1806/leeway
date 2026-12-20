@@ -1,6 +1,7 @@
 //! A bot's routines through the backend: make one for a bot, run it, and see the run as a thread of the bot's chat
 //! whose report wakes the chat; a routine that keeps failing pauses and the chat is told; a dismissed suggestion is
 //! kept; removing the bot takes its routines with it.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::item::Item;

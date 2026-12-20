@@ -3,6 +3,7 @@
 //! tests/search_tuning.rs, this runs only when LEEWAY_TOOL_SEARCH_MODEL names a folder holding the model:
 //!
 //!     LEEWAY_TOOL_SEARCH_MODEL=~/.leeway/models/minishlab--potion-base-8M cargo test -p leeway-mcp --test skill_search_tuning -- --nocapture
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::skills::Skill;
 use leeway_mcp::search::{embed::Embedder, skills, ModelState, Settings};

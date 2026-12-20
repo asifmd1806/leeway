@@ -2,6 +2,7 @@
 //! settings. Its routines are started from here and run on the host; the host never starts one by itself.
 //!
 //! The host is this test program run again as a relay (`serve_as_bot_host`), with its own Leeway folder.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::relay;
 use leeway_app::schedules::Schedules;

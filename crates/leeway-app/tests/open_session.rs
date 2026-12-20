@@ -1,5 +1,6 @@
 //! Opening a saved session shows it from its files at once: its tools (MCP servers, plugins) start after, and a
 //! message sent before they are up waits for them.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink, Use};
 use leeway_core::plugin::Registry;

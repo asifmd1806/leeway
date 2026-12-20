@@ -1,6 +1,7 @@
 //! Deleting a bot's chat through the backend: nothing goes on pointing at the deleted chat. The bot lists with no
 //! chat, its notifications from that chat are gone, and opening it again starts a new chat with a new greeting.
 //! Deleting a session also waits for workers of it that were let go a moment ago and are still starting.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::notifications::{self, Note, Prefs, Priority, Store};
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};

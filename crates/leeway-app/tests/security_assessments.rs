@@ -1,5 +1,6 @@
 //! The Security workbench's assessments and findings: the agent keeps them as Markdown files in the project folder,
 //! only on in-scope targets, and the Assessments panel reads them back through the backend.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Plugin;

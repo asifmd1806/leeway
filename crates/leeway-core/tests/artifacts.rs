@@ -1,5 +1,6 @@
 //! Artifacts through the agent loop: media a tool call makes is kept on its own and the display hears about it, the
 //! model is told the ids, and `artifact_read` shows it images with the next call.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::agent::Event;
 use leeway_core::artifact::{self, Entry, Index};

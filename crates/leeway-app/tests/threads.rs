@@ -1,6 +1,7 @@
 //! Threads in the app: a session starts one, it runs in the background, waits on the person for a tool call, shows in
 //! the waiting list and its session's thread list, can be opened while it runs, and its report wakes the session
 //! that started it, which runs in the background too once the person opened the thread instead.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

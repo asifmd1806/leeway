@@ -1,5 +1,6 @@
 //! Bots working together: one bot sends another work with `message_bot`; it runs as a thread of the other bot's
 //! chat, as that bot, and its answer comes back to the asking bot as a report. The primary bot is told it is.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

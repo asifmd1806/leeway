@@ -1,4 +1,5 @@
 //! Model lists from a local stand-in server, through the catalog: fetched, cached, and read back from the cache.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::catalog::{self, Fetch};
 use leeway_core::plugin::Registry;

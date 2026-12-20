@@ -6,6 +6,7 @@
 //! The host is this test program run again: once as the host daemon (`daemon_for_test`), with its own Leeway folder,
 //! and once per connection as the relay's bridge to it (`bridge_for_test`), so a dropped connection is a bridge that
 //! is killed while the daemon runs on.
+#![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
 use base64::Engine as _;

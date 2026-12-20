@@ -32,7 +32,8 @@ Two integration tests in `crates/leeway-core/tests/agent_loop.rs` run `python3` 
 so `cargo test` expects `python3` on the `PATH`.
 
 Clippy's rules for every crate are in `[workspace.lints]` in the root `Cargo.toml`, and `scripts/pr-check.sh` treats
-any warning as an error. A new crate takes the rules in with this in its `Cargo.toml`:
+any warning as an error. `unwrap()` is one of them outside tests: return an error instead, or use `expect` with the
+reason when a value can't fail. A new crate takes the rules in with this in its `Cargo.toml`:
 
 ```toml
 [lints]

@@ -1,5 +1,6 @@
 //! Plugins read from a small fixture, and a whole marketplace added, browsed and installed into a temporary Leeway
 //! home.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::plugin::{Plugin, Registry};
 use leeway_market::store::LOCAL;

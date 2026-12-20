@@ -1,5 +1,6 @@
 //! MCP client tests against stand-in servers: this test binary itself acts as a stdio server when
 //! `LEEWAY_FAKE_MCP` is set, and a small local listener stands in for a Streamable HTTP server.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::tool::{Tool, ToolContext};
 use leeway_core::Config;

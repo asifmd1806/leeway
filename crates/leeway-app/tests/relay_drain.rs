@@ -1,6 +1,7 @@
 //! A relay whose app has gone (its input ended, as when the app quits or is upgraded) takes no new work but lets the
 //! turn it is running finish, command included, before it ends; a turn that waits for the person's yes is stopped,
 //! since nobody is left to answer it.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::relay;
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};

@@ -1,4 +1,5 @@
 //! OpenRouter's model list: a long gateway catalog in its own shape, listed on its provider page.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, PluginInfo, Sink};
 use serde_json::{json, Value};

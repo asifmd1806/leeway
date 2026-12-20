@@ -1,5 +1,6 @@
 //! What the sidebar's status marks read: whether a chat has a turn running (wherever it runs), and whether a turn
 //! ended since the person last opened it.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

@@ -1,5 +1,6 @@
 //! Prices and sizes a provider's own list leaves out (OpenAI's gives none) come from models.dev's public catalog,
 //! for the provider's own models and for a gateway serving a maker's model under its usual name.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, PluginInfo, Sink};
 use serde_json::{json, Value};

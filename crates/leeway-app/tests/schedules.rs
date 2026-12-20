@@ -1,5 +1,6 @@
 //! Scheduled sessions through the backend: make a schedule, run it now, and see its run, its session and its
 //! permission mode at work.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::backend::{Backend, PluginInfo};
 use leeway_app::{BaseRegistry, Sink};

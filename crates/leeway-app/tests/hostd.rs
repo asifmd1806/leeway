@@ -1,6 +1,7 @@
 //! The host daemon: several bridges (one per connected app) share one daemon and its backend; the daemon stays when
 //! the last app goes; an app that comes back gets the events it missed; a connection from another user is closed
 //! before the hello; a bridge that finds no daemon starts one.
+#![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
 use leeway_app::hostd::{self, Hub};

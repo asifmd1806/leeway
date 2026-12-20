@@ -1,5 +1,6 @@
 //! Settings > Providers: a model is sent one tiny request before it joins the model picker, and a model that
 //! doesn't answer comes back with the reason.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, PluginInfo, Sink};
 use serde_json::{json, Value};

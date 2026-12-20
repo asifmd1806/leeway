@@ -1,4 +1,5 @@
 //! Streaming against a local stand-in server that replays recorded event streams.
+#![allow(clippy::unwrap_used)]
 
 use leeway_core::item::Item;
 use leeway_core::provider::{Delta, Provider, ProviderError, Request, StreamSink};

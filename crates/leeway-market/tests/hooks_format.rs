@@ -1,6 +1,6 @@
 //! What hooks in config.json can decide, through a whole session: blocking, permissions, changed
 //! input, context for the model, keeping the agent going, ending the turn, and how each run is logged.
-
+#![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
 use leeway_core::agent::Event;

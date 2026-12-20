@@ -1,5 +1,6 @@
 //! The browser turned off in Settings > Browser: no tool or skill is offered, no browser is started, and turning it
 //! back on brings them back. On an SSH host the app's setting (the relay's home layer) decides.
+#![allow(clippy::unwrap_used)]
 
 use leeway_browser::{sites, skill, system, tools};
 use leeway_core::skills::SkillSource;

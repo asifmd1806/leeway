@@ -1,5 +1,6 @@
 //! The actions on a reply, through the backend the windows share: the hook stats of its turn, forking the session at
 //! it (or before one of the person's messages), and bookmarks.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::hooks::reply_key;

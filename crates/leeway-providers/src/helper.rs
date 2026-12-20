@@ -253,7 +253,8 @@ pub fn refused(e: &ProviderError) -> bool {
     matches!(e.status(), Some(401 | 403))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

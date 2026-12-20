@@ -28,17 +28,19 @@ fn main() {
     if built {
         for (served, path) in &files {
             let abs = path.canonicalize().unwrap_or_else(|_| path.clone());
-            writeln!(out, "    ({served:?}, include_bytes!({:?})),", abs.display().to_string()).unwrap();
+            writeln!(out, "    ({served:?}, include_bytes!({:?})),", abs.display().to_string())
+                .expect("writing to a String can't fail");
         }
     } else {
         println!(
             "cargo:warning=apps/desktop/ui/dist is missing, so `leeway serve` shows a placeholder page. Run `npm ci && npm run build` in apps/desktop/ui first."
         );
         let page = "<!doctype html><meta charset=\"utf-8\"><title>Leeway</title><p style=\"font:15px system-ui;margin:3em\">This build of Leeway has no window: its front end was not built. Run <code>npm ci &amp;&amp; npm run build</code> in apps/desktop/ui, then build Leeway again.</p>";
-        writeln!(out, "    (\"/index.html\", {:?}.as_bytes()),", page).unwrap();
+        writeln!(out, "    (\"/index.html\", {:?}.as_bytes()),", page).expect("writing to a String can't fail");
     }
     out.push_str("];\n");
-    writeln!(out, "/// Whether `UI_ASSETS` holds a real build.\npub const UI_BUILT: bool = {built};").unwrap();
+    writeln!(out, "/// Whether `UI_ASSETS` holds a real build.\npub const UI_BUILT: bool = {built};")
+        .expect("writing to a String can't fail");
 
     let dest = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("ui_assets.rs");
     std::fs::write(dest, out).expect("write ui_assets.rs");

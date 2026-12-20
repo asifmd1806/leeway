@@ -1,6 +1,7 @@
 //! The installed browser: found on the PATH and started on a profile folder of Leeway's own (never the person's).
 //! Runs only when `LEEWAY_CHROME` names a Chrome (CI and screenshot machines set it), which this test puts on the PATH
 //! as `google-chrome`; otherwise it says so and passes.
+#![allow(clippy::unwrap_used)]
 
 use leeway_browser::system;
 use std::time::Duration;

@@ -1,5 +1,6 @@
 //! Settings > Providers: adding a custom endpoint with its own address, key and headers, testing it before saving,
 //! choosing the models the picker offers, adjusting a built-in, and taking providers off the list.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, PluginInfo, Sink};
 use serde_json::{json, Value};

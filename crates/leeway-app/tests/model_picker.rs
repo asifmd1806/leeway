@@ -1,5 +1,6 @@
 //! The message box's model picker through the backend the windows share: the models it offers, and switching a
 //! session's model before its first message and between turns.
+#![allow(clippy::unwrap_used)]
 
 use leeway_app::{Backend, BaseRegistry, PluginInfo, Sink};
 use leeway_core::plugin::Registry;

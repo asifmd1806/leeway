@@ -477,9 +477,7 @@ pub(crate) mod tests {
     }
 
     fn config(providers: Value) -> Config {
-        let mut c = Config::default();
-        c.providers = providers.as_object().cloned().unwrap_or_default().into_iter().collect();
-        c
+        Config { providers: providers.as_object().cloned().unwrap_or_default().into_iter().collect(), ..Default::default() }
     }
 
     #[test]

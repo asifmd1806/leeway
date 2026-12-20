@@ -101,7 +101,7 @@ pub fn launch(exe: &Path, profile: &Path, downloads: &Path, window: bool, on_eve
             }
         }
     };
-    let connected = crate::bidi::connect(port).and_then(|(tx, rx)| Ok(Conn::start(Box::new(tx), Box::new(rx), on_event, on_close)));
+    let connected = crate::bidi::connect(port).map(|(tx, rx)| Conn::start(Box::new(tx), Box::new(rx), on_event, on_close));
     match connected {
         Ok(conn) => Ok(Launched { child, conn }),
         Err(e) => {

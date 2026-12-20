@@ -75,9 +75,10 @@ pub fn register(hardware: bool) -> (DecodeFactory, EncodeFactory) {
 }
 
 type Opener = fn(&Path) -> Result<Box<dyn Demux>, OpenError>;
+type Probe = fn(&[u8]) -> ProbeResult;
 
 /// Every container, as a header check and an opener, in the order a file's header is tried against them.
-const FAMILIES: [(fn(&[u8]) -> ProbeResult, Opener); 12] = [
+const FAMILIES: [(Probe, Opener); 12] = [
     (probe_isobmff, open_isobmff),
     (cutlass_avi::probe, open_avi),
     (cutlass_riff::probe, open_wav),

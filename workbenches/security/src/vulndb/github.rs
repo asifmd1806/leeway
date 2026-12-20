@@ -214,7 +214,7 @@ fn range(ecosystem: &str, name: &str, text: &str, fixed: &str) -> Affected {
 
 impl Advisory {
     /// The advisory's GHSA id and the entry it makes, or None for an advisory GitHub withdrew.
-    fn into_entry(self) -> Option<(String, Option<Vuln>)> {
+    fn into_entry(self) -> Option<Entry> {
         let ghsa = norm_id(self.ghsa_id.as_deref().unwrap_or(""));
         if !is_ghsa(&ghsa) {
             return None;
@@ -286,8 +286,11 @@ impl Advisory {
     }
 }
 
+/// An advisory's GHSA id and the entry it makes.
+type Entry = (String, Option<Vuln>);
+
 /// The advisories in one of GitHub's pages, and the latest `updated_at` among them.
-fn read_page(body: &str) -> Result<(Vec<(String, Option<Vuln>)>, String), String> {
+fn read_page(body: &str) -> Result<(Vec<Entry>, String), String> {
     let list: Vec<Advisory> = serde_json::from_str(body).map_err(|e| format!("GitHub's advisories aren't the JSON they should be: {e}"))?;
     let latest = list.iter().filter_map(|a| a.updated_at.clone()).max().unwrap_or_default();
     Ok((list.into_iter().filter_map(Advisory::into_entry).collect(), latest))
@@ -606,7 +609,7 @@ pub(super) fn update(home: &Path, fetch: &dyn Fetch, step: &mut dyn FnMut(String
                 break Ok(());
             }
         }
-        if pages % FLUSH_EVERY == 0 {
+        if pages.is_multiple_of(FLUSH_EVERY) {
             if let Err(e) = flush(&mut pending, &mut ids, &latest, false) {
                 break Err(e);
             }
@@ -770,7 +773,7 @@ mod tests {
         assert!(urls[0].0.ends_with("?type=reviewed&sort=updated&direction=asc&per_page=100"), "{urls:?}");
         // No sign-in is sent anywhere but GitHub's API.
         assert!(urls.iter().all(|(_, t)| !t));
-        assert!(due(h) == false);
+        assert!(!due(h));
         // The next update starts from the last change it read, and finishes.
         f.0.lock().unwrap().clear();
         *f.1.lock().unwrap() = 5;

@@ -96,8 +96,8 @@ fn acting_in_a_real_chrome() {
     b.type_into(&tab, &name, "Asif", false, false).unwrap();
     b.type_into(&tab, &name, "Asif", false, false).unwrap();
     b.type_into(&tab, &pw, "hunter2", false, false).unwrap();
-    assert_eq!(b.set_checked(&tab, &agree, true).unwrap().1, true);
-    assert_eq!(b.set_checked(&tab, &agree, true).unwrap().1, false);
+    assert!(b.set_checked(&tab, &agree, true).unwrap().1);
+    assert!(!b.set_checked(&tab, &agree, true).unwrap().1);
     assert_eq!(b.pick(&tab, &size, &["Large".into()]).unwrap().1, vec!["Large".to_string()]);
     assert!(b.pick(&tab, &size, &["Huge".into()]).unwrap_err().to_string().contains("Small, Medium, Large"));
     b.click(&tab, &send, "left", 1, 0).unwrap();

@@ -78,7 +78,7 @@ scope=$(python3 scripts/pr_scope.py ${scope_args[@]+"${scope_args[@]}"})
 echo "== What changed"
 echo "$scope"
 get() { echo "$scope" | sed -n "s/^$1=//p"; }
-full=$(get full); ui=$(get ui); rust=$(get rust); tests=$(get test); desktop=$(get desktop)
+full=$(get full); ui=$(get ui); rust=$(get rust); tests=$(get test); lint=$(get lint); desktop=$(get desktop)
 deps=$(get deps); bundle=$(get bundle)
 
 # The front end: the app and `leeway serve` embed its build, so Rust needs it too.
@@ -102,6 +102,21 @@ if [ "$rust" = true ]; then
   begin "Cargo.lock matches the manifests"
   cargo metadata --locked --format-version 1 >/dev/null
   pass
+
+  # Lint rules are in [workspace.lints] in the root Cargo.toml; any warning fails the check.
+  lint_args=()
+  for p in $lint; do
+    if [ "$p" = leeway-desktop ] && ! webview; then
+      skip "Desktop app lint" "needs WebKitGTK 4.1 (docs/desktop.md)"
+      continue
+    fi
+    lint_args+=(-p "$p")
+  done
+  if [ ${#lint_args[@]} -gt 0 ]; then
+    begin "Rust lint: cargo clippy"
+    cargo clippy --locked --all-targets "${lint_args[@]}" -- -D warnings
+    pass
+  fi
 
   if [ "$full" = true ]; then
     begin "Rust tests: cargo test"

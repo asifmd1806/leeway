@@ -317,7 +317,8 @@ impl Browsers {
         let k1 = key.to_string();
         let k2 = key.to_string();
         let downloads = crate::chrome::downloads_dir(key);
-        let (on_event, on_close): (Box<dyn Fn(Event) + Send>, Box<dyn FnOnce() + Send>) = (Box::new(move |ev| self.on_event(&k1, ev)), Box::new(move || self.on_close(&k2, gen)));
+        let on_event: Box<dyn Fn(Event) + Send> = Box::new(move |ev| self.on_event(&k1, ev));
+        let on_close: Box<dyn FnOnce() + Send> = Box::new(move || self.on_close(&k2, gen));
         let launched = match browser.kind.engine() {
             Engine::Cdp => crate::chrome::launch(&browser.path, &crate::chrome::profile_dir(key), window, on_event, on_close)?,
             Engine::Bidi => crate::firefox::launch(&browser.path, &crate::firefox::profile_dir(key), &downloads, window, on_event, on_close)?,

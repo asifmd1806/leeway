@@ -26,7 +26,9 @@ pub struct Details {
 
 /// The codecs and frame rate of the media file at `path`, kept while the file is unchanged.
 pub fn details(path: &Path) -> Details {
-    static KEPT: Mutex<Option<HashMap<PathBuf, (u64, Option<SystemTime>, Details)>>> = Mutex::new(None);
+    /// A file's length and modified time, and its details as they were then.
+    type Kept = HashMap<PathBuf, (u64, Option<SystemTime>, Details)>;
+    static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
     let stamp = std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()));
     if let Some((len, modified)) = stamp {
         if let Some((_, _, d)) = KEPT.lock().ok().and_then(|k| k.as_ref()?.get(path).filter(|(l, m, _)| *l == len && *m == modified).cloned()) {

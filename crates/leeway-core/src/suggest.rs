@@ -118,7 +118,7 @@ mod tests {
         let cfg = crate::Config { provider: "openai".into(), model: "big".into(), ..Default::default() };
         let big = priced("openai", "big", 10.0, &["low", "high"]);
         // Only the session's model: it makes the guess.
-        assert_eq!(pick(&cfg, &[big.clone()]), None);
+        assert_eq!(pick(&cfg, std::slice::from_ref(&big)), None);
         let c = pick(&cfg, &[big.clone(), priced("groq", "small", 0.2, &["minimal", "low"]), priced("groq", "mid", 1.0, &[])]).unwrap();
         assert_eq!((c.provider.as_str(), c.model.as_str(), c.reasoning_effort.as_deref()), ("groq", "small", Some("minimal")));
         // Nothing cheaper than the session's model: the session's model.

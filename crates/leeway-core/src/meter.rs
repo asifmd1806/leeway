@@ -351,7 +351,7 @@ mod tests {
     fn spending_is_kept_by_model() {
         let p = builtin_pricing("claude-opus-5-5").unwrap();
         let mut m = Meter { cost_known: true, ..Default::default() };
-        let u = Usage { input_tokens: 100, cached_tokens: 40, cache_write_tokens: 10, output_tokens: 7, cost_usd: Some(0.5), ..Default::default() };
+        let u = Usage { input_tokens: 100, cached_tokens: 40, cache_write_tokens: 10, output_tokens: 7, cost_usd: Some(0.5) };
         m.charge_on(kind::TURNS, "big", &u, Some(&p));
         m.charge_on(kind::TITLES, "big", &Usage { output_tokens: 3, cost_usd: Some(0.1), ..Default::default() }, None);
         m.charge_on(kind::SUGGESTIONS, "fast", &Usage { input_tokens: 5, cost_usd: Some(0.2), ..Default::default() }, None);
